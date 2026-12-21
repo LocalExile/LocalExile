@@ -854,7 +854,7 @@ public static partial class Game
 
     static int SkeletonShieldChaos(Player player, GolemState.Golem fighter, IReadOnlyDictionary<uint, int> playerStats)
     {
-        if (fighter.Definition.Kind != "Skeleton") return 0;
+        if (fighter.Definition.Kind is not ("Skeleton" or "VaalSkeleton")) return 0;
         int percent = GolemStat(playerStats, Stat.YourSkeletonsGainAddedChaosDamageEqualToPctOfEnergyShieldOnShield);
         if (percent <= 0 || ActiveOffHand(player) is not { Type: { Class: "Shield" } shield } hand) return 0;
         var items = ItemsFor(player);
@@ -1322,7 +1322,8 @@ public static partial class Game
             bool dominanceSunder = AscendedDominanceSunder(effect);
             if (dominanceSunder) range = DominanceSunderLength;
             double radius = GolemSkillRadius(golem, effect, id, mods, Raw,
-                zombieSlam ? Own(Stat.ZombieSlamAreaOfEffectPlusPct) : 0);
+                zombieSlam ? ActorScale.Saturate((long)Own(Stat.ZombieSlamAreaOfEffectPlusPct)
+                    + GolemStat(playerStats, Stat.ZombieSlamAreaOfEffectPlusPct)) : 0);
             ushort skill = (ushort)(0x4000 + index);
             var contact = projectile is null ? null : MonsterReleaseFor(player, variety, effect, level, projectile);
             double? contactFraction = SpectreIncaLaser(effect) ? VaalOversoul.LaserContactFraction
@@ -1353,7 +1354,9 @@ public static partial class Game
             if (golem.Definition.IsGolem) cooldownRecovery += GolemStat(playerStats, Stat.GolemCooldownRecoveryPlusPct);
             if (golem.Definition.Kind == "Purity" || SentinelNativeType(golem.Definition.Kind) != 0)
                 cooldownRecovery += GolemStat(playerStats, Stat.SentinelMinionCooldownSpeedPlusPct);
-            if (zombieSlam) cooldownRecovery += Own(Stat.ZombieSlamCooldownSpeedPlusPct);
+            if (zombieSlam)
+                cooldownRecovery += (long)Own(Stat.ZombieSlamCooldownSpeedPlusPct)
+                    + GolemStat(playerStats, Stat.ZombieSlamCooldownSpeedPlusPct);
             if (golem.Definition.Kind == "HolyRelic" && effect is 9927 or 9928)
                 cooldownRecovery += GolemStat(playerStats, Stat.HolyRelicCooldownRecoveryPlusPct)
                     + Own(Stat.HolyRelicCooldownRecoveryPlusPct);
@@ -1826,7 +1829,11 @@ public static partial class Game
         }
         hash.Add(LivingZombieCorpse(golem, playerStats));
         if (golem.Definition.Kind == "Zombie")
+        {
             hash.Add(GolemStat(playerStats, Stat.ZombieSlamDamagePlusPct));
+            hash.Add(GolemStat(playerStats, Stat.ZombieSlamAreaOfEffectPlusPct));
+            hash.Add(GolemStat(playerStats, Stat.ZombieSlamCooldownSpeedPlusPct));
+        }
         if (golem.Definition.Kind == "RagingSpirit") hash.Add(GolemStat(playerStats, Stat.SummonRagingSpiritMeleeSplashFireDamageOnly));
         if (golem.Definition.Kind is "Skeleton" or "VaalSkeleton")
         {
