@@ -149,10 +149,10 @@ public sealed class MonsterElementalAilments
     Effect? coldTakenSpread;
     // What the client was last sent: each kind's magnitude and proliferation radius (its buff's aura art), the action
     // speed stat and the factor its walk speed carries.
-    readonly Dictionary<Kind, (int Magnitude, int Spread, uint Source)> shown = [];
+    readonly Dictionary<Kind, (int Magnitude, int Spread, uint Source, double Until)> shown = [];
     /// <summary>The BuffVisuals row each shown kind's buff went with (null: the row's own), kept by its sender so a
     /// change of radius alone keeps the art.</summary>
-    public readonly Dictionary<Kind, ushort?> ShownVisuals = [];
+    public readonly Dictionary<Kind, (uint Source, ushort? Visual)> ShownVisuals = [];
     public int SentActionSpeed;
     public double WalkFactor = 1;
 
@@ -1510,8 +1510,7 @@ public sealed class MonsterElementalAilments
     public const ushort FirstInstance = ushort.MaxValue - 2;
 
     /// <summary>The buffs to take off and put on so the client shows what applies at <paramref name="now"/>: a kind
-    /// whose strongest magnitude changed is sent again (the old one removed first, on the same instance); expired effects
-    /// are dropped.</summary>
+    /// is sent again as <see cref="PresentWithSourceAndSpread"/> says; expired effects are dropped.</summary>
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude)> Present(double now) =>
         [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
 
@@ -1532,8 +1531,8 @@ public sealed class MonsterElementalAilments
         [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude, c.Source))];
 
     /// <summary><see cref="PresentWithSource"/>, with the kind's proliferation radius (<see cref="SpreadRadius"/>). A kind
-    /// is sent again when its strongest magnitude or its radius changes; with both equal, a change of source alone is not
-    /// sent. SpreadOnly: neither the magnitude nor the source changed, so the buff keeps its art.</summary>
+    /// is sent again when its strongest magnitude or its radius changes, or when a freeze outlasts its shown timer; a change
+    /// of source alone is not sent. SpreadOnly: neither the magnitude nor the source changed, so the buff keeps its art.</summary>
     public IReadOnlyList<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread, bool SpreadOnly)> PresentWithSourceAndSpread(double now)
     {
         ExpireEffects(now);
@@ -1545,9 +1544,13 @@ public sealed class MonsterElementalAilments
             int magnitude = (int)Magnitude(kind, now);
             int radius = magnitude > 0 ? SpreadRadius(kind, now) : 0;
             bool had = shown.TryGetValue(kind, out var old);
-            if (had ? old.Magnitude == magnitude && old.Spread == radius : magnitude == 0) continue;
+            // Only a freeze is sent with a timer (as MonsterIgnites.BuffUntil): a longer one of the same magnitude keeps it on.
+            double until = kind == Kind.Freeze && magnitude > 0 && Remaining(kind, now) is > 0 and var left
+                ? now + left / Math.Max(1, expiryRate) : double.PositiveInfinity;
+            if (had ? old.Magnitude == magnitude && old.Spread == radius && !TimerEndsEarly(old.Until, until, now)
+                : magnitude == 0) continue;
             uint source = magnitude > 0 ? Active(kind, now).MaxBy(e => e.Magnitude)?.Source ?? 0 : 0;
-            if (magnitude > 0) shown[kind] = (magnitude, radius, source);
+            if (magnitude > 0) shown[kind] = (magnitude, radius, source, until);
             else
             {
                 shown.Remove(kind);
@@ -1559,4 +1562,10 @@ public sealed class MonsterElementalAilments
         if (changes is null) return [];
         return changes;
     }
+
+    /// <summary>Whether a buff whose timer runs out at <paramref name="shown"/> is due another, its effect lasting until
+    /// <paramref name="until"/>: near its end only for a gain worth a message, as a source hit again and again moves the
+    /// end each time.</summary>
+    public static bool TimerEndsEarly(double shown, double until, double now) =>
+        shown <= now ? until > now : shown - now < 1 && until - shown > .25;
 }

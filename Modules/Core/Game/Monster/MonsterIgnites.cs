@@ -104,9 +104,13 @@ public static partial class Game
     // the row's BuffVisuals EPKFiles2, the Elemental Proliferation flames (supports/aurafy/fire, large_fire), in place of
     // EPKFiles1. The aura and the plain buff are two keys, so the other one is taken off.
     static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now) =>
-        SendDotBuffLocked(player, id, set, row, player.Id, row == IgnitedBuffRow
-                ? AilmentArtVisual(player, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
-                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(player, "bleed") : null, now);
+        ShowDotBuffLocked(player, id, set, row, now, by: player);
+
+    // by: whose damage over time it is, their id and art, when not of the player whose tick shows it.
+    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now, Player by) =>
+        SendDotBuffLocked(player, id, set, row, by.Id, row == IgnitedBuffRow
+                ? AilmentArtVisual(by, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
+                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(by, "bleed") : null, now);
 
     static void SendDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, uint source, ushort? visual, double now)
     {
@@ -117,7 +121,7 @@ public static partial class Game
         ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
             Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura) });
         set.BuffAura = aura;
-        set.BuffUntil = now + set.RemainingBase(now);
+        set.BuffUntil = set.TimerEnd(now);
         set.BuffVisual = visual;
     }
 
@@ -129,8 +133,9 @@ public static partial class Game
     {
         var set = m.Ignites;
         if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
-        // Only near its end, and for a gain worth a message: a source hit again and again moves its copies' end each time.
-        bool endsEarly = set.BuffUntil - now < 1 && now + set.RemainingBase(now) - set.BuffUntil > .25;
+        // The end first: RemainingBase reads every ignite.
+        bool endsEarly = set.BuffUntil - now < 1
+            && MonsterElementalAilments.TimerEndsEarly(set.BuffUntil, set.TimerEnd(now), now);
         if (!endsEarly && set.AuraRadius(now) == set.BuffAura) return;
         SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
     }

@@ -1703,7 +1703,8 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   a wider radius still reaches the monsters beyond a stronger one's. The copy does not spread again, does not count
   as inflicting, and goes as soon as the monster is out of range or the source ends. A monster whose chill, freeze,
   shock or ignite spreads gets that buff as an aura source (0x1c1 flags bit0, radius in cells), which makes the client
-  draw BuffVisuals' EPKFiles2, the `supports/aurafy` proliferation art (live 2026-12-19: drawn on spreading ignites, chills and shocks). The receiving monster's immunity
+  draw BuffVisuals' EPKFiles2, the `supports/aurafy` proliferation art (live 2026-12-19: drawn on spreading ignites,
+  chills and shocks). A corpse's ignite spreads without the buff, which goes at death. The receiving monster's immunity
   to the kind counts; its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
   copy (not verified). A spread chill keeps Glacial Wave's effects, as the wiki says effects built into an ailment
   spread with it (not verified for Glacial Wave). A reflected ailment spreading from the player is not modelled.
@@ -1714,14 +1715,15 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   "largest" follows the shock calculator (not verified). Every living hostile monster that can be ignited, in reach of
   one (corpses included, `MonsterIgnites.Spreads`), burns with the strongest at its damage per second until it ends
   (`MonsterIgnites.Proliferated`); the copy competes with its own ignites, does not spread and is not a new ignite.
-  A monster that starts burning from it gets the ignited buff (0x1c1 row 0). A killing hit's ignite is not put on
+  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner. The buff is sent
+  again when its radius changes, and once within a second of its timer's end when the monster burns on. A killing hit's ignite is not put on
   the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
   (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the
 effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude or its proliferation
-radius (`PresentWithSourceAndSpread`: the widest spreading one's, 0 for none) changes; with both equal, a change of
-source alone is not sent. It goes as BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), with who
+radius (`PresentWithSourceAndSpread`: the widest spreading one's, 0 for none) changes, or when a freeze outlasts the
+timer it was shown with (within a second of that timer's end); a change of source alone is not sent. It goes as BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), with who
 inflicted it as source. `AreaBuffs` keys a buff by entity, row, source and aura source or not, and picks its wire instance:
 - Same key (a new magnitude, or a radius 20 → 10): the clear and the set in one frame become one 0x1c1 on the existing
   instance, no 0x1c2.

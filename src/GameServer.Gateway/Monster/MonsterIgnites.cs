@@ -475,6 +475,10 @@ public sealed class MonsterIgnites
     /// <summary>When the shown buff's timer runs out, on the area's clock.</summary>
     public double BuffUntil;
 
+    /// <summary>When a buff sent now (<see cref="RemainingBase"/>) stops showing: the client counts it down at the
+    /// monster's expiry rate, and AreaBuffs drops its row after the sent seconds, which is earlier under a slower rate.</summary>
+    public double TimerEnd(double now) => now + RemainingBase(now) / Math.Max(1, expiryRate);
+
     /// <summary>The BuffVisuals row the shown buff went with, kept so a radius-only refresh keeps its art.</summary>
     public ushort? BuffVisual;
 

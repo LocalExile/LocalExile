@@ -1151,7 +1151,7 @@ public static partial class Game
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
-            ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
+            ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by: best.Value.Owner ?? player);
         }
     }
 
@@ -2190,11 +2190,12 @@ public static partial class Game
         {
             if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
             if (added is null) continue;
-            // The art of who inflicted it, not of whoever drives the area's tick.
-            if (!spreadOnly || !ailments.ShownVisuals.TryGetValue(kind, out ushort? visual))
-                visual = ailments.ShownVisuals[kind] = AilmentArtVisual(AreaPlayer(player, source) ?? player,
-                    kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" });
-            SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now), visual, spread);
+            // The art of who inflicted it, not of whoever drives the area's tick; an inflicter who left keeps what it showed.
+            var by = source == 0 ? player : AreaPlayer(player, source);
+            if (!ailments.ShownVisuals.TryGetValue(kind, out var art) || art.Source != source || !spreadOnly && by is not null)
+                art = ailments.ShownVisuals[kind] = (source, by is null ? null : AilmentArtVisual(by,
+                    kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
+            SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now), art.Visual, spread);
         }
     }
 
