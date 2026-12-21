@@ -119,7 +119,9 @@ public static partial class Game
         if (set.Buff is ushort shown && (wasAura != aura > 0 || wasAura && (shown != row || set.BuffSource != source)))
             player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: wasAura);
         ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
-            Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura), ExpiryRate = set.ExpiryRate });
+            Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura),
+                // Only an ignite's timer is corrected when the rate changes (RefreshIgniteAuraLocked).
+                ExpiryRate = row == IgnitedBuffRow ? set.ExpiryRate : 1 });
         set.BuffAura = aura;
         (set.BuffUntil, set.BuffRate) = (set.Until, set.ExpiryRate);
         set.BuffVisual = visual;
@@ -127,13 +129,14 @@ public static partial class Game
 
     /// <summary>Sends a burning monster's ignited buff again when its proliferation radius changed (a spreading ignite
     /// started or ran out under a longer one), so the aura art follows it, and when its timer is off (a copy that burns
-    /// longer came while it was showing, or the monster's debuff expiry rate changed). The buff keeps the source and art it
-    /// was shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied: their ends count.</summary>
+    /// longer came or went while it was showing, or the monster's debuff expiry rate changed). The buff keeps the
+    /// source and art it was shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied:
+    /// their ends count.</summary>
     static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
     {
         var set = m.Ignites;
         if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
-        if (set.BuffRate == set.ExpiryRate && !MonsterElementalAilments.TimerEndsEarly(set.BuffUntil, set.Until, now)
+        if (set.BuffRate == set.ExpiryRate && !MonsterElementalAilments.TimerOff(set.BuffUntil, set.Until, now)
             && set.AuraRadius(now) == set.BuffAura) return;
         SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
     }

@@ -1547,7 +1547,7 @@ public sealed class MonsterElementalAilments
             double until = kind == Kind.Freeze && magnitude > 0 && Remaining(kind, now) is > 0 and var left
                 ? now + left / expiryRate : double.PositiveInfinity;
             if (had ? old.Magnitude == magnitude && old.Spread == radius
-                    && !(kind == Kind.Freeze && (old.Rate != expiryRate || TimerEndsEarly(old.Until, until, now)))
+                    && !(kind == Kind.Freeze && (old.Rate != expiryRate || TimerOff(old.Until, until, now)))
                 : magnitude == 0) continue;
             uint source = magnitude > 0 ? Active(kind, now).MaxBy(e => e.Magnitude)?.Source ?? 0 : 0;
             if (magnitude > 0) shown[kind] = (magnitude, radius, source, until, expiryRate);
@@ -1564,8 +1564,8 @@ public sealed class MonsterElementalAilments
     }
 
     /// <summary>Whether a buff whose timer runs out at <paramref name="shown"/> is due another, its effect lasting until
-    /// <paramref name="until"/>: when it is off by over a second, or by less near its end. A source hit again and again
-    /// moves the end each time, so not for every gain.</summary>
-    public static bool TimerEndsEarly(double shown, double until, double now) =>
-        until - shown > (shown - now < 1 ? .25 : 1);
+    /// <paramref name="until"/>: when it is off by over a second either way, or by less near its end. A source hit again
+    /// and again moves the end each time, so not for every change.</summary>
+    public static bool TimerOff(double shown, double until, double now) =>
+        Math.Abs(until - shown) > (Math.Min(shown, until) - now < 1 ? .25 : 1);
 }

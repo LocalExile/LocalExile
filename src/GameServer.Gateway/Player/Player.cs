@@ -2227,8 +2227,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>When the Elemental Overload indicator's window ends (last crit + 8 s); the player tick removes the buff
     /// then, as the client does not expire this invisible buff itself.</summary>
     public double ElementalOverloadBuffUntil;
-    /// <summary>The lowest of the buff instances NextBuff never hands out: the rules keep these for buffs that always
-    /// use the same instance on their object (MonsterElementalAilments.Instance is the top three).</summary>
+    /// <summary>The lowest of the buff instances NextBuff never hands out: kept free for buffs that always use the
+    /// same instance on their object (the top three are MonsterElementalAilments.Instance's marks, on no wire).</summary>
     public const ushort FixedBuffInstances = ushort.MaxValue - 7;
     public uint PlayerMaxLife => Pools.Life;
     /// <summary>The shared Life reservation owner's latest usable cap. Full maximum Life is unchanged.</summary>

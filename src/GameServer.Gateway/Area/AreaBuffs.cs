@@ -193,8 +193,8 @@ public sealed class AreaBuffs(GameArea area)
             writtenByEntity.Remove(key.Entity);
     }
 
-    /// <summary>The next buff instance of the area, for every entity in it. It wraps back to 1 below the monster ailments'
-    /// fixed instances (MonsterElementalAilments.FirstInstance) and never hands out 0.</summary>
+    /// <summary>The next buff instance of the area, for every entity in it. It wraps back to 1 below the range
+    /// kept free since MonsterElementalAilments.FirstInstance and never hands out 0.</summary>
     public ushort Next
     {
         get { lock (gate) return next; }
@@ -473,7 +473,8 @@ public sealed class AreaBuffs(GameArea area)
             if (double.IsFinite(entry.Ends)) expiries.Enqueue((key, entry.Instance), entry.Ends);
     }
 
-    static double CountdownRate(Buff buff) => (buff.F6c is > 0 and var rate ? rate : 1) * buff.ExpiryRate;
+    static double CountdownRate(Buff buff) => (buff.F6c is > 0 and var rate ? rate : 1)
+        * (buff.ExpiryRate is > 0 and < double.PositiveInfinity and var expiry ? expiry : 1);
 
     public void Publish()
     {

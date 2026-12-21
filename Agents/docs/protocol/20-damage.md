@@ -1717,7 +1717,7 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   (`MonsterIgnites.Proliferated`); the copy competes with its own ignites, does not spread and is not a new ignite.
   A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner (a minion's
   names none: from whom its monster's buff names). The buff is sent again when its radius or the monster's debuff expiry
-  rate changes, and when the monster burns on past its timer (by over 1 s, or by 0.25 s in the timer's last second).
+  rate changes, and when its timer is off (by over 1 s, or by 0.25 s in the last second).
   A killing hit's ignite is not put on the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
   (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
