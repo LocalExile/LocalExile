@@ -48,6 +48,9 @@ public static partial class Game
         TraumaStacks,
         PlayerBurning,
         AuraSummary,
+        LifetapActive,
+        ArcaneSurge,
+        FireDotInspiration,
         Count
     }
 
@@ -206,6 +209,9 @@ public static partial class Game
             SkillDynamicKey.CombatRush => CombatRushToken(player, AreaTime(player)),
             SkillDynamicKey.Bladestorm => BladestormToken(player),
             SkillDynamicKey.InspirationCharges => player.SupportGems.InspirationCharges,
+            SkillDynamicKey.LifetapActive => Lifetap.ActiveAt(player, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.ArcaneSurge => ArcaneSurgeActive(player, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.FireDotInspiration => ActiveInspirationCharges(player, AreaTime(player)),
             SkillDynamicKey.ElusiveActive => ElusiveFactor(player) > 0 ? 1 : 0,
             SkillDynamicKey.NightbladeElusive => NightbladeElusiveMultiplier(player),
             SkillDynamicKey.LivingSpectres => LivingSummons(player, "Spectre", AreaTime(player)),

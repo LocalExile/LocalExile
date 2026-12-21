@@ -935,15 +935,34 @@ public static partial class Game
     }
 
     // The skill popup reads the per-minute burn separately from the hit. Scorching Ray shows one stage.
-    static void AddFireDotDisplay(Player player, string? effect, IReadOnlyDictionary<uint, int> caster,
-        IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
+    static void AddFireDotDisplay(Player player, ushort id, SupportedGem gem, string? effect,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
     {
+        if (!IsScorchingRay(effect) && !IsRighteousFireEffect(effect) && effect is not ("FireTrap" or "FireTrapAltX")) return;
+        bool totem = own.GetValueOrDefault(Stat.IsTotem) != 0;
+        double now = AreaTime(player);
         uint key = Stat.IntermediaryFireSkillDotAreaDamageToDealPerMinute;
         double dps;
         if (IsScorchingRay(effect))
         {
             key = Stat.IntermediaryFireSkillDotDamageToDealPerMinute;
-            dps = ScorchingRayDps(caster, own, stats, duration: 1, elapsed: 0, pact: 1);
+            if (totem)
+            {
+                var proxy = TotemCasterStats(caster);
+                dps = TotemScorchingRayDps(player, own, proxy, MergeSkillStats(proxy, own), 1, 1, now);
+            }
+            else
+                dps = ScorchingRayDps(caster, own, stats, duration: 1, elapsed: 0, pact: 1)
+                    * ScorchingRaySupportFactor(player, now, caster, own, stats);
+        }
+        else if (totem && IsRighteousFireEffect(effect))
+        {
+            if (!IsRighteousFireTotem(effect) || TotemVariety(player, gem.Effect, own) is not { } variety) return;
+            // Before placement, evaluate defensive auras at the caster's position.
+            var at = player.Walk.Position(now);
+            var placement = TotemPlacementStats(player, gem.Effect, gem.Level, variety, at, own, SupportedStats(player, id));
+            uint shield = HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, at, now).MaxEnergyShield : 0;
+            dps = RighteousFireTotemDamage(caster, own, placement.Life, shield, 1).Damage.DamagePerSecond;
         }
         else if (IsRighteousFireEffect(effect))
         {
@@ -951,12 +970,16 @@ public static partial class Game
             double basis = (PoolDamage(Stat.MaximumLife, Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute)
                 + PoolDamage(Stat.MaximumEnergyShield, Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute)
                 + PoolDamage(Stat.MaximumMana, Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute)) / 6000d;
-            double scaled = RighteousFireEnemyDps(player, basis, caster, own);
+            double scaled = RighteousFireEnemyDps(player, basis, caster, own) * FireDotSupportFactor(player, now, own);
             dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, scaled, 1)).DamagePerSecond;
         }
-        else if (effect is "FireTrap" or "FireTrapAltX")
-            dps = FireSpellGroundDps(player, own, caster, stats, 1, own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute), trap: true);
-        else return;
+        else
+        {
+            var proxy = TotemCasterStats(caster);
+            double skitterMore = Math.Max(0, 1 + proxy.GetValueOrDefault(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
+            dps = PlacedBurnDamage(player, own, proxy, proxy, PlacedKind(gem).Mine, fireTrap: true,
+                skitterMore, damageMore: 1, now).DamagePerSecond;
+        }
         if (dps > 0) stats[key] = (int)Math.Min(int.MaxValue, Math.Round(dps * 60));
     }
 
@@ -979,7 +1002,7 @@ public static partial class Game
         var stats = new SkillStatMap(basePlayerStats, tracker);
         MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
             LightningCostShock(player, costScope, playerStats, own));
-        AddFireDotDisplay(player, skills.EffectId(effect), characterInputs, own, stats);
+        AddFireDotDisplay(player, id, supported, skills.EffectId(effect), characterInputs, own, stats);
         // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
         // read off_hand_total_base_weapon_attack_duration_ms 0, and Shield Charge's end-of-charge attack never finished
         // (Frida 2026-11-01, 11-skills.md "Shield Charge"). Its base time is the gem's own AttackTime.

@@ -315,7 +315,12 @@ public static partial class Game
             Since(ref area, player.RecentEvents.NextSkillCritExpiry(AreaNow()), AreaNow());
         if (Tracks(SkillDynamicKey.CombatRush))
             Since(ref area, player.CombatRushUntil, AreaNow());
-        if (Tracks(SkillDynamicKey.InspirationCharges) && player.SupportGems.InspirationCharges > 0)
+        if (Tracks(SkillDynamicKey.LifetapActive))
+            Since(ref area, player.Lifetap.Until, AreaNow());
+        if (Tracks(SkillDynamicKey.ArcaneSurge))
+            Since(ref area, player.SupportGems.ArcaneSurgeAt(AreaNow()).Until, AreaNow());
+        if ((Tracks(SkillDynamicKey.InspirationCharges) || Tracks(SkillDynamicKey.FireDotInspiration))
+            && player.SupportGems.InspirationCharges > 0)
             Since(ref area, player.SupportGems.InspirationUntil, AreaNow());
         if (Tracks(SkillDynamicKey.ElusiveActive) || Tracks(SkillDynamicKey.NightbladeElusive))
             Since(ref resource, ElusiveNextChangeAt(player, ResourceNow()), ResourceNow());

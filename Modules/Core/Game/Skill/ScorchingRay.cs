@@ -115,6 +115,18 @@ public static partial class Game
             channellingSpellModifiers: Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0).DamagePerSecond;
     }
 
+    static double ScorchingRaySupportFactor(Player player, double now, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> stats)
+    {
+        double more = FireDotSupportFactor(player, now, own);
+        int surge = own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+        if (surge != 0 && stats.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0
+            && (caster.GetValueOrDefault(Stat.HasArcaneSurge) != 0
+                || SkillDynamic.RecordBool(SkillDynamicKey.ArcaneSurge, ArcaneSurgeActive(player, now))))
+            more *= Math.Max(0, 1 + surge / 100d);
+        return more;
+    }
+
     static void PayScorchingRayPulse(Player player, AimedPulseChannel channel, int effect, int action,
         double interval, double elapsed, double pact)
     {
@@ -133,11 +145,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
-            dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault)
-                * InspirationElementalDamageFactor(player, own);
-            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0
-                && (playerStats.GetValueOrDefault(Stat.HasArcaneSurge) != 0 || ArcaneSurgeActive(player, now)))
-                dps *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+            dps *= ScorchingRaySupportFactor(player, now, playerStats, own, stats);
             var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
             if (!area.Beams.TryGetValue(player, out var beam) || !ReferenceEquals(beam.Channel, channel))
             {
