@@ -37,18 +37,24 @@ static partial class MavenEncounter
     internal const double FrostVolleyFirstShotSeconds = 1.1;   // epic_barrage_01 contact (monster_contacts: 1100 ms)
     internal const double FrostVolleyShotInterval = 0.15;      // dev value: spacing of the 16 shots inside the cast
     internal const double OrbTrackAngularSpeed = OrbitAngularSpeed; // same angular speed as the rotating arena rings
-    // The two tracks follow the arena's own ring bands (reference: frost orbs ride the decorative ring inside the
-    // outer rim and the inner ring on the arena floor; inner/outer radius ratio ~0.7 in the reference shot).
-    internal const int OrbOuterTrackRadius = 100;              // outer track, just inside the arena rim
-    internal const int OrbInnerTrackRadius = 72;               // inner track on the floor
+    // Both tracks ride the walkable arena floor (the combat disc reaches r~84-90; beyond that the outer platform
+    // ring starts, so 100/72 still looked too wide in game). Inner/outer ratio stays ~0.7 as in the reference shot.
+    internal const int OrbOuterTrackRadius = 84;               // outer track at the floor edge
+    internal const int OrbInnerTrackRadius = 58;               // inner track on the floor
     internal const double OrbDetonationDelay = 1.0;            // video: about 1 s after the player comes close
-    internal const double OrbContactRadius = 6.0;              // dev value: how close a player arms the explosion
+    internal const double OrbContactRadius = 6.0;              // inner track: how close a player arms the explosion
+    internal const double OrbOuterContactRadius = 12.0;        // outer track: collision volume doubled (user request)
     internal const double OrbExplosionRadius = 7.0;            // dev value: blast radius of the orb explosion
     internal const int OrbMaxCount = 48;                       // safety cap: three volleys of 16
     internal const double OrbEdgeMinRadius = 50;               // dev value: ends nearer the centre are not the arena edge
     internal const int PlatformRadius = 20;           // dev value: the two outer platforms' safe radius
     internal const int MemoryMarkerRadius = 34;       // dev value: how far from centre the sector markers sit
     internal const double BlastSeconds = 4.0;         // 11726 CastTime 4000
+    // A spawned monster's animated object starts on its default_animation; sml_projectile.ao defaults to "projectile"
+    // (the blue comet), so the orb has to be told to play its idle clip (1-based rig order in
+    // brain/mb/volatile_projectile/rig.amd: 1 death, 2 enraged_idle, 3 enraged_spellcast, 4 idle, 5 impact,
+    // 6 projectile, 7 spellcast), which is the round volatile orb with crackling arcs shown in the reference.
+    internal const uint OrbIdleClip = 4;
     internal const double NucleusResumeGraceSeconds = 2.5; // breather after the blast before the Nucleus attacks again
     // No added lead-in: the Brain Blast channel (11726, 4 s) starts on the tick the Maven's bar empties, with the
     // ring halting, the outer platforms opening/flashing golden and the Nucleus teleporting to the arena centre.
@@ -80,6 +86,8 @@ static partial class MavenEncounter
         public double Angle;
         /// <summary>Outer track: clockwise; inner track: counter-clockwise.</summary>
         public bool OuterTrack;
+        /// <summary>0x1b2 idle clip has been sent for this orb since it was (re)bound in this module instance.</summary>
+        public bool IdleClipSent;
     }
 
     internal sealed class Well
@@ -444,6 +452,9 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 "0x02c9 MavenBossFightRules ring spin state");
             if (bound.BlastRunning && MavenArena.Of(player) is { } arena)
                 await arena.SetOuterPlatforms(player, true);
+            foreach (uint orbId in bound.Orbs.Keys)
+                await Send(player, InstanceProtocol.AnimationUpdate(orbId, 0, MavenEncounter.OrbIdleClip, 1),
+                    $"0x1b2 frost orb {orbId:x} idle clip");
         }
 
         // The memory sequence belongs to this controller, so restore its visible progress without starting a second
@@ -2412,6 +2423,13 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 s.Orbs.Remove(oid);
                 continue;
             }
+            if (!orbState.IdleClipSent)
+            {
+                orbState.IdleClipSent = true;
+                foreach (var peer in Present())
+                    await Send(peer, InstanceProtocol.AnimationUpdate(oid, 0, MavenEncounter.OrbIdleClip, 1),
+                        $"0x1b2 frost orb {oid:x} idle clip");
+            }
             var at = orb.Walk.Position(now);
 
             if (orbState.Phase == MavenEncounter.OrbPhase.Detonating)
@@ -2441,8 +2459,10 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                 continue;
             }
 
+            double contact = orbState.OuterTrack
+                ? MavenEncounter.OrbOuterContactRadius : MavenEncounter.OrbContactRadius;
             var target = Watchers().MinBy(p => Distance(at, p.Walk.Position(now)));
-            if (target is not null && Distance(at, target.Walk.Position(now)) <= MavenEncounter.OrbContactRadius)
+            if (target is not null && Distance(at, target.Walk.Position(now)) <= contact)
             {
                 // Armed: the orb stops where it is (no slide is sent while it is armed) and explodes
                 // OrbDetonationDelay later at this cell.

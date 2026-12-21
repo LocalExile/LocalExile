@@ -349,8 +349,10 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 
 - 球**不再追踪玩家**（移除 Chasing/AwakenOrbs/闪电爆炸）：`OrbPhase { Orbiting, Detonating }`；玩家进入 `OrbContactRadius = 6` 后球原地停住，`OrbDetonationDelay = 1.0 s` 后在锁定位置爆炸（冰霜 2600–3900 开发值 + 5%/20% 穿透 + 冰缓）。
 - 双轨：16 发冰霜弹幕按 16 个均匀槽位向外射出（随机起始角 `FrostVolleyBaseAngle`，`LaunchMonsterProjectile` 指定瞄准点，不再朝玩家）；弹体落到场地边缘后 `SpawnFrostOrb` 按落点方向吸附到最近槽位：偶数槽 = **外轨 `OrbOuterTrackRadius = 84`，顺时针**；奇数槽 = **内轨 `OrbInnerTrackRadius = 58`，逆时针**；两轨角速度均为 `OrbTrackAngularSpeed = OrbitAngularSpeed`（π/16 rad/s，与场地环轨道同速）。
+- 接触引爆半径：内轨 `OrbContactRadius = 6`，外轨 `OrbOuterContactRadius = 12`（外轨碰撞体积加倍，用户要求：球模型视觉体积大于 6 格，玩家贴近球心时 6 格判定不触发）；近身停 1 s（`OrbDetonationDelay`）后在锁定位置爆炸，爆炸半径 `OrbExplosionRadius = 7`。
 - 落点必须精确：`SpawnFrostOrb` 用 `MonsterPlacement.Established` 直接按坐标生成，不走 `Layout.Near()`。`Near` 会把非东西楔形方向的外轨落点吸附到可行走地面边缘（约 r≈90）导致扎堆，看起来像另一条内轨。
-- 球体外观：沿用 `MavenNucleus.OrbVariety = Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon`（Volatile Core，ACT `TheCollectorBrainOrbitDaemon.act` → `brain/projectiles/sml_projectile.ao` 的 `idle`：圆形蓝电球 + 电弧 + orb trail，与参考图一致）。曾试改为 `TheMavenMapChillOrb`（`buff_orbs.ao` 的六边环水晶球）被用户否决，已换回。
+- 球体外观：`MavenNucleus.OrbVariety = Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon`（Volatile Core，ACT `TheCollectorBrainOrbitDaemon.act` → `brain/projectiles/sml_projectile.ao` 的 `idle`：圆形蓝电球 + 电弧 + orb trail，与参考图一致）。曾试 `TheMavenMapChillOrb`（`buff_orbs.ao` 六边环水晶球）被用户否决，已换回。
+- 生成的怪物实体默认播 AO 的 `default_animation`（`sml_projectile.ao` 是 `projectile`，即蓝色彗星火团）；`MavenFight` 在 `TickOrbs` 首次见到球时（`OrbState.IdleClipSent`）和 `OnBound` 对回归玩家补发 `0x1b2 AnimationUpdate(oid, 0, OrbIdleClip = 4, 1)` 强制播 `idle`（rig.amd 1-based 顺序：1 death、2 enraged_idle、3 enraged_spellcast、4 idle、5 impact、6 projectile、7 spellcast）。
 - 半径按用户对照参考图实机迭代收小：外轨 131 → 110 → 100 → **84**，内轨 86 → 72 → **58**（内/外比保持约 0.7）。100/72 时实机截图中外轨球已落到外平台环带上、内轨仍偏外，因此两条轨道都收进可行走地面（战斗圆盘半径约 84–90）：外轨贴地面边缘，内轨在地面环带中部。
 
 #### 竞技场环平台与旋转机制（2026-12-20 八轮，十轮修正）
