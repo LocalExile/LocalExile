@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Diagnostics;
@@ -34,7 +35,7 @@ public sealed class SaveDatabase : IDisposable
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
     static readonly ConcurrentDictionary<Type, bool> StatelessConfiguratorTargets = new();
-    readonly Dictionary<(string Sql, MethodInfo? Configurator), SqliteCommand> _preparedCommands = new();
+    readonly Dictionary<(string Sql, MethodInfo? Configurator), (SqliteCommand Command, ConfiguredParameter[] Configured)> _preparedCommands = new();
     readonly Dictionary<SqliteCommand, PreparedCheckoutState> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
     bool _disposed;
 
@@ -379,13 +380,21 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
-    internal sealed class PreparedCheckoutState(string sql, System.Reflection.MethodInfo? configurator, bool poolable, SqliteCommand command, int configuredParameterCount)
+    internal readonly record struct ConfiguredParameter(
+        SqliteParameter Parameter,
+        string Name,
+        SqliteType Type,
+        int Size,
+        ParameterDirection Direction,
+        bool IsNullable);
+
+    internal sealed class PreparedCheckoutState(string sql, MethodInfo? configurator, bool poolable, SqliteCommand command, ConfiguredParameter[] configured)
     {
         public readonly string Sql = sql;
-        public readonly System.Reflection.MethodInfo? Configurator = configurator;
+        public readonly MethodInfo? Configurator = configurator;
         public readonly bool Poolable = poolable;
         public readonly SqliteCommand Command = command;
-        public readonly int ConfiguredParameterCount = configuredParameterCount;
+        public readonly ConfiguredParameter[] Configured = configured;
         public volatile bool Returned;
         public volatile bool Discarded;
     }
@@ -443,13 +452,16 @@ public sealed class SaveDatabase : IDisposable
             var configurator = configureParameters?.Method;
             var key = (sql, configurator);
             SqliteCommand command;
+            ConfiguredParameter[] configured;
             if (poolable && _preparedCommands.Remove(key, out var cached))
             {
-                command = cached;
+                command = cached.Command;
+                configured = cached.Configured;
             }
             else
             {
                 command = _db.CreateCommand();
+                configured = [];
                 try
                 {
                     command.CommandText = sql;
@@ -458,20 +470,29 @@ public sealed class SaveDatabase : IDisposable
                     if (poolable)
                     {
                         if (!string.Equals(command.CommandText, sql, StringComparison.Ordinal)
+                            || command.CommandType != CommandType.Text
                             || command.CommandTimeout != _db.DefaultTimeout)
                         {
                             poolable = false;
                         }
                         else
                         {
-                            var configured = command.Parameters;
-                            for (int i = 0; i < configured.Count; i++)
+                            var parameters = command.Parameters;
+                            int count = parameters.Count;
+                            if (count > 0)
                             {
-                                if (configured[i].Value is not null and not DBNull)
+                                var snapshot = new ConfiguredParameter[count];
+                                for (int i = 0; i < count; i++)
                                 {
-                                    poolable = false;
-                                    break;
+                                    var p = parameters[i];
+                                    if (p.Value is not null and not DBNull)
+                                    {
+                                        poolable = false;
+                                        break;
+                                    }
+                                    snapshot[i] = new ConfiguredParameter(p, p.ParameterName, p.SqliteType, p.Size, p.Direction, p.IsNullable);
                                 }
+                                if (poolable) configured = snapshot;
                             }
                         }
                     }
@@ -484,7 +505,7 @@ public sealed class SaveDatabase : IDisposable
                 }
             }
             command.Transaction = _tx;
-            var state = new PreparedCheckoutState(sql, configurator, poolable, command, command.Parameters.Count);
+            var state = new PreparedCheckoutState(sql, configurator, poolable, command, configured);
             _checkedOutPrepared[command] = state;
             return new(this, state);
         }
@@ -501,18 +522,41 @@ public sealed class SaveDatabase : IDisposable
             var command = state.Command;
             command.Transaction = null;
             var parameters = command.Parameters;
-            bool broken = parameters.Count < state.ConfiguredParameterCount
-                || !string.Equals(command.CommandText, state.Sql, StringComparison.Ordinal);
+            var configured = state.Configured;
+            bool broken = !state.Poolable
+                || state.Discarded
+                || _disposed
+                || command.CommandType != CommandType.Text
+                || !string.Equals(command.CommandText, state.Sql, StringComparison.Ordinal)
+                || parameters.Count < configured.Length;
+            if (!broken)
+            {
+                for (int i = 0; i < configured.Length; i++)
+                {
+                    var actual = parameters[i];
+                    var expected = configured[i];
+                    if (!ReferenceEquals(actual, expected.Parameter)
+                        || !string.Equals(actual.ParameterName, expected.Name, StringComparison.Ordinal)
+                        || actual.SqliteType != expected.Type
+                        || actual.Size != expected.Size
+                        || actual.Direction != expected.Direction
+                        || actual.IsNullable != expected.IsNullable)
+                    {
+                        broken = true;
+                        break;
+                    }
+                }
+            }
             if (!broken)
             {
                 command.CommandTimeout = _db.DefaultTimeout;
-                while (parameters.Count > state.ConfiguredParameterCount)
+                while (parameters.Count > configured.Length)
                     parameters.RemoveAt(parameters.Count - 1);
-                for (int i = 0; i < parameters.Count; i++)
+                for (int i = 0; i < configured.Length; i++)
                     parameters[i].Value = DBNull.Value;
             }
-            if (broken || !state.Poolable || state.Discarded || _disposed || _preparedCommands.Count >= 64
-                || !_preparedCommands.TryAdd((state.Sql, state.Configurator), command))
+            if (broken || _preparedCommands.Count >= 64
+                || !_preparedCommands.TryAdd((state.Sql, state.Configurator), (command, configured)))
                 command.Dispose();
         }
     }
@@ -548,7 +592,7 @@ public sealed class SaveDatabase : IDisposable
         lock (_gate)
         {
             _disposed = true;
-            foreach (var command in _preparedCommands.Values) command.Dispose();
+            foreach (var entry in _preparedCommands.Values) entry.Command.Dispose();
             _preparedCommands.Clear();
             foreach (var state in _checkedOutPrepared.Values)
             {

@@ -122,8 +122,6 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         }
     }
 
-    /// <summary>Copies a binary (and optional .pdb) directly on disk into this context's immutable copy directory
-    /// without allocating managed byte arrays.</summary>
     static void ClearReadOnly(string path)
     {
         try
@@ -135,6 +133,8 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         catch { }
     }
 
+    /// <summary>Copies a binary (and optional .pdb) directly on disk into this context's immutable copy directory
+    /// without allocating managed byte arrays.</summary>
     internal (string DllPath, string? PdbPath) CopyBinary(string sourceDll, string? sourcePdb = null)
     {
         lock (copyGate)
