@@ -28,7 +28,8 @@ public static partial class Game
     static readonly RuleTable<GameArea, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> HostileGrounds = new();
 
     // Chunked 32×32 spatial index for static HostileGrounds + compact dynamic/consecrated/fire subsets, lazily synced
-    // only on ground mutation (spawn, expiry, or movement) so steady 30 Hz ticks query only nearby chunks in O(1).
+    // only on ground mutation (spawn, expiry, or removal; dynamic/moving grounds are read live) so steady 30 Hz ticks
+    // query only nearby chunks in O(1).
     sealed class HostileGroundIndex
     {
         const int Shift = 5;
@@ -47,10 +48,11 @@ public static partial class Game
         int syncedMutation = -1;
         int syncedCount = -1;
 
-        public bool NeedsSync(int liveCount) => syncedMutation != MutationCount || syncedCount != liveCount;
+        public bool NeedsSync(int liveCount) => syncedMutation != Volatile.Read(ref MutationCount) || syncedCount != liveCount;
 
         public void Sync(ConcurrentDictionary<uint, MonsterPlacedObjects.Ground> grounds, ushort fireRow, ushort consecrationRow)
         {
+            int startMutation = Volatile.Read(ref MutationCount);
             foreach (var list in StaticChunks.Values) { list.Clear(); pool.Push(list); }
             StaticChunks.Clear();
             foreach (var list in ConsecratedChunks.Values) { list.Clear(); pool.Push(list); }
@@ -62,8 +64,10 @@ public static partial class Game
             NextExpiry = double.PositiveInfinity;
             HasDynamic = false;
             HasConsecrated = false;
+            int visited = 0;
             foreach (var ground in grounds.Values)
             {
+                visited++;
                 if (ground.Until < NextExpiry) NextExpiry = ground.Until;
                 bool isDynamic = ground.Motion is not null || ground.AttachedTo is not null
                     || ground.BuffRow == DistantMemory.QuicksandBuff;
@@ -89,8 +93,8 @@ public static partial class Game
                 }
                 if (fireRow != 0 && ground.BuffRow == fireRow) Fire.Add(ground);
             }
-            syncedMutation = MutationCount;
-            syncedCount = grounds.Count;
+            syncedMutation = startMutation;
+            syncedCount = visited;
         }
 
         void AddToChunk(Dictionary<long, List<MonsterPlacedObjects.Ground>> chunks, MonsterPlacedObjects.Ground g)
@@ -743,35 +747,39 @@ public static partial class Game
                     bool mutated = false;
                     var dynamicCopy = t_groundCandidates ??= [];
                     dynamicCopy.Clear();
-                    lock (groundIndex.Gate)
+                    try
                     {
-                        for (int di = 0; di < groundIndex.Dynamic.Count; di++) dynamicCopy.Add(groundIndex.Dynamic[di]);
+                        lock (groundIndex.Gate)
+                        {
+                            for (int di = 0; di < groundIndex.Dynamic.Count; di++) dynamicCopy.Add(groundIndex.Dynamic[di]);
+                        }
+                        for (int di = 0; di < dynamicCopy.Count; di++)
+                        {
+                            var stale = dynamicCopy[di];
+                            if (!grounds.TryGetValue(stale.Id, out var ground)) { mutated = true; continue; }
+                            if (now < ground.Until && (ground.AttachedTo is not { } source || !source.WorldHidden && source.Hostile && MonsterPresent(player, ground.Owner, source)) && (ground.BuffRow != DistantMemory.QuicksandBuff
+                                || area.Monsters.GetValueOrDefault(ground.Owner) is { Dead: false, Life: > 0 }))
+                            {
+                                MoveHostileGround(player, grounds, ground, now, bytes,
+                                    moveTargets ??= [.. AreaPlayers(player)]);
+                                continue;
+                            }
+                            if (!grounds.TryRemove(ground.Id, out _)) continue;
+                            mutated = true;
+                            if (!ground.Drawn) continue;
+                            if (area.Owned)
+                            {
+                                if (!ground.UsesEffectObject) area.Delta.Add(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
+                                area.Delta.RemoveSharedObject(ground.Id, InstanceProtocol.RemoveObject(ground.Id));
+                            }
+                            else
+                            {
+                                if (!ground.UsesEffectObject) bytes.World(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
+                                bytes.Remove(ground.Id);
+                            }
+                        }
                     }
-                    for (int di = 0; di < dynamicCopy.Count; di++)
-                    {
-                        var stale = dynamicCopy[di];
-                        if (!grounds.TryGetValue(stale.Id, out var ground)) { mutated = true; continue; }
-                        if (now < ground.Until && (ground.AttachedTo is not { } source || !source.WorldHidden && source.Hostile && MonsterPresent(player, ground.Owner, source)) && (ground.BuffRow != DistantMemory.QuicksandBuff
-                            || area.Monsters.GetValueOrDefault(ground.Owner) is { Dead: false, Life: > 0 }))
-                        {
-                            MoveHostileGround(player, grounds, ground, now, bytes,
-                                moveTargets ??= [.. AreaPlayers(player)]);
-                            continue;
-                        }
-                        if (!grounds.TryRemove(ground.Id, out _)) continue;
-                        mutated = true;
-                        if (!ground.Drawn) continue;
-                        if (area.Owned)
-                        {
-                            if (!ground.UsesEffectObject) area.Delta.Add(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
-                            area.Delta.RemoveSharedObject(ground.Id, InstanceProtocol.RemoveObject(ground.Id));
-                        }
-                        else
-                        {
-                            if (!ground.UsesEffectObject) bytes.World(ground.Id, InstanceEntities.GroundEffectUpdate(ground.Id, 0, 0f));
-                            bytes.Remove(ground.Id);
-                        }
-                    }
+                    finally { dynamicCopy.Clear(); }
                     if (mutated) MarkHostileGroundsChanged(area);
                 }
             }

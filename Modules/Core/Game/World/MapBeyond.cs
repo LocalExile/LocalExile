@@ -312,87 +312,92 @@ public static partial class MapBeyond
     {
         var state = area.State!;
         bool changed = false;
-
-        // 1. Drain queued non-Beyond kills -> spawn blood orbs & merge clusters of 4.
-        if (!state.BossSpawned && !area.Kills.IsEmpty)
+        try
         {
-            double radius = MergeRadius(player);
-            double chance = state.InvasionOnly ? 0
-                : PortalChance(AreaStat(player, Stat.MapBeyondPortalChancePlusPct) + AreaStat(player, Stat.MapMonsterBeyondPortalChancePlusPct));
-
-            int rareInvasion = AreaStat(player, Stat.MapRareMonstersSpawnXBeyondPortals);
-            int uniqueInvasion = AreaStat(player, Stat.MapUniqueMonstersSpawnXBeyondPortals);
-            var rng = Random.Shared;
-
-            while (!state.BossSpawned && area.Kills.TryDequeue(out var kill))
+            // 1. Drain queued non-Beyond kills -> spawn blood orbs & merge clusters of 4.
+            if (!state.BossSpawned && !area.Kills.IsEmpty)
             {
-                double own = chance * Math.Max(0, 100 + kill.ChanceFinal) / 100.0;
-                if (own > 0 && (own >= 100 || rng.NextDouble() * 100.0 < own))
+                double radius = MergeRadius(player);
+                double chance = state.InvasionOnly ? 0
+                    : PortalChance(AreaStat(player, Stat.MapBeyondPortalChancePlusPct) + AreaStat(player, Stat.MapMonsterBeyondPortalChancePlusPct));
+
+                int rareInvasion = AreaStat(player, Stat.MapRareMonstersSpawnXBeyondPortals);
+                int uniqueInvasion = AreaStat(player, Stat.MapUniqueMonstersSpawnXBeyondPortals);
+                var rng = Random.Shared;
+
+                while (!state.BossSpawned && area.Kills.TryDequeue(out var kill))
                 {
-                    AddOrbAndMerge(player, state, kill.At, radius, rng);
-                    changed = true;
+                    double own = chance * Math.Max(0, 100 + kill.ChanceFinal) / 100.0;
+                    if (own > 0 && (own >= 100 || rng.NextDouble() * 100.0 < own))
+                    {
+                        AddOrbAndMerge(player, state, kill.At, radius, rng);
+                        changed = true;
+                    }
+                    int extra = kill.Rarity switch
+                    {
+                        MonsterRarity.Rare => rareInvasion,
+                        MonsterRarity.Unique => uniqueInvasion,
+                        _ => 0,
+                    };
+                    for (int i = 0; i < extra && !state.BossSpawned; i++)
+                    {
+                        var scatter = (kill.At.X + rng.Next(-InvasionScatter, InvasionScatter + 1),
+                            kill.At.Y + rng.Next(-InvasionScatter, InvasionScatter + 1));
+                        AddOrbAndMerge(player, state, scatter, radius, rng);
+                        changed = true;
+                    }
                 }
-                int extra = kill.Rarity switch
-                {
-                    MonsterRarity.Rare => rareInvasion,
-                    MonsterRarity.Unique => uniqueInvasion,
-                    _ => 0,
-                };
-                for (int i = 0; i < extra && !state.BossSpawned; i++)
-                {
-                    var scatter = (kill.At.X + rng.Next(-InvasionScatter, InvasionScatter + 1),
-                        kill.At.Y + rng.Next(-InvasionScatter, InvasionScatter + 1));
-                    AddOrbAndMerge(player, state, scatter, radius, rng);
-                    changed = true;
-                }
+                // Discard any kills left in the queue once a boss has spawned.
+                if (state.BossSpawned)
+                    while (area.Kills.TryDequeue(out _)) { }
             }
-            // Discard any kills left in the queue once a boss has spawned.
-            if (state.BossSpawned)
+            else if (state.BossSpawned)
                 while (area.Kills.TryDequeue(out _)) { }
-        }
-        else if (state.BossSpawned)
-            while (area.Kills.TryDequeue(out _)) { }
 
-        // 2. Advance active portals: open -> spawn monsters -> close -> remove.
-        for (int i = state.Portals.Count - 1; i >= 0; i--)
-        {
-            var p = state.Portals[i];
-            if (p.Kind == PortalKind.Small)
+            // 2. Advance active portals: open -> spawn monsters -> close -> remove.
+            for (int i = state.Portals.Count - 1; i >= 0; i--)
             {
-                if (!p.Consumed) continue;
-                if (!p.Published) { state.Portals.RemoveAt(i); changed = true; continue; }
+                var p = state.Portals[i];
+                if (p.Kind == PortalKind.Small)
+                {
+                    if (!p.Consumed) continue;
+                    if (!p.Published) { state.Portals.RemoveAt(i); changed = true; continue; }
+                    p.Age += seconds;
+                    if (p.Age >= OrbExitSeconds) { state.Portals.RemoveAt(i); changed = true; }
+                    continue;
+                }
+
                 p.Age += seconds;
-                if (p.Age >= OrbExitSeconds) { state.Portals.RemoveAt(i); changed = true; }
-                continue;
-            }
+                double openAt = p.Kind == PortalKind.Boss ? BossPortalOpenSeconds : PackPortalOpenSeconds;
+                double closeAt = p.Kind == PortalKind.Boss ? BossPortalCloseSeconds : PackPortalCloseSeconds;
+                double removeAt = p.Kind == PortalKind.Boss ? BossPortalRemoveSeconds : PackPortalRemoveSeconds;
 
-            p.Age += seconds;
-            double openAt = p.Kind == PortalKind.Boss ? BossPortalOpenSeconds : PackPortalOpenSeconds;
-            double closeAt = p.Kind == PortalKind.Boss ? BossPortalCloseSeconds : PackPortalCloseSeconds;
-            double removeAt = p.Kind == PortalKind.Boss ? BossPortalRemoveSeconds : PackPortalRemoveSeconds;
-
-            if (!p.Spawned && p.Age >= openAt)
-            {
-                p.Stage = 2;
-                p.Spawned = true;
-                changed = true;
-                if (p.Kind == PortalKind.Boss) await SpawnBosses(player, state, p);
-                else await SpawnPack(player, state, p);
+                if (!p.Spawned && p.Age >= openAt)
+                {
+                    p.Stage = 2;
+                    p.Spawned = true;
+                    changed = true;
+                    if (p.Kind == PortalKind.Boss) await SpawnBosses(player, state, p);
+                    else await SpawnPack(player, state, p);
+                }
+                if (p.Stage < 3 && p.Age >= closeAt)
+                {
+                    p.Stage = 3;
+                    p.Consumed = true;
+                    changed = true;
+                }
+                if (p.Age >= removeAt)
+                {
+                    state.Portals.RemoveAt(i);
+                    changed = true;
+                }
             }
-            if (p.Stage < 3 && p.Age >= closeAt)
-            {
-                p.Stage = 3;
-                p.Consumed = true;
-                changed = true;
-            }
-            if (p.Age >= removeAt)
-            {
-                state.Portals.RemoveAt(i);
-                changed = true;
-            }
+            return changed;
         }
-        if (changed) state.PortalsVersion++;
-        return changed;
+        finally
+        {
+            if (changed) state.PortalsVersion++;
+        }
     }
 
     static void Consume(Portal p)

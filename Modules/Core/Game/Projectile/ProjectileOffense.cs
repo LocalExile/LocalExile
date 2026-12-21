@@ -217,7 +217,6 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         public bool HasCull;
         public LeechSources ClawLeech = default!;
         public bool HasClawLeech;
-        public bool IsClawWeapon;
         public bool CloseRangeBowKnockbackStat;
         public bool WeaponAllDamageChills;
         public int WeaponWitherChance;
@@ -234,15 +233,18 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         public int AilmentMonstersVersion;
         public long AilmentGemContent;
         public long AilmentItemChanges;
+        public bool AilmentCorruptingFever;
     }
 
-    internal ContactCache? Contacts;
+    // External weak cache keyed by reference identity so record value equality, GetHashCode, and `with`-clones
+    // stay strictly immutable and isolated across clones, and hot-reload drops the cache via RuleTable.
+    static readonly RuleTable<ProjectileOffense, ContactCache> ContactCaches = new();
     internal ContactCache GetContactCache(IReadOnlyDictionary<uint, int> playerStats)
     {
-        var cache = Contacts;
-        if (cache is not null && ReferenceEquals(cache.PlayerStats, playerStats)) return cache;
+        if (ContactCaches.TryGetValue(this, out var cache) && ReferenceEquals(cache.PlayerStats, playerStats))
+            return cache;
         cache = new ContactCache { PlayerStats = playerStats };
-        Contacts = cache;
+        ContactCaches.AddOrUpdate(this, cache);
         return cache;
     }
     public ushort? ActionSequence { get; init; }

@@ -145,9 +145,10 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         public readonly void Dispose() { }
     }
 
-    public readonly struct KeyView(MonsterTable owner) : IReadOnlyCollection<uint>
+    public readonly struct KeyView(MonsterTable owner) : ICollection<uint>, IReadOnlyCollection<uint>
     {
         public int Count => owner.Count;
+        bool ICollection<uint>.IsReadOnly => true;
         public bool Contains(uint key) => owner.ContainsKey(key);
         public void CopyTo(uint[] array, int arrayIndex)
         {
@@ -157,6 +158,9 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
                 throw new ArgumentOutOfRangeException(nameof(arrayIndex));
             for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Key;
         }
+        void ICollection<uint>.Add(uint item) => throw new NotSupportedException();
+        void ICollection<uint>.Clear() => throw new NotSupportedException();
+        bool ICollection<uint>.Remove(uint item) => throw new NotSupportedException();
         public KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -172,9 +176,10 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
         public readonly void Dispose() { }
     }
 
-    public readonly struct ValueView(MonsterTable owner) : IReadOnlyCollection<SpawnedMonster>
+    public readonly struct ValueView(MonsterTable owner) : ICollection<SpawnedMonster>, IReadOnlyCollection<SpawnedMonster>
     {
         public int Count => owner.Count;
+        bool ICollection<SpawnedMonster>.IsReadOnly => true;
         public bool Contains(SpawnedMonster value)
         {
             var entries = owner.EnsureSorted();
@@ -191,6 +196,9 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
                 throw new ArgumentOutOfRangeException(nameof(arrayIndex));
             for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Value;
         }
+        void ICollection<SpawnedMonster>.Add(SpawnedMonster item) => throw new NotSupportedException();
+        void ICollection<SpawnedMonster>.Clear() => throw new NotSupportedException();
+        bool ICollection<SpawnedMonster>.Remove(SpawnedMonster item) => throw new NotSupportedException();
         public ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -329,9 +337,10 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
     IEnumerator<KeyValuePair<uint, SpawnedMonster>> IEnumerable<KeyValuePair<uint, SpawnedMonster>>.GetEnumerator() => GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
-    public readonly struct KeyView(DormantMonsterTable owner) : IReadOnlyCollection<uint>
+    public readonly struct KeyView(DormantMonsterTable owner) : ICollection<uint>, IReadOnlyCollection<uint>
     {
         public int Count => owner.Count;
+        bool ICollection<uint>.IsReadOnly => true;
         public bool Contains(uint key) => owner.ContainsKey(key);
         public void CopyTo(uint[] array, int arrayIndex)
         {
@@ -341,14 +350,18 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
                 throw new ArgumentOutOfRangeException(nameof(arrayIndex));
             for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Key;
         }
+        void ICollection<uint>.Add(uint item) => throw new NotSupportedException();
+        void ICollection<uint>.Clear() => throw new NotSupportedException();
+        bool ICollection<uint>.Remove(uint item) => throw new NotSupportedException();
         public MonsterTable.KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
-    public readonly struct ValueView(DormantMonsterTable owner) : IReadOnlyCollection<SpawnedMonster>
+    public readonly struct ValueView(DormantMonsterTable owner) : ICollection<SpawnedMonster>, IReadOnlyCollection<SpawnedMonster>
     {
         public int Count => owner.Count;
+        bool ICollection<SpawnedMonster>.IsReadOnly => true;
         public bool Contains(SpawnedMonster value)
         {
             var entries = owner.EnsureSorted();
@@ -365,6 +378,9 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
                 throw new ArgumentOutOfRangeException(nameof(arrayIndex));
             for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Value;
         }
+        void ICollection<SpawnedMonster>.Add(SpawnedMonster item) => throw new NotSupportedException();
+        void ICollection<SpawnedMonster>.Clear() => throw new NotSupportedException();
+        bool ICollection<SpawnedMonster>.Remove(SpawnedMonster item) => throw new NotSupportedException();
         public MonsterTable.ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

@@ -87,6 +87,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public int MonstersVersion;
     public long MonsterMotionRevision { get; internal set; }
 
+    /// <summary>Notifies area motion caches (e.g. blocker frame samples) that a monster's sleep/motion state changed.</summary>
+    public void NoteMonsterMotion() => MonsterMotionRevision++;
+
     // Life reaching zero and the death flag can be committed on different steps. Neither changes table size.
     internal void MonsterLifeStateChanged(bool restored)
     {

@@ -1971,7 +1971,6 @@ public static partial class Game
                     poison = poison.ScaleDamage(unholyMultiplier);
                 if (!contactCache.HasWeaponFlags)
                 {
-                    contactCache.IsClawWeapon = WeaponIdentity.CountsAs(shot.WeaponClass, shot.WeaponLocal, "Claw");
                     contactCache.CloseRangeBowKnockbackStat = !shot.Spell && shot.WeaponClass == "Bow"
                         && (player.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) != 0
                             || weaponLocal?.GetValueOrDefault(Stat.UniqueChinSolCloseRangeKnockback) > 0);
@@ -1993,6 +1992,7 @@ public static partial class Game
                     long combatRev = GameEvents.Combat.Revision;
                     int monstersVer = Player.Area.MonstersVersion;
                     var inv = ItemsOf(Player);
+                    bool corruptingFeverActive = CorruptingFevers.TryGetValue(Player, out var cf) && cf.Active;
                     if (contactCache.AilmentContext is null
                         || contactCache.AilmentContextArea != ailmentArea
                         || contactCache.AilmentGalvanicChance != galvanic.Chance
@@ -2001,7 +2001,8 @@ public static partial class Game
                         || contactCache.AilmentCombatEventsRev != combatRev
                         || contactCache.AilmentMonstersVersion != monstersVer
                         || contactCache.AilmentGemContent != inv.GemContent
-                        || contactCache.AilmentItemChanges != inv.Changes)
+                        || contactCache.AilmentItemChanges != inv.Changes
+                        || contactCache.AilmentCorruptingFever != corruptingFeverActive)
                     {
                         contactCache.AilmentContext = BuildHitAilmentContext(Player, player, shot.SkillStats, ailSkill,
                             contactCache.WeaponHandBlind, contactCache.WeaponWitherChance, shot.Spell, shot.SourceSkill,
@@ -2014,6 +2015,7 @@ public static partial class Game
                         contactCache.AilmentMonstersVersion = monstersVer;
                         contactCache.AilmentGemContent = inv.GemContent;
                         contactCache.AilmentItemChanges = inv.Changes;
+                        contactCache.AilmentCorruptingFever = corruptingFeverActive;
                     }
                     cachedAilmentCtx = (HitAilmentContext?)contactCache.AilmentContext;
                 }

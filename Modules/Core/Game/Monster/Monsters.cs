@@ -2980,12 +2980,18 @@ public static partial class Game
                         checkedAtGate = true;
                         double gateAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
                             ? frame.Start : AreaTime(player);
+                        AreaWalkState? sendWalks = player.Area.Driven && player.Instance is { } sendInstance
+                            && AreaWalks.TryGetValue(sendInstance.World, out var foundWalks) ? foundWalks : null;
+                        double steppedBefore = sendWalks?.SteppedTo ?? double.NaN;
                         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is not null)
                             StepWalkers(player, gateAt);
-                        var sendSample = player.Area.Driven && player.Instance is { } sendInstance
-                            && AreaWalks.TryGetValue(sendInstance.World, out var sendWalks)
+                        bool walked = sendWalks is not null
+                            && (double.IsNaN(steppedBefore) ? !double.IsNaN(sendWalks.SteppedTo) : sendWalks.SteppedTo != steppedBefore);
+                        var sendSample = sendWalks is not null && !walked
                             && sendWalks.Sample.Frame == player.Area.Frame
-                            && sendWalks.Sample.Version == player.Area.MonstersVersion ? sendWalks.Sample : null;
+                            && sendWalks.Sample.Version == player.Area.MonstersVersion
+                            && sendWalks.Sample.MotionRevision == player.Area.MonsterMotionRevision
+                            && sendWalks.Sample.DeadRevision == player.Area.DeadMonstersRevision ? sendWalks.Sample : null;
                         using var blockers = player.BeginPlanningBlockers(gateAt, sendSample?.Revision, sendSample?.Changing);
                         List<OutputRecord>? records = null;
                         for (int i = 0; i < ready.Count; i++)

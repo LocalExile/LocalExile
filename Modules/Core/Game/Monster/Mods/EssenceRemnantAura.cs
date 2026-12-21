@@ -26,11 +26,20 @@ public static partial class Game
     sealed class AreaRemnantRoster
     {
         public int Version = -1;
+        public readonly List<RemnantAuraSource> Candidates = [];
         public readonly List<RemnantAuraSource> Sources = [];
     }
     static readonly RuleTable<Player, RemnantAuraExposure> RemnantAuraExposures = new();
     static readonly RuleTable<GameArea, AreaRemnantRoster> AreaRemnantRosters = new();
     static RemnantAura? RemnantAuraDefinition;
+
+    /// <summary>Invalidates the cached Remnant of Corruption monster roster for <paramref name="area"/> after in-place
+    /// monster mod or allegiance mutations.</summary>
+    public static void InvalidateRemnantAuraRoster(GameArea area)
+    {
+        if (AreaRemnantRosters.TryGetValue(area, out var roster))
+            roster.Version = -1;
+    }
     internal static void LoadRemnantAuraData()
     {
         var mod = Items.Mods.ById(RemnantAuraMod);
@@ -47,34 +56,36 @@ public static partial class Game
     {
         var roster = AreaRemnantRosters.GetOrCreateValue(area);
         int ver = area.MonstersVersion;
-        if (!force && roster.Version == ver)
+        if (force || roster.Version != ver)
         {
-            if (roster.Sources.Count > 0)
+            roster.Version = ver;
+            roster.Candidates.Clear();
+            if (RemnantAuraDefinition is { } aura)
             {
-                int write = 0;
-                for (int i = 0; i < roster.Sources.Count; i++)
+                var living = area.SyncLivingMonsters();
+                for (int i = 0; i < living.Count; i++)
                 {
-                    var s = roster.Sources[i];
-                    if (!s.Monster.Dead && s.Monster.Life > 0)
-                    {
-                        if (write != i) roster.Sources[write] = s;
-                        write++;
-                    }
+                    var (id, monster) = living[i];
+                    if (!monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
+                        roster.Candidates.Add(new(id, monster, aura));
                 }
-                if (write < roster.Sources.Count) roster.Sources.RemoveRange(write, roster.Sources.Count - write);
             }
-            return roster.Sources;
         }
-        roster.Version = ver;
         roster.Sources.Clear();
-        if (RemnantAuraDefinition is not { } aura) return roster.Sources;
-        var living = area.SyncLivingMonsters();
-        for (int i = 0; i < living.Count; i++)
+        if (roster.Candidates.Count == 0) return roster.Sources;
+        int write = 0;
+        for (int i = 0; i < roster.Candidates.Count; i++)
         {
-            var (id, monster) = living[i];
-            if (!monster.Dead && monster.Life > 0 && HasMod(monster.Mods, aura.Mod))
-                roster.Sources.Add(new(id, monster, aura));
+            var s = roster.Candidates[i];
+            if (!s.Monster.Dead && s.Monster.Life > 0 && HasMod(s.Monster.Mods, s.Aura.Mod))
+            {
+                if (write != i) roster.Candidates[write] = s;
+                write++;
+                if (s.Monster.Hostile) roster.Sources.Add(s);
+            }
         }
+        if (write < roster.Candidates.Count)
+            roster.Candidates.RemoveRange(write, roster.Candidates.Count - write);
         return roster.Sources;
     }
 
@@ -229,34 +240,37 @@ public static partial class Game
         }
         var scratch = state.MinionScratch;
         scratch.Clear();
-        foreach (var g in conn.Golems.All.Values) scratch.Add(g);
-        foreach (var g in conn.Reservations.Fighters.Values) scratch.Add(g);
-        foreach (var g in conn.Summons.Fighters.Values) scratch.Add(g);
-        for (int i = 0; i < scratch.Count; i++)
+        try
         {
-            var g = scratch[i];
-            var m = g.Monster;
-            if (m.Dead || m.Life == 0 || m.Invulnerable || m.Effects[Stat.BaseCannotBeDamaged] != 0
-                || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire") continue;
-            if (RemnantAuraAt(conn, state, m.Walk.Position(now), now) is not { } source)
-            { state.MinionCarry.Remove(g.Id); continue; }
-            double raw = m.MaxLife * source.Aura.PhysLifePerMinute / 6000d
-                + g.ShieldPool.Maximum * source.Aura.PhysEsPerMinute / 6000d;
-            if (!state.MinionCarry.TryGetValue(g.Id, out var carry))
-                state.MinionCarry[g.Id] = carry = new double[5];
-            var packet = DamagePacket.Of(DamageType.Physical, raw, raw);
-            var (life, healed, damaged) = ApplyMinionGroundPacket(conn, g, packet, seconds, now, carry);
-            if (damaged) PublishEnergyShieldLocked(conn, g);
-            m.Life = (uint)Math.Max(0, (long)m.Life - life);
-            if (life > 0) MinionHeldAtOneLife(conn, g, now);
-            if (damaged || healed)
-                conn.Minions.OutputQueue.Add(new([], "Remnant aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
-            if (m.Life == 0)
+            foreach (var g in conn.Golems.All.Values) scratch.Add(g);
+            foreach (var g in conn.Reservations.Fighters.Values) scratch.Add(g);
+            foreach (var g in conn.Summons.Fighters.Values) scratch.Add(g);
+            for (int i = 0; i < scratch.Count; i++)
             {
-                state.MinionCarry.Remove(g.Id);
-                GolemDieLocked(conn, g, now);
+                var g = scratch[i];
+                var m = g.Monster;
+                if (m.Dead || m.Life == 0 || m.Invulnerable || m.Effects[Stat.BaseCannotBeDamaged] != 0
+                    || g.Definition.Kind is "Agony" or "SkitterCold" or "SkitterLightning" or "SkitterFire") continue;
+                if (RemnantAuraAt(conn, state, m.Walk.Position(now), now) is not { } source)
+                { state.MinionCarry.Remove(g.Id); continue; }
+                double raw = m.MaxLife * source.Aura.PhysLifePerMinute / 6000d
+                    + g.ShieldPool.Maximum * source.Aura.PhysEsPerMinute / 6000d;
+                if (!state.MinionCarry.TryGetValue(g.Id, out var carry))
+                    state.MinionCarry[g.Id] = carry = new double[5];
+                var packet = DamagePacket.Of(DamageType.Physical, raw, raw);
+                var (life, healed, damaged) = ApplyMinionGroundPacket(conn, g, packet, seconds, now, carry);
+                if (damaged) PublishEnergyShieldLocked(conn, g);
+                m.Life = (uint)Math.Max(0, (long)m.Life - life);
+                if (life > 0) MinionHeldAtOneLife(conn, g, now);
+                if (damaged || healed)
+                    conn.Minions.OutputQueue.Add(new([], "Remnant aura changes minion life", g.Id, m, PlayerMinions.OutputKind.Life));
+                if (m.Life == 0)
+                {
+                    state.MinionCarry.Remove(g.Id);
+                    GolemDieLocked(conn, g, now);
+                }
             }
         }
-        scratch.Clear();
+        finally { scratch.Clear(); }
     }
 }

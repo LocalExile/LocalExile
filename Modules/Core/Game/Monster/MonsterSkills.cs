@@ -365,7 +365,7 @@ public static partial class MonsterSkills
     }
 
     // Chunked 32×32 spatial index for dead monsters (corpses) per GameArea, lazily rebuilt when MonstersVersion,
-    // MonsterMotionRevision, or dead count changes. Avoids O(all corpses) scans in CorpseFor, cremation, and General's Cry.
+    // MonsterMotionRevision, or DeadMonstersRevision changes. Avoids O(all corpses) scans in CorpseFor, cremation, and General's Cry.
     sealed class CorpseGrid
     {
         const int Shift = 5;

@@ -513,6 +513,8 @@ public static partial class Game
                 extraModsRev, grantedPassivesRev, reqAttrRev, passiveHooksRev))
         {
             player.RecentEvents.RecordDependencies(fastCached.RecentDependencies);
+            if (fastCached.Key.Flags is ReadFlags fastReadFlags)
+                RecordFlagRecentEventReads(player.RecentEvents, fastReadFlags);
             PublishQualifiedItemLifeReservationPercent(player, fastCached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(fastCached.Sources), fastCached.Attributes, WithLockedRing(new(fastCached.Inactive)), fastCached.Worn);
@@ -1965,6 +1967,8 @@ public static partial class Game
         for (int i = 0; i < SourceOnslaughtPredicates.Length; i++)
             if (phaseInputs.GetValueOrDefault(SourceOnslaughtPredicates[i].Stat) != 0) { hasConditionalOnslaught = true; break; }
         int fullLifeThresh = phaseInputs.GetValueOrDefault(Stat.FullLifeThresholdPctOverride) is int fv and > 0 and < 100 ? fv : 100;
+        if (sourcesKey.Flags is ReadFlags finalReadFlags)
+            RecordFlagRecentEventReads(player.RecentEvents, finalReadFlags);
         player.StatSourcesCache = new(sourcesKey with { Before = inactive }, new(sources), attributes, inactive, wornItems,
             extraModsRev, grantedPassivesRev, reqAttrRev)
         {
@@ -2865,7 +2869,7 @@ public static partial class Game
             case "_while_phasing":
             case "_while_you_have_phasing":
                 return cached.HasSourcePhasingStat ? -2
-                    : (player.Phasing || player.Clock.Elapsed.TotalSeconds < player.TimedPhasingUntil || player.Reservations.CatPhasing) ? 1 : 0;
+                    : (player.Phasing || now < player.TimedPhasingUntil || player.Reservations.CatPhasing) ? 1 : 0;
             case "_in_blood_stance":
             case "_while_in_blood_stance":
                 return StanceCatalog.Selected(player.Auras.Values) == StanceCatalog.BloodSelection ? 1 : 0;
@@ -2879,11 +2883,23 @@ public static partial class Game
             case "_if_havent_summoned_totem_in_past_2_seconds":
                 return !player.RecentEvents.HappenedUntracked(TotemSummonedInPastTwoSeconds, now) ? 1 : 0;
             default:
-                return TryEvaluateFastChargeFlag(player, cached.Sources, alive, key);
+                return TryEvaluateFastChargeFlag(player, alive, key);
         }
     }
 
-    static int TryEvaluateFastChargeFlag(Player player, Dictionary<uint, int> sources, bool alive, string key)
+    static void RecordFlagRecentEventReads(RecentEvents events, ReadFlags flags)
+    {
+        if (flags.WasRead("_if_changed_stance_recently") || flags.WasRead("_while_changed_stance_recently"))
+            events.NoteWindowRead(StatConditions.ChangedStance);
+        if (flags.WasRead(RecentSavageHitItemFlag))
+            events.NoteWindowRead(StatConditions.TakenSavageHit);
+        if (flags.WasRead(RecentlyDamagedByHitItemFlag))
+            events.NoteWindowRead(DamagedByHitEvent);
+        if (flags.WasRead("_if_havent_summoned_totem_in_past_2_seconds"))
+            events.NoteWindowRead(TotemSummonedInPastTwoSeconds);
+    }
+
+    static int TryEvaluateFastChargeFlag(Player player, bool alive, string key)
     {
         ChargeType type;
         int kind; // 0=none, 1=any, 2=atMax, 3=atMin

@@ -226,6 +226,10 @@ public sealed class RecentEvents
     ReadScope? Reader => reading is { } scope && ReferenceEquals(scope.Owner, this) ? scope : null;
     void Read(string key) => Reader?.Keys.Add(key);
 
+    /// <summary>Records a window-membership dependency on <paramref name="key"/> in the active <see cref="ReadScope"/>
+    /// without re-acquiring the event lock (used by cached stat-source fast paths).</summary>
+    public void NoteWindowRead(string key) => Read(key);
+
     public void RecordDependencies(Dependencies? dependencies)
     {
         if (dependencies is null || Reader is not { } scope) return;

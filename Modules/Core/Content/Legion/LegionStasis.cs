@@ -303,6 +303,7 @@ static class LegionStasis
         readonly byte areaLevel;
         readonly Func<Player, Member, bool> keep;
         readonly Func<Player, Member, Task> standing;
+        readonly Action<int>? onCursorAdvanced;
         readonly Dictionary<int, MonsterCatalog.Variety?> varietyCache;
         readonly LegionFormation[] formations;
         readonly List<PlannedMember> queue;
@@ -317,12 +318,13 @@ static class LegionStasis
         internal StagedArmy(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
             Func<Player, Member, bool> keep, Func<Player, Member, Task> standing, int frozenDamageTakenPct, float monolithRotation,
             uint monolithId, int lifePerRewardPct, int sextantLifePct, int startCursor = 0,
-            double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null)
+            double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null, Action<int>? onCursorAdvanced = null)
         {
             this.module = module;
             this.plan = plan;
             this.keep = keep;
             this.standing = standing;
+            this.onCursorAdvanced = onCursorAdvanced;
             this.monolithId = monolithId;
             this.lifePerRewardPct = lifePerRewardPct;
             this.sextantLifePct = sextantLifePct;
@@ -405,9 +407,8 @@ static class LegionStasis
                         hidden = new global::Game.HiddenMonsterBatch(active);
                     }
                     var entry = queue[cursor];
-                    bool advanced = await SpawnOne(active, hidden, entry);
+                    bool advanced = await SpawnOne(active, hidden, entry, cursor);
                     if (!advanced) return false;
-                    Volatile.Write(ref cursor, cursor + 1);
                 }
                 if (stopped || cursor >= queue.Count)
                 {
@@ -427,12 +428,35 @@ static class LegionStasis
             }
         }
 
-        async Task<bool> SpawnOne(Player player, global::Game.HiddenMonsterBatch hidden, PlannedMember e)
+        void AdvanceCursor(int next)
         {
-            if (stopped) return true;
-            if (FindVariety(LegionData.Current.SpawnRow(e.Row)) is not { Supported: true } variety) { skipped++; skippedBy[e.Faction]++; skipReasons[0]++; if (e.Chest) skipReasons[4]++; return true; }
+            Volatile.Write(ref cursor, next);
+            onCursorAdvanced?.Invoke(next);
+        }
+
+        static async Task CleanupOrphanedSpawn(Player player, uint id)
+        {
+            if (player.Area.Monsters.Remove(id, out var orphan))
+            {
+                orphan.Dead = true;
+                orphan.Life = 0;
+                orphan.ActionGeneration++;
+            }
+            player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+            LegionOutput.ForgetComponents(player, id);
+            try
+            {
+                await LegionOutput.ToArea(player, p => global::Game.SendWorldRemoval(p, id));
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+        }
+
+        async Task<bool> SpawnOne(Player player, global::Game.HiddenMonsterBatch hidden, PlannedMember e, int entryIndex)
+        {
+            if (stopped) { AdvanceCursor(entryIndex + 1); return true; }
+            if (FindVariety(LegionData.Current.SpawnRow(e.Row)) is not { Supported: true } variety) { skipped++; skippedBy[e.Faction]++; skipReasons[0]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
             if (player.Closed || player.LeavingArea) return false;
-            if (formations[e.Faction].Place(e.From, e.To, variety.ObjectSize, e.Tier == 3, guaranteed: e.Tier == 3 || e.Chest) is not { } at) { skipped++; skippedBy[e.Faction]++; skipReasons[2]++; if (e.Chest) skipReasons[4]++; return true; }
+            if (formations[e.Faction].Place(e.From, e.To, variety.ObjectSize, e.Tier == 3, guaranteed: e.Tier == 3 || e.Chest) is not { } at) { skipped++; skippedBy[e.Faction]++; skipReasons[2]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
             ushort sequence = NextSequence();
             var action = BreakoutAction(player, variety, e.Row, sequence, Hidden, 100);
             float facing = formations[e.Faction].Facing;
@@ -443,27 +467,49 @@ static class LegionStasis
             {
                 if (player.Closed || player.LeavingArea) return false;
                 skipped++; skippedBy[e.Faction]++; skipReasons[3]++; if (e.Chest) skipReasons[4]++;
+                AdvanceCursor(entryIndex + 1);
                 return true;
             }
-            uint baseLife = 0;
-            if (!e.Chest && player.Area.Monsters.TryGetValue(id, out var spawned))
+            bool committed = false;
+            Member member;
+            try
             {
-                baseLife = spawned.MaxLife;
-                double mult = InitialLifeMultiplier(e.Rewards?.Length ?? 0, lifePerRewardPct, sextantLifePct)
-                    * (1.0 + astrolabe * 0.30);
-                if (mult > 1.001)
+                uint baseLife = 0;
+                if (!e.Chest && player.Area.Monsters.TryGetValue(id, out var spawned))
                 {
-                    spawned.MaxLife = (uint)Math.Clamp(Math.Round(spawned.MaxLife * mult), 1, uint.MaxValue);
-                    spawned.Life = spawned.MaxLife;
+                    baseLife = spawned.MaxLife;
+                    double mult = InitialLifeMultiplier(e.Rewards?.Length ?? 0, lifePerRewardPct, sextantLifePct)
+                        * (1.0 + astrolabe * 0.30);
+                    if (mult > 1.001)
+                    {
+                        spawned.MaxLife = (uint)Math.Clamp(Math.Round(spawned.MaxLife * mult), 1, uint.MaxValue);
+                        spawned.Life = spawned.MaxLife;
+                    }
                 }
+                ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[e.Faction].Id), frozenStats);
+                member = new Member(id, buff, e.Faction, e.Tier, e.Chest, e.Hoard, Sequence: sequence, Rewards: e.Rewards is { Length: > 0 } ? e.Rewards : null, Facing: facing,
+                    Variety: variety.Id, X: at.X, Y: at.Y, BaseLife: baseLife);
+                if (!keep(player, member))
+                {
+                    stopped = true;
+                    committed = true;
+                    AdvanceCursor(entryIndex + 1);
+                    await Remove(player, [member]);
+                    return true;
+                }
+                committed = true;
+                // Advance cursor immediately once keep() commits member so a transient send failure in standing()
+                // never retries this slot and spawns a duplicate.
+                AdvanceCursor(entryIndex + 1);
             }
-            ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[e.Faction].Id), frozenStats);
-            var member = new Member(id, buff, e.Faction, e.Tier, e.Chest, e.Hoard, Sequence: sequence, Rewards: e.Rewards is { Length: > 0 } ? e.Rewards : null, Facing: facing,
-                Variety: variety.Id, X: at.X, Y: at.Y, BaseLife: baseLife);
-            if (!keep(player, member)) { stopped = true; await Remove(player, [member]); return true; }
-            await standing(player, member);
+            catch
+            {
+                if (!committed) await CleanupOrphanedSpawn(player, id);
+                throw;
+            }
             counts[e.Faction]++;
             if (e.Chest) chests++; else if (e.Tier == 2) sergeants++; else if (e.Tier == 3) generals++;
+            await standing(player, member);
             return true;
         }
     }
@@ -471,8 +517,8 @@ static class LegionStasis
     public static StagedArmy PrepareSpawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
         Func<Player, Member, bool> keep, Func<Player, Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN,
         uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0, int startCursor = 0,
-        double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null) =>
-        new(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct, startCursor, savedAxis, existingMembers);
+        double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null, Action<int>? onCursorAdvanced = null) =>
+        new(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct, startCursor, savedAxis, existingMembers, onCursorAdvanced);
 
     public static async Task Spawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level, Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN, uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0)
     {

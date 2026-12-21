@@ -119,7 +119,7 @@ public static class ClientPathfinder
         readonly int width = width, height = height;
         readonly int coarseW = width * 2 / Tile + 2;
         readonly int coarseH = height * 2 / Tile + 2;
-        // Per minValue (1..7): 2 bits per coarse direction (0=unknown, 1=open, 2=blocked), lock-free Interlocked.Or.
+        // Per minValue (0..7): 2 bits per coarse direction (0=unknown, 1=open, 2=blocked), lock-free Interlocked.Or.
         readonly int[]?[] tables = new int[8][];
 
         public static bool TryGet(byte[] cells, int width, int height, byte minValue,

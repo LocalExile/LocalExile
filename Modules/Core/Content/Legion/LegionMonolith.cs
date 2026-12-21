@@ -214,6 +214,27 @@ static partial class LegionMonolith
         LegionStasis.BatchKills();
         module.Lifetime.Own(new Cleanup(() =>
         {
+            foreach (var (key, all) in Encounters)
+            {
+                if (key is not InstanceState instance) continue;
+                bool flushNeeded = false;
+                foreach (var e in all)
+                {
+                    lock (e)
+                    {
+                        if (e.Dirty || e.Spawning || e.PendingSpawn is not null)
+                        {
+                            e.Commit();
+                            flushNeeded = true;
+                        }
+                    }
+                }
+                if (flushNeeded)
+                {
+                    lock (all)
+                        instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(x => x.Snapshot).ToArray(), Json);
+                }
+            }
             foreach (var (m, _) in Holds) { m.OnNonLethalZero = null; m.EntranceGrace = true; }
             Encounters.Clear(); Holds.Clear(); LegionStasis.ClearFighters();
         }));
@@ -976,16 +997,30 @@ static partial class LegionMonolith
             lifePerRewardPct = e.LifePerRewardPct;
             sextantLifePct = e.SextantLifePct;
         }
-        // Each member joins e.Army as soon as it stands, so a timer that ends meanwhile (ReleaseArmy) removes it too;
-        // once the encounter leaves Charging/Running a new member is refused and Spawn removes it itself.
+        LegionStasis.StagedArmy? stagedRef = null;
+        // Each member joins e.Army and advances e.SpawnCursor atomically under lock(e), so a timer ending meanwhile
+        // (ReleaseArmy) removes it too and a hot-reload never sees a member with a lagging SpawnCursor.
         bool Keeps(Player runner, LegionStasis.Member m)
         {
             lock (e)
             {
                 if (e.Phase is not (Phase.Charging or Phase.Running)) return false;
                 e.AddMember(m);
+                if (stagedRef is { } s) e.SpawnCursor = Math.Max(e.SpawnCursor, s.Cursor + 1);
+                e.Dirty = true;
                 Arm(module, runner, e, m);
                 return true;
+            }
+        }
+        void OnCursorAdvanced(int nextCursor)
+        {
+            lock (e)
+            {
+                if (nextCursor > e.SpawnCursor)
+                {
+                    e.SpawnCursor = nextCursor;
+                    e.Dirty = true;
+                }
             }
         }
         // A member that stands after RevealArmy started is revealed at once (members standing before RevealArmy are revealed by the wave).
@@ -995,9 +1030,10 @@ static partial class LegionMonolith
             lock (e) reveal = e.RevealStarted;
             if (reveal) await RevealMembers(module, runner, e, [m], keep: false);
         }
-        return LegionStasis.PrepareSpawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing,
+        stagedRef = LegionStasis.PrepareSpawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing,
             frozenDamageTakenPct, e.Rotation, monolithId: e.Id, lifePerRewardPct: lifePerRewardPct, sextantLifePct: sextantLifePct,
-            startCursor: startCursor, savedAxis: savedAxis, existingMembers: existingMembers);
+            startCursor: startCursor, savedAxis: savedAxis, existingMembers: existingMembers, onCursorAdvanced: OnCursorAdvanced);
+        return stagedRef;
     }
 
     /// <summary>The monolith was used and the timer runs: the two armies stand up frozen around it (LegionStasis.cs).

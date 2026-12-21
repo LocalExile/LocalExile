@@ -246,7 +246,7 @@ public sealed class ItemDrops
         bool IsAtlas, double Weight, bool HasOverlay);
     sealed record UniqueMapEntry(NessaMapStock.Entry Stock, double Weight);
     sealed record CachedSlotBases(ItemCatalog.BaseType[] Bases, double[] CumWeights, double Total);
-    sealed record CachedEquipmentLevel(string[] SlotClasses, double[] SlotCumWeights, double SlotTotal, CachedSlotBases[] PerSlot);
+    sealed record CachedEquipmentLevel(double[] SlotCumWeights, double SlotTotal, CachedSlotBases[] PerSlot);
     sealed record CachedWeightedBases(ItemCatalog.BaseType[] Items, double[]? CumWeights, double Total, bool IsUniform);
     sealed record CachedWeightedCurrency(ItemCatalog.BaseType[] Types, double[] Weights, double[] CumWeights, double Total);
     sealed record CachedWeightedUniques(UniqueEntry[] Entries, double[] CumWeights, double Total);
@@ -945,7 +945,7 @@ public sealed class ItemDrops
                     if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
                     eligible++;
                     double scaled = w * (factors?.Item(t.Id) ?? 1);
-                    if (scaled > 0) total += scaled;
+                    if (scaled > 0 && double.IsFinite(scaled)) total += scaled;
                 }
                 if (eligible > 0)
                 {
@@ -2790,7 +2790,6 @@ public sealed class ItemDrops
     static CachedEquipmentLevel BuildEquipmentLevel(PoolState state, int level, bool inMap)
     {
         var eq = state.Pools.Equipment;
-        var classes = new List<string>(Slots.Length);
         var slotCum = new List<double>(Slots.Length);
         var perSlot = new List<CachedSlotBases>(Slots.Length);
         double slotSum = 0;
@@ -2826,11 +2825,10 @@ public sealed class ItemDrops
                 }
             }
             slotSum += Math.Max(0, weight);
-            classes.Add(cls);
             slotCum.Add(slotSum);
             perSlot.Add(new(bases, baseCum, baseSum));
         }
-        return new([.. classes], [.. slotCum], slotSum, [.. perSlot]);
+        return new([.. slotCum], slotSum, [.. perSlot]);
     }
 
     ItemCatalog.BaseType? PickEquipmentBase(PoolState state, int level, bool inMap, Random rng, in DropContext context,
@@ -2870,7 +2868,7 @@ public sealed class ItemDrops
                 }
             }
         }
-        if (table.SlotClasses.Length == 0 || table.SlotTotal <= 0) return null;
+        if (table.PerSlot.Length == 0 || table.SlotTotal <= 0) return null;
         int slotIdx = BinarySearchCum(table.SlotCumWeights, rng.NextDouble() * table.SlotTotal);
         var slotBases = table.PerSlot[slotIdx];
         equipmentBases = slotBases.Bases;
@@ -3246,7 +3244,7 @@ public sealed class ItemDrops
                 for (int i = 0; i < src.Length; i++)
                 {
                     var e = src[i];
-                    if (e.DropLevel > key.Level || (!key.InMap && e.IsAtlas) || e.Weight <= 0) continue;
+                    if (e.DropLevel > key.Level || (!key.InMap && e.IsAtlas) || !(e.Weight > 0) || !double.IsFinite(e.Weight)) continue;
                     sum += e.Weight;
                     entries.Add(e);
                     cum.Add(sum);
@@ -3627,7 +3625,7 @@ public sealed class ItemDrops
                 for (int i = 0; i < src.Count; i++)
                 {
                     var entry = src[i];
-                    if (entry.DropLevel > key.Level || entry.Weight <= 0) continue;
+                    if (entry.DropLevel > key.Level || !(entry.Weight > 0) || !double.IsFinite(entry.Weight)) continue;
                     if (key.ExcludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
                     sum += entry.Weight;
                     types.Add(entry.Type);

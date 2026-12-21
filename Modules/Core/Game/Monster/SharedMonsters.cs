@@ -238,6 +238,7 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            area.NoteMonsterMotion();
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
@@ -254,6 +255,7 @@ public static partial class Game
         else if (m.Asleep && nearest <= WakeZoneTileRadius)
         {
             m.Asleep = false;
+            area.NoteMonsterMotion();
             MonsterBrains.Wake(m, now);
             // The waking player owns the enter transition's order key (retail: local player id, checkpoint 0).
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id, orderKey),

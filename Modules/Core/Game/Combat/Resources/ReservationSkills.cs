@@ -204,11 +204,15 @@ public static partial class Game
         return SkillRadius(player, basis > 0 ? basis : fallback, skill.Stats, spell: false, aura.Effect, playerStats);
     }
 
-    // One synchronous drain, one cache per Herald. SupportedSkill still validates the socket, equipment
-    // and temporary supports on every proc. Never reuse a target list across hits or a nested drain.
+    // One synchronous drain, one cache per Herald. Reuses the cached SupportedGem, radius, damage profile, and
+    // ailment context across procs in the drain while aura, stats, pools, walk/phasing/light state, inventory
+    // (item/gem revisions), ActiveSkillSet / skill-hook revisions, and per-skill projections (Cruelty/Master Distiller/etc.)
+    // remain unchanged. Never reuse a target list across hits or a nested drain.
     sealed class HeraldBurst
     {
         AuraCatalog.Aura? source;
+        ActiveSkillSet? activeSkills;
+        SupportedGem? baseGem;
         SupportedGem? gem;
         IReadOnlyDictionary<uint, int>? stats;
         CharacterStats.Pools? pools;
@@ -218,6 +222,7 @@ public static partial class Game
         PlayerInventories? inventory;
         long itemChanges;
         long gemContent;
+        long skillHooksRev;
         public double Radius, ArtRadius;
         public Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile>? Secondary;
         public HitAilmentContext? AilmentContext;
@@ -232,14 +237,26 @@ public static partial class Game
             long walk = StationaryWalkToken(player);
             var items = ItemsOf(player);
             int light = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
-            if (gem is not null && ReferenceEquals(source, aura) && ReferenceEquals(stats, current)
+            long hooksRev = GameHooks.SkillHooksRevision;
+            var currentActive = CurrentActiveSkills(player);
+            SupportedGem resolvedBase;
+            if (baseGem is not null && currentActive is not null && ReferenceEquals(activeSkills, currentActive)
+                && ReferenceEquals(source, aura) && skillHooksRev == hooksRev)
+                resolvedBase = baseGem;
+            else
+                resolvedBase = BaseSupportedSkill(player, aura.SkillId);
+            var skill = ProjectSupportedSkill(player, aura.SkillId, resolvedBase);
+            if (gem is not null && ReferenceEquals(gem, skill) && ReferenceEquals(source, aura) && ReferenceEquals(stats, current)
                 && ReferenceEquals(pools, player.Pools) && walk == stationary && phased == player.IsPhasing
                 && mapLight == light && ReferenceEquals(inventory, items) && itemChanges == items.Changes
-                && gemContent == items.GemContent)
+                && gemContent == items.GemContent && skillHooksRev == hooksRev)
+            {
+                activeSkills = currentActive;
+                baseGem = resolvedBase;
                 return gem;
-            var skill = SupportedSkill(player, aura.SkillId);
-            (source, gem, stats, pools, stationary) = (aura, skill, current, player.Pools, walk);
-            (phased, mapLight, inventory, itemChanges, gemContent) = (player.IsPhasing, light, items, items.Changes, items.GemContent);
+            }
+            (source, activeSkills, baseGem, gem, stats, pools, stationary) = (aura, currentActive, resolvedBase, skill, current, player.Pools, walk);
+            (phased, mapLight, inventory, itemChanges, gemContent, skillHooksRev) = (player.IsPhasing, light, items, items.Changes, items.GemContent, hooksRev);
             Secondary = null;
             AilmentContext = null;
             OutgoingDamage = null;

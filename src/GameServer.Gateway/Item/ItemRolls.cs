@@ -95,7 +95,7 @@ public sealed class ItemRolls
             foreach (var (fid, list) in famLists) FamilyMembers[fid] = [.. list];
         }
 
-        /// <summary>RNG-exact O(m + log N) weighted draw excluding <paramref name="usedHashes"/>,
+        /// <summary>RNG-exact O(m log m + log N) weighted draw excluding <paramref name="usedHashes"/>,
         /// <paramref name="usedFamilies"/>, and any capped side, preserving the exact index order of <see cref="Entries"/>.</summary>
         public ModCatalog.Mod? DrawExact(bool allowPrefix, bool allowSuffix,
             HashSet<uint> usedHashes, HashSet<int> usedFamilies, Random rng)

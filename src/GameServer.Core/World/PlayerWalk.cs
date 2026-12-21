@@ -825,7 +825,7 @@ public sealed class PlayerWalk
             var last = here;
             foreach (var cell in ClientPathfinder.Line(here, end).Skip(1))
             {
-                if (cell.X < 0 || cell.Y < 0 || cell.X >= _w || cell.Y >= _h || !_walkable(cell.X, cell.Y)) break;
+                if (cell.X < 0 || cell.Y < 0 || cell.X >= _w || cell.Y >= _h || !Floor(cell.X, cell.Y)) break;
                 last = cell;
             }
             end = last;

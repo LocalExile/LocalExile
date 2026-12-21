@@ -989,6 +989,10 @@ public sealed class MonsterModCatalog
         return result;
     }
 
+    /// <summary>Eagerly builds the Domain-3 affix and innate-mod tables (called at startup after configuring
+    /// <see cref="AdditionalSupportedMods"/> so the first monster roll pays zero table-build latency).</summary>
+    public void WarmUp() => _ = CurrentTables();
+
     MonsterModTables CurrentTables()
     {
         long rev = mods.Revision;

@@ -36,7 +36,6 @@ public sealed partial class DeliriumModule
 
     sealed class WeightedBasePool(ItemCatalog.BaseType[] items, double[]? cumulative, double total)
     {
-        public ItemCatalog.BaseType[] Items => items;
         public ItemCatalog.BaseType? Pick(Random random)
         {
             if (items.Length == 0) return null;

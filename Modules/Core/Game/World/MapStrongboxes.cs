@@ -188,7 +188,7 @@ public static partial class MapStrongboxes
         AreaInfo area;
         try
         {
-            area = AreaInfo.Load(p => GamePack.Default.TryRead(p), player.Layout.Id, level)
+            area = AreaInfo.Load(GamePack.Default.TryRead, player.Layout.Id, level)
                 with
                 {
                     Stats = (player.Instance?.KeptAreaStats ?? new Dictionary<uint, int>()).ToDictionary(s => (int)s.Key, s => s.Value),

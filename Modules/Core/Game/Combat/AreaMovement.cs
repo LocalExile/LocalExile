@@ -38,6 +38,8 @@ public static partial class Game
         public object Revision = new();
         public long Frame = -1;
         public int Version = -1;
+        public long MotionRevision = -1;
+        public int DeadRevision = -1;
         int live, asleep;
         bool changed;
 
@@ -45,8 +47,12 @@ public static partial class Game
         {
             live = asleep = 0;
             Changing.Clear();
-            changed = Version != area.MonstersVersion;
+            changed = Version != area.MonstersVersion
+                || MotionRevision != area.MonsterMotionRevision
+                || DeadRevision != area.DeadMonstersRevision;
             Version = area.MonstersVersion;
+            MotionRevision = area.MonsterMotionRevision;
+            DeadRevision = area.DeadMonstersRevision;
             Frame = area.Frame;
         }
 
@@ -180,7 +186,11 @@ public static partial class Game
         }
         var first = players[0];
         var sample = state.Sample;
-        if (sample.Frame != first.Area.Frame || sample.Version != first.Area.MonstersVersion || !first.Area.Driven)
+        if (sample.Frame != first.Area.Frame
+            || sample.Version != first.Area.MonstersVersion
+            || sample.MotionRevision != first.Area.MonsterMotionRevision
+            || sample.DeadRevision != first.Area.DeadMonstersRevision
+            || !first.Area.Driven)
         {
             sample.Begin(first.Area);
             foreach (var (id, monster, _, _) in Roster(first.Area).Members) sample.Observe(first, id, monster, from);

@@ -70,8 +70,6 @@ internal readonly struct ModTagBits : IEquatable<ModTagBits>
         _hash = hash;
     }
 
-    public bool IsEmpty => _words is null || _words.Length == 0;
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Contains(ushort id)
     {

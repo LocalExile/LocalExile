@@ -841,6 +841,8 @@ public static partial class Game
         Stat.CurseSkillEffectDurationPlusPct,
         Stat.EnemiesYouCurseCannotRechargeEnergyShield,
         Stat.EnemiesDamageTakenPlusPctWhileCursed,
+        Stat.EnemiesCursedByYouHaveLifeRegenerationRatePlusPct,
+        Stat.EnemiesPacifiedByYouTakePlusPctDamage,
         Stat.EnemiesYouCurseHave15PctHinder,
         Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct,
         Stat.HinderEnemyChaosDamageTakenPlusPct,
@@ -1204,8 +1206,26 @@ public static partial class Game
             hash.Add(playerStats.GetValueOrDefault(Stat.EnemiesYouShockMovementSpeedPlusPct));
         }
         // A curse aura's application reads the player's curse-relevant stats (not object identity).
-        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); hash.Add(c.Aura.PerAuraEffectPct); }
-        foreach (var c in flaskCurses) { hash.Add(c.Effect); hash.Add(c.Level); hash.Add(c.Radius); }
+        foreach (var c in curses)
+        {
+            hash.Add(c.Aura.SkillId);
+            hash.Add(c.Aura.Level);
+            hash.Add(c.Aura.Quality);
+            hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(c.Gem));
+            hash.Add(c.Radius);
+            hash.Add(c.MadnessSeconds);
+            hash.Add(c.Aura.PerAuraEffectPct);
+            if (curseStats is not null && NamedCurseEffect(c.Aura.EffectId) is uint namedStat)
+                hash.Add(curseStats.GetValueOrDefault(namedStat));
+        }
+        foreach (var c in flaskCurses)
+        {
+            hash.Add(c.Effect);
+            hash.Add(c.Level);
+            hash.Add(c.Radius);
+            if (curseStats is not null && NamedCurseEffect(c.Effect) is uint namedStat)
+                hash.Add(curseStats.GetValueOrDefault(namedStat));
+        }
         if (curseStats is not null) HashCurseStats(ref hash, player, curseStats);
         bool markBlind = alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0;
         var areaWide = new HashCode();
