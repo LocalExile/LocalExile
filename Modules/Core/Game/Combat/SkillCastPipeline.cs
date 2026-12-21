@@ -922,8 +922,12 @@ public static partial class Game
             return await RepeatSummonCast(player, skillId, state.RecoveryGeneration, state.TotemPlacementCurrent, false,
                 async () => await SummonSentinelOfRadianceAsync(player, skillId, sentinel, state.To, state.TotemPlacementCurrent) != 0);
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && SummonData.Find(SkillsFor(player).EffectId(gem.Effect)) is { } summon)
-            return await CastSummon(player, skillId, summon, state.To, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent,
+        {
+            var at = context.TriggeredCurrent is null && summon.Family is "RagingSpirit" or "HolyRelic"
+                ? state.From : state.To;
+            return await CastSummon(player, skillId, summon, at, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent,
                 plannedCorpse: state.PlannedCorpse);
+        }
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.Current));
         if (gem.Name is not null && IsTotemSkill(player, skillId)
