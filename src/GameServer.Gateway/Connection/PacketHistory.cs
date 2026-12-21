@@ -38,6 +38,34 @@ public sealed class PacketHistory
     /// <summary>An S→C message as written: its first two bytes are the id (big-endian).</summary>
     public void Sent(ReadOnlySpan<byte> bytes) => Add(sent: true, IdOf(bytes), bytes);
 
+    /// <summary>Records a batch of S→C messages under one timestamp and one lock acquisition.</summary>
+    internal void SentBatch(IReadOnlyList<(byte[] Bytes, string? Log, WorldOutput.Packet? Record)> packets)
+    {
+        int n = packets.Count;
+        if (n == 0) return;
+        bool anyKept = false;
+        for (int i = 0; i < n; i++)
+            if (Kept(sent: true, IdOf(packets[i].Bytes))) { anyKept = true; break; }
+        if (!anyKept) return;
+
+        var now = DateTime.UtcNow;
+        lock (gate)
+        {
+            for (int i = 0; i < n; i++)
+            {
+                var bytes = packets[i].Bytes;
+                ushort id = IdOf(bytes);
+                if (!Kept(sent: true, id)) continue;
+                int slot = next;
+                int kept = Math.Min(bytes.Length, KeptBytes);
+                bytes.AsSpan(0, kept).CopyTo(heads.AsSpan(slot * KeptBytes));
+                entries[slot] = new Entry(now, true, id, bytes.Length);
+                next = (slot + 1) % Capacity;
+                count++;
+            }
+        }
+    }
+
     public static ushort IdOf(ReadOnlySpan<byte> bytes) => bytes.Length >= 2 ? (ushort)(bytes[0] << 8 | bytes[1]) : (ushort)0;
 
     void Add(bool sent, ushort id, ReadOnlySpan<byte> bytes)

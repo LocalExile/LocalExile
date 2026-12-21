@@ -18,6 +18,7 @@ public sealed class AreaSystems
     }
 
     readonly List<AreaSystem> systems = [];
+    AreaSystem[] snapshot = [];
     long seq;
 
     public IReadOnlyList<AreaSystem> All => systems;
@@ -29,6 +30,7 @@ public sealed class AreaSystems
         systems.Add(system);
         systems.Sort(static (a, b) => a.Phase != b.Phase ? a.Phase.CompareTo(b.Phase)
             : a.Order != b.Order ? a.Order.CompareTo(b.Order) : a.Seq.CompareTo(b.Seq));
+        snapshot = [.. systems];
         return system;
     }
 
@@ -36,8 +38,10 @@ public sealed class AreaSystems
     /// after it.</summary>
     public void Run(GameArea area, AreaPhase from = AreaPhase.Input, AreaPhase to = AreaPhase.Bookkeeping)
     {
-        foreach (var system in systems.ToArray())
+        var current = snapshot;
+        for (int i = 0; i < current.Length; i++)
         {
+            var system = current[i];
             if (system.Removed || system.Phase < from || system.Phase > to || area.Frame % system.Every != 0) continue;
             long start = Stopwatch.GetTimestamp();
             system.Run(area);
@@ -54,5 +58,6 @@ public sealed class AreaSystems
         foreach (var system in systems)
             if (ReferenceEquals(system.Source, source)) system.Removed = true;
         systems.RemoveAll(static s => s.Removed);
+        snapshot = systems.Count == 0 ? [] : [.. systems];
     }
 }
