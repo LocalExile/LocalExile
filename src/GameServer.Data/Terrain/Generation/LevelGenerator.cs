@@ -1,3 +1,8 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using GameServer.Data.Ggpk;
+
 namespace GameServer.Data.Terrain.Generation;
 
 /// <summary>A topology an area can use (Topologies.dat): the graph file, its allowed orientations (+0x1c) and its
@@ -65,8 +70,147 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     /// world +0x120's lookup (<c>0x142050dc0</c> and the league rolls). Without <see cref="Stats"/> every one is 0.</summary>
     public int Stat(int id) => Stats is { } s && s.TryGetValue(id, out int v) ? v : 0;
 
+    static readonly ConditionalWeakTable<GamePack, Catalog> PackCatalogs = new();
+    static readonly ConditionalWeakTable<TerrainCache, Catalog> CacheCatalogs = new();
+    static readonly ConditionalWeakTable<MethodInfo, Catalog> ToolCatalogs = new();
+
+    sealed class Catalog
+    {
+        readonly Func<string, byte[]?> _read;
+        readonly ConcurrentDictionary<string, RawDat> _tables = new(StringComparer.Ordinal);
+        readonly RawDat _areas, _topologies, _leagues, _hideouts;
+        readonly RawDat? _plugins, _azmeriRooms;
+        readonly Lazy<RawDat> _chances;
+        readonly Dictionary<string, int> _areaById;
+        readonly Dictionary<int, int> _hideoutByArea;
+        readonly Dictionary<ushort, string>? _pluginById;
+        readonly ConcurrentDictionary<int, IReadOnlyList<TopologyInfo>> _topologiesByArea = new();
+        readonly ConcurrentDictionary<int, Func<int, int>> _chancesByRow = new();
+
+        readonly Func<int, (int Max, bool NeedsChance, bool Skip)> _leagueDelegate;
+        readonly Func<string, IReadOnlyList<TopologyInfo>?> _subAreaDelegate;
+        readonly Func<int, IReadOnlyList<TopologyInfo>?> _subAreaRowDelegate;
+        readonly Func<string, RawDat> _tableDelegate;
+        readonly Func<ushort, string?>? _pluginNameDelegate;
+        readonly Func<string, int> _subAreaWorldAreaRowDelegate;
+        readonly Func<byte, (string ArmPath, string ExtraTags)?>? _azmeriFeatureRoomDelegate;
+
+        public Catalog(Func<string, byte[]?> read)
+        {
+            _read = read;
+            _areas = Dat("WorldAreas");
+            _topologies = Dat("Topologies");
+            _leagues = Dat("CoreLeagues");
+            _hideouts = Dat("Hideouts");
+            _chances = new(() => Dat("WorldAreaLeagueChances"));
+
+            _areaById = new(_areas.Count, StringComparer.Ordinal);
+            for (int r = 0; r < _areas.Count; r++)
+                _areaById.TryAdd(_areas.String(r, 0), r);
+
+            _hideoutByArea = new(_hideouts.Count * 2);
+            for (int h = 0; h < _hideouts.Count; h++)
+                foreach (int areaRow in _hideouts.RefList(h, 0x1a))
+                    _hideoutByArea.TryAdd(areaRow, h);
+
+            _plugins = read("Data/TerrainPlugins.datc64") is { } pluginData ? new RawDat(pluginData) : null;
+            if (_plugins is not null)
+            {
+                _tables["TerrainPlugins"] = _plugins;
+                _pluginById = new(_plugins.Count);
+                for (int r = 0; r < _plugins.Count; r++)
+                    _pluginById.TryAdd((ushort)_plugins.I32(r, 8), _plugins.String(r, 0));
+            }
+            try
+            {
+                if (read("Data/AzmeriFeatureRooms.datc64") is { } azmeriData)
+                {
+                    _azmeriRooms = new RawDat(azmeriData);
+                    _tables["AzmeriFeatureRooms"] = _azmeriRooms;
+                }
+            }
+            catch (NotSupportedException) { }
+
+            _leagueDelegate = i => (_leagues.I32(i, 0x8a), _leagues.Bool(i, 0x8e), _leagues.Bool(i, 0xa0));
+            _subAreaDelegate = id => _areaById.TryGetValue(id, out int r) ? Tops(r) : null;
+            _subAreaRowDelegate = r => r < _areas.Count ? Tops(r) : null;
+            _tableDelegate = Dat;
+            _pluginNameDelegate = _pluginById is null ? null : id => _pluginById.GetValueOrDefault(id);
+            _subAreaWorldAreaRowDelegate = id => _areaById.TryGetValue(id, out int r) ? r : -1;
+            _azmeriFeatureRoomDelegate = _azmeriRooms is null ? null
+                : r => r < _azmeriRooms.Count ? (_azmeriRooms.String(r, 8), _azmeriRooms.String(r, 16)) : null;
+        }
+
+        RawDat Dat(string name) => _tables.GetOrAdd(name, n =>
+            new RawDat(_read($"Data/{n}.datc64") ?? throw new FileNotFoundException($"Data/{n}.datc64")));
+
+        IReadOnlyList<TopologyInfo> Tops(int row) => _topologiesByArea.GetOrAdd(row, r =>
+        {
+            int[] refs = _areas.RefList(r, 0x68);
+            if (refs.Length == 0) return [];
+            var list = new TopologyInfo[refs.Length];
+            for (int i = 0; i < refs.Length; i++)
+            {
+                int t = refs[i];
+                list[i] = new TopologyInfo(_topologies.String(t, 8), _topologies.I32List(t, 0x1c), _topologies.I32(t, 0x2c));
+            }
+            return list;
+        });
+
+        Func<int, int>? ChancesAt(int row, int column)
+        {
+            int chancesRow = _areas.Ref(row, column);
+            if (chancesRow < 0) return null;
+            return _chancesByRow.GetOrAdd(chancesRow, cr =>
+            {
+                var table = _chances.Value;
+                return at => table.I32(cr, at);
+            });
+        }
+
+        public AreaInfo Load(string areaId, int level)
+        {
+            if (!_areaById.TryGetValue(areaId, out int row))
+                throw new ArgumentException($"no WorldAreas row {areaId}");
+            var tops = Tops(row);
+            var chance = ChancesAt(row, 0x22a);
+            var hardModeChance = ChancesAt(row, 0x23e);
+            int hideout = _hideoutByArea.GetValueOrDefault(row, -1);
+            int claim = hideout < 0 ? -1 : _hideouts.Ref(hideout, 0x2a);
+            int plugin = _areas.Ref(row, 0x1fc);
+            var plugins = plugin >= 0 ? _plugins : null;
+            string tsi = _areas.String(row, 0x192);
+            return new AreaInfo(areaId, _areas.Bool(row, 0x14), tops, _areas.Bool(row, 0x14e), _areas.U16(row, 0x2a), _areas.Bool(row, 0xe4),
+                _areas.I32(row, 0x1e4), level, chance, hideout < 0 ? null : (_hideouts.Bool(hideout, 0x42), _hideouts.I32(hideout, 0x43)),
+                _leagueDelegate, claim < 0 ? null : _areas.String(claim, 0),
+                _subAreaDelegate, _areas.Bool(row, 0x171), _areas.Bool(row, 0x1bb),
+                tsi.Length > 0 ? tsi : null, _subAreaRowDelegate,
+                CoreLeagues: _leagues, Table: _tableDelegate)
+            {
+                TerrainPlugin = plugins is null ? (ushort)0 : (ushort)plugins.I32(plugin, 8),
+                TerrainPluginId = plugins?.String(plugin, 0),
+                HardModeLeagueChance = hardModeChance,
+                PluginName = _pluginNameDelegate,
+                SubAreaWorldAreaRow = _subAreaWorldAreaRowDelegate,
+                WorldAreaRow = row,
+                AzmeriFeatureRoom = _azmeriFeatureRoomDelegate,
+            };
+        }
+    }
+
     /// <summary>The area's row and the rows it points to, from the game's tables.</summary>
     public static AreaInfo Load(Func<string, byte[]?> read, string areaId, int level)
+    {
+        if (read.Target is GamePack pack)
+            return PackCatalogs.GetValue(pack, static p => new Catalog(p.TryRead)).Load(areaId, level);
+        if (read.Target is TerrainCache cache)
+            return CacheCatalogs.GetValue(cache, static c => new Catalog(c.Raw)).Load(areaId, level);
+        if (read.Target is null && read.Method.DeclaringType?.FullName == "LevelGenTool.Shared")
+            return ToolCatalogs.GetValue(read.Method, _ => new Catalog(read)).Load(areaId, level);
+        return LoadUncached(read, areaId, level);
+    }
+
+    static AreaInfo LoadUncached(Func<string, byte[]?> read, string areaId, int level)
     {
         RawDat Dat(string name) => new(read($"Data/{name}.datc64") ?? throw new FileNotFoundException($"Data/{name}.datc64"));
         var areas = Dat("WorldAreas");

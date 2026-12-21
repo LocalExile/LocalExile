@@ -319,7 +319,7 @@ public static class ServerLevels
     /// context for every league, so a Ruthless player's town is the same seed as a Standard player's.</summary>
     static bool ReadsHardMode(string areaId) => IsSupported(areaId) && HardModeAreas.GetOrAdd(areaId, static id =>
     {
-        try { return ExtraTerrainFeatures.RollsFeatures(AreaInfo.Load(Read, id, 1)); }
+        try { return ExtraTerrainFeatures.RollsFeatures(AreaInfo.Load(GamePack.Default.TryRead, id, 1)); }
         catch (Exception ex) when (ex is ArgumentException or IOException or KeyNotFoundException) { return true; }
     });
 
@@ -579,7 +579,7 @@ public static class ServerLevels
         {
             var files = Files();
             // The listed plugins are named as their states were composed (InstanceEvents.ComposeTerrainPluginStates).
-            var area = AreaInfo.Load(Read, areaId, areaLevel) with
+            var area = AreaInfo.Load(GamePack.Default.TryRead, areaId, areaLevel) with
             {
                 PluginName = AreaTerrainPlugins.NameOf,
                 IncursionRoomWorldArea = IncursionRoomWorldAreaFor,
