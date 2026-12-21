@@ -1704,9 +1704,10 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   as inflicting, and goes as soon as the monster is out of range or the source ends. A monster whose chill, freeze,
   shock or ignite spreads gets that buff as an aura source (0x1c1 flags bit0, radius in cells), which makes the client
   draw BuffVisuals' EPKFiles2, the `supports/aurafy` proliferation art (live 2026-12-19: drawn on spreading ignites,
-  chills and shocks). A worn art variation without EPKFiles2 (`SkillArt.HasAuraArt`: ignite_zana, sirius_shock, the
-  Spirit Chains chill and freeze) would draw nothing there, so the row's own goes instead. A corpse's ignite spreads without the buff, which goes at death. The receiving monster's immunity
-  to the kind counts; its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
+  chills and shocks). A worn art variation without EPKFiles2, or with only `NoEffect.epk` there (`SkillArt.HasAuraArt`,
+  such as sirius_shock and Starforge's shock), would draw nothing, so the row's own goes instead. A corpse's ignite
+  spreads without the buff, which goes at death. The receiving monster's immunity to the kind counts;
+  its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
   copy (not verified). A spread chill keeps Glacial Wave's effects, as the wiki says effects built into an ailment
   spread with it (not verified for Glacial Wave). A reflected ailment spreading from the player is not modelled.
   Ignite proliferation (`ProliferateIgnitesLocked`, same AI tick): an ignite takes the largest of

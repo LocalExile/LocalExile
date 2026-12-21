@@ -733,11 +733,13 @@ public sealed class SkillArt
         _data.BuffVisuals.TryGetValue((id, variation), out ushort row) ? row : null;
 
     /// <summary>Whether a BuffVisuals row has art for a buff sent as an aura source (EPKFiles2): some variations have
-    /// only the plain buff's (EPKFiles1: the Spirit Chains chill and freeze, ignite_zana, sirius_shock).</summary>
+    /// only the plain buff's (EPKFiles1, such as sirius_shock), or name NoEffect.epk, which draws nothing (Starforge's
+    /// and Voidforge's shock).</summary>
     public bool HasAuraArt(ushort buffVisual) => !_withoutAuraArt.Contains(buffVisual);
 
     readonly HashSet<ushort> _withoutAuraArt = [.. Rows("BuffVisuals")
-        .Where(row => row.Index <= ushort.MaxValue && row.Texts("EPKFiles2") is null or []).Select(row => (ushort)row.Index)];
+        .Where(row => row.Index <= ushort.MaxValue && (row.Texts("EPKFiles2") is not { } art
+            || art.All(epk => epk.EndsWith("/NoEffect.epk", StringComparison.OrdinalIgnoreCase)))).Select(row => (ushort)row.Index)];
 
     /// <summary>The projectile object a variation flies in place of <paramref name="projectile"/> (a Projectiles.dat Id):
     /// the ProjectilesArtVariations Id whose variant 0 is that projectile, at the variation; the projectile itself when
