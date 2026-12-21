@@ -1,7 +1,146 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+
+/// <summary>Dense intern table mapping tag strings to compact <c>ushort</c> IDs for fast bitset weight matching and
+/// tag-signature caching.</summary>
+internal static class ModTagRegistry
+{
+    static readonly ConcurrentDictionary<string, ushort> Ids = new(StringComparer.Ordinal);
+    static int _nextId;
+
+    public static ushort Id(string tag)
+    {
+        if (Ids.TryGetValue(tag, out ushort existing)) return existing;
+        return Ids.GetOrAdd(tag, static _ =>
+        {
+            int next = Interlocked.Increment(ref _nextId) - 1;
+            if ((uint)next >= ushort.MaxValue)
+                throw new InvalidOperationException("Exceeded maximum unique mod tag count.");
+            return (ushort)next;
+        });
+    }
+
+    public static bool TryGetId(string tag, out ushort id) => Ids.TryGetValue(tag, out id);
+
+    public static ModTagBits Build(IReadOnlySet<string> tags)
+    {
+        if (tags.Count == 0) return ModTagBits.Empty;
+        Span<ushort> ids = tags.Count <= 64 ? stackalloc ushort[tags.Count] : new ushort[tags.Count];
+        int count = 0;
+        ushort max = 0;
+        foreach (string tag in tags)
+        {
+            ushort id = Id(tag);
+            ids[count++] = id;
+            if (id > max) max = id;
+        }
+        return ModTagBits.FromIds(ids[..count], max);
+    }
+
+    public static ModTagBits BuildWith(in ModTagBits baseBits, IReadOnlyCollection<string>? extra)
+    {
+        if (extra is null || extra.Count == 0) return baseBits;
+        Span<ushort> ids = extra.Count <= 32 ? stackalloc ushort[extra.Count] : new ushort[extra.Count];
+        int count = 0;
+        ushort max = 0;
+        foreach (string tag in extra)
+        {
+            ushort id = Id(tag);
+            ids[count++] = id;
+            if (id > max) max = id;
+        }
+        return baseBits.WithIds(ids[..count], max);
+    }
+}
+
+/// <summary>Compact immutable bitset of interned tag IDs with value equality so identical tag sets share cached
+/// affix and rare-name tables across bases.</summary>
+internal readonly struct ModTagBits : IEquatable<ModTagBits>
+{
+    public static readonly ModTagBits Empty = new([], 0);
+
+    readonly ulong[] _words;
+    readonly int _hash;
+
+    ModTagBits(ulong[] words, int hash)
+    {
+        _words = words;
+        _hash = hash;
+    }
+
+    public bool IsEmpty => _words is null || _words.Length == 0;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool Contains(ushort id)
+    {
+        var words = _words;
+        if (words is null) return false;
+        int w = id >> 6;
+        return (uint)w < (uint)words.Length && (words[w] & (1UL << (id & 63))) != 0;
+    }
+
+    public static ModTagBits FromIds(ReadOnlySpan<ushort> ids, ushort maxId)
+    {
+        if (ids.Length == 0) return Empty;
+        var words = new ulong[(maxId >> 6) + 1];
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ushort id = ids[i];
+            words[id >> 6] |= 1UL << (id & 63);
+        }
+        return FinalizeWords(words);
+    }
+
+    public ModTagBits WithIds(ReadOnlySpan<ushort> ids, ushort maxId)
+    {
+        if (ids.Length == 0) return this;
+        var existing = _words ?? [];
+        // Fast check: if all extra bits are already set, avoid allocating a new array.
+        bool allPresent = true;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            if (!Contains(ids[i])) { allPresent = false; break; }
+        }
+        if (allPresent) return this;
+        int len = Math.Max(existing.Length, (maxId >> 6) + 1);
+        var words = new ulong[len];
+        if (existing.Length > 0) Array.Copy(existing, words, existing.Length);
+        for (int i = 0; i < ids.Length; i++)
+        {
+            ushort id = ids[i];
+            words[id >> 6] |= 1UL << (id & 63);
+        }
+        return FinalizeWords(words);
+    }
+
+    static ModTagBits FinalizeWords(ulong[] words)
+    {
+        int len = words.Length;
+        while (len > 0 && words[len - 1] == 0) len--;
+        if (len == 0) return Empty;
+        if (len != words.Length) Array.Resize(ref words, len);
+        var hc = new HashCode();
+        for (int i = 0; i < words.Length; i++) hc.Add(words[i]);
+        return new ModTagBits(words, hc.ToHashCode());
+    }
+
+    public bool Equals(ModTagBits other)
+    {
+        if (_hash != other._hash) return false;
+        var a = _words;
+        var b = other._words;
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return (a is null || a.Length == 0) && (b is null || b.Length == 0);
+        return a.AsSpan().SequenceEqual(b);
+    }
+
+    public override bool Equals(object? obj) => obj is ModTagBits other && Equals(other);
+    public override int GetHashCode() => _hash;
+}
 
 /// <summary>
 /// Mods.dat (the Mods client table, read when the catalog is made): what the server needs to put mods on items
@@ -24,15 +163,95 @@ public sealed class ModCatalog
         var (rows, byHash, byId) = Load(folder, hardMode, Ranges);
         var byRow = new Dictionary<int, Mod>(rows.Count);
         foreach (var m in rows) byRow[m.Row] = m;
-        _stockSnapshot = new ModSnapshot(rows, byRow, byHash, byId, 0, 0);
+        _stockSnapshot = new ModSnapshot(rows, byRow, byHash, byId, null, null, null, null, null, 0, 0);
         _snapshot = _stockSnapshot;
     }
 
     public ModRangeProvider Ranges { get; }
 
+    internal static readonly IReadOnlySet<string> EmptyTags = new HashSet<string>(0);
+
     sealed record RegisteredOverlay(long Id, string Owner, Mod Mod);
-    sealed record ModSnapshot(List<Mod> Rows, Dictionary<int, Mod> ByRow, Dictionary<ushort, Mod> ByHash,
-        Dictionary<string, Mod> ById, long LocalRevision, long SharedRevision);
+    sealed class ModSnapshot(
+        List<Mod>? rows,
+        Dictionary<int, Mod> stockByRow,
+        Dictionary<ushort, Mod> stockByHash,
+        Dictionary<string, Mod> stockById,
+        Dictionary<int, Mod?>? deltaByRow,
+        Dictionary<ushort, Mod?>? deltaByHash,
+        Dictionary<string, Mod?>? deltaById,
+        HashSet<int>? removedRows,
+        List<Mod>? stockRows,
+        long localRevision,
+        long sharedRevision)
+    {
+        List<Mod>? _all = rows;
+        readonly Lock _allLock = new();
+
+        public long LocalRevision { get; } = localRevision;
+        public long SharedRevision { get; } = sharedRevision;
+        public bool HasAny => _all is not null ? _all.Count > 0 : (stockRows!.Count > 0 || (deltaByRow is { Count: > 0 }));
+
+        public Mod? GetRow(int row)
+        {
+            if (deltaByRow is not null && deltaByRow.TryGetValue(row, out var ov)) return ov;
+            return stockByRow.GetValueOrDefault(row);
+        }
+
+        public Mod? GetHash(ushort hash)
+        {
+            if (deltaByHash is not null && deltaByHash.TryGetValue(hash, out var ov)) return ov;
+            return stockByHash.GetValueOrDefault(hash);
+        }
+
+        public Mod? GetId(string id)
+        {
+            if (deltaById is not null && deltaById.TryGetValue(id, out var ov)) return ov;
+            return stockById.GetValueOrDefault(id);
+        }
+
+        public List<Mod> Rows => Volatile.Read(ref _all) ?? MaterializeRows();
+
+        List<Mod> MaterializeRows()
+        {
+            lock (_allLock)
+            {
+                if (_all is { } existing) return existing;
+                var src = stockRows!;
+                var built = new List<Mod>(src.Count + (deltaByRow?.Count ?? 0));
+                for (int i = 0; i < src.Count; i++)
+                {
+                    var m = src[i];
+                    if (removedRows is not null && removedRows.Contains(m.Row)) continue;
+                    if (deltaByRow is not null && deltaByRow.TryGetValue(m.Row, out var rep))
+                    {
+                        if (rep is not null) built.Add(rep);
+                    }
+                    else built.Add(m);
+                }
+                if (deltaByRow is not null)
+                {
+                    foreach (var (row, mod) in deltaByRow)
+                        if (mod is not null && !stockByRow.ContainsKey(row))
+                            built.Add(mod);
+                }
+                Volatile.Write(ref _all, built);
+                return built;
+            }
+        }
+
+        public ModSnapshot WithRevisions(long localRev, long sharedRev) =>
+            new(_all, stockByRow, stockByHash, stockById, deltaByRow, deltaByHash, deltaById, removedRows, stockRows, localRev, sharedRev);
+
+        public ModSnapshot WithDelta(
+            Dictionary<int, Mod?> deltaRow,
+            Dictionary<ushort, Mod?> deltaHash,
+            Dictionary<string, Mod?> deltaId,
+            HashSet<int>? removed,
+            long localRev,
+            long sharedRev) =>
+            new(null, stockByRow, stockByHash, stockById, deltaRow, deltaHash, deltaId, removed, _all ?? stockRows, localRev, sharedRev);
+    }
 
     static ImmutableArray<RegisteredOverlay> _sharedOverlays = [];
     static long _sharedNextId;
@@ -119,10 +338,38 @@ public sealed class ModCatalog
         public bool EssenceOnly { get; init; }
         /// <summary>ModType.dat's Name for ModTypeKey: the Harvest conversion groups (ColdResistance, FireDamage …).</summary>
         public string ModType { get; init; } = "";
-        public IReadOnlySet<string> Tags { get; init; } = new HashSet<string>();
+        public IReadOnlySet<string> Tags { get; init; } = EmptyTags;
         /// <summary>The tags this mod gives the item it is on (Mods.dat TagsKeys alone): MapZanaInfluenced gives a map
         /// uber_tier_map and zana_influenced_map, which open the tier-17 affix pool.</summary>
-        public IReadOnlySet<string> AddedTags { get; init; } = new HashSet<string>();
+        public IReadOnlySet<string> AddedTags { get; init; } = EmptyTags;
+        internal (ushort TagId, int Weight)[]? _compiledSpawnWeights;
+        internal (ushort TagId, int Weight)[]? _compiledGenerationWeights;
+        internal ModTagBits _compiledAddedTags;
+        internal bool _hasCompiledAddedTags;
+
+        internal (ushort TagId, int Weight)[] CompiledSpawnWeights => _compiledSpawnWeights ??= CompileWeights(SpawnWeights);
+        internal (ushort TagId, int Weight)[] CompiledGenerationWeights => _compiledGenerationWeights ??= CompileWeights(GenerationWeights);
+
+        internal ModTagBits CompiledAddedTags
+        {
+            get
+            {
+                if (_hasCompiledAddedTags) return _compiledAddedTags;
+                _compiledAddedTags = AddedTags.Count == 0 ? ModTagBits.Empty : ModTagRegistry.Build(AddedTags);
+                _hasCompiledAddedTags = true;
+                return _compiledAddedTags;
+            }
+        }
+
+        static (ushort TagId, int Weight)[] CompileWeights(IReadOnlyList<(string Tag, int Weight)> source)
+        {
+            int count = source.Count;
+            if (count == 0) return [];
+            var result = new (ushort TagId, int Weight)[count];
+            for (int i = 0; i < count; i++)
+                result[i] = (ModTagRegistry.Id(source[i].Tag), source[i].Weight);
+            return result;
+        }
         public bool Unscalable { get; init; }
         /// <summary>What a mod does beyond its stats (monster mods: MonsterModCatalog): its BuffTemplates row (an aura or
         /// buff, BuffTemplate1), the monster it leaves on death (MonsterOnDeath) and its granted skills
@@ -138,8 +385,40 @@ public sealed class ModCatalog
         /// it has / 100; 0 when no spawn tag matches.</summary>
         public int WeightFor(IReadOnlySet<string> tags)
         {
-            int weight = SpawnWeights.FirstOrDefault(w => tags.Contains(w.Tag)).Weight;
-            if (weight > 0 && GenerationWeights.FirstOrDefault(w => tags.Contains(w.Tag)) is { Tag: not null } g) weight = weight * g.Weight / 100;
+            int weight = 0;
+            var sw = SpawnWeights;
+            for (int i = 0; i < sw.Count; i++)
+            {
+                if (tags.Contains(sw[i].Tag)) { weight = sw[i].Weight; break; }
+            }
+            if (weight > 0)
+            {
+                var gw = GenerationWeights;
+                for (int i = 0; i < gw.Count; i++)
+                {
+                    if (tags.Contains(gw[i].Tag)) { weight = weight * gw[i].Weight / 100; break; }
+                }
+            }
+            return weight;
+        }
+
+        /// <summary>Fast bitset overload of <see cref="WeightFor(IReadOnlySet{string})"/> avoiding string hashing.</summary>
+        internal int WeightFor(in ModTagBits tags)
+        {
+            int weight = 0;
+            var sw = CompiledSpawnWeights;
+            for (int i = 0; i < sw.Length; i++)
+            {
+                if (tags.Contains(sw[i].TagId)) { weight = sw[i].Weight; break; }
+            }
+            if (weight > 0)
+            {
+                var gw = CompiledGenerationWeights;
+                for (int i = 0; i < gw.Length; i++)
+                {
+                    if (tags.Contains(gw[i].TagId)) { weight = weight * gw[i].Weight / 100; break; }
+                }
+            }
             return weight;
         }
 
@@ -148,12 +427,27 @@ public sealed class ModCatalog
         /// match before has_affliction_notable (0%), small matches after it.</summary>
         public bool CanGenerateWith(IReadOnlySet<string> baseTags, IReadOnlyList<Mod> affixes)
         {
-            for (int i = 0; i < GenerationWeights.Count; i++)
+            var gw = GenerationWeights;
+            for (int i = 0; i < gw.Count; i++)
             {
-                var (tag, weight) = GenerationWeights[i];
+                var (tag, weight) = gw[i];
                 if (baseTags.Contains(tag)) return weight > 0;
                 for (int j = 0; j < affixes.Count; j++)
                     if (affixes[j].AddedTags.Contains(tag)) return weight > 0;
+            }
+            return true;
+        }
+
+        internal bool CanGenerateWith(in ModTagBits baseTags, IReadOnlyList<Mod> affixes)
+        {
+            var gw = CompiledGenerationWeights;
+            for (int i = 0; i < gw.Length; i++)
+            {
+                var (tagId, weight) = gw[i];
+                if (baseTags.Contains(tagId)) return weight > 0;
+                for (int j = 0; j < affixes.Count; j++)
+                    if (affixes[j].AddedTags.Count > 0 && affixes[j].CompiledAddedTags.Contains(tagId))
+                        return weight > 0;
             }
             return true;
         }
@@ -218,18 +512,21 @@ public sealed class ModCatalog
             var local = _localOverlays;
             if (shared.IsEmpty && local.IsEmpty)
             {
-                var stock = _stockSnapshot with { LocalRevision = localRev, SharedRevision = sharedRev };
+                var stock = _stockSnapshot.WithRevisions(localRev, sharedRev);
                 Volatile.Write(ref _snapshot, stock);
                 return stock;
             }
-            var rows = new List<Mod>(_stockSnapshot.Rows.Count + shared.Length + local.Length);
-            rows.AddRange(_stockSnapshot.Rows);
-            var byRow = new Dictionary<int, Mod>(_stockSnapshot.ByRow);
-            var byHash = new Dictionary<ushort, Mod>(_stockSnapshot.ByHash);
-            var byId = new Dictionary<string, Mod>(_stockSnapshot.ById, StringComparer.OrdinalIgnoreCase);
-            var rowIndexInList = new Dictionary<int, int>(rows.Count);
-            for (int i = 0; i < rows.Count; i++) rowIndexInList[rows[i].Row] = i;
+            // Delta overlay snapshot: O(overlays) instead of cloning all 46.5K stock mods and dictionaries.
+            int cap = shared.Length + local.Length;
+            var deltaByRow = new Dictionary<int, Mod?>(cap * 2);
+            var deltaByHash = new Dictionary<ushort, Mod?>(cap * 2);
+            var deltaById = new Dictionary<string, Mod?>(cap * 2, StringComparer.OrdinalIgnoreCase);
+            HashSet<int>? removedRows = null;
             int nextSyntheticRow = _stockSnapshot.Rows.Count;
+
+            Mod? ResolveRow(int row) => deltaByRow.TryGetValue(row, out var m) ? m : _stockSnapshot.GetRow(row);
+            Mod? ResolveHash(ushort hash) => deltaByHash.TryGetValue(hash, out var m) ? m : _stockSnapshot.GetHash(hash);
+            Mod? ResolveId(string id) => deltaById.TryGetValue(id, out var m) ? m : _stockSnapshot.GetId(id);
 
             void Apply(ImmutableArray<RegisteredOverlay> overlays)
             {
@@ -239,66 +536,50 @@ public sealed class ModCatalog
                     int assignedRow = raw.Row;
                     if (assignedRow < 0)
                     {
-                        if (byId.TryGetValue(raw.Id, out var existing)) assignedRow = existing.Row;
+                        if (ResolveId(raw.Id) is { } existing) assignedRow = existing.Row;
                         else
                         {
-                            while (byRow.ContainsKey(nextSyntheticRow)) nextSyntheticRow++;
+                            while (ResolveRow(nextSyntheticRow) is not null) nextSyntheticRow++;
                             assignedRow = nextSyntheticRow++;
                         }
                     }
                     var mod = raw with { Row = assignedRow, Ranges = raw.Ranges ?? Ranges };
-                    if (byRow.TryGetValue(mod.Row, out var replacedByRow))
+                    if (ResolveRow(mod.Row) is { } replacedByRow)
                     {
-                        if (byHash.TryGetValue(replacedByRow.Hash, out var curHash) && ReferenceEquals(curHash, replacedByRow))
-                            byHash.Remove(replacedByRow.Hash);
-                        if (byId.TryGetValue(replacedByRow.Id, out var curId) && ReferenceEquals(curId, replacedByRow))
-                            byId.Remove(replacedByRow.Id);
+                        if (ReferenceEquals(ResolveHash(replacedByRow.Hash), replacedByRow))
+                            deltaByHash[replacedByRow.Hash] = null;
+                        if (ReferenceEquals(ResolveId(replacedByRow.Id), replacedByRow))
+                            deltaById[replacedByRow.Id] = null;
                     }
-                    if (byId.TryGetValue(mod.Id, out var replacedById) && replacedById.Row != mod.Row)
+                    if (ResolveId(mod.Id) is { } replacedById && replacedById.Row != mod.Row)
                     {
-                        if (byHash.TryGetValue(replacedById.Hash, out var curHash) && ReferenceEquals(curHash, replacedById))
-                            byHash.Remove(replacedById.Hash);
-                        byRow.Remove(replacedById.Row);
-                        if (rowIndexInList.Remove(replacedById.Row, out int oldPos))
-                        {
-                            int lastIdx = rows.Count - 1;
-                            if (oldPos < lastIdx)
-                            {
-                                var moved = rows[lastIdx];
-                                rows[oldPos] = moved;
-                                rowIndexInList[moved.Row] = oldPos;
-                            }
-                            rows.RemoveAt(lastIdx);
-                        }
+                        if (ReferenceEquals(ResolveHash(replacedById.Hash), replacedById))
+                            deltaByHash[replacedById.Hash] = null;
+                        deltaByRow[replacedById.Row] = null;
+                        (removedRows ??= []).Add(replacedById.Row);
                     }
-                    if (rowIndexInList.TryGetValue(mod.Row, out int pos))
-                        rows[pos] = mod;
-                    else
-                    {
-                        rowIndexInList[mod.Row] = rows.Count;
-                        rows.Add(mod);
-                    }
-                    byRow[mod.Row] = mod;
-                    byHash[mod.Hash] = mod;
-                    byId[mod.Id] = mod;
+                    removedRows?.Remove(mod.Row);
+                    deltaByRow[mod.Row] = mod;
+                    deltaByHash[mod.Hash] = mod;
+                    deltaById[mod.Id] = mod;
                 }
             }
 
             Apply(shared);
             Apply(local);
-            var built = new ModSnapshot(rows, byRow, byHash, byId, localRev, sharedRev);
+            var built = _stockSnapshot.WithDelta(deltaByRow, deltaByHash, deltaById, removedRows, localRev, sharedRev);
             Volatile.Write(ref _snapshot, built);
             return built;
         }
     }
 
-    public bool Loaded => CurrentSnapshot().Rows.Count > 0;
+    public bool Loaded => CurrentSnapshot().HasAny;
 
-    public Mod? Row(int row) => CurrentSnapshot().ByRow.GetValueOrDefault(row);
+    public Mod? Row(int row) => CurrentSnapshot().GetRow(row);
 
-    public Mod? ByHash(ushort hash) => CurrentSnapshot().ByHash.GetValueOrDefault(hash);
+    public Mod? ByHash(ushort hash) => CurrentSnapshot().GetHash(hash);
 
-    public Mod? ById(string id) => CurrentSnapshot().ById.GetValueOrDefault(id);
+    public Mod? ById(string id) => CurrentSnapshot().GetId(id);
 
     public IReadOnlyList<Mod> All => CurrentSnapshot().Rows;
 
@@ -307,7 +588,7 @@ public sealed class ModCatalog
     {
         if (int.TryParse(query, out int row)) return Row(row);
         var snap = CurrentSnapshot();
-        return snap.ById.GetValueOrDefault(query)
+        return snap.GetId(query)
             ?? snap.Rows.FirstOrDefault(m => m.Id.Contains(query, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -328,56 +609,153 @@ public sealed class ModCatalog
         if (ClientTables.Has("ModType"))
             modTypes = [.. ClientTables.Table("ModType").Select(r => r.Text("Name") ?? "")];
         List<string> tags = [];
+        ushort[] tagIds = [];
         if (ClientTables.Has("Tags"))
-            tags = [.. ClientTables.Table("Tags").Select(r => r.Text("Id") ?? "")];
-        List<(string, int)> Weights(ClientRow r, string keys, string values) =>
-            [.. r.Ints(keys).Zip(r.Ints(values), (k, v) => (k < tags.Count ? tags[k] : $"#{k}", v))];
-        foreach (var r in ClientTables.Table("Mods"))
+        {
+            var tagTable = ClientTables.Table("Tags");
+            tags = new List<string>(tagTable.Count);
+            tagIds = new ushort[tagTable.Count];
+            for (int ti = 0; ti < tagTable.Count; ti++)
+            {
+                string tName = tagTable[ti].Text("Id") ?? "";
+                tags.Add(tName);
+                tagIds[ti] = ModTagRegistry.Id(tName);
+            }
+        }
+        ((string, int)[] Strings, (ushort, int)[] Compiled) Weights(ClientRow r, string keys, string values)
+        {
+            var ks = r.Ints(keys);
+            var vs = r.Ints(values);
+            int n = Math.Min(ks.Length, vs.Length);
+            if (n == 0) return ([], []);
+            var str = new (string, int)[n];
+            var cmp = new (ushort, int)[n];
+            for (int wi = 0; wi < n; wi++)
+            {
+                int k = ks[wi];
+                int v = vs[wi];
+                if ((uint)k < (uint)tags.Count)
+                {
+                    str[wi] = (tags[k], v);
+                    cmp[wi] = (tagIds[k], v);
+                }
+                else
+                {
+                    string fallback = $"#{k}";
+                    str[wi] = (fallback, v);
+                    cmp[wi] = (ModTagRegistry.Id(fallback), v);
+                }
+            }
+            return (str, cmp);
+        }
+        var modsTable = ClientTables.Table("Mods");
+        rows.Capacity = modsTable.Count;
+        var addedIdScratch = new ushort[32];
+        foreach (var r in modsTable)
         {
             bool alternate = hardMode && r.BoolOrNull("HasHardmodeStatValues") == true;
             string suffix = alternate ? "Hardmode" : "";
             // The client's stat iterator (0x1424371e0) stops at the first empty key, so the count does too.
-            var modStats = new List<ModStat>();
+            ModStat[] modStats;
+            int statCount = 0;
             for (int i = 1; i <= 8; i++)
             {
-                if (r.IntOrNull($"StatsKey{i}") is not int k) break;
-                int key = k;
-                var (_, local, scalable) = key >= 0 && key < stats.Count ? stats[key] : ("", false, true);
-                uint statId = key >= 0 && key < stats.Count ? (uint)key + 1 : Stat.Of($"#{key}");
-                // Explicit zero is meaningful (for example disabled boss rarity bonuses); it must not fall back.
-                modStats.Add(new(statId, r.Int($"Stat{i}Min{suffix}"), r.Int($"Stat{i}Max{suffix}"), local)
-                { Scalable = scalable });
+                if (r.IntOrNull($"StatsKey{i}") is null) break;
+                statCount++;
             }
-            rows.Add(new Mod(rows.Count, r.Text("Id") ?? "", (ushort)r.Int("HASH16"),
+            if (statCount == 0) modStats = [];
+            else
+            {
+                modStats = new ModStat[statCount];
+                for (int i = 1; i <= statCount; i++)
+                {
+                    int key = r.IntOrNull($"StatsKey{i}")!.Value;
+                    var (_, local, scalable) = key >= 0 && key < stats.Count ? stats[key] : ("", false, true);
+                    uint statId = key >= 0 && key < stats.Count ? (uint)key + 1 : Stat.Of($"#{key}");
+                    // Explicit zero is meaningful (for example disabled boss rarity bonuses); it must not fall back.
+                    modStats[i - 1] = new(statId, r.Int($"Stat{i}Min{suffix}"), r.Int($"Stat{i}Max{suffix}"), local)
+                    { Scalable = scalable };
+                }
+            }
+            string modId = r.Text("Id") ?? "";
+            bool royale = modId.Contains("Royale", StringComparison.Ordinal);
+            var (spawnWeights, compiledSpawn) = royale ? (Array.Empty<(string, int)>(), Array.Empty<(ushort, int)>())
+                : Weights(r, "SpawnWeight_TagsKeys", "SpawnWeight_Values");
+            var (genWeights, compiledGen) = Weights(r, "GenerationWeight_TagsKeys", "GenerationWeight_Values");
+
+            var addedKeys = r.Ints("TagsKeys");
+            var implicitKeys = r.Ints("ImplicitTagsKeys");
+            IReadOnlySet<string> addedTagSet = EmptyTags;
+            ModTagBits addedBits = ModTagBits.Empty;
+            if (addedKeys.Length > 0)
+            {
+                if (addedKeys.Length > addedIdScratch.Length) addedIdScratch = new ushort[addedKeys.Length];
+                HashSet<string>? addedSet = null;
+                int idCount = 0;
+                ushort maxId = 0;
+                for (int k = 0; k < addedKeys.Length; k++)
+                {
+                    int idx = addedKeys[k];
+                    if ((uint)idx >= (uint)tags.Count) continue;
+                    (addedSet ??= new HashSet<string>(addedKeys.Length)).Add(tags[idx]);
+                    ushort tid = tagIds[idx];
+                    addedIdScratch[idCount++] = tid;
+                    if (tid > maxId) maxId = tid;
+                }
+                if (addedSet is not null) addedTagSet = addedSet;
+                if (idCount > 0) addedBits = ModTagBits.FromIds(addedIdScratch.AsSpan(0, idCount), maxId);
+            }
+            IReadOnlySet<string> allTagSet = addedTagSet;
+            if (implicitKeys.Length > 0)
+            {
+                HashSet<string>? combined = null;
+                for (int k = 0; k < implicitKeys.Length; k++)
+                {
+                    int idx = implicitKeys[k];
+                    if ((uint)idx >= (uint)tags.Count) continue;
+                    if (combined is null)
+                    {
+                        combined = addedTagSet.Count > 0 ? new HashSet<string>(addedTagSet) : new HashSet<string>(implicitKeys.Length);
+                    }
+                    combined.Add(tags[idx]);
+                }
+                if (combined is not null) allTagSet = combined;
+            }
+            var families = r.Ints("Families");
+            var grantedLevels = r.Ints("GrantedEffectsPerLevelKeys");
+            var ruthlessLevels = r.Ints("GrantedEffectRuthless");
+            var mod = new Mod(rows.Count, modId, (ushort)r.Int("HASH16"),
                 r.Text("Name") ?? "", r.Int("Domain"), r.Int("GenerationType"),
                 r.Int("Level"), modStats)
             {
                 Ranges = ranges,
                 MaxLevel = r.IntOrNull("MaxLevel") is int max && max > 0 ? max : 100,
-                Families = [.. r.Ints("Families")],
+                Families = families.Length == 0 ? [] : families,
                 // Royale (battle royale mode) rows never roll, like Royale base types (ItemCatalog). Four of them,
                 // MovementVelocity2Royale and three speed suffixes, carry normal item spawn weights but have a lower
                 // level and higher maximum rolls than the normal mods (up to 25% movement speed at level 5). They get
                 // no spawn weights, so no rolling path picks them; an item that already has one still reads it by hash.
-                SpawnWeights = (r.Text("Id") ?? "").Contains("Royale", StringComparison.Ordinal) ? []
-                    : Weights(r, "SpawnWeight_TagsKeys", "SpawnWeight_Values"),
-                GenerationWeights = Weights(r, "GenerationWeight_TagsKeys", "GenerationWeight_Values"),
+                SpawnWeights = spawnWeights,
+                GenerationWeights = genWeights,
                 EssenceOnly = r.Bool("IsEssenceOnlyModifier"),
                 Unscalable = r.BoolOrNull("IsUnscalable") == true,
                 ModType = r.IntOrNull("ModTypeKey") is int mt && mt >= 0 && mt < modTypes.Count ? modTypes[mt] : "",
                 BuffTemplate = r.IntOrNull("BuffTemplate1"),
                 MonsterOnDeath = r.TextOrNull("MonsterOnDeath") ?? "",
-                GrantedEffects = r.Ints("GrantedEffectsPerLevelKeys").Length,
-                GrantedEffectLevels = [.. r.Ints("GrantedEffectsPerLevelKeys")],
-                RuthlessGrantedEffectLevels = [.. r.Ints("GrantedEffectRuthless")],
-                Tags = new[] { "TagsKeys", "ImplicitTagsKeys" }
-                    .SelectMany(key => r.Ints(key))
-                    .Where(k => k >= 0 && k < tags.Count).Select(k => tags[k]).ToHashSet(),
-                AddedTags = r.Ints("TagsKeys").Where(k => k >= 0 && k < tags.Count).Select(k => tags[k]).ToHashSet(),
-            });
+                GrantedEffects = grantedLevels.Length,
+                GrantedEffectLevels = grantedLevels.Length == 0 ? [] : grantedLevels,
+                RuthlessGrantedEffectLevels = ruthlessLevels.Length == 0 ? [] : ruthlessLevels,
+                Tags = allTagSet,
+                AddedTags = addedTagSet,
+            };
+            mod._compiledSpawnWeights = compiledSpawn;
+            mod._compiledGenerationWeights = compiledGen;
+            mod._compiledAddedTags = addedBits;
+            mod._hasCompiledAddedTags = true;
+            rows.Add(mod);
         }
-        var byHash = new Dictionary<ushort, Mod>();
-        var byId = new Dictionary<string, Mod>(StringComparer.OrdinalIgnoreCase);
+        var byHash = new Dictionary<ushort, Mod>(rows.Count);
+        var byId = new Dictionary<string, Mod>(rows.Count, StringComparer.OrdinalIgnoreCase);
         foreach (var m in rows) { byHash.TryAdd(m.Hash, m); byId.TryAdd(m.Id, m); }
         return (rows, byHash, byId);
     }

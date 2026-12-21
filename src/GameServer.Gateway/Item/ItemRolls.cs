@@ -25,22 +25,186 @@ public sealed class ItemRolls
         this.settings = settings;
         _settings = settings ?? SystemSettings.Default;
         _words = LoadWords(folder);
+        _compiledRareWords = CompileRareWords(_words);
         _influenceTags = LoadInfluenceTags(folder);
+        _influenceTagIds = CompileInfluenceTagIds(_influenceTags);
         _mirrorMapTypes = LoadMirrorMapTypes();
         _tables = BuildTables(catalog.Revision, catalog.Mods.Revision);
     }
 
     readonly SystemSettings _settings;
     readonly Lock _tablesLock = new();
+    readonly record struct CompiledRareWord(uint Key, int List, (ushort TagId, int Weight)[] SpawnWeights);
     sealed record CachedRareNames(uint[] PrefixKeys, long[] PrefixCum, uint[] SuffixKeys, long[] SuffixCum);
+
+    sealed class CompiledPool
+    {
+        public readonly (ModCatalog.Mod Mod, int Weight)[] Entries;
+        public readonly long[] CumAll;
+        public readonly long[] CumPrefix;
+        public readonly long[] CumSuffix;
+        public readonly Dictionary<int, int[]> FamilyMembers;
+        public readonly Dictionary<ushort, int> IndexByHash;
+        public readonly bool HasGenerationWeights;
+
+        public CompiledPool((ModCatalog.Mod Mod, int Weight)[] entries)
+        {
+            Entries = entries;
+            int n = entries.Length;
+            CumAll = new long[n];
+            CumPrefix = new long[n];
+            CumSuffix = new long[n];
+            IndexByHash = new Dictionary<ushort, int>(n);
+            var famLists = new Dictionary<int, List<int>>(n / 3 + 4);
+            long sumAll = 0, sumPre = 0, sumSuf = 0;
+            bool hasGen = false;
+            for (int i = 0; i < n; i++)
+            {
+                var (mod, w) = entries[i];
+                sumAll += w;
+                if (mod.GenerationType == Prefix) sumPre += w;
+                else if (mod.GenerationType == Suffix) sumSuf += w;
+                CumAll[i] = sumAll;
+                CumPrefix[i] = sumPre;
+                CumSuffix[i] = sumSuf;
+                IndexByHash.TryAdd(mod.Hash, i);
+                if (mod.GenerationWeights.Count > 0) hasGen = true;
+                var fams = mod.Families;
+                for (int f = 0; f < fams.Count; f++)
+                {
+                    int fid = fams[f];
+                    if (!famLists.TryGetValue(fid, out var list)) famLists[fid] = list = new List<int>(6);
+                    list.Add(i);
+                }
+            }
+            HasGenerationWeights = hasGen;
+            FamilyMembers = new Dictionary<int, int[]>(famLists.Count);
+            foreach (var (fid, list) in famLists) FamilyMembers[fid] = [.. list];
+        }
+
+        /// <summary>RNG-exact O(m + log N) weighted draw excluding <paramref name="usedHashes"/>,
+        /// <paramref name="usedFamilies"/>, and any capped side, preserving the exact index order of <see cref="Entries"/>.</summary>
+        public ModCatalog.Mod? DrawExact(bool allowPrefix, bool allowSuffix,
+            HashSet<uint> usedHashes, HashSet<int> usedFamilies, Random rng)
+        {
+            int n = Entries.Length;
+            if (n == 0 || (!allowPrefix && !allowSuffix)) return null;
+            long[] cum = allowPrefix && allowSuffix ? CumAll : allowPrefix ? CumPrefix : CumSuffix;
+            long baseTotal = cum[n - 1];
+            if (baseTotal <= 0) return null;
+
+            // Step 1 fast path: nothing excluded yet -> single binary search.
+            if (usedHashes.Count == 0 && usedFamilies.Count == 0)
+                return Entries[UpperBound(cum, 0, n - 1, rng.NextInt64(baseTotal))].Mod;
+
+            // Gather excluded indices from the small set of used families + used hashes.
+            int needed = usedHashes.Count;
+            foreach (int fam in usedFamilies)
+                if (FamilyMembers.TryGetValue(fam, out var members)) needed += members.Length;
+            if (needed == 0)
+                return Entries[UpperBound(cum, 0, n - 1, rng.NextInt64(baseTotal))].Mod;
+
+            Span<int> excluded = needed <= 256 ? stackalloc int[needed] : new int[needed];
+            int exCount = 0;
+            foreach (int fam in usedFamilies)
+            {
+                if (!FamilyMembers.TryGetValue(fam, out var members)) continue;
+                for (int i = 0; i < members.Length; i++) excluded[exCount++] = members[i];
+            }
+            foreach (uint h in usedHashes)
+            {
+                if (IndexByHash.TryGetValue((ushort)h, out int idx)) excluded[exCount++] = idx;
+            }
+            if (exCount == 0)
+                return Entries[UpperBound(cum, 0, n - 1, rng.NextInt64(baseTotal))].Mod;
+
+            var exSpan = excluded[..exCount];
+            exSpan.Sort();
+            // Deduplicate and keep only indices with positive active weight on the open side(s).
+            int unique = 0;
+            long exTotal = 0;
+            int prev = -1;
+            for (int i = 0; i < exSpan.Length; i++)
+            {
+                int idx = exSpan[i];
+                if (idx == prev) continue;
+                prev = idx;
+                var entry = Entries[idx];
+                bool active = entry.Mod.GenerationType == Prefix ? allowPrefix : allowSuffix;
+                if (!active || entry.Weight <= 0) continue;
+                exSpan[unique++] = idx;
+                exTotal += entry.Weight;
+            }
+            long availTotal = baseTotal - exTotal;
+            if (availTotal <= 0) return null;
+            long pick = rng.NextInt64(availTotal);
+
+            // Find the non-excluded gap [lo, hi] containing pick: avail(e_j) = cum[e_j] - sum_{t<=j} w(e_t).
+            long exclBefore = 0;
+            int lo = 0;
+            int hi = n - 1;
+            for (int j = 0; j < unique; j++)
+            {
+                int ej = exSpan[j];
+                long w = Entries[ej].Weight;
+                long availAtE = cum[ej] - (exclBefore + w);
+                if (availAtE <= pick)
+                {
+                    exclBefore += w;
+                    lo = ej + 1;
+                }
+                else
+                {
+                    hi = ej - 1;
+                    break;
+                }
+            }
+            return Entries[UpperBound(cum, lo, hi, pick + exclBefore)].Mod;
+        }
+
+        static int UpperBound(long[] cum, int lo, int hi, long target)
+        {
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >>> 1;
+                if (target < cum[mid]) hi = mid;
+                else lo = mid + 1;
+            }
+            return lo;
+        }
+    }
+
     sealed record RollTables(
         long ItemRevision,
         long ModRevision,
         Dictionary<int, ModCatalog.Mod[]> AffixesByDomain,
         Dictionary<int, ModCatalog.Mod[]> CorruptedImplicitsByDomain,
-        System.Collections.Concurrent.ConcurrentDictionary<(int Row, int Level, ItemInfluence Influences, string? Tag), IReadOnlyList<(ModCatalog.Mod, int)>> Pools,
-        System.Collections.Concurrent.ConcurrentDictionary<string, CachedRareNames> RareNames);
+        System.Collections.Concurrent.ConcurrentDictionary<int, ModTagBits> BaseTagBits,
+        System.Collections.Concurrent.ConcurrentDictionary<(int Domain, int Level, ModTagBits Tags), CompiledPool> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<ModTagBits, CachedRareNames> RareNames);
     RollTables _tables;
+
+    static CompiledRareWord[] CompileRareWords(List<Word> words)
+    {
+        var list = new List<CompiledRareWord>();
+        for (int i = 0; i < words.Count; i++)
+        {
+            var w = words[i];
+            if (w.List is not (1 or 2)) continue;
+            var sw = new (ushort, int)[w.SpawnWeights.Count];
+            for (int j = 0; j < sw.Length; j++)
+                sw[j] = (ModTagRegistry.Id(w.SpawnWeights[j].Tag), w.SpawnWeights[j].Weight);
+            list.Add(new(w.Key, w.List, sw));
+        }
+        return [.. list];
+    }
+
+    static Dictionary<(int Class, int Influence), ushort> CompileInfluenceTagIds(Dictionary<(int Class, int Influence), string> tags)
+    {
+        var map = new Dictionary<(int, int), ushort>(tags.Count);
+        foreach (var (k, v) in tags) map[k] = ModTagRegistry.Id(v);
+        return map;
+    }
 
     RollTables CurrentTables()
     {
@@ -73,7 +237,7 @@ public sealed class ItemRolls
             .Where(m => m.GenerationType == CorruptedImplicit)
             .GroupBy(m => m.Domain)
             .ToDictionary(g => g.Key, g => g.ToArray());
-        return new(itemRev, modRev, affixes, corrupted, new(), new(StringComparer.Ordinal));
+        return new(itemRev, modRev, affixes, corrupted, new(), new(), new());
     }
 
     public const int Prefix = 1, Suffix = 2;
@@ -88,10 +252,12 @@ public sealed class ItemRolls
     public sealed record Word(uint Key, string Text, int List, IReadOnlyList<(string Tag, int Weight)> SpawnWeights);
 
     private readonly List<Word> _words;
+    private readonly CompiledRareWord[] _compiledRareWords;
 
     /// <summary>Words.dat: rare name words (lists 1 and 2) and the other lists.</summary>
     public IReadOnlyList<Word> Words => _words;
     private readonly Dictionary<(int Class, int Influence), string> _influenceTags;
+    private readonly Dictionary<(int Class, int Influence), ushort> _influenceTagIds;
 
     // Kept with its earlier signature for compiled mods.
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> CorruptedImplicitPool(
@@ -155,47 +321,86 @@ public sealed class ItemRolls
         ItemInfluence influences, string? tag) =>
         PoolWithTags(t, itemLevel, influences, tag is { Length: > 0 } ? [tag] : []);
 
-    /// <summary>The pool with extra item tags; the cache key joins them in order, so equal sets share a pool.</summary>
-    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> PoolWithTags(ItemCatalog.BaseType t, int itemLevel,
-        ItemInfluence influences, IReadOnlyCollection<string> extra)
+    ModTagBits BaseTagBitsOf(RollTables tables, ItemCatalog.BaseType t) =>
+        tables.BaseTagBits.GetOrAdd(t.Row, static (_, bt) => ModTagRegistry.Build(bt.Tags), t);
+
+    ModTagBits TagBitsWith(RollTables tables, ItemCatalog.BaseType t, ItemInfluence influences, IReadOnlyCollection<string>? extra)
     {
-        var tables = CurrentTables();
-        string? key = extra.Count == 0 ? null : string.Join('\n', extra.Distinct().Order(StringComparer.Ordinal));
-        return tables.Pools.GetOrAdd((t.Row, itemLevel, influences, key), _ =>
+        var bits = BaseTagBitsOf(tables, t);
+        if (influences != ItemInfluence.None)
         {
-            if (!tables.AffixesByDomain.TryGetValue(t.ModDomain, out var domainMods)) return [];
-            var tags = TagsWith(t, influences);
-            if (extra.Count > 0) tags = new HashSet<string>(tags.Concat(extra));
+            Span<ushort> infIds = stackalloc ushort[8];
+            int count = 0;
+            ushort max = 0;
+            uint mask = (uint)influences;
+            while (mask != 0)
+            {
+                int bit = System.Numerics.BitOperations.TrailingZeroCount(mask);
+                mask &= mask - 1;
+                if (_influenceTagIds.TryGetValue((t.ClassRow, bit), out ushort tid))
+                {
+                    infIds[count++] = tid;
+                    if (tid > max) max = tid;
+                }
+            }
+            if (count > 0) bits = bits.WithIds(infIds[..count], max);
+        }
+        if (extra is { Count: > 0 }) bits = ModTagRegistry.BuildWith(in bits, extra);
+        return bits;
+    }
+
+    CompiledPool CompiledPoolWithTags(RollTables tables, ItemCatalog.BaseType t, int itemLevel,
+        ItemInfluence influences, IReadOnlyCollection<string>? extra)
+    {
+        var tagBits = TagBitsWith(tables, t, influences, extra);
+        return tables.Pools.GetOrAdd((t.ModDomain, itemLevel, tagBits), static (key, affixes) =>
+        {
+            if (!affixes.TryGetValue(key.Domain, out var domainMods)) return EmptyCompiledPool;
             var result = new List<(ModCatalog.Mod, int)>();
+            var tb = key.Tags;
             for (int i = 0; i < domainMods.Length; i++)
             {
                 var m = domainMods[i];
-                if (m.Level > itemLevel || itemLevel > m.MaxLevel) continue;
-                int weight = m.WeightFor(tags);
+                if (m.Level > key.Level || key.Level > m.MaxLevel) continue;
+                int weight = m.WeightFor(in tb);
                 if (weight > 0) result.Add((m, weight));
             }
-            return result;
-        });
+            return result.Count == 0 ? EmptyCompiledPool : new CompiledPool([.. result]);
+        }, tables.AffixesByDomain);
     }
+
+    static readonly CompiledPool EmptyCompiledPool = new([]);
+
+    /// <summary>The pool with extra item tags; equal tag signatures share a cached compiled pool across bases.</summary>
+    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> PoolWithTags(ItemCatalog.BaseType t, int itemLevel,
+        ItemInfluence influences, IReadOnlyCollection<string> extra) =>
+        CompiledPoolWithTags(CurrentTables(), t, itemLevel, influences, extra).Entries;
 
     /// <summary>The affixes that can roll on this item.</summary>
     public IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> Pool(ItemCatalog.BaseType t, Item item) =>
-        ItemPool(t, item, item.ItemLevel);
+        ItemCompiledPool(CurrentTables(), t, item, item.ItemLevel).Entries;
 
-    /// <summary>The item's pool at a mod level cap (a currency's maximum mod level).</summary>
-    IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> ItemPool(ItemCatalog.BaseType t, Item item, int itemLevel,
+    /// <summary>The item's compiled pool at a mod level cap (a currency's maximum mod level).</summary>
+    CompiledPool ItemCompiledPool(RollTables tables, ItemCatalog.BaseType t, Item item, int itemLevel,
         IReadOnlyCollection<string>? rolledTags = null)
     {
-        var extra = new List<string>();
-        var affixTag = ClusterJewels.ThemeOf(t, item)?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
-        if (!string.IsNullOrEmpty(affixTag)) extra.Add(affixTag);
+        List<string>? extra = null;
+        if (t.Cluster is not null || Program.GameLogicOrNull is not null)
+        {
+            var affixTag = ClusterJewels.ThemeOf(t, item)?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
+            if (!string.IsNullOrEmpty(affixTag)) (extra ??= new List<string>(2)).Add(affixTag);
+        }
         // An implicit's TagsKeys are item tags: the Originator's MapZanaInfluenced makes a map uber_tier_map.
-        foreach (var mod in item.Mods)
+        var mods = item.Mods;
+        for (int i = 0; i < mods.Count; i++)
+        {
+            var mod = mods[i];
             if ((mod.Section != ModSection.Explicit || t.Cluster is not null && rolledTags is null)
                 && catalog.Mods.ByHash(mod.Hash) is { AddedTags.Count: > 0 } row)
-                extra.AddRange(row.AddedTags);
-        if (rolledTags is not null) extra.AddRange(rolledTags);
-        return PoolWithTags(t, itemLevel, item.Influences, extra);
+                (extra ??= new List<string>(row.AddedTags.Count)).AddRange(row.AddedTags);
+        }
+        if (rolledTags is { Count: > 0 }) (extra ??= new List<string>(rolledTags.Count)).AddRange(rolledTags);
+        return CompiledPoolWithTags(tables, t, itemLevel, item.Influences, extra);
     }
 
     /// <summary>A base's spawn tags with those its influences open.</summary>
@@ -402,7 +607,9 @@ public sealed class ItemRolls
         var (prefix, suffix) = SmallAffixClass(type.Class)
             ? (_settings.RareJewelMaxPrefixes, _settings.RareJewelMaxSuffixes)
             : (_settings.RareMaxPrefixes, _settings.RareMaxSuffixes);
-        var local = ItemModStats.Local(item, catalog.Mods);
+        if (item.Mods.Count == 0)
+            return (Math.Max(0, prefix), Math.Max(0, suffix));
+        var local = ItemModStats.LocalReadOnly(item, catalog.Mods);
         return (Math.Max(0, prefix + local.GetValueOrDefault(Stat.LocalMaximumPrefixesAllowedPlus)),
             Math.Max(0, suffix + local.GetValueOrDefault(Stat.LocalMaximumSuffixesAllowedPlus)));
     }
@@ -842,16 +1049,70 @@ public sealed class ItemRolls
     public Item Roll(Item item, ItemRarity rarity, Random rng, Func<ModCatalog.Mod, bool> allow) =>
         RollCore(item, rarity, rng, null, null, null, false, null, null, allow)!;
 
+    void ReadMetacraftFlags(IReadOnlyList<ItemMod> mods, out bool lockPrefixes, out bool lockSuffixes,
+        out bool noAttack, out bool noCaster)
+    {
+        lockPrefixes = lockSuffixes = noAttack = noCaster = false;
+        for (int i = 0; i < mods.Count; i++)
+        {
+            var m = mods[i];
+            if (m.Section != ModSection.Explicit) continue;
+            if (catalog.Mods.ByHash(m.Hash) is not { } row) continue;
+            var stats = row.Stats;
+            int n = Math.Min(stats.Count, m.Values.Count);
+            for (int s = 0; s < n; s++)
+            {
+                if (m.Values[s] <= 0) continue;
+                uint id = stats[s].Id;
+                if (id == Stat.ItemGenerationCannotChangePrefixes) lockPrefixes = true;
+                else if (id == Stat.ItemGenerationCannotChangeSuffixes) lockSuffixes = true;
+                else if (id == Stat.ItemGenerationCannotRollAttackAffixes) noAttack = true;
+                else if (id == Stat.ItemGenerationCannotRollCasterAffixes) noCaster = true;
+            }
+        }
+    }
+
     Item? RollCore(Item item, ItemRarity rarity, Random rng, (int Count, int MaxEach)? shape,
         ModCatalog.Mod? guaranteed, int? maxModLevel, bool respectMetamods, string? requiredTag, int? affinityPercent,
         Func<ModCatalog.Mod, bool>? allow = null, int? onlySide = null, byte memoryStrands = 0)
     {
-        var fractured = item.FracturedIndexes();
-        var rules = new MetacraftRules(item, catalog.Mods);
-        // onlySide (Eldritch Chaos): the explicits of the other side are not rerolled and stay. "Prefixes/Suffixes Cannot Be
-        // Changed" does not protect the rerolled side (poewiki.net, Metamod).
-        var kept = item.Mods.Where((m, i) => m.Section != ModSection.Explicit || fractured.Contains(i) || respectMetamods && onlySide is null && rules.Protected(i)
-            || onlySide is int keepSide && catalog.Mods.ByHash(m.Hash)?.GenerationType != keepSide).ToList();
+        var itemMods = item.Mods;
+        bool hasExplicit = false;
+        for (int i = 0; i < itemMods.Count; i++)
+            if (itemMods[i].Section == ModSection.Explicit) { hasExplicit = true; break; }
+
+        List<ItemMod> kept;
+        bool origLockPrefixes = false, origLockSuffixes = false, origNoAttack = false, origNoCaster = false;
+        if (!hasExplicit)
+        {
+            kept = itemMods.Count == 0 ? [] : [.. itemMods];
+        }
+        else
+        {
+            var fractured = item.FracturedCount > 0 ? item.FracturedIndexes() : null;
+            if (respectMetamods || requiredTag is not null)
+                ReadMetacraftFlags(itemMods, out origLockPrefixes, out origLockSuffixes, out origNoAttack, out origNoCaster);
+            kept = new List<ItemMod>(itemMods.Count);
+            for (int i = 0; i < itemMods.Count; i++)
+            {
+                var m = itemMods[i];
+                if (m.Section != ModSection.Explicit || (fractured is not null && fractured.Contains(i)))
+                {
+                    kept.Add(m);
+                    continue;
+                }
+                if (onlySide is int keepSide)
+                {
+                    if (catalog.Mods.ByHash(m.Hash)?.GenerationType != keepSide) kept.Add(m);
+                    continue;
+                }
+                if (respectMetamods && (origLockPrefixes || origLockSuffixes)
+                    && catalog.Mods.ByHash(m.Hash) is { } km
+                    && ((km.GenerationType == Prefix && origLockPrefixes) || (km.GenerationType == Suffix && origLockSuffixes)))
+                    kept.Add(m);
+            }
+        }
+
         var result = item with { Rarity = rarity, Mods = kept, NameWords = [] };
         if (catalog.ByHash(item.TypeHash) is not { } t || !t.Components.Contains("Mods") || rarity is not (ItemRarity.Magic or ItemRarity.Rare))
             return result;
@@ -885,21 +1146,65 @@ public sealed class ItemRolls
             count = keptOther + Math.Min(sideCap, Math.Max(sideTarget, keptOnSide + 1));
         }
         // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
-        var generation = requiredTag is not null ? rules : new MetacraftRules(item with { Mods = kept }, catalog.Mods);
-        HashSet<string>? rolledTags = t.Cluster is null ? null : new(StringComparer.Ordinal);
-        List<(ModCatalog.Mod Mod, int Weight)> CurrentPool()
+        bool genNoAttack = false, genNoCaster = false;
+        if (requiredTag is not null)
         {
-            var current = ItemPool(t, item, Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel), rolledTags)
-                .Where(p => (!(respectMetamods || requiredTag is not null) || generation.Allows(p.Mod))
-                    && (allow is null || allow(p.Mod))).ToList();
+            genNoAttack = origNoAttack;
+            genNoCaster = origNoCaster;
+        }
+        else if (respectMetamods && hasExplicit && kept.Count > 0)
+        {
+            ReadMetacraftFlags(kept, out _, out _, out genNoAttack, out genNoCaster);
+        }
+        bool hasGenFilter = genNoAttack || genNoCaster;
+        bool GenAllows(ModCatalog.Mod mod) =>
+            !(genNoAttack && mod.Tags.Contains("attack")) && !(genNoCaster && mod.Tags.Contains("caster"));
+
+        var tables = CurrentTables();
+        var baseTagBits = BaseTagBitsOf(tables, t);
+        int effectiveLevel = Math.Min(item.ItemLevel, maxModLevel ?? item.ItemLevel);
+        HashSet<string>? rolledTags = t.Cluster is null ? null : new(StringComparer.Ordinal);
+        bool unfilteredFastPath = !hasGenFilter && allow is null && t_affixFilter is null && memoryStrands == 0 && affinityPercent is null;
+
+        CompiledPool? compiledPool = null;
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool;
+        void LoadCurrentPool()
+        {
+            var cp = ItemCompiledPool(tables, t, item, effectiveLevel, rolledTags);
+            if (unfilteredFastPath)
+            {
+                compiledPool = cp;
+                pool = cp.Entries;
+                return;
+            }
+            compiledPool = null;
+            var src = cp.Entries;
+            List<(ModCatalog.Mod Mod, int Weight)> current;
+            if (!hasGenFilter && allow is null)
+            {
+                current = new List<(ModCatalog.Mod, int)>(src);
+            }
+            else
+            {
+                current = new List<(ModCatalog.Mod, int)>(src.Length);
+                for (int i = 0; i < src.Length; i++)
+                {
+                    var entry = src[i];
+                    if (hasGenFilter && !GenAllows(entry.Mod)) continue;
+                    if (allow is not null && !allow(entry.Mod)) continue;
+                    current.Add(entry);
+                }
+            }
             if (t_affixFilter is { } filter) current = filter(current).ToList();
             else if (memoryStrands > 0) current = RateMemoryStrandTiers(current, memoryStrands);
-            return current;
+            pool = current;
         }
+
         var chosen = new List<ModCatalog.Mod>(count + 2);
         var usedHashes = new HashSet<uint>();
         var usedFamilies = new HashSet<int>();
         int prefixCount = 0, suffixCount = 0;
+        bool anyChosenAddedTags = false;
         bool Track(ModCatalog.Mod mod)
         {
             chosen.Add(mod);
@@ -907,6 +1212,7 @@ public sealed class ItemRolls
             if (mod.GenerationType == Prefix) prefixCount++;
             else if (mod.GenerationType == Suffix) suffixCount++;
             for (int f = 0; f < mod.Families.Count; f++) usedFamilies.Add(mod.Families[f]);
+            if (mod.AddedTags.Count > 0) anyChosenAddedTags = true;
             if (rolledTags is null || mod.AddedTags.Count == 0) return false;
             int previousCount = rolledTags.Count;
             rolledTags.UnionWith(mod.AddedTags);
@@ -916,16 +1222,17 @@ public sealed class ItemRolls
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null && guaranteed.CanGenerateWith(t.Tags, chosen)) Track(guaranteed);
-        var pool = CurrentPool();
+        if (guaranteed is not null && guaranteed.CanGenerateWith(in baseTagBits, chosen)) Track(guaranteed);
+        LoadCurrentPool();
 
         bool Fits(ModCatalog.Mod mod)
         {
             if (mod.GenerationType == Prefix ? prefixCount >= maxPrefix : suffixCount >= maxSuffix) return false;
             if (usedHashes.Contains(mod.Hash)) return false;
-            for (int f = 0; f < mod.Families.Count; f++)
-                if (usedFamilies.Contains(mod.Families[f])) return false;
-            return mod.CanGenerateWith(t.Tags, chosen);
+            var fams = mod.Families;
+            for (int f = 0; f < fams.Count; f++)
+                if (usedFamilies.Contains(fams[f])) return false;
+            return !anyChosenAddedTags || mod.CanGenerateWith(in baseTagBits, chosen);
         }
         if (requiredTag is not null)
         {
@@ -948,7 +1255,7 @@ public sealed class ItemRolls
                 pick -= p.Weight;
             }
             if (picked is null) return null;
-            if (Track(picked)) pool = CurrentPool();
+            if (Track(picked)) LoadCurrentPool();
         }
         // The affinity recipes weight the rest of the pool by whether it shares a tag with the item's current affixes.
         HashSet<string>? affinityTags = null;
@@ -962,37 +1269,49 @@ public sealed class ItemRolls
         }
         while (chosen.Count < count)
         {
-            long total = 0;
-            for (int i = 0; i < pool.Count; i++)
-            {
-                var p = pool[i];
-                if (!Fits(p.Mod)) continue;
-                int w = affinityPercent is { } percent && affinityTags is not null && affinityTags.Overlaps(p.Mod.Tags)
-                    ? Math.Max(1, p.Weight * (100 + percent) / 100)
-                    : p.Weight;
-                if (w > 0) total += w;
-            }
-            if (total <= 0) break;
-            long pick = rng.NextInt64(total);
             ModCatalog.Mod? picked = null;
-            for (int i = 0; i < pool.Count; i++)
+            if (compiledPool is not null && !(anyChosenAddedTags && compiledPool.HasGenerationWeights))
             {
-                var p = pool[i];
-                if (!Fits(p.Mod)) continue;
-                int w = affinityPercent is { } percent && affinityTags is not null && affinityTags.Overlaps(p.Mod.Tags)
-                    ? Math.Max(1, p.Weight * (100 + percent) / 100)
-                    : p.Weight;
-                if (w <= 0) continue;
-                picked = p.Mod;
-                if (pick < w) break;
-                pick -= w;
+                picked = compiledPool.DrawExact(prefixCount < maxPrefix, suffixCount < maxSuffix, usedHashes, usedFamilies, rng);
+            }
+            else
+            {
+                long total = 0;
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    var p = pool[i];
+                    if (!Fits(p.Mod)) continue;
+                    int w = affinityPercent is { } percent && affinityTags is not null && affinityTags.Overlaps(p.Mod.Tags)
+                        ? Math.Max(1, p.Weight * (100 + percent) / 100)
+                        : p.Weight;
+                    if (w > 0) total += w;
+                }
+                if (total <= 0) break;
+                long pick = rng.NextInt64(total);
+                for (int i = 0; i < pool.Count; i++)
+                {
+                    var p = pool[i];
+                    if (!Fits(p.Mod)) continue;
+                    int w = affinityPercent is { } percent && affinityTags is not null && affinityTags.Overlaps(p.Mod.Tags)
+                        ? Math.Max(1, p.Weight * (100 + percent) / 100)
+                        : p.Weight;
+                    if (w <= 0) continue;
+                    picked = p.Mod;
+                    if (pick < w) break;
+                    pick -= w;
+                }
             }
             if (picked is null) break;
-            if (Track(picked)) pool = CurrentPool();
+            if (Track(picked)) LoadCurrentPool();
         }
-        // Prefixes first, as the tooltip lists them.
-        var explicits = chosen.Skip(keptCount).OrderBy(m => m.GenerationType).Select(m => m.Roll(ModSection.Explicit, rng));
-        List<ItemMod> mods = [.. kept, .. explicits];
+        // Prefixes first, as the tooltip lists them (stable partition matching OrderBy(m => m.GenerationType)).
+        int newCount = chosen.Count - keptCount;
+        var mods = new List<ItemMod>(kept.Count + newCount);
+        mods.AddRange(kept);
+        for (int i = keptCount; i < chosen.Count; i++)
+            if (chosen[i].GenerationType == Prefix) mods.Add(chosen[i].Roll(ModSection.Explicit, rng));
+        for (int i = keptCount; i < chosen.Count; i++)
+            if (chosen[i].GenerationType != Prefix) mods.Add(chosen[i].Roll(ModSection.Explicit, rng));
         if (onlySide is not null)
         {
             // A side-only reroll mixes kept and new explicits: fractured first (FracturedCount counts the leading explicits),
@@ -1268,28 +1587,31 @@ public sealed class ItemRolls
     /// <summary>Two Words.dat keys (prefix from list 1, suffix from list 2) for the base's tags; empty without Words.dat.</summary>
     public IReadOnlyList<uint> RareName(ItemCatalog.BaseType t, Random rng)
     {
-        var cached = CurrentTables().RareNames.GetOrAdd(t.Id, (_, bt) => BuildRareNames(bt), t);
+        var tables = CurrentTables();
+        var tagBits = BaseTagBitsOf(tables, t);
+        var cached = tables.RareNames.GetOrAdd(tagBits, BuildRareNames);
         if (cached.PrefixKeys.Length == 0 || cached.SuffixKeys.Length == 0) return [];
         return [DrawCached(cached.PrefixKeys, cached.PrefixCum, rng), DrawCached(cached.SuffixKeys, cached.SuffixCum, rng)];
     }
 
-    CachedRareNames BuildRareNames(ItemCatalog.BaseType t)
+    CachedRareNames BuildRareNames(ModTagBits tagBits)
     {
         var pKeys = new List<uint>();
         var pCum = new List<long>();
         var sKeys = new List<uint>();
         var sCum = new List<long>();
         long pSum = 0, sSum = 0;
-        for (int i = 0; i < _words.Count; i++)
+        var words = _compiledRareWords;
+        for (int i = 0; i < words.Length; i++)
         {
-            var w = _words[i];
-            if (w.List is not (1 or 2)) continue;
+            var w = words[i];
             int weight = 0;
-            for (int j = 0; j < w.SpawnWeights.Count; j++)
+            var sw = w.SpawnWeights;
+            for (int j = 0; j < sw.Length; j++)
             {
-                if (t.Tags.Contains(w.SpawnWeights[j].Tag))
+                if (tagBits.Contains(sw[j].TagId))
                 {
-                    weight = w.SpawnWeights[j].Weight;
+                    weight = sw[j].Weight;
                     break;
                 }
             }
