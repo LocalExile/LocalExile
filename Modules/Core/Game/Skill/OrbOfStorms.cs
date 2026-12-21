@@ -69,6 +69,7 @@ public static partial class Game
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
         // Oldest first: a caster over its limit loses the first of its own.
         readonly List<HostileStormOrb> hostileStormOrbs = [];
+        GameArea? stormOrbArea;
         readonly HashSet<uint> stormOrbBeams = [];
 
         sealed class HostileStormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, double radius, MonsterAttack hit,
@@ -346,6 +347,7 @@ public static partial class Game
 
         void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius)
         {
+            stormOrbArea = Player.Area;
             Show(id, StormOrbArt, 1);
             Show(area, StormOrbArea, Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
                 ? (float)(radius * (250d / 23) / nativeRadius) : 1);
@@ -503,20 +505,30 @@ public static partial class Game
 
         void ClearStormOrbs()
         {
+            List<uint>? shared = null;
+            void Retire(uint id)
+            {
+                RetireSkillEffectObject(id);
+                // The departing connection can no longer publish removals to the players who stay.
+                if (Player.LeavingArea || Player.Closed) (shared ??= []).Add(id);
+            }
+
             foreach (var orb in hostileStormOrbs)
             {
-                RetireSkillEffectObject(orb.AreaId);
-                RetireSkillEffectObject(orb.Id);
+                Retire(orb.AreaId);
+                Retire(orb.Id);
             }
             hostileStormOrbs.Clear();
             foreach (var orb in stormOrbs.Values)
             {
-                RetireSkillEffectObject(orb.Id);
-                RetireSkillEffectObject(orb.AreaId);
+                Retire(orb.Id);
+                Retire(orb.AreaId);
             }
-            foreach (uint beam in stormOrbBeams) RetireSkillEffectObject(beam);
+            foreach (uint beam in stormOrbBeams) Retire(beam);
             stormOrbs.Clear();
             stormOrbBeams.Clear();
+            if (shared is not null && stormOrbArea is { } area) RetirePlacedObjects(Player, area, shared);
+            stormOrbArea = null;
         }
     }
 }

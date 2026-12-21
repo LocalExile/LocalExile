@@ -13,6 +13,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Direct Firestorm casts show the initial meteor and its larger impact.
 - The standard self-cast Orb of Storms places its striking centre 12 cells along the cast direction on open ground.
   It checks for blocked ground at release and falls back to the starting cell.
+  Leaving the area also clears the orb and its ring for party members who stay.
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
