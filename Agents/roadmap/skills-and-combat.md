@@ -8,6 +8,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Compare minion spawn positions near obstacles during repeated casts and triggered summons.
 - Check the rise timing of alternate zombie and skeleton models with a second player.
+- Compare Kinetic Rain orb retirement on burst and expiry from a second client.
 - Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 
