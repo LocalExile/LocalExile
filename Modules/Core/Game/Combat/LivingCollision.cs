@@ -12,7 +12,8 @@ public static partial class Game
     static void StartLivingCollisions(Player player, PlayerUpdatesState updates)
     {
         (int X, int Y)? lastIdlePushPos = null;
-        int lastIdleBarrierCount = -1;
+        IReadOnlySet<(int X, int Y)>? lastIdleBarrier = null;
+        IReadOnlyList<ClientPathfinder.Blocker>? lastIdleBlockers = null;
         EveryFrameAsPlayer(player, () =>
         {
             if (PlayerUpdatesCurrent(player, updates) && player.PendingTransfer is null) return true;
@@ -40,8 +41,20 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 if (!player.Connection.LockstepClient)
                 {
-                    lastIdlePushPos = player.Walk.Position(AreaTime(player));
-                    lastIdleBarrierCount = player.Barrier.Count;
+                    double pushNow = ProjectileWorldTime(player);
+                    if (player.Connection.PlayerSent && player.PlayerLife > 0
+                        && !(player.Walk.Slides && pushNow < player.Walk.ArrivesAt))
+                    {
+                        lastIdlePushPos = player.Walk.Position(pushNow);
+                        lastIdleBarrier = player.Barrier;
+                        lastIdleBlockers = player.PlayerStationaryBlockers;
+                    }
+                    else
+                    {
+                        lastIdlePushPos = null;
+                        lastIdleBarrier = null;
+                        lastIdleBlockers = null;
+                    }
                 }
             }
             if (ServerTrace.Sync) TraceSync(player);
@@ -69,9 +82,12 @@ public static partial class Game
             double now = AreaTime(player);
             if (!player.Walk.Reached || player.Walk.ArrivesAt > player.WalkersSteppedTo || player.Walk.Moving(now))
                 return true;
-            if (!player.Connection.LockstepClient)
+            if (!player.Connection.LockstepClient && player.Connection.PlayerSent && player.PlayerLife > 0)
             {
-                if (lastIdlePushPos != player.Walk.Position(now) || lastIdleBarrierCount != player.Barrier.Count)
+                double pushNow = ProjectileWorldTime(player);
+                if (lastIdlePushPos != player.Walk.Position(pushNow)
+                    || !ReferenceEquals(lastIdleBarrier, player.Barrier)
+                    || !ReferenceEquals(lastIdleBlockers, player.PlayerStationaryBlockers))
                     return true;
             }
             return false;

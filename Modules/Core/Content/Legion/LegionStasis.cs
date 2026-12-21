@@ -279,10 +279,6 @@ static class LegionStasis
         damageTakenPct == 0 ? BaseFrozenStats
             : new Dictionary<uint, int> { [Stat.CannotBeKnockedBack] = 1, [Stat.BaseDamageTakenPlusPct] = damageTakenPct };
 
-    /// <summary>Spawns both armies of the plan hidden (action state 0); each member is handed to <paramref name="keep"/> (false: the timer ended, it is removed and spawning stops),
-    /// then to <paramref name="standing"/> (outside the encounter's lock, for a reveal when the shatter has already passed).
-    /// When a general is planned and <paramref name="monolithRotation"/> is finite, the axis aligns the general's army with the monolith's forward direction.
-    /// <paramref name="monolithId"/> is written into each unit's <c>owning_initiator</c> state (with <c>present=0</c>).</summary>
     internal static int AstrolabeTier(Player player) =>
         MapModsOf(player) is { } mods && mods.Get(Stat.MapAstrolabeLegionMonsterRewardAndDifficulty) > 0
             ? Math.Max(0, mods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion)) : 0;
@@ -579,6 +575,10 @@ static class LegionStasis
         }
     }
 
+    /// <summary>Prepares a <see cref="StagedArmy"/> that spawns both armies of the plan hidden (action state 0); each member is handed to <paramref name="keep"/> (false: the timer ended, it is removed and spawning stops),
+    /// then to <paramref name="standing"/> (outside the encounter's lock, for a reveal when the shatter has already passed).
+    /// When a general is planned and <paramref name="monolithRotation"/> is finite, the axis aligns the general's army with the monolith's forward direction.
+    /// <paramref name="monolithId"/> is written into each unit's <c>owning_initiator</c> state (with <c>present=0</c>).</summary>
     public static StagedArmy PrepareSpawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
         Func<Player, Member, bool> keep, Func<Player, Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN,
         uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0, int startCursor = 0,

@@ -993,7 +993,12 @@ public static partial class Game
             }, StatSnapshotStage.Critical);
         });
         Step(PlayerStatStep.LeechingDefences, (player, stats, _) => WithLeechingDefences(stats));
-        Step(PlayerStatStep.AuraRestriction, (player, stats, outputs) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player, outputs.Sources));
+        Step(PlayerStatStep.AuraRestriction, (player, stats, outputs) =>
+        {
+            _ = GetIn(stats, OwnAuraRestriction.BaseDisabled);
+            _ = GetIn(stats, OwnAuraRestriction.HeraldOfDoom);
+            stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player, outputs.Sources);
+        });
         Step(PlayerStatStep.AlwaysHit, (_, stats, _) =>
         {
             if (GetIn(stats, Stat.GlobalAlwaysHit) == 0) return;

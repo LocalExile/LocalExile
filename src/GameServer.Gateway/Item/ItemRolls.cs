@@ -1341,10 +1341,18 @@ public sealed class ItemRolls
         int newCount = chosen.Count - keptCount;
         var mods = new List<ItemMod>(kept.Count + newCount);
         mods.AddRange(kept);
-        for (int i = keptCount; i < chosen.Count; i++)
-            if (chosen[i].GenerationType == Prefix) mods.Add(chosen[i].Roll(ModSection.Explicit, rng));
-        for (int i = keptCount; i < chosen.Count; i++)
-            if (chosen[i].GenerationType != Prefix) mods.Add(chosen[i].Roll(ModSection.Explicit, rng));
+        if (guaranteed is null or { GenerationType: Prefix or Suffix })
+        {
+            for (int i = keptCount; i < chosen.Count; i++)
+                if (chosen[i].GenerationType == Prefix) mods.Add(chosen[i].Roll(ModSection.Explicit, rng));
+            for (int i = keptCount; i < chosen.Count; i++)
+                if (chosen[i].GenerationType != Prefix) mods.Add(chosen[i].Roll(ModSection.Explicit, rng));
+        }
+        else
+        {
+            foreach (var mod in chosen.Skip(keptCount).OrderBy(m => m.GenerationType))
+                mods.Add(mod.Roll(ModSection.Explicit, rng));
+        }
         if (onlySide is not null)
         {
             // A side-only reroll mixes kept and new explicits: fractured first (FracturedCount counts the leading explicits),
