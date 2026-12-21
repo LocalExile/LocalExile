@@ -296,6 +296,23 @@ public sealed class BreachBosses
     static void SavePinnacle(InstanceState instance, PinnacleState state) =>
         instance.ContentState[PinnacleStateKey] = JsonSerializer.Serialize(state, Json);
 
+    // The arena is entered through BossForceFieldDoor. The tower's portal pad and its return portal sit on the outside
+    // of the door (88 cells from ArenaMiddle in ChayulaLeagueTowerBoss, door at ~82), so the bare 95-cell arena radius
+    // started the fight and closed the door before the player walked in. Bound the radius by the door so the fight only
+    // starts once a player is on the arena side of it.
+    static double PinnacleArenaRadius(PinnacleState state)
+    {
+        if (state.DoorId == 0) return 95;
+        double toDoor = double.Hypot(state.DoorX - state.ArenaX, state.DoorY - state.ArenaY);
+        return toDoor > 16 ? Math.Min(95, toDoor - 8) : 95;
+    }
+
+    static bool InPinnacleArena(Player player, PinnacleState state, double now)
+    {
+        var (x, y) = player.Walk.Position(now);
+        return double.Hypot(x - state.ArenaX, y - state.ArenaY) <= PinnacleArenaRadius(state);
+    }
+
     public async Task AreaGenerated(Player player)
     {
         if (player.Layout.Id != BossAreaId || player.Instance is not { } instance || PinnacleOf(instance) is not null) return;
@@ -365,7 +382,10 @@ public sealed class BreachBosses
         try
         {
             if (!state.ObjectsCreated) await PresentPinnacleObjects(player, state);
-            if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec)
+            // A player arriving at the portal pad is still outside the closed door; only block the door for players
+            // already inside the arena, so re-entering a started instance does not lock them out.
+            if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec
+                && InPinnacleArena(player, state, AreaTime(player)))
                 player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false);
             if (state.Phase == 4 && state.ExitPortalId != 0)
                 await EnsureExitPortal(player, state);
@@ -428,7 +448,7 @@ public sealed class BreachBosses
             // Trigger dual-boss fight when any living player enters the arena
             if (!state.Started)
             {
-                bool inArena = members.Any(m => { if (m.PlayerLife == 0 || InGracePeriod(m)) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(mx - state.ArenaX, my - state.ArenaY) <= 95; });
+                bool inArena = members.Any(m => { if (m.PlayerLife == 0 || InGracePeriod(m)) return false; return InPinnacleArena(m, state, now); });
                 if (!inArena) return;
                 await StartPinnacleFight(runner, members, state);
                 SavePinnacle(instance, state);
