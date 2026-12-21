@@ -281,7 +281,7 @@ public static class CellHeights
     internal static SubTileWalk? Sub(TileEntry e, TileWalk data)
     {
         int tw = e.Tile.Width, th = e.Tile.Height;
-        if (tw == 1 && th == 1) return data.SubTiles.Length > 0 ? data.SubTiles[0] : null;
+        if (tw == 1 && th == 1) return e.OffsetX == 0 && e.OffsetY == 0 && data.SubTiles.Length > 0 ? data.SubTiles[0] : null;
         int o = Math.Min(e.Orientation, (byte)8);
         var (rw, rh) = Orientation.Size(o, tw, th);
         var (u, v) = Orientation.Map(Back[o], e.OffsetX, e.OffsetY, rw, rh);

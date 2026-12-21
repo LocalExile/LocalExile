@@ -58,12 +58,12 @@ public sealed record SubTileWalk(byte F, byte G, byte[]? Hull)
     /// <summary>Cached LZ4-decompressed hull planes for this sub-tile (reused across all tiles and generations).</summary>
     internal byte[] DecompressedHull()
     {
-        if (_decompressedHull is { } cached) return cached;
+        if (Volatile.Read(ref _decompressedHull) is { } cached) return cached;
         var output = new byte[HullWidth * HullHeight * 4];
         int n = Hull is null ? -1 : Lz4.Decompress(Hull, output);
         if (n < 0) throw new InvalidOperationException("DecompressSubTileHullPlane() failed to decompress hull data");
         byte[] result = n == output.Length ? output : output[..n];
-        _decompressedHull = result;
+        Volatile.Write(ref _decompressedHull, result);
         return result;
     }
 

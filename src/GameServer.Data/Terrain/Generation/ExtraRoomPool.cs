@@ -87,7 +87,7 @@ sealed class ExtraRoomPool
             }
             else if (path.EndsWith(".tst", StringComparison.OrdinalIgnoreCase))
             {
-                TileStore.Add(_files.TileList(path));
+                TileStore.Add(_files.TileListCached(path));
                 HasTiles = true;
             }
         }

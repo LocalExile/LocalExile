@@ -126,8 +126,12 @@ public static class TerrainHeights
 
     internal static Area? AreaOf(AreaLayout layout, uint seed)
     {
-        if (layout.DirectCellHeights is { } cells)
-            return Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, cells), null);
+        if (layout.CellHeightsOverridden)
+        {
+            return layout.DirectCellHeights is { } cells
+                ? Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, cells), null)
+                : Resolve(layout.Id, seed, null, null);
+        }
         if (layout.Level?.DirectHeights is { } levelCells)
             return Resolve(layout.Id, seed, new Grid(layout.Level.Width, layout.Level.Height, levelCells), null);
         if (layout.Level?.HeightMap is { } hm)

@@ -469,7 +469,7 @@ public static class AreaTransitionCatalog
         if (prePlaced.Count > 0) placed.InsertRange(0, prePlaced);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
         var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
-            .Where(o => level.WalkGrid is { } wg && level.DirectWalk is null
+            .Where(o => level.WalkGrid is { } wg
                 ? ServerLevels.WithinReach(wg, o.X, o.Y, 13)
                 : ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
         AddMapTrialTransitions(placed, area.Id, area.Hash16, trialGates, seed);

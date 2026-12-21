@@ -658,7 +658,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         for (int depth = 0; ; depth++)
         {
             // A virtual .ao (no file, e.g. a tile object's <.tdt folder>/<name>.ao) has no AOSet.
-            var own = files.Ao(model).Set;
+            var own = files.AoSetOf(model);
             if (own is not null) set = own;
             if (own is null || own.HasFixed || depth >= 16) break;
             if (own.Pick(rng.Next((uint)own.Total)) is not { } child) return null;
@@ -762,7 +762,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
         if (d.X < 0 || d.Y < 0 || d.X >= grid.Width * 23 || d.Y >= grid.Height * 23) return;
         Placed.Add(d);
         if (!isStatic) return;
-        var hull = files.Ao(d.Model).Hull;
+        var hull = files.AoHull(d.Model);
         if (hull is { HasHeight: true }) _surfaces.Add((d, hull, worldZ));
         if (hull is { IsEmpty: false }) walk.Stamp(hull, d);
     }

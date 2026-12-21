@@ -33,29 +33,35 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public Func<ushort, int?, (int X, int Y, bool NamedPoint)?>? EntranceFrom { get; init; }
 
     readonly short[]? _cellHeights;
+    readonly bool _cellHeightsOverridden;
 
     /// <summary>Every cell's ground height, row by row (GridW × GridH), when the Gateway generated the layout itself
     /// (<see cref="ServerLevels"/>); null for a capture.</summary>
     public short[]? CellHeights
     {
-        get => _cellHeights ?? Level?.Heights;
-        init => _cellHeights = value;
+        get => _cellHeightsOverridden ? _cellHeights
+            : Level is { } l && (l.DirectHeights is not null || l.HeightMap is not null) ? l.Heights : null;
+        init { _cellHeights = value; _cellHeightsOverridden = true; }
     }
 
     internal short[]? DirectCellHeights => _cellHeights;
+    internal bool CellHeightsOverridden => _cellHeightsOverridden;
 
     /// <summary>The level the Gateway generated this layout from (<see cref="ServerLevels"/>); holding it keeps it
     /// available to the projectile and height lookups for as long as a connection plays the layout.</summary>
     public ServerLevels.Level? Level { get; init; }
 
     /// <summary>Whether the Gateway generated this layout from the seed (<see cref="ServerLevels"/>).</summary>
-    public bool ServerGenerated => _cellHeights is not null || Level?.HeightMap is not null || Level?.DirectHeights is not null;
+    public bool ServerGenerated => _cellHeightsOverridden
+        ? _cellHeights is not null
+        : Level?.HeightMap is not null || Level?.DirectHeights is not null;
 
     /// <summary>Generated terrain and static platforms, in height steps (positive up).</summary>
     public int? SurfaceSteps(int x, int y) =>
-        _cellHeights is { } h ? ((uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null)
-        : Level?.DirectHeights is { } lh ? ((uint)x < (uint)Level.Width && (uint)y < (uint)Level.Height ? lh[y * Level.Width + x] : null)
-        : Level?.HeightMap is { } hm ? hm.TryAt(x, y) : null;
+        _cellHeightsOverridden
+            ? (_cellHeights is { } h && (uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null)
+            : Level?.DirectHeights is { } lh ? ((uint)x < (uint)Level.Width && (uint)y < (uint)Level.Height ? lh[y * Level.Width + x] : null)
+            : Level?.HeightMap is { } hm ? hm.TryAt(x, y) : null;
 
     /// <summary>The ground height at a cell in world Z (down is positive, matching <see cref="BlobWriter.FixedHeight"/>
     /// and the client's 0x141e38b40 negation of 0x141d88270: −cellHeight × 7.8125), or null without heights or outside the grid.</summary>
@@ -245,7 +251,7 @@ public static class AreaLayouts
         // An area the port reproduces is generated here from the seed; any other needs the client's capture.
         if (ServerLevels.For(id, seed) is { } generated)
         {
-            if (generated.WalkGrid is { } walkGrid && generated.DirectWalk is null && generated.DirectProjectile is null)
+            if (generated.WalkGrid is { } walkGrid)
                 return WithGrid(hash, id, seed, walkGrid, generated.Start, generated.FeatureAreas, generated.Entrance) with
                 {
                     EntranceFrom = (from, entrance) => AreaTransitionCatalog.EntrancePoint(hash, generated.Entrances, from, entrance),

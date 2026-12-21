@@ -372,6 +372,7 @@ public static class AreaPopulation
     public static void LoadGameData()
     {
         RoomFits = LoadRoomIndex();
+        LevelFits.Clear();
     }
 
     // Local population seed derivation. HashCode.Combine has a process-random salt and cannot reproduce instances.
@@ -1904,12 +1905,7 @@ public static class AreaPopulation
     /// <summary>The server objects of the rooms placed in this (area, seed), found like <see cref="LoadPoints"/>.</summary>
     public static List<RoomObject> LoadObjects(string areaId, uint seed, List<string> notes) => FitRooms(areaId, seed, notes, "data").Objects;
 
-    /// <summary>The fit of <see cref="LoadPoints"/> over a data folder's walkability/ captures (with client.db's room points), and the
-    /// rooms that took their actual placement (captured or generated) instead: boss rooms (and
-    /// <see cref="MercyMission.BoatRooms"/>) for their points, quest rooms for their objects. With
-    /// <paramref name="generated"/>, the Gateway's own generation of the seed is used even where a capture exists (the
-    /// capture tour's records compare the two fits).</summary>
-    sealed record CachedFitResult(string AreaId, RoomPoint[] Points, RoomObject[] Objects, string[] Captured, PlacedRoom[] PlacedRooms, string[] Notes);
+    sealed record CachedFitResult(string AreaId, RoomIndex Rooms, RoomPoint[] Points, RoomObject[] Objects, string[] Captured, PlacedRoom[] PlacedRooms, string[] Notes);
     static readonly ConditionalWeakTable<ServerLevels.Level, CachedFitResult> LevelFits = new();
 
     sealed class FitModelIndex
@@ -1952,6 +1948,11 @@ public static class AreaPopulation
         }
     }
 
+    /// <summary>The fit of <see cref="LoadPoints"/> over a data folder's walkability/ captures (with client.db's room points), and the
+    /// rooms that took their actual placement (captured or generated) instead: boss rooms (and
+    /// <see cref="MercyMission.BoatRooms"/>) for their points, quest rooms for their objects. With
+    /// <paramref name="generated"/>, the Gateway's own generation of the seed is used even where a capture exists (the
+    /// capture tour's records compare the two fits).</summary>
     public static (List<RoomPoint> Points, List<RoomObject> Objects, List<string> Captured) FitRooms(string areaId, uint seed, List<string> notes,
         string folder, bool generated = false, List<PlacedRoom>? placedRooms = null)
     {
@@ -1966,7 +1967,7 @@ public static class AreaPopulation
 
         if (level is not null)
         {
-            if (LevelFits.TryGetValue(level, out var hit) && hit.AreaId == areaId)
+            if (LevelFits.TryGetValue(level, out var hit) && hit.AreaId == areaId && ReferenceEquals(hit.Rooms, rooms))
             {
                 if (hit.Notes.Length > 0) notes.AddRange(hit.Notes);
                 if (placedRooms is not null && hit.PlacedRooms.Length > 0) placedRooms.AddRange(hit.PlacedRooms);
@@ -1975,7 +1976,7 @@ public static class AreaPopulation
             var cachedNotes = new List<string>();
             var cachedPlaced = new List<PlacedRoom>();
             var computed = ComputeFitRooms(areaId, seed, cachedNotes, walkability, capture, rooms, candidates, level, cachedPlaced);
-            var entry = new CachedFitResult(areaId, [.. computed.Points], [.. computed.Objects], [.. computed.Captured], [.. cachedPlaced], [.. cachedNotes]);
+            var entry = new CachedFitResult(areaId, rooms, [.. computed.Points], [.. computed.Objects], [.. computed.Captured], [.. cachedPlaced], [.. cachedNotes]);
             LevelFits.AddOrUpdate(level, entry);
             if (cachedNotes.Count > 0) notes.AddRange(cachedNotes);
             if (placedRooms is not null && cachedPlaced.Count > 0) placedRooms.AddRange(cachedPlaced);

@@ -618,7 +618,7 @@ public static class LevelGenerator
         var master = files.Master(masterPath);
         if (!master.TryGetValue("RoomSet", out var rs)) return null;
         var injectors = new List<(int Size, string Path, int Weight, int Mask)>();
-        foreach (var (weight, path, mask) in files.TileList(TerrainText.Resolve(masterPath, rs)))
+        foreach (var (weight, path, mask) in files.TileListCached(TerrainText.Resolve(masterPath, rs)))
             if (files.Room(path)?.Tag is { } tag && tag.StartsWith(prefix, StringComparison.Ordinal))
                 injectors.Add((int.Parse(tag.AsSpan(prefix.Length)), path, weight, mask));
         if (injectors.Count == 0) return null;

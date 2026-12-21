@@ -94,7 +94,7 @@ public static class ProjectileGrid
         Area? area;
         if (Loaded.GetOrAdd(key, Load) is { } g) area = new(g.W, g.H, g.Cells);
         else if (ServerLevels.For(areaId, seed) is { } level)
-            area = level.WalkGrid is { } wg && !level.HasDirectProjectile ? new(wg) : new(level.Width, level.Height, level.Projectile);
+            area = level.WalkGrid is { } wg ? new(wg) : new(level.Width, level.Height, level.Projectile);
         else area = null;
 
         // Only cache when no concurrent invalidation or eviction changed the version while resolving.

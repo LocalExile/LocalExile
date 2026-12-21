@@ -156,7 +156,7 @@ sealed class DungeonRoomSet
 
     public DungeonRoomSet(TerrainCache files, string? path)
     {
-        foreach (var (weight, roomPath, mask) in path is null ? [] : files.TileList(path))
+        foreach (var (weight, roomPath, mask) in path is null ? [] : files.TileListCached(path))
             if (Parse(files, roomPath, weight, mask) is { } room) All.Add(room);
 
         // 0x141ffd1b0: rooms with these tags go to lists of their own; every other room is filed under each door type

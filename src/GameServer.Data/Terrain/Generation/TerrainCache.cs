@@ -292,7 +292,7 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
 /// extracted copy).</summary>
 public sealed class TerrainCache(Func<string, byte[]?> read)
 {
-    internal readonly record struct AoMeta(bool Exists, AoSet? Set, DoodadHull? Hull);
+    internal readonly record struct AoMeta(bool Exists, AoSet? Set, Exception? SetError, DoodadHull? Hull, Exception? HullError);
 
     sealed class TdtRecord
     {
@@ -307,6 +307,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     sealed record GftRecord(Dictionary<string, List<(int Weight, string Path, int Orientation)>> Fills, List<EdgePoint> EdgeTypes);
 
     readonly HashSet<string> _loadingTdt = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _loadingAo = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _loadingTileLists = new(StringComparer.OrdinalIgnoreCase);
 
     readonly Dictionary<string, string?> _texts = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, RawDat?> _tables = new(StringComparer.OrdinalIgnoreCase);
@@ -317,7 +319,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     readonly Dictionary<string, RoomDef?> _rooms = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, Terrain.RoomFile?> _armFiles = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, GftRecord?> _gfts = new(StringComparer.OrdinalIgnoreCase);
-    readonly Dictionary<string, List<(int Weight, string Path, int Mask)>> _tileLists = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, IReadOnlyList<(int Weight, string Path, int Mask)>> _tileLists = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, AoMeta> _aoMeta = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, (bool Created, bool Static, int? Size)> _clientTypes = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, string?> _effectModels = new(StringComparer.OrdinalIgnoreCase);
@@ -686,51 +688,87 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
         return _reskinObjects[key] = list;
     }
 
-    /// <summary>Cached .ao existence, <see cref="AoSet"/>, and <see cref="DoodadHull"/> (single read, discards raw text).</summary>
-    internal AoMeta Ao(string path) => LoadAo(path, 0, out _);
-
     internal bool AoExists(string path) => LoadAo(path, 0, out _).Exists;
+
+    internal AoSet? AoSetOf(string path)
+    {
+        var meta = LoadAo(path, 0, out _);
+        if (meta.SetError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(meta.SetError).Throw();
+        return meta.Set;
+    }
+
+    internal DoodadHull? AoHull(string path)
+    {
+        var meta = LoadAo(path, 0, out _);
+        if (meta.HullError is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(meta.HullError).Throw();
+        return meta.Hull;
+    }
 
     AoMeta LoadAo(string path, int depth, out bool truncated)
     {
         truncated = false;
         if (_aoMeta.TryGetValue(path, out var hit)) return hit;
-        var text = ReadTextUncached(path);
-        if (text is null)
+        if (depth >= 16 || !_loadingAo.Add(path)) { truncated = true; return new AoMeta(false, null, null, null, null); }
+        try
         {
-            var missing = new AoMeta(false, null, null);
-            _aoMeta[path] = missing;
-            return missing;
-        }
-        AoSet? set = text.Contains("AOSet", StringComparison.Ordinal) ? AoSet.Parse(text) : null;
-        var lines = TerrainText.Lines(text);
-        DoodadHull? hull = DoodadHull.Parse(lines);
-        if (hull is null)
-        {
-            string? parent = null;
-            for (int i = 0; i < lines.Length; i++)
+            var text = ReadTextUncached(path);
+            if (text is null)
             {
-                string trimmed = lines[i].Trim();
-                if (!trimmed.StartsWith("extends ", StringComparison.Ordinal)) continue;
-                var toks = TerrainText.Tokenize(trimmed);
-                if (toks.Count > 1) { parent = toks[1].Text; break; }
+                var missing = new AoMeta(false, null, null, null, null);
+                _aoMeta[path] = missing;
+                return missing;
             }
-            if (parent is { Length: > 0 } && parent != "nothing")
+            AoSet? set = null;
+            Exception? setError = null;
+            if (text.Contains("AOSet", StringComparison.Ordinal))
             {
-                if (depth < 15)
+                try { set = AoSet.Parse(text); }
+                catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException or IndexOutOfRangeException)
                 {
-                    string parentPath = parent.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? parent : parent + ".ao";
-                    hull = LoadAo(parentPath, depth + 1, out truncated).Hull;
-                }
-                else
-                {
-                    truncated = true;
+                    setError = ex;
                 }
             }
+            var lines = TerrainText.Lines(text);
+            DoodadHull? hull = null;
+            Exception? hullError = null;
+            try { hull = DoodadHull.Parse(lines); }
+            catch (Exception ex) when (ex is FormatException or ArgumentOutOfRangeException or OverflowException or IndexOutOfRangeException)
+            {
+                hullError = ex;
+            }
+            if (hull is null && hullError is null)
+            {
+                string? parent = null;
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string trimmed = lines[i].Trim();
+                    if (!trimmed.StartsWith("extends ", StringComparison.Ordinal)) continue;
+                    var toks = TerrainText.Tokenize(trimmed);
+                    if (toks.Count > 1) { parent = toks[1].Text; break; }
+                }
+                if (parent is { Length: > 0 } && parent != "nothing")
+                {
+                    if (depth < 15)
+                    {
+                        string parentPath = parent.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? parent : parent + ".ao";
+                        var parentMeta = LoadAo(parentPath, depth + 1, out truncated);
+                        hull = parentMeta.Hull;
+                        hullError = parentMeta.HullError;
+                    }
+                    else
+                    {
+                        truncated = true;
+                    }
+                }
+            }
+            var meta = new AoMeta(true, set, setError, hull, hullError);
+            if (!truncated) _aoMeta[path] = meta;
+            return meta;
         }
-        var meta = new AoMeta(true, set, hull);
-        if (!truncated) _aoMeta[path] = meta;
-        return meta;
+        finally
+        {
+            _loadingAo.Remove(path);
+        }
     }
 
     /// <summary>Cached client-side .ot creation/static/blocking flags (discards raw .ot text).</summary>
@@ -837,7 +875,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     internal TileStore TileStore(string path)
     {
         if (_tileStores.TryGetValue(path, out var hit)) return hit;
-        var store = new TileStore(this, TileList(path));
+        var store = new TileStore(this, TileListCached(path));
         _tileStores[path] = store;
         return store;
     }
@@ -1071,29 +1109,49 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     /// words (I, R90, FR180, …) as a mask of allowed orientations (none: all, 0xff); nested lists through "include"
     /// lines. A line starting with "//" is a comment (<c>0x142a003a0</c>, and the .rs reader <c>0x142a16cb0</c>):
     /// 94 room sets comment rooms out as <c>//!100 "…"</c>.</summary>
-    public List<(int Weight, string Path, int Mask)> TileList(string path)
+    public List<(int Weight, string Path, int Mask)> TileList(string path) => [.. TileListCached(path)];
+
+    internal IReadOnlyList<(int Weight, string Path, int Mask)> TileListCached(string path) => LoadTileList(path, out _);
+
+    IReadOnlyList<(int Weight, string Path, int Mask)> LoadTileList(string path, out bool truncated)
     {
+        truncated = false;
         if (_tileLists.TryGetValue(path, out var cached)) return cached;
-        var result = new List<(int, string, int)>();
-        foreach (var line in TerrainText.Lines(ReadTextUncached(path) ?? ""))
+        if (!_loadingTileLists.Add(path)) { truncated = true; return []; }
+        try
         {
-            if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-            var t = TerrainText.Tokenize(line);
-            int q = t.FindIndex(x => x.Quoted);
-            if (q < 0) continue;
-            string p = TerrainText.Resolve(path, t[q].Text);
-            if (t.Count > 0 && t[0].Text == "include") { result.AddRange(TileList(p)); continue; }
-            int weight = q > 0 && t[0].IsNumber ? t[0].Int : 1;
-            int mask = 0;
-            for (int wi = q + 1; wi < t.Count; wi++)
+            var result = new List<(int, string, int)>();
+            foreach (var line in TerrainText.Lines(ReadTextUncached(path) ?? ""))
             {
-                int o = Orientation.Parse(t[wi].Text);
-                if (o == 8) throw new InvalidDataException($"{path}: \"{t[wi].Text}\" is not a valid Orientation");
-                mask |= 1 << o;
+                if (line.TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
+                var t = TerrainText.Tokenize(line);
+                int q = t.FindIndex(x => x.Quoted);
+                if (q < 0) continue;
+                string p = TerrainText.Resolve(path, t[q].Text);
+                if (t.Count > 0 && t[0].Text == "include")
+                {
+                    var included = LoadTileList(p, out bool childTruncated);
+                    if (childTruncated) truncated = true;
+                    result.AddRange(included);
+                    continue;
+                }
+                int weight = q > 0 && t[0].IsNumber ? t[0].Int : 1;
+                int mask = 0;
+                for (int wi = q + 1; wi < t.Count; wi++)
+                {
+                    int o = Orientation.Parse(t[wi].Text);
+                    if (o == 8) throw new InvalidDataException($"{path}: \"{t[wi].Text}\" is not a valid Orientation");
+                    mask |= 1 << o;
+                }
+                result.Add((weight, p, mask == 0 ? 0xff : mask));
             }
-            result.Add((weight, p, mask == 0 ? 0xff : mask));
+            if (!truncated) _tileLists[path] = result;
+            return result;
         }
-        return _tileLists[path] = result;
+        finally
+        {
+            _loadingTileLists.Remove(path);
+        }
     }
 
     GftRecord? LoadGft(string path)

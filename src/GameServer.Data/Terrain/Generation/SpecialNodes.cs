@@ -1268,7 +1268,7 @@ sealed class RoomSetIndex
     public RoomSetIndex(TerrainCache files, string roomSetPath)
     {
         // The lines as a tile list's (0x142a16cb0: weight, path, orientation words); only the orientations a line allows.
-        foreach (var (weight, path, mask) in files.TileList(roomSetPath))
+        foreach (var (weight, path, mask) in files.TileListCached(roomSetPath))
         {
             if (files.Room(path) is not { } room) continue;
             Rooms.Add(room);
