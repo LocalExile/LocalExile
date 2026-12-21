@@ -487,16 +487,33 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     {
         const int Shift = 5;
         const int FlatLimit = 16;
+        const int MaxGridRadius = 4096;
         readonly List<(int X, int Y, int R2)> _flat = [];
         Dictionary<long, List<(int X, int Y, int R2)>>? _grid;
         int _maxR;
+        bool _forceLinear;
 
         static long Key(int bx, int by) => ((long)bx << 32) | (uint)by;
 
         public void Add(int x, int y, int r)
         {
-            int ar = Math.Abs(r), r2 = r * r;
-            if (ar > _maxR) _maxR = ar;
+            int r2 = unchecked(r * r);
+            if (!_forceLinear && (r < 0 || r > MaxGridRadius))
+            {
+                _forceLinear = true;
+                if (_grid is not null)
+                {
+                    foreach (var list in _grid.Values)
+                        for (int i = 0; i < list.Count; i++) _flat.Add(list[i]);
+                    _grid = null;
+                }
+            }
+            if (_forceLinear)
+            {
+                _flat.Add((x, y, r2));
+                return;
+            }
+            if (r > _maxR) _maxR = r;
             if (_grid is null)
             {
                 _flat.Add((x, y, r2));
@@ -530,12 +547,12 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
                 }
                 return false;
             }
-            int bx0 = (x - _maxR) >> Shift, bx1 = (x + _maxR) >> Shift;
-            int by0 = (y - _maxR) >> Shift, by1 = (y + _maxR) >> Shift;
-            for (int by = by0; by <= by1; by++)
-                for (int bx = bx0; bx <= bx1; bx++)
+            long bx0 = ((long)x - _maxR) >> Shift, bx1 = ((long)x + _maxR) >> Shift;
+            long by0 = ((long)y - _maxR) >> Shift, by1 = ((long)y + _maxR) >> Shift;
+            for (long by = by0; by <= by1; by++)
+                for (long bx = bx0; bx <= bx1; bx++)
                 {
-                    if (!_grid.TryGetValue(Key(bx, by), out var list)) continue;
+                    if (!_grid.TryGetValue(Key((int)bx, (int)by), out var list)) continue;
                     for (int i = 0; i < list.Count; i++)
                     {
                         var p = list[i];

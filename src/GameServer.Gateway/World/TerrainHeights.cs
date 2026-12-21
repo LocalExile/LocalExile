@@ -54,8 +54,13 @@ public static class TerrainHeights
             (this.surface, this.ground, this.heightMap) = (surface, ground, heightMap);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int? At(int x, int y) =>
-            surface?.At(x, y) ?? (heightMap is not null ? heightMap.TryAt(x, y) : ground?.At(x, y));
+        public int? At(int x, int y)
+        {
+            if (surface?.At(x, y) is int s) return s;
+            if (heightMap is not null)
+                return heightMap.TryAt(x, y) is int h && h != Unknown ? h : null;
+            return ground?.At(x, y);
+        }
 
         internal (int W, int H) Size => heightMap is not null
             ? (heightMap.Width, heightMap.Height)

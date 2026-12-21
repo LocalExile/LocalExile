@@ -60,14 +60,15 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public int? SurfaceSteps(int x, int y)
     {
         if ((uint)x >= (uint)GridW || (uint)y >= (uint)GridH) return null;
+        long idx = (long)y * GridW + x;
         if (_cellHeightsOverridden)
-            return _cellHeights is { } oh && (uint)(y * GridW + x) < (uint)oh.Length ? oh[y * GridW + x] : null;
+            return _cellHeights is { } oh && (ulong)idx < (ulong)oh.Length ? oh[idx] : null;
         if (Level is { } level && level.Width == GridW && level.Height == GridH)
         {
-            if (level.DirectHeights is { } lh) return (uint)(y * GridW + x) < (uint)lh.Length ? lh[y * GridW + x] : null;
+            if (level.DirectHeights is { } lh) return (ulong)idx < (ulong)lh.Length ? lh[idx] : null;
             if (level.HeightMap is { } hm) return hm.TryAt(x, y);
         }
-        return CellHeights is { } h && (uint)(y * GridW + x) < (uint)h.Length ? h[y * GridW + x] : null;
+        return CellHeights is { } h && (ulong)idx < (ulong)h.Length ? h[idx] : null;
     }
 
     public bool Equals(AreaLayout? other)
@@ -98,7 +99,7 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
         var def = _cellHeightsOverridden ? other : this;
         return !def.ServerGenerated
             ? ov._cellHeights is null
-            : ov._cellHeights is not null && ReferenceEquals(ov._cellHeights, def.CellHeights);
+            : ov._cellHeights is not null && ReferenceEquals(ov._cellHeights, def.Level?.DirectHeights);
     }
 
     public override int GetHashCode()
@@ -546,7 +547,7 @@ public static class AreaLayouts
         (x, y, size) => (uint)x < (uint)w && (uint)y < (uint)h && cells[y * w + x] >= size + 1;
 
     static Func<int, int, int, bool> Clearance(WalkGrid grid) =>
-        (x, y, size) => grid.WalkOrZero(x, y) >= size + 1;
+        (x, y, size) => (uint)x < (uint)grid.Width && (uint)y < (uint)grid.Height && grid.WalkAt(x, y) >= size + 1;
 
     static Func<int, int, int> WalkValues(byte[] cells, int w, int h) =>
         (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;

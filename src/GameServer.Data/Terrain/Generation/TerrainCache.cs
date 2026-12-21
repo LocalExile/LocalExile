@@ -1120,13 +1120,24 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
     /// 94 room sets comment rooms out as <c>//!100 "…"</c>.</summary>
     public List<(int Weight, string Path, int Mask)> TileList(string path) => [.. TileListCached(path)];
 
-    internal IReadOnlyList<(int Weight, string Path, int Mask)> TileListCached(string path) => LoadTileList(path, out _);
+    internal IReadOnlyList<(int Weight, string Path, int Mask)> TileListCached(string path)
+    {
+        if (_tileLists.TryGetValue(path, out var cached)) return cached;
+        return LoadTileList(path, 0, memo: null, out _);
+    }
 
-    IReadOnlyList<(int Weight, string Path, int Mask)> LoadTileList(string path, out bool truncated)
+    IReadOnlyList<(int Weight, string Path, int Mask)> LoadTileList(string path, int depth,
+        Dictionary<string, (IReadOnlyList<(int Weight, string Path, int Mask)> Items, bool Truncated)>? memo,
+        out bool truncated)
     {
         truncated = false;
         if (_tileLists.TryGetValue(path, out var cached)) return cached;
-        if (!_loadingTileLists.Add(path)) { truncated = true; return []; }
+        if (memo is not null && memo.TryGetValue(path, out var memoHit))
+        {
+            truncated = memoHit.Truncated;
+            return memoHit.Items;
+        }
+        if (depth >= 32 || !_loadingTileLists.Add(path)) { truncated = true; return []; }
         try
         {
             var result = new List<(int, string, int)>();
@@ -1139,7 +1150,8 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 string p = TerrainText.Resolve(path, t[q].Text);
                 if (t.Count > 0 && t[0].Text == "include")
                 {
-                    var included = LoadTileList(p, out bool childTruncated);
+                    memo ??= new Dictionary<string, (IReadOnlyList<(int Weight, string Path, int Mask)>, bool)>(StringComparer.OrdinalIgnoreCase);
+                    var included = LoadTileList(p, depth + 1, memo, out bool childTruncated);
                     if (childTruncated) truncated = true;
                     result.AddRange(included);
                     continue;
@@ -1155,6 +1167,7 @@ public sealed class TerrainCache(Func<string, byte[]?> read)
                 result.Add((weight, p, mask == 0 ? 0xff : mask));
             }
             if (!truncated) _tileLists[path] = result;
+            else memo?[path] = (result, true);
             return result;
         }
         finally
