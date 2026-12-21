@@ -1720,8 +1720,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   kill (`CreditShatteredIgniteLocked`, `DiedBurning`). The corpse destruction of an ignited kill is decided at the
   hit and taken at the kill, which counts that ignite (`UnhingedHitKillReceipt.DestroyIfIgnited`); only skill and
   projectile hits take it, kills that go through `CommitAcceptedKillLocked` (item triggers, brands...) keep their corpse.
-  Item and trigger hits poison the corpse the same way (`AcceptedHitPoisonLocked`, refreshing the death snapshot). This is the player's own hits, their totems, traps, mines,
-  brands, mirages and memory slams included; of minions' only Minion Instability and Affliction ignite the corpse.
+  Killing-hit ailments cover the player's own hits, their totems, traps, mines, brands, mirages and memory slams
+  included; of minions' only Minion Instability and Affliction ignite the corpse. Item and trigger hits poison it the
+  same way (`AcceptedHitPoisonLocked`, refreshing the death snapshot).
   A shattered or consumed corpse spreads nothing: its retained ignites retire (`MonsterIgnites.RetireCorpse`) and the
   copies it gave end at the next AI tick; an intact corpse keeps spreading.
 

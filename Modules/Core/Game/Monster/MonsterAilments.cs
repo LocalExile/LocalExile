@@ -1855,6 +1855,16 @@ public static partial class Game
         return froze;
     }
 
+    // A kill by a hit of the player's that does not go through AilmentsOnHitLocked: it shatters, or spreads what the
+    // monster had. Before the hit's own ignite and poison reach the corpse.
+    static void KilledByOwnHitLocked(Player player, uint id, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skill, double now, Random random, int sourceEffect)
+    {
+        if (!ShatterKilledLocked(player, id, m, playerStats, skill, now, random, owned: true, sourceEffect,
+            playerStats.GetValueOrDefault(Stat.ChillsFromYourHitsCauseShattering) != 0))
+            ShockOnKillLocked(player, m, playerStats, now, ownAilment: true);
+    }
+
     /// <summary>The shatter decision of a killing hit (wiki Shatter, Freeze), for every hit that kills, before its ignite,
     /// bleed and poison: a non-unique monster killed while frozen, the killing hit's own freeze included, leaves no corpse,
     /// so nothing spreads from it and the kill's shock has nothing to land on. True when it shattered now.</summary>

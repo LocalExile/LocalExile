@@ -1080,6 +1080,8 @@ public static partial class Game
                     if (damage <= 0 || ApplyTypedMonsterHitLocked(player, m, damage, chaos,
                         cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                         { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
+                    if (hit is { Life: 0, StageStarts: false })
+                        KilledByOwnHitLocked(player, id, m, playerStats, null, now, AreaRng(player), sourceEffect: -1);
                     CommitAcceptedHitLocked(player, id, m, hit, damage, now, "branded enemy explosion", playerKill: true);
                 }
             }

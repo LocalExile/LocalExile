@@ -53,10 +53,8 @@ public static partial class Game
                 + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, stats, now)), now, random);
         // Before the caller's ignite or poison reaches the corpse. ailmentsFollow: the caller runs AilmentsOnHitLocked,
         // which decides it once the hit's own freeze is on.
-        if (hit is { Life: 0, StageStarts: false } && !ailmentsFollow
-            && !ShatterKilledLocked(player, id, target, stats, gem.Stats, now, random, owned: true, gem.Effect,
-                stats.GetValueOrDefault(Stat.ChillsFromYourHitsCauseShattering) != 0))
-            ShockOnKillLocked(player, target, stats, now, ownAilment: true);
+        if (hit is { Life: 0, StageStarts: false } && !ailmentsFollow)
+            KilledByOwnHitLocked(player, id, target, stats, gem.Stats, now, random, gem.Effect);
         return hit;
     }
 
@@ -552,8 +550,7 @@ public static partial class Game
                             { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
                             critical: false, breakdown: resistedHit) is not { } secondary) continue;
                         if (secondary is { Life: 0, StageStarts: false })
-                            ShatterKilledLocked(player, id, monster, playerStats, gem.Stats, now, rng, owned: true, gem.Effect,
-                                playerStats.GetValueOrDefault(Stat.ChillsFromYourHitsCauseShattering) != 0);
+                            KilledByOwnHitLocked(player, id, monster, playerStats, gem.Stats, now, rng, gem.Effect);
                         if (secondary.Life > 0)
                             CoverInAshOnHitLocked(monster, ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.CoverInAshOnHitPct)
                                 + gem.Stats.GetValueOrDefault(Stat.CoverInAshOnHitPct) + BurningAshChance(player, playerStats, now)), now, rng);

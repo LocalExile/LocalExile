@@ -721,9 +721,7 @@ public static partial class Game
                 if (damage > 0)
                 {
                     GainConvergenceOnHitLocked(player, m, now, playerStats);
-                    if (hit.Life == 0)
-                        ShatterKilledLocked(player, id, m, playerStats, null, now, rng, owned: true, sourceEffect: -1,
-                            playerStats.GetValueOrDefault(Stat.ChillsFromYourHitsCauseShattering) != 0);
+                    if (hit.Life == 0) KilledByOwnHitLocked(player, id, m, playerStats, null, now, rng, sourceEffect: -1);
                     if (canPoison)
                     {
                         var poisonOnTarget = added.IsZero
@@ -932,11 +930,16 @@ public static partial class Game
         while (pending.TryDequeue(out var entry))
         {
             var (id, dead) = entry;
-            if (dead.CorpseConsumed || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), dead)) continue;
+            // A shattered one still explodes, though its kill has already removed it (ShatterCorpseLocked).
+            bool shattered = dead.Ailments.Shattered && !player.Area.Monsters.ContainsKey(id);
+            if (dead.CorpseConsumed || !shattered && !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), dead)) continue;
             var at = dead.Walk.Position(now);
             dead.CorpseConsumed = true;
-            player.Area.Monsters.Remove(id);
-            player.Minions.OutputQueue.Add(new([], "minion kill explosion removes corpse", WorldId: id, RemovesObject: true));
+            if (!shattered)
+            {
+                player.Area.Monsters.Remove(id);
+                player.Minions.OutputQueue.Add(new([], "minion kill explosion removes corpse", WorldId: id, RemovesObject: true));
+            }
             if (player.Connection.Connected && TakeExplosionArt(player, now))
                 QueueExplosionEffect(player, at, ChaosExplosionAo, "minion chaos kill explosion");
             double raw = factor <= 0 ? 0 : dead.MaxLife * .25 * factor;
