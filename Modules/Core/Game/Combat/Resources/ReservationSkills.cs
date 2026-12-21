@@ -469,7 +469,7 @@ public static partial class Game
                     elementalUsesLowestResistance: Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0,
                     invertElemental: invertElemental, hitMods: tempestResistMods, strike: new(Critical: tempest && critical, Attack: false));
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
-                var takenRules = new HitTakenRules(0, witheredElemental, false);
+                var takenRules = new HitTakenRules(0, witheredElemental, false, Secondary: !spell);
                 int damage = MonsterTakesMitigated(m, mitigated, spell, now, random: AreaRng(player),
                     additionalElementalTakenPct: witheredElemental, secondary: !spell);
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);

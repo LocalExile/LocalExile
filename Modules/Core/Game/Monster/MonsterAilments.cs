@@ -1289,7 +1289,7 @@ public static partial class Game
         calc.TargetLowLifeBeforeHit = targetLowLifeBeforeHit;
         calc.ProjectileFreezeChance = projectileFreezeChance;
         calc.ExtraShockChance = extraShockChance; calc.WeaponWitherChance = weaponWitherChance;
-        if (owned && !spell && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+        if (owned && !spell && !secondaryHit && m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
             && playerStats.GetValueOrDefault(Stat.IntimidateOnHitChanceWithAttacksWhileAtMaximumEnduranceChargesPct) is > 0 and var intimidateChance
             && (defaultWeaponAttack || sourceEffect >= 0 && SkillsFor(player).IsAttack(sourceEffect)))
         {
@@ -1300,11 +1300,11 @@ public static partial class Game
                 && RandomRolls.Chance(intimidateChance, 100, random))
                 ApplyIntimidateLocked(m, now, now + HitDebuffSeconds / m.RecipientDebuffRate, playerStats.GetValueOrDefault(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), playerGet);
         }
-        if (owned && !spell && m.Hostile && skill is not null
+        if (owned && !spell && !secondaryHit && m.Hostile && skill is not null
             && (RandomRolls.Chance(skill.GetValueOrDefault(Stat.MainHandChanceToGainPhasingOnHitPct), 100, random)
                 || RandomRolls.Chance(skill.GetValueOrDefault(Stat.OffHandChanceToGainPhasingOnHitPct), 100, random)))
             GainPhasing(player, 4);
-        if (owned && !spell && !hallowHandledByMelee) HallowOnWeaponHitLocked(player, m, skill, now, playerStats);
+        if (owned && !spell && !secondaryHit && !hallowHandledByMelee) HallowOnWeaponHitLocked(player, m, skill, now, playerStats);
         if (owned && m.Hostile && m.Effects.ChillEnemyWhenHitMs is > 0 and var retaliatoryChill)
         {
             double magnitude = 10 * DamageFactor(m.Effects.ChillEffectPlusPct);
@@ -1428,7 +1428,7 @@ public static partial class Game
             }
             LoseLifeOnCriticalStrikeLocked(player, Player(Stat.LosePctOfLifeOnCrit), now);
         }
-        bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
+        bool ownMeleeHit = !spell && !secondaryHit && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
         bool knockedBack = false;
         if (context?.KnockbackPossible != false)
@@ -1468,7 +1468,7 @@ public static partial class Game
                 && m.Ailments.Magnitude(Kind.Shock, now) > 0;
             bool limitCascadeKnockback = cascadeBurst == CascadeBurst.Early && m.Rarity == MonsterRarity.Unique;
             bool barbedTipsKnockback = kineticismKnockback
-                || !spell && projectileDamage && (Player(Stat.KeystoneBarbedTips) != 0 || Skill(Stat.KeystoneBarbedTips) != 0);
+                || !spell && !secondaryHit && projectileDamage && (Player(Stat.KeystoneBarbedTips) != 0 || Skill(Stat.KeystoneBarbedTips) != 0);
             knockedBack = cascadeBurst != CascadeBurst.Final
                 && (!limitCascadeKnockback || !CascadeKnockbacks.TryGetValue(m, out var last) || now >= last.ReadyAt)
                 && KnockbackOnHitLocked(player, m, playerStats, skill, now, random, hitOrigin,
@@ -1483,7 +1483,7 @@ public static partial class Game
             bool inflictRules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Inflict);
             if (inflictRules || GameEvents.Combat.Any)
             {
-                var knockbackEvent = new ChargeEvent.Inflict("knockback", Melee: !spell && !projectileDamage, Spell: spell)
+                var knockbackEvent = new ChargeEvent.Inflict("knockback", Melee: ownMeleeHit, Spell: spell)
                 { Monster = m, MonsterId = targetId, Depth = TriggerDepth, WasNotChilledBefore = !chilledBeforeHit };
                 if (inflictRules) EffectRules.Run(player, knockbackEvent);
                 GameEvents.RaiseCombat(player, knockbackEvent);
@@ -1508,7 +1508,7 @@ public static partial class Game
         if (playerHit && critical) LoyaltyCritVsMarkedUniqueLocked(player, m, playerStats);
         if (playerHit && !spell && !secondaryHit && (sourceEffect < 0 || SkillsFor(player).IsAttack(sourceEffect)) && player.Summons.Fighters.Count > 0 && player.Summons.Fighters.Values.Any(g => g.Definition.Kind == "HolyRelic"))
             HolyRelicsOnHitLocked(player, targetId, m, now);
-        if (playerHit && !spell && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
+        if (playerHit && !spell && !secondaryHit && m.Hostile && skill?.GetValueOrDefault(Stat.GainVaalSoulOnHitCooldownMs) is int soulInterval and > 0
             && skill.GetValueOrDefault(Stat.PreventVaalSoulsOnHit) == 0)
             HarvestVaalSoulOnHitLocked(player, soulInterval, now, playerStats);
         int closeRangeFrenzy = owned && critical && m is { Hostile: true, EntranceGrace: false, Invulnerable: false }
@@ -1691,7 +1691,7 @@ public static partial class Game
                 PresentNearby(player);
             }
             int intimidate = Player(Stat.ChanceToIntimidateNearbyEnemiesOnMeleeKillPct);
-            if (intimidate > 0 && (ownHit ?? playerHit) && !spell && !projectileDamage
+            if (intimidate > 0 && (ownHit ?? playerHit) && !spell && !secondaryHit && !projectileDamage
                 && sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect))
                 FearsomeWarriorOnMeleeKillLocked(player, m, now, intimidate,
                     Player(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), random);

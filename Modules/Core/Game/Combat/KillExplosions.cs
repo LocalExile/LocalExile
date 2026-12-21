@@ -725,8 +725,8 @@ public static partial class Game
                 var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
                     cannotPenetrate, lowestResist);
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
-                int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental);
-                var taken = new HitTakenRules(0, witheredElemental, false);
+                int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental, secondary: true);
+                var taken = new HitTakenRules(0, witheredElemental, false, Secondary: true);
                 int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage, taken);
                 void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
                     MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
@@ -963,8 +963,9 @@ public static partial class Game
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (contact.IsZero) continue;
                 var resisted = MitigateMonsterHit(target, contact, now);
-                int damage = MonsterTakesMitigated(target, resisted, spell: false, now);
-                int chaosDamage = MonsterHitChaosDamage(target, resisted, spell: false, now, damage);
+                int damage = MonsterTakesMitigated(target, resisted, spell: false, now, additionalElementalTakenPct: 0, secondary: true);
+                int chaosDamage = MonsterHitChaosDamage(target, resisted, spell: false, now, damage,
+                    new HitTakenRules(0, 0, false, Secondary: true));
                 if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at,
                     breakdown: resisted) is not { } hit) continue;
                 if (hit.StageStarts)
@@ -1017,7 +1018,7 @@ public static partial class Game
             if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
-            int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
+            int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: 0, secondary: true);
             if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at,
                 cull: MinionIgniteKillRule(playerStats, target, now), singleType: type) is not { } hit) continue;
             if (hit.StageStarts)

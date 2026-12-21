@@ -217,6 +217,7 @@ public static partial class Game
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";
             var criticalRoll = scavenging ? new SkillCriticalRoll(CriticalExtraRollsFor(Player, caster, own)) : null;
             int criticalChance = scavenging ? SupportedCriticalChance(Player, skill) : 0;
+            int baseCritMultiplier = scavenging ? SupportedCriticalMultiplier(Player, skill) : 100;
             var cull = (playerHit ? Cull.Of(null, own, critical: false, spell: false) : default)
                 with { OnlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
@@ -245,7 +246,7 @@ public static partial class Game
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                     rolled, critical, attack: false, now, mods, PenetrationAgainst(Player, id, now, penetration),
                     invert, rng, trapOrMine: device is not null, spell: false);
-                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, SupportedCriticalMultiplier(Player, skill), now, caster, own, Player) : 100;
+                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, baseCritMultiplier, now, caster, own, Player) : 100;
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 uint lifeBefore = monster.Life;
@@ -262,7 +263,7 @@ public static partial class Game
                         level: supported.Level, melee: false, skillStats: own);
                     CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
                 }
-                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
+                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id, rules: takenRules);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(this, id, monster, Runtime.Now);

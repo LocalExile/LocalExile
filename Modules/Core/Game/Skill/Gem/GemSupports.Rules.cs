@@ -2414,8 +2414,16 @@ public static partial class Game
         return extraIncrease;
     }
 
+    static readonly RuleTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<int, bool>> SecondaryCriticalEffects = new();
+
     static bool IsSecondaryCriticalSkill(SkillCatalog skills, int effect, SkillHitPlan hitPlan) =>
         hitPlan.Kind == SkillHitKind.Secondary || skills.EffectId(effect) == "DetonateDeadAltX";
+
+    static bool IsSecondaryCriticalEffect(SkillCatalog skills, int effect) =>
+        SecondaryCriticalEffects.GetValue(skills, static _ => new()).GetOrAdd(effect,
+            static (row, catalog) => catalog.EffectId(row) == "DetonateDeadAltX"
+                || SkillHitPlan.ForSkill(catalog, row, 1).Kind == SkillHitKind.Secondary,
+            skills);
 
     static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
         int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
@@ -2666,8 +2674,7 @@ public static partial class Game
             && PlacedKind(gem) is (true, false))
             extra += trapPerPower * GolemStat(playerStats, Stat.CurrentPowerCharges);
         bool attack = skills.IsAttack(gem.Effect);
-        bool secondary = forceSecondary || (!attack && IsSecondaryCriticalSkill(skills, gem.Effect,
-            SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality)));
+        bool secondary = forceSecondary || (!attack && IsSecondaryCriticalEffect(skills, gem.Effect));
         if (!secondary && (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0))
             extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
         if (attack && skills.IsProjectile(gem.Effect)) extra += Sum(Stat.ProjectileAttackSkillCriticalStrikeMultiplierPlus);
