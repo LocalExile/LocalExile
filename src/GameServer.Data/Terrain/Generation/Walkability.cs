@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 
 namespace GameServer.Data.Terrain.Generation;
 
@@ -29,6 +30,7 @@ public sealed record SubTileWalk(byte F, byte G, byte[]? Hull)
 
     /// <summary><c>0x141d932d0</c>: the height of cell <paramref name="i"/> (y × 23 + x in the sub-tile's own frame).
     /// 0x45 bytes: a palette of 2 and 1 bit per cell; 0x89: 4 and 2 bits; 0x119: 16 and 4 bits; 0x211: one byte each.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public sbyte HeightAt(int i) => (sbyte)(Heights.Length switch
     {
         0 => 0,
@@ -38,6 +40,20 @@ public sealed record SubTileWalk(byte F, byte G, byte[]? Hull)
         0x119 => Heights[Heights[(i >> 1) + 0x10] >> ((i & 1) << 2) & 0xf],
         _ => Heights[i],
     });
+
+    byte[]? _decompressedHull;
+
+    /// <summary>Cached LZ4-decompressed hull planes for this sub-tile (reused across all tiles and generations).</summary>
+    internal byte[] DecompressedHull()
+    {
+        if (_decompressedHull is { } cached) return cached;
+        var output = new byte[HullWidth * HullHeight * 4];
+        int n = Hull is null ? -1 : Lz4.Decompress(Hull, output);
+        if (n < 0) throw new InvalidOperationException("DecompressSubTileHullPlane() failed to decompress hull data");
+        byte[] result = n == output.Length ? output : output[..n];
+        _decompressedHull = result;
+        return result;
+    }
 }
 
 /// <summary>A tile's walkability data (<c>0x1429fc500</c>): the hull plane masks (tile data +0x172 count − 1, +0x173
@@ -160,6 +176,263 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
     }
 }
 
+/// <summary>Compact tile-chunked (23 × 23) COW nibble-packed walkability &amp; projectile grid: each cell packs
+/// walk (0..5) in the low nibble and projectile (0..5) in the high nibble. Uniform tiles (open 0x55 or blocked 0x00)
+/// allocate zero block bytes; non-uniform tiles allocate a 529-byte SOH array (never LOH).</summary>
+public sealed class WalkGrid
+{
+    public int TileWidth { get; }
+    public int TileHeight { get; }
+    public int Width { get; }
+    public int Height { get; }
+
+    readonly byte[] _uniform;
+    readonly byte[]?[] _tiles;
+
+    public WalkGrid(int tileWidth, int tileHeight)
+    {
+        TileWidth = tileWidth;
+        TileHeight = tileHeight;
+        Width = tileWidth * 23;
+        Height = tileHeight * 23;
+        int count = tileWidth * tileHeight;
+        _uniform = new byte[count];
+        Array.Fill(_uniform, (byte)0x55);
+        _tiles = new byte[count][];
+    }
+
+    /// <summary>Packs existing dense walk and projectile grids into a compact <see cref="WalkGrid"/>.</summary>
+    public static WalkGrid FromDense(int width, int height, byte[] walk, byte[] projectile)
+    {
+        int tw = (width + 22) / 23, th = (height + 22) / 23;
+        var grid = new WalkGrid(tw, th);
+        for (int ty = 0; ty < th; ty++)
+            for (int tx = 0; tx < tw; tx++)
+            {
+                int bx = tx * 23, by = ty * 23;
+                byte first = (byte)(((by < height && bx < width ? projectile[by * width + bx] : 0) << 4)
+                    | (by < height && bx < width ? walk[by * width + bx] : 0));
+                bool uniform = true;
+                for (int y = 0; y < 23 && uniform; y++)
+                {
+                    int gy = by + y;
+                    for (int x = 0; x < 23; x++)
+                    {
+                        int gx = bx + x;
+                        byte v = gx < width && gy < height
+                            ? (byte)((projectile[gy * width + gx] << 4) | (walk[gy * width + gx] & 0x0f))
+                            : (byte)0;
+                        if (v != first) { uniform = false; break; }
+                    }
+                }
+                int ti = ty * tw + tx;
+                if (uniform) { grid._uniform[ti] = first; continue; }
+                var block = new byte[529];
+                for (int y = 0; y < 23; y++)
+                {
+                    int gy = by + y;
+                    for (int x = 0; x < 23; x++)
+                    {
+                        int gx = bx + x;
+                        block[y * 23 + x] = gx < width && gy < height
+                            ? (byte)((projectile[gy * width + gx] << 4) | (walk[gy * width + gx] & 0x0f))
+                            : (byte)0;
+                    }
+                }
+                grid._tiles[ti] = block;
+            }
+        return grid;
+    }
+
+    /// <summary>Raw packed byte (<c>(projectile &lt;&lt; 4) | walk</c>) at valid cell (<paramref name="x"/>, <paramref name="y"/>).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte RawAt(int x, int y)
+    {
+        int tx = x / 23, ty = y / 23;
+        int ti = ty * TileWidth + tx;
+        var tile = _tiles[ti];
+        return tile is null ? _uniform[ti] : tile[(y - ty * 23) * 23 + (x - tx * 23)];
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte WalkAt(int x, int y) => (byte)(RawAt(x, y) & 0x0f);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte ProjectileAt(int x, int y) => (byte)(RawAt(x, y) >> 4);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int WalkOrZero(int x, int y) =>
+        (uint)x < (uint)Width && (uint)y < (uint)Height ? RawAt(x, y) & 0x0f : 0;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public int ProjectileOrZero(int x, int y) =>
+        (uint)x < (uint)Width && (uint)y < (uint)Height ? RawAt(x, y) >> 4 : 0;
+
+    /// <summary>Tile-level fast read for bulk scans (e.g. reachability/depth): returns the 529-byte block or null if uniform.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte[]? TileBlock(int tx, int ty, out byte uniform)
+    {
+        int ti = ty * TileWidth + tx;
+        uniform = _uniform[ti];
+        return _tiles[ti];
+    }
+
+    /// <summary>Approximate retained memory of this grid in bytes (for diagnostics).</summary>
+    public long EstimatedBytes
+    {
+        get
+        {
+            long bytes = _uniform.Length + (long)_tiles.Length * IntPtr.Size;
+            for (int i = 0; i < _tiles.Length; i++)
+                if (_tiles[i] is not null) bytes += 529 + 24;
+            return bytes;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal byte[] EnsureTile(int ti)
+    {
+        var tile = _tiles[ti];
+        if (tile is null)
+        {
+            tile = new byte[529];
+            Array.Fill(tile, _uniform[ti]);
+            _tiles[ti] = tile;
+        }
+        return tile;
+    }
+
+    internal void SetTileBlocked(int ti, bool walk, bool projectile)
+    {
+        var tile = _tiles[ti];
+        if (tile is null)
+        {
+            byte u = _uniform[ti];
+            if (walk) u &= 0xf0;
+            if (projectile) u &= 0x0f;
+            _uniform[ti] = u;
+            return;
+        }
+        if (walk && projectile)
+        {
+            _uniform[ti] = 0;
+            _tiles[ti] = null;
+            return;
+        }
+        byte mask = walk ? (byte)0xf0 : (byte)0x0f;
+        for (int i = 0; i < 529; i++) tile[i] &= mask;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MinWalk(int x, int y, byte val)
+    {
+        int tx = x / 23, ty = y / 23;
+        int ti = ty * TileWidth + tx;
+        var tile = _tiles[ti];
+        if (tile is null)
+        {
+            byte u = _uniform[ti];
+            if (val >= (u & 0x0f)) return;
+            tile = EnsureTile(ti);
+        }
+        int li = (y - ty * 23) * 23 + (x - tx * 23);
+        byte cur = tile[li];
+        if (val < (cur & 0x0f)) tile[li] = (byte)((cur & 0xf0) | val);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MinProjectile(int x, int y, byte val)
+    {
+        int tx = x / 23, ty = y / 23;
+        int ti = ty * TileWidth + tx;
+        var tile = _tiles[ti];
+        if (tile is null)
+        {
+            byte u = _uniform[ti];
+            if (val >= (u >> 4)) return;
+            tile = EnsureTile(ti);
+        }
+        int li = (y - ty * 23) * 23 + (x - tx * 23);
+        byte cur = tile[li];
+        if (val < (cur >> 4)) tile[li] = (byte)((cur & 0x0f) | (val << 4));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void MinBoth(int x, int y, byte walkVal, byte projVal)
+    {
+        int tx = x / 23, ty = y / 23;
+        int ti = ty * TileWidth + tx;
+        var tile = _tiles[ti];
+        if (tile is null)
+        {
+            byte u = _uniform[ti];
+            if (walkVal >= (u & 0x0f) && projVal >= (u >> 4)) return;
+            tile = EnsureTile(ti);
+        }
+        int li = (y - ty * 23) * 23 + (x - tx * 23);
+        byte cur = tile[li];
+        byte nw = walkVal < (cur & 0x0f) ? walkVal : (byte)(cur & 0x0f);
+        byte np = projVal < (cur >> 4) ? projVal : (byte)(cur >> 4);
+        tile[li] = (byte)((np << 4) | nw);
+    }
+
+    /// <summary>Unpacks the low walk nibble into a flat <c>byte[Width * Height]</c> array.</summary>
+    public byte[] UnpackWalk()
+    {
+        int w = Width, h = Height;
+        var dst = new byte[w * h];
+        for (int ty = 0; ty < TileHeight; ty++)
+            for (int tx = 0; tx < TileWidth; tx++)
+            {
+                int ti = ty * TileWidth + tx;
+                int baseX = tx * 23, baseY = ty * 23;
+                if (_tiles[ti] is not { } tile)
+                {
+                    byte v = (byte)(_uniform[ti] & 0x0f);
+                    if (v == 0) continue;
+                    for (int y = 0; y < 23; y++) dst.AsSpan((baseY + y) * w + baseX, 23).Fill(v);
+                }
+                else
+                {
+                    for (int y = 0; y < 23; y++)
+                    {
+                        int dstRow = (baseY + y) * w + baseX, srcRow = y * 23;
+                        for (int x = 0; x < 23; x++) dst[dstRow + x] = (byte)(tile[srcRow + x] & 0x0f);
+                    }
+                }
+            }
+        return dst;
+    }
+
+    /// <summary>Unpacks the high projectile nibble into a flat <c>byte[Width * Height]</c> array.</summary>
+    public byte[] UnpackProjectile()
+    {
+        int w = Width, h = Height;
+        var dst = new byte[w * h];
+        for (int ty = 0; ty < TileHeight; ty++)
+            for (int tx = 0; tx < TileWidth; tx++)
+            {
+                int ti = ty * TileWidth + tx;
+                int baseX = tx * 23, baseY = ty * 23;
+                if (_tiles[ti] is not { } tile)
+                {
+                    byte v = (byte)(_uniform[ti] >> 4);
+                    if (v == 0) continue;
+                    for (int y = 0; y < 23; y++) dst.AsSpan((baseY + y) * w + baseX, 23).Fill(v);
+                }
+                else
+                {
+                    for (int y = 0; y < 23; y++)
+                    {
+                        int dstRow = (baseY + y) * w + baseX, srcRow = y * 23;
+                        for (int x = 0; x < 23; x++) dst[dstRow + x] = (byte)(tile[srcRow + x] >> 4);
+                    }
+                }
+            }
+        return dst;
+    }
+}
+
 /// <summary>The terrain walkability and projectile grids (<c>0x141d89000</c>, map +0xd0 / +0xe8 as nibbles): one value
 /// per cell, 23 cells per tile, 5 far from anything that blocks, falling to 1 next to it, 0 blocked. The client walks
 /// on 2 and up. Each tile entry lays its sub-tile's hull plane (turned by the entry's code) over the grid, keeping the
@@ -167,35 +440,42 @@ public sealed record TileWalk(byte[] PlaneMasks, SubTileWalk[] SubTiles)
 /// patch that falls off by 1 per cell into neighbours it does not share the block with.</summary>
 public sealed partial class Walkability
 {
-    public int Width { get; }
-    public int Height { get; }
-    public byte[] Walk { get; }
-    public byte[] Projectile { get; }
+    public int Width => Grid.Width;
+    public int Height => Grid.Height;
+    public WalkGrid Grid { get; }
 
-    Walkability(int w, int h)
-    {
-        (Width, Height) = (w, h);
-        Walk = new byte[w * h];
-        Projectile = new byte[w * h];
-        Array.Fill(Walk, (byte)5);
-        Array.Fill(Projectile, (byte)5);
-    }
+    byte[]? _walkCache;
+    byte[]? _projCache;
+
+    public byte[] Walk => _walkCache ??= Grid.UnpackWalk();
+    public byte[] Projectile => _projCache ??= Grid.UnpackProjectile();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte WalkAt(int x, int y) => Grid.WalkAt(x, y);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public byte ProjectileAt(int x, int y) => Grid.ProjectileAt(x, y);
+
+    Walkability(int tw, int th) => Grid = new WalkGrid(tw, th);
 
     public static Walkability Build(TileGrid grid, Func<TileDef, TileWalk?> walkData)
     {
-        var map = new Walkability(grid.Width * 23, grid.Height * 23);
-        var hulls = new Dictionary<SubTileWalk, byte[]>(ReferenceEqualityComparer.Instance);
+        int tw = grid.Width, th = grid.Height;
+        var map = new Walkability(tw, th);
 
-        SubTileWalk? Sub(int x, int y)
-        {
-            if (grid[x, y] is not { } e || walkData(e.Tile) is not { } data) return null;
-            // The entry's sub-tile in the tile's own frame: the one the orientation puts at the entry's offset.
-            for (int v = 0; v < e.Tile.Height; v++)
-                for (int u = 0; u < e.Tile.Width; u++)
-                    if (Orientation.Map(e.Orientation, u, v, e.Tile.Width, e.Tile.Height) == (e.OffsetX, e.OffsetY))
-                        return v * e.Tile.Width + u < data.SubTiles.Length ? data.SubTiles[v * e.Tile.Width + u] : null;
-            return null;
-        }
+        // Pre-resolve TileWalk & SubTileWalk once per tile slot (eliminates repeated walkData & O(w*h) Sub scans).
+        var subGrid = new SubTileWalk?[tw * th];
+        var walkGrid = new TileWalk?[tw * th];
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++)
+            {
+                if (grid[x, y] is not { } e) continue;
+                var data = walkData(e.Tile);
+                if (data is null) continue;
+                int idx = y * tw + x;
+                walkGrid[idx] = data;
+                subGrid[idx] = CellHeights.Sub(e, data);
+            }
 
         // 0x141d8ba50: how many of the entry's four vertices are unwalkable (outside the map counts).
         int Unwalkable(int x, int y)
@@ -207,43 +487,35 @@ public sealed partial class Walkability
             return n;
         }
 
-        for (int y = 0; y < grid.Height; y++)
-            for (int x = 0; x < grid.Width; x++)
+        for (int y = 0; y < th; y++)
+            for (int x = 0; x < tw; x++)
             {
-                if (grid[x, y] is not { } e) { map.Blocked(grid, Sub, x, y, 0x18); continue; }
-                var sub = Sub(x, y);
-                var data = walkData(e.Tile);
+                if (grid[x, y] is not { } e) { map.Blocked(grid, subGrid, tw, x, y, 0x18); continue; }
+                int idx = y * tw + x;
+                var sub = subGrid[idx];
+                var data = walkGrid[idx];
                 if (sub is null || data is null) continue;
                 int f = sub.F;
                 if ((f & 2) == 0)
                 {
                     int plane = data.Plane(e.Orientation);
                     int corners = Unwalkable(x, y);
-                    if ((f & 1) == 0 && corners < 4) map.Stamp(sub, Hull(sub), plane, e.Orientation, x, y, true, true);
+                    if ((f & 1) == 0 && corners < 4) map.Stamp(sub, sub.DecompressedHull(), plane, e.Orientation, x, y, true, true);
                     else
                     {
-                        if ((f & 8) != 0 || corners > 3) map.Blocked(grid, Sub, x, y, 0x08);
-                        map.Stamp(sub, Hull(sub), plane, e.Orientation, x, y, false, true);
+                        if ((f & 8) != 0 || corners > 3) map.Blocked(grid, subGrid, tw, x, y, 0x08);
+                        map.Stamp(sub, sub.DecompressedHull(), plane, e.Orientation, x, y, false, true);
                     }
                 }
-                else if ((f & 0x10) != 0) map.Blocked(grid, Sub, x, y, 0x18);
+                else if ((f & 0x10) != 0) map.Blocked(grid, subGrid, tw, x, y, 0x18);
                 else
                 {
                     int corners = Unwalkable(x, y);
-                    if ((f & 1) == 0 && corners < 4) map.Stamp(sub, Hull(sub), data.Plane(e.Orientation), e.Orientation, x, y, true, false);
-                    else if ((f & 8) != 0 || corners > 3) map.Blocked(grid, Sub, x, y, 0x08);
+                    if ((f & 1) == 0 && corners < 4) map.Stamp(sub, sub.DecompressedHull(), data.Plane(e.Orientation), e.Orientation, x, y, true, false);
+                    else if ((f & 8) != 0 || corners > 3) map.Blocked(grid, subGrid, tw, x, y, 0x08);
                 }
             }
         return map;
-
-        byte[] Hull(SubTileWalk sub)
-        {
-            if (hulls.TryGetValue(sub, out var hull)) return hull;
-            var output = new byte[sub.HullWidth * sub.HullHeight * 4];
-            int n = sub.Hull is null ? -1 : Lz4.Decompress(sub.Hull, output);
-            if (n < 0) throw new InvalidOperationException("DecompressSubTileHullPlane() failed to decompress hull data");
-            return hulls[sub] = output[..n];
-        }
     }
 
     /// <summary><c>0x141d7fed0</c> and the lay-over loops of <c>0x141d89000</c>: the hull plane's cells, turned by the
@@ -254,69 +526,118 @@ public sealed partial class Walkability
         if (plane != 0 && (plane + 1) * size > hull.Length)
             throw new InvalidOperationException("DecompressSubTileHullPlane() had invalid plane index");
         int at = plane * size;
+        int x0 = sub.X0, y0 = sub.Y0;
+        int c = Math.Min(code, 8) * 3;
+        bool swap = Orientation.Table[c] != 0;
+        bool mx = Orientation.Table[c + 1] != 0;
+        bool my = Orientation.Table[c + 2] != 0;
+        int baseX = 23 * x, baseY = 23 * y;
+        int maxX = Width - 1, maxY = Height - 1;
+        var g = Grid;
+
         for (int v = 0; v < h; v++)
+        {
+            int ly = v + y0;
+            int rowAt = at + v * w;
             for (int u = 0; u < w; u++)
             {
-                byte cell = hull[at + v * w + u];
-                var (tx, ty) = Orientation.Map(code, u + sub.X0, v + sub.Y0, 23, 23);
-                int gx = Math.Clamp(tx + 23 * x, 0, Width - 1), gy = Math.Clamp(ty + 23 * y, 0, Height - 1);
-                int i = gy * Width + gx;
-                if (walk) Walk[i] = Math.Min(Walk[i], (byte)(cell & 0xf));
-                if (projectile) Projectile[i] = Math.Min(Projectile[i], (byte)(cell >> 4));
+                byte cell = hull[rowAt + u];
+                int lx = u + x0;
+                int tx = swap ? (mx ? ly : 22 - ly) : (mx ? lx : 22 - lx);
+                int ty = swap ? (my ? lx : 22 - lx) : (my ? ly : 22 - ly);
+                int gx = baseX + tx;
+                if (gx < 0) gx = 0; else if (gx > maxX) gx = maxX;
+                int gy = baseY + ty;
+                if (gy < 0) gy = 0; else if (gy > maxY) gy = maxY;
+                if (walk && projectile) g.MinBoth(gx, gy, (byte)(cell & 0xf), (byte)(cell >> 4));
+                else if (walk) g.MinWalk(gx, gy, (byte)(cell & 0xf));
+                else g.MinProjectile(gx, gy, (byte)(cell >> 4));
             }
+        }
     }
 
     /// <summary><c>0x141d89e60</c>: a blocked patch at entry (x, y), mask bit 8 for walking and 0x10 for projectiles.
     /// Toward each neighbour (up, right, down, left: bits 0x20, 0x40, 0x80, 0x100) that is a tile not blocked the same
     /// way it reaches 4 cells further, rising 1 … 4 away from the slot (<c>0x1429fe710</c>); cells outside the map are
     /// left out.</summary>
-    void Blocked(TileGrid grid, Func<int, int, SubTileWalk?> sub, int x, int y, int mask)
+    void Blocked(TileGrid grid, SubTileWalk?[] subGrid, int tw, int x, int y, int mask)
     {
         for (int d = 0; d < 4; d++)
         {
             var (dx, dy) = Orientation.Directions[d];
-            if (!grid.Inside(x + dx, y + dy) || grid[x + dx, y + dy] is null) continue;
-            int nf = sub(x + dx, y + dy)?.F ?? 0;
+            int nx = x + dx, ny = y + dy;
+            if (!grid.Inside(nx, ny) || grid[nx, ny] is null) continue;
+            int nf = subGrid[ny * tw + nx]?.F ?? 0;
             if (((mask & 8) != 0 && (nf & 8) == 0) || ((mask & 0x10) != 0 && (nf & 0x10) == 0)) mask |= 0x20 << d;
         }
         bool walk = (mask & 8) != 0, projectile = (mask & 0x10) != 0;
+        var g = Grid;
+        g.SetTileBlocked(y * tw + x, walk, projectile);
+
+        if ((mask & 0x1e0) == 0) return;
+
         int x0 = (mask & 0x100) != 0 ? -4 : 0, x1 = (mask & 0x40) != 0 ? 27 : 23;
-        int y0 = (mask & 0x20) != 0 ? -4 : 0, y1 = (mask & 0x80) != 0 ? 27 : 23;
-        int w = x1 - x0, h = y1 - y0;
-        // The patch: blocked layers 0, then the bands: top and bottom rows set, left and right columns raised.
-        var wv = new byte[w * h];
-        var pv = new byte[w * h];
-        Array.Fill(wv, walk ? (byte)0 : (byte)5);
-        Array.Fill(pv, projectile ? (byte)0 : (byte)5);
-        void SetRow(int row, int value)
+        int baseX = 23 * x, baseY = 23 * y;
+
+        void ApplyBandCell(int gx, int gy, byte val)
         {
-            for (int c = 0; c < w; c++)
+            if (walk && projectile) g.MinBoth(gx, gy, val, val);
+            else if (walk) g.MinWalk(gx, gy, val);
+            else g.MinProjectile(gx, gy, val);
+        }
+
+        // Top band: ry in [-4..-1]
+        if ((mask & 0x20) != 0 && y > 0)
+        {
+            for (int ry = -4; ry < 0; ry++)
             {
-                wv[row * w + c] = walk ? (byte)value : (byte)5;
-                pv[row * w + c] = projectile ? (byte)value : (byte)5;
+                int gy = baseY + ry;
+                int dyVal = -ry;
+                for (int rx = x0; rx < x1; rx++)
+                {
+                    int gx = baseX + rx;
+                    if ((uint)gx >= (uint)Width) continue;
+                    int dxVal = rx < 0 ? -rx : rx >= 23 ? rx - 22 : 0;
+                    ApplyBandCell(gx, gy, (byte)Math.Max(dyVal, dxVal));
+                }
             }
         }
-        void RaiseColumn(int col, int value)
+        // Bottom band: ry in [23..26]
+        if ((mask & 0x80) != 0 && y + 1 < g.TileHeight)
         {
-            for (int r = 0; r < h; r++)
+            for (int ry = 23; ry < 27; ry++)
             {
-                wv[r * w + col] = walk ? Math.Max(wv[r * w + col], (byte)value) : (byte)5;
-                pv[r * w + col] = projectile ? Math.Max(pv[r * w + col], (byte)value) : (byte)5;
+                int gy = baseY + ry;
+                int dyVal = ry - 22;
+                for (int rx = x0; rx < x1; rx++)
+                {
+                    int gx = baseX + rx;
+                    if ((uint)gx >= (uint)Width) continue;
+                    int dxVal = rx < 0 ? -rx : rx >= 23 ? rx - 22 : 0;
+                    ApplyBandCell(gx, gy, (byte)Math.Max(dyVal, dxVal));
+                }
             }
         }
-        if ((mask & 0x20) != 0) for (int r = 0; r < 4; r++) SetRow(r, 4 - r);
-        if ((mask & 0x80) != 0) for (int r = h - 4; r < h; r++) SetRow(r, r - h + 5);
-        if ((mask & 0x100) != 0) for (int c = 0; c < 4; c++) RaiseColumn(c, 4 - c);
-        if ((mask & 0x40) != 0) for (int c = w - 4; c < w; c++) RaiseColumn(c, c - w + 5);
-        for (int v = 0; v < h; v++)
-            for (int u = 0; u < w; u++)
+        // Left band (interior rows 0..22; top/bottom corners already applied above)
+        if ((mask & 0x100) != 0 && x > 0)
+        {
+            for (int ry = 0; ry < 23; ry++)
             {
-                int gx = 23 * x + x0 + u, gy = 23 * y + y0 + v;
-                if (gx < 0 || gy < 0 || gx >= Width || gy >= Height) continue;
-                int i = gy * Width + gx;
-                if (walk) Walk[i] = Math.Min(Walk[i], wv[v * w + u]);
-                if (projectile) Projectile[i] = Math.Min(Projectile[i], pv[v * w + u]);
+                int gy = baseY + ry;
+                for (int rx = -4; rx < 0; rx++)
+                    ApplyBandCell(baseX + rx, gy, (byte)(-rx));
             }
+        }
+        // Right band (interior rows 0..22)
+        if ((mask & 0x40) != 0 && x + 1 < tw)
+        {
+            for (int ry = 0; ry < 23; ry++)
+            {
+                int gy = baseY + ry;
+                for (int rx = 23; rx < 27; rx++)
+                    ApplyBandCell(baseX + rx, gy, (byte)(rx - 22));
+            }
+        }
     }
 }
 

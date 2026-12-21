@@ -324,23 +324,27 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
     public List<PlacedDoodad> Placed { get; } = [];
     readonly List<(PlacedDoodad Placement, DoodadHull Hull, float WorldZ)> _surfaces = [];
 
-    /// <summary>Resolve every terrain-following base against the original tiles, before layering any platforms.</summary>
-    public short[] BuildHeights(out HeightRectangle[] rectangles)
+    /// <summary>Compact on-demand ground height map (zero dense <c>short[W * H]</c> allocation).</summary>
+    public HeightMap BuildHeightMap(out HeightRectangle[] rectangles)
     {
-        var heights = CellHeights.Build(grid, tile => files.Walk(tile.Path));
+        var tiles = CellHeights.BuildTiles(grid, tile => files.Walk(tile.Path));
         rectangles = [];
-        if (_surfaces.Count == 0) return heights;
-        int width = grid.Width * 23;
-        var placed = new List<HeightRectangle>();
-        foreach (var (d, hull, z) in _surfaces)
+        if (_surfaces.Count > 0)
         {
-            int steps = float.IsFinite(z) ? (int)MathF.Round(-z / 7.8125f) : heights[d.Y * width + d.X];
-            if (HeightRectangle.FromHull(hull, d, steps) is { } r) placed.Add(r);
+            var placed = new List<HeightRectangle>(_surfaces.Count);
+            foreach (var (d, hull, z) in _surfaces)
+            {
+                int steps = float.IsFinite(z) ? (int)MathF.Round(-z / 7.8125f) : HeightMap.TileHeightAt(tiles, grid.Width, d.X, d.Y);
+                if (HeightRectangle.FromHull(hull, d, steps) is { } r) placed.Add(r);
+            }
+            rectangles = [.. placed];
         }
-        rectangles = [.. placed];
-        CellHeights.Apply(heights, width, rectangles);
-        return heights;
+        return new HeightMap(grid.Width, grid.Height, tiles, rectangles);
     }
+
+    /// <summary>Resolve every terrain-following base against the original tiles, before layering any platforms.</summary>
+    public short[] BuildHeights(out HeightRectangle[] rectangles) =>
+        BuildHeightMap(out rectangles).Materialize();
 
     readonly Dictionary<string, DoodadHull?> _hulls = new(StringComparer.OrdinalIgnoreCase);
 
@@ -556,7 +560,7 @@ public sealed class DoodadStage(TerrainCache files, LevelRandom rng, TileGrid gr
             bool loose = ground is null || (GroundFlags(groundPath) & 4) != 0;
             // No ground, or a flag-4 one: a cell already short of open ground keeps no doodad (0x141d888f0 < 5), nor one
             // near a positioned room object (Blocked).
-            if (loose && (walk.Walk[y * walk.Width + x] < 5 || Blocked(x, y))) continue;
+            if (loose && (walk.WalkAt(x, y) < 5 || Blocked(x, y))) continue;
             if (ground is null)
             {
                 if (ddt.Default.Weighted.Count == 0) continue;

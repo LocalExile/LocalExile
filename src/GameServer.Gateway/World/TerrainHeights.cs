@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using GameServer.Data.Terrain.Generation;
 
 /// <summary>Surface heights in steps of 7.8125 world units (positive up). A sparse resolved surface capture
 /// can fill gaps in the model. Legacy terrain-only captures are a fallback for areas without generated tiles.</summary>
@@ -10,6 +12,7 @@ public static class TerrainHeights
 
     internal sealed record Grid(int W, int H, short[] Cells)
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public int? At(int x, int y)
         {
             if ((uint)x >= (uint)W || (uint)y >= (uint)H) return null;
@@ -18,34 +21,114 @@ public static class TerrainHeights
         }
     }
 
-    static readonly ConcurrentDictionary<string, Grid?> Loaded = new();
+    sealed class ResolvedArea(string areaId, uint seed, int version, int forgotten, Area? area)
+    {
+        public readonly string AreaId = areaId;
+        public readonly uint Seed = seed;
+        public readonly int Version = version;
+        public readonly int Forgotten = forgotten;
+        public readonly Area? Area = area;
+    }
+
+    static readonly ConcurrentDictionary<(string AreaId, uint Seed, bool Surface), Grid?> Loaded = new();
+    static readonly ConcurrentDictionary<(string AreaId, uint Seed), ResolvedArea> AreaCache = new();
+    static volatile ResolvedArea? _last;
+    static int _cacheGeneration;
 
     /// <summary>The height at a cell in the area, before objects specific to a player's view.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int? At(string areaId, uint seed, int x, int y) => AreaOf(areaId, seed)?.At(x, y);
 
     /// <summary>Looked up once per player. Reacquire after <see cref="Forgotten"/> changes.</summary>
     public sealed class Area
     {
         readonly Grid? surface, ground;
-        internal Area(Grid? surface, Grid? ground) => (this.surface, this.ground) = (surface, ground);
-        public int? At(int x, int y) => surface?.At(x, y) ?? ground?.At(x, y);
-        internal (int W, int H) Size => ((ground ?? surface!).W, (ground ?? surface!).H);
+        readonly HeightMap? heightMap;
+
+        internal Area(Grid? surface, Grid? ground, HeightMap? heightMap = null) =>
+            (this.surface, this.ground, this.heightMap) = (surface, ground, heightMap);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public int? At(int x, int y) =>
+            surface?.At(x, y) ?? (heightMap is not null ? heightMap.TryAt(x, y) : ground?.At(x, y));
+
+        internal (int W, int H) Size => heightMap is not null
+            ? (heightMap.Width, heightMap.Height)
+            : ((ground ?? surface!).W, (ground ?? surface!).H);
     }
 
-    public static Area? AreaOf(string areaId, uint seed) =>
-        Resolve(areaId, seed, ServerLevels.For(areaId, seed) is { } level ? new Grid(level.Width, level.Height, level.Heights) : null);
-
-    internal static Area? AreaOf(AreaLayout layout, uint seed) =>
-        Resolve(layout.Id, seed, layout.CellHeights is { } cells ? new Grid(layout.GridW, layout.GridH, cells) : null);
-
-    static Area? Resolve(string areaId, uint seed, Grid? generated)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Area? AreaOf(string areaId, uint seed)
     {
-        string stem = $"{areaId}_seed{seed}";
-        var ground = generated ?? Loaded.GetOrAdd(stem + ".heights", Load);
-        var surface = Loaded.GetOrAdd(stem + ".surface", Load);
-        if (surface is null && ground is null) return null;
-        if (ground is not null && surface is not null && (surface.W != ground.W || surface.H != ground.H)) surface = null;
-        return new Area(surface, ground);
+        int ver = ServerLevels.CacheVersion;
+        int fg = Volatile.Read(ref forgotten);
+        var last = _last;
+        if (last is not null && last.Seed == seed && last.Version == ver && last.Forgotten == fg
+            && (ReferenceEquals(last.AreaId, areaId) || string.Equals(last.AreaId, areaId, StringComparison.Ordinal)))
+            return last.Area;
+        return AreaOfSlow(areaId, seed, ver, fg);
+    }
+
+    static Area? AreaOfSlow(string areaId, uint seed, int ver, int fg)
+    {
+        int gen = ver ^ (fg * 397);
+        if (Volatile.Read(ref _cacheGeneration) != gen)
+        {
+            AreaCache.Clear();
+            Volatile.Write(ref _cacheGeneration, gen);
+        }
+        var key = (areaId, seed);
+        if (AreaCache.TryGetValue(key, out var hit) && hit.Version == ver && hit.Forgotten == fg)
+        {
+            _last = hit;
+            return hit.Area;
+        }
+        var level = ServerLevels.For(areaId, seed);
+        Area? area = level is null
+            ? Resolve(areaId, seed, null, null)
+            : level.HeightMap is { } hm
+                ? Resolve(areaId, seed, null, hm)
+                : Resolve(areaId, seed, new Grid(level.Width, level.Height, level.Heights), null);
+        // Re-read version after ServerLevels.For in case it just generated a level.
+        ver = ServerLevels.CacheVersion;
+        int newGen = ver ^ (fg * 397);
+        if (newGen != gen)
+        {
+            AreaCache.Clear();
+            Volatile.Write(ref _cacheGeneration, newGen);
+        }
+        if (LabyrinthDay.NodeFor(areaId, seed) is null)
+        {
+            var entry = new ResolvedArea(areaId, seed, ver, fg, area);
+            AreaCache[key] = entry;
+            _last = entry;
+        }
+        return area;
+    }
+
+    internal static Area? AreaOf(AreaLayout layout, uint seed)
+    {
+        if (layout.CellHeights is { } cells)
+            return Resolve(layout.Id, seed, new Grid(layout.GridW, layout.GridH, cells), null);
+        if (layout.Level?.HeightMap is { } hm)
+            return Resolve(layout.Id, seed, null, hm);
+        return Resolve(layout.Id, seed, null, null);
+    }
+
+    static Area? Resolve(string areaId, uint seed, Grid? generated, HeightMap? heightMap)
+    {
+        var ground = generated is null && heightMap is null
+            ? Loaded.GetOrAdd((areaId, seed, false), Load)
+            : generated;
+        var surface = Loaded.GetOrAdd((areaId, seed, true), Load);
+        if (surface is null && ground is null && heightMap is null) return null;
+        if (surface is not null)
+        {
+            int gw = heightMap?.Width ?? ground?.W ?? surface.W;
+            int gh = heightMap?.Height ?? ground?.H ?? surface.H;
+            if (surface.W != gw || surface.H != gh) surface = null;
+        }
+        return new Area(surface, ground, heightMap);
     }
 
     public static int Forgotten => Volatile.Read(ref forgotten);
@@ -53,8 +136,9 @@ public static class TerrainHeights
 
     public static (int W, int H)? Size(string areaId, uint seed) => AreaOf(areaId, seed)?.Size;
 
-    static Grid? Load(string stem)
+    static Grid? Load((string AreaId, uint Seed, bool Surface) key)
     {
+        string stem = $"{key.AreaId}_seed{key.Seed}{(key.Surface ? ".surface" : ".heights")}";
         string bin = Path.Combine(Folder, stem + ".bin"), meta = Path.Combine(Folder, stem + ".json");
         if (!File.Exists(bin) || !File.Exists(meta)) return null;
         using var d = JsonDocument.Parse(File.ReadAllBytes(meta));
@@ -69,8 +153,10 @@ public static class TerrainHeights
     /// <summary>Read new captures on the next lookup.</summary>
     public static void Forget(string areaId, uint seed)
     {
-        Loaded.TryRemove($"{areaId}_seed{seed}.heights", out _);
-        Loaded.TryRemove($"{areaId}_seed{seed}.surface", out _);
+        Loaded.TryRemove((areaId, seed, false), out _);
+        Loaded.TryRemove((areaId, seed, true), out _);
+        AreaCache.TryRemove((areaId, seed), out _);
+        _last = null;
         Interlocked.Increment(ref forgotten);
     }
 }

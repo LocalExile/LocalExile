@@ -1,5 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Data.Terrain.Generation;
 using SaveFiles = GameServer.Core.Saves.SaveFiles;
 
 /// <summary>What the Gateway knows about an area's layout: the terrain grid (for movement estimates), where the player
@@ -39,11 +41,12 @@ public sealed record AreaLayout(ushort Hash, string Id, int GridW, int GridH, in
     public ServerLevels.Level? Level { get; init; }
 
     /// <summary>Whether the Gateway generated this layout from the seed (<see cref="ServerLevels"/>).</summary>
-    public bool ServerGenerated => CellHeights is not null;
+    public bool ServerGenerated => CellHeights is not null || Level?.HeightMap is not null;
 
     /// <summary>Generated terrain and static platforms, in height steps (positive up).</summary>
     public int? SurfaceSteps(int x, int y) =>
-        CellHeights is { } h && (uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null;
+        CellHeights is { } h ? ((uint)x < (uint)GridW && (uint)y < (uint)GridH ? h[y * GridW + x] : null)
+        : Level?.HeightMap is { } hm ? hm.TryAt(x, y) : null;
 
     /// <summary>The ground height at a cell in world Z (down is positive, matching <see cref="BlobWriter.FixedHeight"/>
     /// and the client's 0x141e38b40 negation of 0x141d88270: −cellHeight × 7.8125), or null without heights or outside the grid.</summary>
@@ -232,6 +235,13 @@ public static class AreaLayouts
     {
         // An area the port reproduces is generated here from the seed; any other needs the client's capture.
         if (ServerLevels.For(id, seed) is { } generated)
+        {
+            if (generated.WalkGrid is { } walkGrid)
+                return WithGrid(hash, id, seed, walkGrid, generated.Start, generated.FeatureAreas, generated.Entrance) with
+                {
+                    EntranceFrom = (from, entrance) => AreaTransitionCatalog.EntrancePoint(hash, generated.Entrances, from, entrance),
+                    Level = generated,
+                };
             return WithCells(hash, id, seed, generated.Walk, generated.Width, generated.Height,
                 SightOf(generated.Projectile, generated.Width, generated.Height), generated.Start, generated.FeatureAreas, generated.Entrance) with
             {
@@ -239,9 +249,58 @@ public static class AreaLayouts
                 EntranceFrom = (from, entrance) => AreaTransitionCatalog.EntrancePoint(hash, generated.Entrances, from, entrance),
                 Level = generated,
             };
+        }
         byte[]? cells = LoadCells(id, seed, out int w, out int h);
         return WithCells(hash, id, seed, cells, w, h, LoadSight(id, seed));
     }
+
+    static AreaLayout WithGrid(ushort hash, string id, uint seed, WalkGrid grid,
+        (int X, int Y, float Angle)? start = null, IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas = null,
+        (int X, int Y, float Angle)? entrance = null)
+    {
+        var notes = new List<string>();
+        var transitions = AreaTransitionCatalog.For(hash, id, seed, notes);
+        foreach (var n in notes) Console.WriteLine($"[gateway] area {id} seed {seed}: {n}");
+        int w = grid.Width, h = grid.Height;
+        if (hash == LioneyesWatch)
+        {
+            if (transitions.Length == 0) transitions = TownFallback;
+            bool fits = (w, h) == (690, 414);
+            return new AreaLayout(hash, id, 690, 414, 197, 261, fits ? Walkable(grid) : null, transitions)
+            {
+                Clearance = fits ? Clearance(grid) : null,
+                Ground = fits ? WalkValues(grid) : null,
+                Effects = AreaTransitionCatalog.Effects(id, seed),
+                Sight = SightOf(grid),
+            };
+        }
+        start ??= entrance;
+        if (start is null && AreaPopulation.LoadPoints(id, seed, []).FirstOrDefault(p => p.Name == "default") is { } point)
+            start = (point.X, point.Y, point.Angle);
+        var walkable = Walkable(grid);
+        (int X, int Y) spawn;
+        if (start is { } marker)
+        {
+            spawn = (marker.X, marker.Y);
+            if (!walkable(spawn.X, spawn.Y)) spawn = NearestWalkableSpawn(grid, spawn);
+        }
+        else spawn = DeepestCell(grid, featureAreas);
+        return new AreaLayout(hash, id, w, h, spawn.X, spawn.Y, walkable, transitions)
+        {
+            Clearance = Clearance(grid),
+            Ground = WalkValues(grid),
+            SpawnRotation = start?.Angle ?? 0,
+            Effects = AreaTransitionCatalog.Effects(id, seed),
+            Sight = SightOf(grid),
+        };
+    }
+
+    // Backing grid metadata attached to AreaLayouts' Walkable delegates so AreaPopulation can scan cells directly
+    // without 3.2M delegate invocations per area entry.
+    internal sealed record WalkSource(int Width, int Height, WalkGrid? Grid, byte[]? Cells);
+    static readonly ConditionalWeakTable<Func<int, int, bool>, WalkSource> WalkSources = new();
+    internal static bool TryGetWalkSource(Func<int, int, bool> walkable, out WalkSource source) =>
+        WalkSources.TryGetValue(walkable, out source!);
 
     static AreaLayout WithCells(ushort hash, string id, uint seed, byte[]? cells, int w, int h, Func<int, int, int>? sight,
         (int X, int Y, float Angle)? start = null, IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas = null,
@@ -402,17 +461,57 @@ public static class AreaLayouts
 
     // 1 byte per cell, 0 … 5; a cell off the grid reads 0, as the client's does (0x141d888f0).
     static Func<int, int, int> SightOf(byte[] cells, int w, int h) =>
-        (x, y) => x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : 0;
+        (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;
+
+    static Func<int, int, int> SightOf(WalkGrid grid) => grid.ProjectileOrZero;
 
     static Func<int, int, int, bool> Clearance(byte[] cells, int w, int h) =>
-        (x, y, size) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= size + 1;
+        (x, y, size) => (uint)x < (uint)w && (uint)y < (uint)h && cells[y * w + x] >= size + 1;
+
+    static Func<int, int, int, bool> Clearance(WalkGrid grid) =>
+        (x, y, size) => grid.WalkOrZero(x, y) >= size + 1;
 
     static Func<int, int, int> WalkValues(byte[] cells, int w, int h) =>
-        (x, y) => x >= 0 && y >= 0 && x < w && y < h ? cells[y * w + x] : 0;
+        (x, y) => (uint)x < (uint)w && (uint)y < (uint)h ? cells[y * w + x] : 0;
+
+    static Func<int, int, int> WalkValues(WalkGrid grid) => grid.WalkOrZero;
 
     // 1 byte per cell; the client walks on values >= 2 (Agents/docs/protocol/07 §5).
-    static Func<int, int, bool> Walkable(byte[] cells, int w, int h) =>
-        (x, y) => x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x] >= 2;
+    static Func<int, int, bool> Walkable(byte[] cells, int w, int h)
+    {
+        Func<int, int, bool> fn = (x, y) => (uint)x < (uint)w && (uint)y < (uint)h && cells[y * w + x] >= 2;
+        WalkSources.AddOrUpdate(fn, new WalkSource(w, h, null, cells));
+        return fn;
+    }
+
+    static Func<int, int, bool> Walkable(WalkGrid grid)
+    {
+        Func<int, int, bool> fn = (x, y) => grid.WalkOrZero(x, y) >= 2;
+        WalkSources.AddOrUpdate(fn, new WalkSource(grid.Width, grid.Height, grid, null));
+        return fn;
+    }
+
+    static (int X, int Y) NearestWalkableSpawn(WalkGrid grid, (int X, int Y) marker)
+    {
+        var nearest = marker;
+        long distance = long.MaxValue;
+        int w = grid.Width, h = grid.Height;
+        for (int y = 0; y < h; y++)
+        {
+            long dy = (long)y - marker.Y;
+            if (dy * dy >= distance) continue;
+            for (int x = 0; x < w; x++)
+            {
+                if (grid.WalkAt(x, y) < 2) continue;
+                long dx = (long)x - marker.X;
+                long squared = dx * dx + dy * dy;
+                if (squared >= distance) continue;
+                distance = squared;
+                nearest = (x, y);
+            }
+        }
+        return nearest;
+    }
 
 
     // A room's default marker can be farther from the floor than the walk-up search for waypoints and transitions.
@@ -438,25 +537,89 @@ public static class AreaLayouts
         return nearest;
     }
 
-    /// <summary>The walkable cell farthest from any blocked cell (multi-source BFS from blocked cells), preferring
-    /// primary map cells outside <paramref name="featureAreas"/>.</summary>
+    /// <summary>The walkable cell farthest from any blocked cell (exact 2-pass Manhattan distance transform from blocked
+    /// cells), preferring primary map cells outside <paramref name="featureAreas"/>.</summary>
     static (int X, int Y) DeepestCell(byte[] cells, int w, int h, IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas = null)
     {
-        // Run for every connection to an area without a start point, a hideout's five million cells among them: plain
-        // arrays (a cell is queued once, when its distance is set) instead of a Queue, a tuple loop and LINQ per cell.
         int n = w * h;
-        var dist = new int[n];
-        var queue = new int[n];
-        int head = 0, tail = 0;
+        var dist = new ushort[n];
         for (int i = 0; i < cells.Length; i++)
-            if (cells[i] < 2) queue[tail++] = i; else dist[i] = int.MaxValue;
-        while (head < tail)
+            if (cells[i] >= 2) dist[i] = ushort.MaxValue;
+        return FinishDeepestCell(dist, w, h, featureAreas);
+    }
+
+    static (int X, int Y) DeepestCell(WalkGrid grid, IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas = null)
+    {
+        int w = grid.Width, h = grid.Height;
+        var dist = new ushort[w * h];
+        int tw = grid.TileWidth, th = grid.TileHeight;
+        for (int ty = 0; ty < th; ty++)
+            for (int tx = 0; tx < tw; tx++)
+            {
+                var block = grid.TileBlock(tx, ty, out byte uniform);
+                int baseX = tx * 23, baseY = ty * 23;
+                if (block is null)
+                {
+                    if ((uniform & 0x0f) < 2) continue;
+                    for (int y = 0; y < 23; y++) dist.AsSpan((baseY + y) * w + baseX, 23).Fill(ushort.MaxValue);
+                }
+                else
+                {
+                    for (int y = 0; y < 23; y++)
+                    {
+                        int dstRow = (baseY + y) * w + baseX, srcRow = y * 23;
+                        for (int x = 0; x < 23; x++)
+                            if ((block[srcRow + x] & 0x0f) >= 2) dist[dstRow + x] = ushort.MaxValue;
+                    }
+                }
+            }
+        return FinishDeepestCell(dist, w, h, featureAreas);
+    }
+
+    static (int X, int Y) FinishDeepestCell(ushort[] dist, int w, int h, IReadOnlyList<(int X0, int Y0, int X1, int Y1)>? featureAreas)
+    {
+        int n = w * h;
+        for (int y = 0; y < h; y++)
         {
-            int i = queue[head++], x = i % w, next = dist[i] + 1;
-            if (x + 1 < w && dist[i + 1] > next) { dist[i + 1] = next; queue[tail++] = i + 1; }
-            if (x > 0 && dist[i - 1] > next) { dist[i - 1] = next; queue[tail++] = i - 1; }
-            if (i + w < n && dist[i + w] > next) { dist[i + w] = next; queue[tail++] = i + w; }
-            if (i >= w && dist[i - w] > next) { dist[i - w] = next; queue[tail++] = i - w; }
+            int row = y * w;
+            for (int x = 0; x < w; x++)
+            {
+                int i = row + x;
+                int d = dist[i];
+                if (d == 0) continue;
+                if (x > 0)
+                {
+                    int cand = dist[i - 1] + 1;
+                    if (cand < d) d = cand;
+                }
+                if (y > 0)
+                {
+                    int cand = dist[i - w] + 1;
+                    if (cand < d) d = cand;
+                }
+                dist[i] = (ushort)d;
+            }
+        }
+        for (int y = h - 1; y >= 0; y--)
+        {
+            int row = y * w;
+            for (int x = w - 1; x >= 0; x--)
+            {
+                int i = row + x;
+                int d = dist[i];
+                if (d == 0) continue;
+                if (x + 1 < w)
+                {
+                    int cand = dist[i + 1] + 1;
+                    if (cand < d) d = cand;
+                }
+                if (y + 1 < h)
+                {
+                    int cand = dist[i + w] + 1;
+                    if (cand < d) d = cand;
+                }
+                dist[i] = (ushort)d;
+            }
         }
         bool hasFeatures = featureAreas is { Count: > 0 };
         static bool InFeature(IReadOnlyList<(int X0, int Y0, int X1, int Y1)> areas, int x, int y)
@@ -472,7 +635,7 @@ public static class AreaLayouts
         for (int i = 0; i < n; i++)
         {
             int d = dist[i];
-            if (d == int.MaxValue || (d <= deepest && (best >= 0 || !hasFeatures || d <= fallbackDeepest))) continue;
+            if (d == ushort.MaxValue || (d <= deepest && (best >= 0 || !hasFeatures || d <= fallbackDeepest))) continue;
             if (hasFeatures && InFeature(featureAreas!, i % w, i / w))
             {
                 if (best < 0 && d > fallbackDeepest) { fallbackDeepest = d; fallback = i; }
