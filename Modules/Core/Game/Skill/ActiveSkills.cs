@@ -307,7 +307,8 @@ public static partial class Game
             Since(ref pwt, player.ElementalAilments.Until(PlayerElementalAilments.Kind.Shock, now), now);
         }
         if (Tracks(SkillDynamicKey.RecentShatteredEnemy) || Tracks(SkillDynamicKey.RecentConsumedCorpse)
-            || Tracks(SkillDynamicKey.RecentDetonatedMine) || Tracks(SkillDynamicKey.RecentChangedStance))
+            || Tracks(SkillDynamicKey.RecentDetonatedMine) || Tracks(SkillDynamicKey.RecentTriggeredTrap)
+            || Tracks(SkillDynamicKey.RecentChangedStance))
             Since(ref area, player.RecentEvents.NextExpiry(AreaNow()), AreaNow());
         if (Tracks(SkillDynamicKey.RecentVaalUses))
             Since(ref vaal, player.RecentEvents.NextExpiry(VaalNow()), VaalNow());

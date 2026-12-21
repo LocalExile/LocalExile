@@ -470,6 +470,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
 - Scorching Ray (one stage), Righteous Fire and Fire Trap publish their fire damage per second for the skill popup.
   The popup uses trap and Spell Totem damage rules and refreshes when timed support bonuses change.
+  Fire Trap includes the Hazardous belt bonus while a mine detonation is recent.
   Righteous Fire estimates a new totem's life and shield at the caster's position.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling and maximum-Mana > 0 gate for Arcane
   Devotion. Leaving the area ends the fire and removes its ring and monster marks from the kept instance.

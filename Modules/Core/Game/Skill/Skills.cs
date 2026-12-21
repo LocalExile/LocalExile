@@ -934,6 +934,9 @@ public static partial class Game
         public readonly SupportedGem? Supported = supported;
     }
 
+    static uint PreviewTotemShield(Player player, double now) => HasAnyDefensiveSharedAura(player)
+        ? TotemDefensiveAuras(player, player.Walk.Position(now), now).MaxEnergyShield : 0;
+
     // The skill popup reads the per-minute burn separately from the hit. Scorching Ray shows one stage.
     static void AddFireDotDisplay(Player player, ushort id, SupportedGem gem, string? effect,
         IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
@@ -961,7 +964,7 @@ public static partial class Game
             // Before placement, evaluate defensive auras at the caster's position.
             var at = player.Walk.Position(now);
             var placement = TotemPlacementStats(player, gem.Effect, gem.Level, variety, at, own, SupportedStats(player, id));
-            uint shield = HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, at, now).MaxEnergyShield : 0;
+            uint shield = (uint)SkillDynamic.Record(SkillDynamicKey.TotemShield, PreviewTotemShield(player, now));
             dps = RighteousFireTotemDamage(caster, own, placement.Life, shield, 1).Damage.DamagePerSecond;
         }
         else if (IsRighteousFireEffect(effect))
@@ -977,8 +980,10 @@ public static partial class Game
         {
             var proxy = TotemCasterStats(caster);
             double skitterMore = Math.Max(0, 1 + proxy.GetValueOrDefault(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
-            dps = PlacedBurnDamage(player, own, proxy, proxy, PlacedKind(gem).Mine, fireTrap: true,
-                skitterMore, damageMore: 1, now).DamagePerSecond;
+            bool mine = PlacedKind(gem).Mine;
+            double more = HazardBeltMore(player, mine, own, proxy, now, preview: true);
+            dps = PlacedBurnDamage(player, own, proxy, proxy, mine, fireTrap: true,
+                skitterMore, more, now).DamagePerSecond;
         }
         if (dps > 0) stats[key] = (int)Math.Min(int.MaxValue, Math.Round(dps * 60));
     }

@@ -1395,6 +1395,20 @@ public static partial class Game
         return true;
     }
 
+    static double HazardBeltMore(Player player, bool mine, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int>? caster, double now, bool preview)
+    {
+        bool recent = player.RecentEvents.Happened(mine ? TriggeredTrapEvent : StatConditions.DetonatedMine, now);
+        if (!recent && !preview) return 1;
+        uint key = mine ? Stat.HazardBeltModMineDamagePlusPctFinalIfTrapTriggeredRecently
+            : Stat.HazardBeltModTrapDamagePlusPctFinalIfDetonatedMineRecently;
+        long more = (caster ?? CharacterPlayerStats(player)).GetValueOrDefault(key) + (long)own.GetValueOrDefault(key);
+        if (more == 0) return 1;
+        if (preview)
+            SkillDynamic.RecordBool(mine ? SkillDynamicKey.RecentTriggeredTrap : SkillDynamicKey.RecentDetonatedMine, recent);
+        return recent ? Math.Max(0, 1 + more / 100d) : 1;
+    }
+
     static void PlacedDamageLocked(Player player, PlacedSkills.Placed original, double now,
         KeyValuePair<uint, SpawnedMonster> triggeringEnemy, WorldRecordBuilder bytes, ref double warpDelay,
         ref List<PlacedTrapBirth>? nestedBirths)
@@ -1424,14 +1438,7 @@ public static partial class Game
             int morePerMine = GolemStat(placed.Own, Stat.SupportRemoteMineDamagePlusPctFinalPerMineDetonationCascade);
             releaseMore *= Math.Max(0, 1 + (long)morePerMine * placed.Chain / 100d);
         }
-        string recent = placed.Mine ? TriggeredTrapEvent : StatConditions.DetonatedMine;
-        if (player.RecentEvents.Happened(recent, now))
-        {
-            uint key = placed.Mine ? Stat.HazardBeltModMineDamagePlusPctFinalIfTrapTriggeredRecently
-                : Stat.HazardBeltModTrapDamagePlusPctFinalIfDetonatedMineRecently;
-            var caster = placed.Offense?.Caster ?? CharacterPlayerStats(player);
-            releaseMore *= Math.Max(0, 1 + (caster.GetValueOrDefault(key) + (long)placed.Own.GetValueOrDefault(key)) / 100d);
-        }
+        releaseMore *= HazardBeltMore(player, placed.Mine, placed.Own, placed.Offense?.Caster, now, preview: false);
         string? effect = SkillsFor(player).EffectId(placed.Effect);
         bool bear = effect is "BearTrap" or "BearTrapAltX" or "BearTrapRoyale";
         bool pyroclast = IsPyroclastMine(effect);

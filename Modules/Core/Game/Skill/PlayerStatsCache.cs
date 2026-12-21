@@ -628,7 +628,8 @@ public static partial class Game
         void On(PlayerStatStep[] steps, Action<Action> wire) => wire(() => { foreach (var s in steps) MarkPlayerStats(player, s); });
         const ulong RecentDynamicKeys =
             (1UL << (int)SkillDynamicKey.RecentShatteredEnemy) | (1UL << (int)SkillDynamicKey.RecentConsumedCorpse)
-            | (1UL << (int)SkillDynamicKey.RecentDetonatedMine) | (1UL << (int)SkillDynamicKey.RecentChangedStance)
+            | (1UL << (int)SkillDynamicKey.RecentDetonatedMine) | (1UL << (int)SkillDynamicKey.RecentTriggeredTrap)
+            | (1UL << (int)SkillDynamicKey.RecentChangedStance)
             | (1UL << (int)SkillDynamicKey.ElementalOverloadWindows);
         On([PlayerStatStep.Sources], a => player.RecentEvents.Changed = () =>
         {
