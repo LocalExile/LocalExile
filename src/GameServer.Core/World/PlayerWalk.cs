@@ -148,6 +148,9 @@ public sealed class PlayerWalk
     /// reuse coarse-edge connectivity across searches on the same immutable terrain grid.</summary>
     public void SetFastWalkGrid(byte[] cells, byte minValue, Func<IReadOnlySet<(int X, int Y)>?>? barrierProvider = null)
     {
+        ArgumentNullException.ThrowIfNull(cells);
+        if (cells.Length < (long)_w * _h)
+            throw new ArgumentException($"Walk grid length {cells.Length} is smaller than {_w}x{_h}.", nameof(cells));
         _walkCells = cells;
         _walkMinValue = minValue;
         _barrierProvider = barrierProvider;

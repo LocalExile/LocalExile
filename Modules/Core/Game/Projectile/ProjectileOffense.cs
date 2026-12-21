@@ -227,6 +227,13 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
         public Game.AttackAilmentGains AttackGains;
         public object? AilmentContext;
         public double AilmentContextArea = double.NaN;
+        public int AilmentGalvanicChance;
+        public int AilmentGalvanicDuration;
+        public int AilmentEffectRulesRev;
+        public long AilmentCombatEventsRev;
+        public int AilmentMonstersVersion;
+        public long AilmentGemContent;
+        public long AilmentItemChanges;
     }
 
     internal ContactCache? Contacts;

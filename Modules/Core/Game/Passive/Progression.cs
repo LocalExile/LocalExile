@@ -2601,8 +2601,11 @@ public static partial class Game
             return false;
         double wardNow = ResourceEffectsTime(player);
         bool activeOwner = CurrentGameWork && !player.Closed && !player.LeavingArea && !player.RageRetired;
-        return readFlags.TryValidateReads((flag, cachedVal) =>
-            EvaluateFastConditionFlag(player, cached, conditionNow, wardNow, alive, activeOwner, flag, cachedVal));
+        double pendingElusiveUntil = double.NaN;
+        bool valid = readFlags.TryValidateReads((flag, cachedVal) =>
+            EvaluateFastConditionFlag(player, cached, conditionNow, wardNow, alive, activeOwner, flag, cachedVal, ref pendingElusiveUntil));
+        if (valid && !double.IsNaN(pendingElusiveUntil)) player.ElusiveUntil = pendingElusiveUntil;
+        return valid;
     }
 
     static bool NodesMatchInOrder(ushort[] cached, IEnumerable<ushort> ordinary,
@@ -2659,7 +2662,7 @@ public static partial class Game
     }
 
     static int EvaluateFastConditionFlag(Player player, StatSourcesResult cached, double now, double wardNow,
-        bool alive, bool activeOwner, string key, bool cachedVal)
+        bool alive, bool activeOwner, string key, bool cachedVal, ref double pendingElusiveUntil)
     {
         switch (key)
         {
@@ -2706,7 +2709,7 @@ public static partial class Game
                         || el.Epoch != player.ProjectileEpoch)
                         return -2;
                     bool running = el.Effect(wardNow) > 0;
-                    player.ElusiveUntil = running ? wardNow + el.Remaining(wardNow) : 0;
+                    pendingElusiveUntil = running ? wardNow + el.Remaining(wardNow) : 0;
                     return running ? 1 : 0;
                 }
                 return Elusives.TryGetValue(player, out var inactiveEl) && inactiveEl.Effect(wardNow) > 0 ? -2 : 0;
@@ -2728,11 +2731,11 @@ public static partial class Game
             case "_during_onslaught":
             {
                 if (HasIndependentOnslaught(player)) return 1;
-                return EvaluateFastConditionFlag(player, cached, now, wardNow, alive, activeOwner, "source_onslaught", cachedVal);
+                return EvaluateFastConditionFlag(player, cached, now, wardNow, alive, activeOwner, "source_onslaught", cachedVal, ref pendingElusiveUntil);
             }
             case "_if_changed_stance_recently":
             case "_while_changed_stance_recently":
-                return player.RecentEvents.Happened(StatConditions.ChangedStance, now) ? 1 : 0;
+                return player.RecentEvents.HappenedUntracked(StatConditions.ChangedStance, now) ? 1 : 0;
             case "_while_no_life_is_reserved":
             {
                 int itemPct = cached.Key.QualifiedItemLifeReservationPercent;
@@ -2862,7 +2865,7 @@ public static partial class Game
             case "_while_phasing":
             case "_while_you_have_phasing":
                 return cached.HasSourcePhasingStat ? -2
-                    : (player.Phasing || now < player.TimedPhasingUntil || player.Reservations.CatPhasing) ? 1 : 0;
+                    : (player.Phasing || player.Clock.Elapsed.TotalSeconds < player.TimedPhasingUntil || player.Reservations.CatPhasing) ? 1 : 0;
             case "_in_blood_stance":
             case "_while_in_blood_stance":
                 return StanceCatalog.Selected(player.Auras.Values) == StanceCatalog.BloodSelection ? 1 : 0;
@@ -2870,11 +2873,11 @@ public static partial class Game
             case "_while_in_sand_stance":
                 return StanceCatalog.Selected(player.Auras.Values) == StanceCatalog.SandSelection ? 1 : 0;
             case RecentSavageHitItemFlag:
-                return alive && !player.Closed && !player.LeavingArea && player.RecentEvents.Happened(StatConditions.TakenSavageHit, now) ? 1 : 0;
+                return alive && !player.Closed && !player.LeavingArea && player.RecentEvents.HappenedUntracked(StatConditions.TakenSavageHit, now) ? 1 : 0;
             case RecentlyDamagedByHitItemFlag:
-                return alive && !player.Closed && !player.LeavingArea && player.RecentEvents.Happened(DamagedByHitEvent, now) ? 1 : 0;
+                return alive && !player.Closed && !player.LeavingArea && player.RecentEvents.HappenedUntracked(DamagedByHitEvent, now) ? 1 : 0;
             case "_if_havent_summoned_totem_in_past_2_seconds":
-                return !player.RecentEvents.Happened(TotemSummonedInPastTwoSeconds, now) ? 1 : 0;
+                return !player.RecentEvents.HappenedUntracked(TotemSummonedInPastTwoSeconds, now) ? 1 : 0;
             default:
                 return TryEvaluateFastChargeFlag(player, cached.Sources, alive, key);
         }

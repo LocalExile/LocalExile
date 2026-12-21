@@ -382,7 +382,7 @@ public static partial class MonsterSkills
             if (syncedMonstersVersion == area.MonstersVersion
                 && syncedMotionRevision == area.MonsterMotionRevision
                 && syncedDeadRevision == area.DeadMonstersRevision
-                && !(maxCorpseArrivesAt > syncedAt && now != syncedAt)) return;
+                && !(now != syncedAt && (maxCorpseArrivesAt > syncedAt || maxCorpseArrivesAt > now))) return;
             foreach (var list in chunks.Values)
             {
                 list.Clear();

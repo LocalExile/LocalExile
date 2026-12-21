@@ -62,15 +62,15 @@ public static partial class Game
             return skill;
         }
 
-        static (string Family, uint Key)[]? s_actorDisabledSublimeRef;
-        static HashSet<uint>? s_actorDisabledStats;
+        sealed record ActorDisabledCache((string Family, uint Key)[]? Sublime, HashSet<uint> Stats);
+        static ActorDisabledCache? s_actorDisabledCache;
 
         static HashSet<uint> ActorDisabledStatIds()
         {
             var sublime = SublimeRestrictions;
-            var cached = Volatile.Read(ref s_actorDisabledStats);
-            if (cached is not null && ReferenceEquals(Volatile.Read(ref s_actorDisabledSublimeRef), sublime))
-                return cached;
+            var cached = Volatile.Read(ref s_actorDisabledCache);
+            if (cached is not null && ReferenceEquals(cached.Sublime, sublime))
+                return cached.Stats;
             var set = new HashSet<uint>
             {
                 Stat.YourWarcrySkillsAreDisabled,
@@ -87,8 +87,7 @@ public static partial class Game
             if (sublime is not null)
                 for (int i = 0; i < sublime.Length; i++)
                     set.Add(sublime[i].Key);
-            Volatile.Write(ref s_actorDisabledSublimeRef, sublime);
-            Volatile.Write(ref s_actorDisabledStats, set);
+            Volatile.Write(ref s_actorDisabledCache, new ActorDisabledCache(sublime, set));
             return set;
         }
 

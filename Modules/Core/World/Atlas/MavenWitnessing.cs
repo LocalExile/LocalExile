@@ -119,7 +119,10 @@ public static class MavenWitnessing
     sealed record SpawnedSpectator(GameArea Area, int Epoch, uint SpectatorId);
     static readonly ConditionalWeakTable<InstanceState, MapWitnessState> MapStates = new();
     static readonly ConditionalWeakTable<InstanceState, CrucibleState> CrucibleStates = new();
-    static readonly RuleTable<Player, SpawnedSpectator> SpawnedSpectators = new();
+    static readonly ConditionalWeakTable<Player, SpawnedSpectator> SpawnedSpectators = new();
+
+    /// <summary>Empties per-player spectator state when the Atlas module unloads.</summary>
+    public static void ClearTables() => SpawnedSpectators.Clear();
 
     internal static CrucibleState? CrucibleStateOf(Player player) =>
         player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
@@ -512,8 +515,12 @@ public static class MavenWitnessing
                 boss.Walk.Position(global::Game.AreaTime(player)).Y - 6))
             : player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));
         uint spawnedId = await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
-        state.SpectatorId = spawnedId;
-        state.SpectatorSpawned = true;
+        if (spawnedId == 0) return;
+        lock (state)
+        {
+            state.SpectatorId = spawnedId;
+            state.SpectatorSpawned = true;
+        }
         SpawnedSpectators.AddOrUpdate(player, new SpawnedSpectator(player.Area, player.ProjectileEpoch, spawnedId));
     }
 
@@ -548,34 +555,48 @@ public static class MavenWitnessing
             if (p.Closed || p.LeavingArea) return;
             if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
-            if (state.BossBuffed && state.BossHealed) return;
+            bool done;
+            uint cachedBossId;
+            int cachedSearchVer;
+            lock (state)
+            {
+                done = state.BossBuffed && state.BossHealed;
+                cachedBossId = state.BossId;
+                cachedSearchVer = state.BossSearchVersion;
+            }
+            if (done) return;
 
             uint targetKey = 0;
             SpawnedMonster? boss = null;
             AtlasProgress.Node? node = null;
-            if (state.BossId != 0 && p.Area.Monsters.TryGetValue(state.BossId, out var cachedBoss)
-                && !cachedBoss.Dead && cachedBoss.Life > 0 && cachedBoss.Rarity == MonsterRarity.Unique)
+            using (global::Game.ProjectileMutation(p, advance: false))
             {
-                targetKey = state.BossId;
-                boss = cachedBoss;
-            }
-            else
-            {
-                int ver = p.Area.MonstersVersion;
-                if (state.BossId == 0 && state.BossSearchVersion == ver) return;
-                state.BossId = 0;
-                state.BossSearchVersion = ver;
-                node = AtlasProgress.OfArea(p.Layout.Id);
-                var living = p.Area.SyncLivingMonsters();
-                for (int i = 0; i < living.Count; i++)
+                if (cachedBossId != 0 && p.Area.Monsters.TryGetValue(cachedBossId, out var cachedBoss)
+                    && !cachedBoss.Dead && cachedBoss.Life > 0 && cachedBoss.Rarity == MonsterRarity.Unique)
                 {
-                    var (id, m) = living[i];
-                    if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
-                    if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
-                    targetKey = id;
-                    boss = m;
-                    state.BossId = id;
-                    break;
+                    targetKey = cachedBossId;
+                    boss = cachedBoss;
+                }
+                else
+                {
+                    int ver = p.Area.MonstersVersion;
+                    if (cachedBossId == 0 && cachedSearchVer == ver) return;
+                    node = AtlasProgress.OfArea(p.Layout.Id);
+                    var living = p.Area.SyncLivingMonsters();
+                    for (int i = 0; i < living.Count; i++)
+                    {
+                        var (id, m) = living[i];
+                        if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
+                        if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
+                        targetKey = id;
+                        boss = m;
+                        break;
+                    }
+                    lock (state)
+                    {
+                        state.BossId = targetKey;
+                        state.BossSearchVersion = ver;
+                    }
                 }
             }
             if (boss is null || boss.MaxLife == 0) return;

@@ -312,9 +312,12 @@ static class LegionStasis
         long lastFrame = -1;
         bool stopped, completed, logged;
 
+        public double Axis { get; }
+
         internal StagedArmy(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
             Func<Player, Member, bool> keep, Func<Player, Member, Task> standing, int frozenDamageTakenPct, float monolithRotation,
-            uint monolithId, int lifePerRewardPct, int sextantLifePct, int startCursor = 0)
+            uint monolithId, int lifePerRewardPct, int sextantLifePct, int startCursor = 0,
+            double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null)
         {
             this.module = module;
             this.plan = plan;
@@ -327,12 +330,25 @@ static class LegionStasis
             frozenStats = FrozenStats(frozenDamageTakenPct);
             astrolabe = AstrolabeTier(player);
             int generalArmy = Array.FindIndex(plan.Factions, f => f.Squads.Any(s => s.Tier == 3));
-            double axis = generalArmy >= 0 && float.IsFinite(monolithRotation)
-                ? monolithRotation + (generalArmy == 0 ? -Math.PI / 2 : Math.PI / 2)
-                : rng.NextDouble() * Math.PI * 2;
+            double axis = savedAxis is double fixedAxis && double.IsFinite(fixedAxis)
+                ? fixedAxis
+                : generalArmy >= 0 && float.IsFinite(monolithRotation)
+                    ? monolithRotation + (generalArmy == 0 ? -Math.PI / 2 : Math.PI / 2)
+                    : rng.NextDouble() * Math.PI * 2;
+            Axis = axis;
             varietyCache = new Dictionary<int, MonsterCatalog.Variety?>();
             formations = plan.Factions.Select((f, i) => new LegionFormation(player, rng, cx, cy, axis, i, f,
                 row => FindVariety(row) is { } v ? v.ObjectSize : 3)).ToArray();
+            if (existingMembers is { Count: > 0 })
+            {
+                for (int i = 0; i < existingMembers.Count; i++)
+                {
+                    var m = existingMembers[i];
+                    if ((uint)m.Faction >= (uint)formations.Length) continue;
+                    int size = !string.IsNullOrEmpty(m.Variety) && Monsters.Find(m.Variety) is { } v ? v.ObjectSize : 3;
+                    formations[m.Faction].SeedOccupied(m.X, m.Y, size);
+                }
+            }
             areaLevel = (byte)Math.Clamp(level, 1, 100);
             skippedBy = new int[plan.Factions.Length];
             counts = new int[plan.Factions.Length];
@@ -454,8 +470,9 @@ static class LegionStasis
 
     public static StagedArmy PrepareSpawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level,
         Func<Player, Member, bool> keep, Func<Player, Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN,
-        uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0, int startCursor = 0) =>
-        new(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct, startCursor);
+        uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0, int startCursor = 0,
+        double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null) =>
+        new(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct, startCursor, savedAxis, existingMembers);
 
     public static async Task Spawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level, Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN, uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0)
     {

@@ -956,7 +956,8 @@ public sealed class ItemDrops
                     {
                         var t = types[i];
                         if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
-                        double scaled = Math.Max(0, w * (factors?.Item(t.Id) ?? 1));
+                        double scaled = w * (factors?.Item(t.Id) ?? 1);
+                        if (!(scaled > 0) || !double.IsFinite(scaled)) continue;
                         last = t;
                         if (pick < scaled) return (t, (ushort)1);
                         pick -= scaled;

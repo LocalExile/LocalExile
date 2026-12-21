@@ -69,7 +69,7 @@ public static class SupportedAttackDamage
         Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies, Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies,
     ];
 
-    internal sealed record WeaponSourcesCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion,
+    internal sealed record WeaponSourcesCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion, long ConditionRevision,
         LeagueRuntime? League, IReadOnlyDictionary<uint, int> Sources, bool HasConditionalLocal);
 
     static readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, WeaponSourcesCacheEntry>> WeaponSourcesCache = new();
@@ -80,12 +80,14 @@ public static class SupportedAttackDamage
         long modRev = mods.Revision;
         long extraRev = GameEvents.ItemExtraMods.Revision;
         int qtyVer = Quantities.Version;
+        long condRev = StatConditions.TableRevision;
         LeagueRuntime? league = GameEvents.ItemExtraMods.Any
             ? ((Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } p ? Program.LeagueFor(p) : GameArea.Current?.League)
             : null;
         if (byItem.TryGetValue(item, out var cached)
             && cached.ModRevision == modRev && cached.ExtraRevision == extraRev
-            && cached.QuantityVersion == qtyVer && ReferenceEquals(cached.League, league))
+            && cached.QuantityVersion == qtyVer && cached.ConditionRevision == condRev
+            && ReferenceEquals(cached.League, league))
             return cached;
         var local = ItemModStats.LocalReadOnly(item, mods);
         bool hasConditionalLocal = false;
@@ -95,7 +97,7 @@ public static class SupportedAttackDamage
         var other = Game.PlainItemSum(item, mods);
         for (int i = 0; i < WeaponScopedStats.Length; i++)
             if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
-        var entry = new WeaponSourcesCacheEntry(modRev, extraRev, qtyVer, league, sources.ToFrozenDictionary(), hasConditionalLocal);
+        var entry = new WeaponSourcesCacheEntry(modRev, extraRev, qtyVer, condRev, league, sources.ToFrozenDictionary(), hasConditionalLocal);
         byItem.AddOrUpdate(item, entry);
         return entry;
     }

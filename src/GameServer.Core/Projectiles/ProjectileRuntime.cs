@@ -680,15 +680,17 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         }
     }
 
+    // Only IProjectileSweepWorld implementations guarantee body-radius expansion in CollectActorsNear (matching
+    // SelectChainTarget/HasSplitTarget's range + max(0, a.Size)); other IProjectileWorld hosts use world.Actors(Now, Now).
     IReadOnlyList<ProjectileActor> QueryActorsNear(ProjectileVector centre, double radius, ContactSearch search)
     {
-        if (world is IOrderedProjectileWorld ordered)
+        if (world is IProjectileSweepWorld sweepWorld)
         {
             search.ContinuationScratch.Clear();
-            ordered.CollectActorsNear(centre, radius, Now, search.ContinuationScratch);
+            sweepWorld.CollectActorsNear(centre, radius, Now, search.ContinuationScratch);
             return search.ContinuationScratch;
         }
-        return world.ActorsNear(centre, radius, Now);
+        return world.Actors(Now, Now);
     }
 
     void Resolve(Contact c, IReadOnlyList<ProjectileActor> actors, ContactSearch search)

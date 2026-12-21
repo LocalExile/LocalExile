@@ -244,6 +244,8 @@ public static partial class EffectRules
         public Value? Interval { get; init; }
         /// <summary>When loaded from a scoped overlay: owner &amp; host rank for per-player filtering.</summary>
         internal RuleScope? Scope { get; init; }
+        /// <summary>Declaration index in Table.Rules to preserve exact rule evaluation order.</summary>
+        internal int Index { get; init; }
     }
 
     /// <summary>
@@ -301,6 +303,7 @@ public static partial class EffectRules
         // Resolved timer interval (seconds) for What.Interval rules.
         public double IntervalSeconds { get; init; }
         internal IntervalEvent? CachedIntervalEvent { get; init; }
+        internal int SourceSeq { get; init; }
     }
     internal sealed class Live(bool empty = false)
     {
@@ -1106,7 +1109,11 @@ public static partial class EffectRules
             {
                 try
                 {
-                    var parsed = Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds, vocabulary) with { Id = compiled.Rule };
+                    var parsed = Parse(compiled.Stat, compiled.Ord, compiled.Json, countedKinds, vocabulary) with
+                    {
+                        Id = compiled.Rule,
+                        Index = rules.Count,
+                    };
                     if (rowScopes is not null && rowScopes.TryGetValue(compiled.Rule, out var scope))
                         parsed = parsed with { Scope = scope };
                     rules.Add(parsed);
@@ -1136,7 +1143,7 @@ public static partial class EffectRules
                     foreach (var term in sumTerms)
                         if (term.Key != 0) skillChanceStats.Add(term.Key);
             }
-            var byCarrier = rules.Where(r => r.Carrier is not null && !r.Always).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray());
+            var byCarrier = rules.Where(r => r.Carrier is not null).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray());
             var nonCarrierRules = rules.Where(r => r.Always || r.Carrier is null).ToArray();
             var byCarrierStatRules = new Dictionary<string, Rule[]>(byCarrier.Count, StringComparer.Ordinal);
             var byCarrierSourceKey = new Dictionary<string, Dictionary<string, Rule[]>>(byCarrier.Count, StringComparer.Ordinal);
@@ -1148,6 +1155,7 @@ public static partial class EffectRules
                 for (int i = 0; i < cRules.Length; i++)
                 {
                     var r = cRules[i];
+                    if (r.Always) continue;
                     if (r.SourceKey is { } sk)
                     {
                         keyed ??= new(StringComparer.OrdinalIgnoreCase);
@@ -1437,6 +1445,7 @@ public static partial class EffectRules
         if (!ConfiguredEquipment.TryGetValue(player, out var equipped) || !ReferenceEquals(equipped.Items, items) || equipped.Changes != changes)
             ConfiguredEquipment.AddOrUpdate(player, new(items, changes));
         List<LiveRule>?[]? lists = null;
+        int nextSeq = 0;
         void Add(Rule rule, int own, Source? source, int[]? terms = null, bool fromSkill = false)
         {
             if (rule.Scope is { } scope
@@ -1486,6 +1495,7 @@ public static partial class EffectRules
             {
                 Terms = terms, Bounds = bounds, Counted = counted, IntervalSeconds = intervalSeconds,
                 CachedIntervalEvent = rule.When == What.Interval ? new IntervalEvent(intervalSeconds) { Who = rule.Who ?? CombatActors.Self } : null,
+                SourceSeq = nextSeq++,
             };
             if (rule.When == What.Worn && rule.Checks.Length > 0 && !Passes(liveRule, WornCheck, player)) return;
             lists ??= new List<LiveRule>?[WhatNames.Length];
@@ -1571,7 +1581,24 @@ public static partial class EffectRules
             live = new();
             Lives.AddOrUpdate(player, live);
         }
-        var byWhat = lists is null ? NoRules : [.. lists.Select(l => l?.ToArray() ?? [])];
+        LiveRule[][] byWhat;
+        if (lists is null) byWhat = NoRules;
+        else
+        {
+            byWhat = new LiveRule[lists.Length][];
+            for (int w = 0; w < lists.Length; w++)
+            {
+                var l = lists[w];
+                if (l is null || l.Count == 0) { byWhat[w] = []; continue; }
+                if (l.Count > 1)
+                    l.Sort(static (a, b) =>
+                    {
+                        int cmp = a.Rule.Index.CompareTo(b.Rule.Index);
+                        return cmp != 0 ? cmp : a.SourceSeq.CompareTo(b.SourceSeq);
+                    });
+                byWhat[w] = l.ToArray();
+            }
+        }
         if (live.Table != null && !ReferenceEquals(live.Table, table))
             lock (live) live.Cooldowns?.Clear();
         Volatile.Write(ref live.ByWhat, byWhat);

@@ -537,7 +537,13 @@ public static class DeliriumVolatiles
         }
         finally
         {
-            lock (state) state.Volatiles.Ticking = false;
+            var vs = state.Volatiles;
+            vs.AliveScratch.Clear();
+            vs.PodsScratch.Clear();
+            vs.VanishesScratch.Clear();
+            vs.CoresScratch.Clear();
+            vs.AnchorsScratch.Clear();
+            lock (state) vs.Ticking = false;
         }
     }
 

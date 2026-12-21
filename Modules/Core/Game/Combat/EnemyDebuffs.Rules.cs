@@ -227,20 +227,20 @@ public static partial class Game
         public readonly Lock Gate = new();
         public int Scope, AreaWideScope;
         public bool Stepped, HadCursedCorpses, HadSurveillanceTotems, HadSabotageMines;
+        public sealed record CachedAuraSnapshot(
+            ushort[] Nodes, IReadOnlyList<PassiveBuffAuras.Aura> Auras,
+            bool HardMode, PlayerInventories Items,
+            long ItemChanges, long ItemMutations, long GemContent, long GrantedPassivesRev,
+            int TattooRevision, int GameDataRevision, long ModsRevision,
+            HashSet<uint>? Inactive, int ClassRow, AscendancyIdentity? MainAscSelection,
+            int PassivesCount, int AscCount, int DescCount, int ClusterCount,
+            ulong Hash1, ulong Hash2);
+
         public readonly HashSet<uint> Changed = [];
         public readonly HashSet<uint> Touched = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyFlaskShocks = [];
-        public ushort[]? CachedNodes;
-        public IReadOnlyList<PassiveBuffAuras.Aura>? CachedAuras;
-        public bool CachedHardMode;
-        public PlayerInventories? CachedItems;
-        public long CachedItemChanges = -1, CachedItemMutations = -1, CachedGemContent = -1, CachedGrantedPassivesRev = -1;
-        public HashSet<uint>? CachedInactive;
-        public int CachedClassRow = -1;
-        public AscendancyIdentity? CachedMainAscSelection;
-        public int CachedPassivesCount = -1, CachedAscCount = -1, CachedDescCount = -1, CachedClusterCount = -1;
-        public ulong CachedNodesHash1, CachedNodesHash2;
+        public CachedAuraSnapshot? CachedAura;
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
         // after the replacement has applied a new one for the same player.
         public readonly ulong ChillSource = 1UL << 63
@@ -884,48 +884,44 @@ public static partial class Game
     {
         var c = player.Character;
         var items = ItemsOf(player);
-        long itemChanges = items.Changes, itemMutations = items.Mutations, gemContent = items.GemContent, grantedRev = GameEvents.GrantedPassives.Revision;
+        long itemChanges = items.Changes, itemMutations = items.Mutations, gemContent = items.GemContent,
+            grantedRev = GameEvents.GrantedPassives.Revision, modsRev = ItemsFor(player).Mods.Revision;
+        int tattooRev = c.TattooRevision, dataRev = GameData.Current.Revision;
         var inactive = player.StatSourcesCache?.Inactive;
         var (h1, h2) = ComputePassivesHash(player);
-        if (steps.CachedNodes is { } cachedNodes && steps.CachedAuras is { } cachedAuras
-            && steps.CachedHardMode == hardMode
-            && ReferenceEquals(steps.CachedItems, items)
-            && steps.CachedItemChanges == itemChanges
-            && steps.CachedItemMutations == itemMutations
-            && steps.CachedGemContent == gemContent
-            && steps.CachedGrantedPassivesRev == grantedRev
-            && ReferenceEquals(steps.CachedInactive, inactive)
-            && steps.CachedClassRow == c.ClassRow
-            && steps.CachedMainAscSelection == c.MainAscendancy.Selection
-            && steps.CachedPassivesCount == c.Passives.Count
-            && steps.CachedAscCount == c.MainAscendancy.Allocated.Count
-            && steps.CachedDescCount == c.DescendancyNodes.Count
-            && steps.CachedClusterCount == c.ClusterPassives.Count
-            && steps.CachedNodesHash1 == h1
-            && steps.CachedNodesHash2 == h2)
-            return (cachedNodes, cachedAuras);
+        var cached = Volatile.Read(ref steps.CachedAura);
+        if (cached is not null
+            && cached.HardMode == hardMode
+            && ReferenceEquals(cached.Items, items)
+            && cached.ItemChanges == itemChanges
+            && cached.ItemMutations == itemMutations
+            && cached.GemContent == gemContent
+            && cached.GrantedPassivesRev == grantedRev
+            && cached.TattooRevision == tattooRev
+            && cached.GameDataRevision == dataRev
+            && cached.ModsRevision == modsRev
+            && ReferenceEquals(cached.Inactive, inactive)
+            && cached.ClassRow == c.ClassRow
+            && cached.MainAscSelection == c.MainAscendancy.Selection
+            && cached.PassivesCount == c.Passives.Count
+            && cached.AscCount == c.MainAscendancy.Allocated.Count
+            && cached.DescCount == c.DescendancyNodes.Count
+            && cached.ClusterCount == c.ClusterPassives.Count
+            && cached.Hash1 == h1
+            && cached.Hash2 == h2)
+            return (cached.Nodes, cached.Auras);
 
         ushort[] nodes = [.. c.Passives, .. c.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
             .. c.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
             .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
         var auras = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
-        steps.CachedNodes = nodes;
-        steps.CachedAuras = auras;
-        steps.CachedHardMode = hardMode;
-        steps.CachedItems = items;
-        steps.CachedItemChanges = itemChanges;
-        steps.CachedItemMutations = itemMutations;
-        steps.CachedGemContent = gemContent;
-        steps.CachedGrantedPassivesRev = grantedRev;
-        steps.CachedInactive = inactive;
-        steps.CachedClassRow = c.ClassRow;
-        steps.CachedMainAscSelection = c.MainAscendancy.Selection;
-        steps.CachedPassivesCount = c.Passives.Count;
-        steps.CachedAscCount = c.MainAscendancy.Allocated.Count;
-        steps.CachedDescCount = c.DescendancyNodes.Count;
-        steps.CachedClusterCount = c.ClusterPassives.Count;
-        steps.CachedNodesHash1 = h1;
-        steps.CachedNodesHash2 = h2;
+        Volatile.Write(ref steps.CachedAura, new DebuffSteps.CachedAuraSnapshot(
+            nodes, auras, hardMode, items,
+            itemChanges, itemMutations, gemContent, grantedRev,
+            tattooRev, dataRev, modsRev,
+            inactive, c.ClassRow, c.MainAscendancy.Selection,
+            c.Passives.Count, c.MainAscendancy.Allocated.Count, c.DescendancyNodes.Count, c.ClusterPassives.Count,
+            h1, h2));
         return (nodes, auras);
     }
 
@@ -1219,7 +1215,8 @@ public static partial class Game
         areaWide.Add(perAilmentType);
         areaWide.Add(blindMalediction);
         areaWide.Add(markBlind);
-        areaWide.Add(cursedCorpses.Count > 0);
+        areaWide.Add(cursedCorpses.Count);
+        foreach (var cc in cursedCorpses) areaWide.Add(cc.Id);
         return new(alive, auras, pride?.Buff, pride?.SkillId ?? 0, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
             [.. cursedCorpses.Select(c => c.Id)], markBlind,
@@ -1308,14 +1305,16 @@ public static partial class Game
             {
                 if (player.Area.Monsters.TryGetValue(id, out var m))
                 {
-                    if (StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts))
-                        steps.Touched.Add(id);
-                    else
-                        steps.Touched.Remove(id);
+                    bool touched = StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts);
+                    lock (steps.Gate)
+                    {
+                        if (touched) steps.Touched.Add(id);
+                        else steps.Touched.Remove(id);
+                    }
                 }
                 else
                 {
-                    steps.Touched.Remove(id);
+                    lock (steps.Gate) steps.Touched.Remove(id);
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
                     if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
                     if (player.Area.DormantMonsters.TryGetValue(id, out var dormant))
@@ -1688,6 +1687,7 @@ public static partial class Game
             foreach (var (row, until) in scope.Impurities)
                 if (In(row)) Next(until);
         bool hasZoneDebuff = !m.Dead && m.Life > 0 && (m.PlayerAuras.Count > 0 || m.HasCurses || m.HasSourceValues
+            || passiveStats is not null
             || steps.NearbyChills.ContainsKey(id) || steps.NearbyFlaskShocks.ContainsKey(id)
             || anyExposure || anyAsh || anyChampionTaunt
             || prideBuff.HasValue || flesh > 0 || anyMadness

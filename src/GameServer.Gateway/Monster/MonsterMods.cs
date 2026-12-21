@@ -1306,10 +1306,13 @@ public sealed class MonsterModCatalog
         if (rarity is MonsterRarity.Magic or MonsterRarity.Rare)
         {
             int target = count ?? AffixCount(rarity, level, rng);
-            chosen ??= new List<ModCatalog.Mod>(target);
-            var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-            var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported);
-            DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, target, rng, existing: null);
+            if (target > 0)
+            {
+                chosen ??= new List<ModCatalog.Mod>(target);
+                var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
+                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported);
+                DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, target, rng, existing: null);
+            }
         }
         int affixCount = chosen?.Count ?? 0;
         var all = new ItemMod[innateMods.Length + affixCount];
@@ -1408,6 +1411,7 @@ public sealed class MonsterModCatalog
     public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
         Random rng, bool alone)
     {
+        if (count <= 0) return set;
         var tables = CurrentTables();
         var existingList = new List<ModCatalog.Mod>(set.Mods.Count);
         for (int i = 0; i < set.Mods.Count; i++)

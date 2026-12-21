@@ -382,27 +382,30 @@ public static class ValdoMaps
         }
         int living = 0;
         bool eliteLeft = false;
-        var activeLiving = player.Area.SyncLivingMonsters();
-        for (int i = 0; i < activeLiving.Count; i++)
+        using (ProjectileMutation(player, advance: false))
         {
-            var m = activeLiving[i].Monster;
-            if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
-            living++;
-            if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
-        }
-        foreach (var m in player.Area.DormantMonsters.Values)
-        {
-            if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
-            living++;
-            if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
-        }
-        var heldBack = HeldBackLocked(player);
-        for (int i = 0; i < heldBack.Count; i++)
-        {
-            var m = heldBack[i];
-            if (IsValdoMapHazard(m.Variety)) continue;
-            living++;
-            if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            var activeLiving = player.Area.SyncLivingMonsters();
+            for (int i = 0; i < activeLiving.Count; i++)
+            {
+                var m = activeLiving[i].Monster;
+                if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
+                living++;
+                if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            }
+            foreach (var m in player.Area.DormantMonsters.Values)
+            {
+                if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
+                living++;
+                if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            }
+            var heldBack = HeldBackLocked(player);
+            for (int i = 0; i < heldBack.Count; i++)
+            {
+                var m = heldBack[i];
+                if (IsValdoMapHazard(m.Variety)) continue;
+                living++;
+                if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            }
         }
         int peak;
         lock (state)

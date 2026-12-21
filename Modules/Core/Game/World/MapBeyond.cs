@@ -609,11 +609,12 @@ public static partial class MapBeyond
     {
         if (player.Closed || player.LeavingArea || area.State is not { } state) return;
         var presented = Presented.GetValue(player, static _ => new());
-        if (presented.Version == state.PortalsVersion) return;
+        int version = state.PortalsVersion;
+        if (presented.Version == version) return;
         var shown = presented.Shown;
         if (state.Portals.Count == 0 && shown.Count == 0)
         {
-            presented.Version = state.PortalsVersion;
+            presented.Version = version;
             return;
         }
 
@@ -659,7 +660,7 @@ public static partial class MapBeyond
                 shown[p.Id] = p.Stage;
             }
         }
-        presented.Version = state.PortalsVersion;
+        presented.Version = version;
     }
 
     public static void Describe(Player player, JsonObject state)

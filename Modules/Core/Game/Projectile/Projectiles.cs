@@ -1988,12 +1988,32 @@ public static partial class Game
                     var ailSkill = contactCache.AilmentSkillStats;
                     double ailmentArea = AilmentArea(key => player.GetValueOrDefault(key),
                         key => ailSkill?.GetValueOrDefault(key) ?? 0, shot.Spell);
-                    if (contactCache.AilmentContext is null || contactCache.AilmentContextArea != ailmentArea)
+                    var galvanic = Player.ProjectileRuntime?.GalvanicShockBonus() ?? default;
+                    int fxRev = EffectRules.Revision;
+                    long combatRev = GameEvents.Combat.Revision;
+                    int monstersVer = Player.Area.MonstersVersion;
+                    var inv = ItemsOf(Player);
+                    if (contactCache.AilmentContext is null
+                        || contactCache.AilmentContextArea != ailmentArea
+                        || contactCache.AilmentGalvanicChance != galvanic.Chance
+                        || contactCache.AilmentGalvanicDuration != galvanic.Duration
+                        || contactCache.AilmentEffectRulesRev != fxRev
+                        || contactCache.AilmentCombatEventsRev != combatRev
+                        || contactCache.AilmentMonstersVersion != monstersVer
+                        || contactCache.AilmentGemContent != inv.GemContent
+                        || contactCache.AilmentItemChanges != inv.Changes)
                     {
                         contactCache.AilmentContext = BuildHitAilmentContext(Player, player, shot.SkillStats, ailSkill,
                             contactCache.WeaponHandBlind, contactCache.WeaponWitherChance, shot.Spell, shot.SourceSkill,
                             ailmentArea, contactCache.WeaponAllDamageChills, extraShockChance: 0, effectId: shotEffectId);
                         contactCache.AilmentContextArea = ailmentArea;
+                        contactCache.AilmentGalvanicChance = galvanic.Chance;
+                        contactCache.AilmentGalvanicDuration = galvanic.Duration;
+                        contactCache.AilmentEffectRulesRev = fxRev;
+                        contactCache.AilmentCombatEventsRev = combatRev;
+                        contactCache.AilmentMonstersVersion = monstersVer;
+                        contactCache.AilmentGemContent = inv.GemContent;
+                        contactCache.AilmentItemChanges = inv.Changes;
                     }
                     cachedAilmentCtx = (HitAilmentContext?)contactCache.AilmentContext;
                 }

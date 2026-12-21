@@ -409,7 +409,11 @@ public sealed class ItemRolls
 
     /// <summary>The item's compiled pool at a mod level cap (a currency's maximum mod level).</summary>
     CompiledPool ItemCompiledPool(RollTables tables, ItemCatalog.BaseType t, Item item, int itemLevel,
-        IReadOnlyCollection<string>? rolledTags = null)
+        IReadOnlyCollection<string>? rolledTags = null) =>
+        ItemCompiledPool(tables, t, item, itemLevel, rolledTags, out _);
+
+    CompiledPool ItemCompiledPool(RollTables tables, ItemCatalog.BaseType t, Item item, int itemLevel,
+        IReadOnlyCollection<string>? rolledTags, out bool hasExtraPoolTags)
     {
         List<string>? extra = null;
         if (t.Cluster is not null || Program.GameLogicOrNull is not null)
@@ -427,6 +431,7 @@ public sealed class ItemRolls
                 (extra ??= new List<string>(row.AddedTags.Count)).AddRange(row.AddedTags);
         }
         if (rolledTags is { Count: > 0 }) (extra ??= new List<string>(rolledTags.Count)).AddRange(rolledTags);
+        hasExtraPoolTags = item.Influences != ItemInfluence.None || extra is { Count: > 0 };
         return CompiledPoolWithTags(tables, t, itemLevel, item.Influences, extra);
     }
 
@@ -1194,10 +1199,11 @@ public sealed class ItemRolls
         bool unfilteredFastPath = !hasGenFilter && allow is null && t_affixFilter is null && memoryStrands == 0 && affinityPercent is null;
 
         CompiledPool? compiledPool = null;
+        bool hasExtraPoolTags = false;
         IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool;
         void LoadCurrentPool()
         {
-            var cp = ItemCompiledPool(tables, t, item, effectiveLevel, rolledTags);
+            var cp = ItemCompiledPool(tables, t, item, effectiveLevel, rolledTags, out hasExtraPoolTags);
             if (unfilteredFastPath)
             {
                 compiledPool = cp;
@@ -1259,7 +1265,7 @@ public sealed class ItemRolls
             var fams = mod.Families;
             for (int f = 0; f < fams.Count; f++)
                 if (usedFamilies.Contains(fams[f])) return false;
-            return !anyChosenAddedTags || mod.CanGenerateWith(in baseTagBits, chosen);
+            return (!anyChosenAddedTags && !hasExtraPoolTags) || mod.CanGenerateWith(in baseTagBits, chosen);
         }
         if (requiredTag is not null)
         {
@@ -1297,7 +1303,7 @@ public sealed class ItemRolls
         while (chosen.Count < count)
         {
             ModCatalog.Mod? picked = null;
-            if (compiledPool is not null && !(anyChosenAddedTags && compiledPool.HasGenerationWeights))
+            if (compiledPool is not null && !((anyChosenAddedTags || hasExtraPoolTags) && compiledPool.HasGenerationWeights))
             {
                 picked = compiledPool.DrawExact(prefixCount < maxPrefix, suffixCount < maxSuffix, usedHashes, usedFamilies, rng);
             }

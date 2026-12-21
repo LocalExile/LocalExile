@@ -116,6 +116,7 @@ public static class ClientPathfinder
     sealed class CoarseEdgeCache(int width, int height)
     {
         static readonly ConditionalWeakTable<byte[], CoarseEdgeCache> ByCells = new();
+        readonly int width = width, height = height;
         readonly int coarseW = width * 2 / Tile + 2;
         readonly int coarseH = height * 2 / Tile + 2;
         // Per minValue (1..7): 2 bits per coarse direction (0=unknown, 1=open, 2=blocked), lock-free Interlocked.Or.
@@ -129,7 +130,7 @@ public static class ClientPathfinder
                 table = null; coarseW = 0; coarseH = 0; return false;
             }
             var cache = ByCells.GetValue(cells, _ => new CoarseEdgeCache(width, height));
-            if (cache.coarseW != width * 2 / Tile + 2 || cache.coarseH != height * 2 / Tile + 2)
+            if (cache.width != width || cache.height != height)
             {
                 table = null; coarseW = 0; coarseH = 0; return false;
             }

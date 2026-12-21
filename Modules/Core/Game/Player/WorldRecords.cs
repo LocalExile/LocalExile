@@ -271,7 +271,8 @@ public static partial class Game
             {
                 if (bytes.Length == 0) return Task.CompletedTask;
                 ushort opcode = bytes.Length >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(bytes) : (ushort)0;
-                if (opcode is not (InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId))
+                bool isLifePoolUpdate = opcode == InstanceProtocol.LifeUpdateId && bytes.Length >= 21 && bytes[20] == AreaLife.LifePool;
+                if (opcode is not (InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId) && !isLifePoolUpdate)
                 {
                     var output = player.Connection.WorldOutput;
                     if (player.Closed || player.LeavingArea || output.Closed) return Task.CompletedTask;

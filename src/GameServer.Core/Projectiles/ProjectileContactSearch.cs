@@ -1,7 +1,8 @@
 namespace GameServer.Core.Projectiles;
 
-/// <summary>Optional broad phase for a world with its own spatial index. A sweep needs all actors whose
-/// motion can enter the supplied circle, expanded by their own radius (or size times the size factor).
+/// <summary>Optional broad phase for a world with its own spatial index. Both <see cref="CollectSweepActors"/> and
+/// <see cref="IOrderedProjectileWorld.CollectActorsNear"/> / <see cref="IProjectileWorld.ActorsNear"/> must include all
+/// actors whose body radius/size can overlap the supplied circle (expanding by each actor's radius or max actor size).
 /// Return false without writing to request ordinary collection. Positions must be stable within a single Take.</summary>
 public interface IProjectileSweepWorld : IOrderedProjectileWorld
 {

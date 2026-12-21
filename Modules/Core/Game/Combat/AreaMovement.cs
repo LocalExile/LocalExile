@@ -122,12 +122,13 @@ public static partial class Game
                 EntityId entity = new(id);
                 var at = m.Walk.Position(now);
                 int body = m.StopRange;
+                int zoneRadius = Math.Max(body, LivingCollision.Size(m));
                 bool hadOld = grid.TryGet(entity, out var oldAt, out _);
                 if (grid.Set(entity, at, body))
                 {
                     moved = true;
-                    if (hadOld) zones.NoteMoved(oldAt, at, body);
-                    else zones.NoteMoved(at.X, at.Y, body);
+                    if (hadOld) zones.NoteMoved(oldAt, at, zoneRadius);
+                    else zones.NoteMoved(at.X, at.Y, zoneRadius);
                 }
             }
         }
@@ -467,7 +468,8 @@ public static partial class Game
         // When respawns, co-op or a changed collision policy make a snapshot
         // ambiguous, use the complete construction below. Otherwise update only displaced slots.
         readonly List<(uint Id, bool Blocks, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> slots = [];
-        readonly List<(uint Id, SpawnedMonster Monster, int Size, int Slot, int PlayerSlot)> corpseSlots = [];
+        readonly List<(uint Id, SpawnedMonster Monster, bool Allied, int Size, int Slot, int PlayerSlot)> corpseSlots = [];
+        readonly List<(uint Id, SpawnedMonster Monster, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> dormantSlots = [];
         uint solo;
         object? revision;
         int dormantVersion = -1;
@@ -477,6 +479,7 @@ public static partial class Game
         {
             if (solo != first.Id || slots.Count != living.Count
                 || dormantVersion != first.Area.DormantMonsters.Version || dormantCount != first.Area.DormantMonsters.Count
+                || dormantSlots.Count != dormantCount
                 || first.KeptCorpseIds.Count != corpseSlots.Count
                 || !ReferenceEquals(first.StationaryBlockers, lastStationary)
                 || first.StationaryBlockers.Count != lastStationaryCount
@@ -502,7 +505,8 @@ public static partial class Game
             {
                 var c = corpseSlots[i];
                 if (!first.Area.Monsters.TryGetValue(c.Id, out var live) || !ReferenceEquals(live, c.Monster)
-                    || !first.CorpseWalks(c.Id, c.Monster)) return false;
+                    || !first.CorpseWalks(c.Id, c.Monster)
+                    || c.Allied != LivingCollision.PlayerPassesThrough(c.Monster)) return false;
                 var body = first.MonsterBody(c.Id, c.Monster, now);
                 if (body is not { } b)
                 {
@@ -515,6 +519,27 @@ public static partial class Game
                 {
                     current.Replace(c.Slot, b);
                     if (c.PlayerSlot >= 0) playerCurrent.Replace(c.PlayerSlot, b);
+                }
+            }
+            for (int i = 0; i < dormantSlots.Count; i++)
+            {
+                var d = dormantSlots[i];
+                if (!first.Area.DormantMonsters.TryGetValue(d.Id, out var live) || !ReferenceEquals(live, d.Monster)
+                    || d.Phases != (LivingCollision.StepsWithBodies(d.Monster) && LivingCollision.Phases(d.Monster))
+                    || d.Allied != LivingCollision.PlayerPassesThrough(d.Monster))
+                    return false;
+                var body = first.MonsterBody(d.Id, d.Monster, now);
+                if (body is not { } b)
+                {
+                    if (d.Slot >= 0) return false;
+                    continue;
+                }
+                if (d.Slot < 0 || b.Size != d.Size) return false;
+                var old = current[d.Slot];
+                if (b.X != old.X || b.Y != old.Y)
+                {
+                    current.Replace(d.Slot, b);
+                    if (d.PlayerSlot >= 0) playerCurrent.Replace(d.PlayerSlot, b);
                 }
             }
             var playerAt = first.Walk.Position(now);
@@ -532,6 +557,7 @@ public static partial class Game
             revision = null;
             slots.Clear();
             corpseSlots.Clear();
+            dormantSlots.Clear();
             var stationary = first.StationaryBlockers;
             var playerStationary = first.PlayerStationaryBlockers;
             if (!ReferenceEquals(stationary, lastStationary) || stationary.Count != lastStationaryCount)
@@ -630,7 +656,8 @@ public static partial class Game
                         {
                             int cSlot;
                             int pSlot = -1;
-                            if (LivingCollision.PlayerPassesThrough(m))
+                            bool allied = LivingCollision.PlayerPassesThrough(m);
+                            if (allied)
                             {
                                 PromoteToSeparatePlayerView();
                                 cSlot = current.Add(found);
@@ -642,11 +669,11 @@ public static partial class Game
                                 index[id] = cSlot;
                                 if (separatePlayerView) playerIndex[id] = pSlot = playerCurrent.Add(found);
                             }
-                            if (simple) corpseSlots.Add((id, m, found.Size, cSlot, pSlot));
+                            if (simple) corpseSlots.Add((id, m, allied, found.Size, cSlot, pSlot));
                         }
                         else if (simple)
                         {
-                            corpseSlots.Add((id, m, -1, -1, -1));
+                            corpseSlots.Add((id, m, LivingCollision.PlayerPassesThrough(m), -1, -1, -1));
                         }
                     }
                 }
@@ -655,22 +682,29 @@ public static partial class Game
             {
                 foreach (var (id, m) in first.Area.DormantMonsters)
                 {
-                    if (LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m)) passThrough.Add(id);
+                    bool phases = LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m);
+                    if (phases) passThrough.Add(id);
+                    bool allied = LivingCollision.PlayerPassesThrough(m);
+                    int dSlot = -1, pSlot = -1, dSize = -1;
                     for (int pi = 0; pi < players.Length; pi++)
                         if (players[pi].MonsterBody(id, m, now) is { } found)
                         {
-                            if (LivingCollision.PlayerPassesThrough(m))
+                            dSize = found.Size;
+                            if (allied)
                             {
                                 PromoteToSeparatePlayerView();
-                                index[id] = current.Add(found);
+                                dSlot = current.Add(found);
+                                index[id] = dSlot;
                             }
                             else
                             {
-                                index[id] = current.Add(found);
-                                if (separatePlayerView) playerIndex[id] = playerCurrent.Add(found);
+                                dSlot = current.Add(found);
+                                index[id] = dSlot;
+                                if (separatePlayerView) playerIndex[id] = pSlot = playerCurrent.Add(found);
                             }
                             break;
                         }
+                    if (simple) dormantSlots.Add((id, m, phases, allied, dSize, dSlot, pSlot));
                 }
             }
             if (simple)
@@ -692,6 +726,15 @@ public static partial class Game
                         var c = corpseSlots[ci];
                         if (c.Slot >= 0)
                             corpseSlots[ci] = c with { PlayerSlot = playerIndex.GetValueOrDefault(c.Id, -1) };
+                    }
+                }
+                if (separatePlayerView && dormantSlots.Count > 0)
+                {
+                    for (int di = 0; di < dormantSlots.Count; di++)
+                    {
+                        var d = dormantSlots[di];
+                        if (d.Slot >= 0)
+                            dormantSlots[di] = d with { PlayerSlot = playerIndex.GetValueOrDefault(d.Id, -1) };
                     }
                 }
                 revision = sample.Revision;

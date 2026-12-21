@@ -1754,8 +1754,16 @@ public static partial class Game
                         if (overlay.ScheduledSession is { } scheduledEvade)
                             scheduledEvade.World(player.Id, evadePacket);
                         else
-                            await SendWorldRecord(player, player.Id, evadePacket,
+                        {
+                            var evadeTask = SendWorldRecord(player, player.Id, evadePacket,
                                 $"0x01b0 {gem.Name} on monster 0x{id:x} evaded (sequence 0x{state.FeedbackSequence:x4})");
+                            if (!evadeTask.IsCompleted)
+                            {
+                                await evadeTask;
+                                needsAdvance = overlay.ScheduledSession is null;
+                            }
+                            else evadeTask.GetAwaiter().GetResult();
+                        }
                     }
                     continue;
                 }
@@ -1772,8 +1780,16 @@ public static partial class Game
                         if (overlay.ScheduledSession is { } scheduledBlocked)
                             scheduledBlocked.World(player.Id, blockPacket);
                         else
-                            await SendWorldRecord(player, player.Id, blockPacket,
+                        {
+                            var blockTask = SendWorldRecord(player, player.Id, blockPacket,
                                 $"0x01af {gem.Name} on monster 0x{id:x} blocked (sequence 0x{state.FeedbackSequence:x4})");
+                            if (!blockTask.IsCompleted)
+                            {
+                                await blockTask;
+                                needsAdvance = overlay.ScheduledSession is null;
+                            }
+                            else blockTask.GetAwaiter().GetResult();
+                        }
                     }
                     continue;
                 }
@@ -1802,7 +1818,16 @@ public static partial class Game
                 }
                 bool pauseDelivery = hit.Life == 0 || hit.StageStarts || m.ThresholdReached
                     || (outcome.Critical && state.Snapshot?.HasProfaneGroundChance == true);
-                if (pauseDelivery && wireBatch is not null) await wireBatch.PauseAsync();
+                if (pauseDelivery && wireBatch is not null)
+                {
+                    var pauseTask = wireBatch.PauseAsync();
+                    if (!pauseTask.IsCompleted)
+                    {
+                        await pauseTask;
+                        needsAdvance = overlay.ScheduledSession is null;
+                    }
+                    else pauseTask.GetAwaiter().GetResult();
+                }
                 var deliverTask = DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
                 if (!deliverTask.IsCompleted)
                 {

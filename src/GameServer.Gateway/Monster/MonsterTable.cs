@@ -148,6 +148,15 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public readonly struct KeyView(MonsterTable owner) : IReadOnlyCollection<uint>
     {
         public int Count => owner.Count;
+        public bool Contains(uint key) => owner.ContainsKey(key);
+        public void CopyTo(uint[] array, int arrayIndex)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            var entries = owner.EnsureSorted();
+            if ((uint)arrayIndex > (uint)array.Length || array.Length - arrayIndex < entries.Length)
+                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+            for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Key;
+        }
         public KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -166,6 +175,22 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     public readonly struct ValueView(MonsterTable owner) : IReadOnlyCollection<SpawnedMonster>
     {
         public int Count => owner.Count;
+        public bool Contains(SpawnedMonster value)
+        {
+            var entries = owner.EnsureSorted();
+            var cmp = EqualityComparer<SpawnedMonster>.Default;
+            for (int i = 0; i < entries.Length; i++)
+                if (cmp.Equals(entries[i].Value, value)) return true;
+            return false;
+        }
+        public void CopyTo(SpawnedMonster[] array, int arrayIndex)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            var entries = owner.EnsureSorted();
+            if ((uint)arrayIndex > (uint)array.Length || array.Length - arrayIndex < entries.Length)
+                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+            for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Value;
+        }
         public ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -307,6 +332,15 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
     public readonly struct KeyView(DormantMonsterTable owner) : IReadOnlyCollection<uint>
     {
         public int Count => owner.Count;
+        public bool Contains(uint key) => owner.ContainsKey(key);
+        public void CopyTo(uint[] array, int arrayIndex)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            var entries = owner.EnsureSorted();
+            if ((uint)arrayIndex > (uint)array.Length || array.Length - arrayIndex < entries.Length)
+                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+            for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Key;
+        }
         public MonsterTable.KeyEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<uint> IEnumerable<uint>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
@@ -315,6 +349,22 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
     public readonly struct ValueView(DormantMonsterTable owner) : IReadOnlyCollection<SpawnedMonster>
     {
         public int Count => owner.Count;
+        public bool Contains(SpawnedMonster value)
+        {
+            var entries = owner.EnsureSorted();
+            var cmp = EqualityComparer<SpawnedMonster>.Default;
+            for (int i = 0; i < entries.Length; i++)
+                if (cmp.Equals(entries[i].Value, value)) return true;
+            return false;
+        }
+        public void CopyTo(SpawnedMonster[] array, int arrayIndex)
+        {
+            ArgumentNullException.ThrowIfNull(array);
+            var entries = owner.EnsureSorted();
+            if ((uint)arrayIndex > (uint)array.Length || array.Length - arrayIndex < entries.Length)
+                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+            for (int i = 0; i < entries.Length; i++) array[arrayIndex + i] = entries[i].Value;
+        }
         public MonsterTable.ValueEnumerator GetEnumerator() => new(owner.EnsureSorted());
         IEnumerator<SpawnedMonster> IEnumerable<SpawnedMonster>.GetEnumerator() => GetEnumerator();
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();

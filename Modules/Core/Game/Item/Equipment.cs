@@ -171,7 +171,7 @@ public static partial class Game
     }
 
     sealed record WeaponInCacheKey(int ClassRow, byte HandKind, int Level, int AttackMs, int Min, int Max, int Range, int UnarmedRange);
-    sealed record WeaponInCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion, long ConditionRevision,
+    sealed record WeaponInCacheEntry(long CatalogRevision, long ModRevision, long ExtraRevision, int QuantityVersion, long ConditionRevision,
         LeagueRuntime? League, WeaponInCacheKey Key, SkillCatalog.Unarmed Weapon);
     static readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, WeaponInCacheEntry>> WeaponInCache = new();
 
@@ -182,6 +182,7 @@ public static partial class Game
         if (hand is not var (item, type) || type is null || skills.WeaponBase(type.Row) is not var (ms, min, max, range)) return null;
         byte handKind = (byte)((mainHand ? 1 : 0) | (offHand ? 2 : 0));
         var byItem = WeaponInCache.GetOrCreateValue(catalog.Mods);
+        long catRev = catalog.Revision;
         long modRev = catalog.Mods.Revision;
         long extraRev = GameEvents.ItemExtraMods.Revision;
         int qtyVer = Quantities.Version;
@@ -191,6 +192,7 @@ public static partial class Game
             : null;
         var key = new WeaponInCacheKey(classRow, handKind, level, ms, min, max, range, unarmed.Range);
         if (byItem.TryGetValue(item, out var cached)
+            && cached.CatalogRevision == catRev
             && cached.ModRevision == modRev && cached.ExtraRevision == extraRev
             && cached.QuantityVersion == qtyVer && cached.ConditionRevision == condRev
             && ReferenceEquals(cached.League, league)
@@ -210,7 +212,7 @@ public static partial class Game
             ItemClass = type.Class, UnlinkedSockets = SocketLayout.CountUnlinked(item),
             WieldingWand = type.Class == "Wand", Bow = type.Class == "Bow", Melee = type.Class is not ("Wand" or "Bow"),
         };
-        byItem.AddOrUpdate(item, new WeaponInCacheEntry(modRev, extraRev, qtyVer, condRev, league, key, weapon));
+        byItem.AddOrUpdate(item, new WeaponInCacheEntry(catRev, modRev, extraRev, qtyVer, condRev, league, key, weapon));
         return weapon;
     }
 

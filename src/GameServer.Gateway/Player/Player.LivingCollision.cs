@@ -161,7 +161,8 @@ public sealed partial class Player
     int planningDormantVersion = -1;
     int planningDormantCount = -1;
     readonly List<(uint Id, int Slot)> planningSlots = [];
-    readonly List<(uint Id, SpawnedMonster Monster, int Slot)> planningCorpses = [];
+    readonly List<(uint Id, SpawnedMonster Monster, int Slot, bool BlocksPlayer)> planningCorpses = [];
+    readonly List<(uint Id, SpawnedMonster Monster, int Slot, bool BlocksPlayer)> planningDormant = [];
 
     static bool HasMovingTotem(IReadOnlyList<TotemState.Totem> totems)
     {
@@ -209,7 +210,13 @@ public sealed partial class Player
         if (corpses.Count > 0)
         {
             foreach (var (cid, c) in corpses)
-                planningCorpses.Add((cid, c.Monster, frame.BodySlotOf(cid)));
+                planningCorpses.Add((cid, c.Monster, frame.BodySlotOf(cid), !LivingCollision.PlayerPassesThrough(c.Monster)));
+        }
+        planningDormant.Clear();
+        if (Area.DormantMonsters.Count > 0)
+        {
+            foreach (var (did, dm) in Area.DormantMonsters)
+                planningDormant.Add((did, dm, frame.BodySlotOf(did), !LivingCollision.PlayerPassesThrough(dm)));
         }
         planningDormantVersion = Area.DormantMonsters.Version;
         planningDormantCount = Area.DormantMonsters.Count;
@@ -249,10 +256,11 @@ public sealed partial class Player
         }
         for (int i = 0; i < planningCorpses.Count; i++)
         {
-            var (cid, cm, cslot) = planningCorpses[i];
+            var (cid, cm, cslot, cBlocksPlayer) = planningCorpses[i];
             if (!corpses.TryGetValue(cid, out var c) || !ReferenceEquals(c.Monster, cm)) return false;
             if (!Area.Monsters.TryGetValue(cid, out var live) || !ReferenceEquals(live, cm) || !(cm.Dead || cm.Life == 0))
                 return false;
+            if (LivingCollision.PlayerPassesThrough(cm) == cBlocksPlayer) return false;
             var body = MonsterBody(cid, cm, now);
             if (body is not { } b)
             {
@@ -263,6 +271,22 @@ public sealed partial class Player
             var before = frame.Bodies[cslot];
             if (cid != before.Id || b.Size != before.Size) return false;
             if (b.X != before.X || b.Y != before.Y) frame.Move(cid, b.X, b.Y);
+        }
+        for (int i = 0; i < planningDormant.Count; i++)
+        {
+            var (did, dm, dslot, dBlocksPlayer) = planningDormant[i];
+            if (!Area.DormantMonsters.TryGetValue(did, out var live) || !ReferenceEquals(live, dm)) return false;
+            if (LivingCollision.PlayerPassesThrough(dm) == dBlocksPlayer) return false;
+            var body = MonsterBody(did, dm, now);
+            if (body is not { } b)
+            {
+                if (dslot >= 0) return false;
+                continue;
+            }
+            if (dslot < 0 || dslot >= frame.Bodies.Count) return false;
+            var before = frame.Bodies[dslot];
+            if (did != before.Id || b.Size != before.Size) return false;
+            if (b.X != before.X || b.Y != before.Y) frame.Move(did, b.X, b.Y);
         }
         if (old.Player.HasValue)
         {

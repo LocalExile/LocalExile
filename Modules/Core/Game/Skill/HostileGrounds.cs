@@ -807,8 +807,12 @@ public static partial class Game
                 foreach (var (id, ground) in shared)
                     if (now >= ground.Until) shared.TryRemove(id, out _);
 
+            long sporeSlow = 0, sporeDamage = 0;
+            int sporeCap = 0;
             var candidates = t_groundCandidates ??= [];
             candidates.Clear();
+            try
+            {
             bool hasTotems = player.Totems.All.Count != 0;
             if (groundIndex is not null && grounds is not null && !grounds.IsEmpty)
             {
@@ -862,8 +866,6 @@ public static partial class Game
                 }
             }
 
-            long sporeSlow = 0, sporeDamage = 0;
-            int sporeCap = 0;
             for (int ci = 0; ci < candidates.Count; ci++)
             {
                 var ground = candidates[ci];
@@ -906,6 +908,8 @@ public static partial class Game
                 }
                 else Consider(ground);
             }
+            }
+            finally { candidates.Clear(); }
             if (residue is not null)
             {
                 List<uint>? expired = null;

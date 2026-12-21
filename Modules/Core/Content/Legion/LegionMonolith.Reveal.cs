@@ -24,7 +24,11 @@ static partial class LegionMonolith
     static async Task RevealArmy(IModuleContext module, Player player, Encounter e, uint pulse)
     {
         LegionStasis.Member[] army;
-        lock (e) army = e.Army is { Count: > 0 } a ? [.. a] : [];
+        lock (e)
+        {
+            e.RevealStarted = true;
+            army = e.Army is { Count: > 0 } a ? [.. a] : [];
+        }
         double now = global::Game.AreaTime(player);
         var distances = new List<(LegionStasis.Member Member, double Distance)>();
         foreach (var m in army)

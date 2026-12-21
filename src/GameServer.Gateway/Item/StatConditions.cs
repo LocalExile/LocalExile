@@ -257,17 +257,19 @@ public static class StatConditions
 
     static readonly Func<Subject, State> AlwaysNone = static _ => State.None;
     const int FastStatIdLimit = 24576;
-    static readonly string?[] PlainById = new string?[FastStatIdLimit];
-    static readonly byte[] PlainByIdState = new byte[FastStatIdLimit]; // 0 = unknown, 1 = parsed
+    sealed record PlainSlot(string Name, string? Plain);
+    sealed record ConditionSlot(string Name, Func<Subject, State> Fn);
+    static readonly PlainSlot?[] PlainById = new PlainSlot?[FastStatIdLimit];
 
     public static string? PlainOf(uint statId, string name)
     {
         if (statId > 0 && statId < FastStatIdLimit)
         {
-            if (Volatile.Read(ref PlainByIdState[statId]) != 0) return PlainById[statId];
+            var slot = Volatile.Read(ref PlainById[statId]);
+            if (slot is not null)
+                return string.Equals(slot.Name, name, StringComparison.Ordinal) ? slot.Plain : PlainOf(name);
             string? parsed = PlainOf(name);
-            PlainById[statId] = parsed;
-            Volatile.Write(ref PlainByIdState[statId], 1);
+            Volatile.Write(ref PlainById[statId], new PlainSlot(name, parsed));
             return parsed;
         }
         return PlainOf(name);
@@ -826,7 +828,7 @@ public static class StatConditions
     {
         public readonly IReadOnlyDictionary<string, TableEntry>? Table = table;
         public readonly ConcurrentDictionary<string, Func<Subject, State>> Parsed = new(StringComparer.Ordinal);
-        public readonly Func<Subject, State>?[] ById = new Func<Subject, State>?[FastStatIdLimit];
+        public readonly ConditionSlot?[] ById = new ConditionSlot?[FastStatIdLimit];
         public Func<Subject, State> Resolve(string statId) =>
             !DedicatedConsumers.Contains(statId) && !HasFixedKnownCondition(statId)
                 && Table is not null && Table.TryGetValue(statId, out var entry)
@@ -1167,15 +1169,23 @@ public static class StatConditions
         var set = ActiveConditions();
         if (statId > 0 && statId < FastStatIdLimit)
         {
-            var fn = Volatile.Read(ref set.ById[statId]);
-            if (fn is null)
+            var slot = Volatile.Read(ref set.ById[statId]);
+            Func<Subject, State> fn;
+            if (slot is not null)
+            {
+                fn = string.Equals(slot.Name, name, StringComparison.Ordinal)
+                    ? slot.Fn
+                    : set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set);
+            }
+            else
             {
                 fn = set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set);
-                Volatile.Write(ref set.ById[statId], fn);
+                Volatile.Write(ref set.ById[statId], new ConditionSlot(name, fn));
             }
             return ReferenceEquals(fn, AlwaysNone) ? State.None : fn(subject);
         }
-        return set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set)(subject);
+        var resolved = set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set);
+        return ReferenceEquals(resolved, AlwaysNone) ? State.None : resolved(subject);
     }
 
     public static State Of(string statId, in Subject subject)

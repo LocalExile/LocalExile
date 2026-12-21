@@ -636,14 +636,17 @@ public static class ShrineManager
             if (state.Buffs.Count > 0)
             {
                 state.BuffScratch.Clear();
-                foreach (var kv in state.Buffs) state.BuffScratch.Add((kv.Key, kv.Value));
-                for (int i = 0; i < state.BuffScratch.Count; i++)
+                try
                 {
-                    var (row, buff) = state.BuffScratch[i];
-                    if (player.PlayerLife == 0 || buff.EndsAt <= now) await EndBuff(player, row, buff);
-                    else foreach (var effect in buff.Shrine.After) await effect.Tick(ctx, buff.Shrine);
+                    foreach (var kv in state.Buffs) state.BuffScratch.Add((kv.Key, kv.Value));
+                    for (int i = 0; i < state.BuffScratch.Count; i++)
+                    {
+                        var (row, buff) = state.BuffScratch[i];
+                        if (player.PlayerLife == 0 || buff.EndsAt <= now) await EndBuff(player, row, buff);
+                        else foreach (var effect in buff.Shrine.After) await effect.Tick(ctx, buff.Shrine);
+                    }
                 }
-                state.BuffScratch.Clear();
+                finally { state.BuffScratch.Clear(); }
             }
 
             if (player.PlayerLife > 0 && !InTown(player))
@@ -651,15 +654,18 @@ public static class ShrineManager
                 if (Volatile.Read(ref state.PendingKillShrineCount) > 0)
                 {
                     state.PendingKillScratch.Clear();
-                    lock (state.PendingKillShrineDurations)
+                    try
                     {
-                        state.PendingKillScratch.AddRange(state.PendingKillShrineDurations);
-                        state.PendingKillShrineDurations.Clear();
-                        Volatile.Write(ref state.PendingKillShrineCount, 0);
+                        lock (state.PendingKillShrineDurations)
+                        {
+                            state.PendingKillScratch.AddRange(state.PendingKillShrineDurations);
+                            state.PendingKillShrineDurations.Clear();
+                            Volatile.Write(ref state.PendingKillShrineCount, 0);
+                        }
+                        for (int i = 0; i < state.PendingKillScratch.Count; i++)
+                            await GrantRandomShrine(player, ShrineCatalog.Standard, state.PendingKillScratch[i], ctx, upgrade: true, ascendancy: false);
                     }
-                    for (int i = 0; i < state.PendingKillScratch.Count; i++)
-                        await GrantRandomShrine(player, ShrineCatalog.Standard, state.PendingKillScratch[i], ctx, upgrade: true, ascendancy: false);
-                    state.PendingKillScratch.Clear();
+                    finally { state.PendingKillScratch.Clear(); }
                 }
 
                 var playerStats = PlayerStatValues(player);
