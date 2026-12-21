@@ -177,8 +177,13 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         && (method.Attributes & MethodAttributes.PinvokeImpl) == 0
         && (method.MethodImplementationFlags & (MethodImplAttributes.Runtime | MethodImplAttributes.InternalCall | MethodImplAttributes.Native | MethodImplAttributes.Unmanaged)) == 0;
 
+    static readonly bool ReadyToRunEnabled =
+        !string.Equals(Environment.GetEnvironmentVariable("DOTNET_ReadyToRun"), "0", StringComparison.Ordinal)
+        && !string.Equals(Environment.GetEnvironmentVariable("COMPlus_ReadyToRun"), "0", StringComparison.Ordinal);
+
     static bool IsReadyToRun(Assembly assembly)
     {
+        if (!ReadyToRunEnabled) return false;
         string location = assembly.Location;
         if (location.Length == 0) return false;
         try

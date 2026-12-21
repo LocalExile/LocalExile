@@ -440,10 +440,9 @@ public static class SaveRows
         public readonly SaveDatabase Db;
         public readonly string Account;
         public readonly int MaxTabCount;
-        readonly StashPrefetchScope? _previous;
+        public readonly StashPrefetchScope? Previous;
         public bool Loaded;
         public bool Disabled;
-        public bool LoadedInAtomic;
         public (long Own, long Others)? Stamp;
         public Dictionary<int, List<SavedPlacement>>? Tabs;
         bool _disposed;
@@ -453,14 +452,13 @@ public static class SaveRows
             Db = db;
             Account = account;
             MaxTabCount = maxTabCount;
-            _previous = _stashPrefetch;
+            Previous = _stashPrefetch;
             _stashPrefetch = this;
         }
 
         public void Invalidate()
         {
             Loaded = false;
-            LoadedInAtomic = false;
             Stamp = null;
             Tabs = null;
         }
@@ -469,7 +467,7 @@ public static class SaveRows
         {
             if (_disposed) return;
             _disposed = true;
-            _stashPrefetch = _previous;
+            _stashPrefetch = Previous;
         }
     }
 
@@ -478,8 +476,9 @@ public static class SaveRows
 
     static void InvalidateStashPrefetch(SaveDatabase db, string account)
     {
-        if (_stashPrefetch is { } prefetch && ReferenceEquals(prefetch.Db, db) && AsciiEqualsIgnoreCase(prefetch.Account, account))
-            prefetch.Invalidate();
+        for (var prefetch = _stashPrefetch; prefetch is not null; prefetch = prefetch.Previous)
+            if (ReferenceEquals(prefetch.Db, db) && AsciiEqualsIgnoreCase(prefetch.Account, account))
+                prefetch.Invalidate();
     }
 
     static bool AsciiEqualsIgnoreCase(string a, string b)
@@ -517,22 +516,22 @@ public static class SaveRows
     /// <summary>One stash tab's items (none for a tab with no items), or null when the stash has no row.</summary>
     public static List<SavedPlacement>? LoadStashTab(SaveDatabase db, string account, int tab) => db.Read(() =>
     {
-        if (_stashPrefetch is { Disabled: false } prefetch
+        // Bypass prefetch inside active transactions so uncommitted/rolled-back writes never serve stale cached tabs.
+        if (!db.InAtomic
+            && _stashPrefetch is { Disabled: false } prefetch
             && tab >= 0 && tab < prefetch.MaxTabCount
             && ReferenceEquals(prefetch.Db, db)
             && AsciiEqualsIgnoreCase(prefetch.Account, account))
         {
-            bool inAtomic = db.InAtomic;
-            var stamp = inAtomic ? null : db.Unchanged;
-            if (prefetch.Loaded && (prefetch.LoadedInAtomic != inAtomic || (!inAtomic && prefetch.Stamp != stamp)))
+            var stamp = db.Unchanged;
+            if (prefetch.Loaded && (stamp is null || prefetch.Stamp != stamp))
                 prefetch.Invalidate();
-            if (!prefetch.Loaded)
+            if (!prefetch.Loaded && stamp is not null)
             {
                 try
                 {
                     prefetch.Tabs = LoadAllStashTabsLocked(db, account, prefetch.MaxTabCount);
                     prefetch.Loaded = true;
-                    prefetch.LoadedInAtomic = inAtomic;
                     prefetch.Stamp = stamp;
                 }
                 catch (Exception ex) when (ex is JsonException or InvalidDataException or InvalidCastException or FormatException or OverflowException)
@@ -542,7 +541,7 @@ public static class SaveRows
                     prefetch.Invalidate();
                 }
             }
-            if (!prefetch.Disabled)
+            if (!prefetch.Disabled && prefetch.Loaded)
             {
                 if (prefetch.Tabs is null) return null;
                 return prefetch.Tabs.TryGetValue(tab, out var cached) ? [.. cached] : [];

@@ -10,7 +10,8 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
 
 /// <summary>
-/// A mod's loose <c>.cs</c> files (Agents/docs/dev/modding.md), compiled into one assembly in memory when the mod loads.
+/// A mod's loose <c>.cs</c> files (Agents/docs/dev/modding.md), compiled into one assembly and cached on disk by a
+/// content-and-reference SHA-256 fingerprint (with in-memory copy fallback when the cache directory is unwritable).
 /// They see the framework, GameServer.Modding, the assemblies in their folder and those of the mods they depend on; the
 /// server's other assemblies are not offered to the compiler, as <see cref="ModLoadContext"/> does not offer them at run time.
 /// </summary>
@@ -234,30 +235,50 @@ public static class ModScripts
         sha.AppendData(b);
     }
 
-    /// <summary>Returns cached compiled DLL/PDB paths for loose script files, compiling with Roslyn only on cache miss.</summary>
-    internal static (string DllPath, string? PdbPath) CompileCached(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths)
+    /// <summary>Copies cached compiled script binaries into <paramref name="context"/>, compiling with Roslyn only on
+    /// cache miss (falling back to an in-memory context copy if the script cache directory is unwritable).</summary>
+    internal static (string DllPath, string? PdbPath) LoadOrCompile(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths,
+        ModLoadContext context, string? cacheDirOverride = null)
     {
-        if (Interlocked.Exchange(ref _cachePruned, 1) == 0)
+        string cacheDir = cacheDirOverride ?? ScriptCacheDir;
+        if (cacheDirOverride is null && Interlocked.Exchange(ref _cachePruned, 1) == 0)
             PruneCache();
         var sources = ReadSources(files);
         string fingerprint = Fingerprint(id, sources, referencePaths);
-        string dll = Path.Combine(ScriptCacheDir, fingerprint + ".dll");
-        string pdb = Path.Combine(ScriptCacheDir, fingerprint + ".pdb");
+        string dll = Path.Combine(cacheDir, fingerprint + ".dll");
+        string pdb = Path.Combine(cacheDir, fingerprint + ".pdb");
         if (File.Exists(dll))
-            return (dll, File.Exists(pdb) ? pdb : null);
+        {
+            try
+            {
+                if (DateTime.UtcNow - File.GetLastWriteTimeUtc(dll) > TimeSpan.FromHours(1))
+                    File.SetLastWriteTimeUtc(dll, DateTime.UtcNow);
+            }
+            catch { }
+            try
+            {
+                return context.CopyBinary(dll, File.Exists(pdb) ? pdb : null);
+            }
+            catch (FileNotFoundException)
+            {
+                // A concurrent process pruned this entry after File.Exists; recompile cleanly below.
+            }
+        }
 
         var compiled = CompileFromSources(id, sources, referencePaths);
-        Directory.CreateDirectory(ScriptCacheDir);
         try
         {
+            Directory.CreateDirectory(cacheDir);
             WriteAtomic(pdb, compiled.Pdb);
             WriteAtomic(dll, compiled.Dll);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && File.Exists(dll))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Another process compiled the exact same content-addressed script concurrently.
+            // Cache directory is unwritable or another process wrote concurrently; load directly from compiled bytes.
         }
-        return (dll, File.Exists(pdb) ? pdb : null);
+        string copiedDll = context.CopyImage(compiled.Dll, compiled.Pdb);
+        string copiedPdb = Path.ChangeExtension(copiedDll, ".pdb");
+        return (copiedDll, File.Exists(copiedPdb) ? copiedPdb : null);
     }
 
     internal static void WriteAtomic(string path, byte[] bytes)
@@ -299,7 +320,7 @@ public static class ModScripts
             .Append(CSharpSyntaxTree.ParseText(Usings, options)).ToList();
         var compilation = CSharpCompilation.Create(id + ".scripts", trees, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable,
-                optimizationLevel: OptimizationLevel.Debug));
+                optimizationLevel: OptimizationLevel.Debug, deterministic: true));
         using var dll = new MemoryStream();
         using var pdb = new MemoryStream();
         var result = compilation.Emit(dll, pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));

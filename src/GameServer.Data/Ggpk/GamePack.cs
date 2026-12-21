@@ -216,9 +216,10 @@ public sealed class GamePack : IDisposable
                         return false;
                     }
                     int dataRel = 30 + localNameLen + localExtraLen;
-                    if (entry.UncompressedSize == 0)
+                    if (entry.Method == MethodStored && entry.UncompressedSize == 0)
                     {
-                        ValidateEmptyEntry(entry);
+                        if (entry.CompressedSize != 0)
+                            throw new InvalidDataException("Stored ZIP entry size mismatch.");
                         data = [];
                         return true;
                     }
@@ -233,9 +234,10 @@ public sealed class GamePack : IDisposable
                     data = null;
                     return false;
                 }
-                if (entry.UncompressedSize == 0)
+                if (entry.Method == MethodStored && entry.UncompressedSize == 0)
                 {
-                    ValidateEmptyEntry(entry);
+                    if (entry.CompressedSize != 0)
+                        throw new InvalidDataException("Stored ZIP entry size mismatch.");
                     data = [];
                     return true;
                 }
@@ -265,9 +267,10 @@ public sealed class GamePack : IDisposable
             }
         }
         finally { ArrayPool<byte>.Shared.Return(nameBytes); }
-        if (entry.UncompressedSize == 0)
+        if (entry.Method == MethodStored && entry.UncompressedSize == 0)
         {
-            ValidateEmptyEntry(entry);
+            if (entry.CompressedSize != 0)
+                throw new InvalidDataException("Stored ZIP entry size mismatch.");
             data = [];
             return true;
         }
@@ -275,25 +278,15 @@ public sealed class GamePack : IDisposable
         return true;
     }
 
-    static void ValidateEmptyEntry(in ZipEntry entry)
-    {
-        if (entry.Method == MethodStored)
-        {
-            if (entry.CompressedSize != 0)
-                throw new InvalidDataException("Stored ZIP entry size mismatch.");
-        }
-        else if (entry.Method != MethodDeflate)
-        {
-            throw new InvalidDataException($"Unsupported ZIP compression method {entry.Method}.");
-        }
-    }
-
     byte[] ReadPayload(in ZipEntry entry, long payloadOffset)
     {
+        if (payloadOffset < 0 || payloadOffset > _fileLength || entry.CompressedSize > _fileLength - payloadOffset)
+            throw new InvalidDataException("Truncated ZIP entry payload.");
         if (entry.Method == MethodStored)
         {
             if (entry.CompressedSize != entry.UncompressedSize)
                 throw new InvalidDataException("Stored ZIP entry size mismatch.");
+            if (entry.UncompressedSize == 0) return [];
             byte[] result = new byte[entry.UncompressedSize];
             ReadExactlyAt(_handle, result, payloadOffset);
             return result;
@@ -303,7 +296,8 @@ public sealed class GamePack : IDisposable
         byte[] compressed = ArrayPool<byte>.Shared.Rent((int)entry.CompressedSize);
         try
         {
-            ReadExactlyAt(_handle, compressed.AsSpan(0, (int)entry.CompressedSize), payloadOffset);
+            if (entry.CompressedSize > 0)
+                ReadExactlyAt(_handle, compressed.AsSpan(0, (int)entry.CompressedSize), payloadOffset);
             return Decompress(entry, compressed, 0);
         }
         finally { ArrayPool<byte>.Shared.Return(compressed); }
@@ -315,15 +309,23 @@ public sealed class GamePack : IDisposable
         {
             if (entry.CompressedSize != entry.UncompressedSize)
                 throw new InvalidDataException("Stored ZIP entry size mismatch.");
+            if (entry.UncompressedSize == 0) return [];
             byte[] result = new byte[entry.UncompressedSize];
             Buffer.BlockCopy(buffer, offset, result, 0, result.Length);
             return result;
         }
         if (entry.Method != MethodDeflate)
             throw new InvalidDataException($"Unsupported ZIP compression method {entry.Method}.");
-        byte[] output = new byte[entry.UncompressedSize];
         using var input = new MemoryStream(buffer, offset, (int)entry.CompressedSize, writable: false);
         using var deflate = new DeflateStream(input, CompressionMode.Decompress);
+        if (entry.UncompressedSize == 0)
+        {
+            Span<byte> probe = stackalloc byte[1];
+            if (deflate.Read(probe) != 0)
+                throw new InvalidDataException("Deflate ZIP entry exceeded declared uncompressed size.");
+            return [];
+        }
+        byte[] output = new byte[entry.UncompressedSize];
         deflate.ReadExactly(output);
         return output;
     }
@@ -360,23 +362,33 @@ public sealed class GamePack : IDisposable
             cdOffset = offset32;
 
             bool needsZip64 = count16 == 0xFFFF || size32 == 0xFFFFFFFF || offset32 == 0xFFFFFFFF;
-            if (eocdFileOffset >= 20)
+            if (eocdFileOffset >= 20 && (needsZip64 || (long)offset32 + size32 <= eocdFileOffset - 20))
             {
                 Span<byte> locator = stackalloc byte[20];
                 ReadExactlyAt(handle, locator, eocdFileOffset - 20);
                 if (BinaryPrimitives.ReadUInt32LittleEndian(locator) == Zip64EocdLocatorSig)
                 {
                     long z64Offset = BinaryPrimitives.ReadInt64LittleEndian(locator.Slice(8, 8));
-                    if (z64Offset < 0 || z64Offset > fileLength - 56)
+                    if (z64Offset >= 0 && z64Offset <= fileLength - 56)
+                    {
+                        Span<byte> z64 = stackalloc byte[56];
+                        ReadExactlyAt(handle, z64, z64Offset);
+                        if (BinaryPrimitives.ReadUInt32LittleEndian(z64) == Zip64EocdSig)
+                        {
+                            cdEntryCount = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(32, 8));
+                            cdSize = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(40, 8));
+                            cdOffset = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(48, 8));
+                            needsZip64 = false;
+                        }
+                        else if (needsZip64)
+                        {
+                            throw new InvalidDataException("Invalid ZIP64 End of Central Directory signature.");
+                        }
+                    }
+                    else if (needsZip64)
+                    {
                         throw new InvalidDataException("Invalid ZIP64 End of Central Directory offset.");
-                    Span<byte> z64 = stackalloc byte[56];
-                    ReadExactlyAt(handle, z64, z64Offset);
-                    if (BinaryPrimitives.ReadUInt32LittleEndian(z64) != Zip64EocdSig)
-                        throw new InvalidDataException("Invalid ZIP64 End of Central Directory signature.");
-                    cdEntryCount = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(32, 8));
-                    cdSize = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(40, 8));
-                    cdOffset = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(48, 8));
-                    needsZip64 = false;
+                    }
                 }
             }
             if (needsZip64)
@@ -465,7 +477,7 @@ public sealed class GamePack : IDisposable
         finally { ArrayPool<byte>.Shared.Return(buf); }
 
         if (parsed != sortable.Length)
-            Array.Resize(ref sortable, parsed);
+            throw new InvalidDataException("Truncated ZIP Central Directory.");
 
         // Sort by PathHash ascending, and Order descending so duplicate paths match the LAST entry in the archive.
         Array.Sort(sortable, static (a, b) =>

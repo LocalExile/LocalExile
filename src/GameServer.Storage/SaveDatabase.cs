@@ -31,7 +31,8 @@ public sealed class SaveDatabase : IDisposable
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
     readonly Dictionary<string, SqliteCommand> _preparedCommands = new(StringComparer.Ordinal);
-    readonly HashSet<SqliteCommand> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<SqliteCommand, long> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
+    long _nextPreparedToken;
     bool _disposed;
 
     /// <summary>Called under the connection lock before commit, with whether SQLite has already changed rows.</summary>
@@ -381,16 +382,19 @@ public sealed class SaveDatabase : IDisposable
         SaveDatabase? _owner;
         readonly string _sql;
         readonly SqliteCommand? _command;
+        readonly long _token;
         bool _discard;
 
-        internal PreparedCommandHandle(SaveDatabase owner, string sql, SqliteCommand command)
+        internal PreparedCommandHandle(SaveDatabase owner, string sql, SqliteCommand command, long token)
         {
             _owner = owner;
             _sql = sql;
             _command = command;
+            _token = token;
         }
 
-        public readonly SqliteCommand Command => _command ?? throw new ObjectDisposedException(nameof(PreparedCommandHandle));
+        public readonly SqliteCommand Command =>
+            _owner is not null && _command is not null ? _command : throw new ObjectDisposedException(nameof(PreparedCommandHandle));
 
         /// <summary>Marks the checked-out command to be disposed instead of returned to the cache.</summary>
         public void Discard() => _discard = true;
@@ -400,7 +404,7 @@ public sealed class SaveDatabase : IDisposable
             var owner = _owner;
             if (owner is null || _command is null) return;
             _owner = null;
-            owner.ReturnPrepared(_sql, _command, _discard);
+            owner.ReturnPrepared(_sql, _command, _token, _discard);
         }
     }
 
@@ -434,16 +438,18 @@ public sealed class SaveDatabase : IDisposable
                 }
             }
             command.Transaction = _tx;
-            _checkedOutPrepared.Add(command);
-            return new(this, sql, command);
+            long token = ++_nextPreparedToken;
+            _checkedOutPrepared[command] = token;
+            return new(this, sql, command, token);
         }
     }
 
-    void ReturnPrepared(string sql, SqliteCommand command, bool discard)
+    void ReturnPrepared(string sql, SqliteCommand command, long token, bool discard)
     {
         lock (_gate)
         {
-            if (!_checkedOutPrepared.Remove(command)) return;
+            if (!_checkedOutPrepared.TryGetValue(command, out long activeToken) || activeToken != token) return;
+            _checkedOutPrepared.Remove(command);
             command.Transaction = null;
             var parameters = command.Parameters;
             for (int i = 0; i < parameters.Count; i++)

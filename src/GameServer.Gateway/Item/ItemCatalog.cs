@@ -663,10 +663,38 @@ public sealed class ItemCatalog
         return (byShortId, byName, byParenAlias);
     }
 
+    static BaseType? PickBestMatch(List<BaseType> rows, HashSet<int> nativeTinctures, Func<BaseType, bool> match)
+    {
+        BaseType? best = null;
+        int bestPriority = -1;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var t = rows[i];
+            if (!match(t)) continue;
+            int p = FindPriority(t, nativeTinctures);
+            if (p > bestPriority)
+            {
+                best = t;
+                bestPriority = p;
+                if (p == 2) break;
+            }
+        }
+        return best;
+    }
+
     public BaseType? Find(string query)
     {
         var snap = CurrentSnapshot();
         var rows = snap.Rows;
+        if (query.Length == 0)
+        {
+            var emptyHit = snap.ById.GetValueOrDefault("")
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Id.EndsWith('/'))
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.Length == 0)
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.Contains("()", StringComparison.Ordinal))
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static _ => true);
+            return emptyHit is not null ? EmptyResonatorType(emptyHit) : null;
+        }
         if (int.TryParse(query, out int row)) return snap.ByRow.GetValueOrDefault(row) is { } numbered ? EmptyResonatorType(numbered) : null;
         if (snap.ById.TryGetValue(query, out var byId)) return EmptyResonatorType(byId);
         if (!query.Contains('/'))

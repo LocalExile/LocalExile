@@ -116,7 +116,10 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
 
         int count = 0;
         for (int i = 0; i < subscribers.Length; i++)
-            if (subscribers[i].AppliesTo(league)) count++;
+        {
+            var sub = subscribers[i];
+            if (GameEventOwners.AppliesTo(sub.Owner, sub.Rank, league.Id, league.Modules)) count++;
+        }
 
         (string Owner, T Run)[] pairs;
         T[] runs;
@@ -133,7 +136,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             for (int i = 0; i < subscribers.Length; i++)
             {
                 var sub = subscribers[i];
-                if (!sub.AppliesTo(league)) continue;
+                if (!GameEventOwners.AppliesTo(sub.Owner, sub.Rank, league.Id, league.Modules)) continue;
                 pairs[p] = (sub.Owner, sub.Run);
                 runs[p] = sub.Run;
                 p++;
