@@ -1504,9 +1504,16 @@ public static partial class Game
                 }
                 var ownerStats = CharacterPlayerStats(Player);
                 var origin = RoundCell(contact.Projectile.Use.Origin);
+                var cull = shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
+                    : MinionCullLocked(Player, null, origin, contactTime);
+                // As in RampageOwnedHit: the tier's stun takes no roll, and StunCullsLocked gates the lift.
+                if (shot.Spell && RampageAlwaysStuns(shot.RampageSkill, target))
+                {
+                    var won = new StunHit(ownedDamage) { PreRolledWon = true };
+                    cull = StunCullsLocked(ref won, cull, target, ownerStats, shot.RampageSkill!.Stats, contactTime, random);
+                }
                 var ownedHit = ApplyMonsterHitCoreLocked(Player, target, ownedDamage, rampageSource: true, playerStats: ownerStats,
-                    allyAt: shot.Spell ? null : origin, cull: shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
-                        : MinionCullLocked(Player, null, origin, contactTime), cullPlayer: null, chaosDamage: 0, partOrigin: origin);
+                    allyAt: shot.Spell ? null : origin, cull: cull, cullPlayer: null, chaosDamage: 0, partOrigin: origin);
                 if (ownedHit is null) return ProjectileHitResult.Miss;
                 ApplyFlameWallBurn(contact, target, Player.Area);
                 Player.RecentEvents.RecordCriticalOutcome(
