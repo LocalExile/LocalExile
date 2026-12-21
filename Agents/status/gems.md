@@ -34,6 +34,7 @@ Nothing yet.
   Gem XP receives the configured Ruthless multiplier.
   Ruthless availability excludes the 13 original movement gems, Venom Gyre and Item Rarity Support.
   Drops, vendor stock and runtime use enforce those exclusions; Quickstep remains permitted.
+  Twilight Strand Hillock drops Quickstep in Ruthless instead of the ordinary starter kit.
   An alternate Frostblink hardmode row does not make that unavailable gem playable.
   Automated mode catalog, acquisition and runtime checks pass.
   Ruthless Nessa, Siosa and unavailable-gem cases have automated coverage.
