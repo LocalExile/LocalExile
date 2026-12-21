@@ -245,6 +245,10 @@ public static partial class Game
         OwnerStun(player, -1, m, damage, mitigated, melee, spell, critical, playerStats, own, lifeBefore,
             localStunReduction, weaponClass);
 
+    /// <summary>The damage a hit's stun is built from: what is left of it after the monster's Arctic Armour.</summary>
+    static int StunDamage(Player player, SpawnedMonster m, int damage) =>
+        MonsterArcticInt(damage, MonsterArcticArmourFactor(m, ProjectileWorldTime(player)));
+
     /// <summary>"Hits that Stun Enemies have Culling Strike": the stun is rolled here, ahead of the hit's damage, so the
     /// same hit can cull. A success makes the stun certain and lifts the cull threshold to 10%; a failure cancels it.
     /// A melee hit with <see cref="StunHit.StunningMeleeIgniteMorePct"/> is rolled here too, for its ignite
