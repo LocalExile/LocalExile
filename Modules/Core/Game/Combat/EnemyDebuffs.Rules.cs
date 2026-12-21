@@ -225,11 +225,19 @@ public static partial class Game
     sealed class DebuffSteps(Player player)
     {
         public readonly Lock Gate = new();
-        public int Scope;
+        public int Scope, AreaWideScope;
         public bool Stepped, HadCursedCorpses, HadSurveillanceTotems, HadSabotageMines;
         public readonly HashSet<uint> Changed = [];
+        public readonly HashSet<uint> Touched = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyChills = [];
         public readonly Dictionary<uint, SpawnedMonster> NearbyFlaskShocks = [];
+        public ushort[]? CachedNodes;
+        public IReadOnlyList<PassiveBuffAuras.Aura>? CachedAuras;
+        public bool CachedHardMode;
+        public PlayerInventories? CachedItems;
+        public long CachedItemChanges = -1, CachedGemContent = -1, CachedGrantedPassivesRev = -1;
+        public int CachedPassivesCount = -1, CachedAscCount = -1, CachedDescCount = -1, CachedClusterCount = -1;
+        public ushort CachedNodesChecksum;
         // Nearby chill writes to monsters that survive reload. The previous generation can clear its own aura even
         // after the replacement has applied a new one for the same player.
         public readonly ulong ChillSource = 1UL << 63
@@ -795,7 +803,108 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? ChillStats, int ChillRadius, IReadOnlyDictionary<uint, int>? FlaskShockStats,
         (int Fire, int Cold, int Lightning) NearbyExposures, int SolarisExposure,
         int TotemDamageTaken, TotemState.Totem[] SurveillanceTotems, int FortifyDamageTaken, bool TrackPresence, bool Maddening,
-        int TyrantResistance, bool Malediction, bool BlindMalediction, int LifeReserved, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash);
+        int TyrantResistance, bool Malediction, bool BlindMalediction, int LifeReserved, int MineTaken, int MineDealt, uint[] SabotageMines, int Hash, int AreaWideHash);
+
+    static readonly uint[] CurseHashStats =
+    [
+        Stat.HasCurseLimitEqualToMaximumPowerCharges,
+        Stat.NumberOfAdditionalCursesAllowed,
+        Stat.MaxPowerCharges,
+        Stat.KeystoneHexMaster,
+        Stat.IgnoreHexproof,
+        Stat.ChanceToIgnoreHexproofPct,
+        Stat.TemporalChainsIgnoresHexproof,
+        Stat.PunishmentIgnoresHexproof,
+        Stat.EnfeebleIgnoresHexproof,
+        Stat.VulnerabilityIgnoresHexproof,
+        Stat.ElementalWeaknessIgnoresHexproof,
+        Stat.FireWeaknessIgnoresHexproof,
+        Stat.ColdWeaknessIgnoresHexproof,
+        Stat.LightningWeaknessIgnoresHexproof,
+        Stat.ChaosWeaknessIgnoresHexproof,
+        Stat.ChillingAreasAlsoGrantCurseEffectPlusPct,
+        Stat.CurseEffectPlusPct,
+        Stat.NonCurseAuraEffectPlusPct,
+        Stat.CurseAuraSkillAreaOfEffectPlusPct,
+        Stat.SupportBlasphemyCurseEffectPlusPctFinal,
+        Stat.SupportHextouchCurseEffectPlusPctFinal,
+        Stat.Of("hex_effect_+%"),
+        Stat.Of("mark_effect_+%"),
+        Stat.MarkSkillsCurseEffectPlusPct,
+        Stat.MarkSkillsCurseEffectPlusPctWhileAffectedByElusive,
+        Stat.CursePillarCurseEffectPlusPctFinal,
+        Stat.TargetsAreUnaffectedByYourHexes,
+        Stat.CurseDurationPlusPct,
+        Stat.CurseSkillEffectDurationPlusPct,
+        Stat.EnemiesYouCurseCannotRechargeEnergyShield,
+        Stat.EnemiesDamageTakenPlusPctWhileCursed,
+        Stat.EnemiesYouCurseHave15PctHinder,
+        Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct,
+        Stat.HinderEnemyChaosDamageTakenPlusPct,
+        Stat.EnemiesYouCurseAreUnnerved,
+        Stat.HexedEnemiesCannotDealCriticalStrikes,
+        Stat.EatSoulAfterHex90PctCurseExpire,
+        Stat.WhileCurseIs50PctExpiredCurseEffectPlusPct,
+        Stat.WhileCurseIs33PctExpiredMalediction,
+        Stat.BlindEffectPlusPct,
+        Stat.Of("hexes_ignore_hexproof"),
+    ];
+
+    static void HashCurseStats(ref HashCode hash, Player player, IReadOnlyDictionary<uint, int> stats)
+    {
+        for (int i = 0; i < CurseHashStats.Length; i++)
+            hash.Add(stats.GetValueOrDefault(CurseHashStats[i]));
+        hash.Add(Quantities.Version);
+        hash.Add(CurseLimit(player, stats));
+    }
+
+    static ushort ComputePassivesChecksum(Player player)
+    {
+        uint sum = 0;
+        foreach (ushort id in player.Character.Passives) sum = (sum * 31u) ^ id;
+        foreach (ushort id in player.Character.MainAscendancy.Allocated) sum = (sum * 31u) ^ id;
+        foreach (ushort id in player.Character.DescendancyNodes) sum = (sum * 31u) ^ id;
+        foreach (ushort id in player.Character.ClusterPassives) sum = (sum * 31u) ^ id;
+        return (ushort)(sum ^ (sum >> 16));
+    }
+
+    static (ushort[] Nodes, IReadOnlyList<PassiveBuffAuras.Aura> Auras) CachedEnemyAuraNodes(Player player, DebuffSteps steps, bool hardMode)
+    {
+        var c = player.Character;
+        var items = ItemsOf(player);
+        long itemChanges = items.Changes, gemContent = items.GemContent, grantedRev = GameEvents.GrantedPassives.Revision;
+        ushort checksum = ComputePassivesChecksum(player);
+        if (steps.CachedNodes is { } cachedNodes && steps.CachedAuras is { } cachedAuras
+            && steps.CachedHardMode == hardMode
+            && ReferenceEquals(steps.CachedItems, items)
+            && steps.CachedItemChanges == itemChanges
+            && steps.CachedGemContent == gemContent
+            && steps.CachedGrantedPassivesRev == grantedRev
+            && steps.CachedPassivesCount == c.Passives.Count
+            && steps.CachedAscCount == c.MainAscendancy.Allocated.Count
+            && steps.CachedDescCount == c.DescendancyNodes.Count
+            && steps.CachedClusterCount == c.ClusterPassives.Count
+            && steps.CachedNodesChecksum == checksum)
+            return (cachedNodes, cachedAuras);
+
+        ushort[] nodes = [.. c.Passives, .. c.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
+            .. c.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
+            .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        var auras = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
+        steps.CachedNodes = nodes;
+        steps.CachedAuras = auras;
+        steps.CachedHardMode = hardMode;
+        steps.CachedItems = items;
+        steps.CachedItemChanges = itemChanges;
+        steps.CachedGemContent = gemContent;
+        steps.CachedGrantedPassivesRev = grantedRev;
+        steps.CachedPassivesCount = c.Passives.Count;
+        steps.CachedAscCount = c.MainAscendancy.Allocated.Count;
+        steps.CachedDescCount = c.DescendancyNodes.Count;
+        steps.CachedClusterCount = c.ClusterPassives.Count;
+        steps.CachedNodesChecksum = checksum;
+        return (nodes, auras);
+    }
 
     static void SetNearbyLifeReservation(Player player, uint id, SpawnedMonster m, int pct)
     {
@@ -1075,49 +1184,99 @@ public static partial class Game
             hash.Add(playerStats.GetValueOrDefault(Stat.EnemiesYouShockCastSpeedPlusPct));
             hash.Add(playerStats.GetValueOrDefault(Stat.EnemiesYouShockMovementSpeedPlusPct));
         }
-        // A curse aura's application reads the player's stats.
-        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); }
+        // A curse aura's application reads the player's curse-relevant stats (not object identity).
+        foreach (var c in curses) { hash.Add(c.Aura.SkillId); hash.Add(c.Radius); hash.Add(c.MadnessSeconds); hash.Add(c.Aura.PerAuraEffectPct); }
         foreach (var c in flaskCurses) { hash.Add(c.Effect); hash.Add(c.Level); hash.Add(c.Radius); }
-        if (curseStats is not null) hash.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(curseStats));
+        if (curseStats is not null) HashCurseStats(ref hash, player, curseStats);
+        bool markBlind = alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0;
+        var areaWide = new HashCode();
+        areaWide.Add(alive);
+        areaWide.Add(InTown(player));
+        areaWide.Add(player.EnemyDebuffs.TauntedDamageTakenPct);
+        areaWide.Add(perAilmentType);
+        areaWide.Add(blindMalediction);
+        areaWide.Add(markBlind);
+        areaWide.Add(cursedCorpses.Count > 0);
         return new(alive, auras, pride?.Buff, pride?.SkillId ?? 0, prideValues, fleshRadius, fleshPhysical, lightningEquals, zeroChaosResistance,
             ramakoFireDotResist, settlingAsh, championTauntRadius, perAilmentType, curses, flaskCurses, curseStats,
-            [.. cursedCorpses.Select(c => c.Id)], alive && StatOf(playerStats, Stat.EnemiesNearMarkedEnemyAreBlinded) > 0,
+            [.. cursedCorpses.Select(c => c.Id)], markBlind,
             impurities, nearbyChill ? playerStats : null, chillRadius, nearbyFlaskShock ? playerStats : null, nearbyExposures, solarisExposure,
             totemDamageTaken, surveillance, fortifyDamageTaken, trackPresence, maddening, tyrantResistance, malediction, blindMalediction, lifeReserved, mineTaken, mineDealt, mines,
-            hash.ToHashCode());
+            hash.ToHashCode(), areaWide.ToHashCode());
     }
 
     public static async Task EnemyDebuffsTick(Player player, double now)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
-        ushort[] nodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
-            .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-            .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
+        var steps = DebuffStepsOf.GetValue(player, static owner => new(owner));
         bool hardMode = LeagueFor(player).HardMode;
         // Outside the lock: the first call loads the aura table from PassiveSkills.
-        var all = PassiveBuffAuras.EnemyAurasFor(nodes, hardMode, EnemyAuraActs);
+        CachedEnemyAuraNodes(player, steps, hardMode);
         await Send(player, [], null, atGate: () =>
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return null;
             now = AreaTime(player);
-            ushort[] currentNodes = [.. player.Character.Passives, .. player.Character.MainAscendancy.Allocated, .. JewelAllocatedNodes(player),
-                .. player.Character.DescendancyNodes, .. AllocatedClusterNotableGraphIds(player),
-                .. AnointPassives.GrantedFor(player), .. ForbiddenPassives.GrantedArrayFor(player)];
             bool currentHardMode = LeagueFor(player).HardMode;
-            var current = nodes.SequenceEqual(currentNodes) && hardMode == currentHardMode ? all
-                : PassiveBuffAuras.EnemyAurasFor(currentNodes, currentHardMode, EnemyAuraActs);
-            var steps = DebuffStepsOf.GetValue(player, static owner => new(owner));
+            var (currentNodes, current) = CachedEnemyAuraNodes(player, steps, currentHardMode);
             if (!CurrentGameWork) return null;
             var scope = PrepareEnemyDebuffs(player, now, current, currentNodes, currentHardMode, steps);
             uint[] ids;
             lock (steps.Gate)
             {
-                bool everyone = !steps.Stepped || steps.Scope != scope.Hash;
-                (steps.Scope, steps.Stepped) = (scope.Hash, true);
-                ids = everyone ? [.. player.Area.Monsters.Keys,
-                    .. steps.NearbyChills.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
-                    .. steps.NearbyFlaskShocks.Keys.Where(id => !player.Area.Monsters.ContainsKey(id)),
-                    .. player.Area.DormantMonsters.Keys.Where(id => !player.Area.Monsters.ContainsKey(id))] : [.. steps.Changed];
+                bool fullScan = !steps.Stepped || steps.AreaWideScope != scope.AreaWideHash;
+                bool scopeChanged = fullScan || steps.Scope != scope.Hash;
+                (steps.Scope, steps.AreaWideScope, steps.Stepped) = (scope.Hash, scope.AreaWideHash, true);
+                if (fullScan)
+                {
+                    var allIds = new HashSet<uint>(player.Area.Monsters.Count + steps.NearbyChills.Count + steps.NearbyFlaskShocks.Count);
+                    foreach (uint id in player.Area.Monsters.Keys) allIds.Add(id);
+                    foreach (uint id in steps.NearbyChills.Keys) allIds.Add(id);
+                    foreach (uint id in steps.NearbyFlaskShocks.Keys) allIds.Add(id);
+                    foreach (uint id in player.Area.DormantMonsters.Keys) allIds.Add(id);
+                    ids = allIds.Count == 0 ? [] : [.. allIds];
+                }
+                else if (scopeChanged)
+                {
+                    // Only zone-bound aura/curse/radius/value state changed: step monsters inside active zones or previously touched.
+                    var affected = new HashSet<uint>(steps.Changed);
+                    foreach (uint id in steps.Touched) affected.Add(id);
+                    foreach (uint id in steps.NearbyChills.Keys) affected.Add(id);
+                    foreach (uint id in steps.NearbyFlaskShocks.Keys) affected.Add(id);
+                    void AddZoneMembers(ZoneKind kind, uint zoneKey)
+                    {
+                        foreach (var eid in ZoneMembers(player, player.Id, kind, zoneKey)) affected.Add(eid.Value);
+                    }
+                    foreach (var a in scope.Auras) AddZoneMembers(EnemyAuraZones, a.Definition);
+                    if (scope.FleshRadius > 0) AddZoneMembers(EnemyAuraZones, FleshZone);
+                    if (scope.ChillStats is not null) AddZoneMembers(EnemyAuraZones, NearbyChillZone);
+                    if (scope.FlaskShockStats is not null) AddZoneMembers(EnemyAuraZones, NearbyFlaskShockZone);
+                    if (scope.TyrantResistance < 0) AddZoneMembers(EnemyAuraZones, TyrantCrownZone);
+                    if (scope.LightningEquals is not null) AddZoneMembers(EnemyAuraZones, DoryaniZone);
+                    if (scope.ZeroChaosResistance) AddZoneMembers(EnemyAuraZones, OriginalSinZone);
+                    if (scope.Malediction) AddZoneMembers(EnemyAuraZones, MaledictionZone);
+                    if (scope.LifeReserved > 0) AddZoneMembers(EnemyAuraZones, LifeReservationZone);
+                    if (scope.RamakoFireDotResist is not null) AddZoneMembers(EnemyAuraZones, RamakoZone);
+                    if (scope.SettlingAsh) AddZoneMembers(EnemyAuraZones, SettlingAshZone);
+                    if (scope.ChampionTauntRadius > 0) AddZoneMembers(EnemyAuraZones, ChampionTauntZone);
+                    if (scope.Maddening) AddZoneMembers(EnemyAuraZones, MaddeningPresenceZone);
+                    if (scope.TrackPresence) AddZoneMembers(EnemyAuraZones, PresenceZone);
+                    AddZoneMembers(EnemyAuraZones, BlindZone);
+                    AddZoneMembers(EnemyAuraZones, AegisBlindZone);
+                    if (scope.SolarisExposure < 0) AddZoneMembers(EnemyAuraZones, SolarisExposureZone);
+                    if (scope.NearbyExposures.Fire < 0) AddZoneMembers(EnemyAuraZones, NearbyFireExposureZone);
+                    if (scope.NearbyExposures.Cold < 0) AddZoneMembers(EnemyAuraZones, NearbyColdExposureZone);
+                    if (scope.NearbyExposures.Lightning < 0) AddZoneMembers(EnemyAuraZones, NearbyLightningExposureZone);
+                    if (scope.FortifyDamageTaken != 0) AddZoneMembers(EnemyAuraZones, FortifyTakenZone);
+                    foreach (var c in scope.Curses) AddZoneMembers(EnemyAuraZones, CurseZone + c.Aura.SkillId);
+                    foreach (var c in scope.FlaskCurses) AddZoneMembers(EnemyAuraZones, c.Effect == "Despair" ? FlaskDespairZone : FlaskVulnerabilityZone);
+                    foreach (var t in scope.SurveillanceTotems) AddZoneMembers(ZoneKind.SurveillanceTotems, t.Id);
+                    foreach (var mid in scope.SabotageMines) AddZoneMembers(ZoneKind.SabotageMines, mid);
+                    ids = affected.Count == 0 ? [] : [.. affected];
+                }
+                else
+                {
+                    ids = steps.Changed.Count == 0 ? [] : [.. steps.Changed];
+                }
                 steps.Changed.Clear();
             }
             var bytes = new List<byte>();
@@ -1125,9 +1284,16 @@ public static partial class Game
             foreach (uint id in ids)
             {
                 if (player.Area.Monsters.TryGetValue(id, out var m))
+                {
                     StepMonsterDebuffsLocked(player, scope, steps, id, m, now, bytes, counts);
+                    if (!m.Dead && m.Life > 0 && (m.PlayerAuras.Count > 0 || m.HasCurses || m.HasSourceValues))
+                        steps.Touched.Add(id);
+                    else
+                        steps.Touched.Remove(id);
+                }
                 else
                 {
+                    steps.Touched.Remove(id);
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
                     if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
                     if (player.Area.DormantMonsters.TryGetValue(id, out var dormant))

@@ -117,6 +117,32 @@ public static partial class EffectRules
         string Scaled(string from) => (Scale == 1 ? from : $"{from} x {Scale:0.######}") + (Fallback != 0 ? $" (else {Fallback:0.###})" : "");
     }
 
+    internal enum FactKind : byte
+    {
+        Dynamic,
+        LowLife, FullLife, AllEquippedElder, WasNotChilledBefore,
+        AreaIs, DuringFlask, HasBuff, ItemIs, WornSlot, SourceIs, SelfState, EnemyImmune, EnemyAvoids, Recently,
+    }
+
+    static (FactKind Kind, string? Arg) CompileFact(string fact) => fact switch
+    {
+        "low_life" => (FactKind.LowLife, null),
+        "full_life" => (FactKind.FullLife, null),
+        "all_equipped_elder" => (FactKind.AllEquippedElder, null),
+        "was_not_chilled_before" => (FactKind.WasNotChilledBefore, null),
+        _ when fact.StartsWith("area_is:", StringComparison.Ordinal) => (FactKind.AreaIs, fact[8..]),
+        _ when fact.StartsWith("during_flask:", StringComparison.Ordinal) => (FactKind.DuringFlask, fact[13..]),
+        _ when fact.StartsWith("has_buff:", StringComparison.Ordinal) => (FactKind.HasBuff, fact[9..]),
+        _ when fact.StartsWith("item_is:", StringComparison.Ordinal) => (FactKind.ItemIs, fact[8..]),
+        _ when fact.StartsWith("worn_slot:", StringComparison.Ordinal) => (FactKind.WornSlot, fact[10..]),
+        _ when fact.StartsWith("source_is:", StringComparison.Ordinal) => (FactKind.SourceIs, fact[10..]),
+        _ when fact.StartsWith("self_", StringComparison.Ordinal) => (FactKind.SelfState, fact[5..]),
+        _ when fact.StartsWith("enemy_immune:", StringComparison.Ordinal) => (FactKind.EnemyImmune, fact[13..]),
+        _ when fact.StartsWith("enemy_avoids:", StringComparison.Ordinal) => (FactKind.EnemyAvoids, fact[13..]),
+        _ when fact.StartsWith("recently:", StringComparison.Ordinal) => (FactKind.Recently, fact[9..]),
+        _ => (FactKind.Dynamic, null),
+    };
+
     /// <summary>One check of a rule: a fact of the event, or a number of the event held against bounds ("at_least",
     /// "at_most": values, worked out for the actor with the rule's other numbers). Checks of one group must all hold;
     /// the rule passes when any group does.</summary>
@@ -124,6 +150,8 @@ public static partial class EffectRules
     {
         internal Func<Player, CombatEvent, Source?, bool>? Predicate { get; init; }
         internal Counter? Count { get; init; }
+        internal FactKind Kind { get; init; }
+        internal string? Arg { get; init; }
         public int Group { get; init; }
         public Value? AtLeast { get; init; }
         public Value? AtMost { get; init; }
@@ -328,6 +356,10 @@ public static partial class EffectRules
     {
         public readonly int Identity = Interlocked.Increment(ref _nextTableIdentity);
         public readonly Live EmptyLive = new(empty: true);
+        public Rule[] NonCarrierRules { get; init; } = [];
+        public Dictionary<string, Rule[]> ByCarrierStatRules { get; init; } = [];
+        public Dictionary<string, Dictionary<string, Rule[]>> ByCarrierSourceKey { get; init; } = [];
+        public Dictionary<string, HashSet<string>?> CarrierSourceKeyFilter { get; init; } = [];
         public bool Global { get; init; }
         public int KindCount { get; init; }
         public ItemEffectRules Fast { get; init; } = null!;
@@ -991,6 +1023,12 @@ public static partial class EffectRules
     public static bool HasCarrierRules(string carrier) => Current().ByCarrier.ContainsKey(carrier);
     internal static bool HasCarrierRules(Player player, string carrier) => CurrentFor(player).ByCarrier.ContainsKey(carrier);
 
+    /// <summary>When every rule for <paramref name="carrier"/> matches an explicit <c>source_key</c>, returns the set of
+    /// matching keys so callers can skip constructing <see cref="Source"/> objects for non-matching entities. Returns null
+    /// when any rule for the carrier reads stats generically.</summary>
+    internal static HashSet<string>? SourceKeyFilterFor(Player player, string carrier) =>
+        CurrentFor(player).CarrierSourceKeyFilter.TryGetValue(carrier, out var filter) ? filter : null;
+
     /// <summary>Whether a loaded rule of this carrier is turned on by one of these stats.</summary>
     public static bool CarrierRuleFor(string carrier, Func<uint, int> get, string? name = null) => CarrierRuleFor(null, carrier, get, name);
     internal static bool CarrierRuleFor(Player? player, string carrier, Func<uint, int> get, string? name = null)
@@ -1098,10 +1136,43 @@ public static partial class EffectRules
                     foreach (var term in sumTerms)
                         if (term.Key != 0) skillChanceStats.Add(term.Key);
             }
-            table = new(revision, addedVersion, [.. rules],
-                rules.Where(r => r.Carrier is not null).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray()),
-                skillChanceStats)
+            var byCarrier = rules.Where(r => r.Carrier is not null).GroupBy(r => r.Carrier!).ToDictionary(g => g.Key, g => g.ToArray());
+            var nonCarrierRules = rules.Where(r => r.Carrier is null).ToArray();
+            var byCarrierStatRules = new Dictionary<string, Rule[]>(byCarrier.Count, StringComparer.Ordinal);
+            var byCarrierSourceKey = new Dictionary<string, Dictionary<string, Rule[]>>(byCarrier.Count, StringComparer.Ordinal);
+            var carrierSourceKeyFilter = new Dictionary<string, HashSet<string>?>(byCarrier.Count, StringComparer.Ordinal);
+            foreach (var (carrier, cRules) in byCarrier)
             {
+                List<Rule>? statOnly = null;
+                Dictionary<string, List<Rule>>? keyed = null;
+                for (int i = 0; i < cRules.Length; i++)
+                {
+                    var r = cRules[i];
+                    if (r.SourceKey is { } sk)
+                    {
+                        keyed ??= new(StringComparer.OrdinalIgnoreCase);
+                        if (!keyed.TryGetValue(sk, out var list)) keyed[sk] = list = [];
+                        list.Add(r);
+                    }
+                    else (statOnly ??= []).Add(r);
+                }
+                if (statOnly is not null) byCarrierStatRules[carrier] = [.. statOnly];
+                if (keyed is not null)
+                {
+                    var map = new Dictionary<string, Rule[]>(keyed.Count, StringComparer.OrdinalIgnoreCase);
+                    foreach (var (sk, list) in keyed) map[sk] = [.. list];
+                    byCarrierSourceKey[carrier] = map;
+                }
+                carrierSourceKeyFilter[carrier] = statOnly is null && keyed is not null
+                    ? new HashSet<string>(keyed.Keys, StringComparer.OrdinalIgnoreCase)
+                    : null;
+            }
+            table = new(revision, addedVersion, [.. rules], byCarrier, skillChanceStats)
+            {
+                NonCarrierRules = nonCarrierRules,
+                ByCarrierStatRules = byCarrierStatRules,
+                ByCarrierSourceKey = byCarrierSourceKey,
+                CarrierSourceKeyFilter = carrierSourceKeyFilter,
                 Global = !scoped,
                 KindCount = vocabulary.Actions.Count,
                 Fast = fast,
@@ -1173,7 +1244,8 @@ public static partial class EffectRules
                 bool not = text.StartsWith('!');
                 string fact = not ? text[1..] : text;
                 if (!IsValidFact(factsOf, fact, vocabulary)) throw new FormatException($"the event \"{whenName}\" has no fact \"{fact}\"");
-                return new(fact, not) { Group = group, Predicate = vocabulary.Conditions.GetValueOrDefault(fact) };
+                var (fk, farg) = CompileFact(fact);
+                return new(fact, not) { Group = group, Kind = fk, Arg = farg, Predicate = vocabulary.Conditions.GetValueOrDefault(fact) };
             }
             foreach (var property in item.EnumerateObject())
                 if (property.Name is not ("fact" or "not" or "at_least" or "at_most")) throw new FormatException($"a check has no \"{property.Name}\"");
@@ -1184,9 +1256,10 @@ public static partial class EffectRules
             {
                 if (!IsValidFact(factsOf, name, vocabulary)) throw new FormatException($"the event \"{whenName}\" has no fact \"{name}\"");
             }
+            var (cfk, cfarg) = low is null && high is null ? CompileFact(name) : (FactKind.Dynamic, null);
             return new(name, negated)
             {
-                Group = group, AtLeast = low, AtMost = high,
+                Group = group, AtLeast = low, AtMost = high, Kind = cfk, Arg = cfarg,
                 Predicate = vocabulary.Conditions.GetValueOrDefault(name),
                 Count = low is null && high is null ? null : CounterFor(name, factsOf, whenName, vocabulary),
             };
@@ -1418,8 +1491,10 @@ public static partial class EffectRules
             lists ??= new List<LiveRule>?[WhatNames.Length];
             (lists[(int)rule.When] ??= []).Add(liveRule);
         }
-        foreach (var rule in table.Rules)
+        var nonCarrier = table.NonCarrierRules;
+        for (int i = 0; i < nonCarrier.Length; i++)
         {
+            var rule = nonCarrier[i];
             if (rule.Always)
             {
                 Add(rule, 1, null);
@@ -1428,35 +1503,56 @@ public static partial class EffectRules
             {
                 // Live while any of its stats is there (or on an equipped skill for SumWithSkill); each term keeps the actor's own value.
                 bool any = false;
-                for (int i = 0; i < sum.Length; i++)
-                    if (get(sum[i].Key) != 0) { any = true; break; }
+                for (int j = 0; j < sum.Length; j++)
+                    if (get(sum[j].Key) != 0) { any = true; break; }
                 if (any)
                 {
                     var held = new int[sum.Length];
-                    for (int i = 0; i < sum.Length; i++) held[i] = get(sum[i].Key);
+                    for (int j = 0; j < sum.Length; j++) held[j] = get(sum[j].Key);
                     Add(rule, held[0], null, held);
                 }
-                else if (rule.SumWithSkill && skillHasStat is not null && sum.Any(t => skillHasStat(t.Key)))
-                    Add(rule, 0, null, new int[sum.Length], fromSkill: true);
+                else if (rule.SumWithSkill && skillHasStat is not null)
+                {
+                    for (int j = 0; j < sum.Length; j++)
+                        if (skillHasStat(sum[j].Key)) { Add(rule, 0, null, new int[sum.Length], fromSkill: true); break; }
+                }
             }
-            else if (rule.Carrier is null)
+            else
             {
                 if (get(rule.Key) is var own and not 0) Add(rule, own, null);
                 else if (rule.Chance.WithSkill && skillHasStat is not null && skillHasStat(rule.Key))
                     Add(rule, 0, null, fromSkill: true);
             }
-            else if (sources is not null)
-                foreach (var source in sources)
-                    if (source.Carrier == rule.Carrier && (rule.Only is null || rule.Only == source.Name)
-                        && (source.Standing || rule.When != What.Worn && !rule.Standing))
+        }
+        if (sources is { Count: > 0 })
+        {
+            for (int si = 0; si < sources.Count; si++)
+            {
+                var source = sources[si];
+                if (source.Name is { Length: > 0 } sname
+                    && table.ByCarrierSourceKey.TryGetValue(source.Carrier, out var byKey)
+                    && byKey.TryGetValue(sname, out var keyedRules))
+                {
+                    for (int ri = 0; ri < keyedRules.Length; ri++)
                     {
-                        if (rule.SourceKey is not null)
-                        {
-                            if (string.Equals(source.Name, rule.SourceKey, StringComparison.OrdinalIgnoreCase))
-                                Add(rule, 1, source);
-                        }
-                        else if (source.Get(rule.Key) is var held and not 0) Add(rule, held, source);
+                        var rule = keyedRules[ri];
+                        if ((rule.Only is null || rule.Only == source.Name)
+                            && (source.Standing || rule.When != What.Worn && !rule.Standing))
+                            Add(rule, 1, source);
                     }
+                }
+                if (table.ByCarrierStatRules.TryGetValue(source.Carrier, out var statRules))
+                {
+                    for (int ri = 0; ri < statRules.Length; ri++)
+                    {
+                        var rule = statRules[ri];
+                        if ((rule.Only is null || rule.Only == source.Name)
+                            && (source.Standing || rule.When != What.Worn && !rule.Standing)
+                            && source.Get(rule.Key) is var held and not 0)
+                            Add(rule, held, source);
+                    }
+                }
+            }
         }
         // No live rule and nothing kept from before: cache EmptyLive so Listens/Run stay O(1) without allocating.
         bool hadExisting = Lives.TryGetValue(player, out var existing);
@@ -1935,11 +2031,43 @@ public static partial class EffectRules
     static bool Holds(LiveRule live, int i, CombatEvent e, Player player)
     {
         var check = live.Rule.Checks[i];
-        if (!check.Counts) return (check.Predicate?.Invoke(player, e, live.Source) ?? Fact(check.Fact, e, player, live.Source, live.Rule)) != check.Not;
+        if (!check.Counts)
+        {
+            bool holds = check.Predicate is { } pred
+                ? pred(player, e, live.Source)
+                : check.Kind != FactKind.Dynamic
+                    ? EvalCompiledFact(check.Kind, check.Arg, e, player, live.Source, live.Rule)
+                    : Fact(check.Fact, e, player, live.Source, live.Rule);
+            return holds != check.Not;
+        }
         double n = Number(live, i, e, player);
         bool within = n >= live.Bounds![2 * i] && n <= live.Bounds[2 * i + 1];
         return within != check.Not;
     }
+
+    static bool EvalCompiledFact(FactKind kind, string? arg, CombatEvent e, Player player, Source? source, Rule? rule) => kind switch
+    {
+        FactKind.LowLife => Game.PlayerIsLowLife(player),
+        FactKind.FullLife => Game.PlayerIsFullLife(player),
+        FactKind.AllEquippedElder => Game.AllEquippedItemsAreElder(player),
+        FactKind.WasNotChilledBefore => e switch
+        {
+            ChargeEvent.Inflict inf => inf.WasNotChilledBefore,
+            HitLanded hl => hl.WasNotChilledBefore,
+            _ => false,
+        },
+        FactKind.AreaIs => Game.AreaMatchesKind(player, e, arg!),
+        FactKind.DuringFlask => Game.PlayerDuringFlask(player, arg!, source),
+        FactKind.HasBuff => Game.PlayerHasBuff(player, arg!),
+        FactKind.ItemIs => Game.ItemMatchesCheck(player, source, e, arg!),
+        FactKind.WornSlot => Game.MatchesWornSlot(player, source, arg!),
+        FactKind.SourceIs => Game.MatchesSourceSpec(player, source, rule, arg!),
+        FactKind.SelfState => Game.PlayerSelfState(player, arg!, e),
+        FactKind.EnemyImmune => Game.MonsterIsImmune(e.Monster, arg!),
+        FactKind.EnemyAvoids => Game.MonsterAvoids(player, e.Monster, arg!),
+        FactKind.Recently => Game.PlayerRecentEvent(player, arg!),
+        _ => false,
+    };
 
     // A check's number: a live count now, or a build-time one worked out with the rule (LiveRule.Counted).
     static double Number(LiveRule live, int i, CombatEvent e, Player player) =>
