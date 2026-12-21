@@ -1523,7 +1523,7 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   distance and waits for each (`IceNovaRing`); once released, the ring no longer depends on the player's action.
   Ordinary Ice Nova with level-one Spell Echo starts one ring per animation replay. Three 3.29.3c casts
   had two ring starts apiece, 542–546 ms apart, with the remaining repeat count falling from one to zero.
-  None incremented the internal ring counter.
+  None incremented the internal ring counter. Self-cast Frostbolt casting remains unverified.
   **Ice Nova of Frostbolts / Vortex on triggered Frostbolts (#2501).**
   `IceNova` (`0x141c02310`, stat `0x2169`) and `FrostBoltNova` / Vortex (`0x141bc7db0`, stat `0x2168`) find Frostbolts
   only by scanning the caster Actor's detached-actions vector `[Actor + 0x1e8..0x1f0]` for `ActionType` HASH16 `0x5e92`

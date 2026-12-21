@@ -48,6 +48,9 @@ public sealed record CooldownUseTicket(int Effect, int ActionToken, int Projecti
         return true;
     }
 
+    internal bool NeedsNativeRefresh => State?.NeedsNativeRefresh == true
+        || SharedUses.Any(u => u.State.NeedsNativeRefresh);
+
     internal void DeferNativeRefreshUntil(long frame)
     {
         State?.DeferNativeRefreshUntil(frame);

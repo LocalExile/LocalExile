@@ -397,7 +397,11 @@ public static partial class Game
                 advanceProjectiles: false, cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
         bool clientAction = actionToken.WillSelfAnnounce;
         ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
-        if (clientAction) DeferAnnouncedTriggerCooldown(player, ticket);
+        if (clientAction)
+        {
+            actionToken.AttachCooldown(ticket);
+            ScheduleDeferredNativeCooldownRefresh(player, ticket);
+        }
         release();
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, "CWDT cost"));

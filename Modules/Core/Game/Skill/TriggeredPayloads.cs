@@ -80,12 +80,14 @@ public static partial class Game
             if (ctx.Options.ActionToken is not { HasAction: true })
             {
                 bool lockstep = player.Connection.LockstepClient;
-                ushort sequence = NextLockstepSequence(player);
-                if (!lockstep) sequence &= 0x7fff;
+                ushort sequence = NextTriggeredActionSequence(player);
                 ctx.Options.ActionToken?.Bind(sequence);
-                ctx.Session.World(player.Id, InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
-                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
+                var action = InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
+                PublishTriggeredAction(player, ctx.Session, action,
                     $"0x01ce trigger casts Pact 0x{ctx.SkillId:x4} at {ctx.Aim}");
+                if (ctx.Options.ActionToken?.CooldownTicket is { } ticket)
+                    FinishAnnouncedTriggerCooldown(player, ctx.Session, ticket);
             }
             StartPact(ctx.Session, ctx.SkillId, ctx.Gem, ctx.Aim);
         };
@@ -454,14 +456,33 @@ public static partial class Game
     // Triggered projectile spells whose native action spawns their own projectiles (Frostbolt, Spark, Fireball, etc.)
     // announce 0x01ce (triggered: true) so the client creates and detaches its native projectile action — which Ice Nova
     // of Frostbolts (0x141c02310) and Vortex (0x141bc7db0) require in [Actor + 0x1e8..0x1f0] to expand on triggered bolts.
-    static void DeferAnnouncedTriggerCooldown(Player player, CooldownUseTicket ticket)
+    // Defer lockstep cooldown reconciliation (0x02bc) past the frame that writes the announced 0x01ce so the client
+    // consumes the native skill use first; only schedule the next-frame timer when a refresh is actually dirty.
+    static void ScheduleDeferredNativeCooldownRefresh(Player player, CooldownUseTicket ticket)
     {
         if (!player.Connection.LockstepClient || !InAreaFrame(player)) return;
         ticket.DeferNativeRefreshUntil(player.Connection.ServerFrame + 1);
-        AfterSeconds(player, 0, () =>
-        {
-            if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
-        });
+        if (ticket.NeedsNativeRefresh)
+            AfterSeconds(player, 0, () =>
+            {
+                if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+            });
+    }
+
+    static void PublishTriggeredAction(Player player, ProjectileSession session, byte[] action, string log)
+    {
+        if (player.Connection.LockstepClient && InAreaFrame(player))
+            _ = SendWorldRecord(player, player.Id, action, log);
+        else
+            session.Enqueue(() => SendWorldRecord(player, player.Id, action, log));
+    }
+
+    static void FinishAnnouncedTriggerCooldown(Player player, ProjectileSession session, CooldownUseTicket ticket)
+    {
+        if (player.Connection.LockstepClient && InAreaFrame(player))
+            ScheduleDeferredNativeCooldownRefresh(player, ticket);
+        else if (ticket.NeedsNativeRefresh)
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
 
     static Action? PrepareProjectileRoute(TriggerPayloadContext ctx)
@@ -477,14 +498,44 @@ public static partial class Game
             && SkillsFor(ctx.Player).IsSpell(ctx.Gem.Effect);
         if (clientSpell && ctx.Options.ActionToken is { HasAction: false } pendingToken)
             pendingToken.MarkSelfAnnounced();
-        ProjectileUse? Build(bool clientPredicted, ushort sequence)
+        void EmitAction(ushort sequence)
         {
+            var player = ctx.Player;
+            bool lockstep = player.Connection.LockstepClient;
+            ctx.Options.ActionToken?.Bind(sequence);
+            var action = InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
+                origin: ctx.BrandOrigin, sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
+            PublishTriggeredAction(player, ctx.Session, action,
+                $"0x01ce trigger casts projectile 0x{ctx.SkillId:x4} at {ctx.Aim}");
+            if (ctx.Options.ActionToken?.CooldownTicket is { } ticket)
+                FinishAnnouncedTriggerCooldown(player, ctx.Session, ticket);
+        }
+        ProjectileUse? Build(out Action? announce)
+        {
+            announce = null;
+            bool willPredict = clientSpell;
+            ushort sequence = 0;
+            bool emitNewAction = false;
+            if (clientSpell)
+            {
+                if (ctx.Options.ActionToken is { HasAction: true } existing)
+                {
+                    if (ctx.BrandOrigin is null) sequence = existing.Sequence;
+                    else willPredict = false;
+                }
+                else
+                {
+                    sequence = NextTriggeredActionSequence(ctx.Player);
+                    emitNewAction = true;
+                }
+            }
             var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
             var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, weaponHand: null,
                 from: ctx.BrandOrigin, sacrifice: sacrifice,
                 additionalArrows: TakeMinionArrows(ctx.Player, MinionArrowsFor(ctx.Player, ctx.Gem.Effect)));
             if (ctx.Options.ClientDrawnVolley)
-                use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, sequence, 0);
+                use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, sequence, 0,
+                    customOrigin: ctx.BrandOrigin is not null);
             if (ctx.AllowDead && use.CanEmit is not null)
                 use = use with { CanEmit = Valid };
             var offense = (ProjectileOffense)use.Payload!;
@@ -497,7 +548,12 @@ public static partial class Game
                 };
                 offense = offense with { SkillStats = updated };
             }
-            bool predicted = clientPredicted && offense.ClientPredicted;
+            bool predicted = willPredict && offense.ClientPredicted;
+            if (predicted && emitNewAction)
+            {
+                ushort emitSequence = sequence;
+                announce = () => EmitAction(emitSequence);
+            }
             return use with
             {
                 Sequence = predicted ? sequence : use.Sequence,
@@ -509,21 +565,6 @@ public static partial class Game
                 }
             };
         }
-        (bool Predicted, ushort Sequence) AnnounceIfNeeded()
-        {
-            if (!clientSpell) return (false, 0);
-            if (ctx.Options.ActionToken is { HasAction: true } existing)
-                return ctx.BrandOrigin is null ? (true, existing.Sequence) : (false, (ushort)0);
-            var player = ctx.Player;
-            bool lockstep = player.Connection.LockstepClient;
-            ushort sequence = NextLockstepSequence(player);
-            if (!lockstep) sequence &= 0x7fff;
-            ctx.Options.ActionToken?.Bind(sequence);
-            ctx.Session.World(player.Id, InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
-                origin: ctx.BrandOrigin, sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
-                $"0x01ce trigger casts projectile 0x{ctx.SkillId:x4} at {ctx.Aim}");
-            return (true, sequence);
-        }
         if (ctx.Options.ImmediateProjectileRelease)
             return () =>
             {
@@ -532,9 +573,9 @@ public static partial class Game
                     ctx.Options.ReleaseCompleted?.Invoke(false);
                     return;
                 }
-                var (predicted, sequence) = AnnounceIfNeeded();
-                if (Build(predicted, sequence) is { } use)
+                if (Build(out var announce) is { } use)
                 {
+                    announce?.Invoke();
                     ctx.Session.ReleaseNow(use);
                     ctx.Options.ReleaseCompleted?.Invoke(true);
                 }
@@ -542,9 +583,12 @@ public static partial class Game
             };
         return () =>
         {
-            if (!Valid()) return;
-            var (predicted, sequence) = AnnounceIfNeeded();
-            ctx.Session.Schedule(ctx.Session.Runtime.Now, Valid, () => Build(predicted, sequence));
+            Action? announce = null;
+            ctx.Session.Schedule(ctx.Session.Runtime.Now, Valid, () =>
+            {
+                announce = null;
+                return Build(out announce);
+            }, () => announce?.Invoke());
         };
     }
 

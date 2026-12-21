@@ -134,8 +134,8 @@ public static partial class Game
         for (int botIndex = 0; botIndex < positions.Count; botIndex++)
         {
             var pos = positions[botIndex];
-            // Only the first bot announces a client 0x01ce projectile action; a second same-tick 0x01ce for the
-            // same skill fails Actor::ConsumeSkillUse on cooldown-gated triggers, so later bots stay server-drawn.
+            // Only the first bot announces a client 0x01ce projectile action; later bots stay server-drawn so
+            // same-tick triggerbot casts do not announce a second player action for the same skill.
             var botOptions = botIndex == 0
                 ? singleOptions
                 : (singleOptions ?? DefaultTriggerPayloadOptions) with { ActionToken = null, AllowClientProjectileAction = false };

@@ -161,15 +161,20 @@ public static partial class Game
                     out ticket, null, true, null, source.Id, Current, reserveAttack: false,
                     triggered: true, advanceProjectiles: false) || ticket?.TryExecute(player, gem.Effect) != true) continue;
             ticket.CommitNativeUse(player, source.Id);
-            if (!TriggerGuardSpell(player, gem))
+            if (actionToken.WillSelfAnnounce)
             {
-                DeferAnnouncedTriggerCooldown(player, ticket);
-                ushort sequence = TriggeredActionSequence(player);
+                actionToken.AttachCooldown(ticket);
+                ScheduleDeferredNativeCooldownRefresh(player, ticket);
+            }
+            else if (!TriggerGuardSpell(player, gem))
+            {
+                ScheduleDeferredNativeCooldownRefresh(player, ticket);
+                ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
                 var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
                     sequence: sequence,
                     flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-                session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Focus triggers socketed spell"));
+                PublishTriggeredAction(player, session, action, "0x01ce Focus triggers socketed spell");
             }
             release();
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))

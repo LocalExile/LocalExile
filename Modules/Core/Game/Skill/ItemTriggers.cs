@@ -509,15 +509,20 @@ public static partial class Game
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
             bool lockstep = player.Connection.LockstepClient;
-            bool clientAction = announce || actionToken.WillSelfAnnounce;
+            bool selfAnnounce = actionToken.WillSelfAnnounce;
+            bool clientAction = announce || selfAnnounce;
             ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: !clientAction || !lockstep);
-            if (clientAction) DeferAnnouncedTriggerCooldown(player, ticket);
-            if (announce)
+            if (selfAnnounce)
             {
-                ushort sequence = NextLockstepSequence(player);
-                if (!lockstep) sequence &= 0x7fff;
+                actionToken.AttachCooldown(ticket);
+                ScheduleDeferredNativeCooldownRefresh(player, ticket);
+            }
+            else if (announce)
+            {
+                ScheduleDeferredNativeCooldownRefresh(player, ticket);
+                ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
-                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
+                PublishTriggeredAction(player, session, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
                     $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");
                 if (!lockstep || ticket.CooldownReset) session.Enqueue(() => SendNativeCooldownRefresh(player));
