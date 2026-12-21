@@ -257,6 +257,56 @@ public sealed class WalkGrid
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public byte WalkAt(int x, int y) => (byte)(RawAt(x, y) & 0x0f);
 
+    /// <summary>Populates bit-packed walkable flags (<c>walk &gt;= 2</c>) and initializes <paramref name="depth"/>
+    /// (<c>255</c> for walkable, <c>0</c> for blocked), skipping uniform blocked tiles in O(1).</summary>
+    public int FillWalkableMask(ulong[] walkBits, byte[] depth)
+    {
+        int w = Width, h = Height, tw = TileWidth, th = TileHeight;
+        int walkableCount = 0;
+        for (int ty = 0; ty < th; ty++)
+        {
+            int by = ty * 23;
+            int rowSpan = Math.Min(23, h - by);
+            for (int tx = 0; tx < tw; tx++)
+            {
+                int ti = ty * tw + tx;
+                var block = _tiles[ti];
+                int bx = tx * 23;
+                int colSpan = Math.Min(23, w - bx);
+                if (block is null)
+                {
+                    if ((_uniform[ti] & 0x0f) < 2) continue;
+                    for (int ly = 0; ly < rowSpan; ly++)
+                    {
+                        int rowStart = (by + ly) * w + bx;
+                        Array.Fill(depth, byte.MaxValue, rowStart, colSpan);
+                        for (int lx = 0; lx < colSpan; lx++)
+                        {
+                            int idx = rowStart + lx;
+                            walkBits[idx >> 6] |= 1UL << idx;
+                        }
+                    }
+                    walkableCount += rowSpan * colSpan;
+                    continue;
+                }
+                for (int ly = 0; ly < rowSpan; ly++)
+                {
+                    int rowStart = (by + ly) * w + bx;
+                    int bRow = ly * 23;
+                    for (int lx = 0; lx < colSpan; lx++)
+                    {
+                        if ((block[bRow + lx] & 0x0f) < 2) continue;
+                        int idx = rowStart + lx;
+                        depth[idx] = byte.MaxValue;
+                        walkBits[idx >> 6] |= 1UL << idx;
+                        walkableCount++;
+                    }
+                }
+            }
+        }
+        return walkableCount;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public byte ProjectileAt(int x, int y) => (byte)(RawAt(x, y) >> 4);
 

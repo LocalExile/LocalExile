@@ -2036,8 +2036,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // QuestRoomObjects' and DoorBarriers' cells.
     public volatile IReadOnlySet<(int X, int Y)> Barrier = new HashSet<(int X, int Y)>();
 
-    sealed class DoorLayers(IEnumerable<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)> sight)
-        : HashSet<(int X, int Y)>(walk)
+    sealed class DoorLayers(int capacity, IReadOnlySet<(int X, int Y)> sight)
+        : HashSet<(int X, int Y)>(capacity)
     {
         public IReadOnlySet<(int X, int Y)> Sight { get; } = sight;
     }
@@ -2046,17 +2046,34 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public void UpdateBarrier()
     {
-        var quest = QuestRoomObjects.Values.SelectMany(o => o.Cells);
-        var walk = quest.Concat(DoorBarriers.Values.SelectMany(c => c));
+        int questCount = 0;
+        foreach (var o in QuestRoomObjects.Values) questCount += o.Cells.Count;
+        int walkTotal = questCount;
+        foreach (var c in DoorBarriers.Values) walkTotal += c.Count;
         if (SightDoorBarriers.Count == 0)
         {
-            Barrier = walk.ToHashSet();
+            var walk = new HashSet<(int X, int Y)>(walkTotal);
+            foreach (var o in QuestRoomObjects.Values) walk.UnionWith(o.Cells);
+            foreach (var c in DoorBarriers.Values) walk.UnionWith(c);
+            Barrier = walk;
             return;
         }
-        var sight = quest.ToHashSet();
+        int sightTotal = questCount;
         foreach (var (id, cells) in DoorBarriers)
+            sightTotal += SightDoorBarriers.TryGetValue(id, out var custom) ? custom.Count : cells.Count;
+        var sight = new HashSet<(int X, int Y)>(sightTotal);
+        var layers = new DoorLayers(walkTotal, sight);
+        foreach (var o in QuestRoomObjects.Values)
+        {
+            layers.UnionWith(o.Cells);
+            sight.UnionWith(o.Cells);
+        }
+        foreach (var (id, cells) in DoorBarriers)
+        {
+            layers.UnionWith(cells);
             sight.UnionWith(SightDoorBarriers.TryGetValue(id, out var custom) ? custom : cells);
-        Barrier = new DoorLayers(walk, sight);
+        }
+        Barrier = layers;
     }
     // The player's attacks: the next time one may start (Clock seconds). The client repeats 0x24 while the button is held.
     public double NextAttackAt;
