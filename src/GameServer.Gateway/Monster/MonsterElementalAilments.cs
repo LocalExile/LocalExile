@@ -1546,7 +1546,7 @@ public sealed class MonsterElementalAilments
             bool had = shown.TryGetValue(kind, out var old);
             // Only a freeze is sent with a timer (as MonsterIgnites.BuffUntil): a longer one of the same magnitude keeps it on.
             double until = kind == Kind.Freeze && magnitude > 0 && Remaining(kind, now) is > 0 and var left
-                ? now + left / Math.Max(1, expiryRate) : double.PositiveInfinity;
+                ? now + left / expiryRate : double.PositiveInfinity;
             if (had ? old.Magnitude == magnitude && old.Spread == radius && !TimerEndsEarly(old.Until, until, now)
                 : magnitude == 0) continue;
             uint source = magnitude > 0 ? Active(kind, now).MaxBy(e => e.Magnitude)?.Source ?? 0 : 0;
@@ -1564,8 +1564,7 @@ public sealed class MonsterElementalAilments
     }
 
     /// <summary>Whether a buff whose timer runs out at <paramref name="shown"/> is due another, its effect lasting until
-    /// <paramref name="until"/>: near its end only for a gain worth a message, as a source hit again and again moves the
-    /// end each time.</summary>
-    public static bool TimerEndsEarly(double shown, double until, double now) =>
-        shown <= now ? until > now : shown - now < 1 && until - shown > .25;
+    /// <paramref name="until"/>: only near its end and for a gain worth a message, as a source hit again and again moves
+    /// the end each time.</summary>
+    public static bool TimerEndsEarly(double shown, double until, double now) => shown - now < 1 && until - shown > .25;
 }

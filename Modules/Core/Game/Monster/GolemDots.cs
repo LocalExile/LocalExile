@@ -548,6 +548,15 @@ public static partial class Game
         ushort row, uint source, double seconds, ushort stacks = 1) =>
         ShowDot(player, golem.Id, ref shown, ref shownSource, new(row, source, Stacks: stacks, U68: Buff.Seconds(seconds)));
 
+    // Records the timer as SendDotBuffLocked does, so the next tick does not send the buff again.
+    static void ShowGolemIgniteLocked(Player player, GolemState.Golem golem, uint source, double now)
+    {
+        var set = golem.Monster.Ignites;
+        ShowDot(player, golem.Id, ref set.Buff, ref set.BuffSource, new Buff(IgnitedBuffRow, source, Stacks: 1,
+            U68: Buff.Seconds(set.RemainingBase(now))) { ExpiryRate = set.ExpiryRate });
+        (set.BuffUntil, set.BuffVisual) = (set.Until, null);
+    }
+
     /// <summary>Shows the moved sets once on their new actor, using only their remaining absolute lifetimes.</summary>
     public static void PresentTransferredGolemDotBuffsLocked(Player player, GolemState.Golem golem, double now)
     {
@@ -555,8 +564,7 @@ public static partial class Game
         if (m.Ignites.Until > now)
         {
             uint source = m.Ignites.BuffSource != 0 ? m.Ignites.BuffSource : player.Id;
-            ShowGolemDotBuffLocked(player, golem, ref m.Ignites.Buff, ref m.Ignites.BuffSource, IgnitedBuffRow, source,
-                m.Ignites.Until - now);
+            ShowGolemIgniteLocked(player, golem, source, now);
         }
         if (m.Bleeds.Until > now && LabyrinthTrials.BleedingBuffRow is ushort bleedRow)
         {
@@ -623,7 +631,7 @@ public static partial class Game
         if (WatchesItemEvent(golem, GearCondition.BeenIgnited))
             MinionItemEvents.GetOrCreateValue(golem).Record(StatConditions.BeenIgnited, now);
         ignites.BuffSource = attacker;
-        ShowGolemDotBuffLocked(player, golem, ref ignites.Buff, ref ignites.BuffSource, IgnitedBuffRow, attacker, seconds);
+        ShowGolemIgniteLocked(player, golem, attacker, now);
     }
 
     /// <summary>Applies damaging ailments from an accepted hostile contact to the golem.</summary>

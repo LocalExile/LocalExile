@@ -1715,9 +1715,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   "largest" follows the shock calculator (not verified). Every living hostile monster that can be ignited, in reach of
   one (corpses included, `MonsterIgnites.Spreads`), burns with the strongest at its damage per second until it ends
   (`MonsterIgnites.Proliferated`); the copy competes with its own ignites, does not spread and is not a new ignite.
-  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner. The buff is sent
-  again when its radius changes, and once within a second of its timer's end when the monster burns on. A killing hit's ignite is not put on
-  the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
+  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner (a minion's: its
+  player). The buff is sent again when its radius changes, and within a second of its timer's end when the monster burns
+  on past it. A killing hit's ignite is not put on the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
   (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the

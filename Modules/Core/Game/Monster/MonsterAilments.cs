@@ -1151,7 +1151,10 @@ public static partial class Game
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
-            ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by: best.Value.Owner ?? player);
+            // A minion's ignite names no owner: its monster's buff has the minion's player.
+            var by = best.Value.Owner ?? (area.Monsters.TryGetValue(from, out var burning)
+                ? AreaPlayer(player, burning.Ignites.BuffSource) : null) ?? player;
+            ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by);
         }
     }
 
@@ -2195,7 +2198,7 @@ public static partial class Game
             if (!ailments.ShownVisuals.TryGetValue(kind, out var art) || art.Source != source || !spreadOnly && by is not null)
                 art = ailments.ShownVisuals[kind] = (source, by is null ? null : AilmentArtVisual(by,
                     kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
-            SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now), art.Visual, spread);
+            SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now), art.Visual, spread, ailments.ExpiryRate);
         }
     }
 
@@ -2246,12 +2249,12 @@ public static partial class Game
         ushort? visual = null) => SetAilmentBuff(player, id, kind, magnitude, source, seconds, visual, spread: 0);
 
     public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds,
-        ushort? visual, int spread)
+        ushort? visual, int spread, double expiryRate = 1)
     {
         player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
         player.Area.Buffs.Set(id, new Buff((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],
             U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: visual, AuraSource: spread > 0)
-            { AuraRadius = AuraRadiusByte(spread) });
+            { AuraRadius = AuraRadiusByte(spread), ExpiryRate = expiryRate });
     }
 
     /// <summary>A proliferation radius in cells as AddBuff's aura radius byte (1..255).</summary>

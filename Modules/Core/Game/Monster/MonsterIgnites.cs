@@ -119,9 +119,9 @@ public static partial class Game
         if (set.Buff is ushort shown && (wasAura != aura > 0 || wasAura && (shown != row || set.BuffSource != source)))
             player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: wasAura);
         ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
-            Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura) });
+            Visual: visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura), ExpiryRate = set.ExpiryRate });
         set.BuffAura = aura;
-        set.BuffUntil = set.TimerEnd(now);
+        set.BuffUntil = set.Until;
         set.BuffVisual = visual;
     }
 
@@ -133,9 +133,8 @@ public static partial class Game
     {
         var set = m.Ignites;
         if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
-        // The end first: RemainingBase reads every ignite.
-        bool endsEarly = set.BuffUntil - now < 1
-            && MonsterElementalAilments.TimerEndsEarly(set.BuffUntil, set.TimerEnd(now), now);
+        // Until reads every ignite, so only near the timer's end.
+        bool endsEarly = set.BuffUntil - now < 1 && MonsterElementalAilments.TimerEndsEarly(set.BuffUntil, set.Until, now);
         if (!endsEarly && set.AuraRadius(now) == set.BuffAura) return;
         SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
     }
