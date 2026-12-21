@@ -59,8 +59,8 @@ public static partial class Game
     const int GroundItemViewCells = RelevanceTileRadius * TileSize + TileSize / 2;
 
     /// <summary>How far from the player, in cells along each axis, ground items stay on their client: receives the radius
-    /// (<see cref="GroundItemViewCells"/>) and returns the one to use. Asked every frame; a change shows fully from the
-    /// next area. Null is the game's.</summary>
+    /// (<see cref="GroundItemViewCells"/>) and returns the one to use. Asked every frame; a change
+    /// shows or hides what lies between the two at once. Null is the game's.</summary>
     public static Func<Player, int, int>? GroundItemViewCellsHook { get; set; }
 
     static int GroundItemViewCellsOf(Func<Player, int, int> hook, Player player)
@@ -68,7 +68,7 @@ public static partial class Game
         try { return Math.Max(0, hook(player, GroundItemViewCells)); }
         catch (Exception ex)
         {
-            Console.WriteLine($"[events] Game.GroundItemViewCellsHook failed: {ex.Message}");
+            GameServer.Core.Diagnostics.HookFailures.Report("Game.GroundItemViewCellsHook", null, ex.Message);
             return GroundItemViewCells;
         }
     }

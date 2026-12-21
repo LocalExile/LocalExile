@@ -73,7 +73,7 @@ public static class Progression
                 double changed = hook(playerLevel, effMonster, penalty);
                 if (double.IsFinite(changed)) penalty = changed;
             }
-            catch (Exception ex) { Console.WriteLine($"[events] Progression.LevelDifferencePenaltyHook failed: {ex.Message}"); }
+            catch (Exception ex) { Diagnostics.HookFailures.Report("Progression.LevelDifferencePenaltyHook", null, ex.Message); }
         }
         double highDiv = playerLevel >= 95 ? HighLevelPenalty[Math.Min(playerLevel, 99) - 95] : 1;
         if (playerLevel >= 95) penalty /= (1 + 0.1 * (playerLevel - 94)) * highDiv;

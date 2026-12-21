@@ -91,9 +91,9 @@ public sealed class ItemDrops
 
     const double MaxTierPicks = 1_000_000;
 
-    /// <summary>The most a kill's currency result is multiplied by "more currency" and the party's share together, so a
-    /// huge <see cref="DropWeights.CurrencyMore"/> cannot schedule an unbounded number of extra rolls.</summary>
-    const double MaxCurrencyScale = 1_000;
+    /// <summary>The most rolls one currency result of a kill makes, its own, "more currency"'s and the party's together, so
+    /// a huge <see cref="DropWeights.CurrencyMore"/> cannot schedule an unbounded number of extra ones.</summary>
+    const int MaxCurrencyScale = 1_000;
 
     static double TierPicks(TieredPick pick, double rarityFactor)
     {
@@ -102,7 +102,7 @@ public sealed class ItemDrops
         try { picks = hook(pick, rarityFactor); }
         catch (Exception ex)
         {
-            Console.WriteLine($"[events] ItemDrops.TierPicksHook failed for {pick}: {ex.Message}");
+            GameServer.Core.Diagnostics.HookFailures.Report("ItemDrops.TierPicksHook", pick.ToString(), ex.Message);
             return 1;
         }
         return double.IsFinite(picks) && picks > 0 ? Math.Min(picks, MaxTierPicks) : 1;
@@ -120,22 +120,28 @@ public sealed class ItemDrops
         static bool Usable((double BaseWeight, double Weight) e) =>
             double.IsFinite(e.Weight) && e.Weight > 0 && double.IsFinite(e.BaseWeight) && e.BaseWeight > 0;
         int[] order = [.. Enumerable.Range(0, entries.Count).Where(i => Usable(entries[i])).OrderBy(i => entries[i].BaseWeight)];
-        double total = 0;
+        double total = 0, scale = 1;
         foreach (int i in order) total += entries[i].Weight;
-        if (!(total > 0) || !double.IsFinite(total)) return result;
+        if (!double.IsFinite(total))
+        {
+            // Finite weights whose sum is not: only their proportions count.
+            scale = order.Max(i => entries[i].Weight);
+            total = order.Sum(i => entries[i].Weight / scale);
+        }
+        if (!(total > 0)) return result;
         double rarer = 0, before = 0;
         for (int start = 0; start < order.Length;)
         {
             // Each tier takes at least its first entry, so the scan always moves on.
             int end = start + 1;
-            double tier = entries[order[start]].Weight;
+            double tier = entries[order[start]].Weight / scale;
             for (; end < order.Length && entries[order[end]].BaseWeight == entries[order[start]].BaseWeight; end++)
-                tier += entries[order[end]].Weight;
+                tier += entries[order[end]].Weight / scale;
             rarer += tier;
             // The chance that one of the picks is this rare or rarer.
             double upTo = end == order.Length ? 1 : 1 - Math.Pow(Math.Max(0, 1 - rarer / total), picks);
             for (int i = start; i < end; i++)
-                result[order[i]] = Math.Max(0, upTo - before) * entries[order[i]].Weight / tier;
+                result[order[i]] = Math.Max(0, upTo - before) * (entries[order[i]].Weight / scale) / tier;
             before = upTo;
             start = end;
         }
@@ -1326,10 +1332,13 @@ public sealed class ItemDrops
                             double moreExtra = Math.Max(0.0, currencyMore - 1.0);
                             double partyExtra = Math.Max(0.0, totalCurrencyScale - 1.0 - moreExtra);
                             int moreRolls = (int)Math.Floor(moreExtra) + (rng.NextDouble() < moreExtra - Math.Floor(moreExtra) ? 1 : 0);
+                            // Each part rounds up on its own: together they keep to the limit.
+                            moreRolls = Math.Min(moreRolls, MaxCurrencyScale - 1);
                             for (int ex = 0; ex < moreRolls; ex++)
                                 if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity, rarityFactor: chances.RarityFactor) is { } extraCur)
                                     drops.Add(extraCur);
                             int partyRolls = partyExtra > 0 ? (int)Math.Floor(partyExtra) + (rng.NextDouble() < partyExtra - Math.Floor(partyExtra) ? 1 : 0) : 0;
+                            partyRolls = Math.Min(partyRolls, MaxCurrencyScale - 1 - moreRolls);
                             for (int ex = 0; ex < partyRolls; ex++)
                                 if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity, skipIgnoreQuantBonus: true, rarityFactor: chances.RarityFactor) is { } extraCur)
                                     drops.Add(extraCur);
@@ -1537,7 +1546,8 @@ public sealed class ItemDrops
             drops.Add(new Drop(item, eqType));
         }
         for (int i = 0; i < currencyCount; i++)
-            if (CurrencyDrop(level, rng, weights: null, context: ctx) is { } cur) drops.Add(cur);
+            if (CurrencyDropWithWeight(level, rng, null, ctx, null, TierPicks(TieredPick.Currency, chances.RarityFactor)) is { } cur)
+                drops.Add(cur.Drop);
         // Weighted boss overlays (without explicit Chance) compete proportionally against stock weight 100.
         if (state.BossOverlays.Count > 0)
         {
@@ -1644,11 +1654,15 @@ public sealed class ItemDrops
     }
 
     public (Drop Drop, double Weight)? CurrencyDropWithWeight(int level, Random rng, DropWeights? weights = null,
-        DropContext? context = null, Func<ItemCatalog.BaseType, bool>? accepts = null)
+        DropContext? context = null, Func<ItemCatalog.BaseType, bool>? accepts = null) =>
+        CurrencyDropWithWeight(level, rng, weights, context, accepts, picks: 1);
+
+    (Drop Drop, double Weight)? CurrencyDropWithWeight(int level, Random rng, DropWeights? weights,
+        DropContext? context, Func<ItemCatalog.BaseType, bool>? accepts, double picks)
     {
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.MonsterKill);
-        if (PickCurrency(state, level, rng, weights, in ctx, accepts) is not { } picked) return null;
+        if (PickCurrency(state, level, rng, weights, in ctx, accepts, picks: picks) is not { } picked) return null;
         var item = ItemCatalog.Create(picked.Type) with
         {
             StackSize = ClampStack(picked.Type, picked.StackSize),

@@ -133,7 +133,7 @@ public sealed partial class UniqueCatalog
                     try { weight = hook(definition.Name, group.Options[i], weight); }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"[events] UniqueCatalog.RollWeightHook failed for {definition.Name} {group.Options[i]}: {ex.Message}");
+                        GameServer.Core.Diagnostics.HookFailures.Report("UniqueCatalog.RollWeightHook", $"{definition.Name} {group.Options[i]}", ex.Message);
                     }
                 }
                 if (weight <= 0) continue;

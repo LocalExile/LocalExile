@@ -99,7 +99,7 @@ public static class MutatedUniqueCatalog
         try { return hook(modId); }
         catch (Exception ex)
         {
-            Console.WriteLine($"[events] MutatedUniqueCatalog.AllowRetiredHook failed for {modId}: {ex.Message}");
+            GameServer.Core.Diagnostics.HookFailures.Report("MutatedUniqueCatalog.AllowRetiredHook", modId, ex.Message);
             return false;
         }
     }
@@ -112,18 +112,23 @@ public static class MutatedUniqueCatalog
     /// <summary>Gives a unique these Foulborn pairs in place of world.db's until the result is disposed or
     /// <paramref name="owner"/> unloads (<see cref="GameEventOwners"/>); none means it has no Foulborn version. The last
     /// one registered for a name counts. <paramref name="ranges"/> are the rolls of Foulborn modifiers that differ from
-    /// the modifiers' own; neither end may be <see cref="int.MaxValue"/>,
-    /// whose inclusive roll would overflow.</summary>
+    /// the modifiers' own; neither end may be <see cref="int.MaxValue"/>, whose inclusive roll would overflow, and one for
+    /// an implicit (<see cref="UniqueCatalog.RollRange.Implicit"/>) is not used: Foulborn modifiers are explicits.</summary>
     public static IDisposable RegisterOverlay(string owner, string uniqueName, IEnumerable<(string Original, string Foulborn)> pairs,
         IEnumerable<UniqueCatalog.RollRange>? ranges = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(uniqueName);
+        ArgumentNullException.ThrowIfNull(pairs);
+        (string Original, string Foulborn)[] own = [.. pairs];
+        foreach (var (original, foulborn) in own)
+            if (string.IsNullOrWhiteSpace(original) || string.IsNullOrWhiteSpace(foulborn))
+                throw new ArgumentException($"{uniqueName}: a pair without a modifier id (\"{original}\", \"{foulborn}\").", nameof(pairs));
         UniqueCatalog.RollRange[] rolls = [.. ranges ?? []];
         foreach (var range in rolls)
             if (Math.Max(range.Min, range.Max) == int.MaxValue)
                 throw new ArgumentOutOfRangeException(nameof(ranges), $"{range.Mod}[{range.Stat}]: {range.Min} to {range.Max}");
-        var overlay = new Overlay(Interlocked.Increment(ref _nextOverlay), UniqueCatalog.NameKey(uniqueName), [.. pairs], rolls);
+        var overlay = new Overlay(Interlocked.Increment(ref _nextOverlay), UniqueCatalog.NameKey(uniqueName), own, rolls);
         ImmutableInterlocked.Update(ref _overlays, list => list.Add(overlay));
         return GameEventOwners.Own(owner, new Undo(() => ImmutableInterlocked.Update(ref _overlays, list => list.Remove(overlay))));
     }
@@ -142,7 +147,7 @@ public static class MutatedUniqueCatalog
     }
 
     static (int Min, int Max)? RangeOf(Overlay? overlay, ModCatalog.Mod mod, int stat) =>
-        !mod.RangeOverridden(stat) && overlay?.Ranges.FirstOrDefault(r => r.Mod == mod.Id && r.Stat == stat) is { } own
+        !mod.RangeOverridden(stat) && overlay?.Ranges.FirstOrDefault(r => !r.Implicit && r.Mod == mod.Id && r.Stat == stat) is { } own
             ? (own.Min, own.Max) : null;
 
     sealed class Undo(Action undo) : IDisposable

@@ -926,7 +926,8 @@ public sealed class MonsterIgnites
         if (active.Count > 0)
         {
             corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, active.Max(i => i.Until));
-            corpse = active.Where(i => i.Spread > 0 && !i.Proliferated).ToList();
+            // Copies too: only those that may spread on have a radius (ProliferatedCopiesSpread), asked again as they spread.
+            corpse = active.Where(i => i.Spread > 0).ToList();
         }
         active.Clear();
         carry = 0;

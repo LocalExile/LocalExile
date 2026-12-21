@@ -728,7 +728,7 @@ public sealed class SkillCatalog
         try { return Math.Max(1, hook(id, level, ms)); }
         catch (Exception ex)
         {
-            Console.WriteLine($"[events] SkillCatalog.CooldownHook failed for {id}: {ex.Message}");
+            GameServer.Core.Diagnostics.HookFailures.Report("SkillCatalog.CooldownHook", id, ex.Message);
             return ms;
         }
     }

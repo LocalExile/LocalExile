@@ -303,7 +303,7 @@ unloads, sets null if the property still holds it:
 | `Game.UsedCurrencyBitsHook` | which currencies count as used for the Cosmetics tab's orb effects |
 | `ItemDrops.TierPicksHook` | by item rarity, how many picks a currency, divination card or unique drop makes, keeping the rarest (1: the game's single pick) |
 | `Progression.LevelDifferencePenaltyHook` | the experience multiplier from the level difference to the monster, before the level 95+ reduction |
-| `Game.GroundItemViewCellsHook` | how far from the player, in cells, ground items stay on the client |
+| `Game.GroundItemViewCellsHook` | how far from the player, in cells, ground items stay on the client; a change shows or hides them at once |
 | `MutatedUniqueCatalog.AllowRetiredHook` | whether a retired Foulborn modifier can be given again |
 | `SkillCatalog.CooldownHook` | a skill's cooldown in ms (trigger supports read theirs here), at least 1 |
 | `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives) |
@@ -397,7 +397,8 @@ A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is i
 its `IPlayerWorld`, both the Gateway's (character, account,
 league, level, area, position, `Tell`, `Send`). An area change is a new connection.
 A subscriber that throws is logged as `[events] <owner> <event> failed (skipped)` with its stack trace; a failed command
-also tells the player. It does not stop the connection or the other owners.
+also tells the player. A single-holder hook that throws or returns nothing usable gives way to the game's own value; those
+that report through `HookFailures` log at most one line per hook every 10 seconds. It does not stop the connection or the other owners.
 Subscribers run on the players' connection tasks, several at once: keep shared state thread-safe, and keep the modifiers
 cheap (`Stats` runs on every stat rebuild).
 

@@ -37,7 +37,10 @@ public sealed partial class UniqueCatalog
                 if (options.Count == 0) return false;
                 // Weighted: Voices' 1-passive row has weight 5 of 1000 (poedb).
                 int weightOf(RollOption option) => (int)option.Weight;
-                int roll = random.Next(options.Sum(weightOf)), pick = 0;
+                // A mod's weights (RollWeightHook) can add up past an int.
+                long total = options.Sum(o => (long)weightOf(o));
+                long roll = total <= int.MaxValue ? random.Next((int)total) : random.NextInt64(total);
+                int pick = 0;
                 while (roll >= weightOf(options[pick])) roll -= weightOf(options[pick++]);
                 var chosen = options[pick];
                 if (pool.Repeats) options.RemoveAll(o => o.Excludes.Contains(chosen.Mod.Id));

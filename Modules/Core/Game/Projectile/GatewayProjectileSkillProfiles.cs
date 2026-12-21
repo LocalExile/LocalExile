@@ -397,12 +397,14 @@ public static class GatewayProjectileSkillProfiles
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
         p = ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
         if (ResolvedHook is not { } hook) return p;
-        try { return hook(effect, p, get); }
-        catch (Exception ex)
+        string error = "it returned null";
+        try
         {
-            Console.WriteLine($"[events] GatewayProjectileSkillProfiles.ResolvedHook failed for {effect}: {ex.Message}");
-            return p;
+            if (hook(effect, p, get) is { } changed) return changed;
         }
+        catch (Exception ex) { error = ex.Message; }
+        GameServer.Core.Diagnostics.HookFailures.Report("GatewayProjectileSkillProfiles.ResolvedHook", effect, error);
+        return p;
     }
 
     /// <summary>Changes a skill's finished projectile profile (<see cref="Resolve"/>): receives the GrantedEffects Id,
