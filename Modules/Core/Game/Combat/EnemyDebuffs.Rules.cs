@@ -1215,7 +1215,7 @@ public static partial class Game
             hash.Add(c.Radius);
             hash.Add(c.MadnessSeconds);
             hash.Add(c.Aura.PerAuraEffectPct);
-            if (curseStats is not null && NamedCurseEffect(c.Aura.EffectId) is uint namedStat)
+            if (curseStats is not null && NamedCurseEffect(CurseCatalog.Family(c.Aura.EffectId)) is uint namedStat)
                 hash.Add(curseStats.GetValueOrDefault(namedStat));
         }
         foreach (var c in flaskCurses)
@@ -1223,7 +1223,7 @@ public static partial class Game
             hash.Add(c.Effect);
             hash.Add(c.Level);
             hash.Add(c.Radius);
-            if (curseStats is not null && NamedCurseEffect(c.Effect) is uint namedStat)
+            if (curseStats is not null && NamedCurseEffect(CurseCatalog.Family(c.Effect)) is uint namedStat)
                 hash.Add(curseStats.GetValueOrDefault(namedStat));
         }
         if (curseStats is not null) HashCurseStats(ref hash, player, curseStats);

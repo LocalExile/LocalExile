@@ -136,7 +136,7 @@ public static partial class Game
         {
             var final = CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
-            charges.Observe(final, immutable: true);
+            charges.Observe(final, PlayerStatVersion(player, final));
             var step = charges.StepWithActiveRules(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
                 player.Walk.Moving(now), InTown(player), random, mineDetonatedRecently: false, channelling: false,
                 activeRules: PlayerActiveEffectRulesOf(player));

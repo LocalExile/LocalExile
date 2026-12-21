@@ -276,7 +276,7 @@ public static partial class Game
             changed |= MadnessReconcileLocked(player, AreaTime(player));
             changed |= SuspendRestrictedOwnAuras(player, raw);
             changed |= RepriceCraftedAspectReservations(player, raw);
-            changed |= RepriceOwnAuras(player, raw, out bool poolsRebuilt);
+            changed |= RepriceOwnAuras(player, changed ? null : raw, out bool poolsRebuilt);
             if (changed)
             {
                 if (!poolsRebuilt) player.Pools = PoolsFor(player, player.Pools.Level);

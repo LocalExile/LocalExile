@@ -215,6 +215,7 @@ public static partial class Game
         SupportedGem? baseGem;
         SupportedGem? gem;
         IReadOnlyDictionary<uint, int>? stats;
+        long statsVersion = -1;
         CharacterStats.Pools? pools;
         long stationary;
         bool phased;
@@ -234,6 +235,7 @@ public static partial class Game
         public SupportedGem Prepare(Player player, AuraCatalog.Aura aura)
         {
             var current = CharacterPlayerStats(player);
+            long currentStatsVersion = PlayerStatVersion(player, current);
             long walk = StationaryWalkToken(player);
             var items = ItemsOf(player);
             int light = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
@@ -246,7 +248,8 @@ public static partial class Game
             else
                 resolvedBase = BaseSupportedSkill(player, aura.SkillId);
             var skill = ProjectSupportedSkill(player, aura.SkillId, resolvedBase);
-            if (gem is not null && ReferenceEquals(gem, skill) && ReferenceEquals(source, aura) && ReferenceEquals(stats, current)
+            if (gem is not null && ReferenceEquals(gem, skill) && ReferenceEquals(source, aura)
+                && currentStatsVersion >= 0 && statsVersion == currentStatsVersion && ReferenceEquals(stats, current)
                 && ReferenceEquals(pools, player.Pools) && walk == stationary && phased == player.IsPhasing
                 && mapLight == light && ReferenceEquals(inventory, items) && itemChanges == items.Changes
                 && gemContent == items.GemContent && skillHooksRev == hooksRev)
@@ -255,7 +258,7 @@ public static partial class Game
                 baseGem = resolvedBase;
                 return gem;
             }
-            (source, activeSkills, baseGem, gem, stats, pools, stationary) = (aura, currentActive, resolvedBase, skill, current, player.Pools, walk);
+            (source, activeSkills, baseGem, gem, stats, statsVersion, pools, stationary) = (aura, currentActive, resolvedBase, skill, current, currentStatsVersion, player.Pools, walk);
             (phased, mapLight, inventory, itemChanges, gemContent, skillHooksRev) = (player.IsPhasing, light, items, items.Changes, items.GemContent, hooksRev);
             Secondary = null;
             AilmentContext = null;

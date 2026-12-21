@@ -35,6 +35,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     Dictionary<uint, int>? spare;
     bool observedOnce;
     IReadOnlyDictionary<uint, int>? lastObservedRef;
+    long lastObservedVersion = -1;
+    long lastQuantitiesVersion = -1;
+    uint lastOwnerLife = uint.MaxValue;
     int lastObservedHeld0 = -1, lastObservedHeld1 = -1, lastObservedHeld2 = -1;
     IReadOnlyList<ChargeGains.Periodic>? lastObservedPeriodics;
     double lastStep = double.NaN;
@@ -108,12 +111,24 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     /// the stats the session reads between events (the periodic gains, the gain-to-maximum chances, the duration
     /// stats), kept until the next observation.
     /// </summary>
-    public void Observe(IReadOnlyDictionary<uint, int> stats) => Observe(stats, immutable: false);
+    public void Observe(IReadOnlyDictionary<uint, int> stats) => Observe(stats, immutable: false, statsVersion: -1);
 
-    public void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable)
+    public void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable) => Observe(stats, immutable, statsVersion: -1);
+
+    public void Observe(IReadOnlyDictionary<uint, int> stats, long statsVersion) => Observe(stats, immutable: false, statsVersion: statsVersion);
+
+    void Observe(IReadOnlyDictionary<uint, int> stats, bool immutable, long statsVersion)
     {
-        if (immutable && observedOnce && !Degeneration.Active
+        long qVer = Quantities.Version;
+        uint ownerLife = Owner?.PlayerLife ?? 0;
+        bool versionMatches = statsVersion >= 0
+            ? statsVersion == lastObservedVersion
+            : (immutable && lastObservedVersion < 0);
+        if (observedOnce && !Degeneration.Active
             && ReferenceEquals(lastObservedRef, stats)
+            && versionMatches
+            && lastQuantitiesVersion == qVer
+            && lastOwnerLife == ownerLife
             && State.Held(ChargeType.Endurance) == lastObservedHeld0
             && State.Held(ChargeType.Frenzy) == lastObservedHeld1
             && State.Held(ChargeType.Power) == lastObservedHeld2
@@ -123,20 +138,28 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             Observe(key => dict.TryGetValue(key, out int v) ? v : 0);
         else
             Observe(stats.GetValueOrDefault);
-        if (immutable)
+        if (statsVersion >= 0 || immutable)
         {
             lastObservedRef = stats;
+            lastObservedVersion = statsVersion;
+            lastQuantitiesVersion = qVer;
+            lastOwnerLife = ownerLife;
             lastObservedHeld0 = State.Held(ChargeType.Endurance);
             lastObservedHeld1 = State.Held(ChargeType.Frenzy);
             lastObservedHeld2 = State.Held(ChargeType.Power);
             lastObservedPeriodics = ChargeGains.PeriodicsFor(Owner);
         }
-        else lastObservedRef = null;
+        else
+        {
+            lastObservedRef = null;
+            lastObservedVersion = -1;
+        }
     }
 
     public void Observe(Func<uint, int> get)
     {
         lastObservedRef = null;
+        lastObservedVersion = -1;
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
         SettleDegeneration(now);
         // A projectile hit can observe all charge stats before the very next hit. Readers

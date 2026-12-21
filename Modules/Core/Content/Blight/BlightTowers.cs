@@ -431,14 +431,16 @@ public static class BlightTowers
         _ => 1.00,
     };
 
-    sealed record CachedRingAnoints(IReadOnlyDictionary<uint, int> Source, IReadOnlyDictionary<uint, int> Stats);
+    sealed record CachedRingAnoints(IReadOnlyDictionary<uint, int> Source, long StatsVersion, IReadOnlyDictionary<uint, int> Stats);
 
     static readonly RuleTable<Player, CachedRingAnoints> RingAnointCache = new();
 
     static IReadOnlyDictionary<uint, int> RingAnointStatsOf(Player member, IReadOnlySet<uint> ringIds)
     {
         var ps = PlayerStatValues(member);
-        if (RingAnointCache.TryGetValue(member, out var entry) && ReferenceEquals(entry.Source, ps))
+        long statsVersion = PlayerStatVersion(member, ps);
+        if (statsVersion >= 0 && RingAnointCache.TryGetValue(member, out var entry)
+            && entry.StatsVersion == statsVersion && ReferenceEquals(entry.Source, ps))
             return entry.Stats;
         Dictionary<uint, int>? found = null;
         foreach (uint key in ringIds)
@@ -447,7 +449,8 @@ public static class BlightTowers
                 (found ??= new Dictionary<uint, int>())[key] = value;
         }
         var result = found ?? EmptyRingStats;
-        RingAnointCache.AddOrUpdate(member, new CachedRingAnoints(ps, result));
+        if (statsVersion >= 0)
+            RingAnointCache.AddOrUpdate(member, new CachedRingAnoints(ps, statsVersion, result));
         return result;
     }
 

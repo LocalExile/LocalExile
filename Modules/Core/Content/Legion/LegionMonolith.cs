@@ -325,7 +325,7 @@ static partial class LegionMonolith
             if (e.Army is { } army && e.Phase is Phase.Idle or Phase.Charging or Phase.Running)
                 foreach (var m in army) Arm(module, player, e, m);
             // A hot-reload mid-charge restores any remaining unspawned army members from the saved cursor.
-            e.RevealStarted = e.Phase == Phase.Running && e.Army is { Count: > 0 } && e.Army.Any(m => m.Revealed);
+            e.RevealStarted = e.Phase == Phase.Running;
             if (e.Phase is Phase.Charging or Phase.Running && !e.SpawnComplete && e.Plan is not null)
             {
                 lock (e)
@@ -1004,7 +1004,7 @@ static partial class LegionMonolith
         {
             lock (e)
             {
-                if (e.Phase is not (Phase.Charging or Phase.Running)) return false;
+                if (!module.Lifetime.IsActive || e.Phase is not (Phase.Charging or Phase.Running)) return false;
                 e.AddMember(m);
                 if (stagedRef is { } s) e.SpawnCursor = Math.Max(e.SpawnCursor, s.Cursor + 1);
                 e.Dirty = true;

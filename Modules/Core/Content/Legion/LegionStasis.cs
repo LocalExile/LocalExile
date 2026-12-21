@@ -386,11 +386,13 @@ static class LegionStasis
         public async Task<bool> SpawnBatch(Func<Player?> resolveRunner, int maxCount, bool waitForInFlight = true, long frame = -1)
         {
             if (Done) return true;
+            if (!module.Lifetime.IsActive) return false;
             if (waitForInFlight) await gate.WaitAsync();
             else if (!gate.Wait(0)) return false;
             try
             {
                 if (Done) return true;
+                if (!module.Lifetime.IsActive) return false;
                 if (frame >= 0 && frame == lastFrame) return false;
                 if (frame >= 0) lastFrame = frame;
                 Player? active = resolveRunner();
@@ -399,6 +401,7 @@ static class LegionStasis
                 int target = maxCount == int.MaxValue ? queue.Count : Math.Min(queue.Count, cursor + maxCount);
                 while (cursor < target && !stopped)
                 {
+                    if (!module.Lifetime.IsActive) return false;
                     if (active.Closed || active.LeavingArea)
                     {
                         active = resolveRunner();
@@ -436,14 +439,18 @@ static class LegionStasis
 
         static async Task CleanupOrphanedSpawn(Player player, uint id)
         {
-            if (player.Area.Monsters.Remove(id, out var orphan))
+            if (!global::Game.CurrentGameWork) return;
+            using (global::Game.ProjectileMutation(player, advance: false))
             {
-                orphan.Dead = true;
-                orphan.Life = 0;
-                orphan.ActionGeneration++;
+                if (player.Area.Monsters.Remove(id, out var orphan))
+                {
+                    orphan.Dead = true;
+                    orphan.Life = 0;
+                    orphan.ActionGeneration++;
+                }
+                player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
+                LegionOutput.ForgetComponents(player, id);
             }
-            player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
-            LegionOutput.ForgetComponents(player, id);
             try
             {
                 await LegionOutput.ToArea(player, p => global::Game.SendWorldRemoval(p, id));
@@ -453,6 +460,7 @@ static class LegionStasis
 
         async Task<bool> SpawnOne(Player player, global::Game.HiddenMonsterBatch hidden, PlannedMember e, int entryIndex)
         {
+            if (!module.Lifetime.IsActive) return false;
             if (stopped) { AdvanceCursor(entryIndex + 1); return true; }
             if (FindVariety(LegionData.Current.SpawnRow(e.Row)) is not { Supported: true } variety) { skipped++; skippedBy[e.Faction]++; skipReasons[0]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
             if (player.Closed || player.LeavingArea) return false;
@@ -469,6 +477,11 @@ static class LegionStasis
                 skipped++; skippedBy[e.Faction]++; skipReasons[3]++; if (e.Chest) skipReasons[4]++;
                 AdvanceCursor(entryIndex + 1);
                 return true;
+            }
+            if (!module.Lifetime.IsActive)
+            {
+                await CleanupOrphanedSpawn(player, id);
+                return false;
             }
             bool committed = false;
             Member member;
@@ -487,10 +500,22 @@ static class LegionStasis
                     }
                 }
                 ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[e.Faction].Id), frozenStats);
+                if (!module.Lifetime.IsActive)
+                {
+                    committed = true;
+                    await CleanupOrphanedSpawn(player, id);
+                    return false;
+                }
                 member = new Member(id, buff, e.Faction, e.Tier, e.Chest, e.Hoard, Sequence: sequence, Rewards: e.Rewards is { Length: > 0 } ? e.Rewards : null, Facing: facing,
                     Variety: variety.Id, X: at.X, Y: at.Y, BaseLife: baseLife);
                 if (!keep(player, member))
                 {
+                    if (!module.Lifetime.IsActive)
+                    {
+                        committed = true;
+                        await CleanupOrphanedSpawn(player, id);
+                        return false;
+                    }
                     stopped = true;
                     committed = true;
                     AdvanceCursor(entryIndex + 1);
@@ -519,12 +544,6 @@ static class LegionStasis
         uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0, int startCursor = 0,
         double? savedAxis = null, IReadOnlyList<Member>? existingMembers = null, Action<int>? onCursorAdvanced = null) =>
         new(module, player, plan, cx, cy, level, keep, standing, frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct, startCursor, savedAxis, existingMembers, onCursorAdvanced);
-
-    public static async Task Spawn(IModuleContext module, Player player, LegionArmy.ArmyPlan plan, int cx, int cy, int level, Func<Member, bool> keep, Func<Member, Task> standing, int frozenDamageTakenPct = 0, float monolithRotation = float.NaN, uint monolithId = 0, int lifePerRewardPct = 0, int sextantLifePct = 0)
-    {
-        var staged = PrepareSpawn(module, player, plan, cx, cy, level, (_, m) => keep(m), (_, m) => standing(m), frozenDamageTakenPct, monolithRotation, monolithId, lifePerRewardPct, sextantLifePct);
-        await staged.SpawnBatch(() => player.Closed || player.LeavingArea ? null : player, int.MaxValue);
-    }
 
     /// <summary>The attack clip a hidden soldier is created in (R11 section 4): the server names the clip, the client picks the time inside it at
     /// the reveal. The variety's "Melee" pool of the contact data (the bow skills map to Melee in SkillAnimations.Key), chosen as the client

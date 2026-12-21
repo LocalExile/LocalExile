@@ -25,7 +25,7 @@ public sealed partial class ProjectileRuntime
 
     // Bound the union of flight segments, including both endpoints. A square contact can reach a
     // corner sqrt(2) times as far as its half-width. Continuations (Split, Chain, ForceWall) query
-    // world.ActorsNear around their contact point when a sweep is active, and Repeat != Once checks
+    // sweepWorld.CollectActorsNear around their contact point when a sweep is active, and Repeat != Once checks
     // world.Actor for forgotten contacts that left the sweep region.
     bool CollectSweep(IProjectileSweepWorld host, long from, long until, List<ProjectileActor> actors)
     {

@@ -1640,7 +1640,9 @@ public static partial class Game
             // release with chaos modifiers and prohibitions applied (DamagePacket.PendingChaosGain).
             baseHit = ProjectileChainChaos(baseHit, player, contact.Projectile.CompletedChains);
             var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, player).Hit(baseHit).Scale(more * chainsMore);
-            var contactCache = shot.GetContactCache(player);
+            bool immutableCaster = shot.ActualCaster is not null;
+            long statsVersion = immutableCaster ? -1L : PlayerStatVersion(Player, player);
+            var contactCache = shot.GetContactCache(player, statsVersion, immutableCaster);
             bool isFinalRepeat = contact.Projectile.Use.RepeatsLeft == 0;
             int rollSlot = (isFinalRepeat ? 2 : 0) | (contact.IsArea ? 1 : 0);
             byte rollBit = (byte)(1 << rollSlot);

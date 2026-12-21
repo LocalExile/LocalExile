@@ -847,6 +847,7 @@ static partial class HeistWingGuards
         var place = InstanceProtocol.Teleport(id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ);
         if (!ally.Asleep) return place;
         ally.Asleep = false;
+        ally.ActiveArea?.NoteMonsterMotion();
         MonsterBrains.Wake(ally, now);
         return [.. InstanceProtocol.EnterWakeZone(id), .. place];
     }

@@ -1246,7 +1246,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A projectile or aura can query the new position before the next movement pass.
     void Placed((int X, int Y) at)
     {
-        if (binding is { } current && life > 0)
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        if (life > 0)
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
     }
     public int AggroRange => aggroRange;

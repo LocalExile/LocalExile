@@ -86,6 +86,13 @@ public static partial class Game
             : FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
                 ? graph.Values : CharacterPlayerStatsSnapshot(player, out _, out _);
 
+    /// <summary>Monotonic revision of the active frame's <see cref="StatGraph"/> when <paramref name="stats"/> is that
+    /// graph's <see cref="StatGraph.Values"/>, or <c>-1</c> for off-frame / standalone snapshots.</summary>
+    public static long PlayerStatVersion(Player player, IReadOnlyDictionary<uint, int>? stats = null) =>
+        FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
+        && (stats is null || ReferenceEquals(graph.Values, stats))
+            ? graph.Version : -1L;
+
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out _);
 

@@ -161,6 +161,7 @@ public sealed class StatGraph
     readonly HashSet<uint> changed = [];
     readonly PriorityQueue<Rule, int> queue = new();
     volatile Dictionary<uint, int> values = [];
+    long version;
     volatile bool dirtyLayers;
     int pendingLayerMarks;
     // Marks from any thread, taken by the next step: a mark never waits for a step (which holds the graph while its rules
@@ -174,6 +175,9 @@ public sealed class StatGraph
     /// <summary>The values as of the last step. Never changed after a step published it: hold it as long as needed. Reading
     /// them takes no lock.</summary>
     public IReadOnlyDictionary<uint, int> Values => values;
+
+    /// <summary>Monotonic revision incremented whenever <see cref="Values"/> changes.</summary>
+    public long Version => Volatile.Read(ref version);
 
     /// <summary>Whether any rule currently subscribes to <paramref name="input"/>.</summary>
     public bool HasInputReader(int input)
@@ -471,6 +475,7 @@ public sealed class StatGraph
         Changed = differs is null ? [] : differs;
         if (next is null) return false;
         values = next;
+        Volatile.Write(ref version, version + 1);
         Steps++;
         return true;
     }

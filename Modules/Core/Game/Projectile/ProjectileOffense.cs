@@ -204,6 +204,7 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     internal sealed class ContactCache
     {
         public IReadOnlyDictionary<uint, int>? PlayerStats;
+        public long StatsVersion = -1;
         public HitRollModifiers BaseRolls;
         public HitRollModifiers AreaRolls;
         public HitRollModifiers FinalRepeatBaseRolls;
@@ -239,11 +240,13 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     // External weak cache keyed by reference identity so record value equality, GetHashCode, and `with`-clones
     // stay strictly immutable and isolated across clones, and hot-reload drops the cache via RuleTable.
     static readonly RuleTable<ProjectileOffense, ContactCache> ContactCaches = new();
-    internal ContactCache GetContactCache(IReadOnlyDictionary<uint, int> playerStats)
+    internal ContactCache GetContactCache(IReadOnlyDictionary<uint, int> playerStats, long statsVersion = -1, bool immutableCaster = false)
     {
-        if (ContactCaches.TryGetValue(this, out var cache) && ReferenceEquals(cache.PlayerStats, playerStats))
+        if (ContactCaches.TryGetValue(this, out var cache)
+            && ReferenceEquals(cache.PlayerStats, playerStats)
+            && (immutableCaster ? cache.StatsVersion < 0 : statsVersion >= 0 && cache.StatsVersion == statsVersion))
             return cache;
-        cache = new ContactCache { PlayerStats = playerStats };
+        cache = new ContactCache { PlayerStats = playerStats, StatsVersion = immutableCaster ? -1L : statsVersion };
         ContactCaches.AddOrUpdate(this, cache);
         return cache;
     }

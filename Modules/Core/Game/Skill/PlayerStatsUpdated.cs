@@ -34,7 +34,7 @@ public static partial class Game
         player.IncomingAilments.SetExpiryRate(now, Get);
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.
-        ChargesOf(player).Observe(stats, immutable: true);
+        ChargesOf(player).Observe(stats, PlayerStatVersion(player, stats));
         WakeCharges(player);
         WakeFootsteps(player);
         ReconcileArcaneWakeSource(player);

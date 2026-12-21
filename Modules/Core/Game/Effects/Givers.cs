@@ -132,7 +132,7 @@ public static partial class Game
         }
 
         // 2. Passive carrier: only materialize Sources for passives that actually match a rule (eliminating ~120
-        // boxed Source objects on every stat flip when only a few passives have carrier rules).
+        // Source objects and boxed keys on every stat flip when only a few passives have carrier rules).
         if (EffectRules.HasCarrierRules(player, PassiveCarrier))
         {
             var (_, byGraphId) = PassiveMaps();
