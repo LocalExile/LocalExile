@@ -86,7 +86,7 @@ public sealed class ItemDrops
     /// <summary>Lets item rarity decide which currency, divination card or unique a kill or a container drops, not only the
     /// rarity of equipment: gets the pick and the drop's item rarity (1: none, 2: 100% increased) and returns how many
     /// picks to make and keep the rarest of. 1 is the server's own single pick; fractions work, and below 1 favours the
-    /// common end. Null: no effect.</summary>
+    /// common end. Not asked for what a map's own stats add ("chance to drop an additional currency item"). Null: no effect.</summary>
     public static Func<TieredPick, double, double>? TierPicksHook { get; set; }
 
     const double MaxTierPicks = 1_000_000;
@@ -141,7 +141,7 @@ public sealed class ItemDrops
             // The chance that one of the picks is this rare or rarer.
             double upTo = end == order.Length ? 1 : 1 - Math.Pow(Math.Max(0, 1 - rarer / total), picks);
             for (int i = start; i < end; i++)
-                result[order[i]] = Math.Max(0, upTo - before) * (entries[order[i]].Weight / scale) / tier;
+                result[order[i]] = Math.Max(0, upTo - before) * (tier > 0 ? entries[order[i]].Weight / scale / tier : 0);
             before = upTo;
             start = end;
         }

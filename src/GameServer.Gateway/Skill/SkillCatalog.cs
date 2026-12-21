@@ -736,7 +736,7 @@ public sealed class SkillCatalog
     /// <summary>Changes the cooldown <see cref="CooldownMs"/> gives a GrantedEffects row that has one: receives the row's
     /// Id, the level and the cooldown in ms, and returns the one to use (at least 1, so a row with a cooldown keeps
     /// one). The trigger supports' cooldowns (Cast On Critical Strike's 150 ms, a unique's socketed-spell trigger) are
-    /// read here. Null is the game's.</summary>
+    /// read here, and the skill records the client gets carry it. Null is the game's.</summary>
     public static Func<string, int, int, int>? CooldownHook { get; set; }
 
     public int CooldownUses(int effectRow, int level) =>
@@ -2339,7 +2339,7 @@ public sealed class SkillCatalog
         if (effectRow < 0 || effectRow >= t.StatSets.Count) return null;
         int gepl = t.PerLevel.FindIndex(r => r.Effect == effectRow && r.Level == level);
         int gesspl = t.StatSetsPerLevel.FindIndex(r => r.StatSet == t.StatSets[effectRow] && r.Level == level);
-        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)t.Cooldowns[gepl].Ms)
+        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)CooldownMs(effectRow, level))
             { CooldownBypassType = (byte)t.Cooldowns[gepl].Bypass }, t, effectRow, level);
     }
 
@@ -2353,7 +2353,7 @@ public sealed class SkillCatalog
         if (_tables is not { } t || effectRow < 0 || effectRow >= t.StatSets.Count || t.StatSets[effectRow] < 0) return null;
         int statSet = t.StatSets[effectRow];
         int gepl = PickLevel(t.PerLevel, effectRow, level), gesspl = PickLevel(t.StatSetsPerLevel, statSet, level);
-        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)t.Cooldowns[gepl].Ms)
+        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)CooldownMs(effectRow, level))
             { CooldownBypassType = (byte)t.Cooldowns[gepl].Bypass }, t, effectRow, level);
     }
 

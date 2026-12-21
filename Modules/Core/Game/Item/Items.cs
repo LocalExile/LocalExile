@@ -1059,8 +1059,7 @@ public static partial class Game
             if (!player.Character.Passives.Contains(charmNode) && !player.Character.DescendancyNodes.Contains(charmNode))
                 return "the charm socket is not allocated";
             int charmNeeds = SentLevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
-            return player.Pools.Level < charmNeeds
-                ? $"{charmType.Name} requires level {charmNeeds} (character is {player.Pools.Level})" : null;
+            return RequirementLevelRefusal(player, charmType.Name, charmNeeds);
         }
         bool expansion = Passives.ClusterNodeForSlot(x) is not null;
         if (!expansion && Passives.JewelNodeForSlot(x) is not { } node) return "not a passive jewel socket";
@@ -1100,7 +1099,7 @@ public static partial class Game
             return limitRefusal;
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
         int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
-        return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
+        return RequirementLevelRefusal(player, type.Name, needs);
     }
 
     /// <summary>The passive nodes a cluster jewel adds, its sockets excluded. "Adds N Passive Skills" counts the sockets

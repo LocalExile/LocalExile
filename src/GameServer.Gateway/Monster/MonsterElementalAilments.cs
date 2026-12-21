@@ -58,6 +58,8 @@ public sealed class MonsterElementalAilments
         internal int ShockStackLimit { get => _shockStackLimit; init => _shockStackLimit = value; }
         internal int PhysicalToLightning { get => _physicalToLightning; init => _physicalToLightning = value; }
         public double Duration { get => _duration; init => _duration = value; }
+        /// <summary>Whose ailment a proliferated copy comes from, over every monster it passed; null when it is no copy.</summary>
+        public MonsterElementalAilments? Origin { get; init; }
 
         internal void SetChillOnShock(ShockChill? chillOnShock) => _chillOnShock = chillOnShock;
         internal void SetComputed(double magnitude, double until, double duration, uint source,
@@ -508,6 +510,10 @@ public sealed class MonsterElementalAilments
         .Concat(!ProliferatedCopiesSpread || spread.Count == 0 ? []
             : spread.Values.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now)));
 
+    /// <summary>Whether its proliferated copy of the kind spreads on now (<see cref="ProliferatedCopiesSpread"/>).</summary>
+    public bool SpreadsCopy(Kind kind, double now) => ProliferatedCopiesSpread && spread.TryGetValue(kind, out var copy)
+        && copy.Spread > 0 && copy.From <= now && !Expired(copy, now);
+
     /// <summary>When true, a proliferated chill, freeze or shock keeps its source's radius and spreads on in turn (enemy 1
     /// to 2, then 2 to 3...); it still ends when the first one does. False is the game's: a copy does not spread again.</summary>
     public static bool ProliferatedCopiesSpread { get; set; }
@@ -518,10 +524,14 @@ public sealed class MonsterElementalAilments
     public void Proliferated(Kind kind, Effect? source, Func<uint, int> target) =>
         Proliferated(kind, source, target, source is { ColdTaken: true } ? source : null);
 
-    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken)
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken) =>
+        Proliferated(kind, source, target, coldTaken, origin: null);
+
+    /// <param name="origin">The ailments <paramref name="source"/> is on, for one that is no copy itself.</param>
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, MonsterElementalAilments? origin)
     {
         bool applies = source is not null && !Immune(kind, target);
-        if (applies) spread[kind] = source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0 };
+        if (applies) spread[kind] = source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0, Origin = source.Origin ?? origin };
         else spread.Remove(kind);
         if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
     }

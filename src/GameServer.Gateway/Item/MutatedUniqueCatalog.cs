@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -109,6 +110,13 @@ public static class MutatedUniqueCatalog
     static ImmutableArray<Overlay> _overlays = [];
     static long _nextOverlay;
 
+    // The originals of every Foulborn modifier that an overlay has paired: kept after it is gone, as the items made with it are.
+    static readonly ConcurrentDictionary<string, ImmutableArray<string>> _overlayOriginals = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The modifiers that overlays have replaced with this Foulborn one (none for world.db's pairs).</summary>
+    internal static ImmutableArray<string> OverlayOriginals(string foulborn) =>
+        _overlayOriginals.TryGetValue(foulborn, out var originals) ? originals : [];
+
     /// <summary>Gives a unique these Foulborn pairs in place of world.db's until the result is disposed or
     /// <paramref name="owner"/> unloads (<see cref="GameEventOwners"/>); none means it has no Foulborn version. The last
     /// one registered for a name counts. <paramref name="ranges"/> are the rolls of Foulborn modifiers that differ from
@@ -129,6 +137,8 @@ public static class MutatedUniqueCatalog
             if (Math.Max(range.Min, range.Max) == int.MaxValue)
                 throw new ArgumentOutOfRangeException(nameof(ranges), $"{range.Mod}[{range.Stat}]: {range.Min} to {range.Max}");
         var overlay = new Overlay(Interlocked.Increment(ref _nextOverlay), UniqueCatalog.NameKey(uniqueName), own, rolls);
+        foreach (var (original, foulborn) in own)
+            _overlayOriginals.AddOrUpdate(foulborn, [original], (_, known) => known.Contains(original, StringComparer.OrdinalIgnoreCase) ? known : known.Add(original));
         ImmutableInterlocked.Update(ref _overlays, list => list.Add(overlay));
         return GameEventOwners.Own(owner, new Undo(() => ImmutableInterlocked.Update(ref _overlays, list => list.Remove(overlay))));
     }

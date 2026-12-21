@@ -760,20 +760,21 @@ public static partial class Game
 
     /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
     /// monster it reached as spread marks (SpreadInflictedKeys, cleared first: ClearSpreadMarks), for no longer than
-    /// the spread copy lasts. Only the source's direct marks pass on, as a copy never spreads again. An inflicter
+    /// the spread copy lasts. Of an ailment of the source's own its direct marks pass on, of a <paramref name="copy"/>
+    /// that spreads on (ProliferatedCopiesSpread) its spread marks. An inflicter
     /// whose own ailment it was passes their value for it too while that own ailment still runs, unless their own
     /// ailment of the pair the value is for (ignite or chill, shock or freeze) runs on the reached monster, as an
     /// ignite copy does.</summary>
     static void ProliferatedMarksLocked(SpawnedMonster from, SpawnedMonster to, AilmentType type, double until,
-        double now)
+        double now, bool copy = false)
     {
-        string key = InflictedKeys[(int)type], spread = SpreadInflictedKeys[(int)type];
+        string key = (copy ? SpreadInflictedKeys : InflictedKeys)[(int)type], spread = SpreadInflictedKeys[(int)type];
         foreach (var (source, mark) in from.SourceMarks(key))
             to.MarkSource(source, spread, Math.Min(mark, until));
         string? valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance
             : type is AilmentType.Shock or AilmentType.Freeze ? ShockedOrFrozenElementalTaken : null;
         if (valueKey is null || !from.HasSourceValues || !from.HasSourceValue(valueKey)) return;
-        string own = OwnInflictedKeys[(int)type];
+        string own = (copy ? SpreadOwnInflictedKeys : OwnInflictedKeys)[(int)type];
         var pair = type switch
         {
             AilmentType.Chill => AilmentType.Ignite,
@@ -1002,7 +1003,9 @@ public static partial class Game
 
         public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect)
         {
-            if (Best is null || (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until)) > 0)
+            // At equal strength the original rather than a copy that spreads on: it has its inflicter's marks.
+            int order = Best is null ? 1 : (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until));
+            if (order > 0 || order == 0 && Best!.Origin is not null && effect.Origin is null)
                 (Origin, Best) = (origin, effect);
             // A weaker Bonechill still increases cold damage under a stronger ordinary chill.
             if (effect.ColdTaken && (ColdTaken is null
@@ -1039,10 +1042,16 @@ public static partial class Game
             for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             {
                 var chosen = choices.GetValueOrDefault((id, kind));
+                // Nothing reaches a corpse, but one that spreads its copies on keeps them until they end.
+                if (m.Dead && chosen.Best is null && m.Ailments.SpreadsCopy(kind, now))
+                {
+                    affected.Add(id);
+                    continue;
+                }
                 if (chosen.Best is not null) affected.Add(id);
-                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken);
+                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken, chosen.Origin?.Ailments);
                 if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
-                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now);
+                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now, copy: chosen.Best.Origin is not null);
             }
         }
 
@@ -1054,6 +1063,7 @@ public static partial class Game
             {
                 uint id = key.Value;
                 if (!area.Monsters.TryGetValue(id, out var m) || m.Dead || !m.Hostile || ReferenceEquals(m, origin)
+                    || effect.Origin is not null && ReferenceEquals(effect.Origin, m.Ailments)
                     || Dist(at, m.Walk.Position(now)) > effect.Spread) continue;
                 affected.Add(id);
                 ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
@@ -1089,11 +1099,14 @@ public static partial class Game
                 {
                     uint id = key.Value;
                     if (sourceId == id || !area.Monsters.TryGetValue(id, out var target)
+                        || ignite.Copy && ReferenceEquals(ignite.Origin, target.Ignites)
                         || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable
                         || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
                     affected.Add(id);
-                    if (!choices.TryGetValue(id, out var old)
-                        || (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until)) > 0)
+                    // At equal strength the original rather than a copy that spreads on: it has its inflicter's marks.
+                    int better = !choices.TryGetValue(id, out var old) ? 1
+                        : (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until));
+                    if (better > 0 || better == 0 && old.Ignite.Copy && !ignite.Copy)
                         choices[id] = (sourceId, ignite, physical);
                 }
             }
@@ -1119,8 +1132,9 @@ public static partial class Game
             {
                 m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], spread.Until);
                 // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
+                string own = (spread.Copy ? SpreadOwnInflictedKeys : OwnInflictedKeys)[(int)AilmentType.Ignite];
                 if (player.Area.Monsters.GetValueOrDefault(from) is { } origin
-                    && origin.SourceMarked(owner.Id, OwnInflictedKeys[(int)AilmentType.Ignite], now))
+                    && origin.SourceMarked(owner.Id, own, now))
                 {
                     // The owner's own ignite or chill on this monster keeps the value it brought.
                     if (!AilmentMarked(m, owner.Id, AilmentType.Ignite, own: true, now)
@@ -1128,7 +1142,7 @@ public static partial class Game
                         foreach (var (source, value) in origin.SourceValues(IgnitedOrChilledResistance))
                             if (source == owner.Id) m.SetSourceValue(owner.Id, IgnitedOrChilledResistance, value);
                     double ownUntil = spread.Until;
-                    foreach (var (source, mark) in origin.SourceMarks(OwnInflictedKeys[(int)AilmentType.Ignite]))
+                    foreach (var (source, mark) in origin.SourceMarks(own))
                         if (source == owner.Id) ownUntil = Math.Min(ownUntil, mark);
                     m.MarkSource(owner.Id, SpreadOwnInflictedKeys[(int)AilmentType.Ignite], ownUntil);
                 }
