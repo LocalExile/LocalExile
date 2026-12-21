@@ -1061,10 +1061,11 @@ public sealed partial class DelveModule : IModule
         // Allocate fresh entity ids whenever the Crawler body swaps forms: 0x02bd defers awake object removal to tick
         // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
         uint id = world.NewObjectId();
-        await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+        bool created = await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(robot ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
             robot ? (new DelveRobotObject(x, y, rotation) { LightRadius = state.CrawlerLightRadius }).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
             $"0x02bb create the Delve Crawler 0x{id:x} at ({x}, {y})");
+        if (!created) return;
         state.CrawlerMinimapIndex = robot ? (byte)8 : (byte)4;
         state.Crawler = id;
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 Delve Crawler 0x{id:x} enters wake zone");
