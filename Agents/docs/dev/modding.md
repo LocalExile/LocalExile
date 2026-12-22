@@ -301,11 +301,11 @@ unloads, sets null if the property still holds it:
 | `UniqueCatalog.ValueRollHook`, `ItemCatalog.DefenceRollHook` | a unique's modifier value within its range, and an armour item's base defence roll (0-31), when made or rerolled |
 | `BreachGenesisTree.NodeStatsHook`, `BreachGenesisTree.PointsHook` | a Genesis Tree node's stats, and each sub-tree's earned points and cap |
 | `Game.UsedCurrencyBitsHook` | which currencies count as used for the Cosmetics tab's orb effects |
-| `ItemDrops.TierPicksHook` | by item rarity, how many picks a currency, divination card or unique drop makes, keeping the rarest (1: the game's single pick); not asked where one is picked by itself, without item rarity: what a map's own stats add, strongboxes, league rewards, a party's extra container currency |
+| `ItemDrops.TierPicksHook` | by item rarity, how many picks a currency, divination card or unique drop makes, keeping the rarest (1: the game's single pick); not asked where one is picked by itself, without item rarity: what a map's own stats add, a strongbox of one kind of item, league rewards, a party's extra container currency |
 | `Progression.LevelDifferencePenaltyHook` | the experience multiplier from the level difference to the monster, before the level 95+ reduction |
 | `Game.GroundItemViewCellsHook` | how far from the player, in cells, ground items stay on the client; a change shows or hides them at once |
 | `MutatedUniqueCatalog.AllowRetiredHook` | whether a retired Foulborn modifier can be given again |
-| `SkillCatalog.CooldownHook` | a skill's cooldown in ms (trigger supports read theirs here), at least 1 |
+| `SkillCatalog.CooldownHook` | a skill's cooldown in ms (trigger supports read theirs here), from 1 to 86,400,000 (a day) |
 | `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives); weights that leave too few options to draw are not used |
 | `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's finished projectile profile |
 | `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn |

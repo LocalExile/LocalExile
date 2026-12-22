@@ -1074,7 +1074,8 @@ public static partial class Game
             (SpawnedMonster? Origin, MonsterElementalAilments.Effect? Effect) best = default;
             for (int i = range.Start; i < range.Start + range.Count; i++)
                 if (first[i] is var (_, e) && e.Kind == copy.Kind && (!coldTaken || e.ColdTaken) && (best.Effect is null
-                    || CloserToCopy((e.Magnitude, e.Until), (best.Effect.Magnitude, best.Effect.Until), copy.Magnitude)))
+                    || CloserToCopy((e.Magnitude, e.Spread, e.Until), (best.Effect.Magnitude, best.Effect.Spread, best.Effect.Until),
+                        (copy.Magnitude, copy.Spread))))
                     best = first[i];
             if (best.Effect is not { } effect) return;
             SpreadFrom(m, m.Walk.Position(now), best.Origin, effect, holder);
@@ -1113,10 +1114,19 @@ public static partial class Game
         first.Add(ailment);
     }
 
-    // Which of a holder's ailments a copy of this strength is of: the strongest no stronger than it, else the weakest.
-    static bool CloserToCopy((double Strength, double Until) one, (double Strength, double Until) other, double copy) =>
-        one.Strength <= copy ? other.Strength > copy || one.CompareTo(other) > 0
-            : other.Strength > copy && (one.Strength < other.Strength || one.Strength == other.Strength && one.Until > other.Until);
+    // Which of a holder's ailments a copy is of: the strongest no stronger than it, else the weakest; of equal ones the
+    // one with its radius, then the longest.
+    static bool CloserToCopy((double Strength, int Radius, double Until) one, (double Strength, int Radius, double Until) other,
+        (double Strength, int Radius) copy)
+    {
+        if (one.Strength != other.Strength)
+        {
+            bool within = one.Strength <= copy.Strength;
+            return within != (other.Strength <= copy.Strength) ? within : within == (one.Strength > other.Strength);
+        }
+        bool same = one.Radius == copy.Radius;
+        return same != (other.Radius == copy.Radius) ? same : one.Until > other.Until;
+    }
 
     /// <summary>Ignite proliferation, once per AI tick: every living hostile monster that can be ignited, within a
     /// spreading ignite's own radius (cells) of the monster it is on, a corpse included, burns with the strongest that
@@ -1156,8 +1166,8 @@ public static partial class Game
                     }
                     var own = first[range.Start];
                     for (int i = range.Start + 1; i < range.Start + range.Count; i++)
-                        if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Until),
-                            (own.Ignite.DamagePerSecond, own.Ignite.Until), copy.DamagePerSecond)) own = first[i];
+                        if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Radius, first[i].Ignite.Until),
+                            (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until), (copy.DamagePerSecond, copy.Radius))) own = first[i];
                     if (source.Dead) source.Ignites.RetimeCorpseCopy(now, own.Ignite.Until);
                     Spread(sourceId, source, own.From, own.Ignite, own.Conversion);
                 }

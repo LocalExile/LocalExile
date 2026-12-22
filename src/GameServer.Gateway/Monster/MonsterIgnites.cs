@@ -974,15 +974,15 @@ public sealed class MonsterIgnites
     /// 3...); it still ends with the first ignite. False is the game's: a copy does not spread again.</summary>
     public static bool ProliferatedCopiesSpread { get; set; }
 
-    /// <summary>Whose ignite the copy that spreads on from here, alive or a corpse, comes from and how strong it is
-    /// (<see cref="ProliferatedCopiesSpread"/>); null when none does. The caller spreads that monster's ignite, not the
-    /// copy: copies next to each other would keep themselves alive otherwise.</summary>
-    public (MonsterIgnites Holder, double DamagePerSecond)? SpreadingCopy(double now)
+    /// <summary>Whose ignite the copy that spreads on from here, alive or a corpse, comes from, how strong it is
+    /// and its radius (<see cref="ProliferatedCopiesSpread"/>); null when none does. The caller spreads that monster's
+    /// ignite, not the copy: copies next to each other would keep themselves alive otherwise.</summary>
+    public (MonsterIgnites Holder, double DamagePerSecond, int Radius)? SpreadingCopy(double now)
     {
         if (!ProliferatedCopiesSpread) return null;
         foreach (var i in active.Count > 0 ? active : corpse)
             if (i.Proliferated && i.Spread > 0 && i.Holder is { } holder && i.From <= now && now < i.Until)
-                return (holder, i.DamagePerSecond);
+                return (holder, i.DamagePerSecond, i.Spread);
         return null;
     }
 

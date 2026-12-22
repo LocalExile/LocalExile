@@ -87,8 +87,8 @@ public sealed class ItemDrops
     /// rarity of equipment: gets the pick and the drop's item rarity (1: none, 2: 100% increased) and returns how many
     /// picks to make and keep the rarest of. 1 is the server's own single pick; fractions work, and below 1 favours the
     /// common end. Not asked where one currency, card or unique is picked by itself, with no item rarity: what a map's own
-    /// stats add ("chance to drop an additional currency item"), strongboxes, league rewards, a party's extra container
-    /// currency. Null: no effect.</summary>
+    /// stats add ("chance to drop an additional currency item"), a strongbox of one kind of item, league rewards, a
+    /// party's extra container currency. Null: no effect.</summary>
     public static Func<TieredPick, double, double>? TierPicksHook { get; set; }
 
     const double MaxTierPicks = 1_000_000;
@@ -99,6 +99,9 @@ public sealed class ItemDrops
     /// <summary>The most rolls one currency result of a kill makes, its own, "more currency"'s and the party's together, so
     /// a huge <see cref="DropWeights.CurrencyMore"/> cannot schedule an unbounded number of extra ones.</summary>
     const int MaxCurrencyScale = 1_000;
+
+    /// <summary>The most of those extra rolls one kill makes for all its currency results.</summary>
+    const int MaxExtraCurrencyRolls = 5_000;
 
     static double TierPicks(TieredPick pick, double rarityFactor)
     {
@@ -1313,6 +1316,7 @@ public sealed class ItemDrops
         // The party's quantity bonus is in `quantity`; the items it does not cover drop at the solo rate again.
         double partyQuantity = double.IsFinite(cat.PartyQuantityFactor) && cat.PartyQuantityFactor > 1.0 ? cat.PartyQuantityFactor : 1.0;
         double partyExcludedKeep = 1.0 / partyQuantity;
+        int extraRollsLeft = MaxExtraCurrencyRolls;
         var drops = new List<Drop>();
         for (int i = 0; i < count; i++)
         {
@@ -1340,12 +1344,14 @@ public sealed class ItemDrops
                             double partyExtra = Math.Max(0.0, totalCurrencyScale - 1.0 - moreExtra);
                             int moreRolls = (int)Math.Floor(moreExtra) + (rng.NextDouble() < moreExtra - Math.Floor(moreExtra) ? 1 : 0);
                             // Each part rounds up on its own: together they keep to the limit.
-                            moreRolls = Math.Min(moreRolls, MaxCurrencyScale - 1);
+                            moreRolls = Math.Min(moreRolls, Math.Min(MaxCurrencyScale - 1, extraRollsLeft));
+                            extraRollsLeft -= moreRolls;
                             for (int ex = 0; ex < moreRolls; ex++)
                                 if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity, rarityFactor: chances.RarityFactor) is { } extraCur)
                                     drops.Add(extraCur);
                             int partyRolls = partyExtra > 0 ? (int)Math.Floor(partyExtra) + (rng.NextDouble() < partyExtra - Math.Floor(partyExtra) ? 1 : 0) : 0;
-                            partyRolls = Math.Min(partyRolls, MaxCurrencyScale - 1 - moreRolls);
+                            partyRolls = Math.Min(partyRolls, Math.Min(MaxCurrencyScale - 1 - moreRolls, extraRollsLeft));
+                            extraRollsLeft -= partyRolls;
                             for (int ex = 0; ex < partyRolls; ex++)
                                 if (RollCurrencyDrop(state, monsterLevel, itemLevel, rng, weights, in ctx, mods, quantity, skipIgnoreQuantBonus: true, rarityFactor: chances.RarityFactor) is { } extraCur)
                                     drops.Add(extraCur);

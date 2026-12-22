@@ -725,7 +725,7 @@ public sealed class SkillCatalog
     {
         int ms = _tables is { } t && PickLevel(t.PerLevel, effectRow, level) is int gepl and >= 0 ? t.Cooldowns[gepl].Ms : 0;
         if (ms <= 0 || CooldownHook is not { } hook || EffectId(effectRow) is not { } id) return ms;
-        try { return Math.Max(1, hook(id, level, ms)); }
+        try { return Math.Clamp(hook(id, level, ms), 1, MaxHookedCooldownMs); }
         catch (Exception ex)
         {
             GameServer.Core.Diagnostics.HookFailures.Report("SkillCatalog.CooldownHook", id, ex.Message);
@@ -733,9 +733,12 @@ public sealed class SkillCatalog
         }
     }
 
+    // A day, so what adds to a cooldown stays inside an int.
+    const int MaxHookedCooldownMs = 86_400_000;
+
     /// <summary>Changes the cooldown <see cref="CooldownMs"/> gives a GrantedEffects row that has one: receives the row's
     /// Id, the level and the cooldown in ms, and returns the one to use (at least 1, so a row with a cooldown keeps
-    /// one). The trigger supports' cooldowns (Cast On Critical Strike's 150 ms, a unique's socketed-spell trigger) are
+    /// one, and at most a day). The trigger supports' cooldowns (Cast On Critical Strike's 150 ms, a unique's socketed-spell trigger) are
     /// read here, and the skill records the client gets carry it. Null is the game's.</summary>
     public static Func<string, int, int, int>? CooldownHook
     {
