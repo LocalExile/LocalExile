@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain;
@@ -109,7 +112,7 @@ public sealed class PackCatalog
         ["forestdark"] = "forest",
     };
 
-    private readonly (List<Pack> Packs, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique, bool IsVaalArea)> Areas, Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea, Dictionary<int, int> VaalParents)? _data;
+    private readonly (List<Pack> Packs, Dictionary<string, Pack> PacksById, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique, bool IsVaalArea)> Areas, Dictionary<string, int> AreaById, Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea, Dictionary<int, int> VaalParents)? _data;
 
     /// <summary>A map area's pool by WorldAreas row. It depends on the tables only, so the pack scan and the terrain
     /// cut behind it run once per area rather than on every <see cref="For"/> call.</summary>
@@ -118,8 +121,7 @@ public sealed class PackCatalog
     public AreaPacks? For(string areaId)
     {
         if (_data is not { } d) return null;
-        int row = d.Areas.FindIndex(a => a.Id == areaId);
-        if (row < 0) return null;
+        if (!d.AreaById.TryGetValue(areaId, out int row)) return null;
         var scattered = new List<(Pack, int)>();
         var named = new Dictionary<string, Pack>();
         foreach (var p in d.Packs)
@@ -185,8 +187,8 @@ public sealed class PackCatalog
     /// <see cref="TagAliases"/>). The cut is dropped when the area's own tags name nothing the pool uses, so an area
     /// whose terrain tag is not in the pool's vocabulary gets the whole pool rather than only the untagged packs.
     /// The capture figures behind the rule are in 14-monster-packs.md.</summary>
-    List<(Pack, int)> PoolFor((List<Pack> Packs, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique, bool IsVaalArea)> Areas,
-        Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea, Dictionary<int, int> VaalParents) d, int row, HashSet<int> already)
+    List<(Pack, int)> PoolFor((List<Pack> Packs, Dictionary<string, Pack> PacksById, List<(string Id, int Level, int Act, int[] Bosses, int[] TypeTags, bool Unique, bool IsVaalArea)> Areas,
+        Dictionary<string, int> AreaById, Dictionary<int, List<int>> MapPacks, HashSet<int> AllWorldBosses, int PoolArea, Dictionary<int, int> VaalParents) d, int row, HashSet<int> already)
     {
         var pool = new List<(Pack, int)>();
         if (d.PoolArea < 0) return pool;
@@ -226,7 +228,7 @@ public sealed class PackCatalog
         return rows;
     }
 
-    public Pack? Find(string id) => _data?.Packs.FirstOrDefault(p => p.Id == id);
+    public Pack? Find(string id) => _data is { } d && d.PacksById.TryGetValue(id, out var pack) ? pack : null;
 
     // MonsterVarieties rows by Id, for the Labyrinth's packs.
     readonly Dictionary<string, int> VarietyRows;
@@ -241,7 +243,7 @@ public sealed class PackCatalog
         return rows;
     }
 
-    private static (List<Pack>, List<(string, int, int, int[], int[], bool, bool)>, Dictionary<int, List<int>>, HashSet<int>, int, Dictionary<int, int>)? Load(string folder)
+    private static (List<Pack>, Dictionary<string, Pack>, List<(string, int, int, int[], int[], bool, bool)>, Dictionary<string, int>, Dictionary<int, List<int>>, HashSet<int>, int, Dictionary<int, int>)? Load(string folder)
     {
         if (!ClientTables.Has("MonsterPacks") || !ClientTables.Has("MonsterPackEntries") || !ClientTables.Has("WorldAreas")) return null;
         var byPack = new Dictionary<int, List<(int, int)>>();
@@ -351,7 +353,11 @@ public sealed class PackCatalog
                 foreach (var (area, weight) in result[pack].AreaWeights)
                     if (weight > 0) poolVotes[area] = poolVotes.GetValueOrDefault(area) + 1;
         int poolArea = poolVotes.Count == 0 ? -1 : poolVotes.MaxBy(v => v.Value).Key;
-        return (result, areaRows, mapPacks, allWorldBosses, poolArea, vaalParents);
+        var packsById = new Dictionary<string, Pack>(result.Count, StringComparer.Ordinal);
+        foreach (var p in result) packsById.TryAdd(p.Id, p);
+        var areaById = new Dictionary<string, int>(areaRows.Count, StringComparer.Ordinal);
+        for (int i = 0; i < areaRows.Count; i++) areaById.TryAdd(areaRows[i].Item1, i);
+        return (result, packsById, areaRows, areaById, mapPacks, allWorldBosses, poolArea, vaalParents);
     }
 }
 
@@ -366,6 +372,7 @@ public static class AreaPopulation
     public static void LoadGameData()
     {
         RoomFits = LoadRoomIndex();
+        LevelFits.Clear();
     }
 
     // Local population seed derivation. HashCode.Combine has a process-random salt and cannot reproduce instances.
@@ -915,38 +922,42 @@ public static class AreaPopulation
                 centres.Add((p.X, p.Y));
                 notes.Add($"room point {p.Name} at ({p.X}, {p.Y}): {pack.Id}");
             }
-        // One pass over the grid serves the depth flood, the reach flood and every member's cell: the delegate was asked
-        // up to eight times per cell, over 3.2 million cells on a generated map.
-        var cells = new bool[w * h];
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-                cells[y * w + x] = walkable(x, y);
-        var depth = Depth(w, h, cells);
+        // Shared cached walk analysis: 2-pass Manhattan byte[] depth + bit-packed ulong[] reachability reused across
+        // Plan, FindEncounterSites, and all AreaPopulation.Reachable callers without 3.2M delegate invocations.
+        var analysis = GetWalkAnalysis(w, h, walkable);
+        var depth = analysis.Depth;
         // A pack in a pocket the arrival cannot walk to is a monster the area's count keeps and nobody can kill: the
         // map reads "more than 50 monsters remaining" long after it was cleared. The walk map of a generated map has
         // such pockets (cells walled off from the entrance), so the packs stand only where the player can reach them.
         // An area whose gaps have no bridges (Pillars of Arun) is crossed with movement skills: its floor is islands
         // the walk map never joins (about 96 on a generated Pillars, 5% of it walkable from the arrival), so packs
         // stand on every island.
-        var reach = scale.UnbridgedGaps ? null : Reachable(w, h, cells, arrival, localTransitions);
+        var reach = scale.UnbridgedGaps ? null : analysis.Reach(arrival, localTransitions);
         var candidates = new List<(int X, int Y)>();
         int pocket = 0;
         for (int y = 0; y < h; y += 3)
             for (int x = 0; x < w; x += 3)
-                if (depth[y * w + x] >= CentreDepth)
+            {
+                int idx = y * w + x;
+                if (depth[idx] >= CentreDepth)
                 {
-                    if (reach is not null && !reach[y * w + x]) pocket++;
+                    if (reach is not null && !reach.Contains(idx)) pocket++;
                     else candidates.Add((x, y));
                 }
-        int walkableCells = depth.Count(d => d > 0);
-        int packCells = reach is null ? walkableCells : reach.Count(r => r);
+            }
+        int walkableCells = analysis.WalkableCount;
+        int packCells = reach is null ? walkableCells : reach.Count;
         if (pocket > 0)
             notes.Add($"{pocket} deep cell(s) the arrival cannot walk to stand no pack " +
                 $"({walkableCells - packCells} of {walkableCells} walkable cell(s) cut off)");
         Shuffle(candidates, rng);
-        bool ReachableMember(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h
-            && (reach is null || reach[y * w + x]) && cells[y * w + x]
-            && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance);
+        bool ReachableMember(int x, int y)
+        {
+            if ((uint)x >= (uint)w || (uint)y >= (uint)h) return false;
+            int idx = y * w + x;
+            return (reach is null || reach.Contains(idx)) && analysis.IsWalkableIndex(idx)
+                && !InSafeZone((x, y), memberSpawnClearance, memberTransitionClearance);
+        }
         // Roaming MonsterPacks.__col8 mini-boss packs (Ungulath, The Burning Menace, Seleslatha, Targa, Soulmourn, Voidscream)
         // that have no dedicated .arm room point in this seed stand at a free reachable cell with their Unique mini-boss.
         bool strand = area.AreaId == TutorialObjects.Strand;
@@ -1423,7 +1434,32 @@ public static class AreaPopulation
         return PickEncounterSpot(sites, taken, rng, spacing);
     }
 
-    sealed record EncounterSites(List<(int X, int Y)> Candidates, List<(int X, int Y)> NearArrival);
+    sealed class CachedTaken(IReadOnlyList<(int X, int Y)> source, SpatialPoints grid)
+    {
+        public readonly IReadOnlyList<(int X, int Y)> Source = source;
+        public readonly SpatialPoints Grid = grid;
+        public int Count;
+        public ulong Checksum;
+    }
+
+    static ulong TakenChecksum(IReadOnlyList<(int X, int Y)> taken, int count)
+    {
+        ulong hash = 0xcbf29ce484222325UL;
+        for (int i = 0; i < count; i++)
+        {
+            var p = taken[i];
+            hash ^= ((ulong)(uint)p.X << 32) | (uint)p.Y;
+            hash *= 0x100000001b3UL;
+        }
+        return hash;
+    }
+
+    sealed class EncounterSites(List<(int X, int Y)> candidates, List<(int X, int Y)> nearArrival)
+    {
+        public readonly List<(int X, int Y)> Candidates = candidates;
+        public readonly List<(int X, int Y)> NearArrival = nearArrival;
+        public readonly Dictionary<int, CachedTaken> TakenBySpacing = [];
+    }
 
     /// <summary>Where a league encounter stands: a cell as deep in the walk map as a pack centre, as far from the
     /// arrival and the area transitions as the packs keep, and <paramref name="spacing"/> from every taken cell (the
@@ -1452,22 +1488,22 @@ public static class AreaPopulation
             }
             return false;
         }
-        var cells = new bool[w * h];
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-                cells[y * w + x] = walkable(x, y);
-        var depth = Depth(w, h, cells);
+        var analysis = GetWalkAnalysis(w, h, walkable);
+        var depth = analysis.Depth;
         // A site the arrival cannot walk to is an encounter nobody can reach (the walk map of a generated map has
         // walled-off pockets): only the reachable cells count, as the pack planner's own reach flood does. Null when
         // the arrival is not itself a walkable cell, where the walk map cannot say which way the player comes in.
-        var reach = Reachable(w, h, cells, arrival, null);
-        bool Reached(int x, int y) => reach is null || reach[y * w + x];
+        var reach = analysis.Reach(arrival, null);
+        bool Reached(int idx) => reach is null || reach.Contains(idx);
         var nearArrival = new List<(int X, int Y)>();
         if (Environment.GetEnvironmentVariable("Game_ENCOUNTERS_AT_ARRIVAL") == "1")
         {
             for (int y = Math.Max(0, arrival.Y - 40); y < Math.Min(h, arrival.Y + 40); y++)
                 for (int x = Math.Max(0, arrival.X - 40); x < Math.Min(w, arrival.X + 40); x++)
-                    if (depth[y * w + x] >= 2 && Reached(x, y) && !InFeatureArea(x, y)) nearArrival.Add((x, y));
+                {
+                    int idx = y * w + x;
+                    if (depth[idx] >= 2 && Reached(idx) && !InFeatureArea(x, y)) nearArrival.Add((x, y));
+                }
             nearArrival = [.. nearArrival.OrderBy(cell =>
             {
                 long dx = cell.X - (arrival.X + 12), dy = cell.Y - arrival.Y;
@@ -1479,10 +1515,15 @@ public static class AreaPopulation
         var candidates = new List<(int X, int Y)>();
         for (int y = 0; y < h; y += 3)
             for (int x = 0; x < w; x += 3)
-                if (depth[y * w + x] >= CentreDepth && Reached(x, y) && !Near((x, y), arrival, spawnClear)
-                    && !transitions.Any(t => Near((x, y), t, transitionClear))
-                    && !InFeatureArea(x, y))
-                    candidates.Add((x, y));
+            {
+                int idx = y * w + x;
+                if (depth[idx] < CentreDepth || !Reached(idx) || Near((x, y), arrival, spawnClear) || InFeatureArea(x, y))
+                    continue;
+                bool nearTrans = false;
+                for (int ti = 0; ti < transitions.Count; ti++)
+                    if (Near((x, y), transitions[ti], transitionClear)) { nearTrans = true; break; }
+                if (!nearTrans) candidates.Add((x, y));
+            }
         return new(candidates, nearArrival);
     }
 
@@ -1493,24 +1534,61 @@ public static class AreaPopulation
         if (sites.Candidates.Count == 0) return null;
         var candidates = new List<(int X, int Y)>(sites.Candidates);
         Shuffle(candidates, rng);
-        var takenGrid = new SpatialPoints(spacing);
-        foreach (var t in taken) takenGrid.Add(t);
-        foreach (var c in candidates)
-            if (!takenGrid.AnyNear(c)) return c;
-        // Dense maps can leave every reachable candidate within full spacing of some pack or encounter; fall back to
-        // the reachable candidate that maximizes its distance to the nearest taken cell rather than dropping the site.
-        (int X, int Y) best = candidates[0];
-        long bestDistSq = -1;
-        foreach (var c in candidates)
+        lock (sites)
         {
-            long d = takenGrid.MinDistanceSqNear(c);
-            if (d > bestDistSq)
+            SpatialPoints takenGrid;
+            if (sites.TakenBySpacing.TryGetValue(spacing, out var cached)
+                && ReferenceEquals(cached.Source, taken)
+                && taken.Count >= cached.Count
+                && TakenChecksum(taken, cached.Count) == cached.Checksum)
             {
-                bestDistSq = d;
-                best = c;
+                takenGrid = cached.Grid;
+                ulong hash = cached.Checksum;
+                for (int i = cached.Count; i < taken.Count; i++)
+                {
+                    var p = taken[i];
+                    takenGrid.Add(p);
+                    hash ^= ((ulong)(uint)p.X << 32) | (uint)p.Y;
+                    hash *= 0x100000001b3UL;
+                }
+                cached.Count = taken.Count;
+                cached.Checksum = hash;
             }
+            else
+            {
+                takenGrid = new SpatialPoints(spacing);
+                ulong hash = 0xcbf29ce484222325UL;
+                for (int i = 0; i < taken.Count; i++)
+                {
+                    var p = taken[i];
+                    takenGrid.Add(p);
+                    hash ^= ((ulong)(uint)p.X << 32) | (uint)p.Y;
+                    hash *= 0x100000001b3UL;
+                }
+                sites.TakenBySpacing[spacing] = new CachedTaken(taken, takenGrid)
+                {
+                    Count = taken.Count,
+                    Checksum = hash,
+                };
+            }
+            for (int i = 0; i < candidates.Count; i++)
+                if (!takenGrid.AnyNear(candidates[i])) return candidates[i];
+            // Dense maps can leave every reachable candidate within full spacing of some pack or encounter; fall back to
+            // the reachable candidate that maximizes its distance to the nearest taken cell rather than dropping the site.
+            (int X, int Y) best = candidates[0];
+            long bestDistSq = -1;
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                var c = candidates[i];
+                long d = takenGrid.MinDistanceSqNear(c);
+                if (d > bestDistSq)
+                {
+                    bestDistSq = d;
+                    best = c;
+                }
+            }
+            return best;
         }
-        return best;
     }
 
     static bool Near((int X, int Y) a, (int X, int Y) b, int d) => (long)(a.X - b.X) * (a.X - b.X) + (long)(a.Y - b.Y) * (a.Y - b.Y) < (long)d * d;
@@ -1565,40 +1643,244 @@ public static class AreaPopulation
         for (int i = list.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (list[i], list[j]) = (list[j], list[i]); }
     }
 
-    /// <summary>Per cell: 0 when blocked, else the 4-neighbour distance to the nearest blocked cell.</summary>
-    static int[] Depth(int w, int h, bool[] walkable)
+    // Shared per-walk-grid analysis cached on immutable AreaLayouts.Walkable delegates so Plan, FindEncounterSites,
+    // and all module AreaPopulation.Reachable callers share ONE 2-pass Manhattan depth map and bit-packed reach flood.
+    static readonly ConditionalWeakTable<Func<int, int, bool>, AreaWalkAnalysis> WalkAnalyses = new();
+
+    sealed class BitReach(ulong[] bits, int count)
     {
-        var dist = new int[w * h];
-        var q = new Queue<int>();
-        for (int i = 0; i < dist.Length; i++)
-            if (walkable[i]) dist[i] = int.MaxValue; else q.Enqueue(i);
-        // The four neighbours written out: a per-cell array here allocated once per cell of the grid (3.2 million of
-        // them on a generated map) and was most of the pack plan's 368 ms (live 2026-11-17).
-        while (q.Count > 0)
+        public readonly ulong[] Bits = bits;
+        public readonly int Count = count;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Contains(int idx) => (Bits[idx >> 6] & (1UL << idx)) != 0;
+
+        public bool[] ToBoolArray(int length)
         {
-            int i = q.Dequeue(), x = i % w, y = i / w, next = dist[i] + 1;
-            if (x > 0)
+            var result = new bool[length];
+            int fullWords = length >> 6;
+            for (int wi = 0; wi < fullWords; wi++)
             {
-                int j = i - 1;
-                if (dist[j] > next) { dist[j] = next; q.Enqueue(j); }
+                ulong word = Bits[wi];
+                if (word == 0) continue;
+                int baseIdx = wi << 6;
+                while (word != 0)
+                {
+                    int bit = System.Numerics.BitOperations.TrailingZeroCount(word);
+                    result[baseIdx + bit] = true;
+                    word &= word - 1;
+                }
             }
-            if (x + 1 < w)
+            int remBase = fullWords << 6;
+            if (remBase < length)
             {
-                int j = i + 1;
-                if (dist[j] > next) { dist[j] = next; q.Enqueue(j); }
+                ulong word = Bits[fullWords];
+                while (word != 0)
+                {
+                    int bit = System.Numerics.BitOperations.TrailingZeroCount(word);
+                    int idx = remBase + bit;
+                    if (idx < length) result[idx] = true;
+                    word &= word - 1;
+                }
             }
-            if (y > 0)
+            return result;
+        }
+    }
+
+    sealed class AreaWalkAnalysis
+    {
+        public readonly int Width, Height, WalkableCount;
+        public readonly ulong[] WalkBits;
+        public readonly byte[] Depth;
+        readonly ConcurrentDictionary<(int X, int Y), BitReach?> _reachCache = new();
+
+        AreaWalkAnalysis(int w, int h, ulong[] walkBits, byte[] depth, int walkableCount)
+        {
+            Width = w; Height = h; WalkBits = walkBits; Depth = depth; WalkableCount = walkableCount;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool IsWalkableIndex(int idx) => (WalkBits[idx >> 6] & (1UL << idx)) != 0;
+
+        public static AreaWalkAnalysis Build(int w, int h, Func<int, int, bool> walkable, AreaLayouts.WalkSource? source)
+        {
+            int n = w * h;
+            var walkBits = new ulong[(n + 63) >> 6];
+            var depth = new byte[n];
+            int walkableCount = 0;
+
+            if (source is { Grid: { } grid } && grid.Width == w && grid.Height == h)
             {
-                int j = i - w;
-                if (dist[j] > next) { dist[j] = next; q.Enqueue(j); }
+                walkableCount = grid.FillWalkableMask(walkBits, depth);
             }
-            if (y + 1 < h)
+            else if (source is { Cells: { } cells } && source.Width == w && source.Height == h && cells.Length >= n)
             {
-                int j = i + w;
-                if (dist[j] > next) { dist[j] = next; q.Enqueue(j); }
+                for (int i = 0; i < n; i++)
+                {
+                    if (cells[i] < 2) continue;
+                    depth[i] = byte.MaxValue;
+                    walkBits[i >> 6] |= 1UL << i;
+                    walkableCount++;
+                }
+            }
+            else
+            {
+                int idx = 0;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++, idx++)
+                    {
+                        if (!walkable(x, y)) continue;
+                        depth[idx] = byte.MaxValue;
+                        walkBits[idx >> 6] |= 1UL << idx;
+                        walkableCount++;
+                    }
+            }
+
+            // 2-pass exact Manhattan distance transform (clamped to 255): mathematically identical to 4-neighbour BFS
+            // up to 255, using 4x less memory and zero Queue allocations / divisions.
+            if (walkableCount > 0 && walkableCount < n)
+            {
+                // Forward pass (top-left -> bottom-right)
+                for (int y = 0; y < h; y++)
+                {
+                    int row = y * w;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = row + x;
+                        int d = depth[i];
+                        if (d == 0) continue;
+                        if (x > 0) { int l = depth[i - 1] + 1; if (l < d) d = l; }
+                        if (y > 0) { int u = depth[i - w] + 1; if (u < d) d = u; }
+                        depth[i] = (byte)d;
+                    }
+                }
+                // Backward pass (bottom-right -> top-left)
+                for (int y = h - 1; y >= 0; y--)
+                {
+                    int row = y * w;
+                    for (int x = w - 1; x >= 0; x--)
+                    {
+                        int i = row + x;
+                        int d = depth[i];
+                        if (d == 0) continue;
+                        if (x + 1 < w) { int r = depth[i + 1] + 1; if (r < d) d = r; }
+                        if (y + 1 < h) { int dn = depth[i + w] + 1; if (dn < d) d = dn; }
+                        depth[i] = (byte)d;
+                    }
+                }
+            }
+
+            return new AreaWalkAnalysis(w, h, walkBits, depth, walkableCount);
+        }
+
+        const int MaxReachCache = 8;
+
+        public BitReach? Reach((int X, int Y) arrival, IReadOnlyList<((int X, int Y) From, (int X, int Y) To)>? localTransitions)
+        {
+            if (localTransitions is not { Count: > 0 })
+            {
+                if (_reachCache.TryGetValue(arrival, out var cached)) return cached;
+                var computed = ComputeReach(arrival, null);
+                if (_reachCache.Count < MaxReachCache) _reachCache.TryAdd(arrival, computed);
+                return computed;
+            }
+            return ComputeReach(arrival, localTransitions);
+        }
+
+        BitReach? ComputeReach((int X, int Y) arrival, IReadOnlyList<((int X, int Y) From, (int X, int Y) To)>? localTransitions)
+        {
+            int w = Width, h = Height;
+            if (w <= 0 || h <= 0 || (uint)arrival.X >= (uint)w || (uint)arrival.Y >= (uint)h) return null;
+            int startIdx = arrival.Y * w + arrival.X;
+            if (!IsWalkableIndex(startIdx)) return null;
+
+            int n = w * h;
+            var seen = new ulong[(n + 63) >> 6];
+            Dictionary<int, int[]>? gates = null;
+            if (localTransitions is { Count: > 0 })
+            {
+                bool Floor((int X, int Y) p) => (uint)p.X < (uint)w && (uint)p.Y < (uint)h && IsWalkableIndex(p.Y * w + p.X);
+                var byFrom = new Dictionary<int, List<int>>();
+                for (int k = 0; k < localTransitions.Count; k++)
+                {
+                    var (from, to) = localTransitions[k];
+                    if (!Floor(from) || !Floor(to)) continue;
+                    int fi = from.Y * w + from.X, ti = to.Y * w + to.X;
+                    if (!byFrom.TryGetValue(fi, out var list)) byFrom[fi] = list = [];
+                    if (!list.Contains(ti)) list.Add(ti);
+                }
+                if (byFrom.Count > 0)
+                {
+                    gates = new Dictionary<int, int[]>(byFrom.Count);
+                    foreach (var (fi, list) in byFrom) gates[fi] = [.. list];
+                }
+            }
+
+            // Pack (x, y) into one int when dimensions fit in 16 bits to eliminate every division/modulo in the BFS.
+            bool packXY = w <= 0xffff && h <= 0xffff;
+            int[] q = ArrayPool<int>.Shared.Rent(Math.Max(256, WalkableCount));
+            try
+            {
+                int head = 0, tail = 0, reached = 1;
+                seen[startIdx >> 6] |= 1UL << startIdx;
+                q[tail++] = packXY ? ((arrival.Y << 16) | arrival.X) : startIdx;
+                var walkBits = WalkBits;
+
+                while (head < tail)
+                {
+                    int cur = q[head++];
+                    int x, y, i;
+                    if (packXY) { x = cur & 0xffff; y = cur >>> 16; i = y * w + x; }
+                    else { i = cur; x = i % w; y = i / w; }
+
+                    if (gates is not null && gates.TryGetValue(i, out var destinations))
+                    {
+                        for (int k = 0; k < destinations.Length; k++)
+                        {
+                            int dest = destinations[k];
+                            int dw = dest >> 6;
+                            ulong dm = 1UL << dest;
+                            if ((seen[dw] & dm) != 0) continue;
+                            seen[dw] |= dm;
+                            reached++;
+                            q[tail++] = packXY ? (((dest / w) << 16) | (dest % w)) : dest;
+                        }
+                    }
+
+                    int yMin = y > 0 ? y - 1 : 0;
+                    int yMax = y + 1 < h ? y + 1 : h - 1;
+                    int xMin = x > 0 ? x - 1 : 0;
+                    int xMax = x + 1 < w ? x + 1 : w - 1;
+                    for (int ny = yMin; ny <= yMax; ny++)
+                    {
+                        int rowStart = ny * w;
+                        int nyShift = ny << 16;
+                        for (int nx = xMin; nx <= xMax; nx++)
+                        {
+                            int j = rowStart + nx;
+                            int jw = j >> 6;
+                            ulong jm = 1UL << j;
+                            if ((seen[jw] & jm) != 0 || (walkBits[jw] & jm) == 0) continue;
+                            seen[jw] |= jm;
+                            reached++;
+                            q[tail++] = packXY ? (nyShift | nx) : j;
+                        }
+                    }
+                }
+                return new BitReach(seen, reached);
+            }
+            finally
+            {
+                ArrayPool<int>.Shared.Return(q);
             }
         }
-        return dist;
+    }
+
+    static AreaWalkAnalysis GetWalkAnalysis(int w, int h, Func<int, int, bool> walkable)
+    {
+        if (AreaLayouts.TryGetWalkSource(walkable, out var src) && src.Width == w && src.Height == h)
+            return WalkAnalyses.GetValue(walkable, fn => AreaWalkAnalysis.Build(w, h, fn, src));
+        return AreaWalkAnalysis.Build(w, h, walkable, null);
     }
 
     /// <summary>Per cell: whether the arrival walks to it (8 neighbours, so a diagonal squeeze counts). Null when the
@@ -1606,48 +1888,8 @@ public static class AreaPopulation
     public static bool[]? Reachable(int w, int h, Func<int, int, bool> walkable, (int X, int Y) arrival)
     {
         if (w <= 0 || h <= 0) return null;
-        var cells = new bool[w * h];
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++) cells[y * w + x] = walkable(x, y);
-        return Reachable(w, h, cells, arrival, null);
-    }
-
-    static bool[]? Reachable(int w, int h, bool[] walkable, (int X, int Y) arrival,
-        IReadOnlyList<((int X, int Y) From, (int X, int Y) To)>? localTransitions)
-    {
-        if (w <= 0 || h <= 0 || (uint)arrival.X >= (uint)w || (uint)arrival.Y >= (uint)h || !walkable[arrival.Y * w + arrival.X])
-            return null;
-        var seen = new bool[w * h];
-        var q = new Queue<int>();
-        bool Floor((int X, int Y) p) => (uint)p.X < (uint)w && (uint)p.Y < (uint)h && walkable[p.Y * w + p.X];
-        var gates = (localTransitions ?? []).Where(t => Floor(t.From) && Floor(t.To))
-            .GroupBy(t => t.From.Y * w + t.From.X)
-            .ToDictionary(g => g.Key, g => g.Select(t => t.To.Y * w + t.To.X).Distinct().ToArray());
-        seen[arrival.Y * w + arrival.X] = true;
-        q.Enqueue(arrival.Y * w + arrival.X);
-        while (q.Count > 0)
-        {
-            int i = q.Dequeue(), x = i % w, y = i / w;
-            // A gate is an edge only after its entrance is reached; an isolated destination alone is not a new seed.
-            if (gates.TryGetValue(i, out var destinations))
-                foreach (int destination in destinations)
-                    if (!seen[destination]) { seen[destination] = true; q.Enqueue(destination); }
-            for (int dy = -1; dy <= 1; dy++)
-            {
-                int ny = y + dy;
-                if ((uint)ny >= (uint)h) continue;
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    int nx = x + dx;
-                    if ((uint)nx >= (uint)w) continue;
-                    int j = ny * w + nx;
-                    if (seen[j] || !walkable[j]) continue;
-                    seen[j] = true;
-                    q.Enqueue(j);
-                }
-            }
-        }
-        return seen;
+        var reach = GetWalkAnalysis(w, h, walkable).Reach(arrival, null);
+        return reach?.ToBoolArray(w * h);
     }
 
     /// <summary>
@@ -1662,6 +1904,49 @@ public static class AreaPopulation
 
     /// <summary>The server objects of the rooms placed in this (area, seed), found like <see cref="LoadPoints"/>.</summary>
     public static List<RoomObject> LoadObjects(string areaId, uint seed, List<string> notes) => FitRooms(areaId, seed, notes, "data").Objects;
+
+    sealed record CachedFitResult(string AreaId, RoomIndex Rooms, RoomPoint[] Points, RoomObject[] Objects, string[] Captured, PlacedRoom[] PlacedRooms, string[] Notes);
+    static readonly ConditionalWeakTable<ServerLevels.Level, CachedFitResult> LevelFits = new();
+
+    sealed class FitModelIndex
+    {
+        const int Shift = 2; // 4x4 cell buckets; FitTolerance = 2 touches at most 2x2 buckets
+        readonly Dictionary<long, List<(int X, int Y)>> _buckets = new();
+        public readonly List<(int X, int Y)> Points = [];
+
+        static long Key(int bx, int by) => ((long)bx << 32) | (uint)by;
+
+        public void Add(int x, int y)
+        {
+            long k = Key(x >> Shift, y >> Shift);
+            if (!_buckets.TryGetValue(k, out var list)) _buckets[k] = list = [];
+            else
+            {
+                for (int i = 0; i < list.Count; i++)
+                    if (list[i].X == x && list[i].Y == y) return;
+            }
+            list.Add((x, y));
+            Points.Add((x, y));
+        }
+
+        public bool HasNear(int x, int y)
+        {
+            int bx0 = (x - FitTolerance) >> Shift, bx1 = (x + FitTolerance) >> Shift;
+            int by0 = (y - FitTolerance) >> Shift, by1 = (y + FitTolerance) >> Shift;
+            for (int by = by0; by <= by1; by++)
+                for (int bx = bx0; bx <= bx1; bx++)
+                {
+                    if (!_buckets.TryGetValue(Key(bx, by), out var list)) continue;
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        var p = list[i];
+                        if (Math.Abs(p.X - x) <= FitTolerance && Math.Abs(p.Y - y) <= FitTolerance)
+                            return true;
+                    }
+                }
+            return false;
+        }
+    }
 
     /// <summary>The fit of <see cref="LoadPoints"/> over a data folder's walkability/ captures (with client.db's room points), and the
     /// rooms that took their actual placement (captured or generated) instead: boss rooms (and
@@ -1679,96 +1964,189 @@ public static class AreaPopulation
         var level = folder == "data" && (generated || !File.Exists(capture)) ? ServerLevels.For(areaId, seed) : null;
         if (generated && level is null) { notes.Add($"{areaId} seed {seed} is not generated by the Gateway"); return ([], [], []); }
         if (!File.Exists(capture) && level is null) { notes.Add($"no {capture} (live.ps1 -Walkmaps, then enter the area): no room points"); return ([], [], []); }
+
+        if (level is not null)
+        {
+            if (LevelFits.TryGetValue(level, out var hit) && hit.AreaId == areaId && ReferenceEquals(hit.Rooms, rooms))
+            {
+                if (hit.Notes.Length > 0) notes.AddRange(hit.Notes);
+                if (placedRooms is not null && hit.PlacedRooms.Length > 0) placedRooms.AddRange(hit.PlacedRooms);
+                return ([.. hit.Points], [.. hit.Objects], [.. hit.Captured]);
+            }
+            var cachedNotes = new List<string>();
+            var cachedPlaced = new List<PlacedRoom>();
+            var computed = ComputeFitRooms(areaId, seed, cachedNotes, walkability, capture, rooms, candidates, level, cachedPlaced);
+            var entry = new CachedFitResult(areaId, rooms, [.. computed.Points], [.. computed.Objects], [.. computed.Captured], [.. cachedPlaced], [.. cachedNotes]);
+            LevelFits.AddOrUpdate(level, entry);
+            if (cachedNotes.Count > 0) notes.AddRange(cachedNotes);
+            if (placedRooms is not null && cachedPlaced.Count > 0) placedRooms.AddRange(cachedPlaced);
+            return computed;
+        }
+        return ComputeFitRooms(areaId, seed, notes, walkability, capture, rooms, candidates, null, placedRooms);
+    }
+
+    static (List<RoomPoint> Points, List<RoomObject> Objects, List<string> Captured) ComputeFitRooms(string areaId, uint seed, List<string> notes,
+        string walkability, string capture, RoomIndex rooms, List<string> candidates, ServerLevels.Level? level, List<PlacedRoom>? placedRooms)
+    {
         // Which rooms the client placed, and where: the generated layout's, or the recorder's <area>_seed<seed>.rooms.json.
         bool placementsKnown = level is not null || File.Exists(Path.Combine(walkability, $"{areaId}_seed{seed}.rooms.json"));
-        // Per lower-case model: the cells a doodad of it is placed on, and the cells within FitTolerance of one (a fit's
-        // test is one lookup: a generated Voyage tests ~30 million doodad positions).
-        var placed = new Dictionary<string, HashSet<long>>(StringComparer.Ordinal);
-        var near = new Dictionary<string, HashSet<long>>(StringComparer.Ordinal);
-        var byModel = new Dictionary<string, List<(int X, int Y)>>(StringComparer.OrdinalIgnoreCase);
-        static long Cell(int x, int y) => ((long)x << 32) | (uint)y;
-        void Add(string model, int x, int y)
+
+        // Pre-classify candidates so rooms whose points AND objects come solely from known placements skip doodad
+        // template matching, and level.Doodads is filtered to ONLY models referenced by rooms that need fitting.
+        var neededModels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var plan = new (string Path, RoomData Room, bool IsTutorialChest, bool BossRoom, bool QuestObjRoom, bool NeedsFit)[candidates.Count];
+        int planCount = 0;
+        for (int ci = 0; ci < candidates.Count; ci++)
         {
-            string key = model.ToLowerInvariant();
-            if (!placed.TryGetValue(key, out var cells)) { placed[key] = cells = []; near[key] = []; }
-            if (!cells.Add(Cell(x, y))) return;
-            var around = near[key];
-            for (int dy = -FitTolerance; dy <= FitTolerance; dy++)
-                for (int dx = -FitTolerance; dx <= FitTolerance; dx++)
-                    around.Add(Cell(x + dx, y + dy));
-            if (!byModel.TryGetValue(model, out var list)) byModel[model] = list = [];
-            list.Add((x, y));
-        }
-        try
-        {
-            if (level is not null)
-                foreach (var d in level.Doodads) Add(d.Model, d.X, d.Y);
-            else
+            string path = candidates[ci];
+            if (!rooms.Rooms.TryGetValue(path, out var room)) continue;
+            bool isTutChest = false;
+            bool hasBossPoint = MercyMission.BoatRooms.Contains(path);
+            for (int i = 0; i < room.Points.Count; i++)
             {
-                using var doc = JsonDocument.Parse(File.ReadAllBytes(capture));
-                var models = doc.RootElement.GetProperty("models").EnumerateArray().Select(m => m.GetString() ?? "").ToArray();
-                foreach (var d in doc.RootElement.GetProperty("doodads").EnumerateArray())
-                    Add(models[d[0].GetInt32()], d[1].GetInt32(), d[2].GetInt32());
+                string pn = room.Points[i].Name;
+                if (pn == TutorialObjects.Chest) isTutChest = true;
+                if (!hasBossPoint && BossPoint(pn) is not null) hasBossPoint = true;
+            }
+            bool hasTypedObj = false, hasQuestObj = false;
+            for (int i = 0; i < room.Doodads.Count; i++)
+            {
+                if (room.Doodads[i].Type is { } dt)
+                {
+                    hasTypedObj = true;
+                    if (RoomFile.IsQuestObject(dt)) hasQuestObj = true;
+                }
+            }
+            bool needFitPoints = room.Points.Count > 0 && !(hasBossPoint && placementsKnown);
+            bool needFitObjects = hasTypedObj && !(hasQuestObj && placementsKnown);
+            bool needsFit = needFitPoints || needFitObjects;
+            plan[planCount++] = (path, room, isTutChest, hasBossPoint, hasQuestObj, needsFit);
+            if (needsFit)
+                for (int i = 0; i < room.Doodads.Count; i++)
+                    if (room.Doodads[i].Type is null)
+                        neededModels.Add(room.Doodads[i].Model);
+        }
+
+        Dictionary<string, FitModelIndex>? byModel = null;
+        if (neededModels.Count > 0)
+        {
+            byModel = new Dictionary<string, FitModelIndex>(neededModels.Count, StringComparer.OrdinalIgnoreCase);
+            void Add(string model, int x, int y)
+            {
+                if (!neededModels.Contains(model)) return;
+                if (!byModel.TryGetValue(model, out var idx)) byModel[model] = idx = new FitModelIndex();
+                idx.Add(x, y);
+            }
+            try
+            {
+                if (level is not null)
+                {
+                    var doodads = level.Doodads;
+                    for (int i = 0; i < doodads.Count; i++)
+                    {
+                        var d = doodads[i];
+                        Add(d.Model, d.X, d.Y);
+                    }
+                }
+                else
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllBytes(capture));
+                    var models = doc.RootElement.GetProperty("models").EnumerateArray().Select(m => m.GetString() ?? "").ToArray();
+                    foreach (var d in doc.RootElement.GetProperty("doodads").EnumerateArray())
+                        Add(models[d[0].GetInt32()], d[1].GetInt32(), d[2].GetInt32());
+                }
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
+            {
+                notes.Add($"{capture}: {ex.Message}");
+                return ([], [], []);
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or KeyNotFoundException or InvalidOperationException or IndexOutOfRangeException)
-        {
-            notes.Add($"{capture}: {ex.Message}");
-            return ([], [], []);
-        }
+
         var points = new List<RoomPoint>();
         var objects = new List<RoomObject>();
         var capturedRooms = new List<string>();
-        foreach (var path in candidates)
+        for (int pi = 0; pi < planCount; pi++)
         {
-            if (!rooms.Rooms.TryGetValue(path, out var room)) continue;
+            var (path, room, isTutChest, bossRoom, questObjRoom, needsFit) = plan[pi];
             // Named tutorial spawn points have no ordinary room doodads to fit. Use their actual captured .arm
             // placement. Existing monster-room fitting remains unchanged.
-            if (room.Points.Any(p=>p.Name==TutorialObjects.Chest) && TutorialObjects.RoomPlacements(areaId,seed,path,walkability,level is not null) is { Count:>0 } captured)
+            if (isTutChest && TutorialObjects.RoomPlacements(areaId, seed, path, walkability, level is not null) is { Count: > 0 } captured)
             {
-                foreach(var placement in captured)
-                    foreach(var point in room.Points)
+                foreach (var placement in captured)
+                    foreach (var point in room.Points)
                         points.Add(placement.Place(point));
                 continue;
             }
             int fitted = points.Count, fittedObjects = objects.Count;
-            // Only the client's own doodads are in the capture: a room's server objects (an NPC, a quest blocker) are not.
-            var plain = room.Doodads.Where(d => d.Type is null).ToList();
-            var seen = plain.Where(d => byModel.ContainsKey(d.Model)).ToList();
-            var origins = new List<(int X, int Y)>();
-            var anchor = seen.Count == 0 ? default : seen.MinBy(d => byModel[d.Model].Count);
-            // Each plain doodad's cells near a placed doodad of its model (null: none placed), and the hits a placement needs.
-            var nearOf = plain.Select(d => near.GetValueOrDefault(d.Model.ToLowerInvariant())).ToArray();
-            int need = Math.Max(4, (int)Math.Ceiling(FitShare * plain.Count));
-            foreach (var c in seen.Count == 0 || nearOf.Count(n => n is not null) < need ? [] : byModel[anchor.Model])
-                foreach (var (a, b, cc, dd) in Turns)
+            if (needsFit && byModel is not null)
+            {
+                // Only the client's own doodads are in the capture: a room's server objects (an NPC, a quest blocker) are not.
+                var plain = new List<(string Model, float X, float Y, string? Type, float Angle, float Scale, float? Height)>();
+                for (int i = 0; i < room.Doodads.Count; i++)
+                    if (room.Doodads[i].Type is null) plain.Add(room.Doodads[i]);
+                int need = Math.Max(4, (int)Math.Ceiling(FitShare * plain.Count));
+                var indexOf = new FitModelIndex?[plain.Count];
+                int seenCount = 0;
+                int anchorIdx = -1, anchorCount = int.MaxValue;
+                for (int i = 0; i < plain.Count; i++)
                 {
-                    // grid = origin + M · local, M = [[a, b], [cc, dd]]
-                    int ox = c.X - (int)Math.Round(a * anchor.X + b * anchor.Y), oy = c.Y - (int)Math.Round(cc * anchor.X + dd * anchor.Y);
-                    (int X, int Y) At(float lx, float ly) => (ox + (int)Math.Round(a * lx + b * ly), oy + (int)Math.Round(cc * lx + dd * ly));
-                    // Given up once it can no longer reach the share; only a kept placement's count is printed.
-                    int hits = 0, misses = 0;
-                    for (int i = 0; i < plain.Count && misses <= plain.Count - need; i++)
+                    if (byModel.TryGetValue(plain[i].Model, out var idx))
                     {
-                        var g = At(plain[i].X, plain[i].Y);
-                        if (nearOf[i]?.Contains(Cell(g.X, g.Y)) == true) hits++; else misses++;
+                        indexOf[i] = idx;
+                        seenCount++;
+                        if (idx.Points.Count < anchorCount) { anchorCount = idx.Points.Count; anchorIdx = i; }
                     }
-                    if (hits < need) continue;
-                    if (origins.Any(o => Math.Abs(o.X - ox) <= 3 && Math.Abs(o.Y - oy) <= 3)) continue;
-                    origins.Add((ox, oy));
-                    foreach (var p in room.Points)
-                    {
-                        var g = At(p.X, p.Y);
-                        points.Add(new RoomPoint(p.Name, g.X, g.Y, TurnAngle(a, b, cc, dd, p.Angle)) { Room = path });
-                    }
-                    foreach (var d in room.Doodads.Where(d => d.Type is not null))
-                    {
-                        var g = At(d.X, d.Y);
-                        objects.Add(new RoomObject(d.Type!, d.Model, g.X, g.Y, TurnAngle(a, b, cc, dd, d.Angle), d.Scale, d.Height));
-                    }
-                    notes.Add($"room {path.Split('/')[^1]} at ({ox}, {oy}) turn [{a} {b}; {cc} {dd}]: {hits}/{plain.Count} doodads match; " +
-                        string.Join(", ", room.Points.Select(p => $"{p.Name} at {At(p.X, p.Y)}")));
                 }
+                if (anchorIdx >= 0 && seenCount >= need)
+                {
+                    var anchor = plain[anchorIdx];
+                    var anchorPoints = indexOf[anchorIdx]!.Points;
+                    var origins = new List<(int X, int Y)>();
+                    int maxMisses = plain.Count - need;
+                    for (int ai = 0; ai < anchorPoints.Count; ai++)
+                    {
+                        var c = anchorPoints[ai];
+                        for (int ti = 0; ti < Turns.Length; ti++)
+                        {
+                            var (a, b, cc, dd) = Turns[ti];
+                            // grid = origin + M · local, M = [[a, b], [cc, dd]]
+                            int ox = c.X - (int)Math.Round(a * anchor.X + b * anchor.Y), oy = c.Y - (int)Math.Round(cc * anchor.X + dd * anchor.Y);
+                            // Given up once it can no longer reach the share; only a kept placement's count is printed.
+                            int hits = 0, misses = 0;
+                            for (int i = 0; i < plain.Count && misses <= maxMisses; i++)
+                            {
+                                var idx = indexOf[i];
+                                if (idx is null) { misses++; continue; }
+                                var pd = plain[i];
+                                int gx = ox + (int)Math.Round(a * pd.X + b * pd.Y);
+                                int gy = oy + (int)Math.Round(cc * pd.X + dd * pd.Y);
+                                if (idx.HasNear(gx, gy)) hits++; else misses++;
+                            }
+                            if (hits < need) continue;
+                            bool dup = false;
+                            for (int oi = 0; oi < origins.Count; oi++)
+                                if (Math.Abs(origins[oi].X - ox) <= 3 && Math.Abs(origins[oi].Y - oy) <= 3) { dup = true; break; }
+                            if (dup) continue;
+                            origins.Add((ox, oy));
+                            (int X, int Y) At(float lx, float ly) => (ox + (int)Math.Round(a * lx + b * ly), oy + (int)Math.Round(cc * lx + dd * ly));
+                            foreach (var p in room.Points)
+                            {
+                                var g = At(p.X, p.Y);
+                                points.Add(new RoomPoint(p.Name, g.X, g.Y, TurnAngle(a, b, cc, dd, p.Angle)) { Room = path });
+                            }
+                            foreach (var d in room.Doodads)
+                            {
+                                if (d.Type is null) continue;
+                                var g = At(d.X, d.Y);
+                                objects.Add(new RoomObject(d.Type, d.Model, g.X, g.Y, TurnAngle(a, b, cc, dd, d.Angle), d.Scale, d.Height));
+                            }
+                            notes.Add($"room {path.Split('/')[^1]} at ({ox}, {oy}) turn [{a} {b}; {cc} {dd}]: {hits}/{plain.Count} doodads match; " +
+                                string.Join(", ", room.Points.Select(p => $"{p.Name} at {At(p.X, p.Y)}")));
+                        }
+                    }
+                }
+            }
             // A room with a unique boss point takes its actual placement, when the recorder captured it
             // (<area>_seed<seed>.rooms.json) or the Gateway generated the area, instead of the doodad fit: the fit misses
             // sparse rooms (The Tidal Island's medicine_boat rooms have only two snowfall emitters around Hailrake's
@@ -1780,7 +2158,6 @@ public static class AreaPopulation
             // the layout did not place has none, even if its doodads fit: sibling rooms share them (The Broken Bridge's
             // broken_bridge and broken_bridge_left, The Wetlands' four bandit_boss rooms), and the unplaced sibling's fit
             // on the placed one was a second Kraityn, a third Oak.
-            bool bossRoom = MercyMission.BoatRooms.Contains(path) || room.Points.Any(p => BossPoint(p.Name) is not null);
             if (bossRoom && TutorialObjects.RoomPlacements(areaId, seed, path, walkability, level is not null) is var placements
                 && (placements.Count > 0 || placementsKnown))
             {
@@ -1797,7 +2174,7 @@ public static class AreaPopulation
             // actual placement for its objects (its points keep the fit), when the recorder captured it or the Gateway
             // generated the area: the fit misses sparse rooms and matches a repeated one more than once, which would put a
             // quest's NPC or blocker where the client has none, or twice.
-            if (room.Doodads.Any(d => d.Type is { } t && RoomFile.IsQuestObject(t))
+            if (questObjRoom
                 && TutorialObjects.RoomPlacements(areaId, seed, path, walkability, level is not null) is var questPlacements
                 && (questPlacements.Count > 0 || placementsKnown))
             {
@@ -1805,10 +2182,11 @@ public static class AreaPopulation
                 foreach (var placement in questPlacements)
                 {
                     int first = objects.Count;
-                    foreach (var d in room.Doodads.Where(d => d.Type is not null))
+                    foreach (var d in room.Doodads)
                     {
-                        var g = placement.Place(new RoomPoint(d.Type!, (int)MathF.Round(d.X), (int)MathF.Round(d.Y), d.Angle));
-                        objects.Add(new RoomObject(d.Type!, d.Model, g.X, g.Y, g.Angle, d.Scale, d.Height));
+                        if (d.Type is null) continue;
+                        var g = placement.Place(new RoomPoint(d.Type, (int)MathF.Round(d.X), (int)MathF.Round(d.Y), d.Angle));
+                        objects.Add(new RoomObject(d.Type, d.Model, g.X, g.Y, g.Angle, d.Scale, d.Height));
                     }
                     placedRooms?.Add(new PlacedRoom(path, [.. room.Points.Select(placement.Place)], objects.GetRange(first, objects.Count - first)));
                     if (!capturedRooms.Contains(path)) capturedRooms.Add(path);
