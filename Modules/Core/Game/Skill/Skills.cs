@@ -999,8 +999,13 @@ public static partial class Game
         public readonly SupportedGem? Supported = supported;
     }
 
-    static uint PreviewTotemShield(Player player, double now) => HasAnyDefensiveSharedAura(player)
-        ? TotemDefensiveAuras(player, player.Walk.Position(now), now).MaxEnergyShield : 0;
+    static TotemDefences PreviewTotemDefences(Player player, double now) => HasAnyDefensiveSharedAura(player)
+        ? TotemDefensiveAuras(player, player.Walk.Position(now), now) : default;
+
+    // Poll both inputs in one peer scan. Shield is capped at int.MaxValue (31 bits), leaving
+    // 33 bits for the difference of two signed resistance values, including negative margins.
+    static long TotemPreviewKey(TotemDefences defences) =>
+        (TotemFireMargin(defences) << 31) | defences.MaxEnergyShield;
 
     // These burns only need the damage restrictions from TotemCasterStats. Enumerating the
     // character here would make every stat a dependency of the gem, even on a cache hit.
@@ -1040,11 +1045,16 @@ public static partial class Game
             if (!IsRighteousFireTotem(effect) || TotemVariety(player, gem.Effect, own) is not { } variety) return;
             // Before placement, evaluate defensive auras at the caster's position.
             var at = player.Walk.Position(now);
-            var placement = TotemPlacementStats(player, gem.Effect, gem.Level, variety, at, own, SupportedStats(player, id));
-            uint shield = (uint)SkillDynamic.Record(SkillDynamicKey.TotemShield, PreviewTotemShield(player, now));
+            var defences = PreviewTotemDefences(player, now);
+            var supported = SupportedStats(player, id);
+            var placement = TotemPlacementStats(player, gem.Effect, gem.Level, variety, at, own, supported, defences);
+            if (supported.GetValueOrDefault(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+                SkillDynamic.Record(SkillDynamicKey.TotemShieldAndFire, TotemPreviewKey(defences));
+            else
+                SkillDynamic.Record(SkillDynamicKey.TotemShield, defences.MaxEnergyShield);
             var proxy = FireDotProxy(caster);
             proxy[Stat.DamagePlusPct] = RighteousFireTotemIncrease(proxy);
-            dps = RighteousFireTotemDamage(proxy, own, placement.Life, shield, 1).DamagePerSecond;
+            dps = RighteousFireTotemDamage(proxy, own, placement.Life, defences.MaxEnergyShield, 1).DamagePerSecond;
         }
         else if (IsRighteousFireEffect(effect))
         {

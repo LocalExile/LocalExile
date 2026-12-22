@@ -53,6 +53,7 @@ public static partial class Game
         LifetapActive,
         ArcaneSurge,
         FireDotInspiration,
+        TotemShieldAndFire,
         Count
     }
 
@@ -206,7 +207,8 @@ public static partial class Game
             SkillDynamicKey.RecentConsumedCorpse => player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentDetonatedMine => player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentTriggeredTrap => player.RecentEvents.Happened(TriggeredTrapEvent, AreaTime(player)) ? 1 : 0,
-            SkillDynamicKey.TotemShield => PreviewTotemShield(player, AreaTime(player)),
+            SkillDynamicKey.TotemShield => PreviewTotemDefences(player, AreaTime(player)).MaxEnergyShield,
+            SkillDynamicKey.TotemShieldAndFire => TotemPreviewKey(PreviewTotemDefences(player, AreaTime(player))),
             SkillDynamicKey.RecentChangedStance => player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentVaalUses => RecentVaalUseCount(player),
             SkillDynamicKey.ElementalOverloadWindows => player.RecentEvents.ActiveSkillCritFingerprint(AreaTime(player)),
