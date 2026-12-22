@@ -79,6 +79,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal BlightTowers.TowerLayout? Towers;
     internal readonly AreaGrid TowerTargets = new();
     internal readonly List<EntityId> NearbyTargets = [];
+    internal int Stepping;
     public readonly Dictionary<int, double> LaneNext = [];
     public readonly Dictionary<int, int> LaneSpawned = [];
     public readonly Dictionary<int, int> LaneEncounterTypes = [];
@@ -93,6 +94,15 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal readonly List<uint> ActiveMonsters = [];
     /// <summary>End-of-lane Blight reward chests, GigaChest, or salvaged tower chests spawned when the defence succeeds.</summary>
     public readonly Dictionary<uint, BlightChestState> Chests = [];
+    /// <summary>Serializes chest opening batches (cluster opens mutate several chests) across awaited opens.</summary>
+    internal readonly SemaphoreSlim ChestOpenGate = new(1, 1);
+    /// <summary>Old saves had no lane marker records; the rebuilt markers are sent when the next player enters.</summary>
+    internal bool ShowLegacyMarkersOnEnter;
+    /// <summary>Minimap icons of the lane portals and pathway beams laid with the plan at <see cref="Start"/>.</summary>
+    public readonly List<LanePortalVisual> LanePortals = [];
+    public readonly List<PathSegmentVisual> PathSegments = [];
+    internal readonly HashSet<int> ActiveLanes = [];
+    internal readonly HashSet<int> DoneLanes = [];
     /// <summary>Timed tower control debuff expiries by (monsterId, statsKey).</summary>
     public readonly Dictionary<(uint MonsterId, string Key), double> TimedControls = [];
     /// <summary>Remaining hits before Stone Gaze petrification breaks for each petrified monster.</summary>
@@ -151,6 +161,7 @@ public sealed class SavedDefence
     public Phase Phase;
     public int Durability, MaxDurability, PumpTransition, PumpStep, MonstersPerLane, PlanSeed, KilledCount, ExtraBossChests;
     public int FirstWaveMonstersPerLane;
+    public bool ShowLegacyMarkersOnEnter;
     public uint Resource;
     public double StartedAt, EndedAt = double.PositiveInfinity, EncounterDuration;
     public int[] PumpStates = [];
@@ -165,7 +176,30 @@ public sealed class SavedDefence
     public Dictionary<uint, int> PathIndex = [];
     public List<uint> Resolved = [];
     public List<BlightChestState> Chests = [];
+    public List<LanePortalVisual> LanePortals = [];
+    public List<PathSegmentVisual> PathSegments = [];
     public List<(Item Item, string? Killer)>? BankedLoot;
+}
+
+/// <summary>A lane-end BlightPortal object (the spawn point icon on the minimap). Its portal is created when the
+/// lane's root appears; old saved defences without the flag keep their already-created portal visible.</summary>
+public sealed class LanePortalVisual
+{
+    public int Lane, X, Y, PortalType;
+    public uint Id;
+    public bool Appeared = true;
+    public int Visual = BlightObjectState.PortalOpen;
+}
+
+/// <summary>One BlightPathway beam between two lane cells; shared by every lane whose path uses that edge.
+/// Pending 1 is the hidden pre-created root (icon hidden) and 2 the appeared root (icon shown).</summary>
+public sealed class PathSegmentVisual
+{
+    public uint Id;
+    public int StartX, StartY, EndX, EndY, BeamRow;
+    public List<int> Lanes = [];
+    public int Visual = BlightObjectState.PathwayInactive;
+    public int Pending = BlightObjectState.PathwayPendingShown;
 }
 
 public sealed class SavedSpot
@@ -659,6 +693,7 @@ public sealed class BlightEncounter
                 Shown = s.Shown, Blighted = s.Blighted,
                 UberBlighted = s.UberBlighted, PlanSeed = s.PlanSeed, CassiaId = s.CassiaId, CassiaCell = (s.CassiaX, s.CassiaY),
                 KilledCount = s.KilledCount, ExtraBossChests = s.ExtraBossChests,
+                ShowLegacyMarkersOnEnter = s.ShowLegacyMarkersOnEnter,
             };
             Array.Copy(s.PumpStates, d.PumpStates, Math.Min(s.PumpStates.Length, d.PumpStates.Length));
             foreach (var p in s.Spots)
@@ -683,6 +718,15 @@ public sealed class BlightEncounter
             d.Resolved.UnionWith(s.Resolved);
             foreach (uint id in d.Monsters.Keys) if (!d.Resolved.Contains(id)) d.ActiveMonsters.Add(id);
             foreach (var c in s.Chests) d.Chests[c.Id] = c;
+            foreach (var p in s.LanePortals) d.LanePortals.Add(new LanePortalVisual
+            {
+                Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id, Appeared = p.Appeared, Visual = p.Visual,
+            });
+            foreach (var seg in s.PathSegments) d.PathSegments.Add(new PathSegmentVisual
+            {
+                Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
+                BeamRow = seg.BeamRow, Lanes = [.. seg.Lanes], Visual = seg.Visual, Pending = seg.Pending,
+            });
             if (s.BankedLoot is not null)
                 foreach (var (item, killer) in s.BankedLoot)
                 {
@@ -690,6 +734,37 @@ public sealed class BlightEncounter
                     if (killer is not null) d.BankedPumpKillers[item] = killer;
                 }
             if (d.Phase != Phase.Ready) d.Plan = MakePlan(player, d);
+            if (d.Plan is { } restoredPlan && player.Instance is { } restoredInstance)
+            {
+                bool invalidMarkers = d.LanePortals.Any(p => p.Lane < 0 || p.Lane >= restoredPlan.Lanes.Count
+                        || p.X != restoredPlan.Lanes[p.Lane].End.X || p.Y != restoredPlan.Lanes[p.Lane].End.Y)
+                    || d.PathSegments.Any(seg => seg.Lanes.Count == 0
+                        || seg.Lanes.Any(lane => lane < 0 || lane >= restoredPlan.Lanes.Count));
+                if (invalidMarkers)
+                {
+                    // Rebuild stale visuals against the plan actually restored before any tick indexes them.
+                    var shown = d.LanePortals.Where(p => p.Lane >= 0 && p.Lane < restoredPlan.Lanes.Count && p.Appeared)
+                        .Select(p => p.Lane).ToHashSet();
+                    d.LanePortals.Clear();
+                    d.PathSegments.Clear();
+                    AddLaneMarkersLocked(restoredInstance, d, restoredPlan, appeared: false,
+                        pending: BlightObjectState.PathwayPendingHidden);
+                    foreach (var portal in d.LanePortals)
+                        if (shown.Contains(portal.Lane)) portal.Appeared = true;
+                    foreach (var segment in d.PathSegments)
+                        if (segment.Lanes.Any(shown.Contains)) segment.Pending = BlightObjectState.PathwayPendingShown;
+                    d.ShowLegacyMarkersOnEnter = true;
+                }
+                // Old saves predate the lane markers: default them to already-appeared markers from the restored plan so
+                // restored Building/Running defences still show their portals and pathways.
+                else if (d.Phase is Phase.Building or Phase.Running
+                    && d.LanePortals.Count == 0 && d.PathSegments.Count == 0)
+                {
+                    AddLaneMarkersLocked(restoredInstance, d, restoredPlan, appeared: true,
+                        pending: BlightObjectState.PathwayPendingShown);
+                    d.ShowLegacyMarkersOnEnter = true;
+                }
+            }
             run.Defences.Add(d);
         }
         return run;
@@ -723,6 +798,7 @@ public sealed class BlightEncounter
                         PlanSeed = d.PlanSeed, Resource = d.Resource, StartedAt = d.StartedAt,
                         EndedAt = d.EndedAt, EncounterDuration = d.EncounterDuration,
                         KilledCount = d.KilledCount, ExtraBossChests = d.ExtraBossChests, PumpStates = [.. d.PumpStates],
+                        ShowLegacyMarkersOnEnter = d.ShowLegacyMarkersOnEnter,
                         Spots = [.. d.Spots.Values.Select(s => new SavedSpot
                         {
                             Id = s.Id, X = s.X, Y = s.Y, Row = s.Row, Raising = s.Raising, Builder = s.Builder,
@@ -735,6 +811,15 @@ public sealed class BlightEncounter
                         PathIndex = new(d.PathIndex), Resolved = [.. d.Resolved],
                         Monsters = [.. d.Monsters.Select(m => new SavedMonster { Id = m.Key, Lane = m.Value.Lane, Rarity = m.Value.Rarity })],
                         Chests = [.. d.Chests.Values],
+                        LanePortals = [.. d.LanePortals.Select(p => new LanePortalVisual
+                        {
+                            Lane = p.Lane, X = p.X, Y = p.Y, PortalType = p.PortalType, Id = p.Id, Appeared = p.Appeared, Visual = p.Visual,
+                        })],
+                        PathSegments = [.. d.PathSegments.Select(seg => new PathSegmentVisual
+                        {
+                            Id = seg.Id, StartX = seg.StartX, StartY = seg.StartY, EndX = seg.EndX, EndY = seg.EndY,
+                            BeamRow = seg.BeamRow, Lanes = [.. seg.Lanes], Visual = seg.Visual, Pending = seg.Pending,
+                        })],
                         BankedLoot = includeLoot && d.BankedPumpLoot.Count > 0
                             ? [.. d.BankedPumpLoot.Select(i => (i, d.BankedPumpKillers.GetValueOrDefault(i)))] : null,
                     });
@@ -756,12 +841,15 @@ public sealed class BlightEncounter
         bool changed = false;
         foreach (var d in defences)
         {
-            bool first;
+            bool first, showMarkers;
             List<SpotView> spots;
             List<BlightChestState> chests;
             lock (d)
             {
                 first = !d.Shown;
+                showMarkers = first || d.ShowLegacyMarkersOnEnter;
+                if (d.ShowLegacyMarkersOnEnter) changed = true;
+                d.ShowLegacyMarkersOnEnter = false;
                 d.Shown = true;
                 spots = [.. d.Spots.Values.Select(View)];
                 chests = [.. d.Chests.Values];
@@ -778,6 +866,7 @@ public sealed class BlightEncounter
                 // Register existing wild Cassia in late-joining or returning player's Npcs dictionary.
                 await BlightCassia.SpawnNearPump(player, d, Members);
             }
+            if (showMarkers) await ShowLaneMarkers(player, d);
             if (autoPumpFlag || d.Blighted || d.UberBlighted || d.CassiaId == 0)
                 await BlightCassia.EnsurePumpLeagueFlag(player);
             foreach (var chest in chests)
@@ -902,6 +991,260 @@ public sealed class BlightEncounter
         int step = spot.Raising;
         if (step is > 0 and < RaiseSteps) return s.Set("show_segments", step).Set("building", 1).Set("build_pending", 1);
         return s.Set("show_segments", 8).Set("building", spot.Upgrade ? 0 : 1).Set("show_effects", 1).Set("tower_active", 1);
+    }
+
+    // ---- Lane portals and pathways on the minimap ------------------------------------------------------------------------------
+
+    const double LanePathPieceLength = 10; // cells: MiscBeams' BlightPathVariation base length (100 / 10 per cell)
+    const double LanePathMinTurnCosine = 0.7; // break a beam where the lane turns more than ~45 degrees
+
+    static int PortalTypeFor(int encounterTypeRow) => BlightWaves.ImmuneFamilyOf(encounterTypeRow) switch
+    {
+        TowerFamily.Cold => 1,
+        TowerFamily.Lightning => 2,
+        TowerFamily.Physical => 3,
+        TowerFamily.Minion => 4,
+        TowerFamily.Fire => 5,
+        _ => 0,
+    };
+
+    /// <summary>Allocates the lane-end portals and pathway beams from the plan. Pathway pieces are pre-created hidden
+    /// (pending 1) so each root can grow in when its lane opens; a portal is created when its root appears.</summary>
+    async Task CreateLaneMarkers(Player player, Defence d)
+    {
+        if (d.Plan is not { } plan || player.Instance is not { } instance) return;
+        lock (d)
+        {
+            if (d.LanePortals.Count > 0 || d.PathSegments.Count > 0) return;
+            AddLaneMarkersLocked(instance, d, plan, appeared: false, pending: BlightObjectState.PathwayPendingHidden);
+        }
+        await ShowLaneMarkers(player, d);
+    }
+
+    static void AddLaneMarkersLocked(InstanceState instance, Defence d, BlightLayout.Plan plan,
+        bool appeared, int pending)
+    {
+        var junctions = JunctionCells(plan.Lanes);
+        var byEdge = new Dictionary<((int X, int Y) A, (int X, int Y) B), PathSegmentVisual>();
+        for (int lane = 0; lane < plan.Lanes.Count; lane++)
+        {
+            var end = plan.Lanes[lane].End;
+            d.LanePortals.Add(new LanePortalVisual
+            {
+                Lane = lane,
+                X = end.X,
+                Y = end.Y,
+                PortalType = PortalTypeFor(d.LaneEncounterTypes.GetValueOrDefault(lane, -1)),
+                Id = instance.World.TakeObjectId(),
+                Appeared = appeared,
+                Visual = BlightObjectState.PortalOpen,
+            });
+            foreach (var (from, to) in SplitLanePath(plan.Lanes[lane].Path, junctions))
+            {
+                var key = OrderedEdge(from, to);
+                if (!byEdge.TryGetValue(key, out var segment))
+                {
+                    segment = new PathSegmentVisual
+                    {
+                        Id = instance.World.TakeObjectId(),
+                        StartX = from.X,
+                        StartY = from.Y,
+                        EndX = to.X,
+                        EndY = to.Y,
+                        BeamRow = BlightPathwayObject.FirstBeamRow + (d.PathSegments.Count % 10),
+                        Visual = BlightObjectState.PathwayInactive,
+                        Pending = pending,
+                    };
+                    byEdge[key] = segment;
+                    d.PathSegments.Add(segment);
+                }
+                if (!segment.Lanes.Contains(lane)) segment.Lanes.Add(lane);
+            }
+        }
+    }
+
+    /// <summary>Path-tree cells where lanes meet, split or end; pieces break there so shared trunks deduplicate and
+    /// beams join at branch points instead of one lane's chord passing through another lane's junction.</summary>
+    static HashSet<(int X, int Y)> JunctionCells(IReadOnlyList<BlightLayout.Lane> lanes)
+    {
+        var neighbours = new Dictionary<(int X, int Y), HashSet<(int X, int Y)>>();
+        void Add((int X, int Y) a, (int X, int Y) b)
+        {
+            if (!neighbours.TryGetValue(a, out var set)) neighbours[a] = set = [];
+            set.Add(b);
+        }
+        foreach (var lane in lanes)
+            for (int i = 0; i + 1 < lane.Path.Count; i++)
+            {
+                Add(lane.Path[i], lane.Path[i + 1]);
+                Add(lane.Path[i + 1], lane.Path[i]);
+            }
+        return [.. neighbours.Where(kv => kv.Value.Count != 2).Select(kv => kv.Key)];
+    }
+
+    static ((int X, int Y) A, (int X, int Y) B) OrderedEdge((int X, int Y) from, (int X, int Y) to) =>
+        (from.X, from.Y).CompareTo((to.X, to.Y)) <= 0 ? (from, to) : (to, from);
+
+    static IEnumerable<((int X, int Y) From, (int X, int Y) To)> SplitLanePath(IReadOnlyList<(int X, int Y)> path,
+        IReadOnlySet<(int X, int Y)> junctions)
+    {
+        if (path.Count < 2) yield break;
+        int start = 0;
+        while (start < path.Count - 1)
+        {
+            int end = start + 1;
+            while (end + 1 < path.Count)
+            {
+                // Stop at a junction before extending: checking only after advancing let a straight run pass through a
+                // shared junction, so the next lane no longer shared an edge with it to deduplicate the trunk.
+                if (junctions.Contains(path[end])) break;
+                long dx = path[end + 1].X - path[start].X, dy = path[end + 1].Y - path[start].Y;
+                if (dx * dx + dy * dy > LanePathPieceLength * LanePathPieceLength + 0.01) break;
+                long ax = path[end].X - path[start].X, ay = path[end].Y - path[start].Y;
+                long bx = path[end + 1].X - path[end].X, by = path[end + 1].Y - path[end].Y;
+                double al = Math.Sqrt((double)(ax * ax + ay * ay)), bl = Math.Sqrt((double)(bx * bx + by * by));
+                if (al > 0 && bl > 0 && (ax * bx + ay * by) / (al * bl) < LanePathMinTurnCosine) break;
+                end++;
+            }
+            if (path[start] != path[end]) yield return (path[start], path[end]);
+            start = end;
+        }
+    }
+
+    /// <summary>Sends creates for the portal/pathway objects saved on the defence (first entry, Start, or a restore).
+    /// Hidden pathway pieces are pre-created pending 1; portals exist only once their lane's root appeared.</summary>
+    async Task ShowLaneMarkers(Player player, Defence d)
+    {
+        List<LanePortalVisual> portals;
+        List<PathSegmentVisual> segments;
+        lock (d)
+        {
+            if (d.LanePortals.Count == 0 && d.PathSegments.Count == 0) return;
+            portals = [.. d.LanePortals.Where(p => p.Appeared)];
+            segments = [.. d.PathSegments];
+        }
+        foreach (var portal in portals)
+        {
+            uint id = portal.Id;
+            int x = portal.X, y = portal.Y, lane = portal.Lane, type = portal.PortalType, visual = portal.Visual;
+            await Shared(player, member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BlightPortalObject.TypePath),
+                    new BlightPortalObject(x, y, 0, type, visual).Blob()),
+                $"Blight portal 0x{id:x} lane {lane} at ({x},{y})", wake: true, awaitBirth: false));
+        }
+        foreach (var segment in segments)
+        {
+            uint id = segment.Id;
+            int sx = segment.StartX, sy = segment.StartY, ex = segment.EndX, ey = segment.EndY;
+            int beamRow = segment.BeamRow, visual = segment.Visual, pending = segment.Pending;
+            await Shared(player, member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BlightPathwayObject.TypePath),
+                    new BlightPathwayObject(sx, sy, ex, ey, (ushort)beamRow, visual, pending).Blob()),
+                $"Blight pathway 0x{id:x} ({sx},{sy})->({ex},{ey}) pending {pending}", wake: true, awaitBirth: false));
+        }
+    }
+
+    /// <summary>Lane roots grow out while the pump builds and the fight runs: at <c>StartedAt + lane.Delay</c> its
+    /// portal opens and any pathway pieces not yet shown switch pending 1 → 2 (the .ot appear animation and minimap
+    /// icon). Shared trunk pieces appear with the first lane that uses them. The lane's waves still start at
+    /// <c>StartedAt + BuildFrames + lane.Delay</c>.</summary>
+    async Task UpdateLaneRoots(Player player, Defence d, double now)
+    {
+        if (d.Plan is not { } plan) return;
+        List<LanePortalVisual> portals = [];
+        List<PathSegmentVisual> segments = [];
+        lock (d)
+        {
+            if (d.Phase is not (Phase.Building or Phase.Running)) return;
+            foreach (var portal in d.LanePortals)
+            {
+                if (portal.Lane < 0 || portal.Lane >= plan.Lanes.Count || portal.Appeared
+                    || now + 1e-6 < d.StartedAt + plan.Lanes[portal.Lane].Delay) continue;
+                portal.Appeared = true;
+                portals.Add(portal);
+                foreach (var segment in d.PathSegments)
+                {
+                    if (segment.Pending == BlightObjectState.PathwayPendingShown || !segment.Lanes.Contains(portal.Lane)) continue;
+                    segment.Pending = BlightObjectState.PathwayPendingShown;
+                    segments.Add(segment);
+                }
+            }
+        }
+        foreach (var portal in portals)
+        {
+            uint id = portal.Id;
+            int x = portal.X, y = portal.Y, lane = portal.Lane, type = portal.PortalType, visual = portal.Visual;
+            await Shared(player, member => SendWorldCreate(member, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BlightPortalObject.TypePath),
+                    new BlightPortalObject(x, y, 0, type, visual).Blob()),
+                $"Blight portal 0x{id:x} lane {lane} at ({x},{y})", wake: true, awaitBirth: false));
+        }
+        foreach (var segment in segments)
+        {
+            uint id = segment.Id;
+            int visual = segment.Visual, pending = segment.Pending;
+            await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, BlightObjectState.PathwayStateMachineIndex,
+                BlightObjectState.PathwayStates(visual, pending)), $"Blight pathway 0x{id:x} pending {pending}");
+        }
+    }
+
+    /// <summary>Updates each pathway beam's visual state (inactive/active/complete) from the lanes that use it.</summary>
+    async Task UpdateLaneMarkers(Player player, Defence d)
+    {
+        List<(uint Id, int Visual, int Pending)> updates = [];
+        lock (d)
+        {
+            if (d.Plan is not { } plan || d.PathSegments.Count == 0) return;
+            for (int lane = 0; lane < plan.Lanes.Count; lane++)
+            {
+                int target = LaneTargetCount(d, lane);
+                int spawned = d.LaneSpawned.GetValueOrDefault(lane);
+                bool active = spawned > 0;
+                bool complete = target > 0 && spawned >= target;
+                if (complete)
+                    foreach (var (id, info) in d.Monsters)
+                        if (info.Lane == lane && !d.Resolved.Contains(id)) { complete = false; break; }
+                if (active && !complete) d.ActiveLanes.Add(lane); else d.ActiveLanes.Remove(lane);
+                if (complete) d.DoneLanes.Add(lane); else d.DoneLanes.Remove(lane);
+            }
+            foreach (var segment in d.PathSegments)
+            {
+                bool anyActive = segment.Lanes.Any(d.ActiveLanes.Contains);
+                bool allDone = segment.Lanes.Count > 0 && segment.Lanes.All(d.DoneLanes.Contains);
+                // There is no on_state_visual_1 event in BlightPathway.ot: an active piece that becomes inactive
+                // again (a shared trunk while another lane is still pending) goes through visual 3 to restore the
+                // inactive icon, and visual 3 -> 2 is handled by on_state_visual_2 if that lane later starts.
+                int desired = anyActive ? BlightObjectState.PathwayActive
+                    : allDone || segment.Visual == BlightObjectState.PathwayActive ? BlightObjectState.PathwayComplete
+                    : BlightObjectState.PathwayInactive;
+                if (segment.Visual == desired) continue;
+                segment.Visual = desired;
+                updates.Add((segment.Id, desired, segment.Pending));
+            }
+        }
+        foreach (var (id, visual, pending) in updates)
+        {
+            var states = BlightObjectState.PathwayStates(visual, pending);
+            await Update(player, id, () => InstanceEntities.StateMachineUpdate(id, BlightObjectState.PathwayStateMachineIndex, states),
+                $"Blight pathway 0x{id:x} visual {visual}");
+        }
+    }
+
+    /// <summary>Removes the lane portal and pathway objects when the defence ends.</summary>
+    async Task RemoveLaneMarkers(Player player, Defence d)
+    {
+        List<uint> ids;
+        lock (d)
+        {
+            if (d.LanePortals.Count == 0 && d.PathSegments.Count == 0) return;
+            ids = [.. d.LanePortals.Select(p => p.Id), .. d.PathSegments.Select(segment => segment.Id)];
+            d.LanePortals.Clear();
+            d.PathSegments.Clear();
+            d.ActiveLanes.Clear();
+            d.DoneLanes.Clear();
+        }
+        foreach (uint id in ids)
+            await Remove(player, id, $"Blight lane marker 0x{id:x} goes");
     }
 
     public static byte[] PumpBlob(Defence d)
@@ -1189,6 +1532,8 @@ public sealed class BlightEncounter
             }
             spots = [.. d.Spots.Values.Select(View)];
         }
+        await CreateLaneMarkers(player, d);
+        if (d.Plan is not null) await UpdateLaneRoots(player, d, now);
         await SendPumpStates(player, d, "activated");
         await Update(player, d.Pump, () => InstanceEntities.ComponentUpdate(d.Pump, PumpInteraction, [0]), $"Blight pump 0x{d.Pump:x} InteractionAction 0");
         foreach (var spot in spots) await ShowSpot(player, d, spot);
@@ -1222,32 +1567,49 @@ public sealed class BlightEncounter
         lock (run.Gate) defences = [.. run.Defences];
         foreach (var d in defences)
         {
-            Phase phase;
-            lock (d) phase = d.Phase;
-            if (phase is Phase.Ready) continue;
-            await Timeline(player, d, now);
-            if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
-            await Settle(player, d, now, pump);
-            await RaiseTowers(player, d, now);
-            if (d.Phase == Phase.Running)
+            if (Interlocked.CompareExchange(ref d.Stepping, 1, 0) != 0) continue;
+            try
             {
-                await Spawn(player, d, now);
-                await March(player, d, now);
-                await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                await CheckEnd(player, d, now, pump);
-            }
-            else if (d.Phase == Phase.Building)
-            {
-                await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                if (now >= d.StartedAt + Frames(BuildFrames))
+                Phase phase;
+                bool showLegacyMarkers;
+                lock (d)
                 {
-                    bool enteredRunning = false;
-                    lock (d)
-                    {
-                        if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
-                    }
-                    if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                    phase = d.Phase;
+                    showLegacyMarkers = d.ShowLegacyMarkersOnEnter;
+                    d.ShowLegacyMarkersOnEnter = false;
                 }
+                if (phase is Phase.Ready) continue;
+                if (showLegacyMarkers) await ShowLaneMarkers(player, d);
+                await Timeline(player, d, now);
+                if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+                await UpdateLaneRoots(player, d, now);
+                await Settle(player, d, now, pump);
+                await RaiseTowers(player, d, now);
+                if (d.Phase == Phase.Running)
+                {
+                    await Spawn(player, d, now);
+                    await March(player, d, now);
+                    await UpdateLaneMarkers(player, d);
+                    await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
+                    await CheckEnd(player, d, now, pump);
+                }
+                else if (d.Phase == Phase.Building)
+                {
+                    await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
+                    if (now >= d.StartedAt + Frames(BuildFrames))
+                    {
+                        bool enteredRunning = false;
+                        lock (d)
+                        {
+                            if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
+                        }
+                        if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                    }
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref d.Stepping, 0);
             }
         }
         if (now >= run.NextSave)
@@ -1513,6 +1875,7 @@ public sealed class BlightEncounter
                 }
                 await RemoveMonster(player, id, m, delaySeconds: sentFailed ? 0.6 : 0);
             }
+            await RemoveLaneMarkers(player, d);
             await SendPumpStates(player, d, won ? "success" : "fail");
             await SendPumpTransition(player, d, 4);
             await BroadcastHudSnapshot(player, d, now);

@@ -173,8 +173,8 @@ public sealed class ItemDrops
     public static readonly (string Id, double Weight)[] Currency =
     [
         ("Metadata/Items/Currency/CurrencyIdentification", 1150), ("Metadata/Items/Currency/CurrencyPortal", 360),
-        ("Metadata/Items/Currency/CurrencyUpgradeToMagic", 500), ("Metadata/Items/Currency/CurrencyArmourQuality", 450),
-        ("Metadata/Items/Currency/CurrencyWeaponQuality", 300), ("Metadata/Items/Currency/CurrencyAddModToMagic", 400),
+        ("Metadata/Items/Currency/CurrencyUpgradeToMagic", 500), ("Metadata/Items/Currency/CurrencyArmourQuality", 220),
+        ("Metadata/Items/Currency/CurrencyWeaponQuality", 180), ("Metadata/Items/Currency/CurrencyAddModToMagic", 400),
         ("Metadata/Items/Currency/CurrencyRerollMagic", 250), ("Metadata/Items/Currency/CurrencyRerollSocketColours", 110),
         ("Metadata/Items/Currency/CurrencyRerollSocketNumbers", 150), ("Metadata/Items/Currency/CurrencyUpgradeRandomly", 120),
         ("Metadata/Items/Currency/CurrencyUpgradeToRare", 90), ("Metadata/Items/Currency/CurrencyFlaskQuality", 60),
@@ -245,6 +245,22 @@ public sealed class ItemDrops
     sealed record UniqueEntry(UniqueCatalog.Definition Definition, ItemCatalog.BaseType BaseType, int DropLevel,
         bool IsAtlas, double Weight, bool HasOverlay);
     sealed record UniqueMapEntry(NessaMapStock.Entry Stock, double Weight);
+    sealed record CachedSlotBases(ItemCatalog.BaseType[] Bases, double[] CumWeights, double Total);
+    sealed record CachedEquipmentLevel(double[] SlotCumWeights, double SlotTotal, CachedSlotBases[] PerSlot);
+    sealed record CachedWeightedBases(ItemCatalog.BaseType[] Items, double[]? CumWeights, double Total, bool IsUniform);
+    sealed record CachedWeightedCurrency(ItemCatalog.BaseType[] Types, double[] Weights, double[] CumWeights, double Total);
+    sealed record CachedWeightedUniques(UniqueEntry[] Entries, double[] CumWeights, double Total);
+
+    sealed class PoolCaches
+    {
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<(int Level, bool InMap), CachedEquipmentLevel> Equipment = new();
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<int, CachedWeightedBases> GenericCards = new();
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<int, CachedWeightedBases> Scarabs = new();
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<(int Level, bool ExcludeScrolls), CachedWeightedCurrency> Currency = new();
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<(int PoolId, int Level, bool InMap), CachedWeightedUniques> UniquePools = new();
+        public readonly System.Collections.Concurrent.ConcurrentDictionary<(int Level, bool SupportsOnly), ItemCatalog.BaseType[]> RegularGems = new();
+    }
+
     sealed record UniqueIndex(
         Dictionary<string, List<UniqueEntry>> ByBase,
         UniqueEntry[] EquipmentPool,
@@ -254,7 +270,8 @@ public sealed class ItemDrops
         UniqueEntry[] JewelPool,
         UniqueEntry[] MapPool,
         UniqueEntry[] AllDroppable,
-        UniqueMapEntry[] CoreUniqueMaps);
+        UniqueMapEntry[] CoreUniqueMaps,
+        bool HasAnyOverlay);
 
     sealed record PoolState(
         long RevisionStamp,
@@ -285,7 +302,8 @@ public sealed class ItemDrops
         IReadOnlyList<ResolvedOverlayEntry> GeneralOverlays,
         Dictionary<string, List<ResolvedOverlayEntry>> UniqueOverlaysByName,
         HashSet<string> OverlayBaseIds,
-        DropDataDiagnostics Diag);
+        DropDataDiagnostics Diag,
+        PoolCaches Caches);
 
     long _stateBuildCount;
 
@@ -437,7 +455,7 @@ public sealed class ItemDrops
             pools, cards, genericCards, cardWeights, disabledCardIds, scarabs, scarabWeights, uniqueIndex,
             currencyOverlays, equipmentOverlays, flaskOverlays, tinctureOverlays, gemOverlays,
             cardOverlays, scarabOverlays, uniqueOverlays, bossOverlays, generalOverlays, uniqueOverlaysByName,
-            overlayBaseIds, diag);
+            overlayBaseIds, diag, new PoolCaches());
 
         ItemCatalog.BaseType? ResolveBase(string idOrName)
         {
@@ -452,12 +470,7 @@ public sealed class ItemDrops
         UniqueCatalog.Definition? ResolveExactUnique(string name)
         {
             if (uniques is null || string.IsNullOrWhiteSpace(name)) return null;
-            string key = UniqueCatalog.NameKey(name);
-            var all = uniques.All;
-            for (int j = 0; j < all.Count; j++)
-                if (UniqueCatalog.NameKey(all[j].Name).Equals(key, StringComparison.OrdinalIgnoreCase))
-                    return all[j];
-            return null;
+            return uniques.FindExactByNameKey(UniqueCatalog.NameKey(name));
         }
     }
 
@@ -851,6 +864,66 @@ public sealed class ItemDrops
     static ushort ClampStack(ItemCatalog.BaseType type, ushort stackSize) =>
         (ushort)Math.Clamp(stackSize == 0 ? 1 : stackSize, 1, Math.Max(1, (int)type.MaxStack));
 
+    static int BinarySearchCum(double[] cum, double pick)
+    {
+        int lo = 0, hi = cum.Length - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (pick < cum[mid]) hi = mid;
+            else lo = mid + 1;
+        }
+        return lo;
+    }
+
+    static CachedWeightedBases BuildWeightedBases(List<ItemCatalog.BaseType> types, Dictionary<string, double> weights, int level,
+        string category, DropDataDiagnostics diag)
+    {
+        if (weights.Count > 0)
+        {
+            var items = new List<ItemCatalog.BaseType>();
+            var cum = new List<double>();
+            double sum = 0, maxW = 0;
+            bool anyPublished = false;
+            for (int i = 0; i < types.Count; i++)
+            {
+                var t = types[i];
+                if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
+                anyPublished = true;
+                if (!(w > 0) || !double.IsFinite(w)) continue;
+                if (w > maxW) maxW = w;
+                sum += w;
+                items.Add(t);
+                cum.Add(sum);
+            }
+            if (anyPublished)
+            {
+                if (!double.IsFinite(sum) && maxW > 0)
+                {
+                    sum = 0;
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        sum += weights[items[i].Id] / maxW;
+                        cum[i] = sum;
+                    }
+                    if (!double.IsFinite(sum)) return new([.. items], null, 0, IsUniform: false);
+                }
+                return new([.. items], [.. cum], sum, IsUniform: false);
+            }
+            diag.Fallback(category, level, "no published weight covers an eligible type");
+        }
+        var pool = Droppable(types, level);
+        return new([.. pool], null, pool.Count, IsUniform: true);
+    }
+
+    static (ItemCatalog.BaseType Type, ushort StackSize)? PickFromCachedWeighted(CachedWeightedBases table, Random rng)
+    {
+        if (table.Items.Length == 0) return null;
+        if (table.IsUniform) return (table.Items[rng.Next(table.Items.Length)], (ushort)1);
+        if (table.Total <= 0 || !double.IsFinite(table.Total)) return null;
+        return (table.Items[BinarySearchCum(table.CumWeights!, rng.NextDouble() * table.Total)], (ushort)1);
+    }
+
     /// <summary>One of the types, by the published weights when they cover one whose DropLevel the level meets, else
     /// uniformly; either weight times the type's factor in <paramref name="factors"/>. Null when none can drop.</summary>
     static (ItemCatalog.BaseType Type, ushort StackSize)? PickCategory(
@@ -858,12 +931,54 @@ public sealed class ItemDrops
         IReadOnlyList<ResolvedOverlayEntry> overlays)
     {
         var weights = category == "card" ? state.CardWeights : state.ScarabWeights;
+        if (overlays.Count == 0 && (factors is not { Items.Count: > 0 }))
+        {
+            if (ReferenceEquals(types, state.GenericCards))
+            {
+                var cached = state.Caches.GenericCards.GetOrAdd(level, static (lvl, s) =>
+                    BuildWeightedBases(s.GenericCards, s.CardWeights, lvl, "card", s.Diag), state);
+                return PickFromCachedWeighted(cached, rng);
+            }
+            if (ReferenceEquals(types, state.Scarabs))
+            {
+                var cached = state.Caches.Scarabs.GetOrAdd(level, static (lvl, s) =>
+                    BuildWeightedBases(s.Scarabs, s.ScarabWeights, lvl, "scarab", s.Diag), state);
+                return PickFromCachedWeighted(cached, rng);
+            }
+        }
         if (overlays.Count == 0)
         {
-            if (weights.Count > 0 && types.Where(t => weights.ContainsKey(t.Id) && Allowed(t, level))
-                    .Select(t => (Value: t, Weight: weights[t.Id] * (factors?.Item(t.Id) ?? 1))).ToList() is { Count: > 0 } published)
-                return Pick(published, rng) is { } p ? (p, (ushort)1) : null;
-            if (weights.Count > 0) state.Diag.Fallback(category, level, "no published weight covers an eligible type");
+            if (weights.Count > 0)
+            {
+                double total = 0;
+                int eligible = 0;
+                for (int i = 0; i < types.Count; i++)
+                {
+                    var t = types[i];
+                    if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
+                    eligible++;
+                    double scaled = w * (factors?.Item(t.Id) ?? 1);
+                    if (scaled > 0 && double.IsFinite(scaled)) total += scaled;
+                }
+                if (eligible > 0)
+                {
+                    if (total <= 0) return null;
+                    double pick = rng.NextDouble() * total;
+                    ItemCatalog.BaseType? last = null;
+                    for (int i = 0; i < types.Count; i++)
+                    {
+                        var t = types[i];
+                        if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
+                        double scaled = w * (factors?.Item(t.Id) ?? 1);
+                        if (!(scaled > 0) || !double.IsFinite(scaled)) continue;
+                        last = t;
+                        if (pick < scaled) return (t, (ushort)1);
+                        pick -= scaled;
+                    }
+                    return last is null ? null : (last, (ushort)1);
+                }
+                state.Diag.Fallback(category, level, "no published weight covers an eligible type");
+            }
             var pool = Droppable(types, level);
             if (pool.Count == 0) return null;
             var chosen = factors is { Items.Count: > 0 }
@@ -2528,11 +2643,21 @@ public sealed class ItemDrops
                 return token;
             supportsOnly = true;
         }
-        var regular = pools.RegularGems.Where(g => g.DropLevel <= level && (!supportsOnly || g.Class == "Support Skill Gem")).ToList();
+        var regular = state.Caches.RegularGems.GetOrAdd((level, supportsOnly), static (key, src) =>
+        {
+            var list = new List<ItemCatalog.BaseType>(src.Count);
+            for (int i = 0; i < src.Count; i++)
+            {
+                var g = src[i];
+                if (g.DropLevel <= key.Level && (!key.SupportsOnly || g.Class == "Support Skill Gem"))
+                    list.Add(g);
+            }
+            return [.. list];
+        }, pools.RegularGems);
         if (regularOverlays is not { Count: > 0 })
-            return regular.Count > 0 ? regular[rng.Next(regular.Count)] : null;
-        var allRegular = new List<(ItemCatalog.BaseType Value, double Weight)>(regular.Count + regularOverlays.Count);
-        for (int i = 0; i < regular.Count; i++) allRegular.Add((regular[i], 1.0));
+            return regular.Length > 0 ? regular[rng.Next(regular.Length)] : null;
+        var allRegular = new List<(ItemCatalog.BaseType Value, double Weight)>(regular.Length + regularOverlays.Count);
+        for (int i = 0; i < regular.Length; i++) allRegular.Add((regular[i], 1.0));
         for (int i = 0; i < regularOverlays.Count; i++) allRegular.Add((regularOverlays[i].BaseType!, regularOverlays[i].Entry.Weight));
         return Pick(allRegular, rng);
     }
@@ -2675,43 +2800,95 @@ public sealed class ItemDrops
         return PickUniformWithOverlays(pools.Tinctures, tinctureCount, tinctureOverlays, tinctureOvWeight, level, rng, wantUtility: null);
     }
 
+    static CachedEquipmentLevel BuildEquipmentLevel(PoolState state, int level, bool inMap)
+    {
+        var eq = state.Pools.Equipment;
+        var slotCum = new List<double>(Slots.Length);
+        var perSlot = new List<CachedSlotBases>(Slots.Length);
+        double slotSum = 0;
+        for (int s = 0; s < Slots.Length; s++)
+        {
+            var (cls, weight) = Slots[s];
+            if (!eq.TryGetValue(cls, out var list)) continue;
+            int maxDropLevel = 0;
+            int count = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var (bt, atlas) = list[i];
+                if (bt.DropLevel <= level && (inMap || !atlas))
+                {
+                    count++;
+                    if (bt.DropLevel > maxDropLevel) maxDropLevel = bt.DropLevel;
+                }
+            }
+            if (count == 0) continue;
+            var bases = new ItemCatalog.BaseType[count];
+            var baseCum = new double[count];
+            double baseSum = 0;
+            int pos = 0;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var (bt, atlas) = list[i];
+                if (bt.DropLevel <= level && (inMap || !atlas))
+                {
+                    bases[pos] = bt;
+                    baseSum += BaseLevelWeight(bt.DropLevel, level, maxDropLevel);
+                    baseCum[pos] = baseSum;
+                    pos++;
+                }
+            }
+            slotSum += Math.Max(0, weight);
+            slotCum.Add(slotSum);
+            perSlot.Add(new(bases, baseCum, baseSum));
+        }
+        return new([.. slotCum], slotSum, [.. perSlot]);
+    }
+
     ItemCatalog.BaseType? PickEquipmentBase(PoolState state, int level, bool inMap, Random rng, in DropContext context,
         out IReadOnlyList<ItemCatalog.BaseType>? equipmentBases)
     {
         equipmentBases = null;
-        var pools = state.Pools;
-        var slots = Slots.Where(s => pools.Equipment.GetValueOrDefault(s.Class)?.Any(t => t.Type.DropLevel <= level && (inMap || !t.Atlas)) == true).ToList();
-        var overlays = MatchingOverlays(state.EquipmentOverlays, level, in context);
-        if (overlays.Count > 0)
+        var table = state.Caches.Equipment.GetOrAdd((level, inMap), static (key, s) =>
+            BuildEquipmentLevel(s, key.Level, key.InMap), state);
+        if (state.EquipmentOverlays.Count > 0)
         {
-            double stockTotal = slots.Sum(s => Math.Max(0, s.Weight));
-            double ovTotal = 0;
-            for (int i = 0; i < overlays.Count; i++)
-                if (overlays[i].BaseType is not null && overlays[i].Entry.Weight > 0 && (inMap || !overlays[i].Entry.AtlasOnly))
-                    ovTotal += overlays[i].Entry.Weight;
-            if (ovTotal > 0)
+            var overlays = MatchingOverlays(state.EquipmentOverlays, level, in context);
+            if (overlays.Count > 0)
             {
-                double total = stockTotal + ovTotal;
-                double roll = rng.NextDouble() * total;
-                if (roll >= stockTotal)
+                double stockTotal = table.SlotTotal;
+                double ovTotal = 0;
+                for (int i = 0; i < overlays.Count; i++)
+                    if (overlays[i].BaseType is not null && overlays[i].Entry.Weight > 0 && (inMap || !overlays[i].Entry.AtlasOnly))
+                        ovTotal += overlays[i].Entry.Weight;
+                if (ovTotal > 0)
                 {
-                    double ovPick = roll - stockTotal;
-                    ItemCatalog.BaseType? last = null;
-                    for (int i = 0; i < overlays.Count; i++)
+                    double total = stockTotal + ovTotal;
+                    double roll = rng.NextDouble() * total;
+                    if (roll >= stockTotal)
                     {
-                        var ov = overlays[i];
-                        if (ov.BaseType is not { } bt || ov.Entry.Weight <= 0 || (!inMap && ov.Entry.AtlasOnly)) continue;
-                        last = bt;
-                        if (ovPick < ov.Entry.Weight) return bt;
-                        ovPick -= ov.Entry.Weight;
+                        double ovPick = roll - stockTotal;
+                        ItemCatalog.BaseType? last = null;
+                        for (int i = 0; i < overlays.Count; i++)
+                        {
+                            var ov = overlays[i];
+                            if (ov.BaseType is not { } bt || ov.Entry.Weight <= 0 || (!inMap && ov.Entry.AtlasOnly)) continue;
+                            last = bt;
+                            if (ovPick < ov.Entry.Weight) return bt;
+                            ovPick -= ov.Entry.Weight;
+                        }
+                        return last;
                     }
-                    return last;
                 }
             }
         }
-        if (Pick(slots, rng) is not { } slot) return null;
-        equipmentBases = pools.Equipment[slot].Where(t => t.Type.DropLevel <= level && (inMap || !t.Atlas)).Select(t => t.Type).ToList();
-        return equipmentBases.Count > 0 ? PickLevelWeighted(equipmentBases, level, rng) : null;
+        if (table.PerSlot.Length == 0 || table.SlotTotal <= 0) return null;
+        int slotIdx = BinarySearchCum(table.SlotCumWeights, rng.NextDouble() * table.SlotTotal);
+        var slotBases = table.PerSlot[slotIdx];
+        equipmentBases = slotBases.Bases;
+        if (slotBases.Bases.Length == 0) return null;
+        if (slotBases.Bases.Length == 1) return slotBases.Bases[0];
+        if (slotBases.Total <= 0) return slotBases.Bases[rng.Next(slotBases.Bases.Length)];
+        return slotBases.Bases[BinarySearchCum(slotBases.CumWeights, rng.NextDouble() * slotBases.Total)];
     }
 
     // Level-weighted base tiering: strongly favours bases within ~16 levels of the highest available tier and
@@ -2951,17 +3128,17 @@ public sealed class ItemDrops
         Random rng, in DropContext context, Func<ItemCatalog.BaseType, bool>? acceptsBase = null)
     {
         if (state.Uniques is not { } index) return null;
-        (UniqueEntry[] pool, double densityScale) = rolledType.Class is "LifeFlask" or "ManaFlask" or "HybridFlask"
-            ? (index.RecoveryFlaskPool, RecoveryFlaskDensity.Value)
+        (UniqueEntry[] pool, int poolId, double densityScale) = rolledType.Class is "LifeFlask" or "ManaFlask" or "HybridFlask"
+            ? (index.RecoveryFlaskPool, 1, RecoveryFlaskDensity.Value)
             : rolledType.Class is "UtilityFlask" or "UtilityFlaskCritical"
-                ? (index.UtilityFlaskPool, UtilityFlaskDensity.Value)
+                ? (index.UtilityFlaskPool, 2, UtilityFlaskDensity.Value)
                 : rolledType.Class == "Tincture"
-                    ? (index.TincturePool, TinctureDensity.Value)
+                    ? (index.TincturePool, 3, TinctureDensity.Value)
                     : rolledType.Class is "Jewel" or "AbyssJewel"
-                        ? (index.JewelPool, 1.0)
-                        : (index.EquipmentPool, 1.0);
+                        ? (index.JewelPool, 4, 1.0)
+                        : (index.EquipmentPool, 0, 1.0);
         if (densityScale < 1.0 && rng.NextDouble() >= densityScale) return null;
-        return PickFromUniquePool(state, pool, monsterLevel, itemLevel, inMap, rng, context, acceptsBase, out _);
+        return PickFromUniquePool(state, pool, poolId, monsterLevel, itemLevel, inMap, rng, context, acceptsBase, out _);
     }
 
     /// <summary>Picks a drop-eligible unique from the global droppable pool (optionally filtered by
@@ -2982,7 +3159,7 @@ public sealed class ItemDrops
         int clamped = Math.Clamp(monsterLevel, 1, 100);
         int ilvl = Math.Clamp(itemLevel ?? clamped, 1, 100);
         var ctx = context is { } rawCtx ? NormalizeContext(rawCtx, rawCtx.Source) : (DropContext?)null;
-        return PickFromUniquePool(state, index.AllDroppable, clamped, ilvl, inMap, rng, ctx, acceptsBase, out uniqueName);
+        return PickFromUniquePool(state, index.AllDroppable, 6, clamped, ilvl, inMap, rng, ctx, acceptsBase, out uniqueName);
     }
 
     // Unique maps excluded from core random unique-map drops (Synthesis boss drops, Delve Ahuatotli exclusive,
@@ -3044,7 +3221,7 @@ public sealed class ItemDrops
         }
         if (index.MapPool.Length == 0) return null;
         var ctx = context is { } rawCtx ? NormalizeContext(rawCtx, rawCtx.Source) : (DropContext?)null;
-        return PickFromUniquePool(state, index.MapPool, clamped, ilvl, inMap: true, rng, ctx, acceptsBase: null, out _);
+        return PickFromUniquePool(state, index.MapPool, 5, clamped, ilvl, inMap: true, rng, ctx, acceptsBase: null, out _);
     }
 
     /// <summary>Returns the tier label (<c>T0</c>..<c>T5</c>, <c>TF</c>, <c>boss</c>) of <paramref name="name"/> from
@@ -3062,36 +3239,92 @@ public sealed class ItemDrops
         return "T5";
     }
 
-    // Allocation-free two-pass weighted selection over a pre-indexed UniqueEntry[] pool.
-    Drop? PickFromUniquePool(PoolState state, UniqueEntry[] pool, int monsterLevel, int itemLevel, bool inMap,
+    // Cached cumulative weighted selection for unfiltered stock unique pools; falls back to allocation-free two-pass scan
+    // when acceptsBase or context-gated overlays apply.
+    Drop? PickFromUniquePool(PoolState state, UniqueEntry[] pool, int poolId, int monsterLevel, int itemLevel, bool inMap,
         Random rng, DropContext? context, Func<ItemCatalog.BaseType, bool>? acceptsBase, out string chosenName)
     {
         chosenName = "";
         if (uniques is null || pool.Length == 0) return null;
-        double total = 0;
-        for (int i = 0; i < pool.Length; i++)
-        {
-            var e = pool[i];
-            if (e.DropLevel > monsterLevel) continue;
-            if (!inMap && e.IsAtlas) continue;
-            if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
-            double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
-            if (w > 0) total += w;
-        }
-        if (total <= 0) return null;
-        double pick = rng.NextDouble() * total;
         UniqueEntry? chosen = null;
-        for (int i = 0; i < pool.Length; i++)
+        if (acceptsBase is null && state.Uniques is { HasAnyOverlay: false })
         {
-            var e = pool[i];
-            if (e.DropLevel > monsterLevel) continue;
-            if (!inMap && e.IsAtlas) continue;
-            if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
-            double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
-            if (w <= 0) continue;
-            chosen = e;
-            if (pick < w) break;
-            pick -= w;
+            var cached = state.Caches.UniquePools.GetOrAdd((poolId, monsterLevel, inMap), static (key, src) =>
+            {
+                var entries = new List<UniqueEntry>(src.Length);
+                var cum = new List<double>(src.Length);
+                double sum = 0, maxW = 0;
+                for (int i = 0; i < src.Length; i++)
+                {
+                    var e = src[i];
+                    if (e.DropLevel > key.Level || (!key.InMap && e.IsAtlas) || !(e.Weight > 0) || !double.IsFinite(e.Weight)) continue;
+                    if (e.Weight > maxW) maxW = e.Weight;
+                    sum += e.Weight;
+                    entries.Add(e);
+                    cum.Add(sum);
+                }
+                if (!double.IsFinite(sum) && maxW > 0)
+                {
+                    sum = 0;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        sum += entries[i].Weight / maxW;
+                        cum[i] = sum;
+                    }
+                    if (!double.IsFinite(sum)) sum = 0;
+                }
+                return new([.. entries], [.. cum], sum);
+            }, pool);
+            if (cached.Total <= 0 || !double.IsFinite(cached.Total) || cached.Entries.Length == 0) return null;
+            chosen = cached.Entries[BinarySearchCum(cached.CumWeights, rng.NextDouble() * cached.Total)];
+        }
+        else
+        {
+            double total = 0, maxW = 0;
+            for (int i = 0; i < pool.Length; i++)
+            {
+                var e = pool[i];
+                if (e.DropLevel > monsterLevel) continue;
+                if (!inMap && e.IsAtlas) continue;
+                if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
+                double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
+                if (w > 0 && double.IsFinite(w))
+                {
+                    if (w > maxW) maxW = w;
+                    total += w;
+                }
+            }
+            if (total <= 0) return null;
+            double scale = 1;
+            if (!double.IsFinite(total))
+            {
+                scale = maxW;
+                total = 0;
+                for (int i = 0; i < pool.Length; i++)
+                {
+                    var e = pool[i];
+                    if (e.DropLevel > monsterLevel) continue;
+                    if (!inMap && e.IsAtlas) continue;
+                    if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
+                    double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
+                    if (w > 0 && double.IsFinite(w)) total += w / scale;
+                }
+                if (total <= 0 || !double.IsFinite(total)) return null;
+            }
+            double pick = rng.NextDouble() * total;
+            for (int i = 0; i < pool.Length; i++)
+            {
+                var e = pool[i];
+                if (e.DropLevel > monsterLevel) continue;
+                if (!inMap && e.IsAtlas) continue;
+                if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
+                double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
+                if (!(w > 0) || !double.IsFinite(w)) continue;
+                if (scale != 1) w /= scale;
+                chosen = e;
+                if (pick < w) break;
+                pick -= w;
+            }
         }
         if (chosen is null) return null;
         if (uniques.Create(chosen.Definition with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100) }, rng) is not { } item)
@@ -3266,7 +3499,7 @@ public sealed class ItemDrops
             if (w <= 0) { w = CoreUniqueMapDefaultWeight.Value; diag.CoreUniqueMapDefaultWeight(stock.Name, w); }
             coreUniqueMaps.Add(new UniqueMapEntry(stock, w));
         }
-        return new UniqueIndex(byBase, [.. equipment], [.. recoveryFlasks], [.. utilityFlasks], [.. tinctures], [.. jewels], [.. mapUniques], [.. allDroppable], [.. coreUniqueMaps]);
+        return new UniqueIndex(byBase, [.. equipment], [.. recoveryFlasks], [.. utilityFlasks], [.. tinctures], [.. jewels], [.. mapUniques], [.. allDroppable], [.. coreUniqueMaps], uniqueOverlaysByName.Count > 0);
     }
 
     // A unique of this base legal at the monster's level, or null when the base has none the server can create (then
@@ -3426,15 +3659,54 @@ public sealed class ItemDrops
         var pool = state.Pools.Currency;
         var overlays = state.CurrencyOverlays;
         if (factors is not { Items.Count: > 0 }) factors = null;
+        if (factors is null && accepts is null && overlays.Count == 0)
+        {
+            var cached = state.Caches.Currency.GetOrAdd((level, excludeScrolls), static (key, src) =>
+            {
+                var types = new List<ItemCatalog.BaseType>(src.Count);
+                var ws = new List<double>(src.Count);
+                var cum = new List<double>(src.Count);
+                double sum = 0, maxW = 0;
+                for (int i = 0; i < src.Count; i++)
+                {
+                    var entry = src[i];
+                    if (entry.DropLevel > key.Level || !(entry.Weight > 0) || !double.IsFinite(entry.Weight)) continue;
+                    if (key.ExcludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
+                    if (entry.Weight > maxW) maxW = entry.Weight;
+                    sum += entry.Weight;
+                    types.Add(entry.Type);
+                    ws.Add(entry.Weight);
+                    cum.Add(sum);
+                }
+                if (!double.IsFinite(sum) && maxW > 0)
+                {
+                    sum = 0;
+                    for (int i = 0; i < ws.Count; i++)
+                    {
+                        sum += ws[i] / maxW;
+                        cum[i] = sum;
+                    }
+                    if (!double.IsFinite(sum)) sum = 0;
+                }
+                return new([.. types], [.. ws], [.. cum], sum);
+            }, pool);
+            if (cached.Total <= 0 || !double.IsFinite(cached.Total) || cached.Types.Length == 0) return null;
+            int idx = BinarySearchCum(cached.CumWeights, rng.NextDouble() * cached.Total);
+            return (cached.Types[idx], (ushort)1, cached.Weights[idx]);
+        }
         var areaTags = overlays.Count > 0 ? AreaTagsOf(context) : null;
-        double total = 0;
+        double total = 0, fallbackMaxW = 0;
         for (int i = 0; i < pool.Count; i++)
         {
             var entry = pool[i];
             if (entry.DropLevel > level) continue;
             if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
             if (accepts is not null && !accepts(entry.Type)) continue;
-            if (Weight(entry) is var w && w > 0) total += w;
+            if (Weight(entry) is var w && w > 0 && double.IsFinite(w))
+            {
+                if (w > fallbackMaxW) fallbackMaxW = w;
+                total += w;
+            }
         }
         for (int i = 0; i < overlays.Count; i++)
         {
@@ -3444,9 +3716,38 @@ public sealed class ItemDrops
             if (accepts is not null && !accepts(bt)) continue;
             if (!ov.Entry.Matches(level, context, areaTags)) continue;
             double w = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
-            if (w > 0) total += w;
+            if (w > 0 && double.IsFinite(w))
+            {
+                if (w > fallbackMaxW) fallbackMaxW = w;
+                total += w;
+            }
         }
         if (total <= 0) return null;
+        double fallbackScale = 1;
+        if (!double.IsFinite(total))
+        {
+            fallbackScale = fallbackMaxW;
+            total = 0;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var entry = pool[i];
+                if (entry.DropLevel > level) continue;
+                if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
+                if (accepts is not null && !accepts(entry.Type)) continue;
+                if (Weight(entry) is var w && w > 0 && double.IsFinite(w)) total += w / fallbackScale;
+            }
+            for (int i = 0; i < overlays.Count; i++)
+            {
+                var ov = overlays[i];
+                if (ov.BaseType is not { } bt || bt.DropLevel > level || ov.Entry.Weight <= 0) continue;
+                if (excludeScrolls && (bt.Id == WisdomScrollId || bt.Id == PortalScrollId)) continue;
+                if (accepts is not null && !accepts(bt)) continue;
+                if (!ov.Entry.Matches(level, context, areaTags)) continue;
+                double w = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
+                if (w > 0 && double.IsFinite(w)) total += w / fallbackScale;
+            }
+            if (total <= 0 || !double.IsFinite(total)) return null;
+        }
         double pick = rng.NextDouble() * total;
         (ItemCatalog.BaseType Type, ushort StackSize, double Weight)? last = null;
         for (int i = 0; i < pool.Count; i++)
@@ -3456,10 +3757,11 @@ public sealed class ItemDrops
             if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
             if (accepts is not null && !accepts(entry.Type)) continue;
             double weight = Weight(entry);
-            if (weight <= 0) continue;
+            if (!(weight > 0) || !double.IsFinite(weight)) continue;
+            double scaled = fallbackScale == 1 ? weight : weight / fallbackScale;
             last = (entry.Type, (ushort)1, weight);
-            if (pick < weight) return last;
-            pick -= weight;
+            if (pick < scaled) return last;
+            pick -= scaled;
         }
         for (int i = 0; i < overlays.Count; i++)
         {
@@ -3469,10 +3771,11 @@ public sealed class ItemDrops
             if (accepts is not null && !accepts(bt)) continue;
             if (!ov.Entry.Matches(level, context, areaTags)) continue;
             double weight = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
-            if (weight <= 0) continue;
+            if (!(weight > 0) || !double.IsFinite(weight)) continue;
+            double scaled = fallbackScale == 1 ? weight : weight / fallbackScale;
             last = (bt, ov.Entry.StackSize, weight);
-            if (pick < weight) return last;
-            pick -= weight;
+            if (pick < scaled) return last;
+            pick -= scaled;
         }
         return last;
 

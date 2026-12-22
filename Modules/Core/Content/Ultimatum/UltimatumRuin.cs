@@ -16,7 +16,7 @@ public sealed partial class UltimatumModule
             count *= tier.Multiplier;
         live.Party.AddRuin(CharacterName(p), count);
         ShowRuin(p, live);
-        Keep(p, live);
+        Keep(p, live, defer: true);
     }
 
     static void ShowRuin(Player p, Live live)

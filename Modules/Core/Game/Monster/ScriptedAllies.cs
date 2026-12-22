@@ -445,11 +445,10 @@ public static partial class Game
                 BleedOnHitLocked(player, targetId, target, hitBleed, critical, now, reflect: false,
                     playerOwned: false, physicalHit: true, attackHit: true);
             }
-            if (poison.Seconds > 0
-                && TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,
+            if (poison.Seconds > 0)
+                TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,
                     effects.Stats, skillStats, poison, now, random, default, out _, out _, playerOwned: false,
-                    cursedBeforeHit: cursedBeforeHit, elementalSkillChance: 0, ownHit: false, scriptedAlly: true))
-                player.Area.ActivePoisonMonsters.Add(targetId);
+                    cursedBeforeHit: cursedBeforeHit, elementalSkillChance: 0, ownHit: false, scriptedAlly: true, targetId: targetId);
             bool mayNotify = onNewChill is not null && target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) <= 0;
             var ailmentDamage = ailmentScale == 1 ? mitigated : mitigated.Scale(ailmentScale);
             int AilmentStat(uint key) => conditions.Adjust(key, PanelStats.Of(key, Raw));

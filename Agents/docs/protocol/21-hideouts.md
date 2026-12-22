@@ -164,10 +164,12 @@ instance + 8, so its +0xd068 is +0xd070:
   witnessed).
 
 The Atlas module (`AtlasProgress.cs`) saves completed, bonus-completed, Maven-witnessed, Memory Line, and Shaped Region
-state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, so the HUD is not up and does
-not announce them (live 2026-11-01: a filled 0x1a3 or a 0x1a4 after 0x21 listed every saved map as completed). A kill,
-in an AtlasNode's Area1/Area2, of its WorldAreas `Bosses_MonsterVarietiesKeys` or of any unique monster sends 0x1a4
-(flags 0x02 bonus, 0x04 witnessed) and refreshes 0x1a3. `/atlas_complete <one map>` sends 0x1a4 like a first completion;
+state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, followed by 0x1a4 replays
+for saved completions past the stock masks (`row >= 170`), so the HUD is not up and does not announce them (live
+2026-11-01: a filled 0x1a3 or a 0x1a4 after 0x21 listed every saved map as completed). A kill, in an AtlasNode's
+Area1/Area2, of its WorldAreas `Bosses_MonsterVarietiesKeys` or of any unique monster sends 0x1a4 (flags 0x02 bonus,
+0x04 witnessed) and refreshes 0x1a3 for stock nodes; for a first completion or Maven witness past the stock masks,
+the server refreshes 0x1a3 (with the other past-mask 0x1a4 replays) before sending that node's 0x1a4. `/atlas_complete <one map>` sends 0x1a4 like a first completion;
 `/atlas_complete all` only saves; `/atlas_reset` sends an empty 0x1a3. Method: [re/013](../re/013-atlas-progress.md).
 
 ## 5. The map device: slots, Activate, portals
@@ -1153,7 +1155,7 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     The 3.29.3d client sends `0x0075` for a carried Scrying Orb and for consecutive applications from a carried Orb of Scouring stack while Shift is held. The type-based form has no individual Scrying Orb origin.
     The ScryingOrb item component carries its source WorldAreas HASH16 as a little-endian u16 (reader `0x14250a320`). The destination comes from the Atlas click. An Orb of Scouring removes the connection from either endpoint.
   - `Rulesets.dat` row `99` (`AtlasPrimordialBossInfluenceRules`, `0x141750170` / `0x141e4c7e0`): `S→C 0x001f` + `S→C 0x02c9` sub-id `0` carries 6 lists of `(u8 count, count × (u16 LE Mods.HASH16, compact-int stat values))` for the Primordial Altar HUD tracker.
-  - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`).
+  - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking the altar from any distance opens its choice UI (`0x140cafac0` → `0x140c7b170`, no range test) and clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`), which the server accepts from any distance.
   - `S→C 0x007b` Atlas/device screens (`0x142169dd0`): kind `0x42` (`MemoryLinesMapDeviceScreen`, `0x140dcba80`, `C→S 0x0297`), kind `0x52` (`MavenInvitationMapDeviceScreen`, `0x140dcbb20`, `u8 invSlot 0..10`, `C→S 0x0298`), and kind `0x1e` (`KiracMissionUI`, no-op in 3.29 — Kirac missions are replaced by Astrolabe Shaped Regions via `0x01a3` `0x10`, while `KiracLevels` drives Kirac's shop level/reroll at `0x140755a00`).
   - In 3.29, `S→C 0x02c9` row 112 (`MavenBossFightRules`, `0x141731a60`) sub-id 0 carries a state byte
     and four LE floats for angle, speed, zero acceleration and elapsed seconds. Sub-ids 1 and 2 stop and start

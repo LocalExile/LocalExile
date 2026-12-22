@@ -462,11 +462,18 @@ public static class MtxStatisticTracking
         return Task.CompletedTask;
     }
 
+    static Task OnPlayerEntered(Player player)
+    {
+        _ = StateFor(player);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Subscribes the tracker's game events for a loaded module.</summary>
     internal static void Register(string owner)
     {
         Volatile.Write(ref _catalog, BuildCatalog());
         GameEvents.BeforeSaveFlush.Add(owner, () => FlushAccounts(retire: false));
+        GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ClientReady.Add(owner, Prepare);
         GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick));
         GameEvents.PlayerLeaving.Add(owner, OnPlayerLeaving);

@@ -212,6 +212,7 @@ public static partial class Game
         {
             AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp", "MonsterModTreantHorde" },
         };
+        MonsterModRolls.WarmUp();
         LoadMonsterChargesData();
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();

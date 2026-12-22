@@ -565,6 +565,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    /// <summary>Kept in the area (a broken-out Legion stasis shell waiting for release) but not a valid target: the client
+    /// draws its model without a life bar or hover, and server target selectors skip it.</summary>
+    public bool NonTargetable;
     public bool ProjectileUntargetable
     {
         get;
@@ -633,6 +636,19 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
+    /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
+    /// <see cref="TemporarilyAllied"/> changes.</summary>
+    public void SetTemporaryAllyUntil(double until)
+    {
+        bool wasAllied = TemporarilyAllied;
+        TemporaryAllyUntil = until;
+        if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
+    }
+
     bool scripted;
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
     public bool Scripted { get => scripted; init => scripted = value; }
@@ -652,14 +668,29 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void SetCombatMode(bool hostile, bool isScripted, IReadOnlyList<MonsterKitSkill>? nextKit = null,
         MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
     {
+        bool teamChanged = originallyHostile != hostile;
         originallyHostile = hostile;
         scripted = isScripted;
         if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
         else if (attack is not null) Attack = attack;
+        if (teamChanged && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
-    public bool NonBlocking { get; set; }
+    public bool NonBlocking
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Player-allied minion carrying Positioned +0x1e0 bit 15 (0x8000): players pass through it while hostile
     /// monsters and other minions still collide with it (0x141e65ae0, 0x141e36100).</summary>
     public bool AlliedMinion { get; init; }
@@ -1246,7 +1277,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A projectile or aura can query the new position before the next movement pass.
     void Placed((int X, int Y) at)
     {
-        if (binding is { } current && life > 0)
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        if (life > 0)
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
     }
     public int AggroRange => aggroRange;
@@ -1353,7 +1386,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The Unhinged hit-kill decision captured at the lethal Life mutation, bound to the client that accepted the hit.
     // Kept on this exact monster instance until the kill publication consumes it.
     public UnhingedHitKillReceipt? UnhingedHitKill;
-    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse);
+    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse)
+    {
+        /// <summary>The corpse is destroyed if the kill turns out to be an ignited enemy's: the killing hit's own ignite
+        /// lands after this decision.</summary>
+        public bool DestroyIfIgnited { get; init; }
+    }
 
     // A warcry's Howl of the Wolf already rerolled this corpse's loot: one reroll per corpse, like another use of it.
     // Owned by the area's frame.
@@ -2036,8 +2074,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // QuestRoomObjects' and DoorBarriers' cells.
     public volatile IReadOnlySet<(int X, int Y)> Barrier = new HashSet<(int X, int Y)>();
 
-    sealed class DoorLayers(IEnumerable<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)> sight)
-        : HashSet<(int X, int Y)>(walk)
+    sealed class DoorLayers(int capacity, IReadOnlySet<(int X, int Y)> sight)
+        : HashSet<(int X, int Y)>(capacity)
     {
         public IReadOnlySet<(int X, int Y)> Sight { get; } = sight;
     }
@@ -2046,17 +2084,34 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public void UpdateBarrier()
     {
-        var quest = QuestRoomObjects.Values.SelectMany(o => o.Cells);
-        var walk = quest.Concat(DoorBarriers.Values.SelectMany(c => c));
+        int questCount = 0;
+        foreach (var o in QuestRoomObjects.Values) questCount += o.Cells.Count;
+        int walkTotal = questCount;
+        foreach (var c in DoorBarriers.Values) walkTotal += c.Count;
         if (SightDoorBarriers.Count == 0)
         {
-            Barrier = walk.ToHashSet();
+            var walk = new HashSet<(int X, int Y)>(walkTotal);
+            foreach (var o in QuestRoomObjects.Values) walk.UnionWith(o.Cells);
+            foreach (var c in DoorBarriers.Values) walk.UnionWith(c);
+            Barrier = walk;
             return;
         }
-        var sight = quest.ToHashSet();
+        int sightTotal = questCount;
         foreach (var (id, cells) in DoorBarriers)
+            sightTotal += SightDoorBarriers.TryGetValue(id, out var custom) ? custom.Count : cells.Count;
+        var sight = new HashSet<(int X, int Y)>(sightTotal);
+        var layers = new DoorLayers(walkTotal, sight);
+        foreach (var o in QuestRoomObjects.Values)
+        {
+            layers.UnionWith(o.Cells);
+            sight.UnionWith(o.Cells);
+        }
+        foreach (var (id, cells) in DoorBarriers)
+        {
+            layers.UnionWith(cells);
             sight.UnionWith(SightDoorBarriers.TryGetValue(id, out var custom) ? custom : cells);
-        Barrier = new DoorLayers(walk, sight);
+        }
+        Barrier = layers;
     }
     // The player's attacks: the next time one may start (Clock seconds). The client repeats 0x24 while the button is held.
     public double NextAttackAt;
@@ -2227,8 +2282,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>When the Elemental Overload indicator's window ends (last crit + 8 s); the player tick removes the buff
     /// then, as the client does not expire this invisible buff itself.</summary>
     public double ElementalOverloadBuffUntil;
-    /// <summary>The lowest of the buff instances NextBuff never hands out: the rules keep these for buffs that always
-    /// use the same instance on their object (MonsterElementalAilments.Instance is the top three).</summary>
+    /// <summary>The lowest of the buff instances NextBuff never hands out: kept free for buffs that always use the
+    /// same instance on their object (the top three are MonsterElementalAilments.Instance's marks, on no wire).</summary>
     public const ushort FixedBuffInstances = ushort.MaxValue - 7;
     public uint PlayerMaxLife => Pools.Life;
     /// <summary>The shared Life reservation owner's latest usable cap. Full maximum Life is unchanged.</summary>

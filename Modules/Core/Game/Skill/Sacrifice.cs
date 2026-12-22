@@ -48,6 +48,7 @@ static partial class Game
         int? added;
         readonly SupportedGem original;
         readonly (uint Host, int Socket, object Identity)[] sources;
+        readonly bool needsSources;
 
         public SacrificeUse(Player caster, ushort skill, int effect, uint gem, bool triggered = false,
             SupportedGem? captured = null)
@@ -60,30 +61,51 @@ static partial class Game
             epoch = caster.ProjectileEpoch;
             owner = CombatLifetime;
             original = captured ?? SupportedSkill(caster, skill);
-            sources = CaptureSources(caster, original);
+            (sources, needsSources) = CaptureSources(caster, original);
         }
 
-        static (uint, int, object)[] CaptureSources(Player player, SupportedGem supported)
+        static ((uint Host, int Socket, object Identity)[] Sources, bool NeedsSources) CaptureSources(
+            Player player, SupportedGem supported)
         {
-            // Current ignores sources when the skill has no source gem (item/passive grants).
-            if (supported.SourceGem is null) return [];
-            var sockets = supported.Supports.Select(s => s.Gem.Socket).Where(s => s >= 0).ToHashSet();
-            object? sourceId = PlayerInventories.GemIdentity(supported.SourceGem);
-            return [.. ItemsOf(player).SocketedGemPlaces().Where(p => p.ItemId == supported.Host
-                && (ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId) || sockets.Contains(p.Socket)))
-                .Select(p => (p.ItemId, p.Socket, PlayerInventories.GemIdentity(p.Gem)))];
+            // Passive grants and worn grants without applied imbued donors keep source-less validation.
+            uint host = supported.SourceGem is not null ? supported.Host : supported.WornGrant?.Host ?? 0;
+            if (supported.SourceGem is null && host == 0) return ([], false);
+            var sockets = supported.Supports
+                .Select(s => supported.SourceGem is not null
+                    ? (s.Gem.Socket >= ImbuedSocketBase ? s.Gem.Socket - ImbuedSocketBase : s.Gem.Socket)
+                    : s.Gem.Socket - ImbuedSocketBase)
+                .Where(s => s >= 0 && s < OffhandSocketBase)
+                .ToHashSet();
+            if (supported.SourceGem is null && sockets.Count == 0) return ([], false);
+            if (host == 0) return ([], true);
+            object? sourceId = supported.SourceGem is not null ? PlayerInventories.GemIdentity(supported.SourceGem) : null;
+            return ([.. ItemsOf(player).SocketedGemPlaces().Where(p => p.ItemId == host
+                && (sourceId is not null && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), sourceId)
+                    || sockets.Contains(p.Socket)))
+                .Select(p => (p.ItemId, p.Socket, PlayerInventories.GemIdentity(p.Gem)))], true);
         }
 
         bool OwnerCurrent => CurrentGameWork && ReferenceEquals(owner, CombatLifetime) && caster.ProjectileActive(epoch);
         internal bool Triggered => triggered;
         internal int CapturedAddedChaos => added.GetValueOrDefault();
         internal bool Current => OwnerCurrent
-            && (original.SourceGem is null || sources.Length > 0 && sources.All(source =>
-                ItemsOf(caster).SocketedGemPlaces().Any(p => p.ItemId == source.Host && p.Socket == source.Socket
-                    && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), source.Identity))))
+            && SourcesCurrent()
             && SupportsCurrent()
             && GemSkillEffects(caster).Any(g => g.Id == skill && g.Effect == effect && g.Gem == gem)
             && GemSkillInstanceDisabled(caster, effect, skill, triggered: triggered) is null;
+
+        bool SourcesCurrent()
+        {
+            if (!needsSources) return true;
+            if (sources.Length == 0) return false;
+
+            var places = ItemsOf(caster).SocketedGemPlaces();
+            foreach (var source in sources)
+                if (!places.Any(p => p.ItemId == source.Host && p.Socket == source.Socket
+                    && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), source.Identity)))
+                    return false;
+            return true;
+        }
 
         bool SupportsCurrent()
         {

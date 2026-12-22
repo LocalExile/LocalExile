@@ -252,6 +252,15 @@ public static class MapWisps
     public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y,
         MonsterModSet? revivedFrom = null) => ApplyForSpawn(player, variety, mods, pack, x, y, revivedFrom, null);
 
+    internal static bool MayApplyForSpawn(Player player, MonsterModSet? revivedFrom, int? cellWisps)
+    {
+        if (Kinds.Count != 3) return false;
+        if ((cellWisps ?? MapModsOf(player)?.Get(CountStat) ?? 0) > 0) return true;
+        if (DispersedFor(player.Instance) is { Length: >= 3 } d && (d[0] > 0 || d[1] > 0 || d[2] > 0)) return true;
+        return revivedFrom?.AppliedSources.Contains(Content, StringComparer.Ordinal) == true
+            || revivedFrom?.AppliedSources.Contains(WildwoodSource, StringComparer.Ordinal) == true;
+    }
+
     internal static MonsterModSet ApplyForSpawn(Player player, MonsterCatalog.Variety variety, MonsterModSet mods,
         int pack, int x, int y, MonsterModSet? revivedFrom, int? cellWisps)
     {

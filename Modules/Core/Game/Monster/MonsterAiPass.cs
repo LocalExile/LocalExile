@@ -39,7 +39,9 @@ public static partial class Game
             if (runner) StepWalkers(player, now);
             var sample = player.Area.Driven && player.Instance is { } instance
                 && AreaWalks.TryGetValue(instance.World, out var walks) && walks.Sample.Frame == player.Area.Frame
-                && walks.Sample.Version == player.Area.MonstersVersion ? walks.Sample : null;
+                && walks.Sample.Version == player.Area.MonstersVersion
+                && walks.Sample.MotionRevision == player.Area.MonsterMotionRevision
+                && walks.Sample.DeadRevision == player.Area.DeadMonstersRevision ? walks.Sample : null;
             using var blockers = player.BeginPlanningBlockers(now, sample?.Revision, sample?.Changing);
             if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } sending) plan.FrameStart = Math.Min(now, sending.Start);
             var (px, py) = player.Walk.Position(now);

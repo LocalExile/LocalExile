@@ -83,7 +83,7 @@ public static partial class Game
             {
                 foreach (var (id, target) in player.Area.Monsters.ToArray())
                 {
-                    if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
+                    if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep
                         || MonsterAsleep(player, id) || Dist(at, target.Walk.Position(now)) > receipt.Radius) continue;
                     int webs = target.SpiderWebs.Count(now);
                     bool ignited = target.Ignites.IgnitedAt(now), bleeding = target.Bleeds.IgnitedAt(now);

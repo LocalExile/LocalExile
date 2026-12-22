@@ -165,8 +165,8 @@ public sealed class BreachHive
         /// longer add to it (the successful defence pays <see cref="BreachAtlas.DefenceHiveblood"/> instead), but an old
         /// save's value is still paid on success and forfeited on failure. Kept public for save/mod compatibility.</summary>
         public int PendingHiveblood { get; set; }
-        /// <summary>Wombgifts the run has earned: paid only when Ailith survives every wave (3.29: a failed Hive keeps
-        /// its monsters' loot but grants no Hiveblood or Wombgifts).</summary>
+        /// <summary>Legacy banked Wombgifts from saves made when kills rolled Wombgifts; new runs roll Wombgifts only
+        /// from completion, and a failed Hive still forfeits any legacy banked ones.</summary>
         public List<string> PendingWombgifts { get; set; } = [];
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
@@ -758,16 +758,20 @@ public sealed class BreachHive
         {
             double now = AreaTime(runner);
             var members = Members(runner);
+            var memberPositions = new (int X, int Y)[members.Count];
+            for (int i = 0; i < members.Count; i++)
+                memberPositions[i] = members[i].Walk.Position(now);
             var atlas = AtlasOf(runner, hive);
             bool dirty = false;
 
             // Track ChayulaTutorial Hive spotting and wild Ailith portal-in while idle
             if (hive.Phase == PhaseIdle)
             {
-                foreach (var m in members)
+                for (int i = 0; i < members.Count; i++)
                 {
+                    var m = members[i];
                     if (m.PlayerLife == 0) continue;
-                    var (mx, my) = m.Walk.Position(now);
+                    var (mx, my) = memberPositions[i];
                     double dist = double.Hypot(hive.CentreX - mx, hive.CentreY - my);
                     if (dist <= 85 && hive.SpottedPlayers.Add(m.Id))
                     {
@@ -790,12 +794,19 @@ public sealed class BreachHive
             // each burn shows the aura's wave at the player, with its sound.
             if (hive.Phase is PhaseIdle)
             {
-                foreach (var m in members)
+                for (int i = 0; i < members.Count; i++)
                 {
+                    var m = members[i];
                     if (m.PlayerLife == 0 || !hive.AuraPlayers.Contains(m.Id)) continue;
-                    var (mx, my) = m.Walk.Position(now);
-                    var burnt = hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - mx, w.Y - my) <= WallBurnRadius).ToList();
-                    if (burnt.Count == 0) continue;
+                    var (mx, my) = memberPositions[i];
+                    List<WallObj>? burnt = null;
+                    for (int w = 0; w < hive.Walls.Count; w++)
+                    {
+                        var wall = hive.Walls[w];
+                        if (!wall.Destroyed && double.Hypot(wall.X - mx, wall.Y - my) <= WallBurnRadius)
+                            (burnt ??= []).Add(wall);
+                    }
+                    if (burnt is null) continue;
                     foreach (var wall in burnt) await DestroyWall(runner, hive, wall, m.Id);
                     if (now >= hive.NextBurnWaveAt.GetValueOrDefault(m.Id))
                     {
@@ -804,10 +815,17 @@ public sealed class BreachHive
                     }
                     dirty = true;
                 }
-                foreach (var sp in hive.Spawners)
+                for (int s = 0; s < hive.Spawners.Count; s++)
                 {
+                    var sp = hive.Spawners[s];
                     if (sp.Broken) continue;
-                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(sp.X - mx, sp.Y - my) <= CoverBurnRadius; });
+                    Player? breaker = null;
+                    for (int i = 0; i < members.Count; i++)
+                    {
+                        if (members[i].PlayerLife == 0) continue;
+                        var (mx, my) = memberPositions[i];
+                        if (double.Hypot(sp.X - mx, sp.Y - my) <= CoverBurnRadius) { breaker = members[i]; break; }
+                    }
                     if (breaker is not null)
                     {
                         await BreakSpawner(runner, hive, sp, breaker.Id);
@@ -875,10 +893,11 @@ public sealed class BreachHive
                     foreach (uint id in hive.AuraUntilByPlayer.Keys.Where(id => hive.AuraUntilByPlayer[id] <= now).ToArray())
                         hive.AuraUntilByPlayer.Remove(id);
                     var burn = FlameBurnHit(AreaLevel(runner), atlas);
-                    foreach (var m in members)
+                    for (int i = 0; i < members.Count; i++)
                     {
+                        var m = members[i];
                         if (m.PlayerLife == 0 || !hive.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
-                        var at = m.Walk.Position(now);
+                        var at = memberPositions[i];
                         await DamageHiveMonstersNear(runner, hive, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Hive walls near its bearer down too.
                         foreach (var wall in hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - at.X, w.Y - at.Y) <= 28).ToList())
@@ -1002,13 +1021,7 @@ public sealed class BreachHive
             ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             hive.Kills++;
             if (hive.Phase == PhaseRunning) hive.WaveKills++;
-            var atlas = AtlasOf(actor, hive);
-            bool enraged = hive.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
-            var rng = AreaRng(actor);
-            double giftChance = (kill.Monster.Rarity == MonsterRarity.Rare ? 0.16 : kill.Monster.Rarity == MonsterRarity.Magic ? 0.03 : 0.004)
-                * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: enraged);
-            if (rng.NextDouble() < Math.Min(0.95, giftChance))
-                hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(actor, rng));
+            hive.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
             var counts = (hive.Kills, hive.WaveKills, hive.IndirectKills, hive.PendingHiveblood);
             var credited = new HashSet<uint>(hive.CreditedDeaths);
             var enragedIds = new HashSet<uint>(hive.EnragedMonsterIds);
@@ -1771,8 +1784,8 @@ public sealed class BreachHive
             int gifts = rng.NextDouble() < 0.5 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnrageActive) ? 2 : 1;
             for (int g = 0; g < gifts; g++)
             {
-                string giftId = atlas.RollWombgiftBaseId(m, rng);
-                if (MakeWombgift(m, giftId, level, rng) is { } gift)
+                string? giftId = atlas.RollWombgiftBaseId(m, level, rng);
+                if (giftId is not null && MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, (hive.CentreX, hive.CentreY), gift, "Breach Hive completion Wombgift");
             }
             if (BreachHub.TryRollBodyPart(m, level, rng, BreachHub.BodyPartSource.Hive) is { } bodyPart)
@@ -1787,8 +1800,8 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners}) indirect={hive.IndirectKills}");
     }
 
-    /// <summary>Pays legacy banked Hiveblood (if any, from an older save) to every member and the Wombgifts banked by
-    /// kills once on the ground at <paramref name="at"/>. Clears them, so a second completion pays nothing.</summary>
+    /// <summary>Pays legacy banked Hiveblood and Wombgifts (if any, from an older save) to every member once on the
+    /// ground at <paramref name="at"/>. Clears them, so a second completion pays nothing.</summary>
     internal static async Task PayBankedRewards(Player runner, List<Player> members, HiveState hive, (int X, int Y) at, Random rng, byte level)
     {
         int legacyBlood = hive.PendingHiveblood;
@@ -1842,6 +1855,27 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive defense failed in {runner.Layout.Id} at wave {hive.Wave}/{hive.TotalWaves}");
     }
 
+    /// <summary>Keeps a Wombgift rolled by a Hive chest opened during the defence with the Hive's held loot, so it falls
+    /// only when the defence ends; false when the chest is opened outside an active defence.</summary>
+    bool TryHoldWombgift(Player player, HiveState hive, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (hive.HeldLoot)
+        {
+            if (_unloaded || hive.LootReleased || hive.Phase != PhaseRunning) return false;
+            hive.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+            ItemDrops.Drop[] held = [.. hive.HeldLoot];
+            Item[] prior = [.. hive.SavedLoot ?? []];
+            if (!hive.Checkpoint.Publish(0,
+                copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true))
+            {
+                hive.HeldLoot.RemoveAt(hive.HeldLoot.Count - 1);
+                return false;
+            }
+        }
+        return true;
+    }
+
     async Task OpenHiveChest(Player player, HiveState hive, HiveChest chest)
     {
         if (chest.Opened) return;
@@ -1851,7 +1885,8 @@ public sealed class BreachHive
         int dropLevel = AreaLevel(player);
         int brokenSpawners = hive.BrokenSpawners;
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            brokenSpawners: brokenSpawners, isLarge: true);
+            brokenSpawners: brokenSpawners, isLarge: true, isFortress: false,
+            holdWombgift: gift => TryHoldWombgift(player, hive, gift));
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));

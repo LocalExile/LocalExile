@@ -147,7 +147,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         cells.Jitter(rng);
 
         string masterPath = Master ?? TerrainText.Resolve(graphPath, Graph.MasterFile);
-        var master = TerrainText.KeyValues(files.Text(masterPath) ?? throw new FileNotFoundException(masterPath));
+        var master = files.Master(masterPath);
         TileGrid grid;
         if (shared is null)
         {
@@ -166,8 +166,8 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
                 throw new InvalidOperationException($"Subgraph {graphPath} extends outside the TileMap!");
         }
         _grid = grid;
-        var store = Store = new TileStore(files, files.TileList(TerrainText.Resolve(masterPath, master["TileSet"])));
-        var rooms = new RoomSetIndex(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
+        var store = Store = files.TileStore(TerrainText.Resolve(masterPath, master["TileSet"]));
+        var rooms = files.RoomSetIndex(TerrainText.Resolve(masterPath, master["RoomSet"]));
         var special = new SpecialNodes(files, rng, notes, Graph, grid, _ox, _oy, store, rooms) { BeforeRelax = () => onStage?.Invoke("relax", Graph), Pool = Pool };
         special.Tiler.PoolStore = Pool?.TileStore;
         special.Run();
@@ -240,7 +240,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         // The pool's area unique rooms (0x14211bc90, master +0x92 taken to be off), the shrines (0x14211c5c0) and the
         // pre-unique rooms (0x14211cbd0), each tilised as a fill room (0x141fef200). The fill object's listener
         // (0x141ff5a60) is still idle: the levels are not stored yet (2_6_2 seed 1814151108's shrine keeps trims1).
-        var roomSet = new DungeonRoomSet(files, TerrainText.Resolve(masterPath, master["RoomSet"]));
+        var roomSet = files.DungeonRoomSet(TerrainText.Resolve(masterPath, master["RoomSet"]));
         var placer = new Fill(files, rng, grid, _ox, _oy, Graph.Width, Graph.Height, store,
             gftPath is null ? new Dictionary<string, List<(int Weight, string Path, int Orientation)>>() : files.FillTiles(gftPath), special.Rooms, notes) { PoolStore = Pool?.TileStore };
         AreaUniqueRooms(placer);
@@ -251,7 +251,7 @@ sealed class TileGraphGenerator(TerrainCache files, LevelRandom rng, List<string
         var painter = grounds.LevelPainter(GraphGround(Graph.TopGround), GraphGround(Graph.BottomGround), levels);
         special.TilePlaced = painter;
         // 0x142004a90, then the first overlay pass (0x1420059f0 with bit 1).
-        var passes = master.TryGetValue("Overlays", out var toy) ? Overlays.Parse(files, TerrainText.Resolve(masterPath, toy)) : [];
+        var passes = master.TryGetValue("Overlays", out var toy) ? files.OverlayPasses(TerrainText.Resolve(masterPath, toy)) : [];
         var overlays = new Overlays(files, rng, notes, grid, _ox, _oy, Graph.Width, Graph.Height, special.Tiler, [.. special.Rooms],
             int.Parse(master.GetValueOrDefault("RoomOverlap", "1")), Pool?.Placed);
         foreach (var pass in passes.Where(p => (p.Passes & 1) != 0)) overlays.Run(pass, saveTiles: false);

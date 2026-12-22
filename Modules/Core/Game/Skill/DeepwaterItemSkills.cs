@@ -307,6 +307,10 @@ public static partial class Game
 
     public static int TickDeepwaterBarnaclesLocked(Player player, double now)
     {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player))
+            return 0;
+        if (!BarnacleStates.TryGetValue(player, out var quick) || quick.Epoch != player.ProjectileEpoch || quick.Active.Count == 0)
+            return 0;
         using var mutation = ProjectileMutation(player, advance: false);
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0 || InTown(player))
             return 0;
@@ -315,7 +319,7 @@ public static partial class Game
 
         int snaps = 0;
         var rng = AreaRng(player);
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         for (int i = state.Active.Count - 1; i >= 0; i--)
         {
             var barnacle = state.Active[i];
@@ -328,9 +332,9 @@ public static partial class Game
             barnacle.NextSnapAt = now + barnacle.Interval;
             var packet = BarnacleSnapDamagePacket(player, barnacle.Gem);
             var hitMonsters = new List<(uint Id, SpawnedMonster Monster)>();
-            foreach (var (id, monster) in player.Area.Monsters)
+            foreach (var (id, monster) in player.Area.MonstersNear(barnacle.At, barnacle.Radius, now))
             {
-                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.NonTargetable) continue;
                 if (Dist(barnacle.At, monster.Walk.Position(now)) <= barnacle.Radius)
                     hitMonsters.Add((id, monster));
             }
@@ -366,8 +370,8 @@ public static partial class Game
                     critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out _, out _, blockedPct: blockedPct) is not { } accepted)
                     continue;
-                if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
-                    PoisonOnHitLocked(player, monster, resisted, false, critical, playerStats, own, poison, now, rng);
+                if (damage > 0 && !accepted.StageStarts)
+                    AcceptedHitPoisonLocked(player, id, monster, accepted, resisted, false, critical, playerStats, own, poison, now, rng);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);

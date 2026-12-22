@@ -225,7 +225,7 @@ public static class Slayer
             // Awake hostile monsters the client has been shown, as Flicker Strike's targets (FlickerDestination).
             var here = player.Walk.Position(now);
             foreach (var (id, m) in player.Area.Monsters)
-                if (m is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false } && !MonsterAsleep(player, id)
+                if (m is { Hostile: true, Dead: false, Life: > 0, WorldHidden: false, NonTargetable: false } && !MonsterAsleep(player, id)
                     && (player.Instance is null || MonsterShown(player, id))
                     && Dist(m.Walk.Position(now), here) is var distance)
                 {

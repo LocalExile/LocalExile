@@ -59,11 +59,10 @@ public static partial class Game
 
     public static void AddFortificationCounts(StatMap stats, FortificationState.Value value)
     {
-        foreach (var (name, amount) in new[] { (FortificationSession.Current, value.Current),
-            (FortificationSession.Uncapped, (int)Math.Min(int.MaxValue, value.Uncapped)),
-            (FortificationSession.Maximum, value.Maximum),
-            (Stat.HasFortification, value.Current > 0 ? 1 : 0) })
-            if (name is var key) stats[key] = amount;
+        stats[FortificationSession.Current] = value.Current;
+        stats[FortificationSession.Uncapped] = (int)Math.Min(int.MaxValue, value.Uncapped);
+        stats[FortificationSession.Maximum] = value.Maximum;
+        stats[Stat.HasFortification] = value.Current > 0 ? 1 : 0;
     }
 
     // Called only at an accepted melee damage commit, before any notification can yield to another action/area.

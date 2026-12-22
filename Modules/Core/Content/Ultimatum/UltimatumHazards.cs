@@ -56,7 +56,7 @@ public sealed partial class UltimatumModule
 
     async Task BuildHazards(Player p, Live live)
     {
-        live.Hazards.Clear();
+        lock (live.Checkpoint) live.Hazards.Clear();
         var rng = new Random(live.Run.Seed ^ live.Run.Completed * 1297);
         foreach (ushort hash in live.Run.Active)
         {
@@ -73,9 +73,12 @@ public sealed partial class UltimatumModule
                     instanceOwned: true, scripted: true, nonBlocking: true,
                     owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; body.Attack = attack; });
                 if (id == 0) throw new InvalidDataException($"Ultimatum rune {variety.Id} could not be spawned");
-                live.Members.TryAdd(id, 0);
-                live.Hazards.Add(new(id, AreaTime(p)));
-                Keep(p, live);
+                lock (live.Checkpoint)
+                {
+                    live.Members.TryAdd(id, 0);
+                    live.Hazards.Add(new(id, AreaTime(p)));
+                }
+                Keep(p, live, defer: true);
             }
         }
         await BuildTotems(p, live, rng);
@@ -94,8 +97,8 @@ public sealed partial class UltimatumModule
             if (rune.Casting)
             {
                 await RuneState(p, body, rune.Id, RunePhase.Idle);
-                live.Hazards[i] = rune with { Casting = false, ChargeStarted = null };
-                Keep(p, live);
+                lock (live.Checkpoint) live.Hazards[i] = rune with { Casting = false, ChargeStarted = null };
+                Keep(p, live, defer: true);
                 continue;
             }
             var at = body.Walk.Position(now);
@@ -104,20 +107,20 @@ public sealed partial class UltimatumModule
             bool occupied = target is not null && Distance(at, target.Walk.Position(now)) <= Math.Max(storm.Radius, attack.AreaRadius);
             // Dwell is server calibration; rank four arms faster. Leaving before the dwell ends cancels the charge.
             var charged = rune.Charge(now, occupied, body.Variety!.Id.EndsWith("Rank4", StringComparison.Ordinal) ? .5 : 1, out bool ready);
-            live.Hazards[i] = charged;
+            lock (live.Checkpoint) live.Hazards[i] = charged;
             if (charged.ChargeStarted != rune.ChargeStarted)
             {
                 await RuneState(p, body, rune.Id, charged.ChargeStarted is null ? RunePhase.Idle : RunePhase.Charging);
-                Keep(p, live);
+                Keep(p, live, defer: true);
             }
             if (!ready) continue;
             int generation = ++body.ActionGeneration;
             body.BusyUntil = now + attack.Seconds + storm.Falls * storm.IntervalSeconds;
-            live.Hazards[i] = new(rune.Id, body.BusyUntil, true);
+            lock (live.Checkpoint) live.Hazards[i] = new(rune.Id, body.BusyUntil, true);
             // LightningRuneDaemon and its large variant remove the charging effect at
             // chargestate 3. The storm is no longer a warning once the rune discharges.
             await RuneState(p, body, rune.Id, RunePhase.Discharged);
-            Keep(p, live);
+            Keep(p, live, defer: true);
             // The normal storm path owns native casts, timing, typed hits, defences and all nearby recipients.
             _ = MonsterSwing(target!, rune.Id, body, generation, use: attack);
         }

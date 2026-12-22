@@ -238,6 +238,8 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            area.NoteMonsterMotion();
+            area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
@@ -254,6 +256,8 @@ public static partial class Game
         else if (m.Asleep && nearest <= WakeZoneTileRadius)
         {
             m.Asleep = false;
+            area.NoteMonsterMotion();
+            area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             MonsterBrains.Wake(m, now);
             // The waking player owns the enter transition's order key (retail: local player id, checkpoint 0).
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id, orderKey),
@@ -288,7 +292,7 @@ public static partial class Game
     /// is not held by a script. BusyUntil is not asked, so a monster lurking until it rises (hitting it makes it rise) or
     /// winding up a skill is a target; one a script holds forever (ScriptHeld while BusyUntil is infinite) is not.</summary>
     public static bool MinionMayTarget(SpawnedMonster m) =>
-        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
         && m.Effects[Stat.BaseCannotBeDamaged] == 0
         && !(m.ScriptHeld && double.IsPositiveInfinity(m.BusyUntil));
 
@@ -579,12 +583,32 @@ public static partial class Game
             area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 
+    /// <summary>Updates <see cref="SpawnedMonster.WorldHidden"/> and notifies the monster's area so cached
+    /// blocker/walker frames re-sample without converting the public field into a property.</summary>
+    internal static void SetWorldHiddenField(SpawnedMonster m, bool hidden)
+    {
+        if (m.WorldHidden == hidden) return;
+        m.WorldHidden = hidden;
+        if (m.ActiveArea is { } area)
+        {
+            area.NoteMonsterMotion();
+            area.Zones.Invalidate();
+        }
+    }
+
     /// <summary>A monster hidden from the world (SpawnedMonster.WorldHidden) leaves every client, and comes back to all of
     /// them where it is when it shows itself again.</summary>
     public static async Task SetWorldHidden(Player player, uint id, SpawnedMonster m, bool hidden)
     {
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
+        player.Area.NoteMonsterMotion();
+        player.Area.Zones.Invalidate();
+        if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area))
+        {
+            active.NoteMonsterMotion();
+            active.Zones.Invalidate();
+        }
         if (hidden) await SendWorldRemoval(player, id, $"monster 0x{id:x} hidden from the world");
         else if (player.Area.Owned) AddMonsterCreate(player, id, m, AreaTime(player));
     }

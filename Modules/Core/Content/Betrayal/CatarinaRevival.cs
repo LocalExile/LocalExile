@@ -48,7 +48,8 @@ public sealed partial class BetrayalEncounter
                     body.NoRewards = body.ExcludedFromRemaining = true;
                     // Non-hostile until raised. A temporary ally can still attack enemies,
                     // so hold its actions as well as protecting it from players.
-                    body.BusyUntil = body.TemporaryAllyUntil = double.PositiveInfinity;
+                    body.BusyUntil = double.PositiveInfinity;
+                    body.SetTemporaryAllyUntil(double.PositiveInfinity);
                 });
             if (id != 0) djinn.Add(id);
         }
@@ -115,7 +116,7 @@ public sealed partial class BetrayalEncounter
             double duration = Emerges.Seconds(variety);
             body.BusyUntil = now + duration;
             body.ScriptHeld = body.DamageImmune = body.NonBlocking = false;
-            body.TemporaryAllyUntil = 0;
+            body.SetTemporaryAllyUntil(0);
             await SetMonsterStateAsync(player, id, body, [("being_revived", 0), ("no_collision", 0)]);
             await Emerge(player, id, body, body.Walk.Position(now), duration);
         }

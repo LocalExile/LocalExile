@@ -21,4 +21,8 @@ public static class HeistCacheTables
     /// <summary>The least distance in cells between two caches: the Strongboxes' own number, reused. The arrival and
     /// transition clearance are <c>AreaPopulation.EncounterSpot</c>'s own.</summary>
     public const int PlaceApart = 60;
+
+    /// <summary>Area-content key reported through <see cref="GameEvents.AreaContentPresent"/> while this instance
+    /// has at least one Smuggler's Cache placed.</summary>
+    public const string ContentKey = "smugglers-cache";
 }
