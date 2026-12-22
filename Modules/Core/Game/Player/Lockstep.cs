@@ -1225,7 +1225,7 @@ public static partial class Game
                         return InstanceProtocol.ActionStarted(player.Id, placed.Here.X, placed.Here.Y, aim.X, aim.Y,
                             skill, sequence, flags);
                     }
-                });
+                }, predictedCharge: up.Charge && PredictsMovementAction(player, null, sequence, shieldCharge: true));
             if (!await WalkUpSucceeded(player, attack)) return;
             if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action)) return;
             // The cast as the ground handler runs a use in place (flag 0x0001), from the cell the walk-up stopped at.
@@ -1277,7 +1277,7 @@ public static partial class Game
                 () =>
                 {
                     using (ProjectileMutation(player, phase: "send")) return LockstepAttackAtGate(player, attack, use, requestedAt);
-                });
+                }, predictedCharge: PredictsMovementAction(player, null, use.Sequence, shieldCharge: true));
             if (!await WalkUpSucceeded(player, attack)) return;
             if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action) || m.Dead) return;
             await CastOn(player, use with { Flags = (ushort)(use.Flags | 1) }, m,
@@ -1289,12 +1289,20 @@ public static partial class Game
 
     // A predicted action needs one acknowledgement even if the path ends short. Publish it
     // with the start so a rejected or superseded start cannot end a different action.
-    static Task SendWalkUp(Player player, string log, Func<byte[]?> start) =>
-        SendWorldRecords(player, player.Id, () =>
+    static Task SendWalkUp(Player player, string log, Func<byte[]?> start, bool predictedCharge = false)
+    {
+        if (predictedCharge && !player.Connection.LockstepClient)
+            return Send(player, [], log, atGate: () =>
+            {
+                if (start() is not { } record) return null;
+                return LeapSlamAcknowledgement(player, [.. record, .. InstanceProtocol.ActionEnded(player.Id)]);
+            });
+        return SendWorldRecords(player, player.Id, () =>
         {
             if (start() is not { } record) return null;
             return player.Connection.LockstepClient ? [record] : [record, InstanceProtocol.ActionEnded(player.Id)];
         }, log);
+    }
 
     // Lockstep decides during StepWalkUp. Predictive advances the ordinary walk on the area clock.
     // Recheck the actual cell and target before releasing, including after a block or a replacement order.

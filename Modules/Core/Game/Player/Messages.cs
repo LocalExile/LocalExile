@@ -224,8 +224,26 @@ public static partial class Game
             : OperatingSystem.IsLinux() && ClockGetTime(3, out var time) == 0 ? time.Seconds * 1000 + time.Nanoseconds / 1_000_000
             : 0;
 
-    public static async Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
-        Player player, long readAt = 0, bool walkedUp = false)
+    sealed class HoldGraceState
+    {
+        public int Generation;
+    }
+
+    static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
+    const int MaxHoldGraceDefers = 3;
+
+    static void ClearHoldGraceDeferral(Player player)
+    {
+        if (HoldGraceStates.TryGetValue(player, out var slot))
+            slot.Generation++;
+    }
+
+    public static Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
+        Player player, long readAt = 0, bool walkedUp = false) =>
+        OnClientMessagesCore(messages, unknown, player, readAt, walkedUp, holdGraceRetries: 0);
+
+    static async Task OnClientMessagesCore(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
+        Player player, long readAt, bool walkedUp, int holdGraceRetries)
     {
         foreach (var (id, bytes) in messages)
         {
@@ -306,11 +324,46 @@ public static partial class Game
                 // A paused world never reaches the hold's end, and the resume (C→S 0x1d4 0) queues behind this message.
                 // Lockstep already gated admission in StartLockstepActions at frameStart.
                 if (!player.Connection.LockstepClient)
-                    while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
+                {
+                    if (!player.Paused && holdGraceRetries < MaxHoldGraceDefers
+                        && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
                     {
-                        await AreaDelay(player, left + .001);
-                        readAt = 0;
+                        var slot = HoldGraceStates.GetOrCreateValue(player);
+                        int epoch = player.ProjectileEpoch;
+                        int gen = ++slot.Generation;
+                        int nextRetry = holdGraceRetries + 1;
+                        ushort deferredId = id;
+                        byte[] deferredBytes = bytes;
+                        player.HeldMove = null;
+                        AfterAsPlayer(player, left + .001, async p =>
+                        {
+                            if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                                || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                                || !HoldGraceStates.TryGetValue(p, out var cur) || cur != slot || cur.Generation != gen)
+                                return;
+                            try
+                            {
+                                if (VaalCycloneHolds(p, AreaTime(p))) return;
+                                if (PlayerActionBlocked(p, p.ClockAt(0), AreaTime(p)))
+                                {
+                                    if (HoldEndsWithin(p, HoldEndGraceSeconds) is > 0 && nextRetry < MaxHoldGraceDefers)
+                                    {
+                                        await OnClientMessagesCore([(deferredId, deferredBytes)], [], p, 0, walkedUp: false, holdGraceRetries: nextRetry);
+                                        return;
+                                    }
+                                    if (!InstanceProtocol.IsChannelUpdate(deferredId))
+                                        p.HeldMove = deferredId == InstanceProtocol.UseSkillAtLocationId && InstanceProtocol.ReadUseSkillAtLocation(deferredBytes) is var deferredHeld
+                                            && SkillsFor(p).ActionName(deferredHeld.SkillId) == "Move" ? deferredHeld : null;
+                                    return;
+                                }
+                                await OnClientMessagesCore([(deferredId, deferredBytes)], [], p, 0, walkedUp: false, holdGraceRetries: nextRetry);
+                            }
+                            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+                        });
+                        continue;
                     }
+                    ClearHoldGraceDeferral(player);
+                }
                 if (VaalCycloneHolds(player, AreaTime(player))) continue;
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))
                 {
@@ -450,7 +503,18 @@ public static partial class Game
                 // button is held. A use before the next attack is not a new action: it must not cancel the swing in progress
                 // (its pending hit), pay its cost or get a 0x1ab (live 2026-10-25).
                 bool leapSkill = attack && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
-                if (attack && !leapSkill && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Slot))
+                bool CheckAttackReady(out double seconds)
+                {
+                    if (!player.Connection.LockstepClient && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect)))
+                    {
+                        var wbFrom = player.Walk.Position(Math.Max(at, ProjectileWorldTime(player)));
+                        var wbLanding = MovementLanding(player, gem.Effect, wbFrom, (use.X, use.Y), use.SkillId, use.Flags);
+                        seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Slot), wbFrom, wbLanding);
+                        return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt, seconds);
+                    }
+                    return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Slot);
+                }
+                if (attack && !leapSkill && !CheckAttackReady(out double attackSeconds))
                 {
                     if (QueueChargeAfterBash(player, use.SkillId, ground: bytes)) continue;
                     ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
@@ -513,9 +577,11 @@ public static partial class Game
                     if (lockstep || (actionName == "Move" && IsMonsterRunner(player) && player.Walk.ArrivesAt > player.WalkersSteppedTo))
                         StepWalkers(player, actionAt);
                     AdvanceShieldChargeForUse(player, actionAt, attack);
-                    if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
+                    if (chargeBonus == 0) EndShieldChargeIfInterrupted(player, isMove: actionName == "Move");
                     CancelMeleeRepeats(player, at);
                     action = Interlocked.Increment(ref player.ActionCount);
+                    if (actionName == "Move" && chargeBonus == 0)
+                        MarkShieldChargeMoveCancel(player, action);
                     // Predictive starts a Move at input time. A queued order must see the bodies at
                     // that same time, or it can route around the opposite side of an approaching pack.
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
@@ -612,8 +678,13 @@ public static partial class Game
                             }
                             : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
                                 (use.X, use.Y)) is not null
-                            : IsWhirlingBlades(moveEffect) ? () => WhirlingBladesStarts(player, use.SkillId, use.Slot, gem.Effect,
-                                player.Walk.Position(ProjectileWorldTime(player)), (use.X, use.Y), atObject: false)
+                            : IsWhirlingBlades(moveEffect) ? () =>
+                            {
+                                double t = ProjectileWorldTime(player);
+                                double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                                return WhirlingBladesStarts(player, use.SkillId, use.Slot, gem.Effect,
+                                    player.Walk.Position(walkAt), (use.X, use.Y), atObject: false);
+                            }
                             : null))
                     {
                         ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
@@ -658,10 +729,10 @@ public static partial class Game
                 if (castTask is { IsCompletedSuccessfully: true, Result: false }) continue;
                 Mark("cast");
                 bool acknowledged = false;
-                bool predictedLeap = cast && PredictsLeapSlam(player, SkillsFor(player).EffectId(gem.Effect), use.Slot);
+                bool predictedMovement = cast && PredictsMovementAction(player, SkillsFor(player).EffectId(gem.Effect), use.Slot, shieldCharge: chargeBonus != 0);
                 Func<Task> echo = async () =>
                 {
-                    string echoLog = $"{(predictedLeap ? "0x01ac predicted Leap Slam acknowledged" : "0x01ab action started")} {use} at ({px}, {py}){(cast ? " (gem skill cast)" : $", walk ends at {player.Walk.Destination} in {player.Walk.ArrivesAt - at:0.00} s")} (t={at:0.000})";
+                    string echoLog = $"{(predictedMovement ? $"0x01ac predicted {gem.Name} acknowledged" : "0x01ab action started")} {use} at ({px}, {py}){(cast ? " (gem skill cast)" : $", walk ends at {player.Walk.Destination} in {player.Walk.ArrivesAt - at:0.00} s")} (t={at:0.000})";
                     bool EchoStill() => acknowledged = cast
                         ? SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                             () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action))
@@ -672,7 +743,7 @@ public static partial class Game
                         Interlocked.Exchange(ref startCharge, null)?.Invoke();
                         EchoStill();
                     }
-                    else if (predictedLeap)
+                    else if (predictedMovement)
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
@@ -789,7 +860,15 @@ public static partial class Game
                     await AimLockstepChannel(player);
             }
             else if (id == InstancePause.RequestId)
-                await SetPaused(player, InstancePause.ReadRequest(bytes));
+            {
+                bool pause = InstancePause.ReadRequest(bytes);
+                if (pause)
+                {
+                    ClearHoldGraceDeferral(player);
+                    ClearShieldChargeMoveCancel(player);
+                }
+                await SetPaused(player, pause);
+            }
             else if (id == InstanceWaypoints.LabyrinthChosenId && bytes.Length >= InstanceWaypoints.LabyrinthChosenLength)
                 await ChooseLabyrinth(player, bytes[2]);
             else if (id == InstanceWaypoints.AscendancyChosenId && bytes.Length >= InstanceWaypoints.AscendancyChosenLength)
