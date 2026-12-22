@@ -1794,11 +1794,26 @@ public static partial class Game
             uint lifeCommitted = 0;
             bool pulseCleanseCurses = false;
             List<uint>? deactivatedTinctures = null;
-            using (ProjectileMutation(player))
+            // Whether the client may predict this step's Life (decided under the gate, applied once the listeners ran).
+            bool predictLife = false;
+            // The step's death, under the gate, once its Life is 0: tinctures off, the lethal epoch, the step's carries reset.
+            void DieInStepLocked()
             {
-                // The step's recovery reports are raised when its pool writes are done (the end of this block): a listener's
-                // change to a pool is then kept, never overwritten by a later write from an earlier snapshot.
-                using var recoveryReports = RecoveryReport.Defer();
+                DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
+                ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
+                equipmentLifeLossCarry = 0;
+                ResetDotRounding(player);
+                lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
+                    elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
+                manaAfter = manaBefore;
+            }
+            // The step's recovery reports are held while its pool writes go on and raised once the projectile gate is released
+            // (as a flask use raises them after the flask-bar gate): a listener's change to a pool is kept, never overwritten
+            // by a later write from an earlier snapshot, and a listener may take the gate itself.
+            var stepMutation = ProjectileMutation(player);
+            var recoveryReports = RecoveryReport.Defer();
+            try
+            {
                 // Commit earlier projectile hits before advancing leech/recovery to this resource boundary.
                 now = updates.Schedule.ResourceNow(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
@@ -2460,16 +2475,7 @@ public static partial class Game
                     }
                     // The once-per-transition Loyalty triggers: Energy Shield Recharge started, Low Life reached.
                     LoyaltyResourceStateLocked(player, recoveryStats, now);
-                    if (!survived)
-                    {
-                        DeactivateAllTincturesOnDeathLocked(player, now, recoveryStats, ref deactivatedTinctures);
-                        ailmentDeathEpoch = player.IncomingHitEpoch; dead = true;
-                        equipmentLifeLossCarry = 0;
-                        ResetDotRounding(player);
-                        lifeCarry = manaCarry = burnCarry = trapCarry = physicalTrapCarry = legacyChaosCarry =
-                            elementalHealingCarry = chaosHealingCarry = flaskCarry = 0;
-                        manaAfter = manaBefore;
-                    }
+                    if (!survived) DieInStepLocked();
                     else
                     {
                         // The client's own Life step must stop at the same Low Life boundary and "cannot recover above
@@ -2504,12 +2510,42 @@ public static partial class Game
                         if (!lifeMarkedBefore && !lifeUnpredicted && !lifeLost && !ratesRead && !pbRateChanged
                             && player.PetrifiedBlood.SentRecoveryBlocked != true && lifeAfter > lifeBefore && lifeAfter == lifeCommitted
                             && lifeAfter < lifeCap && Math.Round(lifeRate * 60) > 0 && !ClientLifeRecoveryZeroed(player))
-                            player.Frames.Area?.Life.LifePredicted(player);
+                            predictLife = true;
                     }
                 }
             }
-            // A recovery listener ran at the end of the step and may have changed the pools: what is sent follows them.
-            if (!dead) (lifeAfter, manaAfter) = (player.PlayerLife, player.PlayerMana);
+            finally
+            {
+                var recovered = recoveryReports.Detach();
+                stepMutation.Dispose();
+                recovered.Publish();
+            }
+            // The recovery listeners ran after the step's writes and may have changed the pools: what is sent follows them. A
+            // change of theirs is one the client cannot predict, and a listener that left no Life kills the player as the
+            // step's own lethal loss does.
+            if (!dead)
+            {
+                if (player.PlayerLife == 0)
+                {
+                    using (ProjectileMutation(player, advance: false))
+                    {
+                        player.InvalidateIncomingHits();
+                        LeechOf(player).Clear(now);
+                        FortificationOf(player).Clear();
+                        player.EnergyShield.Empty();
+                        ClearWardBreakOnDeath(player);
+                        RecordHardcoreDeath(player);
+                        DieInStepLocked();
+                    }
+                }
+                else
+                {
+                    if (player.PlayerLife != lifeAfter) (instantLifeChanged, predictLife) = (true, false);
+                    if (player.PlayerMana != manaAfter) instantManaChanged = true;
+                    (lifeAfter, manaAfter) = (player.PlayerLife, player.PlayerMana);
+                    if (predictLife) player.Frames.Area?.Life.LifePredicted(player);
+                }
+            }
             if (pulseCleanseCurses && !dead)
             {
                 await CleanseTimeOfNeedCursesAsync(player);
