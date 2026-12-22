@@ -426,16 +426,16 @@ static class LegionStasis
                 if (frame >= 0 && frame == lastFrame) return false;
                 if (frame >= 0) lastFrame = frame;
                 Player? active = resolveRunner();
-                if (active is null || active.Closed || active.LeavingArea) return false;
+                if (active is null || active.Closed || active.LeavingArea || active.Connection.WorldOutput.Closed) return false;
                 var hidden = new global::Game.HiddenMonsterBatch(active);
                 int target = maxCount == int.MaxValue ? queue.Count : Math.Min(queue.Count, cursor + maxCount);
                 while (cursor < target && !Volatile.Read(ref stopped))
                 {
                     if (!module.Lifetime.IsActive) return false;
-                    if (active.Closed || active.LeavingArea)
+                    if (active.Closed || active.LeavingArea || active.Connection.WorldOutput.Closed)
                     {
                         active = resolveRunner();
-                        if (active is null || active.Closed || active.LeavingArea)
+                        if (active is null || active.Closed || active.LeavingArea || active.Connection.WorldOutput.Closed)
                             return false; // Pause without advancing cursor; resume when a live runner exists.
                         hidden = new global::Game.HiddenMonsterBatch(active);
                     }
@@ -497,7 +497,7 @@ static class LegionStasis
                 return false;
             }
             if (FindVariety(LegionData.Current.SpawnRow(e.Row)) is not { Supported: true } variety) { skipped++; skippedBy[e.Faction]++; skipReasons[0]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
-            if (player.Closed || player.LeavingArea) return false;
+            if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return false;
             if (formations[e.Faction].Place(e.From, e.To, variety.ObjectSize, e.Tier == 3, guaranteed: e.Tier == 3 || e.Chest) is not { } at) { skipped++; skippedBy[e.Faction]++; skipReasons[2]++; if (e.Chest) skipReasons[4]++; AdvanceCursor(entryIndex + 1); return true; }
             ushort sequence = NextSequence();
             var action = BreakoutAction(player, variety, e.Row, sequence, Hidden, 100);
@@ -507,7 +507,13 @@ static class LegionStasis
                 shape: monolithId == 0 ? null : o => o with { StateMachine = (o.StateMachine ?? variety.StateMachine)?.Set("present", 0).Set("owning_initiator", (int)monolithId) });
             if (id == 0)
             {
-                if (player.Closed || player.LeavingArea) return false;
+                if (!module.Lifetime.IsActive || !global::Game.CurrentGameWork) return false;
+                if (Volatile.Read(ref stopped))
+                {
+                    Volatile.Write(ref completed, true);
+                    return false;
+                }
+                if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return false;
                 skipped++; skippedBy[e.Faction]++; skipReasons[3]++; if (e.Chest) skipReasons[4]++;
                 AdvanceCursor(entryIndex + 1);
                 return true;

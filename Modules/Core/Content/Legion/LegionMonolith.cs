@@ -727,7 +727,7 @@ static partial class LegionMonolith
     /// <summary>GameEvents.AreaTick: steps every monolith through Charging -> Running -> Frozen -> Battle -> Ending -> Finished.</summary>
     static async Task Tick(IModuleContext module, Player player)
     {
-        if (player.Closed || player.LeavingArea) return;
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return;
         foreach (var e in AllOf(module, player))
         {
             int step = 0;

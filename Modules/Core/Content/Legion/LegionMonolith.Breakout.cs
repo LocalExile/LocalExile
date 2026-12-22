@@ -56,10 +56,10 @@ static partial class LegionMonolith
 
     static Player? ResolveRunner(Player fallback, InstanceState? instance)
     {
-        if (!fallback.Closed && !fallback.LeavingArea && ReferenceEquals(fallback.Instance, instance)) return fallback;
+        if (!fallback.Closed && !fallback.LeavingArea && !fallback.Connection.WorldOutput.Closed && ReferenceEquals(fallback.Instance, instance)) return fallback;
         if (instance is null) return null;
         foreach (var p in instance.PlayersExcept(0))
-            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)) return p;
+            if (!p.Closed && !p.LeavingArea && !p.Connection.WorldOutput.Closed && ReferenceEquals(p.Instance, instance)) return p;
         return null;
     }
 
