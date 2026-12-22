@@ -110,6 +110,8 @@ public sealed partial class UniqueCatalog
             var group = definition.RollGroups![i];
             if (group is null || group.Options is null)
                 throw new ArgumentException("Unique definition RollGroups must not hold a null group or Options.", nameof(definition));
+            if (group.Options.Any(string.IsNullOrWhiteSpace))
+                throw new ArgumentException("Unique definition roll group Options must not hold a null or blank modifier id.", nameof(definition));
             groups[i] = group with { Options = [.. group.Options], Weights = group.Weights is null ? null : [.. group.Weights] };
         }
         definition = definition with { Mods = [.. definition.Mods], RollGroups = definition.RollGroups is null ? null : groups };
