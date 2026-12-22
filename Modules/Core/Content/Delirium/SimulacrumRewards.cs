@@ -39,7 +39,7 @@ public sealed partial class DeliriumModule
         public ItemCatalog.BaseType? Pick(Random random)
         {
             if (items.Length == 0) return null;
-            if (cumulative is { } cum && total > 0)
+            if (cumulative is { } cum && total > 0 && double.IsFinite(total))
             {
                 double pick = random.NextDouble() * total;
                 int lo = 0, hi = cum.Length - 1;
@@ -127,19 +127,30 @@ public sealed partial class DeliriumModule
             var allItems = new List<ItemCatalog.BaseType>();
             var posItems = new List<ItemCatalog.BaseType>();
             var posCum = new List<double>();
-            double acc = 0;
+            double acc = 0, maxW = 0;
             foreach (var item in source)
             {
                 allItems.Add(item);
                 double w = weightOf(item);
                 if (w > 0 && double.IsFinite(w))
                 {
+                    if (w > maxW) maxW = w;
                     posItems.Add(item);
                     acc += w;
                     posCum.Add(acc);
                 }
             }
             if (acc <= 0) return new([.. allItems], null, 0);
+            if (!double.IsFinite(acc))
+            {
+                acc = 0;
+                for (int i = 0; i < posItems.Count; i++)
+                {
+                    acc += weightOf(posItems[i]) / maxW;
+                    posCum[i] = acc;
+                }
+                if (acc <= 0 || !double.IsFinite(acc)) return new([.. allItems], null, 0);
+            }
             return new([.. posItems], [.. posCum], acc);
         }
 

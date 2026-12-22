@@ -883,7 +883,7 @@ public sealed class ItemDrops
         {
             var items = new List<ItemCatalog.BaseType>();
             var cum = new List<double>();
-            double sum = 0;
+            double sum = 0, maxW = 0;
             bool anyPublished = false;
             for (int i = 0; i < types.Count; i++)
             {
@@ -891,12 +891,25 @@ public sealed class ItemDrops
                 if (!Allowed(t, level) || !weights.TryGetValue(t.Id, out double w)) continue;
                 anyPublished = true;
                 if (!(w > 0) || !double.IsFinite(w)) continue;
+                if (w > maxW) maxW = w;
                 sum += w;
                 items.Add(t);
                 cum.Add(sum);
             }
             if (anyPublished)
+            {
+                if (!double.IsFinite(sum) && maxW > 0)
+                {
+                    sum = 0;
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        sum += weights[items[i].Id] / maxW;
+                        cum[i] = sum;
+                    }
+                    if (!double.IsFinite(sum)) return new([.. items], null, 0, IsUniform: false);
+                }
                 return new([.. items], [.. cum], sum, IsUniform: false);
+            }
             diag.Fallback(category, level, "no published weight covers an eligible type");
         }
         var pool = Droppable(types, level);
@@ -907,7 +920,7 @@ public sealed class ItemDrops
     {
         if (table.Items.Length == 0) return null;
         if (table.IsUniform) return (table.Items[rng.Next(table.Items.Length)], (ushort)1);
-        if (table.Total <= 0) return null;
+        if (table.Total <= 0 || !double.IsFinite(table.Total)) return null;
         return (table.Items[BinarySearchCum(table.CumWeights!, rng.NextDouble() * table.Total)], (ushort)1);
     }
 
@@ -3240,23 +3253,34 @@ public sealed class ItemDrops
             {
                 var entries = new List<UniqueEntry>(src.Length);
                 var cum = new List<double>(src.Length);
-                double sum = 0;
+                double sum = 0, maxW = 0;
                 for (int i = 0; i < src.Length; i++)
                 {
                     var e = src[i];
                     if (e.DropLevel > key.Level || (!key.InMap && e.IsAtlas) || !(e.Weight > 0) || !double.IsFinite(e.Weight)) continue;
+                    if (e.Weight > maxW) maxW = e.Weight;
                     sum += e.Weight;
                     entries.Add(e);
                     cum.Add(sum);
                 }
+                if (!double.IsFinite(sum) && maxW > 0)
+                {
+                    sum = 0;
+                    for (int i = 0; i < entries.Count; i++)
+                    {
+                        sum += entries[i].Weight / maxW;
+                        cum[i] = sum;
+                    }
+                    if (!double.IsFinite(sum)) sum = 0;
+                }
                 return new([.. entries], [.. cum], sum);
             }, pool);
-            if (cached.Total <= 0 || cached.Entries.Length == 0) return null;
+            if (cached.Total <= 0 || !double.IsFinite(cached.Total) || cached.Entries.Length == 0) return null;
             chosen = cached.Entries[BinarySearchCum(cached.CumWeights, rng.NextDouble() * cached.Total)];
         }
         else
         {
-            double total = 0;
+            double total = 0, maxW = 0;
             for (int i = 0; i < pool.Length; i++)
             {
                 var e = pool[i];
@@ -3264,9 +3288,29 @@ public sealed class ItemDrops
                 if (!inMap && e.IsAtlas) continue;
                 if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
                 double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
-                if (w > 0) total += w;
+                if (w > 0 && double.IsFinite(w))
+                {
+                    if (w > maxW) maxW = w;
+                    total += w;
+                }
             }
             if (total <= 0) return null;
+            double scale = 1;
+            if (!double.IsFinite(total))
+            {
+                scale = maxW;
+                total = 0;
+                for (int i = 0; i < pool.Length; i++)
+                {
+                    var e = pool[i];
+                    if (e.DropLevel > monsterLevel) continue;
+                    if (!inMap && e.IsAtlas) continue;
+                    if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
+                    double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
+                    if (w > 0 && double.IsFinite(w)) total += w / scale;
+                }
+                if (total <= 0 || !double.IsFinite(total)) return null;
+            }
             double pick = rng.NextDouble() * total;
             for (int i = 0; i < pool.Length; i++)
             {
@@ -3275,7 +3319,8 @@ public sealed class ItemDrops
                 if (!inMap && e.IsAtlas) continue;
                 if (acceptsBase is not null && !acceptsBase(e.BaseType)) continue;
                 double w = e.HasOverlay ? UniqueWeight(state, e.Definition.Name, monsterLevel, context) : e.Weight;
-                if (w <= 0) continue;
+                if (!(w > 0) || !double.IsFinite(w)) continue;
+                if (scale != 1) w /= scale;
                 chosen = e;
                 if (pick < w) break;
                 pick -= w;
@@ -3621,32 +3666,47 @@ public sealed class ItemDrops
                 var types = new List<ItemCatalog.BaseType>(src.Count);
                 var ws = new List<double>(src.Count);
                 var cum = new List<double>(src.Count);
-                double sum = 0;
+                double sum = 0, maxW = 0;
                 for (int i = 0; i < src.Count; i++)
                 {
                     var entry = src[i];
                     if (entry.DropLevel > key.Level || !(entry.Weight > 0) || !double.IsFinite(entry.Weight)) continue;
                     if (key.ExcludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
+                    if (entry.Weight > maxW) maxW = entry.Weight;
                     sum += entry.Weight;
                     types.Add(entry.Type);
                     ws.Add(entry.Weight);
                     cum.Add(sum);
                 }
+                if (!double.IsFinite(sum) && maxW > 0)
+                {
+                    sum = 0;
+                    for (int i = 0; i < ws.Count; i++)
+                    {
+                        sum += ws[i] / maxW;
+                        cum[i] = sum;
+                    }
+                    if (!double.IsFinite(sum)) sum = 0;
+                }
                 return new([.. types], [.. ws], [.. cum], sum);
             }, pool);
-            if (cached.Total <= 0 || cached.Types.Length == 0) return null;
+            if (cached.Total <= 0 || !double.IsFinite(cached.Total) || cached.Types.Length == 0) return null;
             int idx = BinarySearchCum(cached.CumWeights, rng.NextDouble() * cached.Total);
             return (cached.Types[idx], (ushort)1, cached.Weights[idx]);
         }
         var areaTags = overlays.Count > 0 ? AreaTagsOf(context) : null;
-        double total = 0;
+        double total = 0, fallbackMaxW = 0;
         for (int i = 0; i < pool.Count; i++)
         {
             var entry = pool[i];
             if (entry.DropLevel > level) continue;
             if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
             if (accepts is not null && !accepts(entry.Type)) continue;
-            if (Weight(entry) is var w && w > 0) total += w;
+            if (Weight(entry) is var w && w > 0 && double.IsFinite(w))
+            {
+                if (w > fallbackMaxW) fallbackMaxW = w;
+                total += w;
+            }
         }
         for (int i = 0; i < overlays.Count; i++)
         {
@@ -3656,9 +3716,38 @@ public sealed class ItemDrops
             if (accepts is not null && !accepts(bt)) continue;
             if (!ov.Entry.Matches(level, context, areaTags)) continue;
             double w = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
-            if (w > 0) total += w;
+            if (w > 0 && double.IsFinite(w))
+            {
+                if (w > fallbackMaxW) fallbackMaxW = w;
+                total += w;
+            }
         }
         if (total <= 0) return null;
+        double fallbackScale = 1;
+        if (!double.IsFinite(total))
+        {
+            fallbackScale = fallbackMaxW;
+            total = 0;
+            for (int i = 0; i < pool.Count; i++)
+            {
+                var entry = pool[i];
+                if (entry.DropLevel > level) continue;
+                if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
+                if (accepts is not null && !accepts(entry.Type)) continue;
+                if (Weight(entry) is var w && w > 0 && double.IsFinite(w)) total += w / fallbackScale;
+            }
+            for (int i = 0; i < overlays.Count; i++)
+            {
+                var ov = overlays[i];
+                if (ov.BaseType is not { } bt || bt.DropLevel > level || ov.Entry.Weight <= 0) continue;
+                if (excludeScrolls && (bt.Id == WisdomScrollId || bt.Id == PortalScrollId)) continue;
+                if (accepts is not null && !accepts(bt)) continue;
+                if (!ov.Entry.Matches(level, context, areaTags)) continue;
+                double w = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
+                if (w > 0 && double.IsFinite(w)) total += w / fallbackScale;
+            }
+            if (total <= 0 || !double.IsFinite(total)) return null;
+        }
         double pick = rng.NextDouble() * total;
         (ItemCatalog.BaseType Type, ushort StackSize, double Weight)? last = null;
         for (int i = 0; i < pool.Count; i++)
@@ -3668,10 +3757,11 @@ public sealed class ItemDrops
             if (excludeScrolls && (entry.Type.Id == WisdomScrollId || entry.Type.Id == PortalScrollId)) continue;
             if (accepts is not null && !accepts(entry.Type)) continue;
             double weight = Weight(entry);
-            if (weight <= 0) continue;
+            if (!(weight > 0) || !double.IsFinite(weight)) continue;
+            double scaled = fallbackScale == 1 ? weight : weight / fallbackScale;
             last = (entry.Type, (ushort)1, weight);
-            if (pick < weight) return last;
-            pick -= weight;
+            if (pick < scaled) return last;
+            pick -= scaled;
         }
         for (int i = 0; i < overlays.Count; i++)
         {
@@ -3681,10 +3771,11 @@ public sealed class ItemDrops
             if (accepts is not null && !accepts(bt)) continue;
             if (!ov.Entry.Matches(level, context, areaTags)) continue;
             double weight = factors is null ? ov.Entry.Weight : ov.Entry.Weight * factors.Item(bt.Id);
-            if (weight <= 0) continue;
+            if (!(weight > 0) || !double.IsFinite(weight)) continue;
+            double scaled = fallbackScale == 1 ? weight : weight / fallbackScale;
             last = (bt, ov.Entry.StackSize, weight);
-            if (pick < weight) return last;
-            pick -= weight;
+            if (pick < scaled) return last;
+            pick -= scaled;
         }
         return last;
 

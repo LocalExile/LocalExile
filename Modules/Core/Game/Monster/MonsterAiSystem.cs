@@ -475,15 +475,9 @@ public static partial class Game
         return true;
     }
 
-    static readonly RuleTable<PlayerUpdatesState, Func<bool>> OutputGuardsByUpdates = new();
-
     static void UseAiView(Player player, PlayerUpdatesState updates)
     {
-        if (!OutputGuardsByUpdates.TryGetValue(updates, out var guard))
-        {
-            guard = () => PlayerUpdatesCurrent(player, updates);
-            OutputGuardsByUpdates.AddOrUpdate(updates, guard);
-        }
+        var guard = updates.OutputGuard ??= () => PlayerUpdatesCurrent(player, updates);
         if (!ReferenceEquals(AreaUpdateContext.Value, updates)) AreaUpdateContext.Value = updates;
         if (!ReferenceEquals(Program.ProjectileOutputGuard.Value, guard)) Program.ProjectileOutputGuard.Value = guard;
         if (!ReferenceEquals(Program.ActingPlayer.Value, player)) Program.ActingPlayer.Value = player;
