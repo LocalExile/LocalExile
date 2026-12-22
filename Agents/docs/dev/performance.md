@@ -646,8 +646,8 @@ removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `
 | `fight`: wire (`lists=1`, `deltas=3960`, `90.235 KB`) | identical counts/bytes | identical counts/bytes |
 | `killburst` (`STRICT=1`): survive frame max | 28.466 ms | 31.356 (29.447–31.586) ms |
 | `killburst` (`STRICT=1`): shatter frame max | 32.757 ms | 31.809 (29.726–32.731) ms |
-| `killburst` (`STRICT=1`): survive allocated | 17,799,392 B | 17,521,000 (17,520,200–17,532,700) B |
-| `killburst` (`STRICT=1`): shatter allocated | 21,517,376 B | 21,266,000 (21,263,400–21,266,800) B |
+| `killburst` (`STRICT=1`): survive allocated | 17,799,392 B | 17,520,960 (17,520,192–17,532,696) B |
+| `killburst` (`STRICT=1`): shatter allocated | 21,517,376 B | 21,266,048 (21,263,384–21,266,752) B |
 | `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 0.908 (0.83–0.939) % / 1.37 (1.275–1.387) % |
 | `juiced`: frame p50 / p95 | 7.884 / 19.844 ms | 8.529 (8.4–9.289) / 20.242 (18.956–21.202) ms |
 | `juiced`: frame p99 / max | 33.824 / 189.773 ms | 41.876 (33.138–53.793) / 192.621 (184.938–199.2) ms |
@@ -663,10 +663,11 @@ Parity checks: `juiced` encounter counts matched the `52c6abe682` baseline on al
 kills/shatters, `209` Legion, `16` Breach, `3` Abyss, `12` Harbinger, `23` Strongbox guards, `24` Beyond packs, `96`
 Delirium kills, `33` ground drops: `16` first, `17` repeat). A clean-process baseline `PlayerSkillsChange` wire SHA-256
 (`841` bytes) matched identically between `52c6abe682` and `667bdc4e04`
-(`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Every median allocation metric matched or
-improved vs baseline: `fight` Stats (`98.957` → `94.965 KB/frame`), `lockstep` idle (`57.104` → `56.979 KB/frame`),
-`lockstep` fight (`210.506` → `171.886 KB/frame`, −18.3 %), `killburst` survive/shatter (`17.80` → `17.52 MB` /
-`21.52` → `21.27 MB`), and `juiced` (`224.942` → `224.518 MB`). `stat-builds` CPU moved slightly higher (`juiced`:
+(`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Every `069b594a53` median allocation metric
+matched or improved vs baseline (unchanged `stats` retained from `667bdc4e04` was `73.526` → `73.53` KB): `fight` Stats
+(`98.957` → `94.965 KB/frame`), `lockstep` idle (`57.104` → `56.979 KB/frame`), `lockstep` fight (`210.506` →
+`171.886 KB/frame`, −18.3 %), `killburst` survive/shatter (`17.80` → `17.52 MB` / `21.52` → `21.27 MB`), and `juiced`
+(`224.942` → `224.518 MB`). `stat-builds` CPU moved slightly higher (`juiced`:
 `1.743 %` → `1.867 %` median; `killburst`: `0.772 % / 1.218 %` → `0.908 % / 1.37 %` median), down from Round 3
 (`2.116 %` and `1.066 % / 1.549 %`).
 
@@ -680,8 +681,9 @@ improved vs baseline: `fight` Stats (`98.957` → `94.965 KB/frame`), `lockstep`
 | `0x02bc` skill updates (unchanged idle kit) | 0 | 0 |
 
 Removing `GolemRefreshFastCache` in `069b594a53` improved the 30-minion micro-bench further versus `667bdc4e04`
-(`704.47 ms / 47.63 MB` → `683.41 ms / 47.03 MB`) while deleting 215 lines of cache state and the `AreaBuffs`
-detachment flag.
+(`704.47 ms / 47.63 MB` → `683.41 ms / 47.03 MB`) while deleting 213 lines (`+1 / -213` net `-212` for the cache;
+`+2 / -215` total in `GolemSkills.cs` including `MinionStatIndex.Table` removal and comment) and reverting `AreaBuffs.cs`
+(`+1 / -7` net `-6`).
 
 The unchanged idle-kit micro-benchmark emits `0` skill updates in both runs and does not exercise active-cast `0x02bc`
 deduplication; a separate temporary end-to-end test through `GolemActionRecords` across 20 identical active casts (with
