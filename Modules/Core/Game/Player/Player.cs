@@ -3193,6 +3193,9 @@ public static partial class Game
         bool washedUp = player.ArriveAt is null && player.CameFrom is null && !player.ArriveAtWaypoint
             && TutorialObjects.ShouldStartWashedUp(layout.Id, ItemsOf(player).StartWeapon is not null,
                 () => CharacterSaves.Load(CharacterName(player))?.Tutorial);
+        int[] leagueBits;
+        lock (player.Character.LeagueQuestFlags)
+            leagueBits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
         var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
             Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: manaWire.Flat,
             LifeReserved: lifeWire.Flat,
@@ -3200,7 +3203,7 @@ public static partial class Game
             AnimatedObject: WornMorph(player)?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject,
             Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!)], Stats: [.. weaponStats, .. statList],
             Equipped: Looks(player, PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player))),
-            QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
+            QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: leagueBits,
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
             LifeReservedBp = lifeWire.PercentBp,

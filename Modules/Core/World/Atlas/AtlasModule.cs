@@ -564,18 +564,24 @@ public static class AtlasFeature
         const int tookStarterMap = 216, enteredMap = 1037;
         const int introductionOption = 3;
         var flags = player.Character.LeagueQuestFlags;
+        bool alreadyDone;
+        lock (flags) alreadyDone = flags.Contains(tookStarterMap) || flags.Contains(enteredMap);
         if (player.Layout.Id != "2_11_endgame_town" || npc.Npc.Id != "Metadata/NPC/Epilogue/Kirac"
             || !player.Character.HasQuestFlag(Quests.EndGameAvailable)
-            || flags.Contains(tookStarterMap) || flags.Contains(enteredMap)) return null;
+            || alreadyDone) return null;
 
         // NPCTalk 2257 has a start flag but is categorized as Gossip. The next rows, 2258 and 2297,
         // have the manual-start sentinel. Leave their choices visible before the pre-granted Atlas
         // flags can advance unrelated automatic Elder and Maven conversations.
-        if (global::Game.Npcs.TalkOf(npc.Npc, introductionOption) is { StartLeagueFlag: int introduced } introduction
-            && !flags.Contains(introduced))
+        bool notIntroduced = false;
+        if (global::Game.Npcs.TalkOf(npc.Npc, introductionOption) is { StartLeagueFlag: int introduced } introduction)
         {
-            await global::Game.ExecuteQuestConversation(player, id, npc, introduction);
-            if (player.InNpcTalk) return true;
+            lock (flags) notIntroduced = !flags.Contains(introduced);
+            if (notIntroduced)
+            {
+                await global::Game.ExecuteQuestConversation(player, id, npc, introduction);
+                if (player.InNpcTalk) return true;
+            }
         }
         return false;
     }
@@ -585,7 +591,8 @@ public static class AtlasFeature
     internal static List<int> KiracHeardFlags(Player player, NpcCatalog.Talk talk)
     {
         if (talk.Npc != 410 || talk.RewardOffer is not null) return [];
-        return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
+        lock (player.Character.LeagueQuestFlags)
+            return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
     }
 
     // ---- Pinnacle & Atziri LeagueProgressQuestFlags (client.db QuestFlags / LeagueProgressQuestFlags) ----
@@ -778,8 +785,12 @@ public static class AtlasFeature
     internal static async Task<int> EnsureUnlocked(Player player)
     {
         var missing = UnlockFlags.Where(f => !ClientHasQuestFlag(player, f)).ToList();
-        var missingLeague = UnlockLeagueFlags.Where(id => !player.Character.LeagueQuestFlags.Contains(id)).ToList();
-        var presentStrip = StripLeagueFlags.Where(id => player.Character.LeagueQuestFlags.Contains(id)).ToList();
+        List<int> missingLeague, presentStrip;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            missingLeague = UnlockLeagueFlags.Where(id => !player.Character.LeagueQuestFlags.Contains(id)).ToList();
+            presentStrip = StripLeagueFlags.Where(id => player.Character.LeagueQuestFlags.Contains(id)).ToList();
+        }
         int n = 0;
         if (missing.Count > 0)
         {

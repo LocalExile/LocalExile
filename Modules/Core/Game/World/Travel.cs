@@ -1183,7 +1183,9 @@ public static partial class Game
         var own = player.Character.QuestFlagsSnapshot();
         BanditChoices.AddDialogueFlags(player, own);
         // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
-        bool hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+        bool hasHideout;
+        lock (player.Character.LeagueQuestFlags)
+            hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
         bool inOwnHideout = OwnHideout(player);
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
         var granted = GameEvents.RunAreaQuestFlags(player);

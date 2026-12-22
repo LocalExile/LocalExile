@@ -635,8 +635,12 @@ public static class DeepwaterCursedDucats
     // ---- Drop logic for the 5 non-Velka Cursed Ducats + immediate LQF 1905–1909 unlock ----
 
     /// <summary>Whether this connection's league has already unlocked the given Cursed Ducat flag.</summary>
-    public static bool HasUnlocked(Player player, int unlockLeagueFlag) =>
-        unlockLeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(unlockLeagueFlag);
+    public static bool HasUnlocked(Player player, int unlockLeagueFlag)
+    {
+        if (unlockLeagueFlag <= 0) return false;
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(unlockLeagueFlag);
+    }
 
     /// <summary>Returns the <c>DeepwaterCursedDucats.Id</c> dropped by this monster variety and rarity, or <c>-1</c> if
     /// none (0-alloc hot-path filter):
