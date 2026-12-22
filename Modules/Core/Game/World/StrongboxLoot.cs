@@ -172,7 +172,7 @@ public static class StrongboxLoot
             * Math.Max(0, rules.ItemDropMultiplier);
         // Items that ignore quantity bonuses keep a chance of 1 / (area and box quantity), without the base count.
         double nonPartyQuantity = scale.Quantity(boxIiqPct) / scale.Party.Quantity * Math.Max(0, rules.ItemDropMultiplier);
-        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        int count = (int)Math.Clamp(Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0), 1, ItemDrops.MaxContainerItems);
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
         int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;

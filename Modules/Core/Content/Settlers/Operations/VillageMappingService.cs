@@ -788,7 +788,9 @@ public sealed class VillageMappingService(IOperationsHost host)
                 results.Add(scarab.Item);
         }
 
-        if (rng.NextDouble() < 0.55 * factor && RollMapDropForKill(player, areaLevel, MonsterRarity.Rare, tier, rng, 1.0) is { } mapDrop && mapDrop.Type.Supported)
+        // The run was in another area, so a mod's quantity for this one (GameHooks.AreaQuantityRarity) is not its own.
+        if (rng.NextDouble() < 0.55 * factor && RollMapDropForKill(player, areaLevel, MonsterRarity.Rare, tier, rng, 1.0,
+            player.Instance is { } instance ? LootStateOf(instance).Equity : null, ownArea: true) is { } mapDrop && mapDrop.Type.Supported)
             results.Add(mapDrop.Item);
 
         int gearRolls = Math.Clamp(dropCount - currRolls, 1, 8);
