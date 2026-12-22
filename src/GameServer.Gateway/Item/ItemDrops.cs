@@ -86,7 +86,9 @@ public sealed class ItemDrops
     /// <summary>Lets item rarity decide which currency, divination card or unique a kill or a container drops, not only the
     /// rarity of equipment: gets the pick and the drop's item rarity (1: none, 2: 100% increased) and returns how many
     /// picks to make and keep the rarest of. 1 is the server's own single pick; fractions work, and below 1 favours the
-    /// common end. Not asked for what a map's own stats add ("chance to drop an additional currency item"). Null: no effect.</summary>
+    /// common end. Not asked where one currency, card or unique is picked by itself, with no item rarity: what a map's own
+    /// stats add ("chance to drop an additional currency item"), strongboxes, league rewards, a party's extra container
+    /// currency. Null: no effect.</summary>
     public static Func<TieredPick, double, double>? TierPicksHook { get; set; }
 
     const double MaxTierPicks = 1_000_000;

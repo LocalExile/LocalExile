@@ -274,7 +274,7 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `GameHooks.SkillTypes`, `GameHooks.Supports`, `GameHooks.SkillStats`, `GameHooks.MapAtlas` | `Modules/Core/Game` hooks for socketed skill support resolution and Atlas map stat composition (same owner/league `GameEvent<T>` lifecycle) | extra active skill types, modified `GemSupports.Applied` lists, post-support skill stats, and composed Atlas map stats |
 | `GameHooks.AreaPackScale`, `GameHooks.AreaPackDensity` | a new instance's packs are planned, in a map or outside one (kept instances come back as they were) | the `AreaPopulation.PackScale` to use (pack size, extra and upgraded packs) and the scattered-pack density after `InstancePacks`; invalid density changes are ignored. Subscribers chain and must tolerate a retry if the plan changes during loading |
 | `GameHooks.GoldAutoLootRadius` | gold on the ground is picked up by itself | the radius in cells (from `gold_auto_loot_radius`), clamped to 0-1000 |
-| `GameHooks.AreaQuantityRarity` | the area's item quantity and rarity are read for a player's loot, campaign and maps (0 in the campaign); not Hiveblood, a Beyond boss's tainted currency or Expedition artifacts | the `(Iiq, Iir)` percents its drops use; subscribers chain, each at least -100 |
+| `GameHooks.AreaQuantityRarity` | the area's item quantity and rarity are read for a player's loot, campaign and maps (0 in the campaign); not Hiveblood, a Beyond boss's tainted currency or Expedition artifacts | the `(Iiq, Iir)` percents its drops use; subscribers chain, each from -100 to 1,000,000 |
 | `ItemModsWire` | serializing an item's `Mods` component (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | flag-only bits, bit-6 bytes before `RelicStyle`, and bit-7 bytes between `MagicProperties` and `MemoryStrands` (core masks its own bits and derives bits 6/7 from non-empty payloads) |
 | `ItemExtraMods` | serializing `MagicProperties` or computing item stats, requirements, mod scaling and item-granted skills/supports (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | derived `ItemMod`s applied without mutating `Item.Mods` or persisting synthetic rows; caches key by league and invalidate on unload |
 | `GrantedPassives` | resolving active equipment stats (`EquipmentStatSources`) | extra `PassiveSkillGraphId`s granted by active items or mod state, deduplicated against allocated passives and applied with their stats, attributes (including equipment qualification) and self-buffs |
@@ -301,12 +301,12 @@ unloads, sets null if the property still holds it:
 | `UniqueCatalog.ValueRollHook`, `ItemCatalog.DefenceRollHook` | a unique's modifier value within its range, and an armour item's base defence roll (0-31), when made or rerolled |
 | `BreachGenesisTree.NodeStatsHook`, `BreachGenesisTree.PointsHook` | a Genesis Tree node's stats, and each sub-tree's earned points and cap |
 | `Game.UsedCurrencyBitsHook` | which currencies count as used for the Cosmetics tab's orb effects |
-| `ItemDrops.TierPicksHook` | by item rarity, how many picks a currency, divination card or unique drop makes, keeping the rarest (1: the game's single pick); not asked for what a map's own stats add |
+| `ItemDrops.TierPicksHook` | by item rarity, how many picks a currency, divination card or unique drop makes, keeping the rarest (1: the game's single pick); not asked where one is picked by itself, without item rarity: what a map's own stats add, strongboxes, league rewards, a party's extra container currency |
 | `Progression.LevelDifferencePenaltyHook` | the experience multiplier from the level difference to the monster, before the level 95+ reduction |
 | `Game.GroundItemViewCellsHook` | how far from the player, in cells, ground items stay on the client; a change shows or hides them at once |
 | `MutatedUniqueCatalog.AllowRetiredHook` | whether a retired Foulborn modifier can be given again |
 | `SkillCatalog.CooldownHook` | a skill's cooldown in ms (trigger supports read theirs here), at least 1 |
-| `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives) |
+| `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives); weights that leave too few options to draw are not used |
 | `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's finished projectile profile |
 | `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn |
 
@@ -398,7 +398,7 @@ its `IPlayerWorld`, both the Gateway's (character, account,
 league, level, area, position, `Tell`, `Send`). An area change is a new connection.
 A subscriber that throws is logged as `[events] <owner> <event> failed (skipped)` with its stack trace; a failed command
 also tells the player. A single-holder hook that throws or returns nothing usable gives way to the game's own value; those
-that report through `HookFailures` log at most one line per hook every 10 seconds. It does not stop the connection or the other owners.
+that report through `HookFailures` log at most one line per hook every 10 seconds. Neither stops the connection or the other owners.
 Subscribers run on the players' connection tasks, several at once: keep shared state thread-safe, and keep the modifiers
 cheap (`Stats` runs on every stat rebuild).
 

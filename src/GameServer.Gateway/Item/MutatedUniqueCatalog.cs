@@ -156,8 +156,15 @@ public static class MutatedUniqueCatalog
         return _overlays.LastOrDefault(o => o.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The roll an overlay gives this Foulborn modifier on the unique; null when none does.</summary>
+    internal static (int Min, int Max)? RangeFor(string uniqueName, ModCatalog.Mod foulborn, int stat) =>
+        !_overlays.IsEmpty && OverlayOf(uniqueName) is { } overlay
+            && overlay.Pairs.Any(p => p.Foulborn.Equals(foulborn.Id, StringComparison.OrdinalIgnoreCase))
+            ? RangeOf(overlay, foulborn, stat) : null;
+
     static (int Min, int Max)? RangeOf(Overlay? overlay, ModCatalog.Mod mod, int stat) =>
-        !mod.RangeOverridden(stat) && overlay?.Ranges.FirstOrDefault(r => !r.Implicit && r.Mod == mod.Id && r.Stat == stat) is { } own
+        !mod.RangeOverridden(stat) && overlay?.Ranges.FirstOrDefault(r => !r.Implicit && r.Stat == stat
+            && r.Mod.Equals(mod.Id, StringComparison.OrdinalIgnoreCase)) is { } own
             ? (own.Min, own.Max) : null;
 
     sealed class Undo(Action undo) : IDisposable

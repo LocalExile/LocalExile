@@ -256,7 +256,7 @@ public static class ItemCrafter
                                 var optionValues = new JsonArray();
                                 for (int i = 0; i < option.Stats.Count; i++)
                                 {
-                                    var (min, max) = option.RangeAt(i);
+                                    var (min, max) = MutatedUniqueCatalog.RangeFor(resolved.Name, option, i) ?? option.RangeAt(i);
                                     if (min > max) (min, max) = (max, min);
                                     optionRanges.Add((JsonNode)new JsonArray(min, max));
                                     optionValues.Add(JsonValue.Create(max));

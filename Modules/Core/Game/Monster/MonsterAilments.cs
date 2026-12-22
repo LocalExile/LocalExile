@@ -1000,13 +1000,15 @@ public static partial class Game
     {
         public SpawnedMonster? Origin;
         public MonsterElementalAilments.Effect? Best, ColdTaken;
+        // Best reaches it from a copy that spreads on (ProliferatedCopiesSpread).
+        public bool Copy;
 
-        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect)
+        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect, bool copy)
         {
             // At equal strength the original rather than a copy that spreads on: it has its inflicter's marks.
             int order = Best is null ? 1 : (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until));
-            if (order > 0 || order == 0 && Best!.Origin is not null && effect.Origin is null)
-                (Origin, Best) = (origin, effect);
+            if (order > 0 || order == 0 && Copy && !copy)
+                (Origin, Best, Copy) = (origin, effect, copy);
             // A weaker Bonechill still increases cold damage under a stronger ordinary chill.
             if (effect.ColdTaken && (ColdTaken is null
                 || (effect.Magnitude, effect.Until).CompareTo((ColdTaken.Magnitude, ColdTaken.Until)) > 0))
@@ -1020,6 +1022,10 @@ public static partial class Game
         var choices = state.Effects;
         choices.Clear();
         var affected = state.ElementalRecipients;
+        // The ailments copies can spread on, each with the monster it is on (null: a player).
+        bool chain = MonsterElementalAilments.ProliferatedCopiesSpread;
+        var first = state.FirstEffects;
+        first.Clear();
         foreach (var (_, m) in state.Elemental)
             foreach (var ailment in m.Ailments.Spreading(now))
                 Spread(m, m.Walk.Position(now), ailment);
@@ -1029,6 +1035,18 @@ public static partial class Game
             foreach (var shock in peer.ElementalAilments.SpreadingShocks(now, peer.Id))
                 Spread(null, peer.Walk.Position(now), shock);
         }
+        if (first.Count > 0)
+            foreach (var (id, m) in state.Elemental)
+                for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
+                {
+                    if (!first.TryGetValue(m.Ailments.SpreadingCopy(kind, now), out var source)) continue;
+                    SpreadFrom(m, m.Walk.Position(now), source.Effect, source.Holder, copy: true);
+                    // Nothing reaches a corpse, but one that spreads its copy on keeps it as long as a living one.
+                    if (!m.Dead) continue;
+                    affected.Add(id);
+                    System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(choices, (id, kind), out _)
+                        .Offer(null, source.Effect, copy: true);
+                }
         area.HasProliferatedAilments = choices.Count != 0;
         if (affected.Count == 0) return;
         var order = state.Order;
@@ -1042,20 +1060,22 @@ public static partial class Game
             for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             {
                 var chosen = choices.GetValueOrDefault((id, kind));
-                // Nothing reaches a corpse, but one that spreads its copies on keeps them until they end.
-                if (m.Dead && chosen.Best is null && m.Ailments.SpreadsCopy(kind, now))
-                {
-                    affected.Add(id);
-                    continue;
-                }
                 if (chosen.Best is not null) affected.Add(id);
-                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken, chosen.Origin?.Ailments);
+                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken);
                 if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
-                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now, copy: chosen.Best.Origin is not null);
+                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now, chosen.Copy);
             }
         }
 
         void Spread(SpawnedMonster? origin, (int X, int Y) at, MonsterElementalAilments.Effect effect)
+        {
+            if (chain) first[effect.Id] = (origin, effect);
+            SpreadFrom(origin, at, effect, holder: origin, copy: false);
+        }
+
+        // An ailment never comes back to the monster it is on (holder), also by way of its copies.
+        void SpreadFrom(SpawnedMonster? origin, (int X, int Y) at, MonsterElementalAilments.Effect effect,
+            SpawnedMonster? holder, bool copy)
         {
             state.Near.Clear();
             area.CollectNearbyMonsters(at, effect.Spread, now, state.Near);
@@ -1063,12 +1083,12 @@ public static partial class Game
             {
                 uint id = key.Value;
                 if (!area.Monsters.TryGetValue(id, out var m) || m.Dead || !m.Hostile || ReferenceEquals(m, origin)
-                    || effect.Origin is not null && ReferenceEquals(effect.Origin, m.Ailments)
+                    || ReferenceEquals(m, holder)
                     || Dist(at, m.Walk.Position(now)) > effect.Spread) continue;
                 affected.Add(id);
                 ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
                     choices, (id, effect.Kind), out _);
-                choice.Offer(origin, effect);
+                choice.Offer(origin, effect, copy);
             }
         }
     }
@@ -1083,6 +1103,10 @@ public static partial class Game
         var choices = state.Ignites;
         choices.Clear();
         var affected = state.IgniteRecipients;
+        // The ignites copies can spread on, by the monster's ignites and the ignite's own id.
+        bool chain = MonsterIgnites.ProliferatedCopiesSpread;
+        var first = state.FirstIgnites;
+        first.Clear();
         foreach (var (sourceId, source) in state.Burning)
         {
             if (source.Dead && (source.Ailments.Shattered || source.CorpseConsumed))
@@ -1092,25 +1116,17 @@ public static partial class Game
             }
             foreach (var (ignite, physical) in source.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
             {
-                var at = source.Walk.Position(now);
-                state.Near.Clear();
-                area.CollectNearbyMonsters(at, ignite.Radius, now, state.Near);
-                foreach (var key in state.Near)
-                {
-                    uint id = key.Value;
-                    if (sourceId == id || !area.Monsters.TryGetValue(id, out var target)
-                        || ignite.Copy && ReferenceEquals(ignite.Origin, target.Ignites)
-                        || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable
-                        || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
-                    affected.Add(id);
-                    // At equal strength the original rather than a copy that spreads on: it has its inflicter's marks.
-                    int better = !choices.TryGetValue(id, out var old) ? 1
-                        : (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until));
-                    if (better > 0 || better == 0 && old.Ignite.Copy && !ignite.Copy)
-                        choices[id] = (sourceId, ignite, physical);
-                }
+                if (chain && ignite.Root is { } own) first[own] = (ignite, physical);
+                Spread(sourceId, source, ignite, physical, copy: false);
             }
         }
+        if (first.Count > 0)
+            foreach (var (sourceId, source) in state.Burning)
+                if (source.Ignites.SpreadingCopy(now) is { } root && first.TryGetValue(root, out var spreading))
+                {
+                    if (source.Dead) source.Ignites.RetimeCorpseCopy(root, spreading.Ignite.Until);
+                    Spread(sourceId, source, spreading.Ignite, spreading.Conversion, copy: true);
+                }
         area.HasProliferatedIgnites = choices.Count != 0;
         if (affected.Count == 0) return;
         var order = state.Order;
@@ -1132,7 +1148,7 @@ public static partial class Game
             {
                 m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], spread.Until);
                 // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
-                string own = (spread.Copy ? SpreadOwnInflictedKeys : OwnInflictedKeys)[(int)AilmentType.Ignite];
+                string own = (chosen.Copy ? SpreadOwnInflictedKeys : OwnInflictedKeys)[(int)AilmentType.Ignite];
                 if (player.Area.Monsters.GetValueOrDefault(from) is { } origin
                     && origin.SourceMarked(owner.Id, own, now))
                 {
@@ -1155,6 +1171,27 @@ public static partial class Game
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
+        }
+
+        void Spread(uint sourceId, SpawnedMonster source, MonsterIgnites.SpreadingIgnite ignite, int physical, bool copy)
+        {
+            var at = source.Walk.Position(now);
+            state.Near.Clear();
+            area.CollectNearbyMonsters(at, ignite.Radius, now, state.Near);
+            foreach (var key in state.Near)
+            {
+                uint id = key.Value;
+                if (sourceId == id || !area.Monsters.TryGetValue(id, out var target)
+                    || copy && ReferenceEquals(ignite.Root?.Holder, target.Ignites)
+                    || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable
+                    || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
+                affected.Add(id);
+                // At equal strength the original rather than a copy that spreads on: it has its inflicter's marks.
+                int better = !choices.TryGetValue(id, out var old) ? 1
+                    : (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until));
+                if (better > 0 || better == 0 && old.Copy && !copy)
+                    choices[id] = (sourceId, ignite, physical, copy);
+            }
         }
     }
 

@@ -73,6 +73,7 @@ public sealed class PlayerElementalAilments
         public bool ChillColdTaken { get; init; }
         public bool ChillLessDealt { get; init; }
         public int ShockSpread { get; init; }
+        public long Id { get; init; } = MonsterElementalAilments.Effect.NextId();
     }
     readonly List<Effect> effects = [];
     readonly double[] protectedUntil = [double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity];
@@ -332,7 +333,7 @@ public sealed class PlayerElementalAilments
         lock (effects)
             return [.. effects.Where(e => e.Kind == Kind.Shock && e.ShockSpread > 0 && e.From <= now && now < e.Until)
                 .Select(e => new MonsterElementalAilments.Effect(MonsterElementalAilments.Kind.Shock, e.From, e.Until, e.Magnitude)
-                    { Spread = e.ShockSpread, Source = owner })];
+                    { Spread = e.ShockSpread, Source = owner, Id = e.Id })];
     }
 
     // Unaffected suppresses its action hold, but the retained freeze still produces "been Frozen" history.

@@ -737,7 +737,22 @@ public sealed class SkillCatalog
     /// Id, the level and the cooldown in ms, and returns the one to use (at least 1, so a row with a cooldown keeps
     /// one). The trigger supports' cooldowns (Cast On Critical Strike's 150 ms, a unique's socketed-spell trigger) are
     /// read here, and the skill records the client gets carry it. Null is the game's.</summary>
-    public static Func<string, int, int, int>? CooldownHook { get; set; }
+    public static Func<string, int, int, int>? CooldownHook
+    {
+        get => Volatile.Read(ref s_cooldownHook);
+        set
+        {
+            if (ReferenceEquals(Interlocked.Exchange(ref s_cooldownHook, value), value)) return;
+            Interlocked.Increment(ref s_cooldownHookRevision);
+            SourceRevisionClock.Bump();
+        }
+    }
+
+    static Func<string, int, int, int>? s_cooldownHook;
+    static long s_cooldownHookRevision;
+
+    /// <summary>Changes whenever <see cref="CooldownHook"/> is set, replaced or cleared, for caches that keep skill records.</summary>
+    public static long CooldownHookRevision => Volatile.Read(ref s_cooldownHookRevision);
 
     public int CooldownUses(int effectRow, int level) =>
         _tables is { } t && PickLevel(t.PerLevel, effectRow, level) is int row and >= 0 ? t.Cooldowns[row].Uses : 0;

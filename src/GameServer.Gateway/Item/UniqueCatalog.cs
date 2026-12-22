@@ -710,10 +710,12 @@ public sealed partial class UniqueCatalog
         return new(section, mod.Hash, values);
     }
 
-    /// <summary>The definition's roll of one stat. A range for the mod in world.db's mod_stat_overrides comes first.</summary>
+    /// <summary>The definition's roll of one stat, or an overlay's of a Foulborn modifier
+    /// (<see cref="MutatedUniqueCatalog.RegisterOverlay"/>). A range for the mod in world.db's mod_stat_overrides comes first.</summary>
     internal static (int Min, int Max)? RollOf(Definition definition, ModCatalog.Mod mod, ModSection section, int stat) =>
         !mod.RangeOverridden(stat) && definition.Ranges?.FirstOrDefault(range => range.Mod == mod.Id && range.Stat == stat
-            && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max) : null;
+            && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max)
+        : section == ModSection.Explicit && !definition.Mods.Contains(mod.Id) ? MutatedUniqueCatalog.RangeFor(definition.Name, mod, stat) : null;
 
     /// <summary>The mod list a unique puts <paramref name="mod"/> in when a spec omits its section: its roll group's
     /// list, explicit, implicit or hidden as the definition uses it, otherwise the mod's own default.</summary>
