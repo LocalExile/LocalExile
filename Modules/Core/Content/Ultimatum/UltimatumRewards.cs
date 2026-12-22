@@ -210,8 +210,9 @@ public sealed partial class UltimatumModule
         }
     }
 
+    // The client also has abyss, breach and fossils stats, but in 3.29 those items come only from their own content.
     static readonly string[] RewardCategories = ["currency_items", "divination_cards", "unique_items", "gem", "jewellery", "maps",
-        "abyss", "breach", "essence", "fragments", "fossils", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
+        "essence", "fragments", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
 
     static readonly ConditionalWeakTable<ItemCatalog, GemRewards> GemPools = new();
 
@@ -529,8 +530,6 @@ public sealed partial class UltimatumModule
     static string? WeightCategory(string category) => category switch
     {
         "catalyst" or "essence" => category,
-        "fossils" => "fossil",
-        "breach" => "breachstone",
         "delirium" => "delirium-orb",
         "legion" => "legion-splinter",
         _ => null,
@@ -577,7 +576,6 @@ public sealed partial class UltimatumModule
             _ => items.All.Where(t => category switch
             {
                 "jewellery" => t.Class is "Ring" or "Amulet" or "Belt" && ItemDrops.Droppable(t),
-                "abyss" => t.Class == "AbyssJewel" && t.Id != "Metadata/Items/Jewels/JewelAbyssConglomerate",
                 "heist" => t.Id == "Metadata/Items/Heist/HeistCoin",
                 "corrupted_rares" => ItemDrops.EquipmentClasses.Contains(t.Class) && ItemDrops.Droppable(t),
                 _ => false,

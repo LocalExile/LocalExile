@@ -361,7 +361,6 @@ public static class RitualFavours
         ("Metadata/Items/Currency/CurrencyCorrupt", 1, 5, 260, 20, 100),                  // Vaal Orb
         ("Metadata/Items/Currency/CurrencyPassiveRefund", 1, 4, 240, 20, 80),             // Orb of Regret
         ("Metadata/Items/Currency/CurrencyGemQuality", 1, 3, 380, 30, 65),                // Gemcutter's Prism
-        ("Metadata/Items/Currency/CurrencyMapQuality", 3, 10, 110, 68, 90),               // Cartographer's Chisel
         ("Metadata/Items/Currency/CurrencyAddModToRare", 1, 2, 1600, 50, 25),             // Exalted Orb
         ("Metadata/Items/Currency/CurrencyModValues", 1, 1, 6800, 68, 8),                 // Divine Orb
         ("Metadata/Items/Currency/CurrencyRemoveMod", 1, 2, 1400, 55, 20),                // Orb of Annulment

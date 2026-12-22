@@ -211,7 +211,7 @@ public static class ExpeditionTables
     /// <summary>All <c>ExpeditionMarkersCommon</c> AO paths keyed by row <c>Id</c> (including typed chests and Faridun markers).</summary>
     public static IReadOnlyDictionary<string, string> MarkersCommon => MarkersCommonById;
 
-    /// <summary>Active typed chest markers for Logbook encounters (3.29 parity: excludes retired Legion chests).</summary>
+    /// <summary>Active typed chest markers for Logbook encounters (3.29 parity: excludes retired Legion and Harbinger chests).</summary>
     public static IReadOnlyList<TypedChestDef> TypedChests { get; private set; } = [];
 
     /// <summary>Selects a biome-appropriate remnant <c>.ao</c> for <paramref name="areaId"/> and <paramref name="level"/>
@@ -561,7 +561,7 @@ public static class ExpeditionTables
     static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
     /// <summary>Cached per-catalog reward base-type pools so chest and Runic monster drop rolling performs O(1) array indexing.
-    /// Aligns with 3.29 source parity (PR #1949): Incubators, Timeless Splinters, and Abyss Jewels are excluded from Expedition,
+    /// Aligns with 3.29 source parity (PR #1949): Incubators, Timeless and Breach Splinters, Abyss Jewels, Catalysts, Talismans and Harbinger currency are excluded from Expedition,
     /// while all 9 Expedition Ward armour bases (<c>ward_armour</c>) are explicitly included.</summary>
     public sealed class RewardPools
     {
@@ -572,36 +572,13 @@ public static class ExpeditionTables
         public ItemCatalog.BaseType? RitualSplinter { get; }
         public ItemCatalog.BaseType[] Essences { get; }
         public ItemCatalog.BaseType[] BlightOils { get; }
-        public ItemCatalog.BaseType[] BreachSplinters { get; }
         public ItemCatalog.BaseType[] AtziriFragments { get; }
-        public ItemCatalog.BaseType[] Catalysts { get; }
-        public ItemCatalog.BaseType[] Talismans { get; }
-        public ItemCatalog.BaseType[] HarbingerCurrency { get; }
         public ItemCatalog.BaseType[] VaalGems { get; }
         public ItemCatalog.BaseType[] WardBases { get; }
         public ItemCatalog.BaseType[] Armour { get; }
         public ItemCatalog.BaseType[] Jewellery { get; }
         public ItemCatalog.BaseType[] Weapons { get; }
         public ItemCatalog.BaseType[] Equipment { get; }
-
-        static readonly HashSet<string> HarbingerItemIds = new(StringComparer.Ordinal)
-        {
-            "Metadata/Items/Currency/CurrencyRemoveModShard",
-            "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSocketsShard",
-            "Metadata/Items/Currency/CurrencyRerollMapTypeShard",
-            "Metadata/Items/Currency/CurrencyUpgradeMapTierShard",
-            "Metadata/Items/Currency/CurrencyStrongboxQualityShard",
-            "Metadata/Items/Currency/CurrencyRerollUniqueShard",
-            "Metadata/Items/Currency/CurrencyRerollRareShard",
-            "Metadata/Items/Currency/CurrencyAddModToRareShard",
-            "Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard",
-            "Metadata/Items/Currency/CurrencyUpgradeMapTier",
-            "Metadata/Items/Currency/CurrencyRerollUnique",
-            "Metadata/Items/Currency/CurrencyRerollMapType",
-            "Metadata/Items/Currency/CurrencyStrongboxQuality",
-            "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets",
-            "Metadata/Items/Currency/CurrencyRemoveMod",
-        };
 
         public RewardPools(ItemCatalog catalog)
         {
@@ -626,11 +603,7 @@ public static class ExpeditionTables
 
             var essences = new List<ItemCatalog.BaseType>();
             var oils = new List<ItemCatalog.BaseType>();
-            var breach = new List<ItemCatalog.BaseType>();
             var atziri = new List<ItemCatalog.BaseType>();
-            var catalysts = new List<ItemCatalog.BaseType>();
-            var talismans = new List<ItemCatalog.BaseType>();
-            var harbinger = new List<ItemCatalog.BaseType>();
             var vaalGems = new List<ItemCatalog.BaseType>();
             var wardBases = new List<ItemCatalog.BaseType>();
             var armour = new List<ItemCatalog.BaseType>();
@@ -640,16 +613,10 @@ public static class ExpeditionTables
 
             foreach (var t in catalog.All)
             {
-                if (!t.Supported) continue;
-                if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal)
-                    && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)) essences.Add(t);
+                if (!t.Supported || ItemDrops.IsRetired(t.Id)) continue;
+                if (EssenceBases.Droppable(t)) essences.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal)) oils.Add(t);
-                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal)
-                    && t.Id.EndsWith("Shard", StringComparison.Ordinal)) breach.Add(t);
                 else if (t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)) atziri.Add(t);
-                else if (t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal)) catalysts.Add(t);
-                else if (t.Id.StartsWith("Metadata/Items/Amulets/Talismans/Talisman", StringComparison.Ordinal)) talismans.Add(t);
-                else if (HarbingerItemIds.Contains(t.Id)) harbinger.Add(t);
                 else if (t.Class == "Active Skill Gem" && t.Name.StartsWith("Vaal ", StringComparison.Ordinal)) vaalGems.Add(t);
 
                 bool isWardArmour = t.Tags.Contains("ward_armour") && ItemDrops.EquipmentClasses.Contains(t.Class);
@@ -666,11 +633,7 @@ public static class ExpeditionTables
 
             Essences = [.. essences];
             BlightOils = [.. oils];
-            BreachSplinters = [.. breach];
             AtziriFragments = [.. atziri];
-            Catalysts = [.. catalysts];
-            Talismans = [.. talismans];
-            HarbingerCurrency = [.. harbinger];
             VaalGems = [.. vaalGems];
             WardBases = [.. wardBases];
             Armour = [.. armour];
@@ -928,7 +891,7 @@ public static class ExpeditionTables
 
     static List<TypedChestDef> BuildTypedChests(Dictionary<string, string> markers)
     {
-        // Pairs ExpeditionMarkersCommon rows 2..21 (excluding retired LegionChest and FossilChest for 3.29 parity) with Chests rows.
+        // Pairs ExpeditionMarkersCommon rows 2..21 (excluding retired LegionChest, FossilChest and HarbingerChest for 3.29 parity) with Chests rows.
         (string MarkerId, string Chest, string? HardModeChest, int Weight)[] defs =
         [
             ("CurrencyChest", "Metadata/Chests/LeaguesExpedition/Currency", "Metadata/Chests/LeaguesExpedition/HardModeCurrency", 18),
@@ -942,7 +905,6 @@ public static class ExpeditionTables
             ("BlightChest", "Metadata/Chests/LeaguesExpedition/Blight", null, 7),
             ("DeliriumChest", "Metadata/Chests/LeaguesExpedition/Delirium", null, 7),
             ("RitualChest", "Metadata/Chests/LeaguesExpedition/Ritual", null, 6),
-            ("HarbingerChest", "Metadata/Chests/LeaguesExpedition/Harbinger", null, 7),
             ("HeistChest", "Metadata/Chests/LeaguesExpedition/Heist", null, 6),
             ("GemChest", "Metadata/Chests/LeaguesExpedition/Gems", "Metadata/Chests/LeaguesExpedition/HardModeGems", 7),
             ("UniqueChest", "Metadata/Chests/LeaguesExpedition/Uniques", null, 5),

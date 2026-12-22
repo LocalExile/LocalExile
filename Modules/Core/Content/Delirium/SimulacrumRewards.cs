@@ -391,30 +391,43 @@ public sealed partial class DeliriumModule
         return result;
     }
 
+    // Boss keys only their own encounter gives, so the fragment reward (kind 13) leaves them out.
+    static readonly HashSet<string> EncounterKeys = new(StringComparer.Ordinal)
+    {
+        "Metadata/Items/MapFragments/CurrencyMavenKey",
+        "Metadata/Items/MapFragments/CurrencyHarvestBossKey",
+        "Metadata/Items/MapFragments/CurrencyBrequelBossKey",
+        "Metadata/Items/MapFragments/AtlasMemory/CurrencyFearKey",
+        "Metadata/Items/MapFragments/AtlasMemory/CurrencyBenevolenceKey",
+        "Metadata/Items/MapFragments/AtlasMemory/CurrencyIgnoranceKey",
+        "Metadata/Items/MapFragments/RitualBossFragment",
+        "Metadata/Items/MapFragments/CurrencyMastermindsLair",
+    };
+
     public static bool Eligible(int kind, ItemCatalog.BaseType t, IReadOnlySet<int>? gems, IReadOnlySet<int>? fragmentRows = null) => kind switch
     {
         2 => gems?.Contains(t.Row) == true,
         4 => ItemDrops.Droppable(t) && t.Class is "Ring" or "Amulet" or "Belt",
         5 => ItemDrops.Droppable(t) && t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
         6 => ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class) && t.Components.Contains("Weapon"),
-        // Kept for mid-run saves that already rolled kind 7 (Abyss) or 22 (Legion) before 3.29 removed them from new rolls.
+        // 7 (Abyss), 10 (Breach), 15 (Fossils), 19 (Talismans), 22 (Legion) and 24 (Catalysts) stay for saves that already rolled them.
         7 => t.Class == "AbyssJewel" || t.Id.Contains("/JewelAbyss", StringComparison.Ordinal),
         8 => t.Class is "ExpeditionCurrency" or "ExpeditionLogbook" || t.Id.Contains("/CurrencyRefresh", StringComparison.Ordinal),
         10 => t.Id.Contains("/CurrencyBreach", StringComparison.Ordinal) || t.Id.Contains("/Breach", StringComparison.Ordinal) && t.Class == "MapFragment",
-        11 => t.Class == "StackableCurrency" && t.Id.Contains("Essence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal),
+        11 => EssenceBases.Droppable(t),
         13 => t.Class == "MapFragment" && !t.Id.Contains("CurrencyAffliction", StringComparison.Ordinal)
             && !t.Id.Contains("/Scarabs/", StringComparison.Ordinal)
             && !t.Id.Contains("Complete", StringComparison.Ordinal) && !t.Id.Contains("Uber", StringComparison.Ordinal)
             && !t.Id.Contains("Quest", StringComparison.Ordinal) && !t.Name.Contains("[DNT", StringComparison.Ordinal)
             && !t.Name.StartsWith("[", StringComparison.Ordinal)
             && !t.Name.StartsWith("Allflame Ember", StringComparison.Ordinal)
+            && !ItemDrops.IsRetired(t.Id) && !EncounterKeys.Contains(t.Id)
             && (fragmentRows is not { Count: > 0 } || fragmentRows.Contains(t.Row)),
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal) && !t.Id.Contains("Uber", StringComparison.Ordinal),
-        23 => t.Class == "StackableCurrency" && (BasicOilRows.Contains(t.Row)
-            || t.Id == "Metadata/Items/Currency/CurrencyExtractOil"),
+        23 => t.Class == "StackableCurrency" && BasicOilRows.Contains(t.Row),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
             && t.Id != CurrencyEffects.TaintedCatalyst,
         25 => t.Cluster is not null || DeliriumOrbs.Obtainable(t.Id),
