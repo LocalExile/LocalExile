@@ -27,6 +27,9 @@ using static Program;
 /// toward the nearest living player it can hit (within 55 cells at 23 cells/s: our tuning, as the player's Vaal Blade
 /// Vortex uses; the gem data has none) and hits the players in its radius with physical damage every
 /// <c>base_blade_vortex_hit_rate_ms</c> for <c>base_skill_effect_duration</c>.</item>
+/// <item>ChestVaalFlameblast (Exquisite Vaal Vessel, Vaalsmithed daemon): charges stages 3, 6, 9, 12 and 15 on the
+/// box (<c>vaal_flameblast_radius_+_per_stage</c>, <c>charged_blast_spell_damage_+%_final_per_stack</c>), shows the
+/// marker for 3 casts before each blast and hits the players in the stage radius with fire damage scaled by the stack.</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
@@ -152,7 +155,8 @@ public static partial class MapStrongboxes
 
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
-        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex";
+        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex"
+        or "ChestVaalFlameblast";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -261,11 +265,11 @@ public static partial class MapStrongboxes
                     && p.Connection.PlayerSent)
                 : null;
         }
-        // The daemon body must still be the live one before a delayed step acts (the meteors and the vortex ticks):
-        // it may have been retired by the finally, by an area unload, or by a replacement id.
+        // The daemon body must still be the live one before a delayed step acts (the meteors, the vortex ticks and the
+        // Vaal Flameblast stages): it may have been retired by the finally, by an area unload, or by a replacement id.
         bool SourceLive() => shown != 0 && body is { Dead: false }
             && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
-        // Every wait runs on the area clock: a pause holds the whole cast.
+        // Every wait runs on the area clock: a pause holds the whole cast, the marker and the stages alike.
         Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
         try
         {
@@ -281,6 +285,8 @@ public static partial class MapStrongboxes
             int Get(string name) => Stats.Key(name) is uint key ? stats.GetValueOrDefault(key) : 0;
             int GetKey(uint key) => stats.GetValueOrDefault(key);
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
+            // Vaal Flameblast casts at its own +50%. Sandstorms reads the same stat itself, for its wave spacing.
+            if (skill == "ChestVaalFlameblast") cast /= Math.Max(0.05, 1 + Get("active_skill_cast_speed_+%_final") / 100.0);
             double seconds = Get("base_skill_effect_duration") / 1000.0;
             // The Vaal Blade Vortex's base radius is its own, not that stat (see Show).
             int radius = skill == "ChestVaalBladeVortex"
@@ -293,7 +299,7 @@ public static partial class MapStrongboxes
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = AreaTime(player);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
-            string reach = skill == "ChestVaalCausticArrow" ? "" : $"radius {radius}, ";
+            string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" ? "" : $"radius {radius}, ";
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
@@ -545,6 +551,70 @@ public static partial class MapStrongboxes
                 case "ChestSummonSandstormDaemon":
                     await Sandstorms(Runner, area, box, catalog, row, random, stopping);
                     break;
+                case "ChestVaalFlameblast":
+                {
+                    // The daemon charges 3 stages per cast-time gap with the marker shown, like the player skill.
+                    int perStage = Get("vaal_flameblast_radius_+_per_stage");
+                    int perStack = Math.Max(0, Get("charged_blast_spell_damage_+%_final_per_stack"));
+                    if (body is null) break;
+                    if (catalog.ActionHash(row) is not ushort hash) break;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    // The stage marker standing now: the stage takes it down at its end, the finally when the cast stops
+                    // before that.
+                    uint marker = 0;
+                    async Task RetireMarker()
+                    {
+                        if (marker == 0) return;
+                        uint gone = marker;
+                        marker = 0;
+                        if (!stopping.IsCancellationRequested && Survivor(instance, runner) is { } viewer)
+                            await SendWorldRemoval(viewer, gone, null);
+                        else ArenaHazards.RetireObjects(originalArea, [gone]);
+                    }
+                    try
+                    {
+                    for (int stage = Game.VaalFlameblastStagesPerBlast; stage <= Game.VaalFlameblastMaximumStages;
+                        stage += Game.VaalFlameblastStagesPerBlast)
+                    {
+                        if (Runner() is not { } member) break;
+                        int stageRadius = SkillArea.Radius(Math.Max(0, Game.VaalFlameblastBaseRadius + stage * perStage),
+                            k => stats.GetValueOrDefault(k), spell: true);
+                        var release = Game.FlameblastRelease(stats, stage);
+                        var hit = Hit("spell").Scale(release.HitMore);
+                        float scale = (float)(stageRadius * (250.0 / 23) / (Art.ArtRadius(Game.VaalFlameblastMarker) ?? 250));
+                        uint id = member.TakeObjectId();
+                        marker = id;
+                        _ = SendWorldCreate(member, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                                new EffectObject(at.X, at.Y, Game.VaalFlameblastMarker) { Scale = scale }.Blob()), null,
+                            afterCreation: () => [InstanceProtocol.EnterWakeZone(id)]);
+                        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                            Console.WriteLine($"[map-content] vaal flameblast marker stage {stage} radius {stageRadius} seconds {3 * cast:0.00}");
+                        await Delay(member, 3 * cast);
+                        await RetireMarker();
+                        if (!SourceLive()) break;
+                        if (Runner() is not { } striker) break;
+                        string art = stage == Game.VaalFlameblastMaximumStages ? Game.VaalFlameblastGreater : Game.VaalFlameblastLesser;
+                        _ = ShowArt(striker, at, art, 0.3, scale: (float)(stageRadius * (250.0 / 23) / (Art.ArtRadius(art) ?? 250)));
+                        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                            Console.WriteLine($"[map-content] vaal flameblast stage {stage} radius {stageRadius} more {perStack * stage}% art {art}");
+                        var attack = new MonsterAttack(skillId, 3 * cast, stageRadius, hit)
+                        {
+                            Spell = true, Effect = row, Ailments = IncomingAilmentSettings(GetKey),
+                            DamagingAilmentFactor = release.HitMore > 0 ? release.AilmentMore / release.HitMore : 1,
+                        };
+                        // One blast: the opener dying to it does not spare the others (the next stage asks Runner again).
+                        foreach (var p in Members(striker).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, at) <= stageRadius, SourceLive); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                    }
+                    }
+                    finally { await RetireMarker(); }
+                    break;
+                }
                 default:
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
@@ -928,7 +998,7 @@ public static partial class MapStrongboxes
 
     /// <summary>An effect object at a spot for a while; <paramref name="playClip"/> starts its first clip, which is what
     /// fires the clip's SoundEvents (an effect created by the server does not play them by itself).</summary>
-    static async Task ShowArt(Player player, (int X, int Y) at, string art, double seconds, bool playClip = false)
+    static async Task ShowArt(Player player, (int X, int Y) at, string art, double seconds, bool playClip = false, float scale = 1f)
     {
         uint id = player.TakeObjectId();
         var shownIn = player.Instance;
@@ -936,7 +1006,7 @@ public static partial class MapStrongboxes
         // The supported world send, callable from a daemon's continuation (the minion output queue is drained on the
         // area's frame).
         _ = SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.X, at.Y, art).Blob()), null,
+                new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob()), null,
             afterCreation: () => playClip
                 ? [InstanceProtocol.EnterWakeZone(id), InstanceProtocol.AnimationUpdate(id, 0, 0, 1)]
                 : [InstanceProtocol.EnterWakeZone(id)]);
