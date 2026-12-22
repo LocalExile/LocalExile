@@ -90,6 +90,7 @@ public static class GameHooks
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
         + GameEvents.RequirementLevel.Revision + SkillCatalog.CooldownHookRevision
+        + GatewayProjectileSkillProfiles.ResolvedHookRevision
         + GameEvents.EquipmentHandRules.Revision
         + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
         + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
@@ -176,9 +177,10 @@ public static class GameHooks
 
     /// <summary>The increased item quantity and rarity (percent) of the area the player loots in, campaign and maps: receives
     /// the area's own (map mods, Atlas, Eldritch altars; 0 in the campaign) and returns the ones its monsters, chests,
-    /// strongboxes, gold and map drops use (not Hiveblood, a Beyond boss's tainted currency, nor the league resources and
-    /// chests that read the area's own: Expedition's artifacts, sulphite, Crescent Splinters, Harvest's lifeforce, Settlers
-    /// ore and dust, Abyss chests, how many chests a blighted map gives), each from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
+    /// strongboxes, gold and map drops use. A league that works out its own rewards from the map's stats
+    /// keeps the area's own: Expedition's artifacts, sulphite, Crescent Splinters, Harvest's lifeforce, Settlers ore and dust,
+    /// Abyss troves, blighted maps' chests, Heist's reward chests, the Deepwater charts, Hiveblood and a Beyond boss's
+    /// tainted currency, for example. Each is from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
     public static readonly GameEvent<Func<Player, (int Iiq, int Iir), (int Iiq, int Iir)>> AreaQuantityRarity = new();
 
     /// <summary>The most increased quantity or rarity <see cref="AreaQuantityRarity"/> may give (1,000 times), so no

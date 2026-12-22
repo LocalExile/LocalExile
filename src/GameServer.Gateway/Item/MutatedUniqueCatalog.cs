@@ -50,15 +50,15 @@ public static class MutatedUniqueCatalog
             if (uniqueItem.Mods[i].Section == ModSection.Explicit && mods.ByHash(uniqueItem.Mods[i].Hash) is { } mod)
                 explicits.Add((i, mod));
         var bySlot = new Dictionary<int, List<ModCatalog.Mod>>();
-        foreach (var original in pairs.Select(p => p.Original).Distinct())
+        foreach (var original in pairs.Select(p => p.Original).Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            int slot = explicits.FindIndex(e => e.Mod.Id == original);
+            int slot = explicits.FindIndex(e => e.Mod.Id.Equals(original, StringComparison.OrdinalIgnoreCase));
             if (slot < 0 && mods.ById(original) is { Stats.Count: > 0 } row)
                 slot = explicits.FindIndex(e => e.Mod.Stats.Select(s => s.Id).SequenceEqual(row.Stats.Select(s => s.Id)));
             if (slot < 0) continue;
             var list = bySlot.TryGetValue(explicits[slot].Index, out var l) ? l : bySlot[explicits[slot].Index] = [];
             // Retired in 3.28. Existing items still need their definitions when loaded.
-            list.AddRange(pairs.Where(p => p.Original == original)
+            list.AddRange(pairs.Where(p => p.Original.Equals(original, StringComparison.OrdinalIgnoreCase))
                 .Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>()
                 .Where(Usable));
         }

@@ -179,6 +179,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
 
     static void Validate(ProjectileProfile p)
     {
+        if (!Fires(p)) throw new ArgumentOutOfRangeException(nameof(p));
+    }
+
+    /// <summary>Whether the profile and those of the projectiles it emits can be released: a release with any other throws.</summary>
+    public static bool IsValid(ProjectileProfile p) => Fires(p) && (p.NativeVolley?.Angles is not { } angles || angles.Count >= p.Count)
+        && (p.EndEmission is not { } end || IsValid(end.Child)) && (p.TravelEmission is not { } travel || IsValid(travel.Child));
+
+    static bool Fires(ProjectileProfile p)
+    {
         double minSpeed = p.Speed * (1 - p.SpeedVariationPercent / 100d);
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
@@ -195,12 +204,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             || !double.IsFinite(p.ReturnOvershoot) || p.ReturnOvershoot < 0 || p.ReturnHitLimit < 0 || p.OutboundHitLimit < 0
             || p.Steering is { } s && (s.TargetInterval < s.TurnInterval || s.TurnInterval <= 0
                 || !double.IsFinite(s.MaximumTurn) || s.MaximumTurn <= 0 || s.MaximumTurn > Math.PI))
-            throw new ArgumentOutOfRangeException(nameof(p));
+            return false;
         foreach (var area in new[] { p.LaunchArea, p.ContactArea, p.EndArea, p.SplitForm?.EndArea })
             if (area is { Delay: < 0 } or { Interval: < 0 } or { ConeHalfAngle: < 0 or > Math.PI }
                 || area is not null && (!double.IsFinite(area.ConeHalfAngle)
                     || !double.IsFinite(area.ConeAxisRotation) || !double.IsFinite(area.ConeAxisStep)))
-                throw new ArgumentOutOfRangeException(nameof(p));
+                return false;
+        return true;
     }
 
     static ProjectileProfile ResolveReturn(ProjectileProfile profile, int roll) => profile with

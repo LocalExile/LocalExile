@@ -400,7 +400,12 @@ public static class GatewayProjectileSkillProfiles
         string error = "it returned null";
         try
         {
-            if (hook(effect, p, get) is { } changed) return changed;
+            if (hook(effect, p, get) is { } changed)
+            {
+                // Some skills get their speed only as they are released, so the game's own can be unfinished here.
+                if (ProjectileRuntime.IsValid(changed) || !ProjectileRuntime.IsValid(p)) return changed;
+                error = $"it returned a profile that cannot be fired (count {changed.Count}, speed {changed.Speed}, range {changed.Range})";
+            }
         }
         catch (Exception ex) { error = ex.Message; }
         GameServer.Core.Diagnostics.HookFailures.Report("GatewayProjectileSkillProfiles.ResolvedHook", effect, error);
@@ -408,9 +413,26 @@ public static class GatewayProjectileSkillProfiles
     }
 
     /// <summary>Changes a skill's finished projectile profile (<see cref="Resolve"/>): receives the GrantedEffects Id,
-    /// the profile and the skill's stats, and returns the profile to fire (its hit rules, end areas...). Null is the
-    /// game's.</summary>
-    public static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? ResolvedHook { get; set; }
+    /// the profile and the skill's stats, and returns the profile to fire (its count, hit rules, what its areas do...). A
+    /// player's release then scales the radii and placement of its areas from the skill's stats, and Kinetic Blast's and
+    /// Caustic Arrow's end area is their contact area, so those are not changed here. A profile that cannot be fired (more
+    /// than 256 projectiles, no speed or range) gives way to the game's. Null is the game's.</summary>
+    public static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? ResolvedHook
+    {
+        get => Volatile.Read(ref s_resolvedHook);
+        set
+        {
+            if (ReferenceEquals(Interlocked.Exchange(ref s_resolvedHook, value), value)) return;
+            Interlocked.Increment(ref s_resolvedHookRevision);
+            SourceRevisionClock.Bump();
+        }
+    }
+
+    static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? s_resolvedHook;
+    static long s_resolvedHookRevision;
+
+    // For the skill panels, whose projectile numbers come from the profile.
+    internal static long ResolvedHookRevision => Volatile.Read(ref s_resolvedHookRevision);
 
     static ProjectileProfile SoulrendSpiral(ProjectileProfile profile, Func<uint, int> get)
     {
