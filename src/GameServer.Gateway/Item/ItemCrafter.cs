@@ -216,9 +216,11 @@ public static class ItemCrafter
                         var rollLine = new JsonObject
                         {
                             ["section"] = pool.Section.ToString().ToLowerInvariant(),
-                            // A pool that rises exports its base count, so highLevel/highLevelCount mean the same at any item level.
-                            ["count"] = pool.BaseCount ?? pool.Count,
+                            // The count at the template's item level, as readers have always had it.
+                            ["count"] = pool.Count,
                         };
+                        // A pool that rises also exports its lower count, so highLevel/highLevelCount mean the same at any item level.
+                        if (pool.BaseCount is int baseCount) rollLine["baseCount"] = baseCount;
                         if (pool.Distinct is not null) rollLine["distinct"] = pool.Distinct;
                         if (pool.ExcludeExisting) rollLine["exclude_existing"] = true;
                         if (pool.Repeats) rollLine["repeats"] = true;

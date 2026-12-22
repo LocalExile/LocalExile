@@ -30,8 +30,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
   flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
   A unique that draws more random rows from a higher item level (Watcher's Eye: three aura modifiers from item level 86)
-  stays one entry, the item level decides; its roll pool exports `highLevel`/`highLevelCount` so Waypoint can show the
-  rule, and a custom definition with an invalid roll-group count is rejected.
+  stays one entry, the item level decides; its roll pool exports `baseCount` and `highLevel`/`highLevelCount` so
+  Waypoint can show the rule, and a custom definition whose roll groups cannot be drawn or total over 1000 rows at some
+  item level is rejected.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
