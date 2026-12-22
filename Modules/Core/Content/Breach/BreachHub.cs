@@ -107,7 +107,7 @@ public static class BreachHub
         public uint LockerId;
         public (int X, int Y) LockerAt;
         public int LockerReach;
-        public readonly List<uint> BackDoorBlockerIds = [];
+        public volatile (uint Id, int X, int Y)[]? BackDoorBlockers;
     }
 
     sealed class HubState
@@ -156,11 +156,20 @@ public static class BreachHub
     public static bool UsesLeagueFlags(Player player, NpcCatalog.Npc npc) =>
         npc.Row is (>= NpcAilithWildMonster and <= NpcAilithWalk) or NpcDreamer or NpcWordOfDreamer;
 
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
+
     /// <summary>Spawns <c>GraftLocker_Hideout</c> on <c>GameEvents.HideoutReady</c> once unlocked (<c>LQF 533</c> or <c>636</c>).</summary>
     public static async Task OnHideoutReadyAsync(IModuleContext module, Player player)
     {
-        if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked)
-            && !player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+        bool unlocked;
+        lock (player.Character.LeagueQuestFlags)
+            unlocked = player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked)
+                || player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked);
+        if (!unlocked)
             return;
 
         if (await WorldOf(PlayerOf(player)).SpawnHideoutStation(
@@ -175,7 +184,7 @@ public static class BreachHub
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
-        if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+        if (!HasLeagueFlag(player, LqfLeagueAreaUnlocked))
         {
             await PlayerOf(player).Tell("Complete a Breach encounter in Act 6 or Maps to unlock the Monastery of the Keepers.");
             return;
@@ -191,10 +200,13 @@ public static class BreachHub
     public static async Task UnlockMonasteryForAsync(Player player)
     {
         var missing = new List<int>();
-        if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
-            missing.Add(LqfLeagueAreaUnlocked);
-        if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
-            missing.Add(LqfGraftLockerUnlocked);
+        lock (player.Character.LeagueQuestFlags)
+        {
+            if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+                missing.Add(LqfLeagueAreaUnlocked);
+            if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
+                missing.Add(LqfGraftLockerUnlocked);
+        }
         if (missing.Count > 0)
             await SetLeagueQuestFlags(player, missing);
     }
@@ -236,15 +248,19 @@ public static class BreachHub
         if (!player.Character.HasQuestFlag(QfBarrierBurned))
             await SetQuestFlags(player, [QfBarrierBurned]);
         var ensureLeagueFlags = new List<int>();
-        if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
-            ensureLeagueFlags.Add(LqfGraftLockerUnlocked);
-        if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
-            ensureLeagueFlags.Add(LqfLeagueAreaUnlocked);
+        bool backDoorOpen;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
+                ensureLeagueFlags.Add(LqfGraftLockerUnlocked);
+            if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
+                ensureLeagueFlags.Add(LqfLeagueAreaUnlocked);
+            backDoorOpen = player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPart9);
+        }
         if (ensureLeagueFlags.Count > 0)
             await SetLeagueQuestFlags(player, ensureLeagueFlags);
 
         var areaState = HubAreas.GetOrCreateValue(player.Area);
-        bool backDoorOpen = player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPart9);
 
         // Spawn Monastery world objects once per GameArea instance so re-entering the same area does not duplicate them.
         if (areaState.TreeId == 0 && areaState.LockerId == 0)
@@ -266,18 +282,24 @@ public static class BreachHub
                 : LockerPlacement;
             if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel, LockerStates, "open", 0) is { } locker)
                 (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (locker.Id, (lx, ly), locker.Reach);
+        }
 
-            // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
-            //    with TurnInChayulaBodyPart9 (LQF 1609); mirror walk blockers on the server until LQF 1609 is set.
-            if (!backDoorOpen)
+        // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
+        //    with TurnInChayulaBodyPart9 (LQF 1609); initialize cell IDs once per area synchronously so every co-op
+        //    player gets their own per-player blockers matching their own LQF 1609 state.
+        var backDoorBlockers = areaState.BackDoorBlockers;
+        if (backDoorBlockers is null)
+        {
+            lock (areaState)
             {
-                var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
-                if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
-                foreach (var (bx, by) in blockerCells)
+                backDoorBlockers = areaState.BackDoorBlockers;
+                if (backDoorBlockers is null)
                 {
-                    uint bid = player.TakeObjectId();
-                    player.SetObjectBlocker(bid, bx, by, 5, false);
-                    areaState.BackDoorBlockerIds.Add(bid);
+                    var roomObjects = player.Layout.Level?.RoomObjects ?? [];
+                    var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
+                    if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
+                    backDoorBlockers = [.. blockerCells.Select(c => (player.TakeObjectId(), c.X, c.Y))];
+                    areaState.BackDoorBlockers = backDoorBlockers;
                 }
             }
         }
@@ -292,7 +314,20 @@ public static class BreachHub
         state.LockerOpen = false;
         state.IsHideoutLocker = false;
         state.BackDoorBlockerIds.Clear();
-        state.BackDoorBlockerIds.AddRange(areaState.BackDoorBlockerIds);
+        if (!backDoorOpen)
+        {
+            foreach (var (bid, bx, by) in backDoorBlockers)
+            {
+                player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
+                    blocks: () => !player.Character.HasLeagueQuestFlag(LqfTurnInBodyPart9), phased: false);
+                state.BackDoorBlockerIds.Add(bid);
+            }
+        }
+        else
+        {
+            foreach (var (bid, _, _) in backDoorBlockers)
+                player.RemoveBlocker(bid);
+        }
 
         await BreachGenesisTree.SyncStateAsync(player, "entered Monastery");
     }
@@ -317,7 +352,9 @@ public static class BreachHub
                 $"0x02bb {type.Split('/')[^1]} 0x{id:x} at ({x}, {y}), {stateName}={stateValue}"))
             return null;
         await SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking)
+            player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest,
+                collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(type));
         return (id, info.Size + 4);
     }
 
@@ -381,7 +418,7 @@ public static class BreachHub
         if (state.TreeId != 0 && use.TargetId == state.TreeId)
         {
             if (!await world.WalkUpTo(state.TreeAt.X, state.TreeAt.Y, state.TreeReach, at)) return true;
-            if (!player.Character.LeagueQuestFlags.Contains(LqfMonasteryFirstTreeOpen))
+            if (!HasLeagueFlag(player, LqfMonasteryFirstTreeOpen))
                 await SetLeagueQuestFlags(player, [LqfMonasteryFirstTreeOpen]);
             await BreachHiveblood.SyncAsync(player, "open Genesis Tree");
             await BreachGenesisTree.SyncStateAsync(player, "open Genesis Tree");
@@ -503,7 +540,7 @@ public static class BreachHub
         {
             int milestoneIndex = talk.Row - 3793; // 0..6
             int turnedInLqf = LqfTreeJuicedTurnedInFirst + milestoneIndex;
-            if (!player.Character.LeagueQuestFlags.Contains(turnedInLqf))
+            if (!HasLeagueFlag(player, turnedInLqf))
             {
                 await SetLeagueQuestFlags(player, [turnedInLqf]);
                 await BreachGenesisTree.GrantMilestonePointsAsync(module, player, $"Fertilising milestone {milestoneIndex + 1}");
@@ -525,7 +562,7 @@ public static class BreachHub
         }
 
         // 4. Ailith Hub: "The Genesis Tree" (NPCTalk 3810 -> ChayulaNPCTutorialCompleted = 1586).
-        if (talk.Row == 3810 && !player.Character.LeagueQuestFlags.Contains(LqfTutorialCompleted))
+        if (talk.Row == 3810 && !HasLeagueFlag(player, LqfTutorialCompleted))
         {
             await SetLeagueQuestFlags(player, [LqfTutorialCompleted, LqfGraftLockerUnlocked]);
             await BreachGenesisTree.SyncStateAsync(player, "completed Genesis Tree tutorial");
@@ -533,14 +570,14 @@ public static class BreachHub
         }
 
         // 5. Ailith Hub: "Introduction" (NPCTalk 3811 -> unlocks GraftLocker LQF 533).
-        if (talk.Row == 3811 && !player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
+        if (talk.Row == 3811 && !HasLeagueFlag(player, LqfGraftLockerUnlocked))
         {
             await SetLeagueQuestFlags(player, [LqfGraftLockerUnlocked]);
             return true;
         }
 
         // 6. The Dreamer (NPC #779) backroom lore -> marks ChayulaBackroomTreeSeen (LQF 638).
-        if (talk.Npc == NpcDreamer && !player.Character.LeagueQuestFlags.Contains(LqfBackroomTreeSeen))
+        if (talk.Npc == NpcDreamer && !HasLeagueFlag(player, LqfBackroomTreeSeen))
         {
             await SetLeagueQuestFlags(player, [LqfBackroomTreeSeen]);
             return true;
@@ -553,7 +590,7 @@ public static class BreachHub
     {
         if (index < 0 || index >= BodyPartItemIds.Length) return;
         int turnInLqf = LqfTurnInBodyPartFirst + index;
-        if (player.Character.LeagueQuestFlags.Contains(turnInLqf)) return;
+        if (HasLeagueFlag(player, turnInLqf)) return;
 
         // Consume BodyPart{n} from player's inventory if carried.
         var items = ItemsOf(player);
@@ -587,11 +624,14 @@ public static class BreachHub
         // Set TurnInChayulaBodyPart{n} and ChayulaTotalBodyPartsTurnedIn{total}.
         var newLeagueFlags = new List<int> { turnInLqf };
         int turnedInCount = CountTurnedInBodyParts(player) + 1;
-        for (int c = 1; c <= Math.Min(turnedInCount, BodyPartItemIds.Length); c++)
+        lock (player.Character.LeagueQuestFlags)
         {
-            int totalFlag = LqfTotalBodyPartsFirst + c - 1;
-            if (!player.Character.LeagueQuestFlags.Contains(totalFlag))
-                newLeagueFlags.Add(totalFlag);
+            for (int c = 1; c <= Math.Min(turnedInCount, BodyPartItemIds.Length); c++)
+            {
+                int totalFlag = LqfTotalBodyPartsFirst + c - 1;
+                if (!player.Character.LeagueQuestFlags.Contains(totalFlag))
+                    newLeagueFlags.Add(totalFlag);
+            }
         }
         await SetLeagueQuestFlags(player, newLeagueFlags);
 
@@ -613,8 +653,9 @@ public static class BreachHub
     public static int CountTurnedInBodyParts(Player player)
     {
         int count = 0;
-        for (int i = 0; i < BodyPartItemIds.Length; i++)
-            if (player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPartFirst + i)) count++;
+        lock (player.Character.LeagueQuestFlags)
+            for (int i = 0; i < BodyPartItemIds.Length; i++)
+                if (player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPartFirst + i)) count++;
         return count;
     }
 
@@ -622,8 +663,9 @@ public static class BreachHub
     public static int CountTurnedInFruitQuests(Player player)
     {
         int count = 0;
-        for (int i = 0; i < 7; i++)
-            if (player.Character.LeagueQuestFlags.Contains(LqfTreeJuicedTurnedInFirst + i)) count++;
+        lock (player.Character.LeagueQuestFlags)
+            for (int i = 0; i < 7; i++)
+                if (player.Character.LeagueQuestFlags.Contains(LqfTreeJuicedTurnedInFirst + i)) count++;
         return count;
     }
 
@@ -681,7 +723,7 @@ public static class BreachHub
             {
                 var requiredSource = i switch { 7 => BodyPartSource.Vruun, 8 => BodyPartSource.Breachlords, _ => BodyPartSource.Encounter };
                 if (requiredSource != source) continue;
-                if (player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPartFirst + i)) continue;
+                if (HasLeagueFlag(player, LqfTurnInBodyPartFirst + i)) continue;
                 if (carried.Contains(BodyPartHashes[i])) continue;
 
                 // Legacy level gates (BodyPart8 = Vruun, BodyPart9 = Breachlords).
@@ -713,7 +755,7 @@ public static class BreachHub
                 9 => source == BodyPartSource.Fortress,
                 _ => false,
             };
-            if (!eligible || player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPartFirst + i)
+            if (!eligible || HasLeagueFlag(player, LqfTurnInBodyPartFirst + i)
                 || carried.Contains(BodyPartHashes[i])) continue;
             if (catalog.ById(BodyPartItemIds[i]) is not { Supported: true } baseType) continue;
 

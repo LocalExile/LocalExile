@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -627,7 +628,7 @@ public static partial class MapHarbinger
         area.HasHazards = area.Hazards.Count > 0;
     }
 
-    sealed record AllyAuraSource(uint SourceId, string Key, ushort BuffRow, (int X, int Y) Pos, double Radius,
+    readonly record struct AllyAuraSource(uint SourceId, string Key, ushort BuffRow, (int X, int Y) Pos, double Radius,
         IReadOnlyDictionary<uint, int> Stats, HashSet<uint>? Targets);
 
     static async Task SyncAllyAuras(Player player, Area area, double dt)
@@ -643,10 +644,12 @@ public static partial class MapHarbinger
             foreach (var key in expired) area.ActiveTimedAuras.Remove(key);
 
         // Gather all active ally aura sources from living Harbingers, helpers, obelisks, and active timed buffs.
-        var sources = new List<AllyAuraSource>();
+        var sources = area.Sources;
+        sources.Clear();
         byte level = AreaLevel(player);
         double now = AreaTime(player);
-        var livingMinions = new List<(uint Id, (int X, int Y) Pos)>();
+        var livingMinions = area.Recipients;
+        livingMinions.Clear();
 
         foreach (var h in area.Encounters!)
         {
@@ -656,9 +659,9 @@ public static partial class MapHarbinger
                     livingMinions.Add((mid, mm.Walk.Position(now)));
 
             // Harbinger + King helpers: passive elemental ally damage auras (AvatarAnger/Hatred/Wrath).
-            AddPassiveAllyAuras(player, level, now, h.Monster, sources);
+            AddPassiveAllyAuras(player, area, level, now, h.Monster);
             foreach (uint helperId in h.Helpers)
-                AddPassiveAllyAuras(player, level, now, helperId, sources);
+                AddPassiveAllyAuras(player, area, level, now, helperId);
 
             // Empowered Obelisk auras (HarbingerTotemScarab3: DamageReduction -75%, ActionSpeed -20%).
             foreach (uint obeliskId in h.Obelisks)
@@ -681,19 +684,23 @@ public static partial class MapHarbinger
         }
 
         // Compute desired (MonsterId, AuraKey) applications.
-        var desired = new Dictionary<(uint MonsterId, string AuraKey), AllyAuraSource>();
+        var desired = area.Desired;
+        desired.Clear();
+        if (sources.Count == 0 && area.AppliedAllyAuras.Count == 0) return;
         foreach (var (mid, mpos) in livingMinions)
         {
             foreach (var src in sources)
             {
                 if (src.Targets is not null && !src.Targets.Contains(mid)) continue;
-                if (Distance(mpos, src.Pos) <= src.Radius)
+                double dx = mpos.X - src.Pos.X, dy = mpos.Y - src.Pos.Y;
+                if (dx * dx + dy * dy <= src.Radius * src.Radius)
                     desired[(mid, src.Key)] = src;
             }
         }
 
         // Remove expired/out-of-range/dead-source auras.
-        var toRemove = new List<(uint MonsterId, string AuraKey)>();
+        var toRemove = area.Departed;
+        toRemove.Clear();
         foreach (var key in area.AppliedAllyAuras.Keys)
             if (!desired.ContainsKey(key))
                 toRemove.Add(key);
@@ -705,7 +712,9 @@ public static partial class MapHarbinger
         foreach (var (key, src) in desired)
         {
             if (!player.Area.Monsters.TryGetValue(key.MonsterId, out var m) || m.Dead || m.Life == 0) continue;
-            m.SetTemporaryStats(key.AuraKey, src.Stats);
+            // Check the live source to detect replaced monsters and cleared buffs.
+            if (!m.TemporaryStats.TryGetValue(key.AuraKey, out var current) || !ReferenceEquals(current, src.Stats))
+                m.SetTemporaryStats(key.AuraKey, src.Stats);
             bool added;
             if (!area.AppliedAllyAuras.TryGetValue(key, out var applied))
             {
@@ -730,13 +739,19 @@ public static partial class MapHarbinger
         }
     }
 
-    static void AddPassiveAllyAuras(Player player, byte level, double now, uint actorId, List<AllyAuraSource> sources)
+    static void AddPassiveAllyAuras(Player player, Area area, byte level, double now, uint actorId)
     {
         if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
         var kit = HarbingerCatalog.KitFor(actor.Variety.Id);
         foreach (var skill in kit.Skills)
         {
             if (skill.Role != SkillRole.AllyDamageAura) continue;
+            var key = (actorId, skill.EffectRow, level);
+            if (area.PassiveAuras.TryGetValue(key, out var cached))
+            {
+                area.Sources.Add(cached with { Pos = actor.Walk.Position(now) });
+                continue;
+            }
             var native = GolemData.Skill(SkillsFor(player), skill.EffectRow, level);
             int Raw(uint k) => native.Stats.GetValueOrDefault(k);
             ushort buffRow;
@@ -763,8 +778,8 @@ public static partial class MapHarbinger
                     continue;
             }
             double radius = AllyAuraDefaultRadius * Math.Max(0, 1 + Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
-            sources.Add(new(actorId, $"harbinger:aura:{actorId}:{skill.EffectId}", buffRow, actor.Walk.Position(now),
-                radius, statMap, null));
+            area.Sources.Add(area.PassiveAuras[key] = new(actorId, $"harbinger:aura:{actorId}:{skill.EffectId}",
+                buffRow, actor.Walk.Position(now), radius, statMap.ToFrozenDictionary(), null));
         }
     }
 
@@ -814,8 +829,12 @@ public static partial class MapHarbinger
 
     static double AuraRadius(double basis, int radiusMore) => basis * Math.Max(0, 1 + radiusMore / 100d);
 
+    sealed record CurseEmitterSpec(string EffectId, ushort BuffRow, double Radius, Dictionary<uint, int> Stats);
     sealed record CurseEmitter(uint SourceId, string EffectId, ushort BuffRow, (int X, int Y) Pos,
         double Radius, Dictionary<uint, int> Stats);
+
+    static readonly RuleTable<SkillCatalog,
+        System.Collections.Concurrent.ConcurrentDictionary<(string VarietyId, byte Level), CurseEmitterSpec[]>> CurseEmitterCache = new();
 
     static async Task SyncPlayerCurses(Player player, Area area, Player[] members, (int X, int Y)[] positions)
     {
@@ -848,7 +867,7 @@ public static partial class MapHarbinger
 
             if (active is not null)
             {
-                var stats = CharacterPlayerStats(member);
+                var stats = PlayerStatValues(member);
                 if (CurseImmune(member, now, stats))
                     active = null;
                 else if (stats.GetValueOrDefault(Stat.Hexproof) != 0 || stats.GetValueOrDefault(Stat.VirtualHexproof) != 0)
@@ -894,7 +913,7 @@ public static partial class MapHarbinger
 
     static Dictionary<uint, int> EnfeebleOnPlayer(Player player, Dictionary<uint, int> curse)
     {
-        var stats = CharacterPlayerStats(player);
+        var stats = PlayerStatValues(player);
         double factor = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPct) / 100d)
             * Math.Max(0, 1 + stats.GetValueOrDefault(Stat.CurseEffectOnSelfPlusPctFinal) / 100d);
         if (factor == 1) return curse;
@@ -902,15 +921,28 @@ public static partial class MapHarbinger
             : (int)Math.Clamp(kv.Value * factor, int.MinValue, int.MaxValue));
     }
 
-    static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
-        ref List<CurseEmitter>? emitters)
+    static CurseEmitterSpec[] CurseEmitterSpecsFor(Player player, SkillCatalog skills, string varietyId, byte level)
     {
-        if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
-        var kit = HarbingerCatalog.KitFor(actor.Variety.Id);
+        if (GameEvents.GemLevelStats.Any)
+        {
+            using var _ = new GameEvents.ItemLeagueScope(player);
+            return BuildCurseEmitterSpecs(skills, varietyId, level);
+        }
+        var byVariety = CurseEmitterCache.GetOrCreateValue(skills);
+        if (byVariety.TryGetValue((varietyId, level), out var cached)) return cached;
+        var result = BuildCurseEmitterSpecs(skills, varietyId, level);
+        if (!GameEvents.GemLevelStats.Any) byVariety.TryAdd((varietyId, level), result);
+        return result;
+    }
+
+    static CurseEmitterSpec[] BuildCurseEmitterSpecs(SkillCatalog skills, string varietyId, byte level)
+    {
+        var kit = HarbingerCatalog.KitFor(varietyId);
+        List<CurseEmitterSpec>? built = null;
         foreach (var skill in kit.Skills)
         {
             if (skill.Role != SkillRole.PlayerCurseAura) continue;
-            var native = GolemData.Skill(SkillsFor(player), skill.EffectRow, level);
+            var native = GolemData.Skill(skills, skill.EffectRow, level);
             int Raw(uint k) => native.Stats.GetValueOrDefault(k);
             var curseStats = new Dictionary<uint, int>();
             void Put(uint key, int val) { if (val != 0) curseStats[key] = val; }
@@ -941,8 +973,24 @@ public static partial class MapHarbinger
                 default:
                     continue;
             }
-            (emitters ??= []).Add(new(actorId, skill.EffectId, buffRow, actor.Walk.Position(now),
+            (built ??= []).Add(new(skill.EffectId, buffRow,
                 AuraRadius(CurseAuraDefaultRadius, Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)), curseStats));
+        }
+        return built is null ? [] : built.ToArray();
+    }
+
+    static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
+        ref List<CurseEmitter>? emitters)
+    {
+        if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
+        var specs = CurseEmitterSpecsFor(player, SkillsFor(player), actor.Variety.Id, level);
+        if (specs.Length == 0) return;
+        var pos = actor.Walk.Position(now);
+        emitters ??= [];
+        for (int i = 0; i < specs.Length; i++)
+        {
+            var spec = specs[i];
+            emitters.Add(new(actorId, spec.EffectId, spec.BuffRow, pos, spec.Radius, spec.Stats));
         }
     }
 

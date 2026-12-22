@@ -2,6 +2,34 @@ using System.Text.Json;
 using GameServer.Storage;
 using GameServer.Core;
 
+/// <summary>Snapshot of the 11 drop/loot tables read once from world.db and shared between validation and publication.</summary>
+internal sealed record DropTableData(
+    IReadOnlyList<GameDataStore.CurrencyWeightRow> CurrencyWeights,
+    IReadOnlyList<GameDataStore.CurrencySourceRow> CurrencySources,
+    IReadOnlyList<GameDataStore.BossRow> Bosses,
+    IReadOnlyList<GameDataStore.BossItemRow> BossItems,
+    IReadOnlyList<GameDataStore.CardAreaRow> CardAreas,
+    IReadOnlyList<GameDataStore.CardSourceRow> CardSources,
+    IReadOnlyList<GameDataStore.ItemWeightRow> ItemWeights,
+    IReadOnlyList<GameDataStore.BossPoolRow> BossPools,
+    IReadOnlyList<GameDataStore.RewardPoolRow> RewardPools,
+    IReadOnlyList<GameDataStore.UniqueDropLevelRow> UniqueDropLevels,
+    IReadOnlyList<GameDataStore.LootConstantRow> LootConstants)
+{
+    public static DropTableData Load(GameDataStore store) => new(
+        store.LoadCurrencyWeights(),
+        store.LoadCurrencySources(),
+        store.LoadBosses(),
+        store.LoadBossItems(),
+        store.LoadCardAreas(),
+        store.LoadCardSources(),
+        store.LoadItemWeights(),
+        store.LoadBossPools(),
+        store.LoadRewardPools(),
+        store.LoadUniqueDropLevels(),
+        store.LoadLootConstants());
+}
+
 /// <summary>
 /// The drop tables: world.db's <c>drop_*</c> rows (Agents/docs/dev/drop-data-schema.md), published as an immutable
 /// snapshot at startup and on <c>/reload</c>. A reader takes the snapshot, never SQLite.
@@ -11,9 +39,13 @@ public static class GameDataDrops
     /// <summary>Checks the rows first (<see cref="DropDataValidation"/>): a bad row throws and the previous snapshot stays.</summary>
     public static void Reload(GameDataStore store, DropDataProvider? provider = null)
     {
-        DropDataValidation.Drops(store);
-        (provider ?? DropDataProvider.Default).Replace(store);
+        var data = DropTableData.Load(store);
+        DropDataValidation.Drops(data);
+        (provider ?? DropDataProvider.Default).Replace(data);
     }
+
+    internal static void ReloadValidated(DropTableData data, DropDataProvider? provider = null) =>
+        (provider ?? DropDataProvider.Default).Replace(data);
 
     public static void Reset() => DropDataProvider.Default.Reset();
 }
@@ -172,24 +204,26 @@ public sealed class DropDataProvider
     /// <summary>Registers a batch of declarative drop-pool entries on this provider's <see cref="Overlays"/>, owned by <paramref name="owner"/>.</summary>
     public IDisposable RegisterOverlays(string owner, IEnumerable<DropPoolEntry> entries) => Overlays.AddRange(owner, entries);
 
-    public void Replace(GameDataStore store)
+    public void Replace(GameDataStore store) => Replace(DropTableData.Load(store));
+
+    internal void Replace(DropTableData data)
     {
-        var weights = store.LoadCurrencyWeights().ToDictionary(row => row.CurrencyId);
-        var sources = store.LoadCurrencySources().ToDictionary(row => $"{row.CurrencyId}|{row.SourceKind}|{row.SourceId}");
-        var bosses = store.LoadBosses().ToDictionary(row => row.BossId);
-        var items = store.LoadBossItems().ToDictionary(row => (row.BossId, row.ItemId));
-        var areas = store.LoadCardAreas().ToDictionary(row => (row.AreaId, row.CardId));
-        var cards = store.LoadCardSources().ToDictionary(row => (row.CardId, row.SourceKind, row.SourceId));
-        var itemWeights = store.LoadItemWeights().ToDictionary(row => (row.Category, row.ItemId));
-        var bossPools = store.LoadBossPools()
+        var weights = data.CurrencyWeights.ToDictionary(row => row.CurrencyId);
+        var sources = data.CurrencySources.ToDictionary(row => $"{row.CurrencyId}|{row.SourceKind}|{row.SourceId}");
+        var bosses = data.Bosses.ToDictionary(row => row.BossId);
+        var items = data.BossItems.ToDictionary(row => (row.BossId, row.ItemId));
+        var areas = data.CardAreas.ToDictionary(row => (row.AreaId, row.CardId));
+        var cards = data.CardSources.ToDictionary(row => (row.CardId, row.SourceKind, row.SourceId));
+        var itemWeights = data.ItemWeights.ToDictionary(row => (row.Category, row.ItemId));
+        var bossPools = data.BossPools
             .GroupBy(row => row.BossId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<GameDataStore.BossPoolRow>)g.ToArray(), StringComparer.Ordinal);
-        var rewardPools = store.LoadRewardPools()
+        var rewardPools = data.RewardPools
             .GroupBy(row => row.PoolId, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => (IReadOnlyList<GameDataStore.RewardPoolRow>)g.ToArray(), StringComparer.Ordinal);
-        var uniqueDropLevels = store.LoadUniqueDropLevels()
+        var uniqueDropLevels = data.UniqueDropLevels
             .ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
-        var lootConstants = store.LoadLootConstants().ToDictionary(row => row.Key, StringComparer.Ordinal);
+        var lootConstants = data.LootConstants.ToDictionary(row => row.Key, StringComparer.Ordinal);
         Volatile.Write(ref _snapshot, new Snapshot(weights, sources, bosses, items, areas, cards, itemWeights,
             bossPools, rewardPools, uniqueDropLevels, lootConstants));
         Volatile.Write(ref _hasTable, weights.Count + sources.Count + bosses.Count + items.Count + areas.Count + cards.Count

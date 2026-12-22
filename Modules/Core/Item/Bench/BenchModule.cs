@@ -61,9 +61,6 @@ public sealed class BenchModule : IModule
 
 static class BenchFeature
 {
-    /// <summary>The Bestiary module's id (Modules/Core/Content/Bestiary/module.json), whose Blood Altar is the Menagerie's bench line.</summary>
-    const string BestiaryModuleId = "Bestiary";
-
     // A town's bench (TownBench): the room's own line places it, next to the stash. The hideout's comes from its decoration
     // (SpawnHideoutBench) and a hideout has no TownBench entry.
     internal static async Task SpawnTownBench(Player player)
@@ -71,9 +68,6 @@ static class BenchFeature
         if (!LeagueFor(player).Rules.CraftingBench || player.CurrentHideoutScene is not null) return;
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
         if (TownBench.In(player.Layout) is not { } bench) return;
-        // The Menagerie's MenagerieCraftingBench line is the Blood Altar: where the league runs the Bestiary, its altar
-        // stands there and a bench on the same object would take the altar's clicks.
-        if (bench.Type == TownBench.MenagerieType && LeagueFor(player).Modules.Contains(BestiaryModuleId)) return;
         byte[]? blob = TownBenchBlob(bench);
         if (blob is null)
         {
@@ -93,16 +87,6 @@ static class BenchFeature
 
     static byte[]? TownBenchBlob(TownBench.Placement bench)
     {
-        if (bench.Type == TownBench.MenagerieType)
-        {
-            var type = ObjectTypes.All().FirstOrDefault(entry => entry.Type == bench.Type);
-            if (type.Type is null || ObjectTypes.StateMachine(type.Row, ObjectTypes.SharedStates()) is not { } state) return null;
-            var components = ObjectTypes.Components(type.Row);
-            return QuestObject.CanSerialize(components, haveStateMachine: true)
-                ? (new QuestObject(bench.X, bench.Y, components, bench.Rotation, Model: bench.Model) { StateMachine = state }).Blob()
-                : null;
-        }
-
         if (HideoutCatalog.TypeOf(bench.Type) is not { } definition) return null;
         var (townComponents, states) = definition;
         return HideoutObject.CanSerialize(townComponents)
@@ -168,13 +152,18 @@ static class BenchFeature
     {
         if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen || player.CraftingBenchObject == 0) return;
         var recipe = Bench.Find(request.Recipe);
-        if (recipe is { Unlocks.Count: > 0 } chosen
-            && !chosen.Unlocks.All(id => player.Character.LeagueQuestFlags.Contains(id)))
+        if (recipe is { Unlocks.Count: > 0 } chosen)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
-            await RefreshBenchBalance(player);
-            await Send(player, InstanceChat.ChatLine("You have not unlocked this crafting recipe."), "bench craft locked");
-            return;
+            bool unlocked;
+            lock (player.Character.LeagueQuestFlags)
+                unlocked = chosen.Unlocks.All(id => player.Character.LeagueQuestFlags.Contains(id));
+            if (!unlocked)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
+                await RefreshBenchBalance(player);
+                await Send(player, InstanceChat.ChatLine("You have not unlocked this crafting recipe."), "bench craft locked");
+                return;
+            }
         }
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
@@ -210,7 +199,10 @@ static class BenchFeature
         await RefreshBenchBalance(player);
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
         {
-            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.CraftedItemAtBench))
+            bool crafted;
+            lock (player.Character.LeagueQuestFlags)
+                crafted = player.Character.LeagueQuestFlags.Contains(Quests.League.CraftedItemAtBench);
+            if (!crafted)
                 await SetLeagueQuestFlags(player, [Quests.League.CraftedItemAtBench]);
         }
     }
@@ -308,7 +300,9 @@ static class BenchFeature
                     || !QuestObject.CanSerialize(info.Components))
                     continue;
                 int trIndex = QuestObject.TransitionableIndex(info.Components);
-                bool unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
+                bool unlocked;
+                lock (player.Character.LeagueQuestFlags)
+                    unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
                 int reach = Math.Max(3, info.Size);
                 var (x, y, rotation) = ResolvePlaquePlacement(layout, reachable, isTown, i, entry.ObjectType, reach, authored, usedAuthored);
 
@@ -324,7 +318,8 @@ static class BenchFeature
                     $"0x02bb crafting recipe plaque 0x{id:x} ({entry.ObjectType}, recipe {entry.RecipeId}, unlocked={unlocked}) at ({x}, {y})",
                     wake: true, awaitBirth: false);
                 if (info.Blocking)
-                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest);
+                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(entry.ObjectType));
                 map[id] = new SpawnedPlaque
                 {
                     Id = id,
@@ -438,7 +433,9 @@ static class BenchFeature
         // Game.SetLeagueQuestFlags updates both AccountStash.LeagueQuestFlags and Character.LeagueQuestFlags and
         // sends 0x02bc PlayerLeagueQuestFlagsUpdate. When every fresh id is already in Character.LeagueQuestFlags
         // (e.g. default league recipe flags published at area entry), only persist them to AccountStash.
-        bool anyUnsetInPlayer = fresh.Any(id => !player.Character.LeagueQuestFlags.Contains(id));
+        bool anyUnsetInPlayer;
+        lock (player.Character.LeagueQuestFlags)
+            anyUnsetInPlayer = fresh.Any(id => !player.Character.LeagueQuestFlags.Contains(id));
         if (anyUnsetInPlayer)
             await global::Game.SetLeagueQuestFlags(player, fresh);
         else

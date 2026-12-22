@@ -2,6 +2,12 @@
 /// <c>PlanMonsterAi</c> is a thin facade over it.</summary>
 public static partial class Game
 {
+    internal static bool InPlanningRange((int X, int Y) player, (int X, int Y) cell, int body)
+    {
+        long dx = cell.X - player.X, dy = cell.Y - player.Y, reach = WakeZoneCorner + 16 + GameArea.WalkSlack + body;
+        return dx * dx + dy * dy <= reach * reach;
+    }
+
     internal static class MonsterAiPass
     {
         public static MonsterAiPlan Run(Player player, MonsterAiCadence cadence, double now) =>
@@ -31,14 +37,21 @@ public static partial class Game
             else if (!active) return plan;
             // Before any order replaces a walk: its steps since the last pass would go unchecked.
             if (runner) StepWalkers(player, now);
-            using var blockers = player.BeginMonsterBlockerFrame(now);
+            var sample = player.Area.Driven && player.Instance is { } instance
+                && AreaWalks.TryGetValue(instance.World, out var walks) && walks.Sample.Frame == player.Area.Frame
+                && walks.Sample.Version == player.Area.MonstersVersion
+                && walks.Sample.MotionRevision == player.Area.MonsterMotionRevision
+                && walks.Sample.DeadRevision == player.Area.DeadMonstersRevision ? walks.Sample : null;
+            using var blockers = player.BeginPlanningBlockers(now, sample?.Revision, sample?.Changing);
             if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } sending) plan.FrameStart = Math.Min(now, sending.Start);
             var (px, py) = player.Walk.Position(now);
             // Entry protection: hostile monsters neither chase nor swing while the player stands protected on the arrival cell.
             bool protectedEntry = InGracePeriod(player);
             bool hasRampageWeapons = CurrentRampageWork && player.StandingRampageWorld is { Actors.Count: > 0 };
-            var living = player.Area.SyncLivingMonsters();
-            bool crowdedPack = player.Area.Driven && living.Count > 16;
+            var activity = Activities.GetOrCreateValue(player.Area);
+            if (activity.Frame != player.Area.Frame || activity.Version != player.Area.MonstersVersion || !player.Area.Driven)
+                activity.Refresh(player, now);
+            bool crowdedPack = player.Area.Driven && activity.Living > 16;
             bool playerMoving = player.Walk.Moving(now);
             var bandit = BanditChoices.In(player);
             bool banditHeld = bandit is not null && BanditChoices.Held(player, bandit);
@@ -67,8 +80,16 @@ public static partial class Game
             // Only the monsters in the grid cells around the player: one beyond the wake zone sleeps on this client and
             // gets no order, and one that targets another player acts on that player's pass. The query is a Euclid
             // radius, so it must reach the square's corner (WakeZoneCorner), not just its half-side.
-            foreach (var (id, m) in player.Area.MonstersNear((px, py), WakeZoneCorner + 16))
+            var candidates = bandit is not null
+                ? player.Area.MonstersNear((px, py), WakeZoneCorner + 16).Select(pair => (pair.Key, pair.Value)).ToList()
+                : activity.Awake;
+            foreach (var (id, m) in candidates)
             {
+                if (bandit is null)
+                {
+                    if (!player.Area.Grid.TryGet(new(id), out var cell, out int body)) continue;
+                    if (!InPlanningRange((px, py), cell, body)) continue;
+                }
                 if (bandit is not null && m.Hostile)
                 {
                     if (m.Variety?.Id == bandit.Variety)
@@ -90,7 +111,7 @@ public static partial class Game
                         continue;
                     }
                 }
-                if (think is not null && !think(id, m)) continue;
+                if (m.Asleep || think is not null && !think(id, m)) continue;
                 frame.PlanOne(id, m);
             }
             PlanMonsterSurround(player, plan, cadence, now, (px, py), blockers, frame.Askers, frame.DecoyChasers);

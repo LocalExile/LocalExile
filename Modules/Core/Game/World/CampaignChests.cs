@@ -710,8 +710,10 @@ public static class CampaignChests
         if (opened && def.Tier == ChestTier.Breakable) player.RemoveBlocker(chest.Id);
         // A chest is passed by what passes actors and chests (a Shield Charge's steps, 0x141a6f9b0 tests the Chest component
         // with 0x140149cd0): live 2026-12-08, a charge stopped at a cluster of crates the client went through.
+        // Plain Positioned bodies also let phasing/Cyclone walks pass (0x141e65ae0).
         else player.SetObjectBlocker(chest.Id, chest.X, chest.Y, 1,
-            actorOrChest: def.Components.Contains("Actor") || def.Components.Contains("Chest"));
+            actorOrChest: def.Components.Contains("Actor") || def.Components.Contains("Chest"),
+            collisionRadius: null, blocks: null, phased: true);
         shown.Add(chest.Id);
     }
 

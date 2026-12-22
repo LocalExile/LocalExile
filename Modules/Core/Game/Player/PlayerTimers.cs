@@ -13,6 +13,7 @@ public static partial class Game
     {
         int interval = Math.Max(1, (int)Math.Round(ms / (double)Program.FrameMs));
         Task pass = Task.CompletedTask;
+        Func<Task> run = () => work(player);
         InArea(player, a => a.Timers.Add(new AreaTimer
         {
             Interval = interval,
@@ -26,7 +27,7 @@ public static partial class Game
                 if (!pass.IsCompleted || !CurrentGameWork || player.LeavingArea || player.Paused
                     || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)
                     || needsWork?.Invoke() == false) return;
-                pass = AsPlayer(player, updates, () => work(player));
+                pass = AsPlayer(player, updates, run);
             },
             OnCancel = stopped,
             Owner = new EntityId(player.Id),
@@ -44,7 +45,7 @@ public static partial class Game
     static double FrameSeconds => Program.FrameMs / 1000.0;
 
     static long AreaDelayFrames(double seconds) =>
-        Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs));
+        Math.Max(1, (long)Math.Ceiling(Math.Max(0, seconds) * 1000 / Program.FrameMs - 1e-9));
 
     /// <summary>Runs <paramref name="work"/> once on the area's timers in <paramref name="seconds"/> (an effect's end).</summary>
     static void AfterSeconds(Player player, double seconds, Action work)

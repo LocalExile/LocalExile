@@ -70,7 +70,7 @@ public static partial class Game
             {
                 bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
                     ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
-                    : player.Character.LeagueQuestFlags.Contains(reqLqf);
+                    : player.Character.HasLeagueQuestFlag(reqLqf);
                 if (!hasFlag) continue;
             }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
@@ -144,6 +144,7 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
+        await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         player.TalkingTo = id;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
@@ -158,7 +159,7 @@ public static partial class Game
         {
             bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
             var shortcut = Npcs.ShortcutOf(npc.Npc, keys, Quests.Names(PlayerQuestFlags(player)),
-                usesLeagueFlags ? new HashSet<int>(player.Character.LeagueQuestFlags) : null);
+                usesLeagueFlags ? player.Character.LeagueQuestFlagsSnapshot() : null);
             if (shortcut is not null)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} npc {npc.Npc.Name} {(use.Ctrl ? "Ctrl + " : "")}{(use.Alt ? "Alt + " : "")}click: NPCTalk row {shortcut.Row} \"{shortcut.Option}\" ({shortcut.Category})");
@@ -191,8 +192,11 @@ public static partial class Game
             if (player.NpcFinishLeagueFlag is int finishLeague)
             {
                 player.NpcFinishLeagueFlag = null;
-                if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
+                if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
             }
+            // NPCTalk 534's world transitions (DiallaRapture -> 3, RaptureDevice/BeastSkinDoor* -> 2) run on this close
+            // only for the original speaker NPC.
+            await RunPendingTalk534(player, id);
             // The row's script decides what follows its talk: the next page, or the end of the dialogue.
             if (player.NpcTalkScript is { } script)
             {
@@ -214,7 +218,7 @@ public static partial class Game
         if (player.NpcFinishLeagueFlag is int pendingFinishLeague)
         {
             player.NpcFinishLeagueFlag = null;
-            if (!player.Character.LeagueQuestFlags.Contains(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
+            if (!player.Character.HasLeagueQuestFlag(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
         }
         player.NpcWindowOpen = false;
         player.InNpcTalk = false;
@@ -228,6 +232,7 @@ public static partial class Game
             ReturnToNpcList(player, id, NpcWindowCloseSeconds);
             return;
         }
+        await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         await Send(player, InstanceNpcs.Talk(0), "0x0084 object 0: npc dialogue closed (0x85)");
 
@@ -248,7 +253,7 @@ public static partial class Game
         if (npc is null || player.TalkingTo != id) return false;
         if (await GameEvents.ResolveNpcQuestConversation(player, id, npc) is bool handled) return handled;
         var flags = Quests.Names(PlayerQuestFlags(player));
-        var leagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? new HashSet<int>(player.Character.LeagueQuestFlags) : null;
+        var leagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? player.Character.LeagueQuestFlagsSnapshot() : null;
         var next = Npcs.NextConversationOf(npc.Npc, flags, player.AutomaticNpcTalkRows, leagueFlags, player.Pools.Level,
             item => Carries(player, item));
         if (next is null) return false;
@@ -294,7 +299,7 @@ public static partial class Game
         if (await BanditChoices.ChooseDialogue(player, id, npc, talk)) return;
         var flags = Quests.Names(PlayerQuestFlags(player));
         bool usesLeagueFlags = GameEvents.UsesNpcLeagueFlags(player, npc.Npc);
-        if (usesLeagueFlags ? talk.Available(flags, new HashSet<int>(player.Character.LeagueQuestFlags)) : talk.Available(flags))
+        if (usesLeagueFlags ? talk.Available(flags, player.Character.LeagueQuestFlagsSnapshot()) : talk.Available(flags))
             await RunNpcOption(player, id, npc, talk, usesLeagueFlags, onClick);
     }
 
@@ -338,7 +343,7 @@ public static partial class Game
                 if (player.NpcFinishLeagueFlag is int finishLeague)
                 {
                     player.NpcFinishLeagueFlag = null;
-                    if (!player.Character.LeagueQuestFlags.Contains(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
+                    if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
                 }
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
                 if (await GameEvents.AnyNpcOption(option)) return true;
@@ -370,7 +375,7 @@ public static partial class Game
     public static bool? LeagueRewardTaken(Player player, QuestRewardCatalog.Offer offer)
     {
         if (offer.TakenLeagueFlag is not int flag) return null;
-        return player.Character.LeagueQuestFlags.Contains(flag);
+        return player.Character.HasLeagueQuestFlag(flag);
     }
 
     // A quest's reward window (0xc0 and 0x87). False when the offer has nothing for this character, or was taken.
@@ -378,7 +383,7 @@ public static partial class Game
     {
         var rewardCatalog = QuestRewardCatalog.Load(hardMode: LeagueFor(player).HardMode, supportGems: LeagueFor(player).Rules.SupportGemRewards);
         if (rewardCatalog.Find(offer) is not { } rewardOffer) return false;
-        HashSet<int> leagueFlags = [.. player.Character.LeagueQuestFlags];
+        HashSet<int> leagueFlags = player.Character.LeagueQuestFlagsSnapshot();
         var allChoices = rewardCatalog.Choices(offer, player.Character.ClassRow);
         var unlockedChoices = allChoices
             .Where(c => c.RequiredLeagueFlag is not int req || leagueFlags.Contains(req))

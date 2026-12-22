@@ -52,7 +52,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   data the server sends (`data/areas-unavailable.txt`). They come with each league's server side, not with the
   generator:
   - Delve (82): the mine cells and biomes (`Delve_*`); the client needs the server's cell data.
-    An initial Delve_Main block, hub entrance and mine return gate now work with native generation and captured movement.
+    Delve_Main now embeds the Hub sub-area, Azurite1_Q intro, DelveMinerMine and native mine nodes with captured movement.
     The initial Crawler has attached wheels, engine idle and a torch; the hub's native equipment console is placed.
     Equipment and completed chart points/edges persist per account/league; each trip saves one destination and parks
     for manual selection. Unfinished trips reset on interruption/death.

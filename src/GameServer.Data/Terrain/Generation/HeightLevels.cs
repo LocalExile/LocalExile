@@ -117,9 +117,10 @@ sealed class HeightLevels(TileGrid grid, int offsetX, int offsetY, int width, in
         if (Entry(ox, oy) is not { } e)
         {
             // 0x14211e710.
-            foreach (var (dx, dy) in new[] { (0, 0), (0, 1), (1, 0), (1, 1) })
-                if (VertexDone(ox + dx, oy + dy) && Open(grid.Corner(ox + dx + offsetX, oy + dy + offsetY).Ground))
-                    AddDistinct(VertexHeight(ox + dx, oy + dy));
+            if (VertexDone(ox, oy) && Open(grid.Corner(ox + offsetX, oy + offsetY).Ground)) AddDistinct(VertexHeight(ox, oy));
+            if (VertexDone(ox, oy + 1) && Open(grid.Corner(ox + offsetX, oy + 1 + offsetY).Ground)) AddDistinct(VertexHeight(ox, oy + 1));
+            if (VertexDone(ox + 1, oy) && Open(grid.Corner(ox + 1 + offsetX, oy + offsetY).Ground)) AddDistinct(VertexHeight(ox + 1, oy));
+            if (VertexDone(ox + 1, oy + 1) && Open(grid.Corner(ox + 1 + offsetX, oy + 1 + offsetY).Ground)) AddDistinct(VertexHeight(ox + 1, oy + 1));
             return list;
         }
         var tile = e.Tile;
@@ -146,7 +147,7 @@ sealed class HeightLevels(TileGrid grid, int offsetX, int offsetY, int width, in
         }
         if (list.Count == 0)
         {
-            var key = tile.Key.Rotate(o);
+            var key = tile.RotatedKey(o);
             for (int s = 0; s < 4; s++)
             {
                 if (!Real(key.Edges[s])) continue;

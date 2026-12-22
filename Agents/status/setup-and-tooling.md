@@ -164,7 +164,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   `example`, `hello`, `bossloot` and `doubleexperience` were
   later removed; Waypoint installs mods. A release ships none.
   A mod reaches what a module reaches (the Gateway and Game are public; `depends` may name a module). `GameEvents` is
-  the shared hook system for modules and mods. `InstancePacks` lets them change an instance's packs before the draw.
+  the shared hook system for modules and mods. `ItemStackLimit` lets a mod change an item type's per-cell stack limit in
+  the player inventory and normal grid stash tabs without changing the catalogue's stack size for loot and rewards.
+  Stackable types with a Stack component only; both directions of stack limit are allowed (stacks above a lowered limit
+  stay until split or moved), while full-stack conversions, card sets, special stash tabs/lockers and generated
+  reward piles stay on catalogue sizes. Subscribers run before inventory/stash locks are taken, so they may read
+  another store without deadlocking.
+  `InstancePacks` lets them change an instance's packs before the draw.
   Changes to `DerivedStats`, pool, source and skill subscriptions refresh the affected player stats on the next frame.
   A mod runs in every league unless it requires listing. On unload the host releases its subscriptions and switches
   (`ChatRoutes.Use`, `ExchangeRateStore.Use`). `GameServer.Modding` is only
@@ -282,6 +288,7 @@ maintainer-only (`AGENTS.md`, contributors run local tests without committing th
 
 ## Tooling
 
+PerfBench measures [juiced T16 Lockstep frames](../docs/dev/performance.md#juiced-t16-lockstep) in process.
 PR hygiene checks the template, status entries and maintainer-only `tests/` policy, and flags possible unused methods.
 The Gateway suite checks save round-trips and framework invariants. Separate checks cover docs, SQL and protected files.
 See the [PR checks](../docs/dev/pr-checks.md) and [review checklist](../docs/dev/review-checklist.md).

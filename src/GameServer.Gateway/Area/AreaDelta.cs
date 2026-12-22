@@ -31,36 +31,76 @@ public sealed class AreaDelta(GameArea area)
 
     List<Record> records = [], held = [];
     readonly HashSet<uint> created = [];
-    readonly HashSet<(Player Player, uint Entity)> createdFor = [];
+    readonly Dictionary<uint, List<Player>> createdFor = [];
+    readonly Dictionary<uint, List<(List<Record> Queue, int Slot)>> actions = [];
+    int cancelled, cancelledHeld;
+
+    void CreatedFor(uint id, Player player)
+    {
+        if (!createdFor.TryGetValue(id, out var list)) createdFor[id] = list = [];
+        if (!list.Contains(player)) list.Add(player);
+    }
+
+    void Enqueue(List<Record> queue, Record record)
+    {
+        IndexAction(queue, queue.Count, record);
+        queue.Add(record);
+    }
+
+    void IndexAction(List<Record> queue, int slot, Record r)
+    {
+        if (r.Kind != Kind.World || r.Bytes.Length < 2
+            || (r.Bytes[0] << 8 | r.Bytes[1]) != GameServer.Core.Protocol.Instance.InstanceProtocol.ActionStartedId) return;
+        if (!actions.TryGetValue(r.Entity, out var slots)) actions[r.Entity] = slots = [];
+        slots.Add((queue, slot));
+    }
+
+    void Reindex()
+    {
+        actions.Clear();
+        for (int i = 0; i < records.Count; i++) IndexAction(records, i, records[i]);
+        for (int i = 0; i < held.Count; i++) IndexAction(held, i, held[i]);
+    }
+
+    void Compact()
+    {
+        if (cancelled > 0) records.RemoveAll(static r => r.Bytes is null);
+        if (cancelledHeld > 0) held.RemoveAll(static r => r.Bytes is null);
+        cancelled = cancelledHeld = 0;
+    }
     // Entities created for players alone (each one's quest view, a private ground item; a quest object with a fixed id may
     // be in several players' views): every record about them is their viewers' only.
     readonly Dictionary<uint, List<Player>> viewers = [];
+    int viewerCount;
 
     /// <summary>The player a record about a private entity goes to when <paramref name="sender"/> made it: the sender when
     /// it is one of its viewers (null otherwise: the record goes to each viewer).</summary>
     public Player? ViewerOf(uint entity, Player sender)
     {
+        if (Volatile.Read(ref viewerCount) == 0) return null;
         lock (viewers) return viewers.TryGetValue(entity, out var those) && those.Contains(sender) ? sender : null;
     }
 
     internal bool CanReplay(uint entity, Player player)
     {
+        if (Volatile.Read(ref viewerCount) == 0) return true;
         lock (viewers) return !viewers.TryGetValue(entity, out var those) || those.Contains(player);
     }
 
-    public int Count => records.Count;
+    public int Count => records.Count - cancelled;
 
     /// <summary>Whether this frame's undrained records already contain a create for <paramref name="entity"/>
     /// that will be written to <paramref name="player"/> when this frame ends.</summary>
     public bool HasCreateFor(uint entity, Player player) =>
-        createdFor.Contains((player, entity))
+        createdFor.GetValueOrDefault(entity)?.Contains(player) == true
         || (created.Contains(entity) && records.Any(r => r.Kind == Kind.Create && r.Entity == entity && r.For(player)));
 
     /// <summary>Remove a shared object even when its replay was sent only to individual joining players.</summary>
     public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null)
     {
         area.AssertOwner();
-        lock (viewers) viewers.Remove(entity);
+        if (Volatile.Read(ref viewerCount) != 0)
+            lock (viewers) { if (viewers.Remove(entity)) Volatile.Write(ref viewerCount, viewers.Count); }
         Add(entity, bytes, log, Kind.Remove);
     }
 
@@ -70,7 +110,7 @@ public sealed class AreaDelta(GameArea area)
         area.AssertOwner();
         var bytes = GameServer.Core.Protocol.Instance.InstanceProtocol.RemoveObject(entity, uint.MaxValue, 0);
         var record = new Record(entity, bytes, log, WorldOrder.Last, Kind.Hide, Only: viewer);
-        if (!HoldForCreate(record)) records.Add(record);
+        if (!HoldForCreate(record)) Enqueue(records, record);
     }
 
     /// <summary>Forgets a departed player from every private-entity viewer list and purges any pending <see cref="Record.Only"/>
@@ -79,22 +119,31 @@ public sealed class AreaDelta(GameArea area)
     public void RemoveViewer(Player player)
     {
         List<uint>? empty = null;
-        lock (viewers)
+        if (Volatile.Read(ref viewerCount) != 0)
         {
-            foreach (var (entity, list) in viewers)
+            lock (viewers)
             {
-                if (list.Remove(player) && list.Count == 0)
-                    (empty ??= []).Add(entity);
+                foreach (var (entity, list) in viewers)
+                {
+                    if (list.Remove(player) && list.Count == 0)
+                        (empty ??= []).Add(entity);
+                }
+                if (empty is not null)
+                {
+                    foreach (uint entity in empty) viewers.Remove(entity);
+                    Volatile.Write(ref viewerCount, viewers.Count);
+                }
             }
-            if (empty is not null)
-                foreach (uint entity in empty) viewers.Remove(entity);
         }
         // A disconnect has no Remove record. Retire components when the last private view vanishes.
         if (empty is not null)
             foreach (uint entity in empty) RemoveComponents(entity);
+        Compact();
         records.RemoveAll(r => ReferenceEquals(r.Only, player));
         held.RemoveAll(r => ReferenceEquals(r.Only, player));
-        if (createdFor.Count > 0) createdFor.RemoveWhere(entry => ReferenceEquals(entry.Player, player));
+        foreach (var (id, list) in createdFor)
+            if (list.Remove(player) && list.Count == 0) createdFor.Remove(id);
+        Reindex();
     }
 
     /// <summary>Discards undelivered frame delta records once no client remains in the area (for example when a player
@@ -102,6 +151,8 @@ public sealed class AreaDelta(GameArea area)
     /// replayed cleanly via Join on re-entry instead of delivering stale departure records to the next entrant.</summary>
     public void DiscardPending()
     {
+        actions.Clear();
+        cancelled = cancelledHeld = 0;
         records.Clear();
         held.Clear();
         created.Clear();
@@ -127,11 +178,15 @@ public sealed class AreaDelta(GameArea area)
         {
             lock (viewers)
             {
-                if (!viewers.TryGetValue(record.Entity, out var those)) viewers[record.Entity] = those = [];
+                if (!viewers.TryGetValue(record.Entity, out var those))
+                {
+                    viewers[record.Entity] = those = [];
+                    Volatile.Write(ref viewerCount, viewers.Count);
+                }
                 if (!those.Contains(owner)) those.Add(owner);
             }
         }
-        else if (record.Only is null && record.Entity != 0)
+        else if (record.Only is null && record.Entity != 0 && Volatile.Read(ref viewerCount) != 0)
         {
             Player[]? snapshot;
             lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
@@ -143,20 +198,20 @@ public sealed class AreaDelta(GameArea area)
             }
         }
         bool stillViewed = false;
-        if (record.Kind == Kind.Remove && record.Only is { } gone)
+        if (record.Kind == Kind.Remove && record.Only is { } gone && Volatile.Read(ref viewerCount) != 0)
         {
             lock (viewers)
                 if (viewers.TryGetValue(record.Entity, out var left))
                 {
                     left.Remove(gone);
-                    if (left.Count == 0) viewers.Remove(record.Entity);
+                    if (left.Count == 0) { viewers.Remove(record.Entity); Volatile.Write(ref viewerCount, viewers.Count); }
                     else stillViewed = true;
                 }
         }
         area.Objects.Written(record);
         if (record.Kind == Kind.Create)
         {
-            if (record.Only is { } only) createdFor.Add((only, record.Entity));
+            if (record.Only is { } only) CreatedFor(record.Entity, only);
             else created.Add(record.Entity);
         }
         // An object removed takes its components with it (its id may come back as another object).
@@ -172,39 +227,39 @@ public sealed class AreaDelta(GameArea area)
         // created in this frame that would be applied before that goes in the next frame.
         else if (record.Kind != Kind.Message && record.Order.CompareTo(WorldOrder.Last) < 0 && HoldForCreate(record))
             return;
-        records.Add(record);
+        Enqueue(records, record);
     }
 
     bool HoldForCreate(Record record)
     {
         if (created.Contains(record.Entity))
         {
-            held.Add(record);
+            Enqueue(held, record);
             return true;
         }
-        if (createdFor.Count == 0) return false;
+        if (!createdFor.TryGetValue(record.Entity, out var recipients)) return false;
         if (record.Only is { } only)
         {
-            if (!createdFor.Contains((only, record.Entity))) return false;
-            held.Add(record);
+            if (!recipients.Contains(only)) return false;
+            Enqueue(held, record);
             return true;
         }
         Player? match = null;
         int matches = 0;
-        foreach (var (player, entity) in createdFor)
+        foreach (var player in recipients)
         {
-            if (entity != record.Entity || ReferenceEquals(record.Except, player)) continue;
+            if (ReferenceEquals(record.Except, player)) continue;
             match = player;
             if (++matches > 1) break;
         }
         if (matches == 0) return false;
         if (matches == 1 && record.Except is null)
         {
-            held.Add(record with { Only = match });
-            records.Add(record with { Except = match });
+            Enqueue(held, record with { Only = match });
+            Enqueue(records, record with { Except = match });
             return true;
         }
-        held.Add(record);
+        Enqueue(held, record);
         return true;
     }
 
@@ -238,21 +293,26 @@ public sealed class AreaDelta(GameArea area)
     public void DiscardActions(uint entity)
     {
         area.AssertOwner();
-        static bool IsActionFor(Record r, uint id) =>
-            r.Entity == id && r.Kind == Kind.World && r.Bytes.Length >= 2
-            && (r.Bytes[0] << 8 | r.Bytes[1]) == GameServer.Core.Protocol.Instance.InstanceProtocol.ActionStartedId;
-        records.RemoveAll(r => IsActionFor(r, entity));
-        held.RemoveAll(r => IsActionFor(r, entity));
+        if (!actions.Remove(entity, out var slots)) return;
+        // Only this generation's existing slots. New actions under the same id start a new list.
+        foreach (var (queue, slot) in slots)
+        {
+            queue[slot] = default;
+            if (ReferenceEquals(queue, records)) cancelled++;
+            else cancelledHeld++;
+        }
     }
 
     /// <summary>The frame's records, taken for its end; what waited for a create of this frame starts the next.</summary>
     public IReadOnlyList<Record> Take()
     {
+        Compact();
         var taken = records;
         records = held;
         held = [];
         created.Clear();
         createdFor.Clear();
+        Reindex();
         return taken;
     }
 
@@ -260,6 +320,7 @@ public sealed class AreaDelta(GameArea area)
     /// is not due this frame stays queued for its next frame instead of being dropped.</summary>
     public IReadOnlyList<Record> Take(IReadOnlyList<Player> dueMembers)
     {
+        Compact();
         bool anyDeferred = false;
         for (int i = 0; i < records.Count; i++)
         {
@@ -282,7 +343,7 @@ public sealed class AreaDelta(GameArea area)
             if (record.Only is { } target && !Contains(dueMembers, target))
             {
                 nextRecords.Add(record);
-                if (record.Kind == Kind.Create) createdFor.Add((target, record.Entity));
+                if (record.Kind == Kind.Create) CreatedFor(record.Entity, target);
             }
             else
             {
@@ -297,15 +358,16 @@ public sealed class AreaDelta(GameArea area)
         }
         records = nextRecords;
         held = nextHeld;
+        Reindex();
         return taken;
     }
 
     bool StillWaitingForDeferredCreate(Record record)
     {
-        if (createdFor.Count == 0) return false;
-        if (record.Only is { } only) return createdFor.Contains((only, record.Entity));
-        foreach (var (player, entity) in createdFor)
-            if (entity == record.Entity && !ReferenceEquals(record.Except, player)) return true;
+        if (!createdFor.TryGetValue(record.Entity, out var recipients)) return false;
+        if (record.Only is { } only) return recipients.Contains(only);
+        foreach (var player in recipients)
+            if (!ReferenceEquals(record.Except, player)) return true;
         return false;
     }
 

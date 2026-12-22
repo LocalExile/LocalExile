@@ -1387,7 +1387,7 @@ static partial class Sirus
                     if (!g.Monster.Dead && Inside(g.Monster.Walk.Position(now)))
                         GolemTakeHitLocked(p, g, actor, caster, ma, now, area: true);
                 if (p.PlayerLife == 0 || !Inside(p.Walk.Position(now))) return null;
-                outcome = CommitMonsterHitLocked(p, actor, caster, attack, now, p.Walk.Position(now), hit.To, false, p.NextActionSequence());
+                outcome = CommitMonsterHitLocked(p, actor, caster, attack, now, p.Walk.Position(now), hit.To, false, p.NextActionSequence(), areaHit: true);
                 return outcome?.HitPacket;
             });
             if (outcome is not null) await PresentMonsterHit(p, actor, outcome);

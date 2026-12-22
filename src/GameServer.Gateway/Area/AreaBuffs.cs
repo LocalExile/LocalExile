@@ -6,12 +6,18 @@ using GameServer.Core.Protocol.Instance;
 /// the fields the message carries. U68 is the client's f32 duration in seconds (raw bits), F6c its countdown rate. Tag is
 /// the server's alone (a game enum's value): two buffs of one row from one source (the client keeps them as two instances).
 /// KeepInstance (the server's too): a new duration updates the instance in place, its clock running on (Winter Orb's stages).
+/// ReplaceOnRefresh: a KeepInstance buff whose duration is refreshed (Static Strike) rebuilds the same instance in place.
 /// </summary>
 public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, IReadOnlyList<uint>? Values = null,
     uint? U68 = null, float? F6c = null, ushort? Visual = null, (ushort Id, ushort Action)? ActiveSkill = null,
     bool AuraSource = false, byte? DisplayState = null, ushort? Stacks = null, ushort? U82 = null, IReadOnlyList<uint>? List = null,
     ushort Tag = 0, bool KeepInstance = false)
 {
+    /// <summary>A KeepInstance buff whose duration is refreshed (Static Strike) rebuilds the same instance in place.</summary>
+    public bool ReplaceOnRefresh { get; init; }
+    /// <summary>The server's alone: how fast the entity's own debuff expiry rate (Temporal Chains) makes the client count
+    /// U68 down, so the buff lasts here as long as it shows there.</summary>
+    public double ExpiryRate { get; init; } = 1;
     /// <summary>Aura source radius in grid cells (wire byte, clamped to >= 1 when <see cref="AuraSource"/> is set).</summary>
     public byte AuraRadius { get; init; } = 1;
     /// <summary>Aura source target filter mask (e.g. <c>0x203</c> ally/self, <c>0x4004</c> enemy, <c>0x20202</c> banner).</summary>
@@ -25,10 +31,11 @@ public sealed record Buff(ushort Row, uint Source = 0, ushort SourceSkill = 0, I
 
     /// <summary>The same buff, its countdown aside (a re-statement that computed its remaining time again).</summary>
     public bool SameBesidesDuration(Buff other) => Row == other.Row && Source == other.Source && SourceSkill == other.SourceSkill
-        && F6c == other.F6c && Visual == other.Visual && ActiveSkill == other.ActiveSkill
+        && F6c == other.F6c && ExpiryRate == other.ExpiryRate && Visual == other.Visual && ActiveSkill == other.ActiveSkill
         && AuraSource == other.AuraSource && DisplayState == other.DisplayState && Stacks == other.Stacks && U82 == other.U82
         && Tag == other.Tag && AuraRadius == other.AuraRadius && AuraFilter == other.AuraFilter
         && AuraExtra8 == other.AuraExtra8 && AuraExtra16 == other.AuraExtra16
+        && KeepInstance == other.KeepInstance && ReplaceOnRefresh == other.ReplaceOnRefresh
         && (Values ?? []).SequenceEqual(other.Values ?? []) && (List ?? []).SequenceEqual(other.List ?? []);
 
     /// <summary>The client's u68: a countdown of this many seconds from the instance's creation.</summary>
@@ -186,8 +193,8 @@ public sealed class AreaBuffs(GameArea area)
             writtenByEntity.Remove(key.Entity);
     }
 
-    /// <summary>The next buff instance of the area, for every entity in it. It wraps back to 1 below the monster ailments'
-    /// fixed instances (MonsterElementalAilments.FirstInstance) and never hands out 0.</summary>
+    /// <summary>The next buff instance of the area, for every entity in it. It wraps back to 1 below the range
+    /// kept free since MonsterElementalAilments.FirstInstance and never hands out 0.</summary>
     public ushort Next
     {
         get { lock (gate) return next; }
@@ -466,7 +473,8 @@ public sealed class AreaBuffs(GameArea area)
             if (double.IsFinite(entry.Ends)) expiries.Enqueue((key, entry.Instance), entry.Ends);
     }
 
-    static double CountdownRate(Buff buff) => buff.F6c is > 0 and var rate ? rate : 1;
+    static double CountdownRate(Buff buff) => (buff.F6c is > 0 and var rate ? rate : 1)
+        * (buff.ExpiryRate is > 0 and < double.PositiveInfinity and var expiry ? expiry : 1);
 
     public void Publish()
     {
@@ -519,7 +527,13 @@ public sealed class AreaBuffs(GameArea area)
                     // restarting its countdown and updating Values without RemoveBuff+AddBuff churn or icon flicker.
                     // KeepInstance leaves bit 6 clear so Winter Orb / Cyclone / Rampage keep their running countdown clock.
                     bool valuesChanged = had && !(was.Entry.Snapshot.Values ?? []).SequenceEqual(buff.Values ?? []);
-                    bool replace = had && (timed || was.Entry.Snapshot.U68 is not null || valuesChanged) && !buff.KeepInstance;
+                    // KeepInstance normally leaves bit 6 clear so the client keeps its running countdown clock (Winter Orb,
+                    // Cyclone, Rampage). A refresh that updates SourceSkill (Static Strike's new sequence) or explicitly
+                    // refreshes a KeepInstance buff (Static Strike's repeat) rebuilds the existing instance in place with
+                    // replace=true, as retail does, instead of duplicating or clearing.
+                    bool sourceSkillChanged = had && was.Entry.Snapshot.SourceSkill != buff.SourceSkill;
+                    bool replace = had && (timed || was.Entry.Snapshot.U68 is not null || valuesChanged)
+                        && (!buff.KeepInstance || sourceSkillChanged || buff.ReplaceOnRefresh);
                     ushort instance = had ? was.Instance : Take(entity);
                     double ends = buff.U68 is uint u68 ? now + BitConverter.UInt32BitsToSingle(u68) / CountdownRate(buff)
                         : double.PositiveInfinity;

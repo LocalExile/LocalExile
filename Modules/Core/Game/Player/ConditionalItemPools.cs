@@ -35,11 +35,14 @@ public static partial class Game
         ItemConditionFlags(player, now, activeItems, out reservationSnapshot, wardNow: now);
 
     static IReadOnlyDictionary<string, bool> ItemConditionFlags(Player player, double now,
-        IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow)
+        IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow,
+        IReadOnlySet<string>? recent = null)
     {
         // The active items are worked out once: every check below would otherwise ask each worn item again.
-        activeItems = activeItems?.ToArray() ?? EquipmentForStats(player)
+        var equipment = EquipmentForStats(player);
+        var active = activeItems as Item[] ?? activeItems?.ToArray() ?? equipment
             .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
+        activeItems = active;
         var ailments = player.ElementalAilments.Snapshot(now);
         bool frozen = ailments.Freeze || VaalArcticArmourActive(player, now);
         var leech = LeechOf(player).Active(now);
@@ -50,7 +53,8 @@ public static partial class Game
             + PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false)
             + CooldownTriggerReservation(player, life: false);
         int manaReserved = (int)Math.Min(player.Pools.Mana, Math.Min(int.MaxValue, manaRequired));
-        var lowLifeSources = SelfCurseConditionInputs(player, activeItems, conditionTime: now);
+        recent ??= player.RecentEvents.SnapshotUntracked(now);
+        var lowLifeSources = SelfCurseConditionInputs(player, activeItems, conditionTime: now, recent: recent);
         bool lowLife = alive && CriticalOnLowLife(player, lowLifeSources);
         var physicalAegis = PhysicalAegisStatus(player, now);
         string stance = StanceCatalog.Selected(player.Auras.Values);
@@ -60,59 +64,61 @@ public static partial class Game
         bool catsStealth = catAspect && player.Reservations.Cat == ReservationState.CatPhase.Stealth;
         bool catsAgility = catAspect && player.Reservations.Cat == ReservationState.CatPhase.Agility;
         var fortification = EvaluateFortificationLocked(player, now, lowLifeSources).Value;
-        var flags = new ConditionFlags
-        {
-            [RecentSavageHitItemFlag] = alive && !player.Closed && !player.LeavingArea
-                && player.RecentEvents.Happened(StatConditions.TakenSavageHit, now),
-            [RecentlyDamagedByHitItemFlag] = alive && !player.Closed && !player.LeavingArea
-                && player.RecentEvents.Happened(DamagedByHitEvent, now),
-            ["_while_on_full_life"] = CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, lowLifeSources),
-            ["_while_on_low_life"] = lowLife,
-            ["_while_not_low_life"] = alive && !lowLife,
-            ["_while_not_on_low_life"] = alive && !lowLife,
-            // Without a Mana pool (Blood Magic) the player is neither on full nor on low Mana.
-            ["_while_on_full_mana"] = alive && player.Pools.Mana > 0 && player.PlayerMana >= player.Pools.Mana,
-            ["_while_no_life_is_reserved"] = lifeReservation.Reserved == 0,
-            ["_while_no_mana_reserved"] = manaReserved == 0,
-            ["_while_on_low_mana"] = alive && player.Pools.Mana > 0 && (long)player.PlayerMana * 2 <= player.Pools.Mana,
-            ["_while_not_low_mana"] = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana),
-            ["_while_not_on_low_mana"] = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana),
-            ["_while_on_full_energy_shield"] = alive && player.EnergyShield.Full,
-            ["_while_es_full"] = alive && player.EnergyShield.Full,
-            ["_on_full_energy_shield"] = alive && player.EnergyShield.Full,
-            ["_while_no_energy_shield"] = player.EnergyShield.Current == 0,
-            ["_when_currently_has_no_energy_shield"] = player.EnergyShield.Current == 0,
-            ["_while_dead"] = !alive,
-            [HaveEnergyShieldCondition] = alive && player.EnergyShield.Current > 0,
-            ["_while_moving"] = moving, ["_while_stationary"] = !moving, ["_while_not_moving"] = !moving,
-            ["_while_phasing"] = player.IsPhasing,
-            [DuringSoulGainPrevention] = alive && player.VaalPreventionUntil > VaalResourceTime(player),
-            ["_while_affected_by_elusive"] = player.IsElusive,
-            ["_while_elusive"] = player.IsElusive,
-            ["_while_you_have_elusive"] = player.IsElusive,
-            ["_while_not_ignited_frozen_shocked"] = !ailments.Ignite && !frozen && ailments.Shock == 0,
-            ["_while_ignited"] = ailments.Ignite, ["_while_you_are_ignited"] = ailments.Ignite,
-            [BurningItemCondition] = alive && (ailments.Ignite
-                || player.RighteousFire is { } rf && RighteousFireOwnerCurrentLocked(player, rf)
-                || FlameTouchedActive(player)),
-            ["_while_chilled"] = ailments.Chill > 0,
-            ["_while_chilled_or_frozen"] = ailments.Chill > 0 || frozen,
-            ["_while_frozen"] = frozen, ["_while_shocked"] = ailments.Shock > 0,
-            ["_while_do_not_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) == 0,
-            ["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
-                && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0,
-            ["_while_fortified"] = fortification.Current > 0,
-            [StatConditions.MaximumFortification] = fortification.Maximum > 0 && fortification.Current == fortification.Maximum,
-            ["_while_life_leeching"] = alive && leech.Life,
-            ["_while_mana_leeching"] = alive && leech.Mana,
-            ["_while_energy_shield_leeching"] = alive && leech.EnergyShield,
-            ["_while_leeching_energy_shield"] = alive && leech.EnergyShield,
-            ["_while_es_leeching"] = alive && leech.EnergyShield,
-            ["_while_leeching"] = alive && (leech.Life || leech.Mana || leech.EnergyShield),
-        };
-        var activeRings = activeItems?.ToArray() ?? EquipmentForStats(player)
-            .Where(e => !IsInactive(player, e.Item.Id)).Select(e => e.Item.Item).ToArray();
-        foreach (var (key, value) in ConditionalRings(EquipmentForStats(player), activeRings, ItemsFor(player).Mods).Flags) flags[key] = value;
+        var cache = ItemFlagsOf.GetOrCreateValue(player);
+        var flags = cache.Rent();
+        flags[RecentSavageHitItemFlag] = alive && !player.Closed && !player.LeavingArea
+            && player.RecentEvents.Happened(StatConditions.TakenSavageHit, now);
+        flags[RecentlyDamagedByHitItemFlag] = alive && !player.Closed && !player.LeavingArea
+            && player.RecentEvents.Happened(DamagedByHitEvent, now);
+        flags["_while_on_full_life"] = CountsAsFullLife(player.PlayerLife, player.PlayerMaxLife, lowLifeSources);
+        flags["_while_on_low_life"] = lowLife;
+        flags["_while_not_low_life"] = alive && !lowLife;
+        flags["_while_not_on_low_life"] = alive && !lowLife;
+        // Without a Mana pool (Blood Magic) the player is neither on full nor on low Mana.
+        flags["_while_on_full_mana"] = alive && player.Pools.Mana > 0 && player.PlayerMana >= player.Pools.Mana;
+        flags["_while_no_life_is_reserved"] = lifeReservation.Reserved == 0;
+        flags["_while_no_mana_reserved"] = manaReserved == 0;
+        flags["_while_on_low_mana"] = alive && player.Pools.Mana > 0 && (long)player.PlayerMana * 2 <= player.Pools.Mana;
+        flags["_while_not_low_mana"] = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana);
+        flags["_while_not_on_low_mana"] = alive && (player.Pools.Mana == 0 || (long)player.PlayerMana * 2 > player.Pools.Mana);
+        flags["_while_on_full_energy_shield"] = alive && player.EnergyShield.Full;
+        flags["_while_es_full"] = alive && player.EnergyShield.Full;
+        flags["_on_full_energy_shield"] = alive && player.EnergyShield.Full;
+        flags["_while_no_energy_shield"] = player.EnergyShield.Current == 0;
+        flags["_when_currently_has_no_energy_shield"] = player.EnergyShield.Current == 0;
+        flags["_while_dead"] = !alive;
+        flags[HaveEnergyShieldCondition] = alive && player.EnergyShield.Current > 0;
+        flags["_while_moving"] = moving;
+        flags["_while_stationary"] = !moving;
+        flags["_while_not_moving"] = !moving;
+        flags["_while_phasing"] = player.IsPhasing;
+        flags[DuringSoulGainPrevention] = alive && player.VaalPreventionUntil > VaalResourceTime(player);
+        flags["_while_affected_by_elusive"] = player.IsElusive;
+        flags["_while_elusive"] = player.IsElusive;
+        flags["_while_you_have_elusive"] = player.IsElusive;
+        flags["_while_not_ignited_frozen_shocked"] = !ailments.Ignite && !frozen && ailments.Shock == 0;
+        flags["_while_ignited"] = ailments.Ignite;
+        flags["_while_you_are_ignited"] = ailments.Ignite;
+        flags[BurningItemCondition] = alive && (ailments.Ignite
+            || player.RighteousFire is { } rf && RighteousFireOwnerCurrentLocked(player, rf)
+            || FlameTouchedActive(player));
+        flags["_while_chilled"] = ailments.Chill > 0;
+        flags["_while_chilled_or_frozen"] = ailments.Chill > 0 || frozen;
+        flags["_while_frozen"] = frozen;
+        flags["_while_shocked"] = ailments.Shock > 0;
+        flags["_while_do_not_have_iron_reflexes"] = lowLifeSources.GetValueOrDefault(Stat.KeystoneIronReflexes) == 0;
+        flags["_while_blinded"] = alive && player.ResourceEffectsState is ResourceEffectsState blindOwner
+            && ResourceEffectsCurrent(player, blindOwner) && blindOwner.PlayerBlind.Read(now).Less > 0;
+        flags["_while_fortified"] = fortification.Current > 0;
+        flags[StatConditions.MaximumFortification] = fortification.Maximum > 0 && fortification.Current == fortification.Maximum;
+        flags["_while_life_leeching"] = alive && leech.Life;
+        flags["_while_mana_leeching"] = alive && leech.Mana;
+        flags["_while_energy_shield_leeching"] = alive && leech.EnergyShield;
+        flags["_while_leeching_energy_shield"] = alive && leech.EnergyShield;
+        flags["_while_es_leeching"] = alive && leech.EnergyShield;
+        flags["_while_leeching"] = alive && (leech.Life || leech.Mana || leech.EnergyShield);
+        var gear = cache.EquipmentFlags(equipment, active, ItemsFor(player));
+        foreach (var (key, value) in gear.Rings) flags[key] = value;
         flags["_while_you_have_fortify"] = flags["_while_fortified"];
         flags[StatConditions.UsingPride] = reservationSnapshot.Auras.Any(static aura => aura.EffectId == "Pride");
         int pStr = player.Pools.Strength, pDex = player.Pools.Dexterity, pInt = player.Pools.Intelligence;
@@ -177,8 +183,7 @@ public static partial class Game
         flags["_if_golem_summoned_in_past_8_seconds"] =
             GolemSummonedInPastEightSeconds(player, AreaTime(player));
         flags["_if_havent_summoned_totem_in_past_2_seconds"] =
-            !(player.RecentEvents.LastWindow(StatConditions.SummonedTotem) is { } totemWindow
-                && now >= totemWindow.From && now - totemWindow.From < 2.0);
+            !player.RecentEvents.Happened(TotemSummonedInPastTwoSeconds, now);
         flags["_in_blood_stance"] = flags["_while_in_blood_stance"] = blood;
         flags["_in_sand_stance"] = flags["_while_in_sand_stance"] = sand;
         flags["_if_changed_stance_recently"] = flags["_while_changed_stance_recently"] = changedStance;
@@ -211,20 +216,77 @@ public static partial class Game
             SetChargeConditionFlags(flags, type, charges.Effective(type), limits.Minimum, limits.Maximum,
                 charges.Converted(type), alive, ChargeScaling.CountsAsMaximum(type, observed));
         }
-        var equipmentFlags = QualifiedEquipmentItemFlags(flags, EquipmentForStats(player), ItemsFor(player), activeRings);
+        foreach (var (key, value) in gear.Conditions) flags[key] = value;
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
-            RequalifyHerEmbrace(player, equipmentFlags, activeItems, lowLifeSources), lowLifeSources, activeItems), lowLifeSources, activeItems);
-        var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, player.RecentEvents.Snapshot(now),
+            RequalifyHerEmbrace(player, flags, activeItems, lowLifeSources), lowLifeSources, activeItems), lowLifeSources, activeItems);
+        var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, recent,
             StatConditions.AuraSet(AffectingAuras(player).Select(a => a.EffectId)), now);
-        // Sealed: whoever keeps it may pass it to a requalifying step again, which must copy it then.
-        if (result is ConditionFlags own) own.Open = false;
-        return result;
+        return result is ConditionFlags own ? cache.Seal(own) : result;
     }
 
     /// <summary>The flags one lookup builds (ItemConditionFlags): its requalifying steps set theirs in it while it is open,
     /// instead of each copying all ~170 (8 MB a second of a busy instance's 40, PerfBench busy 2026-11-20).</summary>
     static readonly (string When, string While)[] WhenFlags = [.. new[] { "_on_full_life", "_on_low_life", "_not_on_low_life",
         "_on_full_mana", "_on_low_mana" }.Select(state => ("_when" + state, "_while" + state))];
+
+    static readonly RuleTable<Player, ItemFlagCache> ItemFlagsOf = new();
+
+    sealed record EquipmentFlagsSnapshot(ItemCatalog Catalog, long Revision, (byte Row, Item Item)[] Equipment,
+        Item[] Active, KeyValuePair<string, bool>[] Rings, KeyValuePair<string, bool>[] Conditions)
+    {
+        public bool Matches(IReadOnlyList<(byte Row, InventoryItem Item)> equipment, Item[] active, ItemCatalog catalog)
+        {
+            if (!ReferenceEquals(Catalog, catalog) || Revision != catalog.Revision
+                || Equipment.Length != equipment.Count || Active.Length != active.Length) return false;
+            for (int i = 0; i < active.Length; i++)
+                if (!ReferenceEquals(Active[i], active[i])) return false;
+            for (int i = 0; i < equipment.Count; i++)
+                if (Equipment[i].Row != equipment[i].Row || !ReferenceEquals(Equipment[i].Item, equipment[i].Item.Item))
+                    return false;
+            return true;
+        }
+    }
+
+    // Only pure equipment facts can skip evaluation. Timer, charge and resource checks still run on every lookup.
+    sealed class ItemFlagCache
+    {
+        volatile EquipmentFlagsSnapshot? gear;
+        volatile ConditionFlags? published;
+        ConditionFlags? spare;
+
+        public EquipmentFlagsSnapshot EquipmentFlags(IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
+            Item[] active, ItemCatalog catalog)
+        {
+            if (gear is { } previous && previous.Matches(equipment, active, catalog)) return previous;
+            return gear = new(catalog, catalog.Revision, [.. equipment.Select(e => (e.Row, e.Item.Item))], [.. active],
+                [.. ConditionalRings(equipment, active, catalog.Mods).Flags],
+                [.. QualifiedEquipmentItemFlags(new ConditionFlags(), equipment, catalog, active)]);
+        }
+
+        public ConditionFlags Rent() => Interlocked.Exchange(ref spare, null) ?? new();
+
+        // Published maps can outlive this lookup. Recycle only a duplicate that never escaped, even on reentry.
+        public ConditionFlags Seal(ConditionFlags next)
+        {
+            if (published is { } previous && SameFlags(previous, next))
+            {
+                next.Clear();
+                Interlocked.Exchange(ref spare, next);
+                return previous;
+            }
+            next.Open = false;
+            return published = next;
+        }
+
+        static bool SameFlags(ConditionFlags previous, ConditionFlags next)
+        {
+            if (previous.Count != next.Count) return false;
+            var prior = previous.GetEnumerator();
+            foreach (var pair in next)
+                if (!prior.MoveNext() || pair.Key != prior.Current.Key || pair.Value != prior.Current.Value) return false;
+            return true;
+        }
+    }
 
     sealed class ConditionFlags() : Dictionary<string, bool>(256)
     {
@@ -240,10 +302,16 @@ public static partial class Game
             foreach (var (key, value) in changes) building[key] = value;
             return building;
         }
+        var recorded = flags as ReadFlags;
         Dictionary<string, bool>? copy = null;
         foreach (var (key, value) in changes)
-            if (copy is not null) copy[key] = value;
-            else if (!flags.TryGetValue(key, out bool had) || had != value) (copy = new(flags))[key] = value;
+        {
+            if (copy is not null) { copy[key] = value; continue; }
+            bool same = recorded is not null
+                ? recorded.TryGetValueUnrecorded(key, out bool had) && had == value
+                : flags.TryGetValue(key, out had) && had == value;
+            if (!same) (copy = recorded is not null ? recorded.CopyUnrecorded() : new(flags))[key] = value;
+        }
         return copy ?? flags;
     }
 
@@ -410,7 +478,7 @@ public static partial class Game
     }
 
     static bool IsConditionalPoolStat(uint id, string name) =>
-        StatConditions.Of(name, default) != StatConditions.State.None
+        StatConditions.Of(id, name, default) != StatConditions.State.None
         || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
         || OwnedCountItemStats.IsCoefficient(id)
         || IsFlaggedItemStat(id)
@@ -657,10 +725,21 @@ public static partial class Game
             && before.Inactive.SetEquals(current.Inactive)
             && before.Sources.Count == current.Sources.Count
             && before.Sources.All(p => current.Sources.TryGetValue(p.Key, out int value) && value == p.Value))) return false;
-        player.Pools = PoolsFor(player, player.Pools.Level);
+        var oldPools = player.Pools;
+        var pools = PoolsFor(player, player.Pools.Level);
+        bool poolsChanged = !oldPools.Equals(pools);
+        if (poolsChanged) player.Pools = pools;
         player.ApplyMovementSpeed();
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
-        player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+        if (poolsChanged)
+        {
+            // Inside the stat graph auras are repriced right after the step (PlayerStatsUpdated); only the pools' own
+            // reservation total is needed here, not a synchronous own-aura reconciliation through stale skills.
+            uint unreserved = StatGraph.InRule
+                ? (uint)Math.Max(0, (int)pools.Mana - ReservedManaFor(player, pools))
+                : (uint)UnreservedMana(player);
+            player.PlayerMana = Math.Min(player.PlayerMana, unreserved);
+        }
         state.Revision++;
         return true;
     }

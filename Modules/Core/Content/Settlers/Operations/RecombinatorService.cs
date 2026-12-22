@@ -273,24 +273,31 @@ public sealed class RecombinatorService(IOperationsHost host)
             byte srcRow = move.IsOutputInventory ? PlayerInventories.RecombinatorOutput : PlayerInventories.RecombinatorInput;
             InventoryItem? removed = null;
             IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
+            var prefetched = inv.Items(srcRow).FirstOrDefault(i => i.Id == move.ItemId);
+            (int Limit, int FullLimit)? prefetchLimits = prefetched is null ? null : PlayerInventories.ResolveStackLimits(prefetched.Item, ShapeOf);
 
             lock (GateFor(player))
             {
                 var srcItem = inv.Items(srcRow).FirstOrDefault(i => i.Id == move.ItemId);
                 if (srcItem is null || inv.IsOffered(srcItem.Id)) return true;
+                if (prefetched is null || prefetchLimits is not { } srcLimits
+                    || srcItem.Id != prefetched.Id || srcItem.Item.TypeHash != prefetched.Item.TypeHash
+                    || srcItem.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack")) return true;
 
                 var targetRows = ExpandedInventoryGranted(player)
                     ? new[] { PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory }
                     : new[] { PlayerInventories.MainInventory };
 
-                var preview = inv.StackAcross(targetRows, srcItem.Item, ShapeOf, preview: true);
+                var preview = inv.StackAcross(targetRows, srcItem.Item, ShapeOf, srcLimits, preview: true);
                 if (preview.Values.Min(s => s.Left) > 0) return true;
 
                 Saves.Atomically(() =>
                 {
                     removed = inv.Remove(srcRow, srcItem.Id);
                     if (removed is null) return false;
-                    stacked = inv.StackAcross(targetRows, removed.Item, ShapeOf, preview: false);
+                    if (removed.Item.TypeHash != prefetched.Item.TypeHash
+                        || removed.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack")) return false;
+                    stacked = inv.StackAcross(targetRows, removed.Item, ShapeOf, srcLimits, preview: false);
                     return true;
                 });
                 if (removed is null || stacked is null) return true;

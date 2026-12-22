@@ -501,14 +501,14 @@ public static partial class Game
         bool Current() => PlayerUpdatesCurrent(player, updates);
         EveryAsPlayer(player, 3000, Current, GainPeriodicFlaskCharges);
         EveryAsPlayer(player, 5000, Current, GainTraitorFlaskCharges,
-            () => player.PlayerLife > 0 && StatSourceValues(player).GetValueOrDefault(Stat.KeystoneOasis) != 0);
+            () => player.PlayerLife > 0 && PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneOasis) != 0);
         EveryAsPlayer(player, 1000, Current, GainUniqueHitFlaskCharges, () => player.PlayerLife > 0
-            && player.RecentEvents.Happened(StatConditions.HitUniqueEnemy, AreaTime(player)));
+            && player.RecentEvents.HappenedUntracked(StatConditions.HitUniqueEnemy, AreaTime(player)));
     }
 
     static Task GainTraitorFlaskCharges(Player player)
     {
-        if (player.PlayerLife == 0 || StatSourceValues(player).GetValueOrDefault(Stat.KeystoneOasis) == 0)
+        if (player.PlayerLife == 0 || PlayerStatValues(player).GetValueOrDefault(Stat.KeystoneOasis) == 0)
             return Task.CompletedTask;
         int empty = Math.Max(0, 5 - ItemsOf(player).Items(PlayerInventories.Flask).Count);
         return empty > 0 ? GainFlaskCharges(player, empty * 4, "The Traitor") : Task.CompletedTask;

@@ -119,7 +119,7 @@ internal sealed class GruthkulEncounter : IEncounter
     }
 
     sealed record DarkFissure((int X, int Y) At, double Ends, double Radius,
-        double Starts = double.NegativeInfinity, int MovementPct = 0);
+        double Starts = double.NegativeInfinity, int MovementPct = 0, bool Upheaval = false);
     sealed record PendingOrb(double At, (int X, int Y) From, (int X, int Y) To, double TravelSeconds);
     sealed class ShadowOrb(uint effectId, (int X, int Y) from, (int X, int Y) to, double started, double ends)
     {
@@ -310,7 +310,7 @@ internal sealed class GruthkulEncounter : IEncounter
                         await SpawnTimedEffect(runner, effects, spot, UpheavalArt, now + 0.6 + s * 0.2, scale: 1.05f);
                         double contact = now + 0.55 + s * 0.2;
                         hits.Add(new(contact, bossId, boss, spot, 10, atk, gen, CrackArt, 1.0f));
-                        fissures.Add(new(spot, contact + (duration > 0 ? duration : 7), 8.0, contact, movePct));
+                        fissures.Add(new(spot, contact + (duration > 0 ? duration : 7), 8.0, contact, movePct, Upheaval: true));
                     }
                     return;
                 }
@@ -414,6 +414,9 @@ internal sealed class GruthkulEncounter : IEncounter
             }
             var (min, max) = Game.Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
             double dps = (min + max) * 0.42;
+            double upheaval = boss.Effects.OverTime(Game.NativeMonsterStat(
+                Game.NativeMonsterSkillStats(Game.SkillsFor(runner), 6763, boss.Level),
+                Stat.DespairBearUpheavalPhysicalDamageToDealPerMinute), DamageType.Physical) / 60d;
             foreach (var p in ActivePlayers(runner))
             {
                 if (p.PlayerLife == 0 || p.Paused || Formulas.InGracePeriod(p))
@@ -433,9 +436,22 @@ internal sealed class GruthkulEncounter : IEncounter
                     await Combat.ReleasePlayerDebuff(p, holder);
                 var exp = encounter.FissureExposureFor(p);
                 await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                    fissures.Any(f => now >= f.Starts && Distance(at, f.At) <= f.Radius)
-                        ? DamagePacket.Of(DamageType.Chaos, dps * 0.6, dps * 0.6).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4))
-                        : DamagePacket.Empty,
+                {
+                    bool regular = false, onUpheaval = false;
+                    foreach (var f in fissures)
+                    {
+                        if (now < f.Starts || Distance(at, f.At) > f.Radius) continue;
+                        if (f.Upheaval) onUpheaval = true;
+                        else regular = true;
+                        if (regular && onUpheaval) break;
+                    }
+                    var packet = DamagePacket.Empty;
+                    if (regular)
+                        packet = packet.Add(DamageType.Chaos, new(dps * 0.6, dps * 0.6)).Add(DamageType.Physical, new(dps * 0.4, dps * 0.4));
+                    if (upheaval > 0 && onUpheaval)
+                        packet = packet.Add(DamageType.Physical, new(upheaval, upheaval));
+                    return packet;
+                },
                     () => !stopped && Alive(boss));
             }
         }

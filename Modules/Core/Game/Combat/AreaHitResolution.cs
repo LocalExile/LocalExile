@@ -74,7 +74,7 @@ public static partial class Game
         var player = state.Player;
         var splashAt = struck.Walk.Position(at);
         foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
-            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+            if (sid != strikeId && sm.Hostile && !sm.Dead && sm.Life > 0 && !sm.NonTargetable && sm.OwnerId is null && !sm.WorldHidden
                 && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(at) is var smAt
                 && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
                 && MeleeArcSight(player, splashAt, smAt))
@@ -594,7 +594,7 @@ public static partial class Game
         () => ConsumeHallowingFlameLocked(player, m, flame, at);
 
     static VictimHitOutcome ExecuteVictimHitLocked(AreaHitExecutionState state, int victim, uint id, SpawnedMonster m,
-        bool isSplashVictim, double splashScale, bool sunderShockwave)
+        bool isSplashVictim, double splashScale, bool sunderShockwave, bool advanceProjectiles = true)
     {
         var context = state.Context;
         var overlay = state.Overlay;
@@ -605,7 +605,7 @@ public static partial class Game
         var gem = state.Gem;
         var skillStats = state.SkillStats;
 
-        using (ProjectileMutationFast(player, advance: overlay.ScheduledSession is null))
+        using (ProjectileMutationFast(player, advance: advanceProjectiles && overlay.ScheduledSession is null))
         {
             double at = ProjectileWorldTime(player);
             if (player.Closed || player.LeavingArea || player.RageRetired
@@ -616,7 +616,7 @@ public static partial class Game
                         && context.TriggeredCurrent is null && !PlayerActionCurrent(player, state.Action)))
                 return new(null, 0, 0, false, null, null, null, "", "", default, null, StopLoop: true);
 
-            if (m.Dead || m.Life == 0 || !m.Hostile || (state.Melee && !MonsterFlight.IsMeleeReachable(m))
+            if (m.Dead || m.Life == 0 || m.NonTargetable || !m.Hostile || (state.Melee && !MonsterFlight.IsMeleeReachable(m))
                 || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m))
                 return default;
             double conduitShock = state.ShockConduit ? m.Ailments.Magnitude(ConduitShock, at) : 0;
@@ -1105,22 +1105,32 @@ public static partial class Game
                     var attackGains = snap.SweepAttackGains;
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
+                    bool cursed = false;
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        (when, alive) =>
+                        (when, part) =>
                         {
-                            LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
-                            if (!alive) return;
-                            bool cursed = m.HasCurses && m.Curses.HasActive(when);
-                            AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
-                                ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect, poison: captured.Poison,
-                                sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                meleeStrike: true);
+                            if (part != CutPart.KillDamaging)
+                            {
+                                LeechOnHitTargetLocked(player, m, taken, capturedDamage, capturedLeech, id, critical);
+                                cursed = m.HasCurses && m.Curses.HasActive(when);
+                                AilmentsOnHitLocked(player, id, m, mitigated, false, critical, multiplier, playerStats,
+                                    ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect,
+                                    poison: part == CutPart.Survived ? captured.Poison : default,
+                                    sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
+                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental);
+                                if (part != CutPart.Survived) return;
+                            }
+                            else
+                                HitPoisonLocked(player, id, m, mitigated, spell: false, critical, playerStats, ailmentStats,
+                                    when, AreaRng(player), captured.Poison, default, gem.Effect, skillId, playerHit: true,
+                                    owned: true, playerAilmentOwned: true, cursed, notChilledBefore: null, context: null,
+                                    playerStats.GetValueOrDefault);
                             if (IgniteOnHitLocked(player, id, m, captured.Ignite, critical, when, attackGains, out _,
                                 playerIgnite: true, ownIgnite: true, playerStats: playerStats,
                                 skillStats: skillStats, cursedBeforeHit: cursed) is { } flames)
                                 foreach (var packet in flames) ProjectilesFor(player).Packet(packet, null);
                             bool physical = rolled[DamageType.Physical].Max > 0;
-                            if ((physical || CanAggravateBleed(captured.Bleed))
+                            if (!m.Ailments.Shattered && (physical || CanAggravateBleed(captured.Bleed))
                                 && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
                                     playerOwned: true, playerStats: playerStats, skillStats: skillStats,
                                     cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
@@ -1362,10 +1372,7 @@ public static partial class Game
                     ProjectilesFor(player).PlaceFlameSurgeGround(m, gem.Effect, combusting: false, at,
                         flameSurgeGroundDps, skillStats, playerStats);
                 var hitIgnite = StunningMeleeIgnite(profile.Ignite, stun);
-                if (m.Life == 0 && hitIgnite.CanIgnite(rolled))
-                    KillIgnitedLocked(player, m, hitIgnite, critical, at, playerIgnite: state.OwnerContact,
-                        playerStats: playerStats, skillStats: skillStats, cursedBeforeHit: preCursed);
-                if (m.Life > 0 && (critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
+                if ((critical ? hitIgnite.CriticalMax : hitIgnite.Max) > 0
                     && IgniteOnHitLocked(player, id, m, hitIgnite, critical, at,
                         snap.SweepAttackGains,
                         out double igniteDps, playerIgnite: state.OwnerContact, ownIgnite: state.OwnerContact,
@@ -1377,7 +1384,7 @@ public static partial class Game
                             igniteDps * state.FlameSurgeNewIgnite / 100d, skillStats, playerStats);
                 }
                 bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
-                if (m.Life > 0 && !state.Spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, at)
+                if (!m.Ailments.Shattered && !state.Spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, at)
                         || (snap.TotalExertWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, skillStats) > 0))
                     && BleedOnHitLocked(player, id, m, profile.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
@@ -1679,6 +1686,7 @@ public static partial class Game
         var gem = state.Gem;
         var wireBatch = Program.BeginWireBatch(player);
 
+        bool needsAdvance = overlay.ScheduledSession is null;
         try
         {
             for (int victim = 0; ; victim++)
@@ -1686,6 +1694,7 @@ public static partial class Game
                 if (victim == state.Targets.Count)
                 {
                     if (wireBatch is not null) await wireBatch.PauseAsync();
+                    needsAdvance = overlay.ScheduledSession is null;
                     if (state.Sunder is not null)
                     {
                         state.SweepStats?.Dispose();
@@ -1722,6 +1731,7 @@ public static partial class Game
                 if (state.TravellingSweep && victim < state.Reach.Length && state.Reach[victim] > 0)
                 {
                     if (wireBatch is not null) await wireBatch.PauseAsync();
+                    needsAdvance = overlay.ScheduledSession is null;
                     if (!await WaitProjectileTime(player, state.SweepStart + state.Reach[victim], state.Epoch))
                     {
                         if (state.Wave || state.VaalWave)
@@ -1737,7 +1747,8 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} wave reaches 0x{id:x} at {state.Reach[victim] * cellsPerSecond:0.#} cells {state.Reach[victim]:0.###} s after the slam");
                 }
 
-                var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave);
+                var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave, advanceProjectiles: needsAdvance);
+                needsAdvance = false;
                 if (outcome.StopLoop) break;
                 if (outcome.Evaded)
                 {
@@ -1745,12 +1756,21 @@ public static partial class Game
                     {
                         var evadeOrder = HitOrder(player, player.Id);
                         var evadePacket = InstanceProtocol.ActionResultFlag(player.Id, state.FeedbackSequence, id, flag: false,
-                            actionByte: state.Context.ChannelActionByte, orderKey: evadeOrder.Key, checkpoint: evadeOrder.Hit);
+                            actionByte: state.Context.ChannelActionByte, skillIndex: state.Context.FeedbackDerived,
+                            orderKey: evadeOrder.Key, checkpoint: evadeOrder.Hit);
                         if (overlay.ScheduledSession is { } scheduledEvade)
                             scheduledEvade.World(player.Id, evadePacket);
                         else
-                            await SendWorldRecord(player, player.Id, evadePacket,
+                        {
+                            var evadeTask = SendWorldRecord(player, player.Id, evadePacket,
                                 $"0x01b0 {gem.Name} on monster 0x{id:x} evaded (sequence 0x{state.FeedbackSequence:x4})");
+                            if (!evadeTask.IsCompleted)
+                            {
+                                await evadeTask;
+                                needsAdvance = overlay.ScheduledSession is null;
+                            }
+                            else evadeTask.GetAwaiter().GetResult();
+                        }
                     }
                     continue;
                 }
@@ -1762,12 +1782,21 @@ public static partial class Game
                         var blockPacket = MeleeHitFeedback(player.Id, state.FeedbackSequence, id, outcome.HitCode,
                             outcome.BlockedAngle, outcome.BlockedCritical, impactArt: null,
                             orderKey: blockOrder.Key, checkpoint: blockOrder.Hit,
-                            actionByte: state.Context.ChannelActionByte, stunMs: outcome.BlockedRecoveryMs, blocked: true);
+                            actionByte: state.Context.ChannelActionByte, skillIndex: state.Context.FeedbackDerived,
+                            stunMs: outcome.BlockedRecoveryMs, blocked: true);
                         if (overlay.ScheduledSession is { } scheduledBlocked)
                             scheduledBlocked.World(player.Id, blockPacket);
                         else
-                            await SendWorldRecord(player, player.Id, blockPacket,
+                        {
+                            var blockTask = SendWorldRecord(player, player.Id, blockPacket,
                                 $"0x01af {gem.Name} on monster 0x{id:x} blocked (sequence 0x{state.FeedbackSequence:x4})");
+                            if (!blockTask.IsCompleted)
+                            {
+                                await blockTask;
+                                needsAdvance = overlay.ScheduledSession is null;
+                            }
+                            else blockTask.GetAwaiter().GetResult();
+                        }
                     }
                     continue;
                 }
@@ -1796,8 +1825,23 @@ public static partial class Game
                 }
                 bool pauseDelivery = hit.Life == 0 || hit.StageStarts || m.ThresholdReached
                     || (outcome.Critical && state.Snapshot?.HasProfaneGroundChance == true);
-                if (pauseDelivery && wireBatch is not null) await wireBatch.PauseAsync();
-                await DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
+                if (pauseDelivery && wireBatch is not null)
+                {
+                    var pauseTask = wireBatch.PauseAsync();
+                    if (!pauseTask.IsCompleted)
+                    {
+                        await pauseTask;
+                        needsAdvance = overlay.ScheduledSession is null;
+                    }
+                    else pauseTask.GetAwaiter().GetResult();
+                }
+                var deliverTask = DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
+                if (!deliverTask.IsCompleted)
+                {
+                    await deliverTask;
+                    needsAdvance = overlay.ScheduledSession is null;
+                }
+                else deliverTask.GetAwaiter().GetResult();
                 if (pauseDelivery && wireBatch is not null) wireBatch.Resume();
             }
         }
@@ -1835,7 +1879,8 @@ public static partial class Game
                     : overlay.RetainedAttack is null ? gem.Name : $"{gem.Name} ({overlay.RetainedAttack.Phase})",
                 settleKill: overlay.SingleStrikeTarget is not null, hitCode: outcome.HitCode, knockback: outcome.NativeKnockback,
                 actionHit: overlay.InfernalBlast is null && state.PresentAttacker, proxyActor: overlay.RetainedAttack?.ProxyActor,
-                playerKill: state.OwnerContact, meleeKill: state.Snapshot?.IsMeleeSkill == true, skillStats: state.SkillStats);
+                playerKill: state.OwnerContact, meleeKill: state.Snapshot?.IsMeleeSkill == true, skillStats: state.SkillStats,
+                actionByte: state.Context.ChannelActionByte, skillIndex: state.Context.FeedbackDerived);
             if (outcome.ImpaleReflected && state.PresentAttacker)
             {
                 double now = ProjectileWorldTime(player);
@@ -1871,7 +1916,7 @@ public static partial class Game
             hitCode: outcome.HitCode, stun: stun, critical: outcome.Critical,
             impactArt: state.ImpactArt, knockback: outcome.NativeKnockback,
             actionByte: state.Context.ChannelActionByte, impaleReflected: outcome.ImpaleReflected,
-            stunEventsPossible: snap.StunEventsPossible);
+            stunEventsPossible: snap.StunEventsPossible, skillIndex: state.Context.FeedbackDerived);
         await SendDotBuff(player, outcome.Ignited, outcome.IgniteLog);
         await SendDotBuff(player, outcome.Bled, outcome.BleedLog);
         ChargesOnHit(player, m, outcome.Critical, state.Spell, state.CriticalRoll, gem.Effect, gem.Level, gem.Quality,

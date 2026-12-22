@@ -2445,7 +2445,7 @@ public static partial class Game
             if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
                 EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);
-            if (!m.Dead && profile.Ignite.Max > 0)
+            if (profile.Ignite.Max > 0)
             {
                 var ignite = RepeatAilment(profile.Ignite, targetAilmentMore * igniteMore);
                 if (IgniteOnHitLocked(player, id, m, ignite, critical, now, default, out double igniteDps,
@@ -2453,13 +2453,13 @@ public static partial class Game
                 {
                     foreach (var packet in ignitePackets)
                         player.Minions.OutputQueue.Add(new(packet, "trap/mine ignite", id, m));
-                    if (!m.Dead && flameSurgeNewIgnite > 0)
+                    if (flameSurgeNewIgnite > 0)
                         ProjectilesFor(player).PlaceFlameSurgeGround(m, placed.Effect, combusting: true, now,
                             igniteDps * flameSurgeNewIgnite / 100d, placed.Own, playerStats, proxy: true);
                 }
             }
             bool physicalBleedHit = rolled[DamageType.Physical].Max > 0;
-            if (!m.Dead && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))
+            if (!m.Ailments.Shattered && !spell && (physicalBleedHit || CanAggravateBleed(profile.Bleed, m, now)))
             {
                 var bleed = RepeatAilment(profile.Bleed, targetAilmentMore);
                 foreach (var packet in BleedOnHitLocked(player, id, m, bleed, critical, now, reflect: false,

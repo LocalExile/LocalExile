@@ -240,10 +240,9 @@ public sealed class NpcCatalog
         // (330, 420); our own cell (2026-10-21). DelveMinerHub lists View Subterranean Chart, Flares and Dynamite
         // (row 1754, completing delve2), Fractured Walls, Sell Items (row 1788) and Identify Items (row 1800).
         [StashCatalog.DelveHub] = [new("Metadata/NPC/League/Delve/DelveMinerHub", 342, 410, 4.0f)],
-        // The Menagerie (Menagerie_Hub): Einhar placed live with /npc_place Einhar 495 485 290 (2026-10-30).
-        // EinharMenagerie has no .ot of its own (Metadata/NPC/NPC), so pass the room line's model (entrance.arm) so he
-        // renders with Einhar's model while keeping the Menagerie's own NPCTalk rows ("The Blood Altar", row 1600).
-        [StashCatalog.MenagerieHub] = [new("Metadata/NPC/League/Bestiary/EinharMenagerie", 495, 485, 290 * MathF.PI / 180,
+        // The Menagerie (Menagerie_Hub): entrance.arm at (0,0) rotation 0 offset +(230,230), Einhar line (222,254)
+        // 0.785398 -> (452,484).
+        [StashCatalog.MenagerieHub] = [new("Metadata/NPC/League/Bestiary/EinharMenagerie", 452, 484, 0.785398f,
             Model: "Metadata/NPC/League/Bestiary/Einhar.ao")],
         // The Forbidden Sanctum (SanctumFoyer_Fellshrine): church_intro.arm's own NPC line (placement code 0 at
         // origin (46, 46) in the 391x391 grid): (96 + 46, 87 + 46) = (142, 133) — Divinia standing by the Relic Locker
@@ -522,12 +521,17 @@ public sealed class NpcCatalog
     /// the server does not mirror, and categories other than Gossip, Quests and QuestReward stay manual.
     /// </summary>
     public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited,
-        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries)
+        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries) =>
+        NextConversationOf(npc, flags, visited, leagueFlags, level, carries, allowClientOnlyRows: null);
+
+    public Talk? NextConversationOf(Npc npc, IReadOnlySet<string> flags, IReadOnlySet<int> visited,
+        IReadOnlySet<int>? leagueFlags, int level, Func<int, bool>? carries, IReadOnlySet<int>? allowClientOnlyRows)
     {
         Talk? best = null;
         foreach (var t in TalksOf(npc))
         {
-            if (!t.Automatic || visited.Contains(t.Row) || t.ClientOnlyConditions || level < t.MinimumLevel
+            if (!t.Automatic || visited.Contains(t.Row)
+                || (t.ClientOnlyConditions && allowClientOnlyRows?.Contains(t.Row) != true) || level < t.MinimumLevel
                 || t.Category is not ("Gossip" or "Quests" or "QuestReward")
                 || leagueFlags is null && t.HasLeagueColumns
                 || t.RequiredItemRow is int item && carries?.Invoke(item) != true

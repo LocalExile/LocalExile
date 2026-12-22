@@ -14,7 +14,7 @@ public static partial class Game
     internal static byte[] MeleeHitFeedback(uint attacker, ushort sequence, uint target, byte code, byte angle,
         bool critical, string? impactArt, uint orderKey = 0, ushort checkpoint = 0,
         SpawnedMonster.NativeKnockback? knockback = null,
-        byte actionByte = 0, ushort stunMs = 0, bool killingBlow = false, bool blocked = false)
+        byte actionByte = 0, byte skillIndex = 0, ushort stunMs = 0, bool killingBlow = false, bool blocked = false)
     {
         // Retail 0x01af flags: 0x0040 blocked (0x4241, or 0x4641 with 0x0400 + u34 ms for block recovery),
         // 0x0400 stun (+ u34 ms for directional TakeHit 0x141e9cda0), 0x8000 killing blow (kill audio).
@@ -32,7 +32,7 @@ public static partial class Game
         // Even sentinel 0xfffe when stunned avoids 3.29.3c FUN_141e97e20 ES stun suppression ((seq * 0x41a7) & 1).
         ushort hitSequence = impactArt is null ? sequence : (ushort)(stunMs > 0 ? 0xfffe : 0xffff);
         return InstanceProtocol.ActionHit(attacker, hitSequence, target,
-            actionByte: actionByte, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
+            actionByte: actionByte, skillIndex: skillIndex, flags: flags, kind: kind, code: code, angle: angle, u34: stunMs,
             u3c: u3c, u3e: u3e, orderKey: orderKey, checkpoint: checkpoint);
     }
 

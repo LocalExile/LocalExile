@@ -140,6 +140,7 @@ static partial class Game
             if (m.Hostile && !m.Dead && !m.Invulnerable && m.Life > 0 && m.OwnerId is null && Dist(m.Walk.Position(now), centre) <= radius)
             {
                 ApplyRecipientChaosDebuff(m, m.Contagion, now, cast);
+                Activities.GetOrCreateValue(player.Area).ObserveDots(m.ObjectId, m);
                 affected++;
             }
         LogContagion(player.Area, $"[gateway] contagion: {affected} monster(s) within {radius} of ({centre.X}, {centre.Y}), " +
@@ -272,7 +273,7 @@ static partial class Game
     {
         int spread = 0;
         var next = cast with { DamagePerSecond = cast.DamagePerSecond * cast.SpreadMore };
-        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius))
+        foreach (var (otherId, other) in player.Area.MonstersNear(at, cast.Radius, now))
             if (!ReferenceEquals(other, source) && other is { Hostile: true, Dead: false, Invulnerable: false, Life: > 0, OwnerId: null }
                 && Dist(other.Walk.Position(now), at) <= cast.Radius)
             {
@@ -282,6 +283,7 @@ static partial class Game
                     other.EssenceDrain.SetExpiryRate(now, other.RecipientDebuffRate);
                     other.EssenceDrain.ApplySpread(now, drain);
                 }
+                Activities.GetOrCreateValue(player.Area).ObserveDots(otherId, other);
                 SpreadBlightLocked(player.Area, source, otherId, other, now);
                 spread++;
             }
@@ -535,7 +537,7 @@ static partial class Game
             void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, DamageType type,
                 double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null)
             {
-                if (damage <= 0) return;
+                if (damage <= 0 || m.NonTargetable) return;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, type == DamageType.Chaos, AreaTime(player));

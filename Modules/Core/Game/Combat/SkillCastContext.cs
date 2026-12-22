@@ -109,6 +109,7 @@ public static partial class Game
         public ushort Sequence { get; init; }
         public ushort Flags { get; init; }
         public byte ChannelActionByte { get; init; }
+        public byte FeedbackDerived { get; init; }
         public int? ActionToken { get; init; }
         public CooldownUseTicket? CooldownUse { get; init; }
         public bool Immediate { get; init; }

@@ -82,6 +82,47 @@ sealed partial class ItemEffectRules
             ChargeEvent.SkillUse => SkillUse,
             _ => [],
         };
+
+        /// <summary>Returns the active charge rules for <paramref name="e"/>, adding any skill-stat-only rules whose
+        /// stat is non-zero in <paramref name="skill"/> in exact rule order. Returns <see cref="For"/> directly with
+        /// zero allocation when <paramref name="skill"/> carries no extra charge rule stats.</summary>
+        internal IReadOnlyList<ChargeGains.Rule> ForWithSkill(ChargeEvent e, Func<uint, int> skill, List<ChargeGains.Rule> scratch)
+        {
+            var active = For(e);
+            var all = Rules.PlayerCharges(e);
+            if (active.Length == all.Length) return active;
+            bool anyExtra = false;
+            int activeIdx = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i];
+                if (activeIdx < active.Length && ReferenceEquals(active[activeIdx], r))
+                {
+                    activeIdx++;
+                    continue;
+                }
+                if (skill(r.Stat) != 0)
+                {
+                    anyExtra = true;
+                    break;
+                }
+            }
+            if (!anyExtra) return active;
+            scratch.Clear();
+            activeIdx = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i];
+                if (activeIdx < active.Length && ReferenceEquals(active[activeIdx], r))
+                {
+                    scratch.Add(r);
+                    activeIdx++;
+                }
+                else if (skill(r.Stat) != 0)
+                    scratch.Add(r);
+            }
+            return scratch;
+        }
     }
 
     sealed class ChargeRuleLists

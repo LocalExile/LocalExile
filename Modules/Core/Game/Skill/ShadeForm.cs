@@ -174,7 +174,7 @@ public static partial class Game
                     null, true, null, skill, null, reserveAttack: false, triggered: true, advanceProjectiles: false,
                     cooldownAt: now)
                 || ticket?.TryExecute(player, gem.Effect) != true) return;
-            ticket.CommitNativeUse(player, skill, synchronizeProgress: true);
+            CommitItemTrigger(player, skill, ticket);
             if (player.SingleUseCooldowns.GetValueOrDefault(cdKey) is { } cdState)
             {
                 cdState.Hold(cd.BaseMilliseconds);
@@ -212,8 +212,7 @@ public static partial class Game
         var action = InstanceProtocol.InstantAction(player.Id, skill, at.X, at.Y,
             sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-        session.Enqueue(() => SendWorldRecord(player, player.Id, action, $"0x01ce Shade Form triggered on {trigger}"));
-        session.Enqueue(() => SendNativeCooldownRefresh(player));
+        PublishItemTrigger(player, session, action, $"0x01ce Shade Form triggered on {trigger}");
         session.Enqueue(() => SendCharacterStats(player, PlayerStatChange.Sources));
 
         AfterSeconds(player, duration, () =>

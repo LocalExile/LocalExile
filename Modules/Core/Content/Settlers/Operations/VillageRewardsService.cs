@@ -196,11 +196,12 @@ public sealed class VillageRewardsService(IOperationsHost host)
             : new[] { PlayerInventories.MainInventory };
 
         IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
+        var entryLimits = PlayerInventories.ResolveStackLimits(entry.InvItem.Item, ShapeOf);
         bool remove = ClaimOne(player, session, entry, () =>
         {
-            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
+            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, entryLimits, preview: true);
             if (preview.Values.Min(s => s.Left) > 0) return false;
-            stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
+            stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, entryLimits, preview: false);
             return true;
         });
 
@@ -257,9 +258,10 @@ public sealed class VillageRewardsService(IOperationsHost host)
 
         bool allowDisplace = row is >= 1 and <= 11 or 14 or 15 or 102;
         bool checkPlacement = row != PlayerInventories.Cursor && GameEvents.InventoryPlacementRefusal.Any;
+        var rewardLimits = PlayerInventories.ResolveStackLimits(rewardItem, ShapeOf);
         var preview = !checkPlacement
             ? null
-            : items.PreviewPurchase(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, expandedAllowed, allowDisplace);
+            : items.PreviewPurchase(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, rewardLimits, expandedAllowed, allowDisplace);
         if (GameEvents.FirstInventoryRefusal(player, row, rewardItem, preview?.Displaced, (byte)cmd.X, (byte)cmd.Y) is not null)
         {
             RestoreEntry(session, entry);
@@ -293,7 +295,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
                 removeFromPage = ClaimOne(player, session, entry, () =>
                 {
                     if (checkPlacement && preview is null) return false;
-                    placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
+                    placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, rewardLimits, expandedAllowed, allowDisplace);
                     return placement is not null;
                 });
                 if (placement is not null)
@@ -309,7 +311,7 @@ public sealed class VillageRewardsService(IOperationsHost host)
             removeFromPage = ClaimOne(player, session, entry, () =>
             {
                 if (checkPlacement && preview is null) return false;
-                placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, expandedAllowed, allowDisplace);
+                placement = items.PlaceIncoming(row, (int)cmd.X, (int)cmd.Y, rewardItem, ShapeOf, out _, rewardLimits, expandedAllowed, allowDisplace);
                 return placement is not null;
             });
         }
@@ -428,13 +430,15 @@ public sealed class VillageRewardsService(IOperationsHost host)
         var addedByRow = new Dictionary<byte, List<InventoryItem>>();
         // Track pre-existing item IDs per row so newly created stacks merged within this batch are never sent in removedIds.
         var preExistingByRow = targetRows.ToDictionary(r => r, r => items.Items(r).Select(i => i.Id).ToHashSet());
+        var candidateLimits = candidates.ToDictionary(c => c.InvItem.Id, c => PlayerInventories.ResolveStackLimits(c.InvItem.Item, ShapeOf));
 
         var removedEntries = ClaimAvailable(player, session, candidates, entry =>
         {
-            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: true);
+            var entryLimits = candidateLimits[entry.InvItem.Id];
+            var preview = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, entryLimits, preview: true);
             if (preview.Values.Min(s => s.Left) > 0) return false;
 
-            var stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, preview: false);
+            var stacked = items.StackAcross(targetRows, entry.InvItem.Item, ShapeOf, entryLimits, preview: false);
             foreach (var (row, st) in stacked)
             {
                 if (!st.Any) continue;

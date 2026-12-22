@@ -141,19 +141,19 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             if (maligaroId != 0 && area.Monsters.TryGetValue(maligaroId, out var m))
             {
                 ClearInvulnerableOnUnload(area, maligaroId, m, CannotBeDamagedBuff);
-                m.WorldHidden = false;
+                Game.SetWorldHiddenField(m, false);
             }
             if (blackDeathId != 0 && area.Monsters.TryGetValue(blackDeathId, out var bd))
             {
                 ClearInvulnerableOnUnload(area, blackDeathId, bd, CannotBeDamagedBuff);
-                bd.WorldHidden = false;
+                Game.SetWorldHiddenField(bd, false);
             }
             if (fidelitasId != 0 && area.Monsters.TryGetValue(fidelitasId, out var fid))
             {
                 ClearInvulnerableOnUnload(area, fidelitasId, fid, CannotBeDamagedBuff);
                 Combat.SetEncounterProximityShield(area, fid, 0);
                 area.Buffs.Clear(fidelitasId, ProximityShieldAuraBuff, fidelitasId);
-                fid.WorldHidden = false;
+                Game.SetWorldHiddenField(fid, false);
             }
         }
 

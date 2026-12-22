@@ -49,7 +49,7 @@ Stats `0x1435e7f88`, ObjectMagicProperties `0x1435b3740` (slot 17 → slot 20 `0
 | **AreaTransition** | 5 | u8 flags (low nibble = state `+0xb2`, bit4/5/6 → `+0xb5/+0xb6/+0xb7`, bit7 → extra record `0x141e67390`); **destination variant** (`0x141e66a30`): u8 index + value, index 0 → u16, 1 → u32, **2 → u16 WorldAreas.HASH16** (resolved by `0x141e603b0` through `0x1422e02b0`, the same lookup as 0x14/0x1d); then a compact int `+0xa4`, read only when the state is 0 and **the current area is a town** (`0x141e5fede`: entity +8 → world +0x78 → +0xb0, the current WorldAreas row, byte +0x14 = IsTown; the server-side writer `0x141e5fcf0` has the same test). Nothing but the debug dump `0x141e60470` reads it (for type 1 it prints it as the telepad index). The Gateway writes it only in towns (`AreaTransitionObject.InTown`): before, every exit outside a town had one byte left over at the blob's end, harmless because every byte after it was 0 |
 | Stats | 10 | as the player's comp1: compact-int n pairs, u32, u32, u8 |
 | ObjectMagicProperties | 4 | **base magic properties first** (`0x142208700`, called with the reader still in `rdx`: u16 flags, rarity = low 3 bits, u8 `+0x7a`, sections behind flag bits 0x10/0x40/0x200/0x400/0x800 and, with bit3, 0x80/0x100/0x20), then the component's own u8 flags (bit1 → u16 flavour text key, bit2 → string) |
-| MinimapIcon | `00` | u8 flags (bit1 hidden/shown, bit0 → u16 icon override, bit3 → variant) |
+| MinimapIcon | `00` | u8 flags (bit1 hidden/shown, bit0 → u16 `MinimapIcons` row + 1 override, bit3 → variant) |
 | InteractionAction | `00` | u8 flags (bit2 → u8 [+ u16 action]) |
 | StateMachine *(optional)* | `00 00` | only when the object's `.ot` appends `StateMachine` after `InteractionAction` (e.g. `Boat_AreaTransition_Animate`, which sets `no_highlight = true` and has 0 shared states and 0 timers); keeping the native type avoids the plain `AreaTransition` fallback's hover highlight |
 | tasks | `00` | |
@@ -337,7 +337,14 @@ entrance: sent as its own type with the AreaTransition blob, the client read onl
 `check-components.js`: 8 components, blob consumed exactly), kept Transitionable at state 0 and crashed in its
 post-create event (`0x141df0e19`); a Transitionable byte appended to the blob was read as the task count (Buffer
 Underflow). `data/object-types.json` now also lists the atlas's tile-object types (`ot_components.py --all`). The quest
-behind that cave is in [12](12-quests.md).
+behind that cave is in [12](12-quests.md). The Core transitionable policy keeps scripted campaign types and types whose
+state 1 is the visible/open state (`HarvestPortalToggleableReverseReturn`, `PortalToggleableReverse*`,
+`AreaTransitionToggleable`, `BellyArenaTransition`, `BossRoomPortal1/3`) as their native types at state 1; other
+Transitionable types collapse to plain `AreaTransition`. A plain fallback keeps a Core-provided `MinimapIcon` override
+(`flags 0x01 + u16 row + 1`) for the map portals whose native icon it would lose: Harvest entry/return (`HarvestPortal`),
+map Labyrinth trial return and Caldera/Laboratory `PortalToggleable*` (`28 EntrancePortal`). The map Labyrinth trial
+gate (`LabyrinthTrialPortal`) resolves as its own non-Transitionable type, and `AddMapTrialTransitions` resolves its
+gate types instead of leaving the plain fallback.
 
 **Dev commands.** `/goto <area id or name> [seed]` changes area as if through an area transition (e.g. `/goto 1_1_3`; with a seed, into a new instance at that seed, e.g. `/goto 1_1_5 1384217569`);
 `/transition …` (§5) changes the first one.

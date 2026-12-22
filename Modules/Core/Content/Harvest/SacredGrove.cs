@@ -430,7 +430,8 @@ public static class SacredGrove
     internal static void Block(Player player, GroveObject o)
     {
         var (size, hull) = StationaryCollision.Resolve(o.Type);
-        if (size >= 0) player.SetObjectBlocker(o.Id, o.X, o.Y, size, QuestObjectTypes.Find(o.Type)?.ActorOrChest == true, hull);
+        if (size >= 0) player.SetObjectBlocker(o.Id, o.X, o.Y, size, QuestObjectTypes.Find(o.Type)?.ActorOrChest == true, hull,
+            blocks: null, phased: !StationaryCollision.StopsPhasing(o.Type));
         else player.RemoveBlocker(o.Id);
     }
 
@@ -507,7 +508,10 @@ public static class SacredGrove
     public static async Task Enter(Player player)
     {
         if (await Load(player) is not { Grove: { } grove } area) return;
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced))
+        bool introduced;
+        lock (player.Character.LeagueQuestFlags)
+            introduced = player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced);
+        if (!introduced)
             await SetLeagueQuestFlags(player, [Quests.League.HarvestOshabiIntroduced]);
         // The client's HarvestRules ruleset must exist before an Extractor turns targetable: its label looks the ruleset up
         // once and the client crashes without it (live 2026-11-18). The ruleset now comes from the header (0x1d row 105),

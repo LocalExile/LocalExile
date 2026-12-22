@@ -119,7 +119,7 @@ internal static class VoidstoneRewards
             || AtlasProgress.OfArea(run.Area.Id) is not { IsNormalMap: true, RequiresSpecificItem: false }
             || ValdoMaps.InValdoMap(player)
             || !(run.Mods.ContentFlags.Contains(MapInfluence.OriginatorVoidstoneRewards)
-                || player.Character.LeagueQuestFlags.Contains(MemoryTears.LqfDreadDefeated))) return;
+                || player.Character.HasLeagueQuestFlag(MemoryTears.LqfDreadDefeated))) return;
         var mods = global::Game.MapModsOf(player) ?? run.Mods;
         double chancePct = OriginatorStrandDrops.ChancePct(MemoryStrandsChancePct, mods, player);
         int lucky = mods.Get(Stat.MapZanaInfluenceEquipmentItemLuckyChancePct);

@@ -48,6 +48,8 @@ public static partial class Game
     const int SpectreColdFlameDash = 4977;
     const int SpectreIceShield = 2339;
     static readonly object SpectreIceShieldSource = new();
+    const int SpectreEmpoweringHowl = 6262;
+    static readonly object SpectreEmpoweringHowlSource = new();
     const int SpectreLightningWarp = 1288;
     const int SpectreSpark = 933;
     static bool SpectreIncaLaser(int effect) => effect is 1126 or 1127;
@@ -448,16 +450,58 @@ public static partial class Game
             : g.Definition.Id == GuardianWeaponEffect ? recallDistance : 100;
         var targetOrigin = GolemStat(g.Own, Stat.MinionTargetingUseParentLocation) != 0 ? owner : here;
         var taunter = MercenaryCryTaunter(m, now);
-        var target = player.Area.Monsters.Where(p => ValidMinionCombatTarget(player, p.Value)
-                && (MonsterFlight.IsMeleeReachable(p.Value) || g.Abilities.Any(a => GolemUsable(g, a)
-                    && GolemReady(g, a, now) && MinionAbilityCanReach(player, p.Value, a)))
-                && (g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, p.Key, p.Value)))
-            .Select(p => (p.Key, M: p.Value, At: p.Value.Walk.Position(now)))
-            .Where(t => t.M == taunter || !whispers && IsPrey(player, g.Own, t.Key, t.M, now) || Dist(t.At, targetOrigin) <= aggroRange
-                && (!(follows || defensive) || Dist(t.At, owner) <= ownerRange))
-            .OrderByDescending(t => t.M == taunter)
-            .ThenByDescending(t => !whispers && IsPrey(player, g.Own, t.Key, t.M, now))
-            .ThenBy(t => Dist(t.At, targetOrigin)).FirstOrDefault();
+        bool CanTargetMonster(uint id, SpawnedMonster candidate)
+        {
+            if (!ValidMinionCombatTarget(player, candidate)) return false;
+            if (!MonsterFlight.IsMeleeReachable(candidate))
+            {
+                bool reachable = false;
+                for (int ai = 0; ai < g.Abilities.Count; ai++)
+                {
+                    var ab = g.Abilities[ai];
+                    if (GolemUsable(g, ab) && GolemReady(g, ab, now) && MinionAbilityCanReach(player, candidate, ab))
+                    {
+                        reachable = true;
+                        break;
+                    }
+                }
+                if (!reachable) return false;
+            }
+            return g.Definition.Kind != "HolyArmament" || IsHolyArmamentTarget(player, g, id, candidate);
+        }
+
+        (uint Key, SpawnedMonster? M, (int X, int Y) At) target = default;
+        if (taunter?.Binding is { Area: var taunterArea, Id: var taunterId } && ReferenceEquals(taunterArea, player.Area)
+            && player.Area.Monsters.TryGetValue(taunterId, out var liveTaunter) && ReferenceEquals(liveTaunter, taunter)
+            && CanTargetMonster(taunterId, liveTaunter))
+        {
+            target = (taunterId, liveTaunter, liveTaunter.Walk.Position(now));
+        }
+        else if (!whispers && player.Summons.SignalledPrey is { } prey && now < prey.Until
+            && player.Area.Monsters.TryGetValue(prey.Id, out var preyMonster)
+            && ReferenceEquals(preyMonster, prey.Monster)
+            && IsPrey(player, g.Own, prey.Id, preyMonster, now)
+            && CanTargetMonster(prey.Id, preyMonster))
+        {
+            target = (prey.Id, preyMonster, preyMonster.Walk.Position(now));
+        }
+        else
+        {
+            bool limitOwner = follows || defensive;
+            double bestDist = double.MaxValue;
+            foreach (var (id, candidate) in player.Area.MonstersNear(targetOrigin, aggroRange, now))
+            {
+                if (!CanTargetMonster(id, candidate)) continue;
+                var at = candidate.Walk.Position(now);
+                double dOrigin = Dist(at, targetOrigin);
+                if (dOrigin > aggroRange || (limitOwner && Dist(at, owner) > ownerRange)) continue;
+                if (dOrigin < bestDist)
+                {
+                    bestDist = dOrigin;
+                    target = (id, candidate, at);
+                }
+            }
+        }
         if (target.M is null) { if (follows) GolemFollowLocked(player, g, owner, now); return; }
         g.Target = target.Key;
         double distance = Dist(target.At, here);
@@ -495,10 +539,24 @@ public static partial class Game
         if (pairedCannibal && g.Abilities.FirstOrDefault(a => a.Effect == CannibalCremation) is { } cremation
             && GolemReady(g, cremation, now))
         {
-            // The movement grid indexes living actors. Dead bodies remain in the area table.
-            cremationCorpse = player.Area.Monsters
-                .Where(c => ScavengingCorpse(c.Value) && Dist(here, c.Value.Walk.Position(now)) <= cremation.Attack.Range)
-                .OrderBy(c => Dist(c.Value.Walk.Position(now), target.At)).FirstOrDefault();
+            var nearbyCorpses = new List<(uint Id, SpawnedMonster Corpse)>();
+            MonsterSkills.CollectCorpsesNear(player.Area, here, cremation.Attack.Range, now, nearbyCorpses);
+            double bestCorpseDist = double.MaxValue;
+            uint bestCorpseId = uint.MaxValue;
+            for (int ci = 0; ci < nearbyCorpses.Count; ci++)
+            {
+                var (cid, corpse) = nearbyCorpses[ci];
+                if (!ScavengingCorpse(corpse)) continue;
+                var cat = corpse.Walk.Position(now);
+                if (Dist(here, cat) > cremation.Attack.Range) continue;
+                double dTarget = Dist(cat, target.At);
+                if (dTarget < bestCorpseDist || (dTarget == bestCorpseDist && cid < bestCorpseId))
+                {
+                    bestCorpseDist = dTarget;
+                    bestCorpseId = cid;
+                    cremationCorpse = new(cid, corpse);
+                }
+            }
         }
         int targetRadius = Math.Max(0, LivingCollision.Size(target.M));
         if (spectre && distance > (m.Variety?.AttackRange ?? 8) + targetRadius
@@ -937,7 +995,7 @@ public static partial class Game
         double bestDist = double.MaxValue;
         (int X, int Y) bestAt = default;
         SpawnedMonster? best = null;
-        foreach (var (id, monster) in player.Area.Monsters)
+        foreach (var (id, monster) in player.Area.MonstersNear(owner, 100, now))
         {
             if (!MinionMayTarget(monster)) continue;
             var at = monster.Walk.Position(now);
@@ -1181,6 +1239,17 @@ public static partial class Game
             SpectreWarpLocked(player, g, action, now);
             return;
         }
+        // The spectre role fallback consumes utility skills without a spell branch.
+        if (action.Ability.Effect == SpectreEmpoweringHowl && g.Definition.Kind == "Spectre")
+        {
+            int Own(uint key) => GolemStat(action.Ability.Stats, key);
+            double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), key => g.Monster.Effects[key], Own);
+            int fire = Own(Stat.EmpoweringCryPhysicalDamageAddedAsFireDamagePct);
+            if (fire > 0 && seconds > 0)
+                ApplySpectreAllyBuffLocked(player, g, SpectreEmpoweringHowlSource, BuffRows.Find("empowering_howl"),
+                    new Dictionary<uint, int> { [Stat.PhysicalDamagePctToAddAsFire] = fire }, [(uint)fire], seconds, now);
+            return;
+        }
         if (g.Definition.Kind == "Spectre")
         {
             if (ReleaseSpectreRoleLocked(player, g, action, now)) return;
@@ -1380,10 +1449,12 @@ public static partial class Game
             int count = Math.Clamp(1 + GolemStat(a.Stats, Stat.NumberOfAdditionalArrows)
                 + GolemStat(g.Own, Stat.NumberOfAdditionalArrows) + GolemStat(g.Own, Stat.NumberOfAdditionalProjectiles)
                 + GolemStat(g.Gear, Stat.NumberOfAdditionalArrows), 1, 256);
-            var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && !m.Dead && m.Life > 0)
-                .Select(m => ProjectileSession.Vector(m.Walk.Position(now))).ToArray();
             double spread = 24 * a.Radius / 10;
-            var landings = RainLandings("RainOfArrows", ProjectileSession.Vector(action.Aim), count, spread, enemies, AreaRng(player));
+            var enemyList = new List<ProjectileVector>();
+            foreach (var (_, monster) in player.Area.MonstersNear(action.Aim, spread + 2, now))
+                if (monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable)
+                    enemyList.Add(ProjectileSession.Vector(monster.Walk.Position(now)));
+            var landings = RainLandings("RainOfArrows", ProjectileSession.Vector(action.Aim), count, spread, enemyList, AreaRng(player));
             for (int i = 0; i < landings.Count; i++)
             {
                 var p = landings[i]; double when = now + .35 + i * .04;
@@ -1507,7 +1578,7 @@ public static partial class Game
         List<(uint Id, (int X, int Y) At)>? sunderHits = a.Effect == 5634 && g.Definition.Kind == "Spectre" ? [] : null;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (!m.Hostile || m.Dead || m.Life == 0) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
             var hitAt = m.Walk.Position(now);
@@ -3067,7 +3138,7 @@ public static partial class Game
             var centre = hazard.Follows ? g.Monster.Walk.Position(now) : hazard.At;
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
-                if (!m.Hostile || m.Dead || m.Invulnerable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
+                if (!m.Hostile || m.Dead || m.Invulnerable || m.NonTargetable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
                 if (hazard.Effect == 5908)
                 {
                     if (now < hazard.Until && now >= hazard.NextDischarge

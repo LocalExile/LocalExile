@@ -44,7 +44,7 @@ public static partial class Game
     static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
         IReadOnlyDictionary<uint, int> stats, double now, bool byMinion = false, int reflectedPhysical = 0)
     {
-        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
+        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.NonTargetable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
         var raw = BuildMeleeThornsPacket(stats, panelResolved: !byMinion, player, null);
@@ -112,6 +112,7 @@ public static partial class Game
         }
         int beforeWard = afterShell;
         int afterWard = AbsorbMonsterWardLocked(player.Area, m, afterShell, ref chaosDamage, now);
+        afterWard = ShareHitWithPackMinionsLocked(player, m, afterWard, ref chaosDamage, now, byMinion: byMinion);
         if (afterWard != beforeWard && beforeWard > 0)
         {
             double ratio = AbsorbedHitRatio(beforeWard, afterWard);

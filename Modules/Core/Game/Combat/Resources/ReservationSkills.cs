@@ -65,9 +65,9 @@ public static partial class Game
         state.ThunderUntil = now + ReservationDuration(player, thunder, Stat.BaseSkillEffectDuration, 6000);
     }
 
-    static double ReservationDuration(Player player, AuraCatalog.Aura aura, uint name, int fallback)
+    static double ReservationDuration(Player player, AuraCatalog.Aura aura, uint name, int fallback, SupportedGem? captured = null)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
+        var skill = captured ?? SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int ms = ReservationStat(player, aura, name);
         return SkillDurationModifiers.Seconds(ms > 0 ? ms : fallback, n => GolemStat(playerStats, n), n => GolemStat(skill.Stats, n),
@@ -126,6 +126,15 @@ public static partial class Game
         return ReservationSecondaryProfiles(player, aura, skill, CharacterPlayerStats(player))(0, 0, false, false, false, default).Hit;
     }
 
+    static readonly (DamageType Type, uint Min, uint Max)[] GlobalAddedDamageStatIds =
+    [
+        (DamageType.Physical, Stat.GlobalMinimumAddedPhysicalDamage, Stat.GlobalMaximumAddedPhysicalDamage),
+        (DamageType.Lightning, Stat.GlobalMinimumAddedLightningDamage, Stat.GlobalMaximumAddedLightningDamage),
+        (DamageType.Cold, Stat.GlobalMinimumAddedColdDamage, Stat.GlobalMaximumAddedColdDamage),
+        (DamageType.Fire, Stat.GlobalMinimumAddedFireDamage, Stat.GlobalMaximumAddedFireDamage),
+        (DamageType.Chaos, Stat.GlobalMinimumAddedChaosDamage, Stat.GlobalMaximumAddedChaosDamage),
+    ];
+
     // One proc captures the raw secondary packet and its source modifiers before selecting any target.
     static Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile> ReservationSecondaryProfiles(Player player, AuraCatalog.Aura aura,
         SupportedGem skill, IReadOnlyDictionary<uint, int> playerStats)
@@ -136,11 +145,12 @@ public static partial class Game
         int Get(uint n) => GolemStat(stats, n);
         var raw = SkillsFor(player).SecondaryHitDamage(aura.Effect, aura.Level, aura.Quality);
         double effectiveness = AddedEffectiveness(player, aura.Effect, aura.Level);
-        foreach (var type in DamageTypes.ConversionOrder)
+        for (int i = 0; i < GlobalAddedDamageStatIds.Length; i++)
         {
-            string slug = type.ToString().ToLowerInvariant();
-            raw = raw.Add(type, new(Get(Stat.Of($"global_minimum_added_{slug}_damage")) * effectiveness,
-                Get(Stat.Of($"global_maximum_added_{slug}_damage")) * effectiveness));
+            var (type, minKey, maxKey) = GlobalAddedDamageStatIds[i];
+            int minAdded = Get(minKey), maxAdded = Get(maxKey);
+            if (minAdded != 0 || maxAdded != 0)
+                raw = raw.Add(type, new(minAdded * effectiveness, maxAdded * effectiveness));
         }
         var conversion = DamageStats.Conversion(stats, Stats, attack: null);
         var modifiers = skill.Supports.SelectMany(s => s.Stats)
@@ -150,8 +160,13 @@ public static partial class Game
         double loneHitMore = aura.IsHerald ? LoneMessengerHeraldHitMore(Get) : 1;
         double loneDotMore = aura.IsHerald ? LoneMessengerHeraldDotMore(Get) : 1;
         double farewellMore = HeraldLifeReservationDamageMore(player, aura, stats);
+        bool cacheBaseline = Get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently) == 0
+            && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) == 0;
+        ReservationDamageProfile? baselineProfile = null;
         return (increased, webs, ignited, bleeding, lowLife, contact) =>
         {
+            bool isBaseline = cacheBaseline && increased == 0 && webs == 0 && !ignited && !bleeding && !lowLife && contact.Equals(default);
+            if (isBaseline && baselineProfile is not null) return baselineProfile;
             int TargetStat(uint name) => TypedTargetDamageStat(Get, name, ignited, bleeding, lowLife, attack: false);
             int HitStat(uint name) => TargetHitStat(name, TargetStat(name), contact);
             var target = TargetModifiers(Get, lowLife, contact: contact);
@@ -171,9 +186,11 @@ public static partial class Game
             double hitMore = target.HitMore * loneHitMore * farewellMore;
             double ailmentMore = target.AilmentMore * loneDotMore * farewellMore;
             if (hitMore != 1) hit = hit.Scale(hitMore);
-            return ailmentMore == 1 ? new(hit, ignite, MonsterIgnites.Settings.None, poison)
-                : new(hit, RepeatAilment(ignite, ailmentMore), MonsterIgnites.Settings.None,
+            var result = ailmentMore == 1 ? new ReservationDamageProfile(hit, ignite, MonsterIgnites.Settings.None, poison)
+                : new ReservationDamageProfile(hit, RepeatAilment(ignite, ailmentMore), MonsterIgnites.Settings.None,
                     RepeatAilment(poison, ailmentMore));
+            if (isBaseline) baselineProfile = result;
+            return result;
         };
     }
 
@@ -189,12 +206,91 @@ public static partial class Game
         return SkillRadius(player, basis > 0 ? basis : fallback, skill.Stats, spell: false, aura.Effect, playerStats);
     }
 
+    // One synchronous drain, one cache per Herald. Reuses the cached SupportedGem, radius, damage profile, and
+    // ailment context across procs in the drain while aura, stats, pools, walk/phasing/light state, inventory
+    // (item/gem revisions), ActiveSkillSet / skill-hook revisions, and per-skill projections (Cruelty/Master Distiller/etc.)
+    // remain unchanged. Never reuse a target list across hits or a nested drain.
+    sealed class HeraldBurst
+    {
+        AuraCatalog.Aura? source;
+        ActiveSkillSet? activeSkills;
+        SupportedGem? baseGem;
+        SupportedGem? gem;
+        IReadOnlyDictionary<uint, int>? stats;
+        long statsVersion = -1;
+        CharacterStats.Pools? pools;
+        long stationary;
+        bool phased;
+        int mapLight;
+        PlayerInventories? inventory;
+        long itemChanges;
+        long gemContent;
+        long skillHooksRev;
+        public double Radius, ArtRadius;
+        public Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile>? Secondary;
+        public HitAilmentContext? AilmentContext;
+        public double AilmentContextArea = double.NaN;
+        public int AilmentGalvanicChance;
+        public int AilmentGalvanicDuration;
+        public int AilmentEffectRulesRev;
+        public int AilmentEffectConfigureVer;
+        public long AilmentCombatEventsRev;
+        public int AilmentMonstersVersion;
+        public bool AilmentCorruptingFever;
+        public BlindHitInput Blind;
+        public GameEvents.OutgoingDamageCache? OutgoingDamage;
+        public readonly List<EntityId> Nearby = [];
+        public readonly List<(uint Id, SpawnedMonster Monster, double Distance)> Contacts = [];
+
+        public SupportedGem Prepare(Player player, AuraCatalog.Aura aura)
+        {
+            var current = CharacterPlayerStats(player);
+            long currentStatsVersion = PlayerStatVersion(player, current);
+            long walk = StationaryWalkToken(player);
+            var items = ItemsOf(player);
+            int light = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
+            long hooksRev = GameHooks.SkillHooksRevision;
+            var currentActive = CurrentActiveSkills(player);
+            SupportedGem resolvedBase;
+            if (baseGem is not null && currentActive is not null && ReferenceEquals(activeSkills, currentActive)
+                && ReferenceEquals(source, aura) && skillHooksRev == hooksRev)
+                resolvedBase = baseGem;
+            else
+                resolvedBase = BaseSupportedSkill(player, aura.SkillId);
+            var skill = ProjectSupportedSkill(player, aura.SkillId, resolvedBase);
+            if (gem is not null && ReferenceEquals(gem, skill) && ReferenceEquals(source, aura)
+                && currentStatsVersion >= 0 && statsVersion == currentStatsVersion && ReferenceEquals(stats, current)
+                && ReferenceEquals(pools, player.Pools) && walk == stationary && phased == player.IsPhasing
+                && mapLight == light && ReferenceEquals(inventory, items) && itemChanges == items.Changes
+                && gemContent == items.GemContent && skillHooksRev == hooksRev)
+            {
+                activeSkills = currentActive;
+                baseGem = resolvedBase;
+                return gem;
+            }
+            (source, activeSkills, baseGem, gem, stats, statsVersion, pools, stationary) = (aura, currentActive, resolvedBase, skill, current, currentStatsVersion, player.Pools, walk);
+            (phased, mapLight, inventory, itemChanges, gemContent, skillHooksRev) = (player.IsPhasing, light, items, items.Changes, items.GemContent, hooksRev);
+            Secondary = null;
+            AilmentContext = null;
+            OutgoingDamage = null;
+            int basis = ReservationStat(player, aura, Stat.ActiveSkillBaseAreaOfEffectRadius);
+            bool ice = aura.EffectId == "HeraldOfIce";
+            Radius = SkillRadius(player, basis > 0 ? basis : ice ? 32 : 10, skill.Stats, false, aura.Effect, current);
+            ArtRadius = ice && basis <= 0 ? SkillRadius(player, 12, skill.Stats, false, aura.Effect, current) : Radius;
+            return skill;
+        }
+    }
+
     // Returns whether the contact also struck the owner, for the outer tick's resource and death publication.
     internal static bool ReservationDamageLocked(Player player,
-        AuraCatalog.Aura aura, (int X, int Y) at, double now, uint target = 0)
+        AuraCatalog.Aura aura, (int X, int Y) at, double now, uint target = 0, SupportedGem? captured = null) =>
+        ReservationDamageLocked(player, aura, at, now, target, captured, null);
+
+    static bool ReservationDamageLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, double now,
+        uint target, SupportedGem? captured, HeraldBurst? burst)
     {
-        using var statScope = new PlayerStatScope(player, fresh: true);
-        var skill = SupportedSkill(player, aura.SkillId);
+        using var statScope = new PlayerStatScope(player);
+        var skill = captured ?? SupportedSkill(player, aura.SkillId);
         bool thunder = aura.EffectId == "HeraldOfThunder";
         bool tempest = aura.EffectId == "TempestShield";
         if (!skill.RequirementsMet || skill.Effect != aura.Effect
@@ -216,7 +312,44 @@ public static partial class Game
         bool selfHit = false;
         long additionalIncreased = PlayerHitDamage.VsBlindedDamageStat is var key
             ? (long)playerStats.GetValueOrDefault(key) + skill.Stats.GetValueOrDefault(key) : 0;
-        ReservationDamageProfile normalProfile, blindedProfile;
+        double radius = burst?.Radius ?? ReservationRadius(player, aura, tempest ? 60 : 32, skill, playerStats);
+        if (burst is not null)
+        {
+            // Match MonstersNear + stable OrderBy(distance). A prior shatter can change visibility,
+            // position or life, so refill the scratch lists before each explosion.
+            burst.Nearby.Clear();
+            burst.Contacts.Clear();
+            if (player.Area.Driven && now >= player.Area.Grid.HistoryStart)
+            {
+                player.Area.Grid.NearWalkers(at, (int)Math.Ceiling(radius) + GameArea.WalkSlack, burst.Nearby);
+                for (int i = 0; i < burst.Nearby.Count; i++)
+                {
+                    uint id = burst.Nearby[i].Value;
+                    if (!player.Area.Monsters.TryGetValue(id, out var monster) || !Available(id, monster)) continue;
+                    var position = monster.Walk.Position(now);
+                    double distance = Dist(position, at);
+                    if (distance <= radius && MeleeArcSight(player, at, position))
+                        burst.Contacts.Add((id, monster, id == target ? -1 : distance));
+                }
+            }
+            else
+            {
+                foreach (var (id, monster) in player.Area.Monsters)
+                {
+                    if (!Available(id, monster)) continue;
+                    var position = monster.Walk.Position(now);
+                    double distance = Dist(position, at);
+                    if (distance <= radius && MeleeArcSight(player, at, position))
+                        burst.Contacts.Add((id, monster, id == target ? -1 : distance));
+                }
+            }
+            if (burst.Contacts.Count == 0) return false;
+            burst.Contacts.Sort(static (a, b) =>
+            {
+                int order = a.Distance.CompareTo(b.Distance);
+                return order != 0 ? order : a.Id.CompareTo(b.Id);
+            });
+        }
         Func<long, int, bool, bool, bool, TargetContact, ReservationDamageProfile> targetProfile;
         bool contactDamage = HasContactDamage(playerStats.GetValueOrDefault);
         if (tempest)
@@ -230,8 +363,8 @@ public static partial class Game
                     capturedInputs: inputs),
                 SupportedPoison(player, aura.SkillId, spell: true, playerStats, additionalIncreased: increased,
                     capturedInputs: inputs));
-            normalProfile = Profile(0);
-            blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
+            var normalProfile = Profile(0);
+            var blindedProfile = additionalIncreased == 0 ? normalProfile : Profile(additionalIncreased);
             var spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, aura.Effect, aura.Level),
                 context: true, local: null, bow: false, offHand: false, forMarkedTarget: true);
             targetProfile = (increase, webs, ignited, bleeding, lowLife, contact) =>
@@ -245,20 +378,23 @@ public static partial class Game
         }
         else
         {
-            var secondary = ReservationSecondaryProfiles(player, aura, skill, playerStats);
-            normalProfile = secondary(0, 0, false, false, false, default);
-            blindedProfile = additionalIncreased == 0 ? normalProfile : secondary(additionalIncreased, 0, false, false, false, default);
-            targetProfile = secondary;
+            // Only the immutable source is shared. Ailment duration and target conditions are read per hit.
+            targetProfile = burst?.Secondary ?? ReservationSecondaryProfiles(player, aura, skill, playerStats);
+            if (burst is not null) burst.Secondary = targetProfile;
         }
-        double radius = ReservationRadius(player, aura, tempest ? 60 : 32, skill, playerStats);
         bool Available(uint id, SpawnedMonster monster) => monster is
-            { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+            { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
             && !MonsterAsleep(player, id);
         var hydro = thunder ? player.ProjectileRuntime : null;
         var candidates = tempest ? TempestContacts() : AreaContacts();
 
         IEnumerable<(uint Id, SpawnedMonster? Monster, (int X, int Y) Origin)> AreaContacts()
         {
+            if (burst is not null)
+            {
+                foreach (var (id, monster, _) in burst.Contacts) yield return (id, monster, at);
+                yield break;
+            }
             var nearby = player.Area.MonstersNear(at, radius)
                 // Walls block the bolt and the explosions, as for other area hits (MeleeArcSight from the hit's centre).
                 .Where(p => Available(p.Key, p.Value) && Dist(p.Value.Walk.Position(now), at) <= radius
@@ -317,18 +453,105 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
-        int CriticalChance() => spell ? SupportedCriticalChance(player, aura.SkillId)
+        int baseCritChance = spell ? SupportedCriticalChance(player, aura.SkillId)
             : Player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0 ? 0
             : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
                 + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
                 (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
-        int SecondaryCriticalMultiplier() => CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
-            + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+        int baseCritMult = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
+            : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
+                + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+        int hypothermia = Own(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
+        bool neverAnyAilment = Own(Stat.NeverAnyAilment) != 0;
+        int cannotPenOrIgnore = Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances));
+        bool elementalUsesLowest = Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
         var penetration = thunder || tempest ? Penetration.Of(playerStats, Stats, attack: false, skill.Stats) : default;
         HitResistances.Mods? tempestResistMods = tempest ? HitResistMods(playerStats, skill.Stats) : null;
         var leech = tempest ? HitLeechSources(playerStats, attack: false, skill.Stats) : default;
         var hitRolls = HitRollsFor(playerStats).ForSkill(Own, spell,
             elementalSkill: IsElementalSkill(player, aura.Effect), area: SkillsFor(player).IsArea(aura.Effect));
+        IReadOnlyDictionary<uint, int> ailmentSkillStats = thunder
+            ? new Dictionary<uint, int>(skill.Stats) { [Stat.NeverShock] = 1 }
+            : skill.Stats;
+        BlindHitInput blindInput;
+        HitAilmentContext? ailmentCtx = null;
+        double ailmentArea = 0;
+        int ailmentGalvanicChance = 0, ailmentGalvanicDuration = 0, ailmentFxRev = 0, ailmentFxConfigureVer = 0, ailmentMonstersVer = 0;
+        long ailmentCombatRev = 0;
+        bool ailmentCorruptingFever = false;
+        void EnsureCurrentAilmentContext()
+        {
+            var galvanic = player.ProjectileRuntime?.GalvanicShockBonus() ?? default;
+            int fxRev = EffectRules.Revision;
+            int fxConfigureVer = EffectRules.PlayerConfigureVersion(player);
+            long combatRev = GameEvents.Combat.Revision;
+            int monstersVer = player.Area.MonstersVersion;
+            bool corruptingFever = CorruptingFevers.TryGetValue(player, out var cf) && cf.Active;
+            if (ailmentCtx is not null
+                && ailmentGalvanicChance == galvanic.Chance
+                && ailmentGalvanicDuration == galvanic.Duration
+                && ailmentFxRev == fxRev
+                && ailmentFxConfigureVer == fxConfigureVer
+                && ailmentCombatRev == combatRev
+                && ailmentMonstersVer == monstersVer
+                && ailmentCorruptingFever == corruptingFever)
+                return;
+            ailmentCtx = BuildHitAilmentContext(player, playerStats, skill.Stats, ailmentSkillStats,
+                blindInput, 0, spell, 0, ailmentArea,
+                false, 0, aura.EffectId);
+            (ailmentGalvanicChance, ailmentGalvanicDuration, ailmentFxRev, ailmentFxConfigureVer,
+                ailmentCombatRev, ailmentMonstersVer, ailmentCorruptingFever) =
+                (galvanic.Chance, galvanic.Duration, fxRev, fxConfigureVer, combatRev, monstersVer, corruptingFever);
+            if (burst is not null)
+            {
+                burst.AilmentContext = ailmentCtx;
+                burst.AilmentContextArea = ailmentArea;
+                burst.AilmentGalvanicChance = galvanic.Chance;
+                burst.AilmentGalvanicDuration = galvanic.Duration;
+                burst.AilmentEffectRulesRev = fxRev;
+                burst.AilmentEffectConfigureVer = fxConfigureVer;
+                burst.AilmentCombatEventsRev = combatRev;
+                burst.AilmentMonstersVersion = monstersVer;
+                burst.AilmentCorruptingFever = corruptingFever;
+            }
+        }
+        if (!neverAnyAilment)
+        {
+            ailmentArea = AilmentArea(key => playerStats.GetValueOrDefault(key),
+                key => ailmentSkillStats.GetValueOrDefault(key), spell);
+            if (burst is not null)
+            {
+                if (burst.AilmentContext is not null && burst.AilmentContextArea == ailmentArea)
+                {
+                    blindInput = burst.Blind;
+                    ailmentCtx = burst.AilmentContext;
+                    ailmentGalvanicChance = burst.AilmentGalvanicChance;
+                    ailmentGalvanicDuration = burst.AilmentGalvanicDuration;
+                    ailmentFxRev = burst.AilmentEffectRulesRev;
+                    ailmentFxConfigureVer = burst.AilmentEffectConfigureVer;
+                    ailmentCombatRev = burst.AilmentCombatEventsRev;
+                    ailmentMonstersVer = burst.AilmentMonstersVersion;
+                    ailmentCorruptingFever = burst.AilmentCorruptingFever;
+                }
+                else
+                {
+                    burst.Blind = BlindHitInput.Capture(playerStats, ailmentSkillStats);
+                    blindInput = burst.Blind;
+                }
+                EnsureCurrentAilmentContext();
+            }
+            else
+            {
+                blindInput = BlindHitInput.Capture(playerStats, ailmentSkillStats);
+                EnsureCurrentAilmentContext();
+            }
+        }
+        else blindInput = default;
+        Cull cullNormal = thunder || tempest ? Cull.Of(playerStats, skill.Stats, false, spell)
+            : new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+            { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
+        Cull cullCrit = thunder || tempest ? Cull.Of(playerStats, skill.Stats, true, spell) : cullNormal;
+        GameEvents.OutgoingDamageCache? localOutgoingCache = null;
         LeechSources? thunderLeech = null;
         if (thunder && Own(Stat.LifeLeechFromAnyDamagePermyriad) is > 0 and var lifeLeech)
         {
@@ -345,18 +568,18 @@ public static partial class Game
                 if (m is null)
                 {
                     var random = AreaRng(player);
-                    bool boltCrit = RandomRolls.Chance(CriticalChance(), 10000, random);
+                    bool boltCrit = RandomRolls.Chance(baseCritChance, 10000, random);
+                    var normalProfile = targetProfile(0, 0, false, false, false, default);
                     var rolledBolt = hitRolls.RollBeforeDamageMultiplier(normalProfile.Hit, random)
-                        .Scale(boltCrit ? SecondaryCriticalMultiplier() / 100.0 : 1);
+                        .Scale(boltCrit ? baseCritMult / 100.0 : 1);
                     rolledBolt = hitRolls.ForCriticalStrike(boltCrit, playerStats, skill.Stats)
                         .ApplyDamageMultiplier(rolledBolt, random);
-                    var boltStats = new Dictionary<uint, int>(skill.Stats) { [Stat.NeverShock] = 1 };
-                    if (Own(Stat.NeverAnyAilment) != 0) rolledBolt = DamagePacket.Empty;
-                    if (hydro?.HitHydrosphere(id, rolledBolt, boltCrit, playerStats, boltStats, random) == true)
+                    if (neverAnyAilment) rolledBolt = DamagePacket.Empty;
+                    if (hydro?.HitHydrosphere(id, rolledBolt, boltCrit, playerStats, ailmentSkillStats, random) == true)
                         ShowHeraldOfThunderStrikeLocked(player, aura, origin, id);
                     continue;
                 }
-                if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.Asleep
+                if (m.Hostile != true || m.Dead || m.Life == 0 || m.Invulnerable || m.NonTargetable || m.Asleep
                     || MonsterAsleep(player, id)
                     || !player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, m)) continue;
                 int blockedPct = -1;
@@ -373,32 +596,32 @@ public static partial class Game
                 // Select the target profile before applying this contact's own Blind or Chill.
                 bool targetWasBlinded = Blinded(player, id, now);
                 var contact = contactDamage ? ContactDamage(player, m, now, playerStats) : default;
-                contact = contact with { AddedPhysical = PoachersAddedPhysical(m, now) };
+                var poachers = PoachersAddedPhysical(m, now);
+                if (!poachers.IsZero) contact = contact with { AddedPhysical = poachers };
                 var profile = targetProfile(targetWasBlinded ? additionalIncreased : 0, m.SpiderWebs.Count(now),
                     m.Ignites.IgnitedAt(now), m.Bleeds.IgnitedAt(now), EnemyOnLowLife(m), contact);
                 var targetPacket = profile.Hit;
-                int hypothermia = Own(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
                 if (hypothermia != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0)
                     targetPacket = targetPacket.Scale(Math.Max(0, 1 + hypothermia / 100.0));
                 List<byte[]>? ignited = null;
                 string? igniteLog = null;
-                int criticalChance = CriticalChance() + BrittleCriticalChance(m, now);
+                int criticalChance = baseCritChance + BrittleCriticalChance(m, now);
                 bool twiceCritical = false;
                 bool critical = CanCritTarget(m, playerStats, now)
                     && RollCriticalStrikeCore(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
                         spell, skillRoll: null, playerStats, forced: false, random: AreaRng(player));
-                int multiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId) : SecondaryCriticalMultiplier();
-                multiplier = BifurcatedCriticalMultiplier(multiplier, twiceCritical);
+                int multiplier = BifurcatedCriticalMultiplier(baseCritMult, twiceCritical);
                 var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
-                rolled = GameEvents.WithOutgoingDamage(player, playerStats, m, rolled);
+                rolled = burst is not null
+                    ? GameEvents.WithOutgoingDamageCached(ref burst.OutgoingDamage, player, playerStats, m, rolled)
+                    : GameEvents.WithOutgoingDamageCached(ref localOutgoingCache, player, playerStats, m, rolled);
                 rolled = HitRollModifiers.ApplyStrikeDamage(rolled, critical, playerStats);
                 bool invertElemental = hitRolls.InvertsResistance(AreaRng(player));
                 var mitigated = MitigateMonsterHit(m, rolled, now, PenetrationAgainst(player, id, now, penetration),
-                    cannotPenetrateOrIgnore:
-                        Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances)),
-                    elementalUsesLowestResistance: Player(Stat.ElementalDamageResistedByLowestElementalResistance) != 0,
+                    cannotPenetrateOrIgnore: cannotPenOrIgnore,
+                    elementalUsesLowestResistance: elementalUsesLowest,
                     invertElemental: invertElemental, hitMods: tempestResistMods, strike: new(Critical: tempest && critical, Attack: false));
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
                 var takenRules = new HitTakenRules(0, witheredElemental, false);
@@ -406,9 +629,7 @@ public static partial class Game
                     additionalElementalTakenPct: witheredElemental);
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
                 uint lifeBefore = m.Life;
-                var cull = thunder || tempest ? Cull.Of(playerStats, skill.Stats, critical, spell)
-                    : new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
-                    { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
+                var cull = critical ? cullCrit : cullNormal;
                 if (blockedPct > 0)
                 {
                     ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, cannotKill: cull.PreventsKill(m, now), skillStats: skill.Stats);
@@ -466,18 +687,17 @@ public static partial class Game
                 if (thunderKill) DevourOnKill(player, m, skill.Stats);
                 if (hit.StageStarts)
                 { CommitBossStage(player, id, m, now); hit = hit with { StageStarts = false }; }
-                if (Own(Stat.NeverAnyAilment) == 0)
+                if (!neverAnyAilment)
                 {
-                    var own = new Dictionary<uint, int>(skill.Stats);
-                    if (thunder) own[Stat.NeverShock] = 1;
-                    AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, own, now,
-                        AreaRng(player), sourceEffect: skill.Effect, poison: profile.Poison,
-                        blind: BlindHitInput.Capture(playerStats, own));
+                    EnsureCurrentAilmentContext();
+                    AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, ailmentSkillStats, now,
+                        AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
+                        sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx);
                     if (thunder)
-                        CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, own, playerStats,
+                        CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, ailmentSkillStats, playerStats,
                             playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);
                     if (m.Life == 0)
-                        KillIgnitedLocked(player, m, profile.Ignite, critical, now, playerStats: playerStats, skillStats: own);
+                        KillIgnitedLocked(player, m, profile.Ignite, critical, now, playerStats: playerStats, skillStats: ailmentSkillStats);
                     if (m.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0
                         && IgniteOnHitLocked(player, id, m, profile.Ignite, critical, now) is { } packets)
                         (ignited, igniteLog) = (packets, IgnitedLog(id, m, critical, now));
@@ -517,9 +737,11 @@ public static partial class Game
         return selfHit;
     }
 
-    public static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now)
+    public static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now) =>
+        ReservationAshLocked(player, aura, at, overkill, now, SupportedSkill(player, aura.SkillId));
+
+    static void ReservationAshLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, uint overkill, double now, SupportedGem skill, double? capturedRadius = null)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
         var playerStats = CharacterPlayerStats(player);
         int Get(uint n) => GolemStat(skill.Stats, n) + GolemStat(playerStats, n);
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return;
@@ -534,10 +756,10 @@ public static partial class Game
             * Game.SupportedDotMore(DamageType.Fire, Get, spell: false, includeCharges: false)
             * LoneMessengerHeraldDotMore(Get)
             * HeraldLifeReservationDamageMore(player, aura, playerStats);
-        double radius = ReservationRadius(player, aura, 10, skill, playerStats);
-        double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000);
-        foreach (var (id, m) in player.Area.Monsters)
-            if (m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false } && Dist(m.Walk.Position(now), at) <= radius
+        double radius = capturedRadius ?? ReservationRadius(player, aura, 10, skill, playerStats);
+        double burnSeconds = ReservationDuration(player, aura, Stat.BaseSkillEffectDuration, 4000, skill);
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius))
+            if (m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, NonTargetable: false } && Dist(m.Walk.Position(now), at) <= radius
                 && m.HeraldBurns.Add(now, dps, burnSeconds))
             {
                 player.Area.ActiveHeraldBurnMonsters.Add(id);
@@ -551,10 +773,10 @@ public static partial class Game
 
     public static async Task ReservationSkillsTick(Player player, double now)
     {
-        var summons = new List<AuraCatalog.Aura>();
+        List<AuraCatalog.Aura>? summons = null;
         bool catChanged = false, thunderHitOwner = false, thunderChangedLife = false, thunderChangedMana = false;
         int? thunderDeathEpoch = null;
-        using (ProjectileMutation(player))
+        using (ProjectileMutationFast(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused) return;
             var state = player.Reservations;
@@ -567,22 +789,29 @@ public static partial class Game
                 player.Pools = PoolsFor(player, player.Pools.Level);
                 player.ApplyMovementSpeed();
             }
-            for (int count = Math.Min(256, state.Procs.Count); count > 0; count--)
+            if (state.Procs.Count > 0)
             {
-                var proc = state.Procs.Dequeue();
-                if (!player.Auras.TryGetValue(proc.Skill, out var aura) || player.PlayerLife == 0) continue;
-                if (aura.EffectId == "HeraldOfPurity") summons.Add(aura);
-                else if (aura.EffectId == "HeraldOfAsh")
+                using var statScope = new PlayerStatScope(player);
+                HeraldBurst? ice = null, ash = null;
+                for (int count = Math.Min(256, state.Procs.Count); count > 0; count--)
                 {
-                    ShowHeraldOfAshExplosionLocked(player, aura, proc.At);
-                    ReservationAshLocked(player, aura, proc.At, proc.Target, now);
+                    var proc = state.Procs.Dequeue();
+                    if (!player.Auras.TryGetValue(proc.Skill, out var aura) || player.PlayerLife == 0) continue;
+                    if (aura.EffectId == "HeraldOfPurity") (summons ??= []).Add(aura);
+                    else if (aura.EffectId == "HeraldOfAsh")
+                    {
+                        var skill = (ash ??= new()).Prepare(player, aura);
+                        ShowHeraldOfAshExplosionLocked(player, aura, proc.At, ash.ArtRadius);
+                        ReservationAshLocked(player, aura, proc.At, proc.Target, now, skill, ash.Radius);
+                    }
+                    else if (aura.EffectId == "HeraldOfIce")
+                    {
+                        var skill = (ice ??= new()).Prepare(player, aura);
+                        ShowHeraldOfIceExplosionLocked(player, aura, proc.At, skill, ice.ArtRadius);
+                        ReservationDamageLocked(player, aura, proc.At, now, proc.Target, skill, ice);
+                    }
+                    else ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
                 }
-                else if (aura.EffectId == "HeraldOfIce")
-                {
-                    ShowHeraldOfIceExplosionLocked(player, aura, proc.At);
-                    ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
-                }
-                else ReservationDamageLocked(player, aura, proc.At, now, proc.Target);
             }
             if (ReservationAura(player, "HeraldOfThunder") is { } thunder && now < state.ThunderUntil && now >= state.NextThunder)
             {
@@ -632,7 +861,8 @@ public static partial class Game
         await DrainTwisterGains(player);
         await DrainCatCryLosses(player);
         await PresentSiphoningCharges(player);
-        foreach (var aura in summons) await SummonReservationFighter(player, aura, "Purity");
+        if (summons is not null)
+            foreach (var aura in summons) await SummonReservationFighter(player, aura, "Purity");
         await ReservationFightersTick(player, now);
         await TickStrongestDots(player, player.Area.ActiveHeraldBurnMonsters, m => m.HeraldBurns,
             (m, t) => MonsterDotTaken(m, DamageType.Fire, t), "burnt to death by Herald of Ash", DamageType.Fire);
@@ -642,9 +872,21 @@ public static partial class Game
     static void ReservationArcticTrailLocked(Player player, double now)
     {
         var state = player.Reservations;
-        state.Trail.RemoveAll(patch => patch.Epoch is int epoch && epoch != player.ProjectileEpoch);
-        foreach (var expired in state.Trail.Where(t => t.Until <= now).ToArray())
-        { state.Trail.Remove(expired); if (expired.Object is uint obj) player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(obj), null, WorldId: obj, RemovesObject: true)); }
+        if (state.Trail.Count > 0)
+        {
+            for (int i = state.Trail.Count - 1; i >= 0; i--)
+            {
+                var patch = state.Trail[i];
+                if (patch.Epoch is int epoch && epoch != player.ProjectileEpoch)
+                    state.Trail.RemoveAt(i);
+                else if (patch.Until <= now)
+                {
+                    state.Trail.RemoveAt(i);
+                    if (patch.Object is uint obj)
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(obj), null, WorldId: obj, RemovesObject: true));
+                }
+            }
+        }
         var arctic = ReservationAura(player, "ArcticArmour");
         bool stationary = arctic is not null && !player.Walk.Moving(now);
         if (!stationary && state.StationaryBuff != 0)
@@ -672,7 +914,7 @@ public static partial class Game
         if (state.Trail.Count == 0) return;
         foreach (var m in player.Area.Monsters.Values)
         {
-            if (m is not { Hostile: true, Dead: false, Life: > 0 }) continue;
+            if (m is not { Hostile: true, Dead: false, Life: > 0, NonTargetable: false }) continue;
             var position = m.Walk.Position(now);
             // An ally's ice chills as an ally's chill, unless the player's own ice reaches the monster too.
             bool own = false, reached = false;
@@ -694,11 +936,9 @@ public static partial class Game
 
     // Herald of Ice's shatter explosion: the worn skin's herald_of_ice_impact (MiscAnimatedArtVariations by
     // skill_art_variation), drawn at the explosion's radius where the shattered monster stood.
-    static void ShowHeraldOfIceExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    static void ShowHeraldOfIceExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, SupportedGem skill, double radius)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
-        double radius = ReservationRadius(player, aura, 12, skill, CharacterPlayerStats(player));
-        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        int variation = aura.ArtVariation;
         string? art = Art.Animated("herald_of_ice_impact", variation) ?? Art.Animated("herald_of_ice_impact", 0);
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ice explosion at ({at.X}, {at.Y}), radius {radius:0.#} (base {ReservationStat(player, aura, Stat.ActiveSkillBaseAreaOfEffectRadius)}, "
@@ -711,11 +951,9 @@ public static partial class Game
     // Herald of Ash's on-kill explosion: the worn skin's herald_of_ash_impact (MiscAnimatedArtVariations by
     // skill_art_variation; the base one is HeraldOfAshExplosion, flameherald_explode.ao), drawn where the overkilled monster
     // died at the burning's radius. Without it the burn landed with nothing on screen (live 2026-11-29).
-    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at)
+    static void ShowHeraldOfAshExplosionLocked(Player player, AuraCatalog.Aura aura, (int X, int Y) at, double radius)
     {
-        var skill = SupportedSkill(player, aura.SkillId);
-        double radius = ReservationRadius(player, aura, 10, skill, CharacterPlayerStats(player));
-        int variation = SkillArtVariation(player, GemSkillEffects(player).FirstOrDefault(g => g.Id == aura.SkillId).Gem);
+        int variation = aura.ArtVariation;
         string? art = Art.Animated("herald_of_ash_impact", variation) ?? Art.Animated("herald_of_ash_impact", 0);
         if (ServerTrace.Skills)
             Console.WriteLine($"[gateway] {player.Connection.Remote} herald of ash explosion at ({at.X}, {at.Y}), radius {radius:0.#}, "

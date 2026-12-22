@@ -27,6 +27,75 @@ public static class AreaTransitionCatalog
 
     static Dictionary<ushort, AtlasArea>? Atlas = default!;
 
+    /// <summary>Context passed to module-registered layout transition hooks before standard exit placement runs.
+    /// Exits added to <see cref="HandledExits"/> are skipped by standard exit placement; returning <c>true</c> skips
+    /// standard exit placement for the entire area.</summary>
+    public sealed class LayoutTransitionContext
+    {
+        readonly List<string> _notes;
+        internal LayoutTransitionContext(string areaId, ushort areaHash, ServerLevels.Level level, uint seed,
+            IReadOnlyList<PlacedExit> exits, List<AreaTransitionObject> placed, HashSet<PlacedExit> handledExits,
+            List<string> notes)
+        {
+            AreaId = areaId;
+            AreaHash = areaHash;
+            Level = level;
+            Seed = seed;
+            Exits = exits;
+            Placed = placed;
+            HandledExits = handledExits;
+            _notes = notes;
+        }
+
+        public string AreaId { get; }
+        public ushort AreaHash { get; }
+        public ServerLevels.Level Level { get; }
+        public uint Seed { get; }
+        public IReadOnlyList<PlacedExit> Exits { get; }
+        public List<AreaTransitionObject> Placed { get; }
+        public HashSet<PlacedExit> HandledExits { get; }
+        public List<string> Notes => _notes;
+        public string ResolveType(string? type, string what, out StateMachineData? stateMachine) =>
+            Resolve(type, what, _notes, out stateMachine);
+    }
+
+    sealed record LayoutTransitionHookEntry(string Owner, int Rank, Func<LayoutTransitionContext, bool> Hook);
+
+    static readonly Lock LayoutTransitionHooksLock = new();
+    static readonly List<LayoutTransitionHookEntry> LayoutTransitionHooks = [];
+
+    /// <summary>Registers a module hook for customizing generated-layout area transitions; dispose the returned token
+    /// on module unload. When <paramref name="owner"/> is provided, dispatch is league-scoped and isolated via
+    /// <see cref="GameEventOwners"/>.</summary>
+    public static IDisposable RegisterLayoutTransitionHook(string owner, Func<LayoutTransitionContext, bool> hook)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        ArgumentNullException.ThrowIfNull(hook);
+        var entry = new LayoutTransitionHookEntry(owner, GameEventOwners.RankOf(owner), hook);
+        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(entry);
+        return new HookRegistration(entry);
+    }
+
+    /// <inheritdoc cref="RegisterLayoutTransitionHook(string, Func{LayoutTransitionContext, bool})"/>
+    public static IDisposable RegisterLayoutTransitionHook(Func<LayoutTransitionContext, bool> hook)
+    {
+        ArgumentNullException.ThrowIfNull(hook);
+        var entry = new LayoutTransitionHookEntry("", GameEventOwners.ModRank, hook);
+        lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Add(entry);
+        return new HookRegistration(entry);
+    }
+
+    sealed class HookRegistration(LayoutTransitionHookEntry entry) : IDisposable
+    {
+        LayoutTransitionHookEntry? _entry = entry;
+        public void Dispose()
+        {
+            var e = Interlocked.Exchange(ref _entry, null);
+            if (e is null) return;
+            lock (LayoutTransitionHooksLock) LayoutTransitionHooks.Remove(e);
+        }
+    }
+
     /// <summary>The HASH16 of a WorldAreas id or name (case-insensitive, from the atlas), or null.</summary>
     public static ushort? HashOf(string idOrName) =>
         Atlas?.Values.FirstOrDefault(a => a.Id.Equals(idOrName, StringComparison.OrdinalIgnoreCase)
@@ -65,7 +134,7 @@ public static class AreaTransitionCatalog
         {
             var exits = QuestExitDestinations(id, level, FromLayout(area, level, seed, notes), notes);
             AddQuestPortals(exits, id, seed, notes);
-            return [.. exits.Select((t, i) => (FirstId + (uint)i, t with { InTown = area.IsTown }))];
+            return [.. exits.Select((t, i) => (FirstId + (uint)i, WithWireComponents(t) with { InTown = area.IsTown }))];
         }
         var topologies = area.Topologies ?? [];
         var captured = LoadCapture(id, seed);
@@ -141,7 +210,7 @@ public static class AreaTransitionCatalog
                 notes.Add($"no capture {Folder}/{id}_seed{seed}.transitions.json yet (run live.ps1 -Walkmaps)");
         }
         AddQuestPortals(placed, id, seed, notes);
-        return [.. placed.Select((t, i) => (FirstId + (uint)i, t with { InTown = area.IsTown }))];
+        return [.. placed.Select((t, i) => (FirstId + (uint)i, WithWireComponents(t) with { InTown = area.IsTown }))];
     }
 
     // Quest portals (Quests.PortalRule): an exit where the object that opens them stands, beside it (Maligaro's portals
@@ -152,12 +221,14 @@ public static class AreaTransitionCatalog
         {
             if (HashOf(rule.To) is not { } destination || Quests.Everything.SourceOf(rule) is not { } source
                 || QuestObjectTypes.Find(rule.Type)?.AnimatedModel is not { Length: > 0 } model) continue;
+            var portalType = Resolve(rule.Type, $"{rule.Type.Split('/')[^1]} at point", notes, out var portalSm);
             foreach (var exit in placed.Where(t => t.DestinationHash16 == destination && t.Model is null && t.TeleportTo is null
                          && t.SourceType is null && t.QuestSource is null).ToArray())
             {
                 int index = placed.IndexOf(exit);
                 placed[index] = exit with { QuestReplaced = true, QuestSource = source };
-                placed.Add(exit with { Model = model, SourceType = rule.Type, QuestSource = source });
+                placed.Add(exit with { Model = model, Type = portalType, Components = ComponentsOf(portalType),
+                    StateMachine = portalSm, SourceType = rule.Type, QuestSource = source });
             }
         }
         foreach (var portal in Quests.Portals(id))
@@ -172,7 +243,7 @@ public static class AreaTransitionCatalog
             string? source = Quests.Everything.SourceOf(portal);
             if (ReplacePointExits(placed, to, source) > 0) notes.Add($"quest portal {portal.Type.Split('/')[^1]} replaces the exit without a model to {portal.To}");
             var (x, y) = itself ? (at.X, at.Y)
-                : ServerLevels.For(id, seed) is { } level ? PortalCell(level.Walk, level.Width, level.Height, at.X, at.Y, at.Rotation)
+                : ServerLevels.For(id, seed) is { } level ? PortalCell(level, at.X, at.Y, at.Rotation)
                 : (at.X + PortalOffset, at.Y);
             var portalType = Resolve(portal.Type, $"{portal.Type.Split('/')[^1]} at {portal.AtObject.Split('/')[^1]}", notes, out var portalSm);
             placed.Add(new AreaTransitionObject(x, y, to, itself ? at.Model : null, Rotation: at.Rotation,
@@ -190,9 +261,21 @@ public static class AreaTransitionCatalog
     /// else the nearest direction round it that has such floor, else a little nearer or farther. The floor reached from the
     /// walkable cells within reach of the object (walk value 2 and up, 8 neighbours, as the exit audit reads it) without
     /// going farther than twice the offset; the cell and its 8 neighbours must all be floor. Without any, +X as before.</summary>
-    public static (int X, int Y) PortalCell(byte[] walk, int width, int height, int x, int y, float rotation)
+    public static (int X, int Y) PortalCell(byte[] walk, int width, int height, int x, int y, float rotation) =>
+        width <= 0 || height <= 0 ? (x + PortalOffset, y)
+        : PortalCell((cx, cy) =>
+        {
+            if ((uint)cx >= (uint)width || (uint)cy >= (uint)height) return false;
+            long idx = (long)cy * width + cx;
+            return (ulong)idx < (ulong)walk.Length && walk[idx] >= 2;
+        }, x, y, rotation);
+
+    internal static (int X, int Y) PortalCell(ServerLevels.Level level, int x, int y, float rotation) =>
+        level.Width <= 0 || level.Height <= 0 ? (x + PortalOffset, y)
+        : PortalCell((cx, cy) => (uint)cx < (uint)level.Width && (uint)cy < (uint)level.Height && level.WalkAt(cx, cy) >= 2, x, y, rotation);
+
+    static (int X, int Y) PortalCell(Func<int, int, bool> Floor, int x, int y, float rotation)
     {
-        bool Floor(int cx, int cy) => cx >= 0 && cy >= 0 && cx < width && cy < height && walk[cy * width + cx] >= 2;
         const int Reach = 6, Range = PortalOffset * 2;
         var seen = new HashSet<(int, int)>();
         var queue = new Queue<(int X, int Y)>();
@@ -350,17 +433,58 @@ public static class AreaTransitionCatalog
         var labyrinth = LabyrinthConnections(area.Id, seed, notes);
         // Izaro's arena's ways out (boss_portals.arm "entranceNdisabled", "teleportNdisabled") open when he falls: in a room
         // of today's Labyrinth they are created, marked LayoutDisabled, and shown by the fight (IzaroFights.Beaten).
-        var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], level.Exits, notes, level.Entrances,
+        var prePlaced = new List<AreaTransitionObject>();
+        var handledExits = new HashSet<PlacedExit>();
+        bool skipStandardExits = false;
+        LayoutTransitionHookEntry[] hooks;
+        lock (LayoutTransitionHooksLock) hooks = LayoutTransitionHooks.Count > 0 ? [.. LayoutTransitionHooks] : [];
+        if (hooks.Length > 0)
+        {
+            var league = GameEvents.CurrentLeague();
+            foreach (var entry in hooks)
+            {
+                if (entry.Owner.Length > 0 && league is not null && !GameEventOwners.AppliesTo(entry.Owner, entry.Rank, league))
+                    continue;
+                if (entry.Owner.Length > 0 && league is null && entry.Rank is GameEventOwners.LeagueRank or GameEventOwners.LeagueModRank)
+                    continue;
+                // Stage mutations on per-callback copies so a throwing hook leaves prePlaced, handledExits, and notes intact.
+                var stagedPlaced = new List<AreaTransitionObject>(prePlaced);
+                var stagedHandled = new HashSet<PlacedExit>(handledExits);
+                var stagedNotes = new List<string>();
+                var ctx = new LayoutTransitionContext(area.Id, area.Hash16, level, seed, level.Exits, stagedPlaced, stagedHandled, stagedNotes);
+                try
+                {
+                    bool skip = entry.Hook(ctx);
+                    prePlaced = stagedPlaced;
+                    handledExits = stagedHandled;
+                    if (stagedNotes.Count > 0) notes.AddRange(stagedNotes);
+                    if (skip) skipStandardExits = true;
+                }
+                catch (Exception ex)
+                {
+                    GameEventOwners.Failed(entry.Owner.Length > 0 ? entry.Owner : nameof(AreaTransitionCatalog),
+                        nameof(RegisterLayoutTransitionHook), ex);
+                }
+            }
+        }
+
+        IReadOnlyList<PlacedExit> remainingExits = skipStandardExits ? []
+            : handledExits.Count == 0 ? level.Exits
+            : level.Exits.Where(e => !handledExits.Contains(e)).ToArray();
+        var placed = FromExits(area.Id, area.Hash16, labyrinth ?? area.Connections ?? [], remainingExits, notes, level.Entrances,
             openDisabled: labyrinth is not null, seed: seed);
+        if (prePlaced.Count > 0) placed.InsertRange(0, prePlaced);
         if (area.Id == LabyrinthDay.Plaza) placed.AddRange(LabyrinthEntrances(area.Hash16, level, notes));
         var trialGates = level.RoomObjects.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
-            .Where(o => ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
-        AddMapTrialTransitions(placed, area.Id, area.Hash16, trialGates, seed);
+            .Where(o => level.WalkGrid is { } wg
+                ? ServerLevels.WithinReach(wg, o.X, o.Y, 13)
+                : ServerLevels.WithinReach(level.Walk, level.Width, level.Height, o.X, o.Y, 13)).ToArray();
+        AddMapTrialTransitions(placed, area.Id, area.Hash16, trialGates, seed, notes);
         return placed;
     }
 
     internal static void AddMapTrialTransitions(List<AreaTransitionObject> placed, string area, ushort areaHash,
-        IReadOnlyList<PlacedTileObject> rooms, uint seed)
+        IReadOnlyList<PlacedTileObject> rooms, uint seed, List<string> notes)
     {
         bool inTrial = LabyrinthTrials.For(area) is { } trial && LabyrinthTrials.Tier(trial) == 4;
         if (inTrial)
@@ -368,9 +492,12 @@ public static class AreaTransitionCatalog
             foreach (var gate in rooms.Where(o => o.Type is LabyrinthTrials.MapTrialGate or LabyrinthTrials.MapTrialReturnGate)
                          .DistinctBy(o => (o.X, o.Y)))
             {
+                string what = $"{gate.Model?.Split('/')[^1]} at ({gate.X}, {gate.Y})";
+                var trialType = Resolve(gate.Type, what, notes, out var trialSm);
                 placed.RemoveAll(t => t.GridX == gate.X && t.GridY == gate.Y);
                 placed.Add(new AreaTransitionObject(gate.X, gate.Y, areaHash, gate.Model, Rotation: gate.Rotation,
-                    Height: float.IsNaN(gate.Z) ? null : gate.Z) { SourceType = gate.Type });
+                    Height: float.IsNaN(gate.Z) ? null : gate.Z, Type: trialType)
+                    { SourceType = gate.Type, StateMachine = trialSm });
             }
             return;
         }
@@ -384,11 +511,14 @@ public static class AreaTransitionCatalog
             .OrderBy(t => t.Area, StringComparer.Ordinal).Select(t => HashOf(t.Area)).OfType<ushort>().ToArray();
         if (destinations.Length == 0) return;
         var destination = destinations[(int)(seed % (uint)destinations.Length)];
+        string entranceWhat = $"{entrance.Model?.Split('/')[^1]} at ({entrance.X}, {entrance.Y})";
+        var entranceType = Resolve(entrance.Type, entranceWhat, notes, out var entranceSm);
         placed.RemoveAll(t => t.GridX == entrance.X && t.GridY == entrance.Y);
         placed.Add(new AreaTransitionObject(entrance.X, entrance.Y, destination, entrance.Model, Rotation: entrance.Rotation,
-            Height: float.IsNaN(entrance.Z) ? null : entrance.Z)
+            Height: float.IsNaN(entrance.Z) ? null : entrance.Z, Type: entranceType)
         {
             SourceType = entrance.Type,
+            StateMachine = entranceSm,
             Label = LabelHash("ObjectDisplayTextLabyrinthTrialDoor"),
         });
     }
@@ -590,6 +720,7 @@ public static class AreaTransitionCatalog
             .FirstOrDefault();
     }
 
+    /// <summary>Legacy captured-layout mapping for Delve_Hub (and captured Delve_Main fallback).</summary>
     public static bool TryDelveEntrance(string area, string? model, out ushort destination)
     {
         destination = 0;
@@ -607,28 +738,150 @@ public static class AreaTransitionCatalog
     static bool UnregisteredTransitionMarker(string type) =>
         type.StartsWith("Metadata/MiscellaneousObjects/AreaTransitionMapMarker", StringComparison.Ordinal);
 
-    /// <summary>The object type to create a tile object with. Types that extend
-    /// AreaTransition with more components or layout marker subtypes that are not registered in the client's
-    /// GameObjectTypeRegister (such as AreaTransitionMapMarker) are created as a plain AreaTransition (same model,
-    /// place and destination): live 2026-10-18, The Mud Flats' Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition
-    /// (adds Transitionable) is read with only AreaTransition's components, so a Transitionable byte in the blob became
-    /// the task count (Buffer Underflow), and without it the component kept state 0 and its post-create event crashed the
-    /// client (0x141df0e19, as for monsters sent state 0). How the real server sets that state is open (08 §5).</summary>
+    /// <summary>WaterCaveAreaTransition carries a top-level Transitionable with no client { Transitionable { ... } } block:
+    /// live 2026-10-18 the client read only AreaTransition's 8 components, so it must stay a plain AreaTransition (08 §5).</summary>
+    public const string WaterCaveTransition = "Metadata/QuestObjects/WaterCave/WaterCaveAreaTransition";
+
+    /// <summary>The wire components of an area transition type (first <c>read</c> of object_types), or null when unknown.</summary>
+    public static IReadOnlyList<string>? ComponentsOf(string? type) =>
+        type is not null && ObjectTypes?.GetValueOrDefault(type) is { Components: not null } info ? info.Components : null;
+
+    /// <summary>The component index of <paramref name="component"/> in a transition type's read order, or -1.</summary>
+    public static int ComponentIndex(string? type, string component)
+    {
+        var components = ComponentsOf(type);
+        if (components is null) return -1;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == component) return i;
+        return -1;
+    }
+
+    sealed record PolicyHook<T>(T? Value, object? Owner) where T : class;
+    sealed record TransitionablePolicy(
+        PolicyHook<Func<string?, bool>> Keeps,
+        PolicyHook<Func<string?, bool>> Allows,
+        PolicyHook<Func<string?, ushort>> Minimap);
+    static readonly PolicyHook<Func<string?, bool>> NoBoolHook = new(null, null);
+    static readonly PolicyHook<Func<string?, ushort>> NoIconHook = new(null, null);
+    static TransitionablePolicy? _transitionablePolicy;
+
+    /// <summary>Optional game-module policy deciding whether a transition type keeps its own <c>Transitionable</c>
+    /// subtype instead of collapsing to a plain <c>AreaTransition</c>, and whether it uses a custom wire component
+    /// order. Installed by the Core game rules (<c>CampaignTransitions</c>) so campaign-specific type lists live outside
+    /// the Gateway catalog; prefer <see cref="HandOverTransitionablePolicy"/> so overlapping registrations release by
+    /// unique token.</summary>
+    public static Func<string?, bool>? KeepsTransitionableHook
+    {
+        get => Volatile.Read(ref _transitionablePolicy)?.Keeps.Value;
+        set
+        {
+            if (value is null)
+            {
+                Volatile.Write(ref _transitionablePolicy, null);
+                return;
+            }
+            while (true)
+            {
+                var current = Volatile.Read(ref _transitionablePolicy);
+                var next = new TransitionablePolicy(new(value, null), current?.Allows ?? NoBoolHook,
+                    current?.Minimap ?? NoIconHook);
+                if (Interlocked.CompareExchange(ref _transitionablePolicy, next, current) == current) return;
+            }
+        }
+    }
+
+    public static Func<string?, bool>? AllowsCustomComponentOrderHook
+    {
+        get => Volatile.Read(ref _transitionablePolicy)?.Allows.Value;
+        set
+        {
+            while (true)
+            {
+                var current = Volatile.Read(ref _transitionablePolicy);
+                if (value is null && current is null) return;
+                var next = new TransitionablePolicy(current?.Keeps ?? NoBoolHook, new(value, null),
+                    current?.Minimap ?? NoIconHook);
+                if (Interlocked.CompareExchange(ref _transitionablePolicy, next, current) == current) return;
+            }
+        }
+    }
+
+    /// <summary>Registers a transitionable-policy hand-over with an isolated unique token so overlapping registrations
+    /// in the same load only clear the active policy when the disposing handle still owns it.</summary>
+    public static IDisposable HandOverTransitionablePolicy(Func<string?, bool> keepsTransitionable,
+        Func<string?, bool> allowsCustomComponentOrder) =>
+        HandOverTransitionablePolicy(keepsTransitionable, allowsCustomComponentOrder, minimapIconOverride: null);
+
+    /// <summary>Registers a transitionable-policy hand-over including the optional minimap-icon override.</summary>
+    public static IDisposable HandOverTransitionablePolicy(Func<string?, bool> keepsTransitionable,
+        Func<string?, bool> allowsCustomComponentOrder, Func<string?, ushort>? minimapIconOverride)
+    {
+        object token = new();
+        var policy = new TransitionablePolicy(
+            new(keepsTransitionable, token), new(allowsCustomComponentOrder, token),
+            new(minimapIconOverride, token));
+        Interlocked.Exchange(ref _transitionablePolicy, policy);
+        return new TransitionablePolicyHandOver(token);
+    }
+
+    sealed class TransitionablePolicyHandOver(object token) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            while (true)
+            {
+                var current = Volatile.Read(ref _transitionablePolicy);
+                if (current is null) return;
+                var keeps = ReferenceEquals(current.Keeps.Owner, token) ? NoBoolHook : current.Keeps;
+                var allows = ReferenceEquals(current.Allows.Owner, token) ? NoBoolHook : current.Allows;
+                var minimap = ReferenceEquals(current.Minimap.Owner, token) ? NoIconHook : current.Minimap;
+                if (ReferenceEquals(current.Keeps, keeps) && ReferenceEquals(current.Allows, allows)
+                    && ReferenceEquals(current.Minimap, minimap)) return;
+                TransitionablePolicy? next = keeps.Value is null && allows.Value is null && minimap.Value is null
+                    ? null : new TransitionablePolicy(keeps, allows, minimap);
+                if (Interlocked.CompareExchange(ref _transitionablePolicy, next, current) == current) return;
+            }
+        }
+    }
+
+    /// <summary>Transition types that game rules script with an explicit Transitionable state. Every other standard
+    /// AreaTransition type stays a plain AreaTransition (its own Transitionable defaults to state 1, which disables
+    /// many exits in the client), preserving the pre-existing usable exit behavior.</summary>
+    public static bool KeepsTransitionableType(string? type) =>
+        type is not null && (Volatile.Read(ref _transitionablePolicy)?.Keeps.Value?.Invoke(type) ?? false);
+
+    /// <summary>Optional game-module 1-based <c>MinimapIcons</c> override for a transition type created as the plain
+    /// AreaTransition fallback, or 0 for none.</summary>
+    public static ushort MinimapIconOverride(string? type) =>
+        type is not null ? (Volatile.Read(ref _transitionablePolicy)?.Minimap.Value?.Invoke(type) ?? 0) : (ushort)0;
+
+    /// <summary>Whether the type's wire read order carries a Transitionable component the client deserializes.</summary>
+    public static bool HasTransitionable(string? type) =>
+        type is not null && !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
+        && ComponentsOf(type)?.Contains("Transitionable") == true;
+
+    /// <summary>The object type to create a tile object with. Standard AreaTransition subtypes keep their own type when
+    /// their wire component order is serializable, including the trailing Transitionable of quest exits whose .ot has a
+    /// client Transitionable block; WaterCaveAreaTransition stays a plain AreaTransition (it has none). A marker type
+    /// that is not registered in object_types still falls back to a plain AreaTransition so an unplaced marker renders.</summary>
     static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine)
     {
         stateMachine = null;
         if (type is null or AreaTransitionObject.MetadataPath) return AreaTransitionObject.MetadataPath;
-        if (UnregisteredTransitionMarker(type))
-        {
-            notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
-            return AreaTransitionObject.MetadataPath;
-        }
         if (ObjectTypes?.GetValueOrDefault(type) is not { Components: not null } info)
         {
-            notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");
+            if (UnregisteredTransitionMarker(type))
+                notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
+            else
+                notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");
             return AreaTransitionObject.MetadataPath;
         }
-        if (!AreaTransitionObject.CanSerialize(info.Components))
+        bool allowTransitionable = !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)
+            && KeepsTransitionableType(type) && info.Components.Contains("Transitionable");
+        bool allowCustomOrder = allowTransitionable && (Volatile.Read(ref _transitionablePolicy)?.Allows.Value?.Invoke(type) ?? false);
+        if (!AreaTransitionObject.CanSerialize(info.Components, allowTransitionable, allowCustomOrder))
         {
             var extra = info.Components.Where(c => c != "BaseEvents").Except(AreaTransitionObject.ComponentOrder).ToList();
             notes.Add($"{what}: {type} adds {string.Join(", ", extra)}, created as a plain AreaTransition");
@@ -637,6 +890,20 @@ public static class AreaTransitionCatalog
         if (info.Components.Contains("StateMachine"))
             stateMachine = info.StateMachine ?? new StateMachineData([], 0);
         return type;
+    }
+
+    // Attach the resolved type's wire component order and its one-based Transitionable default to every placed exit.
+    // A fallback plain AreaTransition keeps a module-provided MinimapIcon override for the tile object's own type.
+    static AreaTransitionObject WithWireComponents(AreaTransitionObject transition)
+    {
+        var components = ComponentsOf(transition.Type);
+        if (components is null) return transition;
+        byte? state = transition.TransitionState ?? (components.Contains("Transitionable")
+            ? (byte)(KeepsTransitionableType(transition.Type) ? 1 : 2) : null);
+        ushort icon = transition.MinimapIcon;
+        if (icon == 0 && transition.Type == AreaTransitionObject.MetadataPath && transition.SourceType is { } source)
+            icon = MinimapIconOverride(source);
+        return transition with { Components = components, TransitionState = state, MinimapIcon = icon };
     }
 
     // The object_types table (scripts/re/ot_components.py --all --json): each type's components and StateMachine defaults.
@@ -776,18 +1043,22 @@ public static class AreaTransitionCatalog
 /// Transitionable (<c>num_states 3</c>: 1 hidden or paused at the start, 2 plays, 3 at the animation's end).</summary>
 public sealed record TransitionEffect(string Type, string Model, int X, int Y, float Rotation, float? Z)
 {
-    /// <summary>Created at its end state: the crater as it stands after the arrival's animation. Whether the real server
-    /// plays state 2 on the first arrival is not captured.</summary>
-    public const byte State = 3;
+    /// <summary>The type's final state: the crater as it stands after the arrival's animation.</summary>
+    public const byte FinalState = 3;
+    public const byte State = FinalState;
 
     /// <summary>The 0x2bb blob: Positioned (the record's height), Animated (the type's model), Transitionable (u8 state),
-    /// tasks; BaseEvents writes nothing (as the a1q4 waterfall's).</summary>
-    public byte[] Blob()
+    /// tasks; BaseEvents writes nothing (as the a1q4 waterfall's). <paramref name="state"/> defaults to the end state;
+    /// Act 5's Slave Pens starts the first arrival in state 1 (1 → 2 at +0.75 s, 2 → 3 at +4.7 s).</summary>
+    public byte[] Blob() => Blob(FinalState);
+
+    public byte[] Blob(byte state)
+
     {
         var w = new BlobWriter().U8(0).U8(0);
         w.Positioned(X, Y, Rotation, fixedHeight: Z is float h ? BlobWriter.FixedHeight(h) : null);
         w.U8(1).WStr32(Model);
-        return w.U8(State).U8(0).ToArray();
+        return w.U8(AreaTransitionObject.NormalizeTransitionState(state)).U8(0).ToArray();
     }
 
     public override string ToString() => $"{Type.Split('/')[^1]} at ({X}, {Y})";

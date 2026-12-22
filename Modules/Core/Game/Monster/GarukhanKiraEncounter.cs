@@ -30,6 +30,8 @@ internal sealed class GarukhanKiraEncounter : IEncounter
     // Verified GrantedEffects rows on Garukhan[6103] in client.db:
     const int MeleeEffect = 406;
     const int ComboEffect = 7857;            // GarukhanComboAttack
+    const int GarukhanTornadoEffect = 8441;   // GarukhanTornado
+    const int GarukhanTornadoForCascadeEffect = 8443;   // GarukhanTornadoForCascade
     const int TornadoCascadeEffect = 8445;   // GarukhanTornadoCascade
     const int AmbushEffect = 8456;           // GarukhanAmbush
     const int GrowingSandstormEffect = 6229; // GarukhanGrowingSandstorm
@@ -181,7 +183,7 @@ internal sealed class GarukhanKiraEncounter : IEncounter
         bool gatesInit, gatesLocked, kiraSpawned, kiraDefeated, sawGarukhan;
         bool initialized, cleaned, stopped, sandstormActive;
         double safeRadius = 46;
-        double nextSpecial, nextTornado, nextAddWave, nextTornadoStep, nextStormTick, nextKiraSpawnAt;
+        double nextSpecial, nextTornado, nextAddWave, lastTornadoStep, nextTornadoStep, nextStormTick, nextKiraSpawnAt;
         int rotation;
 
         public Fight(GarukhanKiraEncounter encounter, Player owner)
@@ -350,7 +352,7 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             if (now >= nextTornado && tornadoes.Count < 4)
             {
                 nextTornado = now + 7.5;
-                await SpawnRoamingTornado(runner, pos, target.Walk.Position(now), now);
+                await SpawnRoamingTornado(runner, pos, target.Walk.Position(now), now, speed: TornadoSpeed(runner, GarukhanTornadoEffect, boss.Level));
             }
 
             if (now >= nextAddWave)
@@ -418,11 +420,11 @@ internal sealed class GarukhanKiraEncounter : IEncounter
             {
                 double angle = facing + i * 0.42;
                 var dirGoal = (pos.X + (int)Math.Round(Math.Cos(angle) * 40), pos.Y + (int)Math.Round(Math.Sin(angle) * 40));
-                await SpawnRoamingTornado(runner, pos, dirGoal, now, duration: 7.0, speed: 12.0);
+                await SpawnRoamingTornado(runner, pos, dirGoal, now, duration: 7.0, speed: TornadoSpeed(runner, GarukhanTornadoForCascadeEffect, boss.Level));
             }
         }
 
-        async Task SpawnRoamingTornado(Player runner, (int X, int Y) start, (int X, int Y) toward, double now, double duration = 9.0, double speed = 9.0)
+        async Task SpawnRoamingTornado(Player runner, (int X, int Y) start, (int X, int Y) toward, double now, double speed, double duration = 9.0)
         {
             double angle = Math.Atan2(toward.Y - start.Y, toward.X - start.X);
             uint fxId = await SpawnTimedEffect(runner, effects, start, TornadoArt, now + 1.6, scale: 1.15f);
@@ -436,7 +438,8 @@ internal sealed class GarukhanKiraEncounter : IEncounter
         async Task StepTornadoes(Player runner, uint bossId, SpawnedMonster boss, double now)
         {
             if (tornadoes.Count == 0 || now < nextTornadoStep) return;
-            double dt = nextTornadoStep == 0 ? 0.25 : Math.Clamp(now - nextTornadoStep, 0.05, 0.5);
+            double dt = lastTornadoStep == 0 ? 0.25 : Math.Clamp(now - lastTornadoStep, 0.05, 0.5);
+            lastTornadoStep = now;
             nextTornadoStep = now + 0.25;
 
             var atk = BuildAttack(runner, boss, GarukhanEffects, TornadoCascadeEffect, DamageType.Physical, 0.85, 9, forceSpell: true);

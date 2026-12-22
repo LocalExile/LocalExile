@@ -182,9 +182,12 @@ public static partial class Game
         bool AddRunning(SelfBuff? buff)
         {
             if (buff is null) return false;
-            bool active = now < buff.Until
-                || buff.TriggerAction > 0 && player.ActionCount == buff.TriggerAction && now < buff.TriggerUntil;
-            if (!active) return false;
+            // The stats phase can precede the frame that sends the removal. Recheck the ordinary
+            // deadline first, then any remaining part of the attack that consumed Phase Run.
+            if (now < buff.Until) StatsChangeIn(buff.Until - now);
+            else if (buff.TriggerAction > 0 && player.ActionCount == buff.TriggerAction && now < buff.TriggerUntil)
+                StatsChangeIn(buff.TriggerUntil - now);
+            else return false;
             foreach (var (key, value) in buff.Stats)
                 stats[key] = stats.GetValueOrDefault(key) + value;
             return true;

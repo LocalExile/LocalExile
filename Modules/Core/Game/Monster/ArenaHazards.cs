@@ -7,7 +7,8 @@ using static Program;
 public static class ArenaHazards
 {
     public static bool Untargetable(Player c, SpawnedMonster m) =>
-        c.Layout.Id == Yugul.Area && m.Variety?.Id is "Metadata/Monsters/Frog/FrogGod/SilverOrb" or "Metadata/Monsters/Frog/FrogGod/SilverPoolTurret"
+        m.NonTargetable
+        || c.Layout.Id == Yugul.Area && m.Variety?.Id is "Metadata/Monsters/Frog/FrogGod/SilverOrb" or "Metadata/Monsters/Frog/FrogGod/SilverPoolTurret"
         || c.Layout.Id == SolarisLunaris.Area && SolarisLunaris.IsCelestial(m.Variety);
     public sealed class Exposure
     {
@@ -121,7 +122,7 @@ public static class ArenaHazards
             if (p.PlayerLife > 0 && inside(p.Walk.Position(now)) && contact?.Invoke(p.Id) != false)
             {
                 outcome = CommitMonsterHitLocked(p, id, source, attack, now, p.Walk.Position(now),
-                    source.Walk.Position(now), false, p.NextActionSequence());
+                    source.Walk.Position(now), false, p.NextActionSequence(), areaHit: true);
                 if (actorSource && outcome is not null) bytes.World(id, outcome.HitPacket);
             }
             return bytes.Count > 0 ? bytes.Build() : null;

@@ -57,6 +57,27 @@ public static class BestiaryRecipes
     /// <summary>The BestiaryCapturableMonsters row's red-beast flag.</summary>
     public static bool IsRed(int capturableRow) => capturables.TryGetValue(capturableRow, out var c) && c.Red;
 
+    /// <summary>Whether a recipe's species bit is unlocked: every component naming a BestiaryCapturableMonsters row
+    /// must be in the captured species directly or through a child variant whose parent chain names that row.</summary>
+    public static bool UnlockedBySpecies(Recipe recipe, IReadOnlyCollection<int> species)
+    {
+        bool Has(int wanted)
+        {
+            foreach (int row in species)
+            {
+                int current = row;
+                for (int depth = 0; depth < 8; depth++)
+                {
+                    if (current == wanted) return true;
+                    if (!capturables.TryGetValue(current, out var c) || c.Parent is not int parent || parent < 0) break;
+                    current = parent;
+                }
+            }
+            return false;
+        }
+        return recipe.Components.Where(c => c.Capturable is not null).All(c => Has(c.Capturable!.Value));
+    }
+
     public static void LoadGameData()
     {
         varietyHash = [];
@@ -134,6 +155,7 @@ public static class BestiaryRecipes
         }
         var used = new HashSet<ulong>();
         var picked = new List<BestiaryCaptures.Beast>();
+        int? namedGenus = null;
         foreach (var c in recipe.Components.Where(c => c.Named))
         {
             var beast = preferred.FirstOrDefault(b => !used.Contains(b.Id) && Meets(c, b))
@@ -141,6 +163,8 @@ public static class BestiaryRecipes
             if (beast is null) return null;
             used.Add(beast.Id);
             picked.Add(beast);
+            if (namedGenus is null && capturables.TryGetValue(beast.CapturableRow, out var namedCap))
+                namedGenus = namedCap.Genus;
         }
         var others = recipe.Components.Where(c => !c.Named).ToList();
         foreach (var c in others)
@@ -160,8 +184,15 @@ public static class BestiaryRecipes
             used.Add(beast.Id);
             picked.Add(beast);
         }
-        foreach (var beast in beasts.Where(b => !used.Contains(b.Id) && !IsRed(b.CapturableRow) && (int)b.Rarity >= fillerRarity)
-            .OrderBy(b => b.Level))
+        // 3.29 filler score (FUN_141f80be0.c:486,498): listIndex + (sameGenusAsNamed ? 1000 : 0) + level * 5.
+        // Only a Component.Named pick supplies the named genus; recipes without Named components get no bonus.
+        foreach (var (beast, listIndex) in beasts.Select((b, i) => (b, i))
+            .Where(p => !used.Contains(p.b.Id) && !IsRed(p.b.CapturableRow) && (int)p.b.Rarity >= fillerRarity)
+            .OrderBy(p =>
+            {
+                bool sameGenus = namedGenus is int g && capturables.TryGetValue(p.b.CapturableRow, out var cap) && cap.Genus == g;
+                return p.i + (sameGenus ? 1000 : 0) + p.b.Level * 5;
+            }))
         {
             if (picked.Count >= BeastsPerRecipe) break;
             used.Add(beast.Id);

@@ -291,14 +291,30 @@ public sealed record BreachAtlas
     }
 
     /// <summary>Rolls a Wombgift BaseItemType Id weighted by Atlas Wombgift-type chance stats and player fruit-find stats.</summary>
-    public string RollWombgiftBaseId(Player player, Random rng)
+    public string? RollWombgiftBaseId(Player player, Random rng) => RollWombgiftBaseId(player, BreachTables.AreaLevel(player), rng);
+
+    /// <summary>Rolls a Wombgift BaseItemType Id for <paramref name="level"/>, or null when none of the four types is
+    /// eligible. Weights follow the community sample (~44/24/19/13 Provisioning/Lavish/Ancient/Mysterious) and a type
+    /// needs its DropLevel to be eligible.</summary>
+    public string? RollWombgiftBaseId(Player player, int level, Random rng)
     {
         var ps = CharacterPlayerStats(player);
+        var catalog = ItemsFor(player);
         int P(uint stat) => ps.GetValueOrDefault(stat);
-        double wProvisioning = Math.Max(5, 36.0 * (1.0 + (ProvisioningWombgiftChancePct + P(Stat.BrequelEquipmentFruitFoundChancePlusPct)) / 100.0));
-        double wLavish = Math.Max(5, 32.0 * (1.0 + (LavishWombgiftChancePct + P(Stat.BrequelCurrencyFruitFoundChancePlusPct)) / 100.0));
-        double wAncient = Math.Max(3, 18.0 * (1.0 + (AncientWombgiftChancePct + P(Stat.BrequelUniqueFruitFoundChancePlusPct)) / 100.0));
-        double wMysterious = Math.Max(3, 14.0 * (1.0 + (MysteriousWombgiftChancePct + P(Stat.BrequelMiscFruitFoundChancePlusPct)) / 100.0));
+        bool Eligible(string id) => catalog.ById(id) is { Supported: true } type && type.DropLevel <= level;
+        bool provisioning = Eligible(BreachTables.ProvisioningWombgift);
+        bool lavish = Eligible(BreachTables.LavishWombgift);
+        bool ancient = Eligible(BreachTables.AncientWombgift);
+        bool mysterious = Eligible(BreachTables.MysteriousWombgift);
+        if (!provisioning && !lavish && !ancient && !mysterious) return null;
+        double wProvisioning = provisioning
+            ? Math.Max(5, 44.0 * (1.0 + (ProvisioningWombgiftChancePct + P(Stat.BrequelEquipmentFruitFoundChancePlusPct)) / 100.0)) : 0;
+        double wLavish = lavish
+            ? Math.Max(5, 24.0 * (1.0 + (LavishWombgiftChancePct + P(Stat.BrequelCurrencyFruitFoundChancePlusPct)) / 100.0)) : 0;
+        double wAncient = ancient
+            ? Math.Max(3, 19.0 * (1.0 + (AncientWombgiftChancePct + P(Stat.BrequelUniqueFruitFoundChancePlusPct)) / 100.0)) : 0;
+        double wMysterious = mysterious
+            ? Math.Max(3, 13.0 * (1.0 + (MysteriousWombgiftChancePct + P(Stat.BrequelMiscFruitFoundChancePlusPct)) / 100.0)) : 0;
         double total = wProvisioning + wLavish + wAncient + wMysterious;
         double roll = rng.NextDouble() * total;
         if ((roll -= wProvisioning) < 0) return BreachTables.ProvisioningWombgift;

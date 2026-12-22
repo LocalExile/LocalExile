@@ -129,10 +129,18 @@ static class DivinationFeature
         // Worked out before the transaction: the check builds the character's stats under conn.Monsters, and that lock
         // comes before the save lock (Saves.cs), never inside it.
         bool expandedAllowed = !request.Expanded || request.IntoWindow && Game.ExpandedInventoryGranted(player);
-        return Saves.Atomically<IReadOnlyList<Change>>(() => MoveLocked(player, request, expandedAllowed));
+        var items = ItemsOf(player);
+        byte main = PlayerInventories.MainInventory;
+        byte source = request.IntoWindow ? (request.Expanded ? PlayerInventories.ExpandedInventory : main) : Row;
+        var prefClicked = items.Items(source).FirstOrDefault(i => i.Id == request.ItemId);
+        var prefSlot = items.Items(Row).FirstOrDefault();
+        (int Limit, int FullLimit)? clickedLimits = prefClicked is null ? null : PlayerInventories.ResolveStackLimits(prefClicked.Item, ShapeOf);
+        (int Limit, int FullLimit)? slotLimits = prefSlot is null ? null : PlayerInventories.ResolveStackLimits(prefSlot.Item, ShapeOf);
+        return Saves.Atomically<IReadOnlyList<Change>>(() => MoveLocked(player, request, expandedAllowed, prefClicked, clickedLimits, prefSlot, slotLimits));
     }
 
-    static IReadOnlyList<Change> MoveLocked(Player player, InstanceDivination.Move request, bool expandedAllowed)
+    static IReadOnlyList<Change> MoveLocked(Player player, InstanceDivination.Move request, bool expandedAllowed,
+        InventoryItem? prefClicked, (int Limit, int FullLimit)? clickedLimits, InventoryItem? prefSlot, (int Limit, int FullLimit)? slotLimits)
     {
         if (!Current(player) || !expandedAllowed) return [];
         var items = ItemsOf(player);
@@ -144,6 +152,9 @@ static class DivinationFeature
         if (items.Items(PlayerInventories.Cursor).Count != 0 || offered.Contains(request.ItemId)
             || items.Items(Row).Any(i => offered.Contains(i.Id))
             || items.Items(source).FirstOrDefault(i => i.Id == request.ItemId) is not { } clicked) return [];
+        if (prefClicked is null || clickedLimits is not { } clickedLimit
+            || clicked.Item.TypeHash != prefClicked.Item.TypeHash
+            || clicked.Item.Components.Contains("Stack") != prefClicked.Item.Components.Contains("Stack")) return [];
         byte[] rows = [main, Row, PlayerInventories.ExpandedInventory];
         var before = rows.ToDictionary(r => r, items.Items);
         if (request.IntoWindow)
@@ -164,12 +175,15 @@ static class DivinationFeature
                     return Changes();
                 }
                 // Returning the previous reward may use the cell freed by this card. Preview before either mutation.
+                if (prefSlot is null || slotLimits is not { } slotLimit
+                    || slot.Item.TypeHash != prefSlot.Item.TypeHash
+                    || slot.Item.Components.Contains("Stack") != prefSlot.Item.Components.Contains("Stack")) return [];
                 var preview = new PlayerInventories();
                 foreach (var inMain in items.Items(main).Where(i => source != main || i.Id != clicked.Id)) preview.Put(main, inMain);
-                if (Game.ShapeOf(slot.Item) is null || !preview.Fits(main, slot.Item, Game.ShapeOf)) return [];
+                if (Game.ShapeOf(slot.Item) is null || !preview.Fits(main, slot.Item, Game.ShapeOf, slotLimit)) return [];
                 if (items.Remove(source, clicked.Id) is null || items.Remove(Row, slot.Id) is null)
                     throw new InvalidOperationException("Divination window item could not be removed");
-                if (items.AddStacked(main, slot.Item, Game.ShapeOf).Left != 0)
+                if (items.AddStacked(main, slot.Item, Game.ShapeOf, slotLimit).Left != 0)
                     throw new InvalidOperationException("Divination reward no longer fits after preview");
             }
             else if (items.Remove(source, clicked.Id) is null)
@@ -180,7 +194,7 @@ static class DivinationFeature
         else
         {
             if (Game.ShapeOf(clicked.Item) is null) return [];
-            var stacked = items.AddStacked(main, clicked.Item, Game.ShapeOf);
+            var stacked = items.AddStacked(main, clicked.Item, Game.ShapeOf, clickedLimit);
             if (!stacked.Any) return [];
             if (stacked.Left == 0) items.Remove(Row, clicked.Id);
             else items.SetStackSize(Row, clicked.Id, stacked.Left);

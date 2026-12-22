@@ -6,6 +6,23 @@ using static Program;
 
 static class QuestObjectsFeature
 {
+    // 3.6.1: arena/pit script objects whose .ot files are referenced by loaded area files but absent from the 3.29
+    // client.db object_types extract; register their wire reads for the quest object serializer.
+    internal static readonly ObjectTypes.TypeOverlay[] ExtraOverlays =
+    [
+        new("Metadata/Terrain/Mountain/Arena/Pit/Objects/DaressoPitIntro1", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk1", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk2", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk3", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
+        new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilsImage", ["Positioned", "BaseEvents", "Transitionable", "Animated", "MinimapIcon"],
+            TransitionStates: 2, ObjectSize: 2, Model: "Metadata/NPC/Act4/MerveilYoung.ao"),
+    ];
+
+    internal static void RegisterExtraOverlays(GameServer.Modding.IModuleContext module)
+    {
+        foreach (var overlay in ExtraOverlays) module.Lifetime.Own(ObjectTypes.RegisterOverlay(module.Manifest.Id, overlay));
+    }
+
     // The rooms' server objects a quest manages (Quests.RoomObjectRemovedBy), where the room fit places them, while the
     // character lacks the flag that takes them away: The Twilight Strand's force walls (Tutorial_Blocker_1/2/3) block the
     // tutorial segments and the way to the gate until their flags are set (12-quests.md §6). Ids from QuestRoomObjectFirstId.
@@ -97,13 +114,22 @@ static class QuestObjectsFeature
         if (!hasB1 && !hasB2) return;
         if (ClientHasQuestFlag(player, Quests.CompletedAllTutorials))
         {
-            List<uint> gone = [.. player.QuestRoomObjects
+            List<(uint Id, string Flag)> gone = [.. player.QuestRoomObjects
                 .Where(o => o.Value.Flag is TutorialObjects.SkillGemTutorialFlag or TutorialObjects.SupportGemTutorialFlag)
-                .Select(o => o.Key)];
-            foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
+                .Select(o => (o.Key, o.Value.Flag))];
+            foreach (var (id, _) in gone) player.QuestRoomObjects.Remove(id);
             if (gone.Count > 0) player.UpdateBarrier();
-            foreach (uint id in gone)
+            foreach (var (id, flag) in gone)
+            {
+                if (QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) is { } wall
+                    && QuestObjectTypes.Find(wall) is { } info && QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
+                {
+                    await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
+                        $"0x02bc room object 0x{id:x} {wall.Split('/')[^1]} Transitionable → 2 (tutorials skipped)");
+                    continue;
+                }
                 await global::Game.SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (tutorials skipped)");
+            }
             return;
         }
         if (CharacterSaves.TutorialWallProgress(CharacterName(player)) is not { } tutorial) return;
@@ -320,6 +346,63 @@ static class QuestObjectsFeature
         if (_act2DarknessEnvRow != 0)
             await AreaEnvironments.Set(player, "act2_darkness", _act2DarknessEnvRow, 2.5f,
                 $"0x00df Act 2 Ancient Seal darkness (Environments row {_act2DarknessEnvRow})");
+    }
+
+    // The Twilight Strand gate: SouthBeachTownEntrance + Doorman step 1 -> 2 when Hillock dies (quest flag
+    // a1q1-KilledHillock: the flag path in Quests/QuestEngine sends that update), then 2 -> 3 once the player comes
+    // within ~30 cells, opening the gate, clipping the icon and enabling the transition. Re-entering with the flag
+    // present spawns both in state 3 (CampaignTransitions.InitialCampaignTransitionState / ObjectRule fresh state).
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object> PendingDoormen = new();
+
+    internal static async Task SyncStrandGate(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || player.Layout.Id != TutorialObjects.Strand) return;
+        if (!ClientHasQuestFlag(player, "a1q1-KilledHillock"))
+        {
+            PendingDoormen.Remove(player);
+            return;
+        }
+        var entry = player.Layout.AreaTransitions.FirstOrDefault(e =>
+            (e.Transition.SourceType ?? e.Transition.Type) == "Metadata/QuestObjects/SouthBeachTownEntrance");
+        if (entry.Transition is null) return;
+        byte state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
+        if (state >= 3 && !PendingDoormen.TryGetValue(player, out _)) return;
+        if (state < 2)
+        {
+            await SetCampaignTransitionState(player, entry.Id, 2, "a1q1-KilledHillock");
+            state = CampaignTransitionStateOf(player, entry.Id, entry.Transition);
+            if (state != 2) return;
+        }
+        uint doorman = 0;
+        (int X, int Y)? doormanAt = null;
+        lock (player.QuestObjects)
+            foreach (var (id, value) in player.QuestObjects)
+                if (value.Rule.ObjectType == TutorialObjects.Doorman)
+                {
+                    doorman = id;
+                    doormanAt = (value.At.X, value.At.Y);
+                    break;
+                }
+        if (state < 3)
+        {
+            var at = player.Walk.Position(AreaTime(player));
+            if (Dist(at, (entry.Transition.GridX, entry.Transition.GridY)) > 30
+                && (doormanAt is not { } d || Dist(at, d) > 30)) return;
+            // A rejected exit update can succeed on Game's retry tick before this module runs again.
+            PendingDoormen.GetOrCreateValue(player);
+            if (!await SetCampaignTransitionState(player, entry.Id, 3, "player near the Twilight Strand gate")) return;
+        }
+        if (doorman == 0 || QuestObjectTypes.Find(TutorialObjects.Doorman) is not { } info) return;
+        int index = QuestObject.TransitionableIndex(info.Components);
+        if (index < 0) return;
+        await Private(player, async () =>
+        {
+            if (await global::Game.SendWorldRecord(player, doorman,
+                () => InstanceEntities.TransitionableUpdate(doorman, (byte)index, 3),
+                $"0x02bc Doorman 0x{doorman:x} opens at the Twilight Strand gate"))
+                PendingDoormen.Remove(player);
+        });
     }
 
 }

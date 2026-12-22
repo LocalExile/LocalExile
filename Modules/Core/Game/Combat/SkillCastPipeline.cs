@@ -759,12 +759,29 @@ public static partial class Game
                 state.PaidMomentum = null;
             }
             bool walkChanges = channelWalk is not null || player.ChannelMovement.Skill != 0;
+            double at = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+                ? frame.Start : AreaTime(player);
             player.ChannelMovement = channelWalk is int walkPercent ? (skillId, walkPercent) : default;
-            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, AreaTime(player));
-            if (walkChanges) player.ApplyMovementSpeed();
+            BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, at);
+            if (player.ChannelMovement.Skill != 0) SyncCycloneMovementStats(player, at);
+            else if (walkChanges) player.ApplyMovementSpeedAt(at);
+            if (IsMovingChannel(player, gem.Effect) && !player.Connection.LockstepClient)
+            {
+                // A lockstep client's first path waits for the next frame's start (RepathLockstepCyclone).
+                ChannelAimedAt(player, state.To.X, state.To.Y, at);
+            }
         }
         player.LastLockstepChannelAim = null;
+        player.LastLockstepChannelSentAim = null;
         player.LockstepChannelAimPending = HeldLockstepAimedChannel(player);
+        if (IsMovingChannel(player, gem.Effect) && player.Connection.LockstepClient)
+        {
+            double at = player.Connection.LockstepFrame?.Start ?? AreaTime(player);
+            // Due at the next frame's start, then every 100 ms from this one.
+            player.LastLockstepChannelAim = (state.To, at - CycloneRepathInterval);
+            player.LastLockstepChannelSentAim = state.To;
+            player.LockstepChannelAimPending = false;
+        }
         if (bladeFlurry || chargedDash
             || GolemStat(SupportedSkill(player, skillId).Stats, Stat.CastWhileChannellingTimeMs) > 0)
             BeginChannelTriggers(player, ProjectilesFor(player), skillId,

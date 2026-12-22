@@ -86,7 +86,29 @@ public static class GemSources
         return result;
     }
 
+    sealed class PoolCache
+    {
+        public (long Catalog, long Gems) Version;
+        public IReadOnlySet<int>? Rows;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ItemCatalog, PoolCache> Pools = new();
+
     public static IReadOnlySet<int> DropPool(ItemCatalog items, string folder = "data")
+    {
+        if (folder != "data") return BuildPool(items, folder);
+        var cache = Pools.GetOrCreateValue(items);
+        lock (cache)
+        {
+            var version = (items.Revision, Revision);
+            if (cache.Rows is not null && version == cache.Version) return cache.Rows;
+            var rows = BuildPool(items, folder);
+            cache.Version = version;
+            return cache.Rows = rows;
+        }
+    }
+
+    static IReadOnlySet<int> BuildPool(ItemCatalog items, string folder)
     {
         var pool = new HashSet<int>();
         foreach (var offer in QuestRewardCatalog.Load(folder).Offers)

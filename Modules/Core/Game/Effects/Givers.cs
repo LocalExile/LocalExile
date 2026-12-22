@@ -131,15 +131,19 @@ public static partial class Game
             }
         }
 
-        // 2. Passive carrier: all allocated tree, ascendancy, descendancy, anointed, and cluster notable passives.
+        // 2. Passive carrier: only materialize Sources for passives that actually match a rule (eliminating ~120
+        // Source objects and boxed keys on every stat flip when only a few passives have carrier rules).
         if (EffectRules.HasCarrierRules(player, PassiveCarrier))
         {
             var (_, byGraphId) = PassiveMaps();
+            var passiveFilter = EffectRules.SourceKeyFilterFor(player, PassiveCarrier);
             var c = player.Character;
-            var seen = new HashSet<ushort>();
+            HashSet<ushort>? seen = null;
             void AddNode(ushort graphId)
             {
-                if (!seen.Add(graphId) || !byGraphId.TryGetValue(graphId, out string? id)) return;
+                if (!byGraphId.TryGetValue(graphId, out string? id)) return;
+                if (passiveFilter is not null && !passiveFilter.Contains(id)) return;
+                if (!(seen ??= []).Add(graphId)) return;
                 (all ??= [.. baseSources]).Add(new(PassiveCarrier, ("passive", graphId), _ => 0, NoSourceData, id, $"passive {id}") { Name = id });
             }
             foreach (ushort id in c.Passives) AddNode(id);
@@ -154,15 +158,18 @@ public static partial class Game
         if (EffectRules.HasCarrierRules(player, BuffCarrier))
         {
             double now = AreaTime(player);
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var buffFilter = EffectRules.SourceKeyFilterFor(player, BuffCarrier);
+            HashSet<string>? seen = null;
             void AddBuff(string id, Func<uint, int> get, IReadOnlyDictionary<string, double> data)
             {
-                if (!seen.Add(id)) return;
+                if (buffFilter is not null && !buffFilter.Contains(id)) return;
+                if (!(seen ??= new(StringComparer.OrdinalIgnoreCase)).Add(id)) return;
                 (all ??= [.. baseSources]).Add(new(BuffCarrier, ("buff", id), get, data, id, $"buff {id}") { Name = id });
             }
 
             foreach (var (id, stats, effect, remaining) in ActiveTimedBuffs(player, now))
             {
+                if (buffFilter is not null && !buffFilter.Contains(id)) continue;
                 var map = new Dictionary<uint, int>(stats.Length);
                 foreach (var (key, value) in stats)
                 {
@@ -172,16 +179,19 @@ public static partial class Game
                 }
                 AddBuff(id, k => map.GetValueOrDefault(k), new Dictionary<string, double> { ["effect"] = effect * 100, ["remaining"] = remaining });
             }
-            if (HasOnslaught(player))
+            if ((buffFilter is null || buffFilter.Contains("onslaught")) && HasOnslaught(player))
                 AddBuff("onslaught", _ => 0, NoSourceData);
-            if (player.IsPhasingAt(now))
+            if ((buffFilter is null || buffFilter.Contains("phasing")) && player.IsPhasingAt(now))
                 AddBuff("phasing", _ => 0, NoSourceData);
-            if (ArcaneSurgeActive(player, now))
+            if ((buffFilter is null || buffFilter.Contains("arcane_surge")) && ArcaneSurgeActive(player, now))
                 AddBuff("arcane_surge", _ => 0, NoSourceData);
-            var fort = FortificationOf(player);
-            fort.Read(now);
-            if (fort.Value.Uncapped is long stacks and > 0)
-                AddBuff("fortify", _ => 0, new Dictionary<string, double> { ["stacks"] = stacks });
+            if (buffFilter is null || buffFilter.Contains("fortify"))
+            {
+                var fort = FortificationOf(player);
+                fort.Read(now);
+                if (fort.Value.Uncapped is long stacks and > 0)
+                    AddBuff("fortify", _ => 0, new Dictionary<string, double> { ["stacks"] = stacks });
+            }
 
             var byRow = BuffMaps().ByRow;
             var activeRows = new HashSet<ushort>();

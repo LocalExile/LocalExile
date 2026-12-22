@@ -47,6 +47,13 @@ public sealed record CooldownUseTicket(int Effect, int ActionToken, int Projecti
         }
         return true;
     }
+
+    internal void DeferNativeRefreshUntil(long frame)
+    {
+        State?.DeferNativeRefreshUntil(frame);
+        foreach (var (state, _, _) in SharedUses) state.DeferNativeRefreshUntil(frame);
+    }
+
     public bool TryExecute(Player player, int effect)
     {
         if (!Reserved || consumed || Effect != effect || !Current(player)) return false;

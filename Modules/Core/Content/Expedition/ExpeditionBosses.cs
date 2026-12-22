@@ -899,7 +899,8 @@ public static class ExpeditionBosses
         {
             if (prop.Id == 0 || prop.Removed) continue;
             if (prop.Blocked)
-                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false);
+                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false,
+                    collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(prop.Type));
             if (HasObject(player, prop.Id)) continue;
             if (BuildPropCreatePacket(prop) is not { } blob) continue;
             shown.Add(prop.Id);
@@ -2576,7 +2577,7 @@ public static class ExpeditionBosses
                     GolemTakeHitLocked(target, g, sourceId, source, attack, now, area: true);
             if (target.PlayerLife == 0 || !inside(target.Walk.Position(now))) return null;
             outcome = CommitMonsterHitLocked(target, sourceId, source, attack, now, target.Walk.Position(now),
-                source.Walk.Position(now), false, target.NextActionSequence());
+                source.Walk.Position(now), false, target.NextActionSequence(), areaHit: true);
             return outcome?.HitPacket;
         });
         if (outcome is not null)

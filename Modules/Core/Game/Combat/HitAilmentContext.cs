@@ -161,6 +161,7 @@ public static partial class Game
         Stat.MeleeKnockback, Stat.StrikeSkillsKnockbackOnMeleeHit,
         Stat.CriticalStrikesAlwaysKnockbackShockedEnemies,
         Stat.KeystoneBarbedTips,
+        Stat.UniqueChinSolCloseRangeKnockback,
     ];
 
     static readonly uint[] HitSummonStats =
@@ -220,9 +221,7 @@ public static partial class Game
         bool hitEvents = GameEvents.Combat.Any || hitRulesListens;
         bool inflictEvents = GameEvents.Combat.Any || inflictRulesListens;
 
-        var active = CurrentActiveSkills(player);
-        var hexes = active is null ? CaptureSocketedHitHexes(player, null)
-            : (active.HitHexes ??= CaptureSocketedHitHexes(player, active));
+        var hexes = SocketedHitHexes(player);
 
         bool curses = hexes.Length != 0
             || AnyStatNonZero(playerStats, skillStats, ailmentSkillStats, CurseOnHitStats)

@@ -33,6 +33,7 @@ public static partial class Game
         internal GameServer.Core.World.DamageType? WildStrikeFollowupElement { get; init; }
         internal GameServer.Core.World.DamageType? PrismaticBurstElement { get; init; }
         internal DamagePacket? CapturedSpellBase { get; init; }
+        internal int? AppliedCruelty { get; init; }
         internal int? BladestormBaseBleedMore { get; init; }
     }
 
@@ -116,8 +117,21 @@ public static partial class Game
 
     static bool IsDashMovementEffect(string? effectId) => IsDashEffect(effectId) || effectId == QuickstepEffect;
     public static SupportedGem SupportedSkill(Player player, ushort skillId) =>
-        ApplyCurrentCelestialAttack(player, skillId, ApplyCurrentMasterDistiller(player, skillId,
-            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, BaseSupportedSkill(player, skillId)))));
+        ProjectSupportedSkill(player, skillId, BaseSupportedSkill(player, skillId));
+
+    static SupportedGem ProjectSupportedSkill(Player player, ushort skillId, SupportedGem gem)
+    {
+        if (gem.AppliedCruelty is int applied && CrueltyActivePct(player, skillId) is int pct && pct != applied)
+        {
+            var stats = new Dictionary<uint, int>(gem.Stats);
+            int value = stats.GetValueOrDefault(CrueltyDotStat) + pct - applied;
+            if (value == 0) stats.Remove(CrueltyDotStat);
+            else stats[CrueltyDotStat] = value;
+            gem = gem with { Stats = stats, AppliedCruelty = pct };
+        }
+        return ApplyCurrentCelestialAttack(player, skillId, ApplyCurrentMasterDistiller(player, skillId,
+            ApplyCurrentMomentum(player, skillId, ApplyCurrentIntensity(player, skillId, gem))));
+    }
 
     static SupportedGem BaseSupportedSkill(Player player, ushort skillId)
     {
@@ -133,6 +147,7 @@ public static partial class Game
             return SupportedSkillAt(player, skillId, null);
         if (!scope.Building)
         {
+            scope.CheckGemInputs(ItemsOf(player), InactiveItems.GetValueOrDefault(CharacterName(player)));
             if (!scope.Supported.TryGetValue(skillId, out var kept))
                 scope.Supported[skillId] = kept = ResolveSupportedSkill(player, skillId, null, null);
             return kept;
@@ -148,6 +163,9 @@ public static partial class Game
     public static SupportedGem SupportedSkillAt(Player player, ushort skillId, GemRequirementSnapshot? requirements) =>
         ResolveSupportedSkill(player, skillId, requirements, null);
 
+    static bool IndependentGemSources => GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
+        || GameEvents.GemLevelStats.Any;
+
     static SupportedGem ResolveSupportedSkill(Player player, ushort skillId, GemRequirementSnapshot? requirements,
         SkillBuildScope? build)
     {
@@ -155,8 +173,7 @@ public static partial class Game
         using var rawSources = new GemSourceScope(player);
         rawSources.Enter();
         // Mods can change the inputs of the next skill from these callbacks. Resolve them independently.
-        if (build is not null && (GameHooks.SkillTypes.Any || GameHooks.Supports.Any || GameHooks.SkillStats.Any
-            || GameEvents.GemLevelStats.Any)) build = null;
+        if (build is not null && IndependentGemSources) build = null;
         rawSources.Build = build;
         var snapshot = SkillSourcesFor(player, requirements, build);
         var equipment = snapshot.Equipment;
@@ -183,6 +200,8 @@ public static partial class Game
                 + SocketedGemBonuses.ColourQuality(host.Sockets[socket].Colour, gem, ItemsFor(player), local);
         }
         var candidates = new List<GemSupports.Candidate>();
+        int donor = ImbuedDonorSocket(host);
+        Item? linkedDonor = null;
         foreach (var p in places.Where(p => p.ItemId == selected.Place.ItemId
             && GemSupports.LinkGroup(host, p.Socket) == group && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(p.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
@@ -200,9 +219,15 @@ public static partial class Game
                         or ArcanistBrandSupportEffect or "SupportIntuitiveLink" or BattlemagesCrySupport or AutomationSupport or AutoexertionSupport or SpellslingerSupport })
                     candidates.Add(new(variant.Effect2, EffectiveGemLevel(player, p.Gem, LocalBonus(p.Socket, p.Gem).Level),
                         Quality(p.Socket, p.Gem), p.Socket));
+                if (p.Socket == donor && p.Socket != selected.Place.Socket)
+                    linkedDonor = p.Gem;
             }
         candidates.AddRange(Supports.ItemCandidates(host, ItemsFor(player).Mods));
-        AddImbuedSupport(player, selected.Place.Gem, selected.Place.Socket, candidates);
+        // The item's imbued support: of the skill gem itself, or of the usable skill gem linked to it.
+        if (donor == selected.Place.Socket)
+            AddImbuedSupport(player, selected.Place.Gem, selected.Place.Socket, candidates);
+        else if (linkedDonor is not null)
+            AddImbuedSupport(player, linkedDonor, donor, candidates);
         AddAscendancyItemSupports(player, selected.Place.Row, host, candidates);
         candidates.AddRange(OffhandSupportsForMainHand(player, skillId, selected.Place.ItemId, equipment, places, requirements));
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
@@ -246,10 +271,8 @@ public static partial class Game
         if (local.GetValueOrDefault(Stat.LocalDisplaySocketedSkillsDealDoubleDamage) != 0)
             own[Stat.AlwaysDealDoubleDamage] = 1;
         AddIntensityBaseStats(player, selected.Effect, own);
-        if (MasteryMechanics.GrantsCruelty(own)
-            && CrueltyActivePct(player, skillId) is int crueltyPct and > 0
-            && CrueltyDotStat is var crueltyKey)
-            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        int? cruelty = MasteryMechanics.GrantsCruelty(own) ? CrueltyActivePct(player, skillId) : null;
+        if (cruelty is int pct and > 0) own[CrueltyDotStat] = own.GetValueOrDefault(CrueltyDotStat) + pct;
         MasteryMechanics.ApplyTaggedSkillStats(player, selected.Effect, own, supports);
         ApplyBloodAndSandMeleeStats(player, selected.Effect, own);
         int? bladestormBaseBleedMore = IsBladestorm(SkillsFor(player).EffectId(selected.Effect))
@@ -270,6 +293,7 @@ public static partial class Game
             Host: selected.Place.ItemId, Group: group)
         {
             BladestormBaseBleedMore = bladestormBaseBleedMore,
+            AppliedCruelty = cruelty,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment,
                 requirements?.Inactive ?? inactive),
         };
@@ -422,6 +446,7 @@ public static partial class Game
         var candidates = new List<GemSupports.Candidate>();
         AddAscendancyItemSupports(player, hostRow, host, candidates);
         // Supports socketed in the granting host apply without link groups; an item-granted active is not a gem link.
+        int donor = ImbuedDonorSocket(host);
         foreach (var place in GemRequirementSnapshot.PlacesIn(equipment).Where(p => p.ItemId == grant.Host
             && GemRequirementsUnmetAt(player, p.Gem, requirements) is null))
             if (ItemsFor(player).ByHash(place.Gem.TypeHash) is { } type && ItemsFor(player).Gem(type) is { } gem
@@ -437,6 +462,9 @@ public static partial class Game
                     && LeagueFor(player).Rules.AllowsGemEffect(ArcanistBrandSupportEffect))
                     candidates.Add(new(variant.Effect2, EffectiveGemLevel(player, place.Gem, LocalBonus(place.Socket, place.Gem).Level),
                         Quality(place.Socket, place.Gem), place.Socket));
+                // The host's imbued skill gem supports its granted skill with its imbued support too.
+                if (place.Socket == donor && LeagueFor(player).Rules.AllowsGemBase(type.Id))
+                    AddImbuedSupport(player, place.Gem, place.Socket, candidates);
             }
         var itemSupports = Supports.ItemCandidates(host, ItemsFor(player).Mods);
         var skills = SkillsFor(player);
@@ -466,10 +494,8 @@ public static partial class Game
         if (grant.EffectId == IcestormEffect) own[Stat.FirestormUseServerEffects] = 1;
         if (grant.EffectId == BreachHandTrapEffect) ApplyBreachHandSocketDamage(host, own);
         AddIntensityBaseStats(player, grant.Effect, own);
-        if (MasteryMechanics.GrantsCruelty(own)
-            && CrueltyActivePct(player, 0) is int crueltyPct and > 0
-            && CrueltyDotStat is var crueltyKey)
-            own[crueltyKey] = own.GetValueOrDefault(crueltyKey) + crueltyPct;
+        int? cruelty = MasteryMechanics.GrantsCruelty(own) ? CrueltyActivePct(player, 0) : null;
+        if (cruelty is int pct and > 0) own[CrueltyDotStat] = own.GetValueOrDefault(CrueltyDotStat) + pct;
         MasteryMechanics.ApplyTaggedSkillStats(player, grant.Effect, own, supports);
         if (SkillsFor(player).IsAura(grant.Effect, supports.Select(s => s.Effect.Row)))
             own[OwnAuraRestriction.BaseAura] = 1;
@@ -478,6 +504,7 @@ public static partial class Game
         return new(grant.Effect, grant.Level, 0, supports, own,
             RequirementsMet: !requirements.Inactive.Contains(grant.Host), WornGrant: grant)
         {
+            AppliedCruelty = cruelty,
             LivingLightningSupports = ResolveLivingLightningSupports(player, supports, candidates, equipment, requirements.Inactive),
         };
     }
@@ -499,7 +526,7 @@ public static partial class Game
     {
         var owner = player.Auras.Values.FirstOrDefault(a => a.AffectsSelf
             && StanceCatalog.SourceFamily(a.EffectId) == StanceCatalog.BloodAndSand);
-        return owner is null ? 0
+        return owner is null ? (player.Stance == StanceCatalog.SandSelection ? -1 : 0)
             : ((long)owner.SkillId << 33) | ((long)(uint)owner.Effect << 1)
               | (StanceCatalog.SelectionOf(owner) == StanceCatalog.BloodSelection ? 1L : 0L);
     }
@@ -648,19 +675,33 @@ public static partial class Game
     public const int ImbuedSupportLevel = 1;
 
     /// <summary>A skill gem's imbued support (<see cref="Item.SupportGemIndex"/>, an IndexableSupportGems index; the client
-    /// draws it on the gem). It supports only the gem it is imbued into, as if linked to it, at
-    /// <see cref="ImbuedSupportLevel"/>. Imbuing ended with its league, but an imbued gem keeps its support. A row can name
+    /// draws it on the gem). It supports the gem it is imbued into and, as in 3.28, every other skill linked to it in the same
+    /// item, and a skill the item grants, at <see cref="ImbuedSupportLevel"/> (the callers pick the gems). Imbuing ended with
+    /// its league, but an imbued gem keeps its support. A row can name
     /// two support effects (Hextouch, the Cast on/while triggers, Guardian's Blessing); both apply. Only an active skill gem
-    /// is supported, and only by effects its league allows.</summary>
+    /// is supported, and only by effects its league allows. A support that grants a skill (Impending Doom's Doom Blast,
+    /// Predator, Shockwave, Flamewood, Windburst...) supports nothing: 3.28 never imbued one (poewiki Imbued gem: "Imbued
+    /// gems cannot roll hybrid support gems"), and its companion skill would have no gem to come from.</summary>
     static void AddImbuedSupport(Player player, Item gem, int socket, List<GemSupports.Candidate> candidates)
     {
         if (gem.SupportGemIndex == 0 || ItemsFor(player).ByHash(gem.TypeHash) is not { } type
             || ItemsFor(player).Gem(type) is not { IsSupport: false }) return;
-        foreach (int effect in Supports.RandomSupportEffects(gem.SupportGemIndex))
-            if (Supports.Of(effect) is { Support: true }
-                && LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
+        var effects = Supports.RandomSupportEffects(gem.SupportGemIndex);
+        if (effects.Any(effect => Supports.Of(effect) is not { Support: true })) return;
+        foreach (int effect in effects)
+            if (LeagueFor(player).Rules.AllowsGemEffect(SkillsFor(player).EffectId(effect)))
                 candidates.Add(new(effect, ImbuedSupportLevel, 0, ImbuedSocketBase + socket));
     }
+    /// <summary>The socket whose gem lends the item its imbued support: the first holding an imbued gem, or -1. An item takes
+    /// one such gem (ClientStrings SocketErrorAlreadyContainsGemWithBuiltInSupport, enforced when socketing), but a save
+    /// restores its sockets one by one; a host restored with more keeps them all, and only this one supports.</summary>
+    static int ImbuedDonorSocket(Item host)
+    {
+        for (int i = 0; i < host.Sockets.Count; i++)
+            if (host.Sockets[i].Gem is { SupportGemIndex: > 0 }) return i;
+        return -1;
+    }
+
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, ushort), string> PearlSupportLog = new();
     static readonly (uint Slot, uint Index, uint Level)[] PearlRolls =
     [
@@ -766,10 +807,14 @@ public static partial class Game
 
     static IReadOnlyDictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
     {
-        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker, FinalDictionary: { } final })
+        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker, FinalDictionary: { } final } scope)
         {
+            if (scope.CachedSupportedStats.Stats is { } cached && scope.CachedSupportedStats.SkillId == skillId
+                && ReferenceEquals(scope.CachedSupportedStats.Tracker, tracker))
+                return cached;
             var tracked = new SkillStatMap(final, tracker);
             FillSupportedStats(player, skillId, tracked, tracked.Set, tracked.GetValueOrDefault);
+            scope.CachedSupportedStats = (skillId, tracker, tracked);
             return tracked;
         }
         var playerStats = FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
@@ -915,9 +960,12 @@ public static partial class Game
 
     // Generosity: the increased effect a support gives the aura it supports, and whether the aura may affect the player
     // ("Supported Auras do not affect you", aura_cannot_affect_self).
-    public static (int EffectPct, bool AffectsSelf) AuraSupport(Player player, ushort skillId)
+    public static (int EffectPct, bool AffectsSelf) AuraSupport(Player player, ushort skillId) =>
+        AuraSupport(SupportedSkill(player, skillId));
+
+    internal static (int EffectPct, bool AffectsSelf) AuraSupport(SupportedGem gem)
     {
-        var stats = SupportedSkill(player, skillId).Stats;
+        var stats = gem.Stats;
         int Stat(uint key) => stats.GetValueOrDefault(key);
         bool affectsSelf = Stat(global::Stat.AuraCannotAffectSelf) == 0 && Stat(global::Stat.HeraldNoBuffEffect) == 0;
         return (Stat(global::Stat.NonCurseAuraEffectPlusPct) + Stat(global::Stat.AuraEffectPlusPct), affectsSelf);
@@ -1790,13 +1838,28 @@ public static partial class Game
         bool strikeFollowup = gem.WildStrikeFollowupElement is not null;
         if (strikeFollowup) projectile = gem.WildStrikeFollowupElement == GameServer.Core.World.DamageType.Cold;
         if (wildStrike && !strikeFollowup) area ??= false;
-        var tracker = BuildScopeOf(player)?.CurrentTracker;
-        var caster = FinalStatsCopyUntracked(player);
-        IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
-        // Death triggers can release before the next player-stat frame. Read the actual life at damage capture.
+        var buildScope = BuildScopeOf(player);
+        var tracker = buildScope?.CurrentTracker;
+        Dictionary<uint, int> caster;
         bool dead = player.PlayerLife == 0;
-        if (dead && MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) is int whileDead and not 0)
-            caster[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, caster.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
+        int whileDead = dead ? MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) ?? 0 : 0;
+        if (whileDead == 0)
+        {
+            if (buildScope is { Building: true, FinalDictionary: Dictionary<uint, int> buildingFinal })
+                caster = buildingFinal;
+            else if (buildScope is not { Building: true } && CurrentActiveSkills(player) is { } activeSet
+                && FinalPlayerStatMap(player, activeSet) is Dictionary<uint, int> cachedFinal)
+                caster = cachedFinal;
+            else
+                caster = FinalStatsCopyUntracked(player);
+        }
+        else
+        {
+            var copy = FinalStatsCopyUntracked(player);
+            copy[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, copy.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
+            caster = copy;
+        }
+        IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
@@ -2500,9 +2563,12 @@ public static partial class Game
         _ => null,
     };
 
-    public static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId)
+    public static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId) =>
+        SupportedReservationCost(player, skillId, SupportedSkill(player, skillId), StatSourceValues(player));
+
+    internal static SkillCatalog.ReservationCost? SupportedReservationCost(Player player, ushort skillId, SupportedGem gem,
+        IReadOnlyDictionary<uint, int> sources)
     {
-        var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         if (skills.EffectId(gem.Effect) is not { } effectId) return null;
         if (effectId == SpellslingerEffect) return SpellslingerReservation(player, skillId);
@@ -2522,7 +2588,6 @@ public static partial class Game
         if (gem.Stats.GetValueOrDefault(Stat.BaseSkillNoReservation) != 0
             || gem.Stats.GetValueOrDefault(Stat.AuraSkillNoReservation) != 0)
             return new(0, 0, 0, 0);
-        var sources = StatSourceValues(player);
         int Own(uint name) => GolemStat(gem.Stats, name);
         int Get(uint name) => Own(name) + (name is var key
             ? sources.GetValueOrDefault(key) : 0);

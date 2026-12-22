@@ -27,7 +27,7 @@ public sealed class ConnectionPerformance
     /// <summary>Whether a lockstep request's arrival is held for <see cref="LatencyPhase.LockstepResponse"/>: with the lag
     /// probe or the verbose latency trace only, so an ordinary server pays one static check, no timestamp or allocation.</summary>
     public static readonly bool TraceLockstep = LagProbe || Verbose;
-    const double LockstepResponseWindowSeconds = 1.0;
+    const double LockstepResponseWindowSeconds = 30.0;
     sealed class PendingLockstepRequest(long readAt, ushort requestId)
     {
         public readonly long ReadAt = readAt;
@@ -37,7 +37,7 @@ public sealed class ConnectionPerformance
 
     /// <summary>Remembers a lockstep request's read time until its matching action record is written (Game_TRACE=lag or
     /// latency only). A newer overlapping request supersedes older ones because the handler keeps only the newest
-    /// request; entries expire after one second.</summary>
+    /// request. The window retains multi-second stalls.</summary>
     public void LockstepRequest(long readAt, ushort requestId)
     {
         if (!TraceLockstep || readAt == 0) return;
@@ -51,6 +51,18 @@ public sealed class ConnectionPerformance
                     || now - pending[i].ReadAt > window)
                     pending.RemoveAt(i);
             pending.Add(new(readAt, requestId));
+        }
+    }
+
+    public void CancelLockstepRequests(ushort? request = null)
+    {
+        if (!TraceLockstep) return;
+        lock (samples)
+        {
+            if (request is null) lockstepPending?.Clear();
+            else if (lockstepPending is { } pending)
+                for (int i = pending.Count - 1; i >= 0; i--)
+                    if (pending[i].RequestId == request) pending.RemoveAt(i);
         }
     }
 
@@ -324,7 +336,8 @@ public sealed class ConnectionPerformance
             line.Append($" stuck-move-runs={runs} longest={longest} from={fromOrigin} to={toTarget} at-frame={atFrame}");
         line.Append(" interval-max-ms");
         for (int i = 0; i < peaks.Length; i++)
-            line.Append($" {Names[i]}={peaks[i] * 1000.0 / Stopwatch.Frequency:0.00}");
+            if (TraceLockstep || i != (int)LatencyPhase.LockstepResponse)
+                line.Append($" {Names[i]}={peaks[i] * 1000.0 / Stopwatch.Frequency:0.00}");
         Console.WriteLine(line);
         // Temporary lag instrumentation (remove with the investigation): totals against the interval, so the maxima
         // above can be read as work per second, and the runtime's own costs beside them.

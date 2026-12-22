@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace GameServer.Core.Protocol.Login;
@@ -17,15 +18,40 @@ public sealed class LoginWriter
     public LoginWriter U8(byte v) { _b.Add(v); return this; }
     public LoginWriter Bool(bool v) => U8(v ? (byte)1 : (byte)0);
     public LoginWriter U16(ushort v) { _b.Add((byte)(v >> 8)); _b.Add((byte)v); return this; }
-    public LoginWriter U32(uint v) { U16((ushort)(v >> 16)); return U16((ushort)v); }
+    public LoginWriter U32(uint v)
+    {
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + 4);
+        BinaryPrimitives.WriteUInt32BigEndian(CollectionsMarshal.AsSpan(_b).Slice(start, 4), v);
+        return this;
+    }
 
     /// <summary>A 4-byte field copied from memory without htonl (little-endian on the wire).</summary>
-    public LoginWriter RawU32(uint v) { Span<byte> s = stackalloc byte[4]; BinaryPrimitives.WriteUInt32LittleEndian(s, v); return Bytes(s); }
+    public LoginWriter RawU32(uint v)
+    {
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + 4);
+        BinaryPrimitives.WriteUInt32LittleEndian(CollectionsMarshal.AsSpan(_b).Slice(start, 4), v);
+        return this;
+    }
 
     /// <summary>An 8-byte field copied from memory without byte swapping (little-endian on the wire).</summary>
-    public LoginWriter RawU64(ulong v) { Span<byte> s = stackalloc byte[8]; BinaryPrimitives.WriteUInt64LittleEndian(s, v); return Bytes(s); }
+    public LoginWriter RawU64(ulong v)
+    {
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + 8);
+        BinaryPrimitives.WriteUInt64LittleEndian(CollectionsMarshal.AsSpan(_b).Slice(start, 8), v);
+        return this;
+    }
 
-    public LoginWriter Bytes(ReadOnlySpan<byte> v) { foreach (byte x in v) _b.Add(x); return this; }
+    public LoginWriter Bytes(ReadOnlySpan<byte> v)
+    {
+        if (v.IsEmpty) return this;
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + v.Length);
+        v.CopyTo(CollectionsMarshal.AsSpan(_b).Slice(start, v.Length));
+        return this;
+    }
 
     /// <summary>A fixed-size field (digests, ids): exactly <paramref name="size"/> bytes.</summary>
     public LoginWriter Fixed(byte[] v, int size)
@@ -38,7 +64,16 @@ public sealed class LoginWriter
     public LoginWriter Blob(byte[] v) => U16(checked((ushort)v.Length)).Bytes(v);
 
     /// <summary>A narrow std::string as u16 length + bytes; the client converts with UTF-8.</summary>
-    public LoginWriter Str(string v) => Blob(Encoding.UTF8.GetBytes(v));
+    public LoginWriter Str(string v)
+    {
+        int byteCount = Encoding.UTF8.GetByteCount(v);
+        U16(checked((ushort)byteCount));
+        if (byteCount == 0) return this;
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + byteCount);
+        Encoding.UTF8.GetBytes(v, CollectionsMarshal.AsSpan(_b).Slice(start, byteCount));
+        return this;
+    }
 
     /// <summary>
     /// A wide string in the compact form of client 0x140e0b250: u16 count of code points, then per code point either
@@ -47,19 +82,43 @@ public sealed class LoginWriter
     /// </summary>
     public LoginWriter WStr(string v)
     {
-        var cps = new List<int>(v.Length);
+        int cpCount = 0;
+        int byteLen = 0;
         for (int i = 0; i < v.Length; i++)
         {
             char c = v[i];
-            if (char.IsHighSurrogate(c) && i + 1 < v.Length && char.IsLowSurrogate(v[i + 1])) cps.Add(char.ConvertToUtf32(c, v[++i]));
-            else cps.Add(char.IsSurrogate(c) ? 0xFFFD : c);
+            cpCount++;
+            if (c < 0x80) byteLen += 1;
+            else if (char.IsHighSurrogate(c) && i + 1 < v.Length && char.IsLowSurrogate(v[i + 1])) { byteLen += 5; i++; }
+            else byteLen += 3;
         }
-        U16(checked((ushort)cps.Count));
-        foreach (int cp in cps)
+        U16(checked((ushort)cpCount));
+        if (byteLen == 0) return this;
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + byteLen);
+        Span<byte> dst = CollectionsMarshal.AsSpan(_b).Slice(start, byteLen);
+        int pos = 0;
+        for (int i = 0; i < v.Length; i++)
         {
-            if (cp < 0x80) U8((byte)cp);
-            else if (cp < 0x10000) { U8(0x80); U8((byte)cp); U8((byte)(cp >> 8)); }
-            else { U8(0xC0); RawU32((uint)cp); }
+            char c = v[i];
+            if (c < 0x80)
+            {
+                dst[pos++] = (byte)c;
+            }
+            else if (char.IsHighSurrogate(c) && i + 1 < v.Length && char.IsLowSurrogate(v[i + 1]))
+            {
+                uint cp = (uint)char.ConvertToUtf32(c, v[++i]);
+                dst[pos++] = 0xC0;
+                BinaryPrimitives.WriteUInt32LittleEndian(dst.Slice(pos, 4), cp);
+                pos += 4;
+            }
+            else
+            {
+                ushort u = char.IsSurrogate(c) ? (ushort)0xFFFD : (ushort)c;
+                dst[pos++] = 0x80;
+                BinaryPrimitives.WriteUInt16LittleEndian(dst.Slice(pos, 2), u);
+                pos += 2;
+            }
         }
         return this;
     }
