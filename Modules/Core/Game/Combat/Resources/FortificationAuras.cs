@@ -50,7 +50,6 @@ public static partial class Game
         public PlayerInventories? Items;
         public long Changes;
         public HashSet<uint>? Inactive;
-        public int InactiveCount;
         public ModCatalog? Mods;
         public long ModsRevision;
         public KingmakerAura Aura;
@@ -68,7 +67,6 @@ public static partial class Game
         public PlayerInventories? Items;
         public long Changes;
         public HashSet<uint>? Inactive;
-        public int InactiveCount;
         public ModCatalog? Mods;
         public long ModsRevision;
         public bool Grants;
@@ -132,11 +130,10 @@ public static partial class Game
         var items = ItemsOf(player);
         var mods = ItemsFor(player).Mods;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        int inactiveCount = inactive?.Count ?? 0;
         long changes = items.Changes, modsRevision = mods.Revision;
         var entry = cache.GetOrCreateValue(player);
         if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
-            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
+            && SameInactiveItems(entry.Inactive, inactive)
             && ReferenceEquals(entry.Mods, mods) && entry.ModsRevision == modsRevision)
             return entry.Grants;
 
@@ -155,7 +152,6 @@ public static partial class Game
         entry.Items = items;
         entry.Changes = changes;
         entry.Inactive = inactive;
-        entry.InactiveCount = inactiveCount;
         entry.Mods = mods;
         entry.ModsRevision = modsRevision;
         entry.Grants = grants;
@@ -543,11 +539,10 @@ public static partial class Game
         var items = ItemsOf(player);
         var mods = ItemsFor(player).Mods;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        int inactiveCount = inactive?.Count ?? 0;
         long changes = items.Changes, modsRevision = mods.Revision;
         var entry = OwnKingmakerCache.GetOrCreateValue(player);
         if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
-            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
+            && SameInactiveItems(entry.Inactive, inactive)
             && ReferenceEquals(entry.Mods, mods) && entry.ModsRevision == modsRevision)
             return entry.Aura;
 
@@ -560,7 +555,6 @@ public static partial class Game
         entry.Items = items;
         entry.Changes = changes;
         entry.Inactive = inactive;
-        entry.InactiveCount = inactiveCount;
         entry.Mods = mods;
         entry.ModsRevision = modsRevision;
         entry.Aura = aura;

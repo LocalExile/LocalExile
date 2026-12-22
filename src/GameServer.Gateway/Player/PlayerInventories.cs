@@ -1609,9 +1609,9 @@ public sealed partial class PlayerInventories
 
     /// <summary>
     /// <see cref="Change"/> without saving it now: for flask charges, gained by the hundred per second and spent several
-    /// times a second. It is saved with the next save of these inventories, or by <see cref="SaveUnsaved()"/> at the next
+    /// times a second, and the Legion crystal's charge. It is saved with the next save of these inventories, or by <see cref="SaveUnsaved()"/> at the next
     /// save checkpoint (<c>Program.SaveCheckpointInterval</c>); a session flush alone does not save it. Never for an
-    /// item's existence or place; a caller that changes more than the charges (an enchantment that decays with use)
+    /// item's existence or place; a caller that changes more than a charge (an enchantment that decays with use)
     /// calls <see cref="SaveUnsaved()"/> right after.
     /// </summary>
     public InventoryItem? ChangeUnsaved(byte row, uint itemId, Func<Item, Item> change)
