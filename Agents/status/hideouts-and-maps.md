@@ -546,6 +546,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
+  Riker's rank three Transportation chest can add Cloak of Tawm'r Isley (not checked live).
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
   Riker's Fortification stash lets the owner take one item.

@@ -93,7 +93,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Expedition vendor | `ExpeditionVendor.RollGambleOutcome` | Gwennen | 8% unique | `loot_constants` (`expedition.gamble.*`) | unknown-source | data | `GamblingTests` | none |
 | Breach | `BreachTables`, `BreachEncounter` | wombgifts | 0.35/0.40/0.14 | `loot_constants` (`breach.wombgift.*`) | unknown-source | data | `BreachWaveTests` | none |
 | Abyss | `AbyssEncounter` | troves | 65% rare | `loot_constants` (`abyss.trove.*`), `AbyssTables` | unknown-source | partial | `AbyssEncounterTests` | none |
-| Delirium | `DeliriumMirrorEncounter`, `SimulacrumRewards` | fog, Simulacrum rewards | fog 3.14 formula; reward kinds from drop tables | `drop_item_weights` (enabled `essence`, `fossil`, `catalyst`, `delirium-orb`), `drop_reward_pools` (`blight_oils`, `delirium_cluster_jewels`) | 3.14 manifesto | partial | `DeliriumHeistTests` | none |
+| Delirium | `DeliriumMirrorEncounter`, `SimulacrumRewards` | fog, Simulacrum rewards | fog 3.14 formula; reward kinds from drop tables | `drop_item_weights` (enabled `essence`, `delirium-orb`), `drop_reward_pools` (`blight_oils`, `delirium_cluster_jewels`) | 3.14 manifesto | partial | `DeliriumHeistTests` | none |
 | Ultimatum | `UltimatumRewards.RollReward` | rewards | category weights | code | unknown-source | partial | `UltimatumCompletionTests` | none |
 | Anarchy | `AnarchyModule.Drops` | rogue exiles | quality 5–20, 1–4 scarabs | code | unknown-source | partial | `AnarchyScarabTests` | none |
 | Essence | `MapEssences` | monolith | data + `Random.Shared` | data | client | partial | `EssenceCorruptionTests` | none |
@@ -103,7 +103,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Incursion | `IncursionEncounter` | architect item; treasure (no drop) | code | none | unknown-source | partial | `IncursionTests` | none |
 | Sanctum | `SanctumRelics` | relics | `Random.Shared` | none | unknown-source | partial | none | none |
 | Bestiary | — | — | — | — | — | out-of-scope: LocalExile/LocalExile#1874 (another contributor) | — | — |
-| Betrayal | — | safehouse rewards | not built | — | — | out-of-scope: rewards not implemented (`BetrayalModule`) | — | — |
+| Betrayal | `BetrayalRewards` | leader drops, reward chests, Riker's Cloak of Tawm'r Isley | 15%/50%/5% at rank 3; Cloak 5% | code | unknown-source | partial | none | none |
 | Fossils | via Delve/Harvest/Legion | — | — | `drop_item_weights` (fossil) | — | out-of-scope as a standalone source | — | — |
 | Harvest card gamble | `HarvestCrafting` | — | — | — | — | out-of-scope: crafting | — | — |
 | gm-commands | `Mods/Source/gm-commands` | — | — | — | — | out-of-scope: a mod | — | — |
@@ -111,8 +111,8 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 ## Encounter-only uniques without an encounter source (E4.3, 2026-12-11)
 
 `unique_items.encounter_only = 1` keeps a unique out of the global pool, Orb of Chance, Ritual, Ultimatum and Deepwater,
-so it drops only where an encounter names it. Counted on world.db built from `sql/` plus the pending updates: 755 names
-in 769 rows (the 2026-12-11 audit below still sums 632). A source is an
+so it drops only where an encounter names it. Counted on world.db built from `sql/` plus the pending updates: 757 names
+in 772 rows (the 2026-12-11 audit below still sums 632). A source is an
 enabled row in `drop_boss_pools`, `drop_boss_items` or `drop_reward_pools`, a `valdo_box_outcomes` or
 `encounter_jewel_drop_overrides` row, or an enabled divination card's reward (`divination_card_rewards`, or a member of
 its pool in `divination_reward_members`); `heist_curio_rewards` is unread and does not count. 462 names have one, 176
@@ -130,7 +130,7 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 | Mirage Astral monsters: Saresh's Darkness | — | 1 | not built |
 | Recipes and upgrades: Arborix, Cameria's Avarice, Lost Unity, Magna Eclipsis, Star of Wraeclast, The Goddess Scorned, Reckless Defence, Reclaimed Malevolence, The Utmost | — | 9 | not built |
 | Boss drops with no published rate: Apex Mode (The Unbreakable), Elixir of the Unbroken Circle (Medved) | — | 2 | unknown-source |
-| Unclear wiki acquisition: Apparitions, Combat Focus (its current-base row drops) | — | 2 | unknown-source |
+| Unclear wiki acquisition: Apparitions; Combat Focus (a vendor recipe since 3.20.0, not built) | — | 2 | unknown-source |
 
 Boss rows: a `drop_boss_items` unique with no chance rolls only for a boss without `drop_boss_pools` uniques
 (`ItemDrops.BossDrops`). The 30 such rows on bosses with a pool (Elder 12, Shaper 10, Lycia 4, Uber Neglect 3, Uber
