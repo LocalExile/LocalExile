@@ -2030,8 +2030,18 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 }
                 // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
                 var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
-                for (int i = 0; i < snapshot.Length; i++)
-                    results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+                bool completed = false;
+                try
+                {
+                    for (int i = 0; i < snapshot.Length; i++)
+                        results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+                    completed = true;
+                }
+                finally
+                {
+                    if (!completed)
+                        lock (_blockers) blockerRefreshDirty = true;
+                }
                 bool passChanged = false;
                 lock (_blockers)
                 {

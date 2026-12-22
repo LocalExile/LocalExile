@@ -234,6 +234,7 @@ public sealed partial class Player
         var stationary = StationaryBlockers;
         var playerFixed = PlayerStationaryBlockers;
         if (planningSlots.Count != changing.Count || old.Phasing != IsPhasing
+            || (old.Phasing && !ReferenceEquals(frame.ForPlayer, PhasingBlockers))
             || old.Player.HasValue != (Connection.PlayerSent && PlayerLife > 0 && !IsPhasing)
             || old.HasSeparatePlayerFixed != !ReferenceEquals(stationary, playerFixed)
             || !SameBlockerList(old.Fixed, stationary)
