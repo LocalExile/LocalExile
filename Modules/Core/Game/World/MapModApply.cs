@@ -483,15 +483,17 @@ public static partial class Game
         Random rng, double chanceFactor) => RollMapDropForKill(player, level, rarity, tier, rng, chanceFactor,
             player.Instance is { } instance ? LootStateOf(instance).Equity : null);
 
-    static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
-        Random rng, double chanceFactor, MapDropEquity? equity)
+    /// <summary><paramref name="ownArea"/>: without what mods make of the area's quantity and rarity.</summary>
+    public static ItemDrops.Drop? RollMapDropForKill(Player player, int level, MonsterRarity rarity, int tier,
+        Random rng, double chanceFactor, MapDropEquity? equity, bool ownArea = false)
     {
         var mods = MapModsOf(player);
         var league = LeagueFor(player);
         // Ruthless maps drop far less often; how much is unpublished, so 0.35 is an estimate.
         if (league.HardMode) chanceFactor *= 0.35;
         var instanceLoot = LootStateIfAny(player.Instance);
-        var (areaIiq, effectiveAreaIir) = AreaQuantityRarityPct(player, mods, player.Instance);
+        var (areaIiq, effectiveAreaIir) = ownArea ? OwnAreaQuantityRarityPct(player, mods, player.Instance)
+            : AreaQuantityRarityPct(player, mods, player.Instance);
         double effectiveAreaIiqFactor = Math.Max(0L, 100L + areaIiq) / 100.0;
         if (mods is not null)
         {

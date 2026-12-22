@@ -402,9 +402,8 @@ public static class GatewayProjectileSkillProfiles
         {
             if (hook(effect, p, get) is { } changed)
             {
-                // Some skills get their speed only as they are released, so the game's own can be unfinished here.
-                if (ProjectileRuntime.IsValid(changed) || !ProjectileRuntime.IsValid(p)) return changed;
-                error = $"it returned a profile that cannot be fired (count {changed.Count}, speed {changed.Speed}, range {changed.Range})";
+                if (ReferenceEquals(changed, p) || ProjectileLimits.Allows(changed)) return changed;
+                error = $"it returned a profile outside ProjectileLimits (count {changed.Count}, speed {changed.Speed}, range {changed.Range})";
             }
         }
         catch (Exception ex) { error = ex.Message; }
@@ -415,8 +414,8 @@ public static class GatewayProjectileSkillProfiles
     /// <summary>Changes a skill's finished projectile profile (<see cref="Resolve"/>): receives the GrantedEffects Id,
     /// the profile and the skill's stats, and returns the profile to fire (its count, hit rules, what its areas do...). A
     /// player's release then scales the radii and placement of its areas from the skill's stats, and Kinetic Blast's and
-    /// Caustic Arrow's end area is their contact area, so those are not changed here. A profile that cannot be fired (more
-    /// than 256 projectiles, no speed or range) gives way to the game's. Null is the game's.</summary>
+    /// Caustic Arrow's end area is their contact area, so those are not changed here. A profile that cannot be fired or
+    /// is outside <see cref="ProjectileLimits"/> gives way to the game's. Null is the game's.</summary>
     public static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? ResolvedHook
     {
         get => Volatile.Read(ref s_resolvedHook);
