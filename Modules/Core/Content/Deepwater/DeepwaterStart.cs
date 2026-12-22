@@ -515,8 +515,11 @@ public sealed partial class DeepwaterModule
         await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: false, live);
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     /// <summary>Sets the Maiden Voyage's league quest flags the character lacks; for a closed connection only in its save.</summary>
     static async Task SetTutorialFlags(IModuleContext module, Player player, bool live, params int[] flags)

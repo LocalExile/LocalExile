@@ -2003,8 +2003,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             long gen;
             lock (_blockers)
             {
-                if (blockerConditions.Count == 0) break;
                 gen = ++blockerRefreshGeneration;
+                if (blockerConditions.Count == 0) break;
                 snapshot = [.. blockerConditions];
             }
             // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.

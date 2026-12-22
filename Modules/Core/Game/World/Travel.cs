@@ -1109,6 +1109,7 @@ public static partial class Game
         if (WaypointCatalog.Areas.Find(player.Layout.Hash) is not { } entry) return;
         if (HardcoreProgressBlocked(player)) return;
         lock (player.Character.Waypoints) if (!player.Character.Waypoints.Add(entry.Id)) return;
+        player.RefreshBlockers();
         ClearLocalGateCheckpoint(player);
         CharacterSaves.AddWaypoints(CharacterName(player), [entry.Id]);
         await SendWaypointList(player, $"waypoint of {entry.Name} ({entry.Id}) activated: {why}");
@@ -1134,6 +1135,7 @@ public static partial class Game
             }
         }
         if (added.Count == 0) return 0;
+        player.RefreshBlockers();
         CharacterSaves.AddWaypoints(CharacterName(player), added);
         if (WaypointCatalog.Areas.Entries.Count > 0 && !player.Closed && player.Connection.PlayerSent)
             await SendWaypointList(player, $"{why}: {added.Count} waypoint(s)");
@@ -1220,6 +1222,7 @@ public static partial class Game
         if (WaypointCatalog.Visits.For(player.Layout.Id).Count == 0) return false;
         if (HardcoreProgressBlocked(player)) return false;
         lock (player.Character.Waypoints) if (!player.Character.Visited.Add(player.Layout.Id)) return false;
+        player.RefreshBlockers();
         CharacterSaves.AddVisited(CharacterName(player), [player.Layout.Id]);
         return true;
     }

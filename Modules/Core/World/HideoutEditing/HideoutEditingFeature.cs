@@ -785,13 +785,15 @@ static partial class HideoutEditingFeature
             lock (player.Npcs) player.Npcs.TryGetValue(move.ObjectId, out npcForMove);
             if (npcForMove is not null)
             {
+                var sharedNpcHull = StationaryCollision.ResolveHull(npcForMove.Npc.Id, p.X, p.Y, p.Rotation,
+                    npcForMove.Npc.Model, mirrored: move.Mirrored);
                 foreach (var member in AreaPlayers(player))
                 {
                     bool hasNpc;
                     lock (member.Npcs) hasNpc = member.Npcs.ContainsKey(move.ObjectId);
                     if (!hasNpc) continue;
-                    await global::Game.RegisterPlayerCollision(member, move.ObjectId, npcForMove.Npc.Id, p.X, p.Y,
-                        p.Rotation, entry.Key, npcForMove.Npc.Model, move.Mirrored);
+                    await global::Game.RegisterPlayerCollisionCore(member, move.ObjectId, npcForMove.Npc.Id, p.X, p.Y,
+                        p.Rotation, entry.Key, npcForMove.Npc.Model, move.Mirrored, sharedNpcHull);
                 }
                 updatedCollision = true;
             }
@@ -991,13 +993,15 @@ static partial class HideoutEditingFeature
             lock (player.Npcs) player.Npcs.TryGetValue(objId, out npcForImport);
             if (npcForImport is not null)
             {
+                var sharedNpcHull = StationaryCollision.ResolveHull(npcForImport.Npc.Id, p.X, p.Y, p.Rotation,
+                    npcForImport.Npc.Model, mirrored: false);
                 foreach (var member in AreaPlayers(player))
                 {
                     bool hasNpc;
                     lock (member.Npcs) hasNpc = member.Npcs.ContainsKey(objId);
                     if (!hasNpc) continue;
-                    await global::Game.RegisterPlayerCollision(member, objId, npcForImport.Npc.Id, p.X, p.Y,
-                        p.Rotation, entry.Key, npcForImport.Npc.Model, mirrored: false);
+                    await global::Game.RegisterPlayerCollisionCore(member, objId, npcForImport.Npc.Id, p.X, p.Y,
+                        p.Rotation, entry.Key, npcForImport.Npc.Model, mirrored: false, sharedNpcHull);
                 }
                 updatedCollision = true;
             }

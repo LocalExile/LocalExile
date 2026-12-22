@@ -953,15 +953,18 @@ public static class AtlasFeature
     {
         var flags = player.Character.LeagueQuestFlags;
         int pinnacle = 0, memory = 0, maven = 0;
-        foreach (var book in _atlasSkillBooks.Values)
-            if (flags.Contains(book.LeagueFlag) || book == adding)
-            {
-                // The 6 pinnacle boss books give one point, the 3 memory boss books two.
-                if (book.PassivePoints >= 2) memory += book.PassivePoints;
-                else pinnacle += book.PassivePoints;
-            }
-        foreach (int mavenFlag in _mavenInvitationFlags)
-            if (flags.Contains(mavenFlag)) maven++;
+        lock (flags)
+        {
+            foreach (var book in _atlasSkillBooks.Values)
+                if (flags.Contains(book.LeagueFlag) || book == adding)
+                {
+                    // The 6 pinnacle boss books give one point, the 3 memory boss books two.
+                    if (book.PassivePoints >= 2) memory += book.PassivePoints;
+                    else pinnacle += book.PassivePoints;
+                }
+            foreach (int mavenFlag in _mavenInvitationFlags)
+                if (flags.Contains(mavenFlag)) maven++;
+        }
         return AtlasPointRules.Points(AtlasPointRules.Source.PinnacleBooks, pinnacle)
             + AtlasPointRules.Points(AtlasPointRules.Source.MemoryBooks, memory)
             + AtlasPointRules.Points(AtlasPointRules.Source.MavenInvitations, maven);
@@ -974,7 +977,9 @@ public static class AtlasFeature
     {
         if (!_atlasSkillBooks.TryGetValue(type.Id, out var book)) return false;
         if (HardcoreProgressBlocked(player)) return false;
-        if (player.Character.LeagueQuestFlags.Contains(book.LeagueFlag))
+        bool alreadyEarned;
+        lock (player.Character.LeagueQuestFlags) alreadyEarned = player.Character.LeagueQuestFlags.Contains(book.LeagueFlag);
+        if (alreadyEarned)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Id}: league flag {book.LeagueFlag} already earned");
             return false;
@@ -1289,15 +1294,16 @@ public static class AtlasFeature
         foreach (var (row, entry) in QuestItems.Carried(items))
         {
             if (catalog.ByHash(entry.Item.TypeHash) is not { } type) continue;
-            foreach (var alt in MapDeviceAlterations)
-            {
-                if (string.Equals(type.Id, alt.ItemId, StringComparison.OrdinalIgnoreCase)
-                    && !player.Character.LeagueQuestFlags.Contains(alt.LeagueFlag)
-                    && !toAttach.Any(a => a.LeagueFlag == alt.LeagueFlag))
+            lock (player.Character.LeagueQuestFlags)
+                foreach (var alt in MapDeviceAlterations)
                 {
-                    toAttach.Add((row, entry, alt.ItemId, alt.QuestFlag, alt.PickUpFlag, alt.LeagueFlag));
+                    if (string.Equals(type.Id, alt.ItemId, StringComparison.OrdinalIgnoreCase)
+                        && !player.Character.LeagueQuestFlags.Contains(alt.LeagueFlag)
+                        && !toAttach.Any(a => a.LeagueFlag == alt.LeagueFlag))
+                    {
+                        toAttach.Add((row, entry, alt.ItemId, alt.QuestFlag, alt.PickUpFlag, alt.LeagueFlag));
+                    }
                 }
-            }
         }
         if (toAttach.Count == 0) return;
         string? character = CharacterName(player);
@@ -1802,8 +1808,11 @@ public static class AtlasFeature
         {
             const int voidstoneSocketedFlag = 290, pickedUpVoidstoneFlag = 607;
             var missing = new List<int>(2);
-            if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
-            if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            lock (player.Character.LeagueQuestFlags)
+            {
+                if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
+                if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            }
             if (missing.Count > 0) newLeagueFlags = missing;
 
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(localFrom!.Value),

@@ -91,14 +91,15 @@ public static partial class Game
         }
         if (fallbackType is null) return false;
         // Per-view object (e.g. a player's private hideout map device): update only viewers whose view owns id,
-        // without adding a private object id to the shared area fixtures.
+        // without adding a private object id to the shared area fixtures. Rasterize once so shared instances match.
+        var sharedHull = StationaryCollision.ResolveHull(fallbackType, x, y, rotation, fallbackModel, mirrored: mirrored);
         bool any = false;
         foreach (var member in player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct())
         {
             bool owns;
             lock (member.HideoutDoodads) owns = member.HideoutDoodads.ContainsKey(id);
             if (!owns && !member.HideoutEditor.TryGet(id, out _)) continue;
-            await RegisterPlayerCollision(member, id, fallbackType, x, y, rotation, fallbackEditorKey, fallbackModel, mirrored);
+            await RegisterPlayerCollisionCore(member, id, fallbackType, x, y, rotation, fallbackEditorKey, fallbackModel, mirrored, sharedHull);
             any = true;
         }
         return any;
@@ -136,7 +137,7 @@ public static partial class Game
         await RegisterPlayerCollisionCore(player, id, type, x, y, rotation, editorKey, model, mirrored,
             StationaryCollision.ResolveHull(type, x, y, rotation, model, mirrored: mirrored));
 
-    static Task RegisterPlayerCollisionCore(Player player, uint id, string type, int x, int y,
+    public static Task RegisterPlayerCollisionCore(Player player, uint id, string type, int x, int y,
         float rotation, string? editorKey, string? model, bool mirrored, GameServer.Core.World.HullMask? hullMask)
     {
         var (size, hullRadius) = StationaryCollision.Resolve(type, model);

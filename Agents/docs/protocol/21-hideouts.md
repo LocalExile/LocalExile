@@ -642,7 +642,8 @@ None of the 162 extracted models set `disable_rotation`; the `ServerLevels.Model
 Interaction approaches use `max(max(0, size), StampedExtent)` (or the ceiling of the fallback circle radius).
 Live 2026-12-22 (3.29.3d): moving and rotating the crafting bench re-rasterized its `HullMask` (`17x22` → `21x24` →
 `23x24` → `24x25`), saved across area re-entry via `EnterAreaFixtures`, and opened stash and bench with zero snaps.
-A nonblocking object has editor size -1, distinct from a blocking object whose size is 0.
+A nonblocking object has editor size -1 without a hull or fallback radius (0 with one), distinct from a blocking
+object whose size is 0.
 Waypoints and dropped loot remain traversable; built-in scenery remains governed by the area's terrain walk grid.
 The complete stationary scene is registered before arrival collision correction, in addition to regular tick checks.
 Live checks covered all nine functional hideout objects (Nessa, Niko, Helena, Kirac, both stashes, both benches
