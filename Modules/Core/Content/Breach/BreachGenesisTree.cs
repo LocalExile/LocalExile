@@ -186,21 +186,27 @@ public static partial class BreachGenesisTree
     static Item? FoulbornUniqueOf(IEnumerable<string> names, Player player, int level, Random rng, bool mirage)
     {
         var uniques = UniquesFor(player);
+        var mods = ItemsFor(player).Mods;
         var pool = names
-            .Where(name => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(name)) && uniques.Find(name) is not null)
+            .Where(name => MutatedUniqueCatalog.HasFoulborn(name, mods) && uniques.Find(name) is not null)
             .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
-        if (pool.Count == 0) return null;
-        if (pool.All(p => p.Weight <= 0)) pool = [.. pool.Select(p => (p.Name, Weight: 1.0))];
-        double pick = rng.NextDouble() * pool.Sum(p => Math.Max(0, p.Weight));
-        string chosen = pool[^1].Name;
-        foreach (var (name, weight) in pool)
+        // A unique without any of its pairs' originals (a mod's overlay can name others) gives none: another takes its place.
+        while (pool.Count > 0)
         {
-            if (pick < Math.Max(0, weight)) { chosen = name; break; }
-            pick -= Math.Max(0, weight);
+            if (pool.All(p => p.Weight <= 0)) pool = [.. pool.Select(p => (p.Name, Weight: 1.0))];
+            double pick = rng.NextDouble() * pool.Sum(p => Math.Max(0, p.Weight));
+            string chosen = pool[^1].Name;
+            foreach (var (name, weight) in pool)
+            {
+                if (pick < Math.Max(0, weight)) { chosen = name; break; }
+                pick -= Math.Max(0, weight);
+            }
+            if (uniques.Create(chosen, rng) is { } item
+                && Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, mods, 1, rng, mirage) is { } foulborn)
+                return foulborn;
+            pool.RemoveAll(p => p.Name == chosen);
         }
-        return uniques.Create(chosen, rng) is { } item
-            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng, mirage)
-            : null;
+        return null;
     }
 
     // Loaded static tables.

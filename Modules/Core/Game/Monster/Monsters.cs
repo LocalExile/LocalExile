@@ -7100,6 +7100,7 @@ public static partial class Game
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.
             if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             player.LockstepActionBackswingUntil = 0;
+            player.LockstepActionBackswingSnapped = false;
             player.LockstepActionScheduledAt = 0;
             if (!player.Connection.LockstepClient)
             {

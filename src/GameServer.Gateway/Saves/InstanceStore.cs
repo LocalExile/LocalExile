@@ -637,6 +637,7 @@ public sealed class InstanceGround
     {
         public uint Next;
         public (int X, int Y)? Centre;
+        public int HalfSide;
         public Dictionary<uint, bool>? Deferred;
     }
     readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, Observer> observers = new();
@@ -660,20 +661,26 @@ public sealed class InstanceGround
                 (view.Deferred ??= [])[id] = show;
     }
 
+    // Far past any area, and far from where a rectangle's bounds would overflow.
+    const int MaxViewHalfSide = 1 << 24;
+
     // Ground objects don't move. The first pass sees the entry snapshot, then only fresh ids and the
-    // strips that changed when the viewer moved. The cursor survives rule reloads.
+    // strips that changed when the viewer moved; every item when the radius did (a mod's, also when it
+    // unloads). The cursor survives rule reloads.
     public void CollectViewChanges(object viewer, (int X, int Y) centre, int halfSide,
         List<(uint Id, WorldItemObject Item, bool Show)> changes)
     {
+        halfSide = Math.Clamp(halfSide, 0, MaxViewHalfSide);
         lock (_items)
         {
             if (!observers.TryGetValue(viewer, out var view))
                 observers.Add(viewer, view = new(birthVersion));
             var previous = view.Centre;
-            if (previous == centre && view.Next == _nextId && view.Deferred is not { Count: > 0 }) return;
+            if (previous == centre && view.HalfSide == halfSide && view.Next == _nextId && view.Deferred is not { Count: > 0 }) return;
 
-            bool Inside(WorldItemObject item, (int X, int Y) at) =>
-                Math.Abs(item.GridX - at.X) <= halfSide && Math.Abs(item.GridY - at.Y) <= halfSide;
+            bool Within(WorldItemObject item, (int X, int Y) at, int half) =>
+                Math.Abs(item.GridX - at.X) <= half && Math.Abs(item.GridY - at.Y) <= half;
+            bool Inside(WorldItemObject item, (int X, int Y) at) => Within(item, at, halfSide);
             bool Visible(uint id) => !_private.Contains(id) || ReferenceEquals(_by.GetValueOrDefault(id), viewer);
 
             // Entry and newly published drops start out shown.
@@ -687,7 +694,14 @@ public sealed class InstanceGround
                 for (uint id = view.Next; id < _nextId; id++)
                     if (_items.TryGetValue(id, out var item) && Visible(id) && !Inside(item, centre))
                         changes.Add((id, item, false));
-                if (previous.Value != centre && _items.Count != 0)
+                if (view.HalfSide != halfSide)
+                {
+                    foreach (var (id, item) in _items)
+                        if (id < view.Next && view.Deferred?.ContainsKey(id) != true && Visible(id)
+                            && Inside(item, centre) is var shown && shown != Within(item, previous.Value, view.HalfSide))
+                            changes.Add((id, item, shown));
+                }
+                else if (previous.Value != centre && _items.Count != 0)
                 {
                     Collect(previous.Value, centre, false);
                     Collect(centre, previous.Value, true);
@@ -702,6 +716,7 @@ public sealed class InstanceGround
                 }
             }
             view.Centre = centre;
+            view.HalfSide = halfSide;
             view.Next = _nextId;
 
             void Collect((int X, int Y) from, (int X, int Y) to, bool show)

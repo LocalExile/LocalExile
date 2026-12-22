@@ -249,8 +249,11 @@ public static partial class DeepwaterVelka
         ];
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     static bool Near((int X, int Y) a, (int X, int Y) b, double distance)
     {
@@ -487,7 +490,8 @@ public static partial class DeepwaterVelka
                     await CreateObject(player, pre, transitionState: 1, blocked: false, states: null, hideMinimap: false,
                         tasks: LightTask(player, pre));
                     if (Info(PrePlacedLanternType) is { Blocking: true } preInfo)
-                        player.SetObjectBlocker(pre.Id, pre.X, pre.Y, Math.Max(1, preInfo.Size), preInfo.ActorOrChest);
+                        player.SetObjectBlocker(pre.Id, pre.X, pre.Y, Math.Max(1, preInfo.Size), preInfo.ActorOrChest,
+                            collisionRadius: null, blocks: null, phased: true);
                 }
             }
 
@@ -528,7 +532,8 @@ public static partial class DeepwaterVelka
                     .Set("visible", a.AltarEnabled ? 1 : 0);
                 await CreateObject(player, a.Altar, transitionState: 1, blocked: false, states: altarStates, hideMinimap: !a.AltarEnabled);
                 if (a.AltarEnabled && Info(DescensionObjectType) is { Blocking: true } altarInfo)
-                    player.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, Math.Max(1, altarInfo.Size), altarInfo.ActorOrChest);
+                    player.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, Math.Max(1, altarInfo.Size), altarInfo.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: true);
             }
         }
         finally { enc.Gate.Release(); }
@@ -1413,8 +1418,10 @@ public static partial class DeepwaterVelka
         var altarOn = BaseStates(DescensionObjectType)?.Set("enabled", 1).Set("visible", 1);
         int altarSize = Math.Max(1, Info(DescensionObjectType)?.Size ?? 3);
 
+        bool altarActorOrChest = Info(DescensionObjectType)?.ActorOrChest == true;
         foreach (var member in members)
-            member.SetBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize);
+            member.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize, altarActorOrChest,
+                collisionRadius: null, blocks: null, phased: true);
         await global::Game.SendToAreaMembers(members, async member =>
         {
             if (tpOff is not null) await SendObjectStates(member, a.Teleporter, tpOff, "active=0");

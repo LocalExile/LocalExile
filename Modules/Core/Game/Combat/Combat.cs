@@ -4017,7 +4017,9 @@ public static partial class Game
 
     // 3.29 CycloneChannelled::UpdateMovement (0x141d47c60): the cursor distance squared selects a deadzone and four
     // speed tiers over the walk's usual speed (base 4, step 4): <16 stops, 16..64 0.25x, 65..144 0.50x, 145..256
-    // 0.75x, >256 1.00x. PlayerWalk's scaled order keeps Walk.Speed untouched.
+    // 0.75x, >256 1.00x. PlayerWalk's scaled order keeps Walk.Speed untouched. The action's own path block always asks
+    // for a phasing path (its constructor 0x1412d1630 sets +0x7a6; the body test 0x141e65ae0), and its steps' blocked
+    // test answers no: living bodies never stop or turn a Cyclone, with or without phasing.
     static void ApplyCycloneAimMovement(Player player, int x, int y, double at)
     {
         var here = player.Walk.Position(at);
@@ -4029,7 +4031,7 @@ public static partial class Game
             return;
         }
         double scale = distSq <= 64 ? 0.25 : distSq <= 144 ? 0.50 : distSq <= 256 ? 0.75 : 1.0;
-        player.Walk.Order(x, y, at, scale);
+        player.Walk.Order(x, y, at, scale, () => player.PhasingBlockers);
     }
 
     // C→S 0x193 (class 0x1431767e8, writer 0x140911210, sender 0x14011ecb0): retarget an active held or channelled
@@ -5624,6 +5626,7 @@ public static partial class Game
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.
             if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             player.LockstepActionBackswingUntil = 0;
+            player.LockstepActionBackswingSnapped = false;
             player.LockstepActionScheduledAt = 0;
             // A predictive client stops for the recovery and then goes on with its walk (live 2026-11-01: 30 cells apart when
             // this ended it). A lockstep one ends its walk in the frame the 0x1d1 reaches it (PlayerHitRecoveryRecordLocked).

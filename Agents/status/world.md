@@ -219,6 +219,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   network link. In both modes the King's scripted actions share its swing sequence and its dashes carry its origin,
   an emerge ends with its clip, and a predictive player's pursuit retries at the client's interval and keeps its
   stop's step time ([07](../docs/protocol/07-latency-visibility-movement.md) §5, §6).
+  Stationary static hulls use rasterized `Sections[0]` `HullMask` grids and all four `Positioned` league/quest flags;
+  co-op peer views sync under `AreaMovement` and `AreaFixtures`.
 - League isolation is enforced by full league for towns and instance selection.
   SSF wilderness instances and Gateway ground-item state additionally belong to the stable character ID.
   Another character, including one reusing a deleted name, cannot inherit or join that state.

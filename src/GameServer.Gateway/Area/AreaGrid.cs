@@ -187,6 +187,13 @@ public sealed class AreaGrid
     internal void InRectangle(int left, int top, int right, int bottom, List<EntityId> into)
     {
         if (left > right || top > bottom) return;
+        // A huge rectangle has more buckets than there are entities.
+        if (((long)(right >> Shift) - (left >> Shift) + 1) * ((long)(bottom >> Shift) - (top >> Shift) + 1) > entries.Count)
+        {
+            foreach (var (id, entry) in entries)
+                if (entry.At.X >= left && entry.At.X <= right && entry.At.Y >= top && entry.At.Y <= bottom) into.Add(id);
+            return;
+        }
         for (int x = left >> Shift; x <= right >> Shift; x++)
             for (int y = top >> Shift; y <= bottom >> Shift; y++)
             {

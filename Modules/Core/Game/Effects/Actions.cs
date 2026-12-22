@@ -767,7 +767,7 @@ public static partial class Game
                         bool changed = false;
                         if (all || what == "bleeding") { m.Bleeds.Clear(); changed = true; }
                         if (all || what == "poison") { m.Poisons.Clear(); changed = true; }
-                        if (elemental || what == "ignite") { m.Ignites.Clear(); changed = true; }
+                        if (elemental || what == "ignite") { m.Ignites.EndSpreadingCopy(); m.Ignites.Clear(); changed = true; }
                         if (elemental || what == "chill_freeze")
                         {
                             changed |= m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now);

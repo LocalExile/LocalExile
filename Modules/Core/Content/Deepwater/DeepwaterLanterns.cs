@@ -33,7 +33,9 @@ internal static class DeepwaterLanterns
     {
         int extra = DeepwaterUpgrades.ExtraLanterns(player);
         if (!voyage) return DeepwaterConstants.BaseLanternCount1x1 + extra;
-        bool more = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.VoyagesEnabledLeagueFlag);
+        bool more;
+        lock (player.Character.LeagueQuestFlags)
+            more = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.VoyagesEnabledLeagueFlag);
         return DeepwaterConstants.BaseLanternCountVoyage + (more ? DeepwaterConstants.VoyagesEnabledExtraLanterns : 0) + extra;
     }
 
@@ -210,7 +212,8 @@ internal static class DeepwaterLanterns
             if (run.PendingLanternTransfer is not { } offer || QuestObjectTypes.Find(TransferType) is not { Blocking: true } info)
                 return;
             foreach (var member in members)
-                member.SetObjectBlocker(offer.Id, offer.X, offer.Y, info.Size, info.ActorOrChest);
+                member.SetObjectBlocker(offer.Id, offer.X, offer.Y, info.Size, info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
         }
     }
 
@@ -237,7 +240,10 @@ internal static class DeepwaterLanterns
         note = "";
         if (run.Phase != DeepwaterRun.RunPhase.Exploring || player.PlayerLife == 0 || player.Closed || player.LeavingArea)
             return null;
-        if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.AutoLanternsLeagueFlag)) return null;
+        bool autoLanterns;
+        lock (player.Character.LeagueQuestFlags)
+            autoLanterns = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.AutoLanternsLeagueFlag);
+        if (!autoLanterns) return null;
         if (!run.ControlsLanterns(CharacterName(player)) || !ClientHasQuestFlag(player, DeepwaterConstants.LanternController))
             return null;
         lock (run.Gate) if (run.Placed >= run.Total) return null;
@@ -371,7 +377,8 @@ internal static class DeepwaterLanterns
     static async Task BindForMember(Player player, DeepwaterRun.Lantern lantern)
     {
         if (QuestObjectTypes.Find(DeepwaterConstants.Lantern) is { } info)
-            player.SetObjectBlocker(lantern.Id, lantern.X, lantern.Y, Math.Max(1, info.Size), info.ActorOrChest);
+            player.SetObjectBlocker(lantern.Id, lantern.X, lantern.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(DeepwaterConstants.Lantern));
         if (DeepwaterRuleset.Anchor(lantern.X, lantern.Y, lantern.Id) is { } anchor)
             await PlayerOf(player).Send(anchor, $"0x02c9 ruleset DeepwaterRules mode 0: lantern anchor ({lantern.X}, {lantern.Y}) 0x{lantern.Id:x}");
     }

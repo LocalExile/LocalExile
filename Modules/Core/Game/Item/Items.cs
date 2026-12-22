@@ -322,7 +322,8 @@ public static partial class Game
             why = missing;
             return null;
         }
-        int max = Math.Min(SkillsFor(player).MaxLevelAt(type.Variant(gem.GemVariant).Effect, player.Pools.Level), type.MaxLevel);
+        int max = Math.Min(SkillsFor(player).MaxLevelAt(type.Variant(gem.GemVariant).Effect,
+            GameEvents.ResolveRequirementLevel(player, player.Pools.Level)), type.MaxLevel);
         if (level >= max) { why = $"{ItemsFor(player).GemName(gem)} is at its highest level ({max})"; return null; }
         return gem with { GemExperience = type.ExperienceFor(level + 1) };
     }
@@ -1058,8 +1059,7 @@ public static partial class Game
             if (!player.Character.Passives.Contains(charmNode) && !player.Character.DescendancyNodes.Contains(charmNode))
                 return "the charm socket is not allocated";
             int charmNeeds = SentLevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
-            return player.Pools.Level < charmNeeds
-                ? $"{charmType.Name} requires level {charmNeeds} (character is {player.Pools.Level})" : null;
+            return RequirementLevelRefusal(player, charmType.Name, charmNeeds);
         }
         bool expansion = Passives.ClusterNodeForSlot(x) is not null;
         if (!expansion && Passives.JewelNodeForSlot(x) is not { } node) return "not a passive jewel socket";
@@ -1098,7 +1098,7 @@ public static partial class Game
             return limitRefusal;
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
         int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
-        return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
+        return RequirementLevelRefusal(player, type.Name, needs);
     }
 
     /// <summary>The passive nodes a cluster jewel adds, its sockets excluded. "Adds N Passive Skills" counts the sockets
@@ -1809,7 +1809,7 @@ public static partial class Game
                 reqInt = Math.Max(reqInt, g.Int);
             }
         }
-        if (player.Pools.Level < reqLevel) return false;
+        if (GameEvents.ResolveRequirementLevel(player, player.Pools.Level) < reqLevel) return false;
         if (ignoreAttributes) return true;
         if (reqStr > 0 && RequirementAttribute(player, Stat.Strength, player.Pools.Strength) < reqStr) return false;
         if (reqDex > 0 && RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity) < reqDex) return false;

@@ -19,6 +19,9 @@ public sealed class MonsterElementalAilments
         uint _source;
         ulong? _auraSource;
         internal object? Attachment { get; init; }
+        /// <summary>For a proliferated copy that may spread on: whose ailment it is, the first monster's or player's, over
+        /// every monster it passed.</summary>
+        public object? Holder { get; init; }
 
         public Effect(Kind Kind, double From, double Until, double Magnitude)
         {
@@ -603,11 +606,26 @@ public sealed class MonsterElementalAilments
 
     /// <summary>This monster's own chills, freezes and shocks that spread, alive or a corpse. Each is an aura of its own
     /// radius (wiki Elemental proliferation), so a weaker one with a wider radius still reaches the enemies beyond a
-    /// stronger one's.</summary>
-    public IEnumerable<Effect> Spreading(double now) => effects is null || effects.Count == 0 ? [] : effects
-        .Where(e => Spreads(e, now));
+    /// stronger one's. Read lazily: the caller collects every choice before <see cref="Proliferated"/> changes a copy.</summary>
+    public IEnumerable<Effect> Spreading(double now) =>
+        effects is null || effects.Count == 0 ? [] : effects.Where(e => Spreads(e, now));
 
     bool Spreads(Effect effect, double now) => effect.Spread > 0 && effect.From <= now && !Expired(effect, now);
+
+    /// <summary>The copy of the kind that spreads on from here, alive or a corpse
+    /// (<see cref="ProliferatedCopiesSpread"/>); null when none does. The caller spreads the ailment of its
+    /// <see cref="Effect.Holder"/>, not the copy: copies next to each other would keep themselves alive otherwise.</summary>
+    public Effect? SpreadingCopy(Kind kind, double now) => ProliferatedCopiesSpread
+        && SpreadOf(kind) is { Spread: > 0, Holder: not null } copy && copy.From <= now ? copy : null;
+
+    /// <summary>The same for the strongest chill copy that increases cold damage taken, which a stronger ordinary one can
+    /// cover.</summary>
+    public Effect? SpreadingColdTakenCopy(double now) => ProliferatedCopiesSpread
+        && coldTakenSpread is { Spread: > 0, Holder: not null } copy && copy.From <= now ? copy : null;
+
+    /// <summary>When true, a proliferated chill, freeze or shock keeps its source's radius and spreads on in turn (enemy 1
+    /// to 2, then 2 to 3...); it still ends with the first one. False is the game's: a copy does not spread again.</summary>
+    public static bool ProliferatedCopiesSpread { get; set; }
 
     /// <summary>Proliferation (wiki Elemental proliferation): the strongest spreading ailment of a kind whose radius
     /// reaches this monster affects it at the same effect until that one ends, like an aura; the copy does not spread
@@ -615,11 +633,18 @@ public sealed class MonsterElementalAilments
     public void Proliferated(Kind kind, Effect? source, Func<uint, int> target) =>
         Proliferated(kind, source, target, source is { ColdTaken: true } ? source : null);
 
-    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken)
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken) =>
+        Proliferated(kind, source, target, coldTaken, holder: null, coldHolder: null);
+
+    /// <param name="holder">Whose ailment <paramref name="source"/> is (<see cref="Effect.Holder"/>).</param>
+    /// <param name="coldHolder">Whose <paramref name="coldTaken"/> is.</param>
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder, object? coldHolder)
     {
         bool applies = source is not null && !Immune(kind, target);
-        SetSpread(kind, applies ? source! with { Spread = 0, OnKill = false, ShockStackLimit = 0 } : null);
-        if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
+        SetSpread(kind, applies
+            ? source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0, Holder = holder } : null);
+        if (kind == Kind.Chill) coldTakenSpread = !applies || coldTaken is null || !ProliferatedCopiesSpread ? applies ? coldTaken : null
+            : coldTaken with { Holder = coldHolder };
     }
 
     internal static double ChillBaseSeconds => !Quantities.HasOverrides ? 2 : Math.Max(0, Quantities.Constant("chill_duration_seconds", 2));
@@ -1614,12 +1639,13 @@ public sealed class MonsterElementalAilments
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude)> Present(double now) =>
         [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
 
-    /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread (0: none
+    /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread, copies that spread on included (0: none
     /// does). The client draws a spreading ailment's buff with its BuffVisuals aura art (EPKFiles2,
     /// <c>Effects/Spells/supports/aurafy</c>) when the buff is sent as an aura source with this radius.</summary>
     public int SpreadRadius(Kind kind, double now)
     {
-        int radius = 0;
+        int radius = SpreadingCopy(kind, now)?.Spread ?? 0;
+        if (kind == Kind.Chill && SpreadingColdTakenCopy(now) is { } cold) radius = Math.Max(radius, cold.Spread);
         // Asked for every active kind each AI tick: Spreading's test without its iterator.
         if (effects is not { } list) return radius;
         foreach (var e in list)

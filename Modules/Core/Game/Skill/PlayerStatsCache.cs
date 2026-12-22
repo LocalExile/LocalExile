@@ -536,6 +536,8 @@ public static partial class Game
         long skillHooksRev = GameHooks.SkillHooksRevision;
         bool skillHooksChanged = frame.SkillHooksRevision >= 0 && frame.SkillHooksRevision != skillHooksRev;
         frame.SkillHooksRevision = skillHooksRev;
+        // The effect rules keep a granted skill's cooldown, which is no stat.
+        if (skillHooksChanged) frame.Updated = true;
         int bowArrows = NextBowArrows(player, graph.Values);
         bool bowArrowsChanged = frame.BowArrows != bowArrows;
         frame.BowArrows = bowArrows;
