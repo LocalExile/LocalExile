@@ -537,7 +537,7 @@ static partial class Game
             void Commit(uint id, SpawnedMonster m, int damage, Player? owner, string effect, DamageType type,
                 double? reapDamageEnd = null, double? lootAt = null, DegenLootSource? loot = null)
             {
-                if (damage <= 0) return;
+                if (damage <= 0 || m.NonTargetable) return;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, type == DamageType.Chaos, AreaTime(player));

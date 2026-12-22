@@ -139,7 +139,7 @@ public static partial class Game
     static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
     {
         var set = m.Ignites;
-        if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
+        if (set.Buff != IgnitedBuffRow || m.Dead || m.NonTargetable || !set.BurningAt(now)) return;
         if (set.BuffRate == set.ExpiryRate && !MonsterElementalAilments.TimerOff(set.BuffUntil, set.Until, now)
             && set.AuraRadius(now) == set.BuffAura) return;
         SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
@@ -472,7 +472,7 @@ public static partial class Game
         bool? cursedBeforeHit = null, bool ailmentOwned = true, bool spreadsOnKill = true)
     {
         igniteDps = 0;
-        if (target.Invulnerable) return null;
+        if (target.Invulnerable || target.NonTargetable) return null;
         if (target.Ailments.Shattered)
         {
             CreditShatteredIgniteLocked(player, target, settings, critical, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
@@ -671,6 +671,13 @@ public static partial class Game
                 if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
+                if (m.NonTargetable)
+                {
+                    set.ExpireWithoutDamage(now);
+                    if (!set.Burning) EndDotBuffLocked(player, id, set);
+                    if (set.Idle) (done ??= []).Add(id);
+                    continue;
+                }
                 int damage = 0, chaosDamage = 0;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else

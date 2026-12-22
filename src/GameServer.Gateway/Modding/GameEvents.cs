@@ -444,6 +444,8 @@ public sealed record KillContext(Player Player, SpawnedMonster Monster, string V
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
     public bool CreditedByGravebind { get; init; }
+    /// <summary>When Gravebind credits a party member, the player whose kill/loot chain produced this death.</summary>
+    public Player? Producer { get; init; }
     // An atomic kill supplies a primitive packet sink: handlers commit their drops now, rather than
     // retaining a module's deferred mutation across a network await. Ordinary async kills keep Later.
     public List<(byte[] Packet, string? Log)>? CommittedOutput { get; init; }
@@ -848,7 +850,34 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, string, bool>> FeatureFilled = new();
 
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
-    public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
+    public static bool FillsFeature(Player player, string row)
+    {
+        foreach (var (owner, run) in FeatureFilled.Subscribers(player))
+        {
+            bool filled = false;
+            if (GameEventOwners.Guard(owner, nameof(FeatureFilled), () => filled = run(player, row)) && filled) return true;
+        }
+        return false;
+    }
+
+    /// <summary>A module's special reward pool produced its items (e.g. a shipping port's rewards): subscribers may add,
+    /// change or remove rewards before they are stored. <see cref="RewardPoolRoll.PoolId"/> and
+    /// <see cref="RewardPoolRoll.Details"/> name the pool and its source context.</summary>
+    public static readonly GameEvent<Action<RewardPoolRoll>> RewardPool = new();
+
+    public static void RunRewardPool(RewardPoolRoll roll)
+    {
+        foreach (var (owner, run) in RewardPool.Subscribers(roll.Player))
+        {
+            var before = roll.Rewards.ToArray();
+            bool applied = GameEventOwners.Guard(owner, nameof(RewardPool), () => run(roll));
+            // A throwing listener, or invalid edits such as a null item, must not leave partial state for the next
+            // listener or break reward serialization for the caller.
+            if (applied && roll.Rewards.All(reward => reward is not null)) continue;
+            roll.Rewards.Clear();
+            roll.Rewards.AddRange(before);
+        }
+    }
 
     /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
     /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
@@ -1512,8 +1541,29 @@ public static class GameEvents
     /// area), where other league content (altars, encounters a kill rolls) is not placed.</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), bool>> LeagueContentBlockedAt = new();
 
-    public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at) =>
-        LeagueContentBlockedAt.For(player).Any(run => run(player, at));
+    public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at)
+    {
+        foreach (var (owner, run) in LeagueContentBlockedAt.Subscribers(player))
+        {
+            bool blocked = false;
+            if (GameEventOwners.Guard(owner, nameof(LeagueContentBlockedAt), () => blocked = run(player, at)) && blocked) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether this area instance currently contains the named content. Subscribers use their own key;
+    /// the framework knows none of them (for example a module can report that an area rolled its encounter).</summary>
+    public static readonly GameEvent<Func<Player, string, bool>> AreaContentPresent = new();
+
+    public static bool AreaHasContent(Player player, string content)
+    {
+        foreach (var (owner, run) in AreaContentPresent.Subscribers(player))
+        {
+            bool present = false;
+            if (GameEventOwners.Guard(owner, nameof(AreaContentPresent), () => present = run(player, content)) && present) return true;
+        }
+        return false;
+    }
 
     public static async Task<bool> AnyRewardClosing(Player player)
     {

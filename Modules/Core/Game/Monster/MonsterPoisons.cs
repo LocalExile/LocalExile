@@ -171,7 +171,7 @@ public static partial class Game
         perSecond = seconds = 0;
         if (settings.NeverFromCrit) critical = false;
         // killingHit: the hit that killed it still poisons the corpse (AilmentsOnHitLocked).
-        if (!killingHit && (target.Dead || target.Life == 0) || settings.OnlyFromCrit && !critical) return false;
+        if (!killingHit && (target.Dead || target.Life == 0) || target.NonTargetable || settings.OnlyFromCrit && !critical) return false;
         if (settings.TargetConditions is not null)
             settings = settings.ForTarget(target.Poisons.Stacks(now) == 0, target.Bleeds.IgnitedAt(now));
         double duration = playerOwned && settings.RecentDuration is { } recent
@@ -430,6 +430,13 @@ public static partial class Game
                 }
                 else dots = m.Poisons;
                 if (dots.Idle) { (done ??= []).Add(id); continue; }
+                if (m.NonTargetable)
+                {
+                    dots.Advance(now, 0);
+                    if (!leechReflection) EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
+                    if (dots.Idle) (done ??= []).Add(id);
+                    continue;
+                }
                 int damage = 0;
                 if (m.Dead || m.Life == 0) dots.ClearAtDeath(now);
                 else

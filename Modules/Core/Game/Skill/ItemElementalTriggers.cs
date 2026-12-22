@@ -1021,7 +1021,7 @@ public static partial class Game
                     else area.Defer(_ => PruneStack(!double.IsNaN(frames.Time) ? frames.Time : now + offset));
                     return;
                 }
-                if (target.Dead || target.Life == 0
+                if (target.Dead || target.Life == 0 || target.NonTargetable
                     || !p.Area.Monsters.TryGetValue(targetId, out var live) || !ReferenceEquals(live, target))
                 {
                     stacks.Remove(stack);

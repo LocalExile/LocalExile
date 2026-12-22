@@ -15,12 +15,20 @@ namespace GameServer.Modules.Atlas;
 /// </summary>
 public static partial class AtlasAnomalies
 {
-    /// <summary>Selection size: not stated by the wiki (local policy, unknown-source).</summary>
+    /// <summary>
+    /// Selection size: the wiki states only "a random selection"; retail clips show 8-13 distinct uniques, so each
+    /// anomaly rolls a persisted count in that range (local estimate). The version key re-rolls old 3-item saves.
+    /// </summary>
+    public const int GiftOfferMin = 8, GiftOfferMax = 13;
+    /// <summary>Source-compatibility alias for callers compiled against the old constant; the gift range is
+    /// <see cref="GiftOfferMin"/>..<see cref="GiftOfferMax"/> and Cadiro uses an explicit count of 3.</summary>
+    [Obsolete("Use GiftOfferMin/GiftOfferMax or an explicit count (Cadiro keeps 3).")]
     public const int OfferSize = 3;
     /// <summary>The unique pool's item level: the Anomaly areas are level 83, so uniques that drop at 83.</summary>
     const int OfferLevel = 83;
     const uint OfferTabId = NpcShops.FirstTabId + 0x30;
-    const string OfferKeyPrefix = "atlas.anomalyOffer.";
+    const string OfferKeyPrefix = "atlas.anomalyOffer.", OfferVersionKeyPrefix = "atlas.anomalyOfferVersion.";
+    const string OfferVersion = "2";
 
     static readonly JsonSerializerOptions OfferJson = new(JsonSerializerDefaults.Web)
         { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
@@ -50,6 +58,7 @@ public static partial class AtlasAnomalies
     }
 
     static string OfferKey(int lqf) => OfferKeyPrefix + lqf;
+    static string OfferVersionKey(int lqf) => OfferVersionKeyPrefix + lqf;
 
     static string GiftDiscovery(int flag) => OfferKey(flag) + ".discovery";
 
@@ -84,12 +93,13 @@ public static partial class AtlasAnomalies
         _ => true,
     };
 
-    /// <summary>Rolls <see cref="OfferSize"/> different uniques: drop-enabled at level <see cref="OfferLevel"/> (the drop
+    /// <summary>Rolls <paramref name="count"/> different uniques: drop-enabled at level <see cref="OfferLevel"/> (the drop
     /// roller's eligibility and weights, with the area's IIQ/IIR not applied: nothing here reads them), each twice
     /// corrupted for Ipaatiki (<see cref="VaalCorruption.CorruptTwice"/>, estimated). Ipaatiki's pool is corruptible
     /// equipment only: unique jewels (ItemClasses CanBeDoubleCorrupted is set for them) are left out as local policy, since
-    /// their corruption implicits are another domain; flasks, gems and maps do not take it.</summary>
-    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng, int count = OfferSize, string? invitation = null)
+    /// their corruption implicits are another domain; flasks, gems and maps do not take it. The Seer/Ipaatiki callers pass
+    /// the gift count; Cadiro passes 3.</summary>
+    internal static List<Item> RollOffer(Player player, bool twiceCorrupted, Random rng, int count = GiftOfferMin, string? invitation = null)
     {
         var catalog = ItemsFor(player);
         var uniques = UniquesFor(player);
@@ -102,7 +112,7 @@ public static partial class AtlasAnomalies
                 && type.Components.Contains("Mods") && !type.Components.Contains("Flask"))).ToList();
         var result = new List<Item>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (int attempt = 0; attempt < 300 && result.Count < count && pool.Count > 0; attempt++)
+        for (int attempt = 0; attempt < 600 && result.Count < count && pool.Count > 0; attempt++)
         {
             // Only positive weights: a null pick (the weights add up to less than the roll) is rolled again.
             if (drops.PickUnique(pool, rng, OfferLevel, context) is not { } def) continue;
@@ -119,26 +129,49 @@ public static partial class AtlasAnomalies
         return result;
     }
 
-    /// <summary>The Anomaly's saved selection, or a new one (saved). A selection the game data can no longer read is
-    /// rolled again.</summary>
+    static bool FitsOfferGrid(IReadOnlyList<Item> items, ItemCatalog catalog)
+    {
+        try
+        {
+            QuestRewardCatalog.Arrange(items.Select((item, index) => ((uint)(index + 1), item)), catalog);
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    static List<Item> FitOfferGrid(List<Item> items, ItemCatalog catalog)
+    {
+        var fitted = new List<Item>(items);
+        while (fitted.Count > 0 && !FitsOfferGrid(fitted, catalog)) fitted.RemoveAt(fitted.Count - 1);
+        return fitted;
+    }
+
+    /// <summary>The Anomaly's saved selection, or a new one (saved). A selection the game data can no longer read,
+    /// or one whose items exceed the 12x11 vendor grid, is rolled again into a fitting selection.</summary>
     static List<Item> LoadOrRollOffer(Player player, Player owner, int lqf, bool twiceCorrupted)
     {
         var stash = PersonalStashOf(owner);
         var catalog = ItemsFor(player);
-        if (stash.ModuleData(OfferKey(lqf)) is { Length: > 0 } saved)
+        if (stash.ModuleData(OfferVersionKey(lqf)) == OfferVersion
+            && stash.ModuleData(OfferKey(lqf)) is { Length: > 0 } saved)
         {
             try
             {
                 var read = JsonSerializer.Deserialize<List<CharacterSaves.SavedItem>>(saved, OfferJson)!
                     .Select(s => CharacterSaves.FromSaved(s, catalog)).ToList();
-                if (read.Count > 0) return read;
+                if (read.Count > 0 && FitsOfferGrid(read, catalog)) return read;
             }
             catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException or OverflowException) { }
         }
-        var rolled = RollOffer(player, twiceCorrupted, Random.Shared, invitation: FindByLqf(lqf)?.Id);
+        var rng = Random.Shared;
+        var rolled = FitOfferGrid(RollOffer(player, twiceCorrupted, rng,
+            rng.Next(GiftOfferMin, GiftOfferMax + 1), FindByLqf(lqf)?.Id), catalog);
         if (rolled.Count > 0)
+        {
             stash.ChangeModuleData(OfferKey(lqf), _ => JsonSerializer.Serialize(
                 rolled.Select(i => CharacterSaves.ToSaved(i, catalog.Mods)).ToList(), OfferJson));
+            stash.ChangeModuleData(OfferVersionKey(lqf), _ => OfferVersion);
+        }
         return rolled;
     }
 
@@ -241,6 +274,7 @@ public static partial class AtlasAnomalies
                     if (placement is null) return null;
                 }
                 ownerStash.ChangeModuleData(OfferKey(flag), _ => "");
+                ownerStash.ChangeModuleData(OfferVersionKey(flag), _ => "");
                 ownerStash.ChangeLeagueQuestFlags([flag], false);
                 return placement;
             });

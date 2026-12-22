@@ -1099,6 +1099,10 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// <summary>For explicitly created exits whose object type ends in Transitionable. One-based (0 is invalid on the client).</summary>
     public byte? TransitionState { get; init; }
 
+    /// <summary>Optional <c>MinimapIcons.dat</c> 1-based icon override (<c>MinimapIcon</c> flags bit 0 + u16 LE); 0 leaves the
+    /// type's own icon.</summary>
+    public ushort MinimapIcon { get; init; }
+
     /// <summary>InteractionAction component's byte: 0 closed / 1 open (0x141e218a0). Only written for types that carry the
     /// component.</summary>
     public byte InteractionState { get; init; }
@@ -1224,7 +1228,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                     if (magicProperties.IsEmpty) w.U16(0).U8(0).U8(0);
                     else w.Bytes(magicProperties);
                     break;
-                case "MinimapIcon": w.U8(0); break;
+                case "MinimapIcon":
+                    if (MinimapIcon > 0) w.U8(0x01).U16(MinimapIcon); else w.U8(0);
+                    break;
                 case "InteractionAction": w.U8((byte)(InteractionState & ~0x04)); break;
                 case "StateMachine": StateMachine!.Write(w); break;
                 case "Transitionable":

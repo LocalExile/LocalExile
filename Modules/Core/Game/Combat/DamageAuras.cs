@@ -81,7 +81,8 @@ public static partial class Game
             Reach = ReachesHostileMonsters(player),
             Entered = id =>
             {
-                if (!aura.Running() || aura.Marks.ContainsKey(id.Value) || player.Area.Monsters.GetValueOrDefault(id.Value) is not { } m) return;
+                if (!aura.Running() || aura.Marks.ContainsKey(id.Value) || player.Area.Monsters.GetValueOrDefault(id.Value) is not { } m
+                    || m.NonTargetable) return;
                 if (aura.ShowBuff)
                 {
                     ushort buff = player.NextBuff++;
@@ -126,7 +127,7 @@ public static partial class Game
         {
             double now = ProjectileWorldTime(player);
             if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0 || player.Paused
-                || monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.EntranceGrace
+                || monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.EntranceGrace || monster.NonTargetable
                 || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), monster)
                 || monster.Effects[Stat.BaseCannotBeDamaged] > 0 || MapPlayerRadiusBlocksDamage(player, monster, now)) return;
             ApplyPlayerAuraDotLocked(player, id, monster, damage, type, now);
@@ -140,6 +141,7 @@ public static partial class Game
 
     static void ApplyPlayerAuraDotLocked(Player player, uint id, SpawnedMonster monster, int damage, DamageType type, double now)
     {
+        if (monster.NonTargetable) return;
         uint lifeBefore = monster.Life;
         uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, monster);
         int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, monster, damage, chaos: type == DamageType.Chaos, AreaTime(player));
@@ -185,7 +187,7 @@ public static partial class Game
                 foreach (var id in zone.Inside)
                 {
                     if (damageOverTime.DamagePerSecond <= 0 || !aura.Marks.ContainsKey(id.Value)
-                        || player.Area.Monsters.GetValueOrDefault(id.Value) is not { Dead: false, Life: > 0 } m
+                        || player.Area.Monsters.GetValueOrDefault(id.Value) is not { Dead: false, Life: > 0, NonTargetable: false } m
                         || aura.Sees is { } sees && !sees(origin, m.Walk.Position(AreaTime(player))))
                     {
                         aura.Applications.Remove(id.Value);
@@ -236,7 +238,8 @@ public static partial class Game
             uint sourceId = aura.Totem?.Id ?? player.Id;
             foreach (var (id, m, buff) in entered)
                 if (aura.Running() && player.Area.Monsters.GetValueOrDefault(id) is { } current && ReferenceEquals(current, m)
-                    && !current.Dead && current.Life > 0 && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
+                    && !current.Dead && current.Life > 0 && !current.NonTargetable
+                    && aura.Marks.TryGetValue(id, out ushort currentBuff) && currentBuff == buff)
                     player.Area.Buffs.Set(id, new(row, sourceId, aura.Skill, Visual: aura.Visual));
             foreach (var (id, _) in left) player.Area.Buffs.Clear(id, row, sourceId);
         }

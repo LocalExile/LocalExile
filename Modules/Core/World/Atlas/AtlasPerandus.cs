@@ -66,7 +66,7 @@ public static partial class AtlasAnomalies
             }
             catch (JsonException) { }
         }
-        var offers = RollOffer(player, false, AreaRng(player));
+        var offers = RollOffer(player, false, AreaRng(player), count: 3);
         if (offers.Count == 0 || ClientTables.Table("GoldPriceFromItemLevel").Row(OfferLevel - 1) is not { } curve
             || curve.Int("ItemLevel") != OfferLevel || curve.IntOrNull("__col1") is not int price || price <= 0) return null;
         var stock = new PerandusDeals((uint)price, [.. offers.Select(i => CharacterSaves.ToSaved(i, ItemsFor(player).Mods))]);

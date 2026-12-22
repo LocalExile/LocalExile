@@ -29,6 +29,10 @@ public sealed partial class UltimatumModule
             });
         if (id == 0) throw new InvalidDataException("Stalking Ruin could not be spawned");
         await SetMonsterStateAsync(p, id, p.Area.Monsters[id], "ruinous", 1);
-        live.Members.TryAdd(id, 0); live.Daemons.Add(new(id, hash, now)); Keep(p, live);
+        lock (live.Checkpoint)
+        {
+            live.Members.TryAdd(id, 0); live.Daemons.Add(new(id, hash, now));
+        }
+        Keep(p, live, defer: true);
     }
 }

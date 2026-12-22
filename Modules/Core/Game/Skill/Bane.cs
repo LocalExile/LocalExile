@@ -159,7 +159,7 @@ public static partial class Game
         var chillStats = Get(Stat.EnemiesChilledByBaneAndContagion) != 0 ? MergeSkillStats(playerStats, gem.Stats) : null;
         foreach (var monster in player.Area.Monsters.Values)
         {
-            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null || monster.NonTargetable
                 || Dist(monster.Walk.Position(now), centre) > radius) continue;
 
             int count = 0;
