@@ -5604,6 +5604,7 @@ public sealed partial class MercenaryModule
             uint trapId = player.TakeObjectId();
             if (trapSkill is not null)
             {
+                player.Area.Objects.RequireParent(trapId, comp.EntityId);
                 byte[] create = InstanceEntities.CreateObject(trapId, trapType,
                     new TrapMineObject(land.X, land.Y, smokeMine || mine, [trapSkill], [], Team: 0).Blob());
                 byte[] wake = InstanceProtocol.EnterWakeZone(trapId);

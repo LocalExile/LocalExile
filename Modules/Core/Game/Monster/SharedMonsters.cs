@@ -467,14 +467,8 @@ public static partial class Game
         if (missing is { Count: > 0 })
             area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
                 $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
-        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Key))
-        {
-            if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
-            bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
-            bool scriptedZeroLife = !m.Dead && m.Life == 0 && m.Scripted;
-            if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse || scriptedZeroLife) && m.OwnerId != player.Id)
-                AddMonsterCreate(player, id, m, now, only: player);
-        }
+        // Replay established peers before monsters and base monsters before summons so Actor skills whose
+        // GrantedSkill.Parent points at a peer player or summoner find their parent already created on the client.
         foreach (var peer in player.Instance.PlayersExcept(player.Id))
             if (peer is { } other && other.Connection.PlayerSent && !other.Closed && !other.LeavingArea && other.PeerTemplate is not null)
             {
@@ -487,6 +481,14 @@ public static partial class Game
                         kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{other.Id:x} ({CharacterName(other)}) at ({otherAt.X}, {otherAt.Y})" : null,
                         kind, only: player);
             }
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Value.SummonerId != 0).ThenBy(e => e.Key))
+        {
+            if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
+            bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
+            bool scriptedZeroLife = !m.Dead && m.Life == 0 && m.Scripted;
+            if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse || scriptedZeroLife) && m.OwnerId != player.Id)
+                AddMonsterCreate(player, id, m, now, only: player);
+        }
         var selfAt = player.Walk.Position(now);
         ShowPlayer(player, now,
             $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) at ({selfAt.X}, {selfAt.Y})");
@@ -565,6 +567,19 @@ public static partial class Game
             && !MonsterEmerge.Waiting(player, id) && shown.TransitionState != MonsterEmerge.RisenState(v)
             && v.ComponentsOrBase.Contains("Transitionable"))
             shown = shown with { TransitionState = MonsterEmerge.RisenState(v) };
+        if (only is not null && shown.Skills is { Count: > 0 } skills)
+        {
+            bool HasParent(uint parentId) =>
+                parentId == only.Id
+                || only.Connection.WorldOutput.HasDirect(parentId)
+                || only.Connection.IsAreaObjectPublished(parentId)
+                || area.Delta.HasCreateFor(parentId, only);
+            if (skills.Any(s => s.Parent is { } parent && !HasParent(parent.Object)))
+                shown = shown with
+                {
+                    Skills = [.. skills.Select(s => s.Parent is { } parent && !HasParent(parent.Object) ? s with { Parent = null } : s)]
+                };
+        }
         var create = InstanceEntities.CreateObject(id, o.Type, shown.Blob());
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(create.AsSpan(6), uint.MaxValue);
         area.Delta.Add(id, create, $"0x02bb monster 0x{id:x} where the area has it", AreaDelta.Kind.Create, only: only, except: except);
