@@ -73,6 +73,18 @@ public static partial class Game
         return true;
     }
 
+    sealed class LivingTargetableMinionsCache
+    {
+        public GameArea? Area;
+        public long Frame = -1;
+        public int MonstersVersion = -1;
+        public long MotionRevision = -1;
+        public double Now = double.NaN;
+        public int GolemCount, ReservationCount, SummonCount;
+        public readonly List<(GolemState.Golem Golem, int X, int Y)> Entries = [];
+    }
+    static readonly RuleTable<Player, LivingTargetableMinionsCache> LivingTargetableMinions = new();
+
     static (GolemState.Golem? G, double Distance) GolemTargetLocked(Player player, uint id, SpawnedMonster enemy,
         (int X, int Y) here, double now, double ownerDistance)
     {
@@ -80,37 +92,71 @@ public static partial class Game
         var reservations = player.Reservations.Fighters;
         var summons = player.Summons.Fighters;
         if (golems.Count + reservations.Count + summons.Count == 0) return default;
-        GolemState.Golem? bestG = null;
-        bool bestTaunted = false;
-        double bestDist = 0;
-        var summonDefs = player.Summons.Definitions;
-        double aggroRange = enemy.AggroRange;
-        Scan(golems);
-        Scan(reservations);
-        Scan(summons);
-        return (bestG, bestDist);
-
-        void Scan(Dictionary<uint, GolemState.Golem> source)
+        var area = player.Area;
+        var cache = LivingTargetableMinions.GetOrCreateValue(player);
+        if (!ReferenceEquals(cache.Area, area)
+            || cache.Frame != area.Frame
+            || cache.MonstersVersion != area.MonstersVersion
+            || cache.MotionRevision != area.MonsterMotionRevision
+            || !SameDouble(cache.Now, now)
+            || cache.GolemCount != golems.Count
+            || cache.ReservationCount != reservations.Count
+            || cache.SummonCount != summons.Count)
         {
-            if (source.Count == 0) return;
-            foreach (var g in source.Values)
+            cache.Area = area;
+            cache.Frame = area.Frame;
+            cache.MonstersVersion = area.MonstersVersion;
+            cache.MotionRevision = area.MonsterMotionRevision;
+            cache.Now = now;
+            cache.GolemCount = golems.Count;
+            cache.ReservationCount = reservations.Count;
+            cache.SummonCount = summons.Count;
+            var entries = cache.Entries;
+            entries.Clear();
+            var summonDefs = player.Summons.Definitions;
+            void Collect(Dictionary<uint, GolemState.Golem> source)
             {
-                if (g.Monster.Dead || g.Monster.Life == 0
-                    || enemy.Attack is { } attack && !MonsterAttackCanReach(g.Monster, attack)) continue;
-                if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
-                    && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
-                double dist = Dist(here, g.Monster.Walk.Position(now));
-                if (dist > aggroRange) continue;
-                bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
-                if (dist >= ownerDistance && !taunted) continue;
-                if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && dist < bestDist))
+                if (source.Count == 0) return;
+                foreach (var g in source.Values)
                 {
-                    bestG = g;
-                    bestTaunted = taunted;
-                    bestDist = dist;
+                    if (g.Monster.Dead || g.Monster.Life == 0) continue;
+                    if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
+                        && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
+                    var pos = g.Monster.Walk.Position(now);
+                    entries.Add((g, pos.X, pos.Y));
                 }
             }
+            Collect(golems);
+            Collect(reservations);
+            Collect(summons);
         }
+        var list = cache.Entries;
+        if (list.Count == 0) return default;
+        GolemState.Golem? bestG = null;
+        bool bestTaunted = false;
+        long bestDistSq = long.MaxValue;
+        var attack = enemy.Attack;
+        double aggroRangeSq = enemy.AggroRange * enemy.AggroRange;
+        double ownerDistSq = ownerDistance * ownerDistance;
+        for (int i = 0; i < list.Count; i++)
+        {
+            var entry = list[i];
+            var g = entry.Golem;
+            if (g.Monster.Dead || g.Monster.Life == 0
+                || attack is not null && !MonsterAttackCanReach(g.Monster, attack)) continue;
+            long dx = (long)here.X - entry.X, dy = (long)here.Y - entry.Y;
+            long distSq = dx * dx + dy * dy;
+            if (distSq > aggroRangeSq) continue;
+            bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
+            if (distSq >= ownerDistSq && !taunted) continue;
+            if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && distSq < bestDistSq))
+            {
+                bestG = g;
+                bestTaunted = taunted;
+                bestDistSq = distSq;
+            }
+        }
+        return bestG is null ? default : (bestG, Math.Sqrt(bestDistSq));
     }
 
     static byte[]? GolemIncomingPresentation(Player player, PlayerMinions.Output output)
@@ -574,7 +620,7 @@ public static partial class Game
         if (!reflectedPhysical && !projectileContact && !MonsterAttackCanReach(g.Monster, attack)) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
             || !reflectedPhysical && FriendlyCastShieldBlocksLocked(player, source, g.Monster.Walk.Position(now), now)) return false;
-        using var scope = new PlayerStatScope(player, fresh: true);
+        using var scope = new PlayerStatScope(player);
         var currentPlayer = CharacterPlayerStats(player);
         var moltenShell = reflectedPhysical ? null : LiveSpectreShell(player, g, now);
         ExpireMinionChargesLocked(player, g, now);

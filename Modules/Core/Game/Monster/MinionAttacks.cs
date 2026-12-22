@@ -170,17 +170,17 @@ public static partial class Game
         bool chooseSkill = chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1;
         MonsterAttack? pickedAttack = null;
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
-        foreach (var (targetId, t) in player.Area.Monsters)
+        bool TryPickCandidate(uint targetId, SpawnedMonster t)
         {
-            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) continue;
+            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) return false;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = t == taunter || ReferenceEquals(initial, t) && d <= range
                 || stats is not null && IsPrey(player, stats, targetId, t, now);
-            if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
+            if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) return false;
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
-            if (!prey && (d >= nearestPick || outside)) continue;
+            if (!prey && (d >= nearestPick || outside)) return false;
             double distance = Dist(to, at);
             MonsterAttack? candidate = null;
             if (chooseSkill && !MonsterFlight.IsMeleeReachable(t))
@@ -188,14 +188,37 @@ public static partial class Game
                 // Check the rotation without spending opener state on a candidate we may not pick.
                 double gap = Math.Max(0, distance - LivingCollision.Size(t));
                 int slot = UtilityAbilitySelector.BestRotation(new(player, id, m, now, gap, CachedAreaLists: true), out _, t);
-                if (slot < 0) continue;
+                if (slot < 0) return false;
                 candidate = m.Kit[slot].Attack;
             }
             pickedAttack = candidate;
             nearestPick = d;
             nearest = distance;
             best = new(targetId, t, to, false, default);
-            if (prey) break;
+            return prey;
+        }
+        bool foundPrey = false;
+        if (taunter is not null)
+        {
+            foundPrey = TryPickCandidate(taunter.ObjectId, taunter);
+        }
+        else
+        {
+            if (stats is not null && player.Summons.SignalledPrey is { } signalled && now < signalled.Until
+                && player.Area.Monsters.TryGetValue(signalled.Id, out var preyMonster)
+                && ReferenceEquals(preyMonster, signalled.Monster))
+                foundPrey = TryPickCandidate(signalled.Id, preyMonster);
+            if (!foundPrey && initial is not null && initial.ObjectId != 0
+                && player.Area.Monsters.TryGetValue(initial.ObjectId, out var initialMonster)
+                && ReferenceEquals(initialMonster, initial))
+                foundPrey = TryPickCandidate(initial.ObjectId, initialMonster);
+            if (!foundPrey)
+            {
+                var queryOrigin = m.AlliedCombatAnchor?.At ?? targetOrigin;
+                double queryRadius = (m.AlliedCombatAnchor?.Radius ?? range) + AreaMaxMonsterRadius(player.Area);
+                foreach (var (targetId, t) in player.Area.MonstersNear(queryOrigin, queryRadius, now))
+                    if (TryPickCandidate(targetId, t)) break;
+            }
         }
         if (best is not { } picked) return null;
         if (chooseSkill)

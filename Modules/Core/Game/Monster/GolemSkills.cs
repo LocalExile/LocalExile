@@ -21,6 +21,165 @@ public static partial class Game
     static readonly uint ClawCritMultiplierAppliesToMinion = Stat.Of("modifiers_to_claw_critical_strike_multiplier_apply_minion_critical_strike_multiplier");
     static readonly DamageType[] AvatarOfFireConversionSources = [DamageType.Physical, DamageType.Cold, DamageType.Lightning];
 
+    sealed class MinionStatIndex
+    {
+        public readonly StatCatalog Table;
+        public readonly uint[] RelevantIds;
+        public readonly (uint Source, uint Target)[] ModifierMappings;
+        public readonly uint[] OwnTargetIds; // 0 => keep key, uint.MaxValue => skip, else mapped target
+
+        public MinionStatIndex(StatCatalog table)
+        {
+            Table = table;
+            var names = table.Names;
+            var relevant = new List<uint>();
+            var mappings = new List<(uint Source, uint Target)>();
+            var ownTargets = new uint[names.Count];
+            for (int i = 0; i < names.Count; i++)
+            {
+                uint key = (uint)(i + 1);
+                string name = names[i];
+                if (!name.StartsWith("number_of_active_", StringComparison.Ordinal)
+                    && (name.Contains("minion", StringComparison.Ordinal)
+                        || name.Contains("golem", StringComparison.Ordinal)
+                        || name.Contains("zombie", StringComparison.Ordinal)))
+                {
+                    relevant.Add(key);
+                }
+                if (key != Stat.MinionDamagePlusPctPer5Dex)
+                {
+                    if (name.StartsWith("minion_", StringComparison.Ordinal))
+                    {
+                        uint mapped = MinionSourceStat(name);
+                        mappings.Add((key, mapped));
+                        ownTargets[i] = mapped;
+                    }
+                    else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
+                    {
+                        mappings.Add((key, key));
+                    }
+                }
+                if (key is WakenedFuryChance or WakenedFuryMultiplier
+                    || name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem")
+                {
+                    ownTargets[i] = uint.MaxValue;
+                }
+            }
+            RelevantIds = [.. relevant];
+            ModifierMappings = [.. mappings];
+            OwnTargetIds = ownTargets;
+        }
+    }
+
+    static volatile MinionStatIndex? CachedMinionStatIndex;
+
+    static MinionStatIndex GetMinionStatIndex()
+    {
+        var table = Stats;
+        var cached = CachedMinionStatIndex;
+        if (cached is not null && ReferenceEquals(cached.Table, table)) return cached;
+        cached = new MinionStatIndex(table);
+        CachedMinionStatIndex = cached;
+        return cached;
+    }
+
+    static ulong MixStatPair(uint key, int value)
+    {
+        ulong z = ((ulong)key << 32) | (uint)value;
+        z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL;
+        z = (z ^ (z >> 27)) * 0x94d049bb133111ebUL;
+        return z ^ (z >> 31);
+    }
+
+    static ulong HashStatMap(IReadOnlyDictionary<uint, int> stats)
+    {
+        if (stats.Count == 0) return 0;
+        ulong xor = 0, sum = 0;
+        foreach (var (key, value) in stats)
+        {
+            ulong z = MixStatPair(key, value);
+            xor ^= z;
+            sum += z;
+        }
+        return xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)stats.Count;
+    }
+
+    static ulong HashMinionPlayerStatsRaw(IReadOnlyDictionary<uint, int> playerStats, MinionStatIndex index)
+    {
+        var ids = index.RelevantIds;
+        ulong xor = 0, sum = 0;
+        uint count = 0;
+        for (int i = 0; i < ids.Length; i++)
+        {
+            uint id = ids[i];
+            if (playerStats.TryGetValue(id, out int value))
+            {
+                ulong z = MixStatPair(id, value);
+                xor ^= z;
+                sum += z;
+                count++;
+            }
+        }
+        return xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ count;
+    }
+
+    sealed class PlayerMinionStatHashEntry
+    {
+        public long Version = -1;
+        public IReadOnlyDictionary<uint, int>? StatsRef;
+        public ulong Hash;
+    }
+    static readonly RuleTable<Player, PlayerMinionStatHashEntry> PlayerMinionStatHashes = new();
+
+    static ulong HashMinionPlayerStats(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        long statVersion, MinionStatIndex index)
+    {
+        if (statVersion >= 0)
+        {
+            var entry = PlayerMinionStatHashes.GetOrCreateValue(player);
+            if (entry.Version == statVersion && ReferenceEquals(entry.StatsRef, playerStats))
+                return entry.Hash;
+            ulong hash = HashMinionPlayerStatsRaw(playerStats, index);
+            entry.Version = statVersion;
+            entry.StatsRef = playerStats;
+            entry.Hash = hash;
+            return hash;
+        }
+        return HashMinionPlayerStatsRaw(playerStats, index);
+    }
+
+    sealed class GolemRefreshFastCache
+    {
+        public GameArea? Area;
+        public AreaBuffs.RowChanges? OwnerBuffRows;
+        public AreaBuffs.RowChanges? MinionBuffRows;
+        public long OwnerBuffVersion = -1;
+        public long MinionBuffVersion = -1;
+        public long Frame = -1;
+        public double Now = double.NaN;
+        public int InputHash;
+        public long StatVersion = -1;
+        public IReadOnlyDictionary<uint, int>? PlayerStatsRef;
+        public ulong PlayerStatsHash;
+        public int MonstersVersion = -1;
+        public long MotionRevision = -1;
+        public int OwnerAurasCount;
+        public int SharedAurasCount;
+        public int PeerCount;
+        public int StatBuffsRevision = -1;
+        public uint Life, MaxLife, Shield, OwnerLife;
+        public bool Dead, InTown;
+        public int Endurance, Frenzy, Power;
+        public double BlockedAt, SuppressedAt, LastDevouredCorpseAt, RaisedAdrenalineUntil, UnholyMightUntil;
+        public double SummonedAt, FreshMeatUntil, LastShockedEnemyAt;
+        public IReadOnlyDictionary<uint, int>? OwnRef, GearRef, UtilityRef;
+        public int OwnCount, GearCount, UtilityCount, EquipCount;
+        public object? SkeletonWeaponRef;
+        public (int X, int Y) OwnerCell, MinionCell;
+        public (bool Zombie, bool Skeleton, bool Spectre)? LoyalFew;
+    }
+    static readonly RuleTable<GolemState.Golem, GolemRefreshFastCache> GolemRefreshFastCaches = new();
+
     static double FreshMeatSeconds(IReadOnlyDictionary<uint, int> own, double summonSeconds)
     {
         int percent = GolemStat(own, FreshMeatDurationPercent);
@@ -238,25 +397,32 @@ public static partial class Game
         GolemOwnerResistances? ownerResistances = null, int spawnLevel = 0)
     {
         var values = new Dictionary<uint, int>(golem.InheritedMods.Effects.Stats);
-        foreach (var (key, value) in playerStats)
+        var statIndex = GetMinionStatIndex();
+        var modifierMappings = statIndex.ModifierMappings;
+        for (int i = 0; i < modifierMappings.Length; i++)
         {
-            string name = Stats.Name(key);
-            uint target;
-            if (key == Stat.MinionDamagePlusPctPer5Dex) continue; // Already in the owner's minion damage.
-            if (name.StartsWith("minion_", StringComparison.Ordinal))
-                target = MinionSourceStat(name);
-            else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
-                target = key;
-            else continue;
-            values[target] = ActorScale.Saturate((long)values.GetValueOrDefault(target) + value);
+            var (source, target) = modifierMappings[i];
+            if (playerStats.TryGetValue(source, out int value))
+                values[target] = ActorScale.Saturate((long)values.GetValueOrDefault(target) + value);
         }
+        var ownTargetIds = statIndex.OwnTargetIds;
         foreach (var (key, value) in golem.Own)
         {
-            if (key is WakenedFuryChance or WakenedFuryMultiplier) continue;
-            string name = Stats.Name(key) ?? "";
-            // Spell Totem changes the summoning skill, not the actor that skill summons.
-            if (name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem") continue;
-            uint id = name.StartsWith("minion_", StringComparison.Ordinal) ? MinionSourceStat(name) : key;
+            uint id;
+            if (key >= 1 && key <= (uint)ownTargetIds.Length)
+            {
+                uint mapped = ownTargetIds[(int)key - 1];
+                if (mapped == uint.MaxValue) continue;
+                id = mapped == 0 ? key : mapped;
+            }
+            else
+            {
+                if (key is WakenedFuryChance or WakenedFuryMultiplier) continue;
+                string name = Stats.Name(key) ?? "";
+                // Spell Totem changes the summoning skill, not the actor that skill summons.
+                if (name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem") continue;
+                id = name.StartsWith("minion_", StringComparison.Ordinal) ? MinionSourceStat(name) : key;
+            }
             values[id] = ActorScale.Saturate((long)values.GetValueOrDefault(id) + value);
         }
         double now = double.IsNegativeInfinity(at) ? AreaTime(player) : at;
@@ -1749,9 +1915,65 @@ public static partial class Game
         (bool Zombie, bool Skeleton, bool Spectre)? loyalFew = null)
     {
         double now = at ?? AreaTime(player);
+        var area = player.Area;
+        var mBody = golem.Monster;
+        long statVersion = PlayerStatVersion(player, playerStats);
+        var statIndex = GetMinionStatIndex();
+        int peerCount = player.Instance?.PlayersSnapshot.Length ?? 1;
+        int statBuffsRevision = MinionStatBuffSets.TryGetValue(golem, out var cachedBuffs) ? cachedBuffs.Revision : -1;
+        int cEnd = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+        int cFrz = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
+        int cPwr = golem.CombatCharges?.Held(ChargeType.Power) ?? 0;
+        var ownerCell = player.Walk.Position(now);
+        var minionCell = mBody.Walk.Position(now);
+        bool inTownNow = InTown(player);
+        var fast = GolemRefreshFastCaches.GetOrCreateValue(golem);
+        if (!ReferenceEquals(fast.Area, area))
+        {
+            fast.Area = area;
+            fast.OwnerBuffRows = area.Buffs.ObserveRows(player.Id);
+            fast.MinionBuffRows = area.Buffs.ObserveRows(golem.Id);
+            fast.Frame = -1;
+        }
+        long ownerBuffVersion = fast.OwnerBuffRows!.Version;
+        long minionBuffVersion = fast.MinionBuffRows!.Version;
+        if (golem.InputHash != 0 && fast.InputHash == golem.InputHash
+            && fast.Frame == area.Frame
+            && SameDouble(fast.Now, now)
+            && fast.StatVersion == statVersion
+            && (statVersion >= 0 && ReferenceEquals(fast.PlayerStatsRef, playerStats))
+            && fast.MonstersVersion == area.MonstersVersion
+            && fast.MotionRevision == area.MonsterMotionRevision
+            && fast.OwnerBuffVersion == ownerBuffVersion
+            && fast.MinionBuffVersion == minionBuffVersion
+            && fast.OwnerAurasCount == player.Auras.Count
+            && fast.SharedAurasCount == player.SharedAuras.Count
+            && fast.PeerCount == peerCount
+            && fast.StatBuffsRevision == statBuffsRevision
+            && fast.Life == mBody.Life && fast.MaxLife == mBody.MaxLife
+            && fast.Shield == golem.Shield && fast.Dead == mBody.Dead
+            && fast.OwnerLife == player.PlayerLife && fast.InTown == inTownNow
+            && fast.Endurance == cEnd && fast.Frenzy == cFrz && fast.Power == cPwr
+            && SameDouble(fast.BlockedAt, golem.BlockedAt)
+            && SameDouble(fast.SuppressedAt, golem.SuppressedAt)
+            && SameDouble(fast.LastDevouredCorpseAt, golem.LastDevouredCorpseAt)
+            && SameDouble(fast.RaisedAdrenalineUntil, golem.RaisedAdrenalineUntil)
+            && SameDouble(fast.UnholyMightUntil, golem.UnholyMightUntil)
+            && SameDouble(fast.SummonedAt, golem.SummonedAt)
+            && SameDouble(fast.FreshMeatUntil, golem.FreshMeatUntil)
+            && SameDouble(fast.LastShockedEnemyAt, golem.LastShockedEnemyAt)
+            && ReferenceEquals(fast.OwnRef, golem.Own) && fast.OwnCount == golem.Own.Count
+            && ReferenceEquals(fast.GearRef, golem.Gear) && fast.GearCount == golem.Gear.Count
+            && ReferenceEquals(fast.UtilityRef, golem.Utility) && fast.UtilityCount == golem.Utility.Count
+            && ReferenceEquals(fast.SkeletonWeaponRef, golem.SkeletonWeapon)
+            && fast.EquipCount == golem.Equipment.Count
+            && fast.OwnerCell == ownerCell && fast.MinionCell == minionCell
+            && fast.LoyalFew == loyalFew)
+            return;
+
         if (golem.Definition.Kind is "AnimatedGuardian" or "Clone" && golem.Equipment.Count != 0)
-            RefreshAnimatedGear(player, golem, golem.Monster.Walk.Position(now), now, areaLocked: true);
-        CopySkeletonWeapon(player, golem, golem.Monster.Variety!);
+            RefreshAnimatedGear(player, golem, minionCell, now, areaLocked: true);
+        CopySkeletonWeapon(player, golem, mBody.Variety!);
         SyncInheritedMinionChargesLocked(player, golem, playerStats, now);
         golem.Auras = MinionAuraStats(player, golem);
         var hash = new HashCode();
@@ -1833,11 +2055,8 @@ public static partial class Game
         }
         // The active-minion counts are published numbers, not inputs of a minion's abilities: counting them would rebuild
         // every minion's abilities each time a minion appears or dies.
-        foreach (var p in playerStats.Where(p => Stats.Name(p.Key) is { } name
-            && !name.StartsWith("number_of_active_", StringComparison.Ordinal)
-            && (name.Contains("minion", StringComparison.Ordinal)
-                || name.Contains("golem", StringComparison.Ordinal)
-                || name.Contains("zombie", StringComparison.Ordinal))).OrderBy(p => p.Key)) hash.Add(p);
+        ulong minionPlayerStatsHash = HashMinionPlayerStats(player, playerStats, statVersion, statIndex);
+        hash.Add(minionPlayerStatsHash);
         if (Stat.Dexterity is var dexKey) hash.Add((dexKey, playerStats.GetValueOrDefault(dexKey)));
         if (GolemStat(golem.Gear, Stat.DamagePlusPctIfYouHaveShockedRecently) != 0)
             hash.Add(MinionShockedRecently(golem, now));
@@ -1892,15 +2111,57 @@ public static partial class Game
         int inheritedCoefficient = GolemStat(playerStats, Stat.MinionsGainXPercentOfYourResistances);
         GolemOwnerResistances? ownerResistances = inheritedCoefficient == 0 ? null : GolemOwnerResistancesFor(player);
         if (ownerResistances is { } resistanceHash) hash.Add(resistanceHash);
-        foreach (var p in golem.Own.OrderBy(p => p.Key)) hash.Add(p);
-        foreach (var p in golem.Auras.OrderBy(p => p.Key)) hash.Add(p);
-        foreach (var p in golem.Utility.OrderBy(p => p.Key)) hash.Add(p);
+        hash.Add(HashStatMap(golem.Own));
+        hash.Add(HashStatMap(golem.Auras));
+        hash.Add(HashStatMap(golem.Utility));
         if (HasAttributeEquipment(golem)
             && GolemStat(golem.Gear, Stat.MeleePhysicalDamagePlusPctPer10StrengthWhileFortified) != 0)
             hash.Add(GuardianFortified(player, golem, now));
-        foreach (var p in golem.Gear.OrderBy(p => p.Key)) hash.Add(p);
+        hash.Add(HashStatMap(golem.Gear));
         int input = hash.ToHashCode();
-        if (input == golem.InputHash) return;
+        void StoreFastCache()
+        {
+            fast.Frame = area.Frame;
+            fast.Now = now;
+            fast.InputHash = golem.InputHash;
+            fast.StatVersion = statVersion;
+            fast.PlayerStatsRef = playerStats;
+            fast.PlayerStatsHash = minionPlayerStatsHash;
+            fast.MonstersVersion = area.MonstersVersion;
+            fast.MotionRevision = area.MonsterMotionRevision;
+            fast.OwnerBuffVersion = fast.OwnerBuffRows!.Version;
+            fast.MinionBuffVersion = fast.MinionBuffRows!.Version;
+            fast.OwnerAurasCount = player.Auras.Count;
+            fast.SharedAurasCount = player.SharedAuras.Count;
+            fast.PeerCount = peerCount;
+            fast.StatBuffsRevision = MinionStatBuffSets.TryGetValue(golem, out var sbAfter) ? sbAfter.Revision : -1;
+            fast.Life = mBody.Life; fast.MaxLife = mBody.MaxLife;
+            fast.Shield = golem.Shield; fast.Dead = mBody.Dead;
+            fast.OwnerLife = player.PlayerLife; fast.InTown = inTownNow;
+            fast.Endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+            fast.Frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
+            fast.Power = golem.CombatCharges?.Held(ChargeType.Power) ?? 0;
+            fast.BlockedAt = golem.BlockedAt;
+            fast.SuppressedAt = golem.SuppressedAt;
+            fast.LastDevouredCorpseAt = golem.LastDevouredCorpseAt;
+            fast.RaisedAdrenalineUntil = golem.RaisedAdrenalineUntil;
+            fast.UnholyMightUntil = golem.UnholyMightUntil;
+            fast.SummonedAt = golem.SummonedAt;
+            fast.FreshMeatUntil = golem.FreshMeatUntil;
+            fast.LastShockedEnemyAt = golem.LastShockedEnemyAt;
+            fast.OwnRef = golem.Own; fast.OwnCount = golem.Own.Count;
+            fast.GearRef = golem.Gear; fast.GearCount = golem.Gear.Count;
+            fast.UtilityRef = golem.Utility; fast.UtilityCount = golem.Utility.Count;
+            fast.SkeletonWeaponRef = golem.SkeletonWeapon;
+            fast.EquipCount = golem.Equipment.Count;
+            fast.OwnerCell = ownerCell; fast.MinionCell = minionCell;
+            fast.LoyalFew = loyalFew;
+        }
+        if (input == golem.InputHash)
+        {
+            StoreFastCache();
+            return;
+        }
         golem.InputHash = input;
         golem.Player = new(playerStats);
         var m = golem.Monster;
@@ -1964,6 +2225,7 @@ public static partial class Game
         {
             golem.Abilities = GolemAbilities(player, m.Variety!, m.Level, golem, playerStats, now, ownerResistances);
             golem.Skills = GolemNativeSkills(player, m.Level, golem.Abilities);
+            PublishedMinionSkillSignatures.Remove(golem);
             player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []), "golem abilities updated", golem.Id, m, WorldId: golem.Id));
         }
         int publishedMovement = m.Mods.Effects.MovementPct;
@@ -1974,6 +2236,7 @@ public static partial class Game
                 MonsterClientMovementPct(m.Mods.Effects, publishedMovement))]);
         if (player.MinionOrigins.TryGetValue(golem.Id, out origin))
             player.MinionOrigins[golem.Id] = origin with { Object = origin.Object with { Skills = golem.Skills } };
+        StoreFastCache();
     }
 
     static MonsterObject SyncLifeMaximum(MonsterObject origin, SpawnedMonster monster, uint maximum)

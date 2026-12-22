@@ -136,7 +136,11 @@ public sealed partial class Player
             double resolved = Math.Max(1, speed);
             // Only re-lay the active Bresenham segment when speed actually changed or a 0x1b3 movement stat arrived
             // (0x141ea3840); spurious re-lays from unrelated pool rebuilds can shift diagonal walks 1 cell sideways.
-            if (!forceRelay && Math.Abs(resolved - Walk.Speed) < 1e-9) return;
+            if (Math.Abs(resolved - Walk.Speed) < 1e-9)
+            {
+                if (forceRelay) Walk.Relay(at);
+                return;
+            }
             Walk.SetSpeed(resolved, at);
             return;
         }
@@ -147,8 +151,14 @@ public sealed partial class Player
         if (movementPctOverride is null && channelPercent != 0)
             fallbackMovementPct = ActorScale.Saturate((long)Math.Round((100.0 + fallbackMovementPct)
                 * Math.Max(0, 100 + channelPercent) / 100.0) - 100);
-        Walk.SetSpeed(Math.Max(1, Program.WalkSpeed * (100L + fallbackMovementPct) / 100.0
+        double fallback = Math.Max(1, Program.WalkSpeed * (100L + fallbackMovementPct) / 100.0
             * (Program.GameLogicOrNull?.PlayerActionFactor(this)
-                ?? ElementalAilments.ActionFactor(at)) * extra), at);
+                ?? ElementalAilments.ActionFactor(at)) * extra);
+        if (Math.Abs(fallback - Walk.Speed) < 1e-9)
+        {
+            if (forceRelay) Walk.Relay(at);
+            return;
+        }
+        Walk.SetSpeed(fallback, at);
     }
 }

@@ -798,10 +798,15 @@ public static partial class Game
             return;
         }
         var rebuild = new List<GolemState.Golem>();
+        HashSet<GolemState.Golem>? refreshedGolems = null;
+        IReadOnlyDictionary<uint, int>? refreshedPlayerStats = null;
+        bool canSkipRefresh = false;
         if (now >= player.Golems.RefreshAt)
         {
             using var scope = new PlayerStatScope(player, fresh: true);
             var playerStats = CharacterPlayerStats(player);
+            refreshedPlayerStats = playerStats;
+            refreshedGolems = [];
             var sources = GemSkillEffects(player).ToDictionary(g => g.Id, g => g.Effect);
             player.Golems.RefreshAt = now + .5;
             foreach (var golem in player.Golems.All.Values.ToArray())
@@ -821,11 +826,14 @@ public static partial class Game
                     rebuild.Add(golem); continue;
                 }
                 RefreshGolemLocked(player, golem, playerStats, now);
+                refreshedGolems.Add(golem);
             }
             int limit = player.Golems.All.Values.Select(g => g.Limit).DefaultIfEmpty(0).Max();
             foreach (var surplus in player.Golems.All.Values.OrderByDescending(g => g.SummonedAt).Skip(limit).ToArray())
             { RetireGolemWithDeathEffectsLocked(player, surplus, now); changed = true; }
+            long buffsVersionBefore = player.Golems.Version;
             await RefreshGolemBuffs(player);
+            canSkipRefresh = !changed && rebuild.Count == 0 && player.Golems.Version == buffsVersionBefore;
         }
         foreach (var golem in rebuild)
             if (await SummonGolem(player, golem.Source, golem.Definition,
@@ -835,9 +843,11 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+            using var planning = player.BeginPlanningBlockers(now);
             GolemIncomingContactsLocked(player, now);
             foreach (var golem in player.Golems.All.Values.ToArray())
-                GolemStepLocked(player, golem, now);
+                GolemStepLocked(player, golem, now, canSkipRefresh ? refreshedPlayerStats : null,
+                    refreshed: canSkipRefresh && refreshedGolems!.Contains(golem));
         }
         if (HeldMinionSaveDue(player, golems: true)) changed = true;
         if (changed) SaveGolems(player);
