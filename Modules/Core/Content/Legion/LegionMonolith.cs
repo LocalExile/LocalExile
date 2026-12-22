@@ -60,7 +60,8 @@ static partial class LegionMonolith
         bool RuleActivated = false, ushort[]? Environments = null,
         bool AlertMode = false, int AlertGauge = 0, int AlertMax = 1000, bool MultipleBreakout = false,
         int ChestSpreadChancePct = 0, int LifePerRewardPct = 0, int SextantLifePct = 0, int SergeantRarityPct = 0,
-        bool AllReleased = false, bool SpawnComplete = true, int SpawnCursor = 0, double? SpawnAxis = null);
+        bool AllReleased = false, bool SpawnComplete = true, int SpawnCursor = 0, double? SpawnAxis = null,
+        bool ShatterPending = false);
 
     /// <summary>The instance's encounter. Fields change under the object's lock.</summary>
     sealed class Encounter(Saved saved)
@@ -88,8 +89,8 @@ static partial class LegionMonolith
         public double? SpawnAxis = saved.SpawnAxis;
         /// <summary>True once RevealArmy has started revealing the army (not saved); prevents premature Standing reveals during step-1 drain.</summary>
         public bool RevealStarted;
-        /// <summary>True from Phase.Charging -> Phase.Running until RevealArmy starts or the encounter leaves Phase.Running (not saved).</summary>
-        public bool ShatterPending;
+        /// <summary>True from Phase.Charging -> Phase.Running until RevealArmy starts or the encounter leaves Phase.Running (kept in the save).</summary>
+        public bool ShatterPending = saved.ShatterPending;
         /// <summary>True while step 1 (drain + shatter + RevealArmy) is running so concurrent ticks cannot overlap it (not saved).</summary>
         public bool Shattering;
         public bool GeneralLinked;
@@ -158,7 +159,7 @@ static partial class LegionMonolith
         public Saved ToSaved() => new(Id, X, Y, Level, (int)Phase, ChargeEnd, EndsAt, Pulse, Rotation, Z, Plan, Army is { } a ? [.. a] : null, Boxes, PulseScale, FrozenDamageTakenPct,
             FlashLight, GeneralId, StageAt, ClearedAt, BattleOutSent, ReleasedIds, RuleStage, RuleStep, RuleActivated, Environments,
             AlertMode, AlertGauge, AlertMax, MultipleBreakout, ChestSpreadChancePct, LifePerRewardPct, SextantLifePct, SergeantRarityPct,
-            AllReleased, SpawnComplete, SpawnCursor, SpawnAxis);
+            AllReleased, SpawnComplete, SpawnCursor, SpawnAxis, ShatterPending);
         public void Commit() { Snapshot = ToSaved(); Dirty = false; }
     }
 
@@ -332,7 +333,7 @@ static partial class LegionMonolith
             if (e.Army is { } army && e.Phase is Phase.Idle or Phase.Charging or Phase.Running)
                 foreach (var m in army) Arm(module, player, e, m);
             // A hot-reload mid-charge restores any remaining unspawned army members from the saved cursor.
-            e.RevealStarted = e.Phase == Phase.Running;
+            e.RevealStarted = e.Phase == Phase.Running && !e.ShatterPending;
             if (e.Phase is Phase.Charging or Phase.Running && !e.SpawnComplete && e.Plan is not null)
             {
                 lock (e)
@@ -347,7 +348,7 @@ static partial class LegionMonolith
                 }
             }
             // A reload during the reveal or the spawn after the shatter lost the pending steps: reveal what is still hidden.
-            if (e.Phase == Phase.Running && e.Army is { } standing && standing.Where(m => !m.Revealed).ToList() is { Count: > 0 } hidden)
+            if (e.Phase == Phase.Running && !e.ShatterPending && e.Army is { } standing && standing.Where(m => !m.Revealed).ToList() is { Count: > 0 } hidden)
             {
                 var inst = player.Instance;
                 global::Game.SendAfter(player, 0, () =>
@@ -849,7 +850,7 @@ static partial class LegionMonolith
                     if (live is null) return;
                     lock (e)
                     {
-                        if (e.Phase != Phase.Running || !e.ShatterPending) return;
+                        if (e.Phase != Phase.Running || !e.ShatterPending || e.PendingSpawn is not null || !e.SpawnComplete) return;
                     }
                     if (LegionData.Current.EnvWorld != 0)
                         await BroadcastEnvironments(live, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
@@ -1106,7 +1107,7 @@ static partial class LegionMonolith
         Phase phase;
         lock (e)
         {
-            if (e.Army is not null || e.Plan is null) return;
+            if (e.Army is not null || e.PendingSpawn is not null || e.SpawnComplete || e.Plan is null) return;
             plan = e.Plan;
             phase = e.Phase;
             e.Army = [];
@@ -1219,7 +1220,26 @@ static partial class LegionMonolith
     {
         if (!module.Lifetime.IsActive) return;
         LegionStasis.StagedArmy? staged;
-        lock (e) staged = e.PendingSpawn;
+        lock (e)
+        {
+            if (e.PendingSpawn is null && !e.SpawnComplete)
+            {
+                if (e.Plan is not null)
+                {
+                    e.Army ??= [];
+                    e.Spawning = true;
+                    e.GeneralLinked = e.GeneralId != 0;
+                    e.PendingSpawn = CreateStagedArmy(module, player, e, e.Plan, e.SpawnCursor, e.SpawnAxis, e.Army);
+                    e.SpawnAxis = e.PendingSpawn.Axis;
+                }
+                else
+                {
+                    e.SpawnComplete = true;
+                    e.Spawning = false;
+                }
+            }
+            staged = e.PendingSpawn;
+        }
         if (staged is null) return;
         var inst = player.Instance;
         var active = ResolveRunner(player, inst) ?? player;

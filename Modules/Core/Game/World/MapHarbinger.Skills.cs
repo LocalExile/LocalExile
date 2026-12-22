@@ -921,10 +921,22 @@ public static partial class MapHarbinger
             : (int)Math.Clamp(kv.Value * factor, int.MinValue, int.MaxValue));
     }
 
-    static CurseEmitterSpec[] CurseEmitterSpecsFor(SkillCatalog skills, string varietyId, byte level)
+    static CurseEmitterSpec[] CurseEmitterSpecsFor(Player player, SkillCatalog skills, string varietyId, byte level)
     {
+        if (GameEvents.GemLevelStats.Any)
+        {
+            using var _ = new GameEvents.ItemLeagueScope(player);
+            return BuildCurseEmitterSpecs(skills, varietyId, level);
+        }
         var byVariety = CurseEmitterCache.GetOrCreateValue(skills);
         if (byVariety.TryGetValue((varietyId, level), out var cached)) return cached;
+        var result = BuildCurseEmitterSpecs(skills, varietyId, level);
+        if (!GameEvents.GemLevelStats.Any) byVariety.TryAdd((varietyId, level), result);
+        return result;
+    }
+
+    static CurseEmitterSpec[] BuildCurseEmitterSpecs(SkillCatalog skills, string varietyId, byte level)
+    {
         var kit = HarbingerCatalog.KitFor(varietyId);
         List<CurseEmitterSpec>? built = null;
         foreach (var skill in kit.Skills)
@@ -964,16 +976,14 @@ public static partial class MapHarbinger
             (built ??= []).Add(new(skill.EffectId, buffRow,
                 AuraRadius(CurseAuraDefaultRadius, Raw(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)), curseStats));
         }
-        var result = built is null ? [] : built.ToArray();
-        byVariety.TryAdd((varietyId, level), result);
-        return result;
+        return built is null ? [] : built.ToArray();
     }
 
     static void CollectCurseEmitters(Player player, byte level, double now, uint actorId,
         ref List<CurseEmitter>? emitters)
     {
         if (actorId == 0 || !player.Area.Monsters.TryGetValue(actorId, out var actor) || actor.Dead || actor.Variety is null) return;
-        var specs = CurseEmitterSpecsFor(SkillsFor(player), actor.Variety.Id, level);
+        var specs = CurseEmitterSpecsFor(player, SkillsFor(player), actor.Variety.Id, level);
         if (specs.Length == 0) return;
         var pos = actor.Walk.Position(now);
         emitters ??= [];

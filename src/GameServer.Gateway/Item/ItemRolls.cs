@@ -1133,6 +1133,7 @@ public sealed class ItemRolls
                     kept.Add(m);
                     continue;
                 }
+                // onlySide (Eldritch Chaos): the explicits of the other side are not rerolled and stay. "Prefixes/Suffixes Cannot Be Changed" does not protect the rerolled side (poewiki.net, Metamod).
                 if (onlySide is int keepSide)
                 {
                     if (catalog.Mods.ByHash(m.Hash)?.GenerationType != keepSide) kept.Add(m);

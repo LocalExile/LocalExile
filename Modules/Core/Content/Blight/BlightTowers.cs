@@ -1900,6 +1900,7 @@ public static class BlightTowers
                     var sm = smothByTier[clampedTier];
                     if (sm is null)
                     {
+                        // Smothering Tower aura (exact 3.29.3c BuffDefinitions 1396..1399: +25% dmg taken; _buff1 -20% dmg; _buff2 -20% all res; _buff3 15% action speed slow).
                         var dict = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPct] = (int)Math.Round(25 * smothMult) };
                         int dmgRed = (clampedTier >= 1 ? -20 : 0) + smothExtraDmg;
                         if (dmgRed != 0) dict[Stat.DamagePlusPct] = (int)Math.Round(dmgRed * smothMult);
