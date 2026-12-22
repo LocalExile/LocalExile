@@ -632,38 +632,50 @@ What changed:
 ## Summoner hot paths, predictive movement, and projectile slicing (2026-12-22)
 
 Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`52c6abe682`) against
-`fix/summoner-perf-predictive-movement-latency` (`bf069ec6d2`, after Round 1 review fixes):
+`fix/summoner-perf-predictive-movement-latency` (`cb5db4e2c4`, after Round 2 review fixes; `killburst` and `juiced`
+report median and range over 3 runs):
 
-| Scenario / metric | Before (`52c6abe682`) | After (`bf069ec6d2`) |
+| Scenario / metric | Before (`52c6abe682`) | After (`cb5db4e2c4`) |
 |---|---:|---:|
-| `stats`: `CharacterPlayerStats` per call | 153.82 µs / 73.526 KB | 150.792 µs / 73.529 KB |
-| `statflips`: poison / moving per call (0 misses both) | 204.454 / 160.852 µs (75.544 / 75.466 KB) | 202.561 / 160.458 µs (75.54 / 75.467 KB) |
-| `fight`: Stats phase per frame | 761.179 µs / 98.957 KB | 705.749 µs / 94.93 KB |
-| `fight`: full `PlayerSkills` per call | 8,454.913 µs / 3,868.215 KB | 8,488.221 µs / 3,868.21 KB |
+| `stats`: `CharacterPlayerStats` per call | 153.82 µs / 73.526 KB | 156.661 µs / 73.529 KB |
+| `statflips`: poison / moving per call (0 misses both) | 204.454 / 160.852 µs (75.544 / 75.466 KB) | 202.996 / 159.237 µs (75.541 / 75.467 KB) |
+| `fight`: Stats phase per frame | 761.179 µs / 98.957 KB | 743.657 µs / 94.457 KB |
+| `fight`: full `PlayerSkills` per call | 8,454.913 µs / 3,868.215 KB | 8,639.208 µs / 3,868.256 KB |
 | `fight`: wire (`lists=1`, `deltas=3960`, `90.235 KB`) | identical counts/bytes | identical counts/bytes |
-| `killburst` (`STRICT=1`): survive / shatter frame max | 28.466 / 32.757 ms | 34.159 / 31.444 ms |
-| `killburst` (`STRICT=1`): survive / shatter allocated | 17,799,392 / 21,517,376 B | 17,488,560 / 21,221,000 B |
-| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 0.916 % / 1.33 % |
-| `juiced`: frame p50 / p95 / p99 / max | 7.884 / 19.844 / 33.824 / 189.773 ms | 8.611 / 21.286 / 38.2 / 188.643 ms |
-| `juiced`: frames > 33 ms / allocated | 4 / 224.942 MB | 4 / 221.659 MB |
-| `juiced`: repeat burst / Legion activation max | 73.883 / 33.824 ms | 75.966 / 38.2 ms |
-| `juiced`: stat-builds time (CPU) / `CharacterStatSources` calls | 138.029 ms (1.743 %) / 408 | 161.423 ms (2.04 %) / 398 |
-| `lockstep`: idle alloc/frame / CPU / frame total p50 / p99 | 57.104 KB / 356.711 ms/s / 0.259 / 2.988 ms | 50.91 KB / 353.214 ms/s / 0.268 / 3.064 ms |
-| `lockstep`: fight alloc/frame / CPU / frame total p50 / p99 | 210.506 KB / 91.75 ms/s / 0.525 / 5.126 ms | 166.539 KB / 88.353 ms/s / 0.456 / 5.004 ms |
+| `killburst` (`STRICT=1`, 3 runs): survive frame max | 28.466 ms | 34.091 ms (31.811–38.37 ms) |
+| `killburst` (`STRICT=1`, 3 runs): shatter frame max | 32.757 ms | 31.501 ms (31.263–32.289 ms) |
+| `killburst` (`STRICT=1`, 3 runs): survive allocated | 17,799,392 B | 17,549,960 B (17,508,720–17,560,320 B) |
+| `killburst` (`STRICT=1`, 3 runs): shatter allocated | 21,517,376 B | 21,255,112 B (21,254,824–21,295,336 B) |
+| `killburst` (`STRICT=1`, 3 runs): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 0.904 % (0.888–0.916 %) / 1.367 % (1.35–1.386 %) |
+| `juiced` (3 runs): frame p50 / p95 | 7.884 / 19.844 ms | 9.34 (9.332–9.446) / 22.06 (21.789–22.516) ms |
+| `juiced` (3 runs): frame p99 / max | 33.824 / 189.773 ms | 39.136 (38.531–39.883) / 192.765 (187.498–197.19) ms |
+| `juiced` (3 runs): frames > 33 ms / allocated | 4 / 224.942 MB | 5 (4–5) / 229.269 (225.916–252.031) MB |
+| `juiced` (3 runs): repeat burst / Legion activation max | 73.883 / 33.824 ms | 62.527 (59.202–79.577) / 38.531 (35.614–39.883) ms |
+| `juiced` (3 runs): stat-builds time (CPU) / `CharacterStatSources` | 138.029 ms (1.743 %) / 408 | 169.537 ms (2.142 %, 2.061–2.151 %) / 428 (412–432) |
+| `lockstep`: idle alloc/frame / CPU / frame total p50 / p99 | 57.104 KB / 356.711 ms/s / 0.259 / 2.988 ms | 63.562 KB / 344.712 ms/s / 0.32 / 3.636 ms |
+| `lockstep`: fight alloc/frame / CPU / frame total p50 / p99 | 210.506 KB / 91.75 ms/s / 0.525 / 5.126 ms | 173.289 KB / 90.572 ms/s / 0.502 / 4.727 ms |
 
 Parity checks: `juiced` encounter counts matched identically (zero diff), and a clean-process baseline
-`PlayerSkillsChange` wire SHA-256 (`841` bytes) matched identically between `52c6abe682` and `bf069ec6d2`
+`PlayerSkillsChange` wire SHA-256 (`841` bytes) matched identically between `52c6abe682` and `cb5db4e2c4`
 (`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`).
 
 30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps):
 
-| Metric | Before (`52c6abe682`) | After (`bf069ec6d2`) |
+| Metric | Before (`52c6abe682`) | After (`cb5db4e2c4`) |
 |---|---:|---:|
-| Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 701.32 ms (3.507 ms/step) |
-| Allocated (KB/step) | 67.54 MB (345.8 KB/step) | 47.63 MB (243.8 KB/step) |
-| `MonsterMotionRevision` delta | 1,204 | 60 |
-| `0x02bc` skill updates (unchanged kit) | 0 | 0 |
+| Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 706.59 ms (3.533 ms/step) |
+| Allocated (KB/step) | 67.54 MB (345.8 KB/step) | 47.63 MB (243.9 KB/step) |
+| `MonsterMotionRevision` delta | 1,204 | 70 |
+| `0x02bc` skill updates (unchanged idle kit) | 0 | 0 |
 
-Note: `GolemMoveLocked` enforces a server-side cap of 8 issued minion move orders per area frame (bypassed off-frame
-when `!InAreaFrame || !Frames.Running`, with round-robin stepping order in `Summons`) as a heuristic to prevent client
-1024-node pathfinder budget starvation; it is not a retail protocol constant.
+The unchanged idle-kit micro-benchmark emits `0` skill updates in both runs and does not exercise active-cast `0x02bc`
+deduplication; a separate temporary test calling `ShouldEmitMinionSkills` across 20 identical active casts (with
+deferred signature commit) emitted `1/20` instead of `20/20`.
+
+Note: `GolemMoveLocked` / `GolemMoveAtGate` enforce a server-side cap of 8 issued minion move orders per area frame
+(bypassed off-frame when `!InAreaFrame || !Frames.Running`) as a heuristic to prevent client 1024-node pathfinder
+budget starvation; it is not a retail protocol constant. Restoring `fresh: true` on minion `PlayerStatScope` calls
+(`GolemDamage`, `GolemCombat`) and full `AuraReconcileInputs` parity in `OwnAuraPresentationDirty` raised `juiced`
+`stat-builds` CPU from `1.743 %` to `2.142 %` median (`2.061–2.151 %`). Live-client verification against PoE
+3.29.3c/d and runtime testing of the Windows 11 `WindowsTimerResolution` EcoQoS opt-out remain pending (measured on
+headless Linux).
