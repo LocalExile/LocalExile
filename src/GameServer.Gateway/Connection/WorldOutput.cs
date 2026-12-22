@@ -476,10 +476,12 @@ public sealed class WorldOutput
             return immediate;
         }
     }
-    static Packet PacketOf(OutputRecord record) => new(record.CopyBytes(), record.Log, record.Order,
+    static Packet PacketOf(OutputRecord record) => new(record.Bytes, record.Log, record.Order,
         record.Kind == OutputRecord.RecordKind.Create ? record.Object : null,
         record.Kind == OutputRecord.RecordKind.Remove ? record.Object : null,
         record.Kind != OutputRecord.RecordKind.Immediate, record.SharedView);
+
+    static readonly Frame EmptyFrame = new(Array.Empty<Packet>(), Array.Empty<WorldObject>(), Array.Empty<WorldObject>());
 
     internal void CollectPendingCreateIds(ref List<uint>? into)
     {
@@ -496,10 +498,90 @@ public sealed class WorldOutput
         lock (sync)
         {
             ObjectDisposedException.ThrowIf(closed, this);
-            // LINQ OrderBy is stable: checkpoints ignored by a native whole phase retain their admission order too.
-            var packets = frame.OrderBy(p => p.Order).ToArray(); frame.Clear();
-            return new(packets, packets.Select(p => p.Creates).OfType<WorldObject>().ToArray(),
-                packets.Select(p => p.Removes).OfType<WorldObject>().ToArray());
+            int count = frame.Count;
+            if (count == 0) return EmptyFrame;
+            var packets = new Packet[count];
+            frame.CopyTo(packets);
+            frame.Clear();
+            SortPacketsStable(packets);
+            int birthCount = 0, removalCount = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (packets[i].Creates is not null) birthCount++;
+                if (packets[i].Removes is not null) removalCount++;
+            }
+            WorldObject[] births = birthCount == 0 ? Array.Empty<WorldObject>() : new WorldObject[birthCount];
+            WorldObject[] removals = removalCount == 0 ? Array.Empty<WorldObject>() : new WorldObject[removalCount];
+            int bi = 0, ri = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (packets[i].Creates is { } b) births[bi++] = b;
+                if (packets[i].Removes is { } r) removals[ri++] = r;
+            }
+            return new(packets, births, removals);
+        }
+    }
+
+    // Stable sort preserving admission order within identical WorldOrder keys (matching LINQ OrderBy).
+    static void SortPacketsStable(Packet[] packets)
+    {
+        int n = packets.Length;
+        if (n <= 1) return;
+        bool sorted = true;
+        for (int i = 1; i < n; i++)
+            if (packets[i - 1].Order.CompareTo(packets[i].Order) > 0) { sorted = false; break; }
+        if (sorted) return;
+        if (n <= 32)
+        {
+            InsertionSort(packets.AsSpan());
+            return;
+        }
+        var scratch = System.Buffers.ArrayPool<Packet>.Shared.Rent(n);
+        try
+        {
+            const int Run = 16;
+            var span = packets.AsSpan();
+            for (int start = 0; start < n; start += Run)
+                InsertionSort(span.Slice(start, Math.Min(Run, n - start)));
+            var src = span;
+            var dst = scratch.AsSpan(0, n);
+            bool swapped = false;
+            for (int width = Run; width < n; width <<= 1)
+            {
+                for (int left = 0; left < n; left += width << 1)
+                {
+                    int mid = Math.Min(left + width, n);
+                    int right = Math.Min(left + (width << 1), n);
+                    int i = left, j = mid, k = left;
+                    while (i < mid && j < right)
+                        dst[k++] = src[i].Order.CompareTo(src[j].Order) <= 0 ? src[i++] : src[j++];
+                    if (i < mid) src.Slice(i, mid - i).CopyTo(dst.Slice(k));
+                    else if (j < right) src.Slice(j, right - j).CopyTo(dst.Slice(k));
+                }
+                var tmp = src; src = dst; dst = tmp;
+                swapped = !swapped;
+            }
+            if (swapped) src.CopyTo(span);
+        }
+        finally
+        {
+            Array.Clear(scratch, 0, n);
+            System.Buffers.ArrayPool<Packet>.Shared.Return(scratch);
+        }
+    }
+
+    static void InsertionSort(Span<Packet> span)
+    {
+        for (int i = 1; i < span.Length; i++)
+        {
+            var current = span[i];
+            int j = i - 1;
+            while (j >= 0 && span[j].Order.CompareTo(current.Order) > 0)
+            {
+                span[j + 1] = span[j];
+                j--;
+            }
+            span[j + 1] = current;
         }
     }
     /// <summary>Gets an existing ready published incarnation (including an already-created placeholder, which is

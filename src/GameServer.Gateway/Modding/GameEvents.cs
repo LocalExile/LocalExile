@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.Protocol.Instance;
@@ -27,7 +28,35 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             GameEventOwners.AppliesTo(Owner, Rank, league, player, request);
     }
 
+    sealed class LeagueCache
+    {
+        public readonly LeagueRuntime League;
+        public readonly (string Owner, T Run)[] PairsArray;
+        public readonly ReadOnlyCollection<(string Owner, T Run)> Pairs;
+        public readonly ReadOnlyCollection<T> Runs;
+        public readonly bool HasOutside;
+        public readonly WeakReference<LeagueCache> Self;
+
+        public LeagueCache(LeagueRuntime league, (string Owner, T Run)[] pairs, T[] runs, bool hasOutside)
+        {
+            League = league;
+            PairsArray = pairs;
+            Pairs = pairs.Length == 0 ? ReadOnlyCollection<(string Owner, T Run)>.Empty : Array.AsReadOnly(pairs);
+            Runs = runs.Length == 0 ? ReadOnlyCollection<T>.Empty : Array.AsReadOnly(runs);
+            HasOutside = hasOutside;
+            Self = new(this);
+        }
+    }
+
+    sealed class CacheGeneration(long revision)
+    {
+        public readonly long Revision = revision;
+        public WeakReference<LeagueCache>? Last;
+        public readonly System.Runtime.CompilerServices.ConditionalWeakTable<LeagueRuntime, LeagueCache> Table = new();
+    }
+
     ImmutableArray<Subscriber> _subscribers = [];
+    CacheGeneration? _cache;
     // Every reader that runs subscribers takes them here. They are in rank order, so the ends tell whether a league's
     // code or a mod is among them; taking those counts as running them (GameEventOwners.OutsideRuns).
     internal ImmutableArray<Subscriber> Snapshot
@@ -46,6 +75,13 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
 
     public GameEvent() => GameEventOwners.Register(this);
 
+    void InvalidateCache()
+    {
+        Interlocked.Increment(ref _revision);
+        Volatile.Write(ref _cache, null);
+        SourceRevisionClock.Bump();
+    }
+
     public IDisposable Add(string owner, T run)
     {
         int rank = GameEventOwners.RankOf(owner);
@@ -56,15 +92,11 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
             while (at > 0 && s[at - 1].Rank > rank) at--;
             return s.Insert(at, subscriber);
         });
-        Interlocked.Increment(ref _revision);
-        SourceRevisionClock.Bump();
+        InvalidateCache();
         return new Subscription(() =>
         {
             if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Id == subscriber.Id)))
-            {
-                Interlocked.Increment(ref _revision);
-                SourceRevisionClock.Bump();
-            }
+                InvalidateCache();
         });
     }
 
@@ -73,15 +105,116 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     /// <summary>Whether anything subscribes at all.</summary>
     public bool Any => !_subscribers.IsEmpty;
 
+    LeagueCache GetLeagueCache(LeagueRuntime league)
+    {
+        long rev = Volatile.Read(ref _revision);
+        var gen = Volatile.Read(ref _cache);
+        if (gen is not null && gen.Revision == rev)
+        {
+            var lastRef = Volatile.Read(ref gen.Last);
+            if (lastRef is not null && lastRef.TryGetTarget(out var last) && ReferenceEquals(last.League, league))
+            {
+                if (last.HasOutside) GameEventOwners.Handed++;
+                return last;
+            }
+            if (gen.Table.TryGetValue(league, out var cached))
+            {
+                Volatile.Write(ref gen.Last, cached.Self);
+                if (cached.HasOutside) GameEventOwners.Handed++;
+                return cached;
+            }
+        }
+
+        // Capture revision before reading _subscribers and verify it stayed unchanged before publishing to cache.
+        var subscribers = _subscribers;
+        bool hasOutside = !subscribers.IsEmpty
+            && (subscribers[0].Rank != GameEventOwners.ModuleRank || subscribers[^1].Rank != GameEventOwners.ModuleRank);
+        if (hasOutside) GameEventOwners.Handed++;
+
+        int count = 0;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var sub = subscribers[i];
+            if (GameEventOwners.AppliesTo(sub.Owner, sub.Rank, league.Id, league.Modules)) count++;
+        }
+
+        (string Owner, T Run)[] pairs;
+        T[] runs;
+        if (count == 0)
+        {
+            pairs = [];
+            runs = [];
+        }
+        else
+        {
+            pairs = new (string Owner, T Run)[count];
+            runs = new T[count];
+            int p = 0;
+            for (int i = 0; i < subscribers.Length; i++)
+            {
+                var sub = subscribers[i];
+                if (!GameEventOwners.AppliesTo(sub.Owner, sub.Rank, league.Id, league.Modules)) continue;
+                pairs[p] = (sub.Owner, sub.Run);
+                runs[p] = sub.Run;
+                p++;
+            }
+        }
+
+        var built = new LeagueCache(league, pairs, runs, hasOutside);
+        if (Volatile.Read(ref _revision) == rev && _subscribers == subscribers)
+        {
+            if (gen is null || gen.Revision != rev)
+            {
+                var next = new CacheGeneration(rev);
+                var prior = Interlocked.CompareExchange(ref _cache, next, gen);
+                gen = prior is not null && prior.Revision == rev ? prior : next;
+            }
+            gen.Table.AddOrUpdate(league, built);
+            Volatile.Write(ref gen.Last, built.Self);
+            // If an invalidation raced after our check, clear this generation if it is still installed.
+            if (Volatile.Read(ref _revision) != rev)
+                Interlocked.CompareExchange(ref _cache, null, gen);
+        }
+        return built;
+    }
+
+    internal (string Owner, T Run)[] SubscribersArray(Player player)
+    {
+        if (_subscribers.IsEmpty) return [];
+        if (!GameEventOwners.HasLeagueModOverrides)
+            return GetLeagueCache(Program.LeagueFor(player)).PairsArray;
+        var subscribers = Snapshot;
+        if (subscribers.IsEmpty) return [];
+        var league = Program.LeagueFor(player);
+        List<(string Owner, T Run)>? list = null;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var s = subscribers[i];
+            if (s.AppliesTo(league, player)) (list ??= []).Add((s.Owner, s.Run));
+        }
+        return list is null ? [] : [.. list];
+    }
+
     /// <summary>The subscribers for this connection's league.</summary>
     public IEnumerable<T> For(Player player)
     {
-        foreach (var (_, run) in Subscribers(player)) yield return run;
+        if (_subscribers.IsEmpty) return ReadOnlyCollection<T>.Empty;
+        if (!GameEventOwners.HasLeagueModOverrides)
+            return GetLeagueCache(Program.LeagueFor(player)).Runs;
+        return PlayerFor(player);
+    }
+
+    IEnumerable<T> PlayerFor(Player player)
+    {
+        foreach (var (_, run) in PlayerSubscribers(player)) yield return run;
     }
 
     /// <summary>The subscribers for this connection's league, with their owners (for <see cref="GameEventOwners.Guard"/>).</summary>
-    public IEnumerable<(string Owner, T Run)> Subscribers(Player player) =>
-        GameEventOwners.HasLeagueModOverrides ? PlayerSubscribers(player) : Subscribers(Program.LeagueFor(player));
+    public IEnumerable<(string Owner, T Run)> Subscribers(Player player)
+    {
+        if (_subscribers.IsEmpty) return ReadOnlyCollection<(string, T)>.Empty;
+        return GameEventOwners.HasLeagueModOverrides ? PlayerSubscribers(player) : GetLeagueCache(Program.LeagueFor(player)).Pairs;
+    }
 
     IEnumerable<(string Owner, T Run)> PlayerSubscribers(Player player)
     {
@@ -93,25 +226,38 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     }
 
     /// <summary>The subscribers for a league, before a connection exists (an area's inputs are decided first).</summary>
-    public IEnumerable<T> For(LeagueRuntime league) => For(league, null);
+    public IEnumerable<T> For(LeagueRuntime league) =>
+        _subscribers.IsEmpty ? ReadOnlyCollection<T>.Empty
+        : !GameEventOwners.HasLeagueModOverrides ? GetLeagueCache(league).Runs
+        : For(league, null);
 
     /// <summary>The subscribers for a league with optional area-request context.</summary>
     public IEnumerable<T> For(LeagueRuntime league, AreaStatsRequest? request)
+    {
+        if (_subscribers.IsEmpty) return ReadOnlyCollection<T>.Empty;
+        if (request is null && !GameEventOwners.HasLeagueModOverrides)
+            return GetLeagueCache(league).Runs;
+        return SlowFor(league, request);
+    }
+
+    IEnumerable<T> SlowFor(LeagueRuntime league, AreaStatsRequest? request)
     {
         foreach (var (_, run) in Subscribers(league, request)) yield return run;
     }
 
     /// <summary>The subscribers for a league, with their owners, before a connection exists.</summary>
-    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league)
-    {
-        var subscribers = Snapshot;
-        if (subscribers.IsEmpty) yield break;
-        foreach (var subscriber in subscribers)
-            if (subscriber.AppliesTo(league)) yield return (subscriber.Owner, subscriber.Run);
-    }
+    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league) =>
+        _subscribers.IsEmpty ? ReadOnlyCollection<(string, T)>.Empty
+        : !GameEventOwners.HasLeagueModOverrides ? GetLeagueCache(league).Pairs
+        : SlowSubscribers(league, null);
 
     /// <summary>The subscribers for a league with optional area-request context, with their owners.</summary>
-    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league, AreaStatsRequest? request)
+    public IEnumerable<(string Owner, T Run)> Subscribers(LeagueRuntime league, AreaStatsRequest? request) =>
+        _subscribers.IsEmpty ? ReadOnlyCollection<(string, T)>.Empty
+        : request is null && !GameEventOwners.HasLeagueModOverrides ? GetLeagueCache(league).Pairs
+        : SlowSubscribers(league, request);
+
+    IEnumerable<(string Owner, T Run)> SlowSubscribers(LeagueRuntime league, AreaStatsRequest? request)
     {
         var subscribers = Snapshot;
         if (subscribers.IsEmpty) yield break;
@@ -122,10 +268,7 @@ public sealed class GameEvent<T> : GameEventOwners.IOwned where T : Delegate
     void GameEventOwners.IOwned.Release(string owner, int rank)
     {
         if (ImmutableInterlocked.Update(ref _subscribers, s => s.RemoveAll(e => e.Owner == owner && e.Rank == rank)))
-        {
-            Interlocked.Increment(ref _revision);
-            SourceRevisionClock.Bump();
-        }
+            InvalidateCache();
     }
 
     int GameEventOwners.IOwned.Count(string owner) => _subscribers.Count(e => e.Owner == owner);
@@ -239,6 +382,9 @@ public static class GameEventOwners
     // helper) counts as a module, and so does a name that is both a module's and a league's.
     internal static int RankOf(string owner) => ModHost.RankOf(owner) ?? ModuleRank;
 
+    static readonly Task<bool> CompletedTrue = Task.FromResult(true);
+    static readonly Task<bool> CompletedFalse = Task.FromResult(false);
+
     /// <summary>Runs one subscriber; one that throws is logged and skipped, and the others still run.</summary>
     public static bool Guard(string owner, string name, Action run)
     {
@@ -250,20 +396,41 @@ public static class GameEventOwners
     public static Task<bool> Guard(string owner, string name, Func<Task> run) =>
         Guard(owner, name, run, static callback => callback());
 
-    internal static async Task<bool> Guard<T>(string owner, string name, T state, Func<T, Task> run)
+    internal static Task<bool> Guard<T>(string owner, string name, T state, Func<T, Task> run)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try { await run(state); return true; }
+        Task task;
+        try
+        {
+            task = run(state) ?? throw new NullReferenceException($"{owner} {name} returned a null Task.");
+        }
+        catch (Exception ex) { Failed(owner, name, ex); LogIfSlow(owner, name, started); return CompletedFalse; }
+        if (task.IsCompletedSuccessfully)
+        {
+            LogIfSlow(owner, name, started);
+            return CompletedTrue;
+        }
+        return AwaitGuardAsync(owner, name, task, started);
+    }
+
+    static async Task<bool> AwaitGuardAsync(string owner, string name, Task task, long started)
+    {
+        try { await task; return true; }
         catch (Exception ex) { Failed(owner, name, ex); return false; }
         finally
         {
             // The events a message's handler awaits hold that client's next messages: a slow one names its owner.
-            double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            if (ms >= SlowMilliseconds) Console.WriteLine($"[events] {owner} {name} took {ms:0} ms");
+            LogIfSlow(owner, name, started);
         }
     }
 
-    const double SlowMilliseconds = 30;
+    internal const double SlowMilliseconds = 30;
+
+    internal static void LogIfSlow(string owner, string name, long started)
+    {
+        double ms = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (ms >= SlowMilliseconds) Console.WriteLine($"[events] {owner} {name} took {ms:0} ms");
+    }
 
     internal static void Failed(string owner, string name, Exception ex) =>
         Console.WriteLine($"[events] {owner} {name} failed (skipped): {ex}");
@@ -331,11 +498,16 @@ public static class GameEvents
 
     public static double ResolveMovementSpeed(Player player, uint entity, double speed)
     {
-        foreach (var (owner, run) in MovementSpeed.Subscribers(player))
+        var subs = MovementSpeed.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
         {
-            double next = speed;
-            if (GameEventOwners.Guard(owner, nameof(MovementSpeed), () => next = run(player, entity, speed))
-                && double.IsFinite(next) && next > 0) speed = next;
+            var (owner, run) = subs[i];
+            try
+            {
+                double next = run(player, entity, speed);
+                if (double.IsFinite(next) && next > 0) speed = next;
+            }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(MovementSpeed), ex); }
         }
         return speed;
     }
@@ -426,9 +598,14 @@ public static class GameEvents
 
     public static void RunTrackerStatsChanged(Player player, IReadOnlyList<uint> recordIds)
     {
-        if (!TrackerStatsChanged.Any || recordIds.Count == 0) return;
-        foreach (var (owner, run) in TrackerStatsChanged.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(TrackerStatsChanged), () => run(player, recordIds));
+        if (recordIds.Count == 0) return;
+        var subs = TrackerStatsChanged.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            try { run(player, recordIds); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(TrackerStatsChanged), ex); }
+        }
     }
 
     /// <summary>A new character was created on Auth, before S→C 0x15 / 0x13 and first area assignment.
@@ -699,8 +876,13 @@ public static class GameEvents
 
     public static Item PrepareGroundItem(Player player, Item item)
     {
-        foreach (var (owner, run) in GroundItemPreparing.Subscribers(player))
-            GameEventOwners.Guard(owner, nameof(GroundItemPreparing), () => item = run(player, item));
+        var subs = GroundItemPreparing.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            try { item = run(player, item); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(GroundItemPreparing), ex); }
+        }
         return item;
     }
 
@@ -711,12 +893,12 @@ public static class GameEvents
 
     public static bool ClaimGroundItem(Player player, WorldItemObject item)
     {
-        if (!GroundItemClaiming.Any) return false;
-        foreach (var (owner, run) in GroundItemClaiming.Subscribers(player))
+        var subs = GroundItemClaiming.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
         {
-            bool claimed = false;
-            if (GameEventOwners.Guard(owner, nameof(GroundItemClaiming), () => claimed = run(player, item)) && claimed)
-                return true;
+            var (owner, run) = subs[i];
+            try { if (run(player, item)) return true; }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(GroundItemClaiming), ex); }
         }
         return false;
     }
@@ -732,19 +914,23 @@ public static class GameEvents
 
     public static async Task RunGroundItemPicked(Player player, Item item, int quantity)
     {
-        if (!GroundItemPicked.Any) return;
-        foreach (var (owner, run) in GroundItemPicked.Subscribers(player))
-            await GameEventOwners.Guard(owner, nameof(GroundItemPicked), () => run(player, item, quantity));
+        var subs = GroundItemPicked.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            await GameEventOwners.Guard(owner, nameof(GroundItemPicked), (run, player, item, quantity),
+                static s => s.run(s.player, s.item, s.quantity));
+        }
     }
 
     public static GroundAllocation? AllocateGroundItem(Player player, WorldItemObject item)
     {
-        if (!GroundItemAllocating.Any) return null;
-        foreach (var (owner, run) in GroundItemAllocating.Subscribers(player))
+        var subs = GroundItemAllocating.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
         {
-            GroundAllocation? answer = null;
-            if (GameEventOwners.Guard(owner, nameof(GroundItemAllocating), () => answer = run(player, item)) && answer is not null)
-                return answer;
+            var (owner, run) = subs[i];
+            try { if (run(player, item) is { } answer) return answer; }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(GroundItemAllocating), ex); }
         }
         return null;
     }
@@ -932,11 +1118,36 @@ public static class GameEvents
         return work;
     }
 
-    public static async Task RunAreaTick(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds)
+    public static Task RunAreaTick(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds)
     {
-        foreach (var (owner, run) in work)
+        int count = work.Count;
+        if (count == 0) return Task.CompletedTask;
+        for (int i = 0; i < count; i++)
+        {
+            var (owner, run) = work[i];
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            Task task;
+            try { task = run(player, seconds) ?? throw new NullReferenceException($"{owner} {nameof(AreaTick)} returned a null Task."); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(AreaTick), ex); GameEventOwners.LogIfSlow(owner, nameof(AreaTick), started); continue; }
+            if (!task.IsCompletedSuccessfully)
+                return RunAreaTickSlowAsync(work, player, seconds, i, owner, task, started);
+            GameEventOwners.LogIfSlow(owner, nameof(AreaTick), started);
+        }
+        return Task.CompletedTask;
+    }
+
+    static async Task RunAreaTickSlowAsync(List<(string Owner, Func<Player, double, Task> Run)> work, Player player, double seconds,
+        int index, string firstOwner, Task firstTask, long started)
+    {
+        try { await firstTask; }
+        catch (Exception ex) { GameEventOwners.Failed(firstOwner, nameof(AreaTick), ex); }
+        finally { GameEventOwners.LogIfSlow(firstOwner, nameof(AreaTick), started); }
+        for (int i = index + 1; i < work.Count; i++)
+        {
+            var (owner, run) = work[i];
             await GameEventOwners.Guard(owner, nameof(AreaTick), (run, player, seconds),
                 static tick => tick.run(tick.player, tick.seconds));
+        }
     }
 
     /// <summary>One player's area work, refreshed only when its subscriptions change.</summary>
@@ -1063,9 +1274,36 @@ public static class GameEvents
         return header;
     }
 
-    public static async Task RunMonsterKilled(MonsterKill kill)
+    public static Task RunMonsterKilled(MonsterKill kill)
     {
-        foreach (var (owner, run) in MonsterKilled.Subscribers(kill.Player)) await GameEventOwners.Guard(owner, nameof(MonsterKilled), () => run(kill));
+        var subs = MonsterKilled.SubscribersArray(kill.Player);
+        if (subs.Length == 0) return Task.CompletedTask;
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            Task task;
+            try { task = run(kill) ?? throw new NullReferenceException($"{owner} {nameof(MonsterKilled)} returned a null Task."); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(MonsterKilled), ex); GameEventOwners.LogIfSlow(owner, nameof(MonsterKilled), started); continue; }
+            if (!task.IsCompletedSuccessfully)
+                return RunMonsterKilledSlowAsync(subs, kill, i, owner, task, started);
+            GameEventOwners.LogIfSlow(owner, nameof(MonsterKilled), started);
+        }
+        return Task.CompletedTask;
+    }
+
+    static async Task RunMonsterKilledSlowAsync((string Owner, Func<MonsterKill, Task> Run)[] subs, MonsterKill kill,
+        int index, string firstOwner, Task firstTask, long started)
+    {
+        try { await firstTask; }
+        catch (Exception ex) { GameEventOwners.Failed(firstOwner, nameof(MonsterKilled), ex); }
+        finally { GameEventOwners.LogIfSlow(firstOwner, nameof(MonsterKilled), started); }
+        for (int i = index + 1; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            await GameEventOwners.Guard(owner, nameof(MonsterKilled), (run, kill),
+                static s => s.run(s.kill));
+        }
     }
 
     /// <summary>True when a subscriber answered the option.</summary>
@@ -1118,29 +1356,43 @@ public static class GameEvents
 
     public static DropRoll? RunDrops(Player player, MonsterInfo monster, int? monsterAffixCount, DropContext? context)
     {
-        if (!Drops.Any) return null;
-        DropRoll? roll = null;
-        foreach (var (owner, run) in Drops.Subscribers(player))
+        var subs = Drops.SubscribersArray(player);
+        if (subs.Length == 0) return null;
+        var roll = new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount, Context = context };
+        for (int i = 0; i < subs.Length; i++)
         {
-            roll ??= new DropRoll(player, monster) { MonsterAffixCount = monsterAffixCount, Context = context };
-            GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
+            var (owner, run) = subs[i];
+            try { run(roll); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(Drops), ex); }
         }
         return roll;
     }
 
     public static uint RunExperience(Player player, MonsterInfo monster, uint experience)
     {
-        if (!Experience.Any) return experience;
+        var subs = Experience.SubscribersArray(player);
+        if (subs.Length == 0) return experience;
         var gain = new ExperienceGain(player, monster, experience);
-        foreach (var (owner, run) in Experience.Subscribers(player)) GameEventOwners.Guard(owner, nameof(Experience), () => run(gain));
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            try { run(gain); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(Experience), ex); }
+        }
         return gain.Experience;
     }
 
     public static IReadOnlyDictionary<uint, int> RunStats(Player player)
     {
-        if (!Stats.Any) return ImmutableDictionary<uint, int>.Empty;
+        var subs = Stats.SubscribersArray(player);
+        if (subs.Length == 0) return ImmutableDictionary<uint, int>.Empty;
         var sheet = new StatSheet(player);
-        foreach (var (owner, run) in Stats.Subscribers(player)) GameEventOwners.Guard(owner, nameof(Stats), () => run(sheet));
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
+            try { run(sheet); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(Stats), ex); }
+        }
         return sheet.Added;
     }
 
@@ -1836,10 +2088,13 @@ public static class GameEvents
     /// <summary>Hands a combat event to its subscribers. With none (the usual case) this is one check.</summary>
     public static void RaiseCombat(Player player, CombatEvent e)
     {
-        if (!Combat.Any) return;
-        foreach (var (owner, run) in Combat.Subscribers(player))
+        var subs = Combat.SubscribersArray(player);
+        for (int i = 0; i < subs.Length; i++)
+        {
+            var (owner, run) = subs[i];
             try { run(player, e); }
             catch (Exception ex) { Console.WriteLine($"[events] {owner}: Combat failed: {ex.Message}"); }
+        }
     }
 
     public static async Task<bool> AnyObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)

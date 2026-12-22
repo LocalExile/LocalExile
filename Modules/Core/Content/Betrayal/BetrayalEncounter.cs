@@ -173,7 +173,7 @@ public sealed partial class BetrayalEncounter
                     if (run.Current >= BetrayalRun.Stage.Defeated)
                     {
                         body.ScriptHeld = true; body.Aggro = false; body.BusyUntil = double.PositiveInfinity;
-                        body.TemporaryAllyUntil = double.PositiveInfinity;
+                        body.SetTemporaryAllyUntil(double.PositiveInfinity);
                         body.LifePhases!.Begin(body.Life, body.MaxLife);
                     }
                 }
@@ -939,7 +939,7 @@ public sealed partial class BetrayalEncounter
             // multiplayer. Hostile is init-only, so TemporaryAllyUntil is the runtime lever; it is not a conversion
             // (nothing drives it: the AI pass already skips it while the kneel gate holds, and no minion attack is
             // ever queued for a non-minion). Invulnerable already holds through the kneel gate (LifePhases.Active).
-            body.TemporaryAllyUntil = double.PositiveInfinity;
+            body.SetTemporaryAllyUntil(double.PositiveInfinity);
         }
         if (plan.Member.Id == "Elreon")
             EndElreonSummons(player, run.Member);

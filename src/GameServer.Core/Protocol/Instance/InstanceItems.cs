@@ -438,11 +438,31 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
     }
 
     // A bare contract has no safe default objective or job. Keep it out of generic base-type rolls.
-    public static bool CanSerialize(IEnumerable<string> components) => components.All(Supported.Contains);
+    public static bool CanSerialize(IEnumerable<string> components)
+    {
+        if (components is IReadOnlyList<string> list)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (!Supported.Contains(list[i])) return false;
+            return true;
+        }
+        foreach (string c in components)
+            if (!Supported.Contains(c)) return false;
+        return true;
+    }
 
     /// <summary>Whether supplying the contract component would complete this base.</summary>
-    public static bool CanSerializeContract(IReadOnlyList<string> components) =>
-        components.Contains("HeistContract") && components.All(c => c == "HeistContract" || Supported.Contains(c));
+    public static bool CanSerializeContract(IReadOnlyList<string> components)
+    {
+        bool hasContract = false;
+        for (int i = 0; i < components.Count; i++)
+        {
+            string c = components[i];
+            if (c == "HeistContract") hasContract = true;
+            else if (!Supported.Contains(c)) return false;
+        }
+        return hasContract;
+    }
 
     /// <summary>A validated copy of the HeistContract component, including its job and crew rows.</summary>
     public byte[]? ContractBytes()
@@ -508,12 +528,7 @@ public sealed record Item(uint TypeHash, IReadOnlyList<string> Components, ushor
                     {
                         w.U8((byte)Price.Count);
                         foreach (var (type, amount) in Price)
-                        {
-                            w.U32(type);
-                            var cw = new LoginWriter();
-                            InstanceProtocol.CompactUInt(cw, amount);
-                            foreach (byte b in cw.ToArray()) w.U8(b);
-                        }
+                            w.U32(type).CompactU(amount);
                     }
                     break;
                 // Armour 0x1424b6a90 reads u8 (0..0x20); it is stored in +0x28 (0x1424b6760 clamps to 0x1f,

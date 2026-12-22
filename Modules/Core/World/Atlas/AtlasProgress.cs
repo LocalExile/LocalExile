@@ -320,6 +320,11 @@ public static class AtlasProgress
             ? [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x07, 0, .. new byte[MaskBytes], .. new byte[MaskBytes], 0]
             : [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x03, 0, .. new byte[MaskBytes], .. new byte[MaskBytes]];
 
+    internal static bool IsPastMasks(Node node) => node.Row >= MaskRows;
+
+    internal static IEnumerable<Node> CompletionsPastMasks(IReadOnlySet<string> completed) =>
+        Maps.Where(n => IsPastMasks(n) && completed.Contains(n.Id));
+
     static void SetBit(byte[] mask, int row)
     {
         if ((uint)row < MaskRows) mask[row >> 3] |= (byte)(1 << (row & 7));
@@ -501,7 +506,7 @@ public static class AtlasProgress
         var byRow = new Dictionary<int, (string Id, ushort Hash16, string Name, HashSet<int> Areas)>();
         void Add(int r, string id, ushort hash, string name, IEnumerable<int> areaIndexes)
         {
-            if (r < 0 || r >= MaskRows) return;
+            if (r < 0) return;
             if (!byRow.TryGetValue(r, out var cur))
                 byRow[r] = cur = (id, hash, name, []);
             foreach (int i in areaIndexes)
@@ -516,10 +521,11 @@ public static class AtlasProgress
             foreach (var row in atlas)
             {
                 int r = index++;
-                if (r >= MaskRows) continue;
                 if (row.Bool("NotOnAtlas")) continue;
-                onAtlas.Add(r);
-                if (row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
+                // Above the masks, stock anomalies are tracked by AtlasAnomalies through league quest flags.
+                if (r >= MaskRows && row.IntOrNull("__col37") is > 0 and <= Quests.League.Count) continue;
+                if (r < MaskRows) onAtlas.Add(r);
+                if (r < MaskRows && row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
                     voidstoneCorners.Add((r, row.IntOrNull("Region") ?? -1,
                         [.. row.Ints("Connections").Where(connection => (uint)connection < MaskRows)]));
                 bool map = row.Bool("IsNormalMap") || row.Bool("IsUniqueMap");
@@ -537,9 +543,11 @@ public static class AtlasProgress
                 foreach (var row in ClientTables.Table("MapDeviceRecipes"))
                 {
                     if (row.IntOrNull("AtlasNode") is not int r || row.IntOrNull("WorldArea") is not int areaIndex) continue;
-                    if (r < 0 || r >= atlas.Count || r >= MaskRows || areaIndex <= 0 || areaIndex >= areaRows.Count) continue;
+                    if (r < 0 || r >= atlas.Count || areaIndex <= 0 || areaIndex >= areaRows.Count) continue;
                     var atlasRow = atlas[r];
                     if (atlasRow.Bool("NotOnAtlas")) continue;
+                    // Above the masks, stock anomaly recipes are tracked by AtlasAnomalies through league quest flags.
+                    if (r >= MaskRows && atlasRow.IntOrNull("__col37") is > 0 and <= Quests.League.Count) continue;
                     Add(r, atlasRow.Text("Id") ?? "", (ushort)atlasRow.Int("HASH16"),
                         areaRows[areaIndex].Name is { Length: > 0 } named ? named : atlasRow.Text("Id") ?? "",
                         [areaIndex]);

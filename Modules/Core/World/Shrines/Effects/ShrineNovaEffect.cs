@@ -46,6 +46,7 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
     sealed record Ground((int X, int Y) At, int Radius, double Until, uint Object);
     readonly List<Cast> casts = [];
     readonly List<Ground> grounds = [];
+    readonly List<EntityId> groundScratch = [];
     uint daemon;
     double nextCast;
     ShrineNovaRules.Spell? profile;
@@ -168,27 +169,65 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
 
     void MaintainGround(Player player, bool standing, double now)
     {
+        if (grounds.Count == 0) return;
+        for (int i = grounds.Count - 1; i >= 0; i--)
+        {
+            var ground = grounds[i];
+            if (ground.Until <= now)
+            {
+                grounds.RemoveAt(i);
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null, WorldId: ground.Object, RemovesObject: true));
+            }
+        }
+        if (grounds.Count == 0) return;
         var kind = cold ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
         int magnitude = cold ? 10 : 15;
-        foreach (var ground in grounds.Where(g => g.Until <= now).ToArray())
-        {
-            grounds.Remove(ground);
-            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null, WorldId: ground.Object, RemovesObject: true));
-        }
         if (!standing)
-            foreach (var monster in player.Area.Monsters.Values)
-                if (monster is { Hostile: true, Dead: false, Life: > 0 } && grounds.Any(g => Dist(g.At, monster.Walk.Position(now)) <= g.Radius)
-                    && (monster.Ailments.Magnitude(kind, now) < magnitude || monster.Ailments.Remaining(kind, now) < .15))
-                    monster.Ailments.WithoutDamage(kind, .3, now, _ => 0, name => monster.Effects[name], 1, magnitude);
-        if (standing)
+        {
+            using (ProjectileMutation(player, advance: false))
+            {
+                bool useGrid = player.Area.Driven && now >= player.Area.Grid.HistoryStart;
+                for (int g = 0; g < grounds.Count; g++)
+                {
+                    var ground = grounds[g];
+                    if (useGrid)
+                    {
+                        groundScratch.Clear();
+                        player.Area.Grid.NearWalkers(ground.At, ground.Radius + GameArea.WalkSlack, groundScratch);
+                        for (int i = 0; i < groundScratch.Count; i++)
+                        {
+                            if (!player.Area.Monsters.TryGetValue(groundScratch[i].Value, out var monster)) continue;
+                            if (monster is { Hostile: true, Dead: false, Life: > 0 }
+                                && Dist(ground.At, monster.Walk.Position(now)) <= ground.Radius
+                                && (monster.Ailments.Magnitude(kind, now) < magnitude || monster.Ailments.Remaining(kind, now) < .15))
+                                monster.Ailments.WithoutDamage(kind, .3, now, _ => 0, name => monster.Effects[name], 1, magnitude);
+                        }
+                    }
+                    else
+                    {
+                        foreach (var monster in player.Area.Monsters.Values)
+                            if (monster is { Hostile: true, Dead: false, Life: > 0 }
+                                && Dist(ground.At, monster.Walk.Position(now)) <= ground.Radius
+                                && (monster.Ailments.Magnitude(kind, now) < magnitude || monster.Ailments.Remaining(kind, now) < .15))
+                                monster.Ailments.WithoutDamage(kind, .3, now, _ => 0, name => monster.Effects[name], 1, magnitude);
+                    }
+                }
+                groundScratch.Clear();
+            }
+        }
+        else
             foreach (var peer in ShrineManager.NearbyPlayers(player, (0, 0), double.MaxValue))
             {
                 // Each player's ailments and walk run on that player's own clock.
                 double at = AreaTime(peer);
-                if (!grounds.Any(g => Dist(g.At, peer.Walk.Position(at)) <= g.Radius)) continue;
+                var pos = peer.Walk.Position(at);
+                bool inside = false;
+                for (int g = 0; g < grounds.Count; g++)
+                    if (Dist(grounds[g].At, pos) <= grounds[g].Radius) { inside = true; break; }
+                if (!inside) continue;
                 var unaffected = UnaffectedByGround(peer);
                 if (cold ? unaffected.Chilled : unaffected.Shocked) continue;
-                var stats = CharacterPlayerStats(peer);
+                var stats = PlayerStatValues(peer);
                 var playerKind = cold ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;
                 if (peer.ElementalAilments.Magnitude(playerKind, at) >= magnitude) continue;
                 ApplyPlayerAilmentsLocked(peer, at, ailments => ailments.Inflict(playerKind, magnitude, .3, at,

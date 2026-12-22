@@ -598,7 +598,7 @@ public static partial class MapHarbinger
                 (int)Math.Round(center.Y + spreadDist * Math.Sin(spreadAngle))));
 
             uint id = await SpawnMonster(player, variety, level, rarity,
-                cell.X, cell.Y, alone: true, unrisen: false, owned: (_, m) => m.Aggro = true);
+                cell.X, cell.Y, alone: true, unrisen: false, bulk: true, owned: (_, m) => m.Aggro = true);
             if (id == 0) continue;
 
             h.Minions.Add(id);
@@ -660,7 +660,7 @@ public static partial class MapHarbinger
         // Empowered Obelisks are immobile totems (LifeMultiplier = 1000, ModelSizeMultiplier = 200) that drop only
         // their HarbingerCurrencyShardsObelisk payout on death.
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal,
-            cell.X, cell.Y, name: null, alone: true, unrisen: false,
+            cell.X, cell.Y, name: null, alone: true, unrisen: false, bulk: true,
             owned: (_, m) => m.NoRewards = true, scripted: true,
             ownedSkills: BuildOwnedSkills(player, variety, level));
         if (id == 0) return;

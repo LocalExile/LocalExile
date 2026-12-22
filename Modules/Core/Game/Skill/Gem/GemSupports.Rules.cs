@@ -781,10 +781,14 @@ public static partial class Game
 
     static IReadOnlyDictionary<uint, int> SupportedStatsNow(Player player, ushort skillId)
     {
-        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker, FinalDictionary: { } final })
+        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker, FinalDictionary: { } final } scope)
         {
+            if (scope.CachedSupportedStats.Stats is { } cached && scope.CachedSupportedStats.SkillId == skillId
+                && ReferenceEquals(scope.CachedSupportedStats.Tracker, tracker))
+                return cached;
             var tracked = new SkillStatMap(final, tracker);
             FillSupportedStats(player, skillId, tracked, tracked.Set, tracked.GetValueOrDefault);
+            scope.CachedSupportedStats = (skillId, tracker, tracked);
             return tracked;
         }
         var playerStats = FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
@@ -1805,13 +1809,28 @@ public static partial class Game
         bool strikeFollowup = gem.WildStrikeFollowupElement is not null;
         if (strikeFollowup) projectile = gem.WildStrikeFollowupElement == GameServer.Core.World.DamageType.Cold;
         if (wildStrike && !strikeFollowup) area ??= false;
-        var tracker = BuildScopeOf(player)?.CurrentTracker;
-        var caster = FinalStatsCopyUntracked(player);
-        IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
-        // Death triggers can release before the next player-stat frame. Read the actual life at damage capture.
+        var buildScope = BuildScopeOf(player);
+        var tracker = buildScope?.CurrentTracker;
+        Dictionary<uint, int> caster;
         bool dead = player.PlayerLife == 0;
-        if (dead && MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) is int whileDead and not 0)
-            caster[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, caster.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
+        int whileDead = dead ? MapModsOf(player)?.Get(Stat.MapPlayerDamageWhileDeadPlusPct) ?? 0 : 0;
+        if (whileDead == 0)
+        {
+            if (buildScope is { Building: true, FinalDictionary: Dictionary<uint, int> buildingFinal })
+                caster = buildingFinal;
+            else if (buildScope is not { Building: true } && CurrentActiveSkills(player) is { } activeSet
+                && FinalPlayerStatMap(player, activeSet) is Dictionary<uint, int> cachedFinal)
+                caster = cachedFinal;
+            else
+                caster = FinalStatsCopyUntracked(player);
+        }
+        else
+        {
+            var copy = FinalStatsCopyUntracked(player);
+            copy[Stat.DamagePlusPct] = ActorScale.Add(Stat.DamagePlusPct, copy.GetValueOrDefault(Stat.DamagePlusPct), whileDead);
+            caster = copy;
+        }
+        IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);

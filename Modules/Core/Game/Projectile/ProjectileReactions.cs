@@ -136,16 +136,17 @@ public static partial class Game
         {
             var final = CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
-            charges.Observe(Get);
-            var step = charges.Step(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
-                player.Walk.Moving(now), InTown(player), random);
+            charges.Observe(final, PlayerStatVersion(player, final));
+            var step = charges.StepWithActiveRules(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
+                player.Walk.Moving(now), InTown(player), random, mineDetonatedRecently: false, channelling: false,
+                activeRules: PlayerActiveEffectRulesOf(player));
             foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (projectile hit)");
             ChargeSideEffectsLocked(player, charges, now);
-            if (ChargePresentationPending(charges)) session.PresentCharges();
+            if (ChargePresentationPending(charges)) session.QueueChargePresentation();
             if (step.CountsChanged)
             {
                 player.Pools = PoolsFor(player, player.Pools.Level); player.ApplyMovementSpeed();
-                session.Enqueue(() => SendChargeStats(player, "projectile hit"));
+                session.QueueChargeStats("projectile hit");
             }
         }
     }

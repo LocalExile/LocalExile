@@ -224,6 +224,7 @@ public static partial class MapEssences
                 changed = true;
             }
             if (!changed && !removed) return;
+            if (changed) InvalidateRemnantAuraRoster(conn.Area);
             if (changed && !CarriesInheritedEssences(boss))
                 boss.Mods = boss.Mods with { AppliedSources = [.. boss.Mods.AppliedSources, CrystalCarrier] };
             SaveInherited(conn.Instance, inh);
