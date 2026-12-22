@@ -321,7 +321,10 @@ public sealed partial class DeepwaterModule
         clearing.Remove(DeepwaterConstants.MapOwner);
         if (!owner && player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) clearing.Add(DeepwaterConstants.MapOwner);
         if (owner && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
-        if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.BoatUnlockedLeagueFlag))
+        bool boatUnlocked;
+        lock (player.Character.LeagueQuestFlags)
+            boatUnlocked = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.BoatUnlockedLeagueFlag);
+        if (!boatUnlocked)
             await SetLeagueQuestFlags(player, [DeepwaterConstants.BoatUnlockedLeagueFlag]);
         // QF 3547 is a session flag (the save drops it): the CollectionChest is targetable while 114 holds items.
         bool stored = ItemsOf(player).Items(DeepwaterExtraction.CollectionRow).Count > 0;

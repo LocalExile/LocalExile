@@ -1460,8 +1460,11 @@ public static partial class Game
             return;
         }
         SelectAccountHideout(player, hideout.AreaId);
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout)
-            || !player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+        bool hasHideoutFlags;
+        lock (player.Character.LeagueQuestFlags)
+            hasHideoutFlags = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout)
+                && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
+        if (!hasHideoutFlags)
             await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
         player.TalkingTo = 0;
         player.InNpcTalk = false;

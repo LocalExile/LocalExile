@@ -106,7 +106,10 @@ public sealed partial class DelveModule
                 if (nearDeposit is { } near && !ps.DiscoveredAudioSent)
                 {
                     ps.DiscoveredAudioSent = true;
-                    if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite)
+                    bool haveMined;
+                    lock (player.Character.LeagueQuestFlags)
+                        haveMined = player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+                    if (!haveMined
                         && NikoFindFirstOreAudio is var (npcRow, audioRow))
                         await p.Send(InstanceNpcs.TextAudio(0, npcRow, audioRow),
                             $"0x01c7 Niko NikoFindFirstOre (NPCs {npcRow}, NPCTextAudio {audioRow})");
@@ -183,8 +186,10 @@ public sealed partial class DelveModule
                 string areaId = opened?.Area.Id ?? player.Layout.Id;
                 int areaLevel = Math.Clamp(opened is { Area.Level: > 0 } ? opened.Area.Level : ServerLevels.AreaLevel(areaId), 1, 100);
                 var mods = global::Game.MapModsOf(player) ?? opened?.Mods ?? MapMods.None;
-                bool guaranteedMinesIntro = areaId == "1_4_3_1"
-                    && !player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+                bool guaranteedMinesIntro = false;
+                if (areaId == "1_4_3_1")
+                    lock (player.Character.LeagueQuestFlags)
+                        guaranteedMinesIntro = !player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
                 if ((!guaranteedMinesIntro && !MapSulphite.Present(player, areaId, mods))
                     || !ClientTables.Has("DelveResourcePerLevel") || !ClientTables.Has("DelveUpgrades"))
                 {
@@ -641,12 +646,16 @@ public sealed partial class DelveModule
             var p = PlayerOf(recipient);
             if (hasPackedWithEnergy) await WorldOf(p).RefreshStats();
             await p.Send(InstanceDelve.SulphiteChanged(before, after), $"Sulphite mined: {before} -> {after} (deposit {deposit.Index + 1})");
-            bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+            bool firstMine;
             var unlockFlags = new List<int>();
-            if (firstMine)
-                unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
-            if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
-                unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
+            lock (recipient.Character.LeagueQuestFlags)
+            {
+                firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+                if (firstMine)
+                    unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
+                if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
+                    unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
+            }
             if (unlockFlags.Count > 0)
                 await SetLeagueQuestFlags(recipient, unlockFlags);
             if (after >= DelveMine.FirstDepthCost && !recipient.Character.HasQuestFlag(NikoEnoughSulphiteFlag))
@@ -663,12 +672,16 @@ public sealed partial class DelveModule
             AtlasKeystoneMechanics.RecordSulphiteVeinMined(recipient);
             var p = PlayerOf(recipient);
             if (hasPackedWithEnergy) await WorldOf(p).RefreshStats();
-            bool firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+            bool firstMine;
             var unlockFlags = new List<int>();
-            if (firstMine)
-                unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
-            if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
-                unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
+            lock (recipient.Character.LeagueQuestFlags)
+            {
+                firstMine = !recipient.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite);
+                if (firstMine)
+                    unlockFlags.Add(Quests.League.NikoHaveMinedSulphite);
+                if (!recipient.Character.LeagueQuestFlags.Contains(Quests.League.DelveSulphiteUnlocked))
+                    unlockFlags.Add(Quests.League.DelveSulphiteUnlocked);
+            }
             if (unlockFlags.Count > 0)
                 await SetLeagueQuestFlags(recipient, unlockFlags);
             var voice = firstMine ? NikoFirstOreFoundAudio : NikoClaimOreAudio;

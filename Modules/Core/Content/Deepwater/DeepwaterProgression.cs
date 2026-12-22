@@ -140,8 +140,11 @@ public static class DeepwaterProgression
 
     static readonly ConditionalWeakTable<Player, HubScene> Scenes = new();
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     /// <summary><c>GameEvents.NpcUsesLeagueFlags</c>: opts all 7 Deepwater NPCs (rows 789–795) into automatic league-flag
     /// <c>NPCTalk</c> filtering, auto-conversations, and <c>LeagueFlagsSet</c> application.</summary>

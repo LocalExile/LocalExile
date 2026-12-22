@@ -167,9 +167,14 @@ public static partial class Game
             // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
             await UpdateQuestObjectStates(player, immediateEffective);
         }
-        if (on && change.Changed.Contains("a6q4-AreaCleared")
-            && !player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked))
-            await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
+        if (on && change.Changed.Contains("a6q4-AreaCleared"))
+        {
+            bool hasLilly;
+            lock (player.Character.LeagueQuestFlags)
+                hasLilly = player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked);
+            if (!hasLilly)
+                await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
+        }
         foreach (uint id in change.Removed)
             await Private(player, async () =>
             {
@@ -250,7 +255,8 @@ public static partial class Game
     public static bool LabyrinthTrialsDone(Player player, int tier, out int done, out int count)
     {
         var trials = LabyrinthTrials.Trials.Where(t => LabyrinthTrials.Tier(t) == tier).ToList();
-        done = trials.Count(t => player.Character.HasQuestFlag(t.Flag) || player.Character.LeagueQuestFlags.Contains(t.LeagueFlag));
+        lock (player.Character.LeagueQuestFlags)
+            done = trials.Count(t => player.Character.HasQuestFlag(t.Flag) || player.Character.LeagueQuestFlags.Contains(t.LeagueFlag));
         count = trials.Count;
         return count > 0 && done == count;
     }

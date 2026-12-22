@@ -56,7 +56,7 @@ public static partial class Game
             var own = player.Character.QuestFlagsSnapshot();
             var client = PlayerQuestFlags(player);
             bool Has(string flag) => Quests.ClientHas(flag, own, client);
-            bool HasLeague(int flag) => player.Character.LeagueQuestFlags.Contains(flag);
+            bool HasLeague(int flag) { lock (player.Character.LeagueQuestFlags) return player.Character.LeagueQuestFlags.Contains(flag); }
             var carried = QuestItems.Carried(items).Select(c => QuestFlagsOf(player, c.Item.Item)).OfType<QuestItemFlags>().ToHashSet();
             (set, clear, var remove) = QuestItems.Sync(QuestItemTypes(player), carried, Has, HasLeague);
             if (removeItems && remove.Count > 0) removed = QuestItems.RemoveAll(items, i => QuestFlagsOf(player, i), remove);
@@ -76,7 +76,7 @@ public static partial class Game
     public static async Task RemoveDoneQuestItemsFromGround(Player player)
     {
         var done = player.Instance.Ground.All().Where(e => QuestFlagsOf(player, e.Item.Item) is { } q
-            && QuestItems.Removed(q, f => ClientHasQuestFlag(player, f), lqf => player.Character.LeagueQuestFlags.Contains(lqf))
+            && QuestItems.Removed(q, f => ClientHasQuestFlag(player, f), lqf => { lock (player.Character.LeagueQuestFlags) return player.Character.LeagueQuestFlags.Contains(lqf); })
             && QuestDropVisibleTo(player, e.Id))
             .Select(e => e.Id).ToList();
         foreach (uint id in done)
@@ -104,7 +104,7 @@ public static partial class Game
         // This character's copy only: in a shared instance another player's quest item is theirs (SharedKills.cs).
         bool onGround = player.Instance.Ground.All().Any(e => e.Item.Item.TypeHash == type.Hash
             && QuestDropVisibleTo(player, e.Id));
-        if (!QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround, lqf => player.Character.LeagueQuestFlags.Contains(lqf)))
+        if (!QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround, lqf => { lock (player.Character.LeagueQuestFlags) return player.Character.LeagueQuestFlags.Contains(lqf); }))
         {
             Console.WriteLine($"[gateway] {remote} {source}: no {type.Name}, the character has one or does not need it");
             return [];
@@ -890,8 +890,12 @@ public static partial class Game
     // the opened state per character, so another player opening the chest in a shared instance does not consume it.
     static string QuestChestOwner(Player player) => CharacterName(player);
 
-    static bool ChestDoneByLeagueFlag(Player player, Quests.ChestRule rule) =>
-        rule.UntilLeagueFlag is int lqf && player.Character.LeagueQuestFlags.Contains(lqf);
+    static bool ChestDoneByLeagueFlag(Player player, Quests.ChestRule rule)
+    {
+        if (rule.UntilLeagueFlag is not int lqf) return false;
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(lqf);
+    }
 
     static bool PersonalChestComplete(Player player, Quests.ChestRule rule) =>
         ChestDoneByLeagueFlag(player, rule)

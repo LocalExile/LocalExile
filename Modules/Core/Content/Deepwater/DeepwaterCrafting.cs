@@ -151,8 +151,11 @@ public static class DeepwaterCrafting
         return (((baseCost * classMul) / 100) * levelMul) / 100;
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     // ---- inventory 105 / 106 validation & C→S 0x010f quick-move ----
 

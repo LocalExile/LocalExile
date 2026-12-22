@@ -33,7 +33,9 @@ internal static class DeepwaterLanterns
     {
         int extra = DeepwaterUpgrades.ExtraLanterns(player);
         if (!voyage) return DeepwaterConstants.BaseLanternCount1x1 + extra;
-        bool more = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.VoyagesEnabledLeagueFlag);
+        bool more;
+        lock (player.Character.LeagueQuestFlags)
+            more = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.VoyagesEnabledLeagueFlag);
         return DeepwaterConstants.BaseLanternCountVoyage + (more ? DeepwaterConstants.VoyagesEnabledExtraLanterns : 0) + extra;
     }
 
@@ -238,7 +240,10 @@ internal static class DeepwaterLanterns
         note = "";
         if (run.Phase != DeepwaterRun.RunPhase.Exploring || player.PlayerLife == 0 || player.Closed || player.LeavingArea)
             return null;
-        if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.AutoLanternsLeagueFlag)) return null;
+        bool autoLanterns;
+        lock (player.Character.LeagueQuestFlags)
+            autoLanterns = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.AutoLanternsLeagueFlag);
+        if (!autoLanterns) return null;
         if (!run.ControlsLanterns(CharacterName(player)) || !ClientHasQuestFlag(player, DeepwaterConstants.LanternController))
             return null;
         lock (run.Gate) if (run.Placed >= run.Total) return null;

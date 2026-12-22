@@ -165,13 +165,21 @@ public static partial class Game
     }
 
     /// <summary>True when the account has unlocked at least one gameplay hideout template (e.g. via Act 2 "Safe and Sound").</summary>
-    public static bool HasUnlockedAnyHideout(Player player) =>
-        AccountUnlockedHideouts(player).Count > 0 || player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts)
-        || player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+    public static bool HasUnlockedAnyHideout(Player player)
+    {
+        if (AccountUnlockedHideouts(player).Count > 0) return true;
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts)
+                || player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+    }
 
     /// <summary>True when the player has a personal hideout available to visit.</summary>
-    public static bool HasPersonalHideout(Player player) =>
-        HomeHideout(player) is not null && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+    public static bool HasPersonalHideout(Player player)
+    {
+        if (HomeHideout(player) is null) return false;
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+    }
 
     /// <summary>Rows (&lt; 128) for S→C 0x01f6 campaign hideout unlock bitmask.</summary>
     public static int[] AccountCampaignHideoutRows(Player player)

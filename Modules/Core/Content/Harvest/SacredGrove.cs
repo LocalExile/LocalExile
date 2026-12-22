@@ -508,7 +508,10 @@ public static class SacredGrove
     public static async Task Enter(Player player)
     {
         if (await Load(player) is not { Grove: { } grove } area) return;
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced))
+        bool introduced;
+        lock (player.Character.LeagueQuestFlags)
+            introduced = player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced);
+        if (!introduced)
             await SetLeagueQuestFlags(player, [Quests.League.HarvestOshabiIntroduced]);
         // The client's HarvestRules ruleset must exist before an Extractor turns targetable: its label looks the ruleset up
         // once and the client crashes without it (live 2026-11-18). The ruleset now comes from the header (0x1d row 105),

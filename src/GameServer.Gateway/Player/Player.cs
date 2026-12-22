@@ -2117,7 +2117,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         var all = new GameServer.Core.World.BlockerSet();
         var forPlayers = nonPlayerBlockers.Count == 0 ? all : new GameServer.Core.World.BlockerSet();
         var forPhasing = phasedBlockers.Count == 0 ? forPlayers : new GameServer.Core.World.BlockerSet();
-        foreach (var (id, b) in _blockers)
+        foreach (var (id, b) in _blockers.OrderBy(static kv => kv.Key))
         {
             if (!IsStandingLocked(id)) continue;
             all.Add(b);

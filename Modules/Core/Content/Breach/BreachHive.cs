@@ -785,7 +785,10 @@ public sealed class BreachHive
                     {
                         await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialHiveCentreSpotted);
                         uint wildId = await EnsureWildAilithAsync(m, hive, portalIn: true);
-                        if (wildId != 0 && !m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete))
+                        bool tutorialDone;
+                        lock (m.Character.LeagueQuestFlags)
+                            tutorialDone = m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete);
+                        if (wildId != 0 && !tutorialDone)
                             await CallNpcFunction(m, wildId, "BeforeFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
                     }
                 }
@@ -1783,7 +1786,10 @@ public sealed class BreachHive
             if (wildId != 0)
             {
                 await CallNpcFunction(m, wildId, "BecomeInteractable");
-                if (!m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete))
+                bool tutorialDone;
+                lock (m.Character.LeagueQuestFlags)
+                    tutorialDone = m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete);
+                if (!tutorialDone)
                 {
                     await CallNpcFunction(m, wildId, "AfterFirstHiveDefeatedComment", FunctionArg.Objects(m.Id));
                     await SetLeagueQuestFlags(m, [BreachHub.LqfTutorialEncounterComplete]);

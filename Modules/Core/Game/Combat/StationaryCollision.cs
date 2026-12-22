@@ -137,7 +137,11 @@ public static class StationaryCollision
         if (!float.IsFinite(rotation) || !float.IsFinite(scale) || scale <= 0f) return null;
         string path = model ?? p.Model ?? "";
         if (path.Length == 0) return null;
-        var hull = Hulls.GetValueOrDefault(path) ?? ServerLevels.ModelHull(path);
+        var hull = Hulls.GetValueOrDefault(path);
+        if (hull is null)
+            hull = ServerLevels.ModelHull(path);
+        else if (rotation != 0f && ServerLevels.ModelHull(path) is { DisableRotation: true })
+            rotation = 0f;
         return hull?.ToHullMask(new PlacedDoodad(path, x, y, rotation, scale, mirrored));
     }
 

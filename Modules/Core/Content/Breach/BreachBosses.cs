@@ -614,7 +614,10 @@ public sealed class BreachBosses
         foreach (var member in members)
         {
             await SetQuestFlags(member, [DefeatedFlag]);
-            if (!member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated))
+            bool defeated;
+            lock (member.Character.LeagueQuestFlags)
+                defeated = member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated);
+            if (!defeated)
                 await SetLeagueQuestFlags(member, [BreachHub.LqfEshAndTulDefeated]);
             await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
             if (MakeWombgift(member, AncientWombgift, state.Level, rng) is { } ancient)

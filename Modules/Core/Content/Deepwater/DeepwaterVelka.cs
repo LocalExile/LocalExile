@@ -249,8 +249,11 @@ public static partial class DeepwaterVelka
         ];
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     static bool Near((int X, int Y) a, (int X, int Y) b, double distance)
     {

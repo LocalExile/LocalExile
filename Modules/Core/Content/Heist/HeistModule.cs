@@ -232,8 +232,11 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.HideoutReady.Add(id, async player =>
         {
-            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin)
-                && !player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub))
+            bool unlocked;
+            lock (player.Character.LeagueQuestFlags)
+                unlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin)
+                    || player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub);
+            if (!unlocked)
                 return;
             if (await WorldOf(PlayerOf(player)).SpawnHideoutStation(HideoutSlot.Small, LockerType, "heist-locker", "Heist Locker") is { } lockerId)
                 _states.GetOrCreateValue(player.Area).Locker = lockerId;
@@ -377,7 +380,10 @@ public sealed partial class HeistModule : IModule
             await PlayerOf(player).Tell("Use the portal at the entrance to leave this Heist.");
             return;
         }
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub))
+        bool visitedHub;
+        lock (player.Character.LeagueQuestFlags)
+            visitedHub = player.Character.LeagueQuestFlags.Contains(Quests.League.HeistVisitedHub);
+        if (!visitedHub)
         {
             await PlayerOf(player).Tell("Use a Rogue's Marker in a town or hideout (Act 6+) to unlock the Rogue Harbour.");
             return;

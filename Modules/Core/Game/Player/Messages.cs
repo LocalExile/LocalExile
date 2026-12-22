@@ -948,7 +948,10 @@ public static partial class Game
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
                     if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
-                    if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                    bool sanctumUnlocked;
+                    lock (player.Character.LeagueQuestFlags)
+                        sanctumUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts);
+                    if (!sanctumUnlocked)
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                         await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "/sanctum");
@@ -972,7 +975,10 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017e World panel Forbidden Sanctum pin");
                 if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
-                if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                bool sanctumUnlocked;
+                lock (player.Character.LeagueQuestFlags)
+                    sanctumUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts);
+                if (!sanctumUnlocked)
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                     await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "World panel Forbidden Sanctum pin");

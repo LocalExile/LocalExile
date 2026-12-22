@@ -326,7 +326,10 @@ public sealed class HeistCacheEncounter
             if (miIdx >= 0)
                 await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, (byte)miIdx), null);
             await ChestAnimations.Open(player, box.Id);
-            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
+            bool foundCoin;
+            lock (player.Character.LeagueQuestFlags)
+                foundCoin = player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin);
+            if (!foundCoin)
                 await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
             if (ramparts) await SetQuestFlags(player, [RampartsCacheFlag]);
         });

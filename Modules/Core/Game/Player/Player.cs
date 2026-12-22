@@ -157,8 +157,14 @@ public static partial class Game
         if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
-        if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
-            await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
+        if (player.Layout.Hash == StashCatalog.MenagerieHub)
+        {
+            bool visited;
+            lock (player.Character.LeagueQuestFlags)
+                visited = player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie);
+            if (!visited)
+                await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
+        }
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
     }
 
@@ -3275,10 +3281,12 @@ public static partial class Game
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
-        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked =
-            player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
-            : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
-            : (2u, 0u, 3u, 2u);
+        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked;
+        lock (player.Character.LeagueQuestFlags)
+            mapDeviceBlocked =
+                player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
+                : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
+                : (2u, 0u, 3u, 2u);
         foreach (var row in InstanceInventories.PlayerDefaults)
         {
             var slot = GameEvents.ResolveInventorySlot(player, row);

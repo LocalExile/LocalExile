@@ -404,21 +404,24 @@ public static class DeepwaterCursedDucats
         if (distinctCount > ActiveSlots) distinctCount = ActiveSlots;
 
         List<int>? lqfSet = null, lqfClear = null;
-        for (int i = 0; i < TotalSocketedLeagueFlags.Length; i++)
+        lock (player.Character.LeagueQuestFlags)
         {
-            int flag = TotalSocketedLeagueFlags[i];
-            bool want = distinctCount >= i + 1;
-            bool has = player.Character.LeagueQuestFlags.Contains(flag);
-            if (want && !has) (lqfSet ??= []).Add(flag);
-            else if (!want && has) (lqfClear ??= []).Add(flag);
-        }
-        for (int i = 0; i < SlotSocketedLeagueFlags.Length; i++)
-        {
-            int flag = SlotSocketedLeagueFlags[i];
-            bool want = (slotMask & (1 << i)) != 0;
-            bool has = player.Character.LeagueQuestFlags.Contains(flag);
-            if (want && !has) (lqfSet ??= []).Add(flag);
-            else if (!want && has) (lqfClear ??= []).Add(flag);
+            for (int i = 0; i < TotalSocketedLeagueFlags.Length; i++)
+            {
+                int flag = TotalSocketedLeagueFlags[i];
+                bool want = distinctCount >= i + 1;
+                bool has = player.Character.LeagueQuestFlags.Contains(flag);
+                if (want && !has) (lqfSet ??= []).Add(flag);
+                else if (!want && has) (lqfClear ??= []).Add(flag);
+            }
+            for (int i = 0; i < SlotSocketedLeagueFlags.Length; i++)
+            {
+                int flag = SlotSocketedLeagueFlags[i];
+                bool want = (slotMask & (1 << i)) != 0;
+                bool has = player.Character.LeagueQuestFlags.Contains(flag);
+                if (want && !has) (lqfSet ??= []).Add(flag);
+                else if (!want && has) (lqfClear ??= []).Add(flag);
+            }
         }
 
         uint carriedMask = 0;
