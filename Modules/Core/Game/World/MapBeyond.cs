@@ -293,18 +293,18 @@ public static partial class MapBeyond
         await area.Gate.WaitAsync();
         try
         {
-            if (area.State is not { Active: true } || player.Closed || player.LeavingArea) return;
-            int versionBefore = area.State.PortalsVersion;
+            if (area.State is not { Active: true } state || player.Closed || player.LeavingArea) return;
+            int versionBefore = state.PortalsVersion;
             bool changed = false;
-            bool kept = false;
+            bool keepAttempted = false;
             try
             {
                 if (IsMonsterRunner(player))
                     changed = await Step(player, area, Math.Clamp(seconds, 0, 1));
                 if (changed)
                 {
+                    keepAttempted = true;
                     Keep(player, area);
-                    kept = true;
                     foreach (var member in Members(player)) await Present(member, area);
                 }
                 else
@@ -313,7 +313,7 @@ public static partial class MapBeyond
             finally
             {
                 // Persist partial mutations if Step incremented PortalsVersion before throwing.
-                if (!kept && area.State.PortalsVersion != versionBefore)
+                if (!keepAttempted && state.PortalsVersion != versionBefore)
                     Keep(player, area);
             }
         }
@@ -342,8 +342,8 @@ public static partial class MapBeyond
                     double own = chance * Math.Max(0, 100 + kill.ChanceFinal) / 100.0;
                     if (own > 0 && (own >= 100 || rng.NextDouble() * 100.0 < own))
                     {
-                        AddOrbAndMerge(player, state, kill.At, radius, rng);
                         changed = true;
+                        AddOrbAndMerge(player, state, kill.At, radius, rng);
                     }
                     int extra = kill.Rarity switch
                     {
@@ -355,8 +355,8 @@ public static partial class MapBeyond
                     {
                         var scatter = (kill.At.X + rng.Next(-InvasionScatter, InvasionScatter + 1),
                             kill.At.Y + rng.Next(-InvasionScatter, InvasionScatter + 1));
-                        AddOrbAndMerge(player, state, scatter, radius, rng);
                         changed = true;
+                        AddOrbAndMerge(player, state, scatter, radius, rng);
                     }
                 }
                 // Discard any kills left in the queue once a boss has spawned.

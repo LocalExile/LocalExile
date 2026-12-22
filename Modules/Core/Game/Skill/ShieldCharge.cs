@@ -182,7 +182,7 @@ public static partial class Game
     internal static void MarkShieldChargeMoveCancel(Player player, int actionToken)
     {
         if (player.Connection.LockstepClient || !ShieldChargeRuns.TryGetValue(player, out var run)
-            || !run.Arrived || run.Interrupted || run.Traveling || player.Paused || player.PlayerLife == 0)
+            || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.Traveling || player.Paused || player.PlayerLife == 0)
             return;
         run.MoveCancelActionToken = actionToken;
     }
@@ -279,7 +279,7 @@ public static partial class Game
         if (!run.Arrived && !run.EndCompleted) run.Interrupted = true;
         if (run.Traveling || run.Percent != 0 || player.Walk.ChargesThrough)
             EndShieldChargeMovement(player, run);
-        if (!isMove || player.Connection.LockstepClient || !run.Arrived || run.Interrupted || wasTraveling)
+        if (!isMove || player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || wasTraveling)
             run.MoveCancelActionToken = 0;
     }
 

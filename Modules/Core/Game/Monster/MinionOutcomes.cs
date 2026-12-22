@@ -578,7 +578,8 @@ public static partial class Game
         && output.At is not null && output.TeleportGroundZ is null
         && output.Target is not null && output.TargetId is not null;
 
-    static byte[]? ProjectMinionOutput(Player player, PlayerMinions.Output output, out byte[][]? actionRecords)
+    static byte[]? ProjectMinionOutput(Player player, PlayerMinions.Output output, out byte[][]? actionRecords,
+        List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pendingSkillSignatures = null)
     {
         actionRecords = null;
         if (output.RemovesObject)
@@ -615,7 +616,7 @@ public static partial class Game
         if (output.Target is not null && output.TargetId is uint id && !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), output.Target)) return null;
         if (output.Kind == PlayerMinions.OutputKind.GolemAction)
         {
-            actionRecords = GolemActionRecords(player, output);
+            actionRecords = GolemActionRecords(player, output, pendingSkillSignatures);
             return actionRecords is null ? null : [.. actionRecords.SelectMany(p => p)];
         }
         if (output.Kind == PlayerMinions.OutputKind.GolemIncoming) return GolemIncomingPresentation(player, output);
@@ -652,6 +653,10 @@ public static partial class Game
         var state = player.Minions;
         List<SpawnedMonster>? survivors = null;
         List<(PlayerMinions.Output Output, uint WorldId)>? batch = null;
+        Dictionary<uint, WorldObject>? targetMap = null;
+        List<WorldObject>? requires = null;
+        List<OutputRecord>? records = null;
+        List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pendingSkillSignatures = null;
         while (true)
         {
             PlayerMinions.Output output;
@@ -675,8 +680,8 @@ public static partial class Game
                 if (batch.Count > 1)
                 {
                     var worldOutput = player.Connection.WorldOutput;
-                    var targetMap = new Dictionary<uint, WorldObject>(batch.Count);
-                    var requires = new List<WorldObject>(batch.Count);
+                    (targetMap ??= new(batch.Count)).Clear();
+                    (requires ??= new(batch.Count)).Clear();
                     for (int i = 0; i < batch.Count; i++)
                     {
                         uint wid = batch[i].WorldId;
@@ -698,36 +703,38 @@ public static partial class Game
                             planningNow = moveFrame.Start;
                         }
                         using var planning = hasMove ? player.BeginPlanningBlockers(planningNow) : null;
-                        var records = new List<OutputRecord>(batch.Count);
+                        (records ??= new(batch.Count)).Clear();
+                        (pendingSkillSignatures ??= []).Clear();
                         int head = 0;
-                        try
+                        while (head < batch.Count && head < state.OutputQueue.Count
+                            && ReferenceEquals(state.OutputQueue[head], batch[head].Output))
                         {
-                            while (head < batch.Count && head < state.OutputQueue.Count
-                                && ReferenceEquals(state.OutputQueue[head], batch[head].Output))
+                            var (item, wid) = batch[head];
+                            var targetObj = targetMap[wid];
+                            byte[]? bytes = ProjectMinionOutput(player, item, out var multi, pendingSkillSignatures);
+                            head++;
+                            if (multi is not null)
                             {
-                                var (item, wid) = batch[head];
-                                var targetObj = targetMap[wid];
-                                byte[]? bytes = ProjectMinionOutput(player, item, out var multi);
-                                head++;
-                                if (multi is not null)
-                                {
-                                    for (int ri = 0; ri < multi.Length; ri++)
-                                        if (multi[ri].Length > 0)
-                                            records.Add(PresentedRecord(targetObj, multi[ri], item.Log));
-                                }
-                                else if (bytes is { Length: > 0 })
-                                {
-                                    records.Add(PresentedRecord(targetObj, bytes, item.Log));
-                                }
+                                for (int ri = 0; ri < multi.Length; ri++)
+                                    if (multi[ri].Length > 0)
+                                        records.Add(PresentedRecord(targetObj, multi[ri], item.Log));
+                            }
+                            else if (bytes is { Length: > 0 })
+                            {
+                                records.Add(PresentedRecord(targetObj, bytes, item.Log));
                             }
                         }
-                        finally
-                        {
-                            DrainOutputPrefix(state.OutputQueue, head);
-                        }
+                        if (head == 0) return null;
+                        DrainOutputPrefix(state.OutputQueue, head);
                         return new([.. records]);
                     });
-                    if (admitted || state.OutputQueue.Count == 0 || !ReferenceEquals(state.OutputQueue[0], batch[0].Output))
+                    if (admitted)
+                    {
+                        CommitMinionSkillSignatures(pendingSkillSignatures);
+                        continue;
+                    }
+                    pendingSkillSignatures?.Clear();
+                    if (state.OutputQueue.Count == 0 || !ReferenceEquals(state.OutputQueue[0], batch[0].Output))
                         continue;
                 }
             }
@@ -795,8 +802,10 @@ public static partial class Game
             {
                 if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
                     || !ReferenceEquals(state.OutputQueue[0], output)) return null;
+                (pendingSkillSignatures ??= []).Clear();
+                var projected = ProjectMinionOutput(player, output, out actionRecords, pendingSkillSignatures);
                 DrainOutputPrefix(state.OutputQueue, 1);
-                return ProjectMinionOutput(player, output, out actionRecords);
+                return projected;
             }
             uint? worldId = output.WorldId ?? (output.Kind switch
             {
@@ -827,8 +836,17 @@ public static partial class Game
                 else await Remove();
             }
             else if (output.Kind is PlayerMinions.OutputKind.GolemAction or PlayerMinions.OutputKind.EnergyShield)
-                await SendWorldRecords(player, output.TargetId!.Value,
-                    () => Project() is null ? null : actionRecords, output.Log);
+            {
+                bool projected = false;
+                await SendWorldRecords(player, output.TargetId!.Value, () =>
+                {
+                    if (Project() is null) return null;
+                    projected = true;
+                    return actionRecords;
+                }, output.Log);
+                if (projected) CommitMinionSkillSignatures(pendingSkillSignatures);
+                else pendingSkillSignatures?.Clear();
+            }
             else if (worldId is uint targetId)
             {
                 if (output.Private) await Private(player, () => SendWorldRecord(player, targetId, [], output.Log, atGate: Project));

@@ -288,11 +288,11 @@ public static partial class Game
         for (int ci = 0; ci < spawned.Count; ci++)
         {
             var corpseAt = spawned[ci].At;
-            foreach (var (id, m) in player.Area.MonstersNear(corpseAt, NecromancerCorpseRadius + maxRadius, now))
+            foreach (var (id, m) in player.Area.MonstersNear(corpseAt, NecromancerCorpseRadius + maxRadius, now, includeNonTargetable: true))
             {
-                if (!seen.Add(id)) continue;
                 if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable) continue;
                 if (Dist(m.Walk.Position(now), corpseAt) > NecromancerCorpseRadius) continue;
+                if (!seen.Add(id)) continue;
                 double beforeChill = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
                 double beforeShock = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
                 var chill = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, 0.5, now,

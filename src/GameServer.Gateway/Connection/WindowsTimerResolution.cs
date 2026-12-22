@@ -23,12 +23,13 @@ public static class WindowsTimerResolution
             // Windows 10 does not recognize IgnoreTimerResolution (0x4); fall back to ExecutionSpeed (0x1) alone.
             bool optedOut = Throttle(ExecutionSpeed | IgnoreTimerResolution);
             uint applied = optedOut ? ExecutionSpeed | IgnoreTimerResolution : 0u;
-            int error = optedOut ? 0 : Marshal.GetLastWin32Error();
+            int firstError = optedOut ? 0 : Marshal.GetLastWin32Error();
+            int fallbackError = 0;
             if (!optedOut)
             {
                 optedOut = Throttle(ExecutionSpeed);
                 if (optedOut) applied = ExecutionSpeed;
-                else error = Marshal.GetLastWin32Error();
+                else fallbackError = Marshal.GetLastWin32Error();
             }
             bool granted = timeBeginPeriod(1) == 0;
             if ((applied != (ExecutionSpeed | IgnoreTimerResolution) || !granted) && !told)
@@ -37,8 +38,8 @@ public static class WindowsTimerResolution
                 string throttling = applied switch
                 {
                     ExecutionSpeed | IgnoreTimerResolution => "power throttling opt-out (EcoQoS + timer)",
-                    ExecutionSpeed => $"power throttling opt-out (EcoQoS only; timer flag refused, error {error})",
-                    _ => $"power throttling opt-out refused (error {error})",
+                    ExecutionSpeed => $"power throttling opt-out (EcoQoS only; combined flag refused, error {firstError})",
+                    _ => $"power throttling opt-out refused (combined error {firstError}, EcoQoS error {fallbackError})",
                 };
                 Console.WriteLine($"[gateway] timer resolution: {(granted ? "1 ms" : "1 ms refused")}, {throttling}");
             }

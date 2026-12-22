@@ -746,7 +746,6 @@ public static partial class Game
             {
                 long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
                 int ran = 0;
-                bool yieldFrame = false;
                 while (Active)
                 {
                     Func<Task> work;
@@ -762,21 +761,13 @@ public static partial class Game
                             break;
                         if (ran > 0 && Player.Frames.Running
                             && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds >= LaterSliceMs)
-                        {
-                            yieldFrame = true;
                             break;
-                        }
                         work = later.Dequeue().Work;
                     }
                     await work();
                     ran++;
                 }
                 if (!Active || Player.Closed || Player.LeavingArea) return;
-                if (yieldFrame && Player.Frames.Running)
-                {
-                    await AreaDelay(Player, 0);
-                    if (!Active || Player.Closed || Player.LeavingArea) return;
-                }
                 lock (later)
                 {
                     if (later.Count == 0 || !Active)
@@ -1048,8 +1039,8 @@ public static partial class Game
                     long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     while (output.Reader.TryRead(out var intent))
                     {
-                        if (!Active) continue;
                         Interlocked.Decrement(ref queuedOutputIntents);
+                        if (!Active) continue;
                         long frameBefore = Player.Frames.Frame;
                         ProjectileOutputGuard.Value = () => Active;
                         try { await intent(); }

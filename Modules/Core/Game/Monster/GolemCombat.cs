@@ -95,12 +95,27 @@ public static partial class Game
         public int BeamEffect;
         public long BeamSecondsBits;
         public ulong BeamStatsHash;
-        public int AreaPlayerCount;
+        public ulong PeersHash;
         public object? SkillsRef;
     }
     static readonly RuleTable<GolemState.Golem, PublishedMinionSkillSignature> PublishedMinionSkillSignatures = new();
 
-    static ulong HashAbilityNativeStats(GolemState.Ability ability)
+    static ulong PeersMembershipHash(Player player)
+    {
+        if (player.Instance is not { } instance) return player.Id;
+        var peers = instance.PlayersSnapshot;
+        if (peers.Length == 0) return player.Id;
+        ulong xor = 0, sum = 0;
+        for (int i = 0; i < peers.Length; i++)
+        {
+            ulong z = MixStatPair(peers[i].Id, 0x517cc1b7);
+            xor ^= z;
+            sum += z;
+        }
+        return xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)peers.Length;
+    }
+
+    static ulong HashAbilityNativeStats(Player player, GolemState.Ability ability)
     {
         ulong xor = 0, sum = 0;
         uint count = 0;
@@ -111,25 +126,44 @@ public static partial class Game
             sum += z;
             count++;
         }
-        foreach (var (key, value) in ability.Stats) AddPair(key, value);
-        foreach (var (key, value) in ability.Attack.InPlaceSkillStats()) AddPair(key, value);
+        bool hasBehaviourVariation = false;
+        foreach (var (key, value) in ability.Stats)
+        {
+            if (key == Stat.SkillBehaviourVariation) hasBehaviourVariation = true;
+            AddPair(key, value);
+        }
+        foreach (var (key, value) in ability.Attack.InPlaceSkillStats())
+        {
+            if (key == Stat.SkillBehaviourVariation) hasBehaviourVariation = true;
+            AddPair(key, value);
+        }
         if (SpectreIncaLaser(ability.Effect)) AddPair(Stat.SkillRepeatCount, 0);
+        if (ability.Effect is EldritchEyeChannel or EldritchEyeBeam)
+        {
+            var varied = WithBehaviourVariation(player, ability.Effect, []);
+            for (int i = 0; i < varied.Count; i++) AddPair(0x4000_0000u ^ varied[i].Item1, varied[i].Item2);
+        }
+        else if (ability.Attack.Projectile is { SpellMortarRow: > 0 } spellMortar && !hasBehaviourVariation)
+        {
+            AddPair(Stat.SkillBehaviourVariation, spellMortar.SpellMortarRow);
+        }
         foreach (var (type, range) in ability.Attack.Damage.Components)
             AddPair(0x8000_0000u + (uint)type * 2u + (ability.Attack.Spell ? 16u : 0u),
                 HashCode.Combine((int)range.Min, (int)range.Max));
         return xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ count;
     }
 
-    static bool ShouldEmitMinionSkills(Player player, GolemState.Golem g, GolemState.Ability skill0, GolemState.Ability? beam)
+    static bool ShouldEmitMinionSkills(Player player, GolemState.Golem g, GolemState.Ability skill0, GolemState.Ability? beam,
+        out PublishedMinionSkillSignature? pendingSignature)
     {
-        int peerCount = player.Instance?.PlayersSnapshot.Length ?? 1;
+        ulong peersHash = PeersMembershipHash(player);
         int publishedCount = beam is null ? 1 : 2;
         long sec0 = BitConverter.DoubleToInt64Bits(skill0.Attack.Seconds);
-        ulong hash0 = HashAbilityNativeStats(skill0);
+        ulong hash0 = HashAbilityNativeStats(player, skill0);
         ushort beamId = beam?.Skill ?? 0;
         int beamEffect = beam?.Effect ?? 0;
         long beamSec = beam is null ? 0 : BitConverter.DoubleToInt64Bits(beam.Attack.Seconds);
-        ulong beamHash = beam is null ? 0 : HashAbilityNativeStats(beam);
+        ulong beamHash = beam is null ? 0 : HashAbilityNativeStats(player, beam);
 
         if (PublishedMinionSkillSignatures.TryGetValue(g, out var prev)
             && prev.Level == g.Monster.Level
@@ -143,10 +177,13 @@ public static partial class Game
             && prev.BeamSecondsBits == beamSec
             && prev.BeamStatsHash == beamHash
             && ReferenceEquals(prev.SkillsRef, g.Skills)
-            && peerCount <= prev.AreaPlayerCount)
+            && prev.PeersHash == peersHash)
+        {
+            pendingSignature = null;
             return false;
+        }
 
-        PublishedMinionSkillSignatures.AddOrUpdate(g, new PublishedMinionSkillSignature
+        pendingSignature = new PublishedMinionSkillSignature
         {
             Level = g.Monster.Level,
             PublishedCount = publishedCount,
@@ -158,10 +195,18 @@ public static partial class Game
             BeamEffect = beamEffect,
             BeamSecondsBits = beamSec,
             BeamStatsHash = beamHash,
-            AreaPlayerCount = peerCount,
+            PeersHash = peersHash,
             SkillsRef = g.Skills,
-        });
+        };
         return true;
+    }
+
+    static void CommitMinionSkillSignatures(List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pending)
+    {
+        if (pending is null || pending.Count == 0) return;
+        for (int i = 0; i < pending.Count; i++)
+            PublishedMinionSkillSignatures.AddOrUpdate(pending[i].Golem, pending[i].Signature);
+        pending.Clear();
     }
 
     const int MaxMinionMoveOrdersPerFrame = 8;
@@ -173,8 +218,9 @@ public static partial class Game
     }
     static readonly RuleTable<Player, MinionMoveBudget> MinionMoveBudgets = new();
 
-    static bool TryConsumeMinionMoveBudget(Player player)
+    static bool HasMinionMoveBudget(Player player)
     {
+        if (!InAreaFrame(player) || !player.Frames.Running) return true;
         var area = player.Area;
         if (area is null) return true;
         var budget = MinionMoveBudgets.GetOrCreateValue(player);
@@ -184,23 +230,36 @@ public static partial class Game
             budget.Frame = area.Frame;
             budget.Used = 0;
         }
-        if (budget.Used >= MaxMinionMoveOrdersPerFrame) return false;
-        budget.Used++;
-        return true;
+        return budget.Used < MaxMinionMoveOrdersPerFrame;
     }
 
-    static List<(uint Id, SpawnedMonster Monster)> SnapshotMonstersNear(GameArea area, (int X, int Y) centre, double radius, double when)
+    static void ConsumeMinionMoveBudget(Player player)
+    {
+        if (!InAreaFrame(player) || !player.Frames.Running) return;
+        var area = player.Area;
+        if (area is null) return;
+        var budget = MinionMoveBudgets.GetOrCreateValue(player);
+        if (!ReferenceEquals(budget.Area, area) || budget.Frame != area.Frame)
+        {
+            budget.Area = area;
+            budget.Frame = area.Frame;
+            budget.Used = 0;
+        }
+        budget.Used++;
+    }
+
+    static List<(uint Id, SpawnedMonster Monster)> SnapshotMonstersNear(GameArea area, (int X, int Y) centre, double radius, double when, bool includeNonTargetable = false)
     {
         var list = new List<(uint Id, SpawnedMonster Monster)>();
-        foreach (var (id, m) in area.MonstersNear(centre, radius + AreaMaxMonsterRadius(area), when))
+        foreach (var (id, m) in area.MonstersNear(centre, radius + AreaMaxMonsterRadius(area), when, includeNonTargetable))
             list.Add((id, m));
         return list;
     }
 
-    static List<(uint Id, SpawnedMonster Monster)> SnapshotMonstersNear(GameArea area, (int X, int Y) centre, double radius)
+    static List<(uint Id, SpawnedMonster Monster)> SnapshotMonstersNear(GameArea area, (int X, int Y) centre, double radius, bool includeNonTargetable = false)
     {
         var list = new List<(uint Id, SpawnedMonster Monster)>();
-        foreach (var (id, m) in area.MonstersNear(centre, radius + AreaMaxMonsterRadius(area)))
+        foreach (var (id, m) in area.MonstersNear(centre, radius + AreaMaxMonsterRadius(area), includeNonTargetable))
             list.Add((id, m));
         return list;
     }
@@ -876,7 +935,8 @@ public static partial class Game
         player.Minions.OutputQueue.Add(new([], $"golem {g.Id:x} uses {ability.Id}", g.Id, m, PlayerMinions.OutputKind.GolemAction, Action: generation));
     }
 
-    static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output)
+    static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output,
+        List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pendingSkillSignatures = null)
     {
         if (output.TargetId is not uint id || OwnedFighter(player, id) is not { } g || !GolemCurrent(player, g)
             || g.Monster.Dead || g.Pending is not { Started: false } pending || pending.Generation != output.Action
@@ -966,8 +1026,13 @@ public static partial class Game
             GolemStartCooldown(g, a, now);
             var chargeAction = InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.Item1, destination.Item2, a.Skill,
                 NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags);
-            if (!ShouldEmitMinionSkills(player, g, a, beam: null))
+            if (!ShouldEmitMinionSkills(player, g, a, beam: null, out var pendingChargeSig))
                 return [chargeAction];
+            if (pendingChargeSig is not null)
+            {
+                if (pendingSkillSignatures is not null) pendingSkillSignatures.Add((g, pendingChargeSig));
+                else PublishedMinionSkillSignatures.AddOrUpdate(g, pendingChargeSig);
+            }
             return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [a]), []), chargeAction];
         }
         if (pending.RepeatIndex == 0)
@@ -995,8 +1060,13 @@ public static partial class Game
                 targetObjectId: beamChannel || pending.Target == 0 ? null : pending.Target);
         var presented = seconds == a.Attack.Seconds ? a : a with { Attack = a.Attack with { Seconds = seconds } };
         var beam = beamChannel ? g.Abilities.FirstOrDefault(skill => skill.Effect == EldritchEyeBeam) : null;
-        if (!ShouldEmitMinionSkills(player, g, presented, beam))
+        if (!ShouldEmitMinionSkills(player, g, presented, beam, out var pendingSig))
             return [action];
+        if (pendingSig is not null)
+        {
+            if (pendingSkillSignatures is not null) pendingSkillSignatures.Add((g, pendingSig));
+            else PublishedMinionSkillSignatures.AddOrUpdate(g, pendingSig);
+        }
         GolemState.Ability[] published = beam is not null ? [presented, beam] : [presented];
         return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, published), []), action];
     }
@@ -1326,15 +1396,15 @@ public static partial class Game
             if (!LockstepTakesMove(from, to)) return;
             if (InAreaFrame(player))
             {
-                if (!TryConsumeMinionMoveBudget(player)) return;
+                if (!HasMinionMoveBudget(player)) return;
+                ConsumeMinionMoveBudget(player);
                 g.NextMove = now + .5;
                 int generation = ++m.ActionGeneration;
                 player.Minions.OutputQueue.Add(new([], null, g.Id, m, Action: generation, At: to, WorldId: g.Id));
                 return;
             }
         }
-        if (!TryConsumeMinionMoveBudget(player)) return;
-        g.NextMove = now + .5;
+        if (!HasMinionMoveBudget(player)) return;
         var saved = m.Walk.Save();
         m.Walk.Order(to.X, to.Y, now);
         if (m.Walk.Destination == from && to != from && fallbackToOwner is { } owner && owner != to && CanStand(owner))
@@ -1344,6 +1414,7 @@ public static partial class Game
         }
         if (m.Walk.Destination == from)
         {
+            g.NextMove = now + .5;
             if (!player.Connection.LockstepClient && m.LastTarget is not null)
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m,
                     Action: ++m.ActionGeneration, WorldId: g.Id));
@@ -1351,6 +1422,14 @@ public static partial class Game
             return;
         }
         var aim = CutToLeg(m, to, now, saved);
+        if (player.Connection.LockstepClient && !LockstepTakesMove(from, aim))
+        {
+            m.Walk.Restore(saved);
+            m.Leg = null;
+            return;
+        }
+        ConsumeMinionMoveBudget(player);
+        g.NextMove = now + .5;
         m.LastTarget = to; int gen = ++m.ActionGeneration;
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(g.Id, from.X, from.Y, aim.X, aim.Y,
             0x2909, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags), null, g.Id, m, Action: gen, WorldId: g.Id));
@@ -1869,7 +1948,7 @@ public static partial class Game
             return;
         var splashAt = target.Walk.Position(now);
         var spread = MinionDamageScale(ability, splash.More, splash.More);
-        foreach (var (id, other) in SnapshotMonstersNear(player.Area, splashAt, splash.Radius, now))
+        foreach (var (id, other) in SnapshotMonstersNear(player.Area, splashAt, splash.Radius, now, includeNonTargetable: true))
             if (id != targetId && other.Hostile && !other.Dead && other.Life > 0
                 && Dist(other.Walk.Position(now), splashAt) <= splash.Radius + LivingCollision.Size(other))
                 ResolveGolemHitLocked(player, fighter, spread, id, other, now, 1, false, fireOnly);
@@ -1987,7 +2066,7 @@ public static partial class Game
             {
                 double contact = pulse.Next;
                 var centre = pulse.Follows ? g.Monster.Walk.Position(contact) : pulse.At;
-                foreach (var (id, m) in SnapshotMonstersNear(player.Area, centre, pulse.Ability.Radius, contact))
+                foreach (var (id, m) in SnapshotMonstersNear(player.Area, centre, pulse.Ability.Radius, contact, includeNonTargetable: true))
                 {
                     if (!m.Hostile || m.Dead || pulse.Once && pulse.Hit.Contains(id)
                         || Dist(m.Walk.Position(contact), centre) > pulse.Ability.Radius + LivingCollision.Size(m)) continue;
@@ -3333,7 +3412,7 @@ public static partial class Game
                 1 + (hazard.NormalDamageIncrease + recentDamageIncrease) / 100.0);
             double deltaDamagePerSecond = hazard.UnitDamagePerSecond * (conditionalMultiplier - normalMultiplier);
             var centre = hazard.Follows ? g.Monster.Walk.Position(now) : hazard.At;
-            foreach (var (id, m) in SnapshotMonstersNear(player.Area, centre, hazard.Radius, now))
+            foreach (var (id, m) in SnapshotMonstersNear(player.Area, centre, hazard.Radius, now, includeNonTargetable: true))
             {
                 if (!m.Hostile || m.Dead || m.Invulnerable || m.NonTargetable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
                 if (hazard.Effect == 5908)

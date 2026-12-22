@@ -1646,7 +1646,19 @@ public static partial class Game
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
                 || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
-        if (immediateAttack && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
+        bool ImmediateAttackReady(out double seconds)
+        {
+            if (!player.Connection.LockstepClient && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                double wbAt = Math.Max(requestedAt, ProjectileWorldTime(player));
+                var wbFrom = player.Walk.Position(wbAt);
+                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, m.Walk.Position(wbAt), use.SkillId, use.Flags);
+                seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom, wbLanding);
+                return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt, seconds);
+            }
+            return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Sequence);
+        }
+        if (immediateAttack && !ImmediateAttackReady(out double immediateAttackSeconds))
         {
             if (shieldCharge && QueueChargeAfterBash(player, use.SkillId, target: use)) return;
             ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
@@ -1854,8 +1866,8 @@ public static partial class Game
         // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
         if (walkedUp && shieldCharge)
         {
-            Interlocked.Exchange(ref startCharge, null)?.Invoke();
-            Acknowledge();
+            if (Acknowledge())
+                Interlocked.Exchange(ref startCharge, null)?.Invoke();
         }
         else if (predictedMovement)
             await Send(player, [], acknowledgement, still: Acknowledge,

@@ -227,15 +227,24 @@ public static partial class Game
     sealed class HoldGraceState
     {
         public int Generation;
+        public int InterruptionGeneration;
+        public int Epoch;
+        public bool Scheduled;
+        public readonly Queue<(ushort Id, byte[] Bytes, bool WalkedUp)> Pending = new();
     }
 
     static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
     const int MaxHoldGraceDefers = 3;
+    const int MaxHoldGracePending = 16;
 
     static void ClearHoldGraceDeferral(Player player)
     {
         if (HoldGraceStates.TryGetValue(player, out var slot))
+        {
             slot.Generation++;
+            slot.Pending.Clear();
+            slot.Scheduled = false;
+        }
     }
 
     public static Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
@@ -330,36 +339,70 @@ public static partial class Game
                     {
                         var slot = HoldGraceStates.GetOrCreateValue(player);
                         int epoch = player.ProjectileEpoch;
-                        int gen = ++slot.Generation;
-                        int nextRetry = holdGraceRetries + 1;
-                        ushort deferredId = id;
-                        byte[] deferredBytes = bytes;
-                        player.HeldMove = null;
-                        AfterAsPlayer(player, left + .001, async p =>
+                        int interruption = player.ActionInterruptionGeneration;
+                        if (slot.Epoch != epoch || slot.InterruptionGeneration != interruption)
                         {
-                            if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
-                                || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
-                                || !HoldGraceStates.TryGetValue(p, out var cur) || cur != slot || cur.Generation != gen)
-                                return;
-                            try
+                            slot.Generation++;
+                            slot.Pending.Clear();
+                            slot.Scheduled = false;
+                            slot.Epoch = epoch;
+                            slot.InterruptionGeneration = interruption;
+                        }
+                        if (slot.Pending.Count >= MaxHoldGracePending)
+                            slot.Pending.Dequeue();
+                        slot.Pending.Enqueue((id, bytes, walkedUp));
+                        player.HeldMove = null;
+                        if (!slot.Scheduled)
+                        {
+                            int gen = ++slot.Generation;
+                            int nextRetry = holdGraceRetries + 1;
+                            slot.Scheduled = true;
+                            AfterAsPlayer(player, left + .001, async p =>
                             {
-                                if (VaalCycloneHolds(p, AreaTime(p))) return;
-                                if (PlayerActionBlocked(p, p.ClockAt(0), AreaTime(p)))
+                                (ushort Id, byte[] Bytes, bool WalkedUp)[] queued;
+                                if (!HoldGraceStates.TryGetValue(p, out var cur) || cur != slot || cur.Generation != gen)
+                                    return;
+                                if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                                    || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                                    || p.ActionInterruptionGeneration != interruption)
                                 {
-                                    if (HoldEndsWithin(p, HoldEndGraceSeconds) is > 0 && nextRetry < MaxHoldGraceDefers)
-                                    {
-                                        await OnClientMessagesCore([(deferredId, deferredBytes)], [], p, 0, walkedUp: false, holdGraceRetries: nextRetry);
-                                        return;
-                                    }
-                                    if (!InstanceProtocol.IsChannelUpdate(deferredId))
-                                        p.HeldMove = deferredId == InstanceProtocol.UseSkillAtLocationId && InstanceProtocol.ReadUseSkillAtLocation(deferredBytes) is var deferredHeld
-                                            && SkillsFor(p).ActionName(deferredHeld.SkillId) == "Move" ? deferredHeld : null;
+                                    cur.Generation++;
+                                    cur.Pending.Clear();
+                                    cur.Scheduled = false;
                                     return;
                                 }
-                                await OnClientMessagesCore([(deferredId, deferredBytes)], [], p, 0, walkedUp: false, holdGraceRetries: nextRetry);
-                            }
-                            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
-                        });
+                                queued = [.. cur.Pending];
+                                cur.Pending.Clear();
+                                cur.Scheduled = false;
+                                if (queued.Length == 0) return;
+                                try
+                                {
+                                    if (VaalCycloneHolds(p, AreaTime(p))) return;
+                                    if (PlayerActionBlocked(p, p.ClockAt(0), AreaTime(p)))
+                                    {
+                                        if (HoldEndsWithin(p, HoldEndGraceSeconds) is > 0 && nextRetry < MaxHoldGraceDefers)
+                                        {
+                                            foreach (var item in queued)
+                                                await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, nextRetry);
+                                            return;
+                                        }
+                                        var last = queued[^1];
+                                        if (!InstanceProtocol.IsChannelUpdate(last.Id))
+                                            p.HeldMove = last.Id == InstanceProtocol.UseSkillAtLocationId && InstanceProtocol.ReadUseSkillAtLocation(last.Bytes) is var deferredHeld
+                                                && SkillsFor(p).ActionName(deferredHeld.SkillId) == "Move" ? deferredHeld : null;
+                                        return;
+                                    }
+                                    foreach (var item in queued)
+                                    {
+                                        if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                                            || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption)
+                                            break;
+                                        await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, nextRetry);
+                                    }
+                                }
+                                catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+                            });
+                        }
                         continue;
                     }
                     ClearHoldGraceDeferral(player);
@@ -740,8 +783,8 @@ public static partial class Game
                     // A walked-up spell's cast: the client's action has run since its walk-up's 0x1ab (StartGroundSpellWalkUp).
                     if (walkedUp)
                     {
-                        Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                        EchoStill();
+                        if (EchoStill())
+                            Interlocked.Exchange(ref startCharge, null)?.Invoke();
                     }
                     else if (predictedMovement)
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>

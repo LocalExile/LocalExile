@@ -3,11 +3,8 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    // The predictive owner has already started this jump. Its positive-sequence 0x1ab only checks the old source
-    // cell and snaps back when it is 92 cells away; 0x1ac alone acknowledges the pending action (07 §6).
-    internal static bool PredictsLeapSlam(Player player, string? effect, ushort sequence) =>
-        !player.Connection.LockstepClient && sequence < 0x8000 && effect == "LeapSlam";
-
+    // The predictive owner has already started this jump or dash. Its positive-sequence 0x1ab only checks the old
+    // source cell and snaps back when it is 92 cells away; 0x1ac alone acknowledges the pending action (07 §6).
     internal static bool PredictsMovementAction(Player player, string? effect, ushort sequence, bool shieldCharge = false) =>
         !player.Connection.LockstepClient && sequence < 0x8000
         && (effect == "LeapSlam" || IsWhirlingBlades(effect) || shieldCharge);

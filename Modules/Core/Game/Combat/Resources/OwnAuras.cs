@@ -469,7 +469,7 @@ public static partial class Game
 
     internal static bool OwnAuraPresentationDirty(Player player)
     {
-        if (player.AuraStatsDirty || player.ReceivedAuras.Count > 0) return true;
+        if (player.AuraStatsDirty || player.ReceivedAuras.Count > 0 || GuardianBlessingTimes.TryGetValue(player, out _)) return true;
         if (!AuraBuffPublishCaches.TryGetValue(player, out var pub) || !pub.Valid) return true;
         if (!ReferenceEquals(pub.Area, player.Area)
             || !ReferenceEquals(pub.StatSourcesRef, player.StatSourcesCache)
@@ -480,6 +480,10 @@ public static partial class Game
             || pub.CanRestore != (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0)
             || pub.Auras.Length != player.Auras.Count)
             return true;
+        if (!AuraReconcileCaches.TryGetValue(player, out var reconcileCache) || reconcileCache.Inputs is null)
+            return true;
+        var currentInputs = AuraReconcileInputs.Capture(player, reconcileCache.Inputs);
+        if (!reconcileCache.Inputs.Matches(currentInputs)) return true;
         if (TemporaryAuraStates.TryGetValue(player, out var temp))
         {
             if (temp.PendingRenewals.Count > 0 || temp.StatsPending) return true;
@@ -506,11 +510,21 @@ public static partial class Game
     static bool ReconcileOwnAurasCore(Player player, bool validateSkills = false)
     {
         bool hadPendingRenewal = TemporaryAuraStates.TryGetValue(player, out var tempBefore)
-            && tempBefore.PendingRenewals.Count > 0;
+            && (tempBefore.PendingRenewals.Count > 0 || tempBefore.StatsPending);
+        bool dirtyBefore = player.AuraStatsDirty;
         int auraCountBefore = player.Auras.Count;
+        AuraCatalog.Aura[]? aurasBefore = auraCountBefore == 0 ? null : [.. player.Auras.Values];
         ExpireTemporaryAuras(player);
         ReconcileGuardianBlessingLocked(player);
-        bool preMutated = hadPendingRenewal || player.Auras.Count != auraCountBefore;
+        bool auraReplaced = false;
+        if (aurasBefore is not null && player.Auras.Count == auraCountBefore)
+        {
+            int i = 0;
+            foreach (var aura in player.Auras.Values)
+                if (aura != aurasBefore[i++]) { auraReplaced = true; break; }
+        }
+        bool preMutated = hadPendingRenewal || player.AuraStatsDirty != dirtyBefore
+            || player.Auras.Count != auraCountBefore || auraReplaced;
         // Raw sources remain live (charges, flasks, temporary buffs and their expiry included).
         // Cache only the lifecycle decision after comparing its complete effective inputs. A full
         // replay bypasses it; module reload discards these connection-weak entries automatically.
@@ -620,7 +634,7 @@ public static partial class Game
         // Flesh and Stone's own area stat widens its proximity radius (FleshAndStoneRadius), and so its ring.
         int fleshAreaPct = auraStats?.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct) ?? 0;
         bool hasPendingRenewals = TemporaryAuraStates.TryGetValue(player, out var tempState)
-            && (tempState.PendingRenewals.Count > 0 || tempState.Active.Count > 0);
+            && (tempState.PendingRenewals.Count > 0 || tempState.StatsPending || tempState.Active.Count > 0);
         FlushTemporaryAuraRenewalsLocked(player);
         var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
         bool buffsMatch = !mutated && !replay && !player.AuraStatsDirty && receivedRecords.Length == 0

@@ -102,7 +102,7 @@ public static partial class Game
         {
             EndFrame = area.Frame + frames,
             OnEnd = _ => { reg.Dispose(); done.TrySetResult(); },
-            OnCancel = reg.Dispose,
+            OnCancel = () => { reg.Dispose(); done.TrySetResult(); },
             Owner = owner,
             Source = source,
         }, area.Frame);

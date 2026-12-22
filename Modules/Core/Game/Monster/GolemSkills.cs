@@ -46,18 +46,17 @@ public static partial class Game
                 {
                     relevant.Add(key);
                 }
-                if (key != Stat.MinionDamagePlusPctPer5Dex)
+                if (name.StartsWith("minion_", StringComparison.Ordinal))
                 {
-                    if (name.StartsWith("minion_", StringComparison.Ordinal))
-                    {
-                        uint mapped = MinionSourceStat(name);
+                    uint mapped = MinionSourceStat(name);
+                    if (key != Stat.MinionDamagePlusPctPer5Dex)
                         mappings.Add((key, mapped));
-                        ownTargets[i] = mapped;
-                    }
-                    else if (key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
-                    {
-                        mappings.Add((key, key));
-                    }
+                    ownTargets[i] = mapped;
+                }
+                else if (key != Stat.MinionDamagePlusPctPer5Dex
+                    && key is Stat.EnergyShieldPlusPctFinalForMinion or Stat.MinionsHaveNoArmourOrEnergyShield)
+                {
+                    mappings.Add((key, key));
                 }
                 if (key is WakenedFuryChance or WakenedFuryMultiplier
                     || name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem")
@@ -164,11 +163,12 @@ public static partial class Game
         public int MonstersVersion = -1;
         public long MotionRevision = -1;
         public int OwnerAurasCount;
+        public ulong OwnerAurasHash;
         public int SharedAurasCount;
         public int PeerCount;
         public int StatBuffsRevision = -1;
         public uint Life, MaxLife, Shield, OwnerLife;
-        public bool Dead, InTown;
+        public bool Dead, InTown, MinionMoving;
         public int Endurance, Frenzy, Power;
         public double BlockedAt, SuppressedAt, LastDevouredCorpseAt, RaisedAdrenalineUntil, UnholyMightUntil;
         public double SummonedAt, FreshMeatUntil, LastShockedEnemyAt;
@@ -1926,9 +1926,23 @@ public static partial class Game
         int cPwr = golem.CombatCharges?.Held(ChargeType.Power) ?? 0;
         var ownerCell = player.Walk.Position(now);
         var minionCell = mBody.Walk.Position(now);
+        bool minionMoving = mBody.Walk.Moving(now);
         bool inTownNow = InTown(player);
+        ulong ownerAurasHash = 0;
+        if (player.Auras.Count > 0)
+        {
+            ulong xor = 0, sum = 0;
+            foreach (var aura in player.Auras.Values)
+            {
+                ulong z = MixStatPair(aura.SkillId, (int)aura.Buff);
+                xor ^= z;
+                sum += z;
+            }
+            ownerAurasHash = xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)player.Auras.Count;
+        }
         var fast = GolemRefreshFastCaches.GetOrCreateValue(golem);
-        if (!ReferenceEquals(fast.Area, area))
+        if (!ReferenceEquals(fast.Area, area) || fast.OwnerBuffRows is null || fast.OwnerBuffRows.Detached
+            || fast.MinionBuffRows is null || fast.MinionBuffRows.Detached)
         {
             fast.Area = area;
             fast.OwnerBuffRows = area.Buffs.ObserveRows(player.Id);
@@ -1937,7 +1951,10 @@ public static partial class Game
         }
         long ownerBuffVersion = fast.OwnerBuffRows!.Version;
         long minionBuffVersion = fast.MinionBuffRows!.Version;
-        if (golem.InputHash != 0 && fast.InputHash == golem.InputHash
+        // Bypass the fast cache in co-op (peer positions/life/SharedAuras can change independently) or when
+        // the minion carries animated equipment (item references can swap without changing EquipCount).
+        if (peerCount == 1 && golem.Equipment.Count == 0
+            && golem.InputHash != 0 && fast.InputHash == golem.InputHash
             && fast.Frame == area.Frame
             && SameDouble(fast.Now, now)
             && fast.StatVersion == statVersion
@@ -1947,12 +1964,14 @@ public static partial class Game
             && fast.OwnerBuffVersion == ownerBuffVersion
             && fast.MinionBuffVersion == minionBuffVersion
             && fast.OwnerAurasCount == player.Auras.Count
+            && fast.OwnerAurasHash == ownerAurasHash
             && fast.SharedAurasCount == player.SharedAuras.Count
             && fast.PeerCount == peerCount
             && fast.StatBuffsRevision == statBuffsRevision
             && fast.Life == mBody.Life && fast.MaxLife == mBody.MaxLife
             && fast.Shield == golem.Shield && fast.Dead == mBody.Dead
             && fast.OwnerLife == player.PlayerLife && fast.InTown == inTownNow
+            && fast.MinionMoving == minionMoving
             && fast.Endurance == cEnd && fast.Frenzy == cFrz && fast.Power == cPwr
             && SameDouble(fast.BlockedAt, golem.BlockedAt)
             && SameDouble(fast.SuppressedAt, golem.SuppressedAt)
@@ -2132,12 +2151,14 @@ public static partial class Game
             fast.OwnerBuffVersion = fast.OwnerBuffRows!.Version;
             fast.MinionBuffVersion = fast.MinionBuffRows!.Version;
             fast.OwnerAurasCount = player.Auras.Count;
+            fast.OwnerAurasHash = ownerAurasHash;
             fast.SharedAurasCount = player.SharedAuras.Count;
             fast.PeerCount = peerCount;
             fast.StatBuffsRevision = MinionStatBuffSets.TryGetValue(golem, out var sbAfter) ? sbAfter.Revision : -1;
             fast.Life = mBody.Life; fast.MaxLife = mBody.MaxLife;
             fast.Shield = golem.Shield; fast.Dead = mBody.Dead;
             fast.OwnerLife = player.PlayerLife; fast.InTown = inTownNow;
+            fast.MinionMoving = minionMoving;
             fast.Endurance = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
             fast.Frenzy = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
             fast.Power = golem.CombatCharges?.Held(ChargeType.Power) ?? 0;

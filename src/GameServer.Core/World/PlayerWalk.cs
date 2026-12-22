@@ -375,15 +375,13 @@ public sealed class PlayerWalk
     /// at the new pace, at once (a held walk when its hold ends), and the following segments are set up at the new speed.</summary>
     public void SetSpeed(double speed, double now)
     {
-        if (speed <= 0) throw new ArgumentOutOfRangeException(nameof(speed));
+        if (!(speed > 0) || !double.IsFinite(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
         if (Math.Abs(speed - _speed) < 1e-9) return;
-        SetSpeedCore(speed, now, forceRelay: false);
+        SetSpeedCore(speed, now);
     }
 
-    private void SetSpeedCore(double speed, double now, bool forceRelay)
+    private void SetSpeedCore(double speed, double now)
     {
-        if (speed <= 0) throw new ArgumentOutOfRangeException(nameof(speed));
-        _ = forceRelay;
         _speed = speed;
         // A slide keeps its own time: the walking speed is not what carries it.
         if (Slides) return;
@@ -437,7 +435,7 @@ public sealed class PlayerWalk
     /// walking actor for every stats message that names a movement stat, changed or not (its stat listener 0x141ea3840
     /// runs the active MoveTo's piece again, 0x141e81de0 → 0x141e37740): the straight line from here to the waypoint can
     /// step sideways at another cell than the line from where the piece began.</summary>
-    public void Relay(double now) => SetSpeedCore(_speed, now, forceRelay: true);
+    public void Relay(double now) => SetSpeedCore(_speed, now);
 
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
     public (int X, int Y) Position(double now) =>

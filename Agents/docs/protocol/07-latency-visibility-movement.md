@@ -524,11 +524,12 @@ Review of retail Predictive behavior supports player-first corrections associate
 not establish a universal trigger or selection radius. It does not prove that every recovery is a standalone 0x1d1 followed
 by 0x128. The [build contract manifest](../re/tooling.md#network-contract-evidence) pins the native branch.
 
-The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby hostile
-monster (excluding allied minions and companions via `LivingCollision.PlayerPassesThrough` in both `landing` and
-`!landing` scans) and omits the player, to avoid correcting the player to an inaccurate server estimate. `/oos`, recovery
-and the other resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave
-alone; restoring player-first snapshots requires validating the server's player estimate as well.
+The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby monster
+(excluding allied minions and companions via `LivingCollision.PlayerPassesThrough` in both `landing` and `!landing`
+scans; `landing` additionally filters to `!m.Hostile` exclusions, i.e., hostile living blockers only) and omits the
+player, to avoid correcting the player to an inaccurate server estimate. `/oos`, recovery and the other resync callers
+use that substitution. It can move monsters that the native thresholded snapshot would leave alone; restoring
+player-first snapshots requires validating the server's player estimate as well.
 
 After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7. It ends
 their server walks on the transmitted cells because the client clears its partial steps there. The check includes
