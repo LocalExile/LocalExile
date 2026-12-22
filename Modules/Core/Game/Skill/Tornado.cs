@@ -354,20 +354,45 @@ public static partial class Game
 
             var stats = CharacterPlayerStats(Player);
             var rng = contact.Projectile.RandomSource;
-            var addedFire = FlameWallAddedFire(contact.Projectile);
-            if (!addedFire.IsZero)
-                shot = shot.Against(false, 0, false, false, false, false,
-                    contact: new TargetContact { AddedFire = addedFire }, areaContact: false, random: rng);
+            // Also resolves the contact's random-element gains, as for a target in no particular state.
+            shot = shot.Against(false, 0, false, false, false, false,
+                contact: new TargetContact { AddedFire = FlameWallAddedFire(contact.Projectile) },
+                areaContact: contact.IsArea, random: rng);
             double more = contact.Multiplier;
             if (shot.FreezingPulseFalloff)
                 more *= 1 - FreezingPulseFlightProgress(contact.Projectile) * .5;
-            var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
-                .Hit(shot.Hit).Scale(more).Roll(rng);
+            // The absorbed hit takes the projectile's per-hit damage rolls and exerted damage multiplier. It is not the whole
+            // hit on an enemy: what that hit changes by the enemy's state is never applied here.
+            var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            baseHit = ProjectileChainChaos(baseHit, stats, contact.Projectile.CompletedChains);
+            var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
+                .Hit(baseHit).Scale(more);
+            bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
+            int warcries = !exertedAttack ? 0
+                : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);
+            // A Rampage shot is its daemon's hit, which takes none of the player's damage rolls (RampageOwnedDamage).
+            // The default modifiers are the plain range roll.
+            bool daemonShot = shot.RampageEpoch is not null;
+            var damageRoll = daemonShot ? default : WithExertedAttackRollModifiers(HitRollsFor(stats).WithoutDamageScaling()
+                    .ForSkill(name => shot.SkillStats.GetValueOrDefault(name), shot.Spell,
+                        finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
+                        elementalSkill: IsElementalSkill(Player, shot.Effect), effectId: SkillsFor(Player).EffectId(shot.Effect),
+                        area: contact.IsArea),
+                    shot.IntimidatingCryExerted,
+                    shot.CriticalRoll?.MirageWarcryExerted == true ? Math.Max(1, warcries) : warcries, stats, shot.SkillStats)
+                .ForWeapon(shot.WeaponLocal);
+            long criticalDoubleDamage = daemonShot ? 0 : HitRollModifiers.CriticalDoubleDamageOf(stats, shot.SkillStats);
+            var packet = damageRoll.RollBeforeCritical(hit, rng, criticalDoubleDamage, out var lightningLuck);
+            if (exertedAttack && shot.CriticalRoll?.MirageWarcryExerted != true)
+                packet = WithExertedAttackDamage(packet, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
+                    shot.RallyingDamage, stats, ambush: shot.CriticalRoll?.AmbushExerted == true);
             bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            packet = damageRoll.CompleteCriticalMultiplier(packet, rng, critical, criticalDoubleDamage, lightningLuck);
             packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);
             if (critical)
-                packet = packet.Scale(BifurcatedCriticalMultiplier(Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
+                packet = packet.Scale(BifurcatedCriticalMultiplier(shot.NoExtraCriticalDamage ? 100
+                    : Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
             orb.Absorbed = orb.Absorbed.Add(packet.Scale(orb.Absorb / 100d));
             orb.Hits++;
             if (ServerTrace.Projectiles)
