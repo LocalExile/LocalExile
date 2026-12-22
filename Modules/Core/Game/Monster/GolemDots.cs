@@ -633,19 +633,28 @@ public static partial class Game
         ShowGolemIgniteLocked(player, golem, attacker, now);
     }
 
+    // The Mercenary's damage over time tick (StepCompanionDotsLocked) burns it and shows the buff.
+    static void AddCompanionIgniteLocked(SpawnedMonster companion, uint attacker, double now, double damagePerSecond, double seconds)
+    {
+        if (!companion.Ignites.Add(now, damagePerSecond, seconds)) return;
+        companion.Ignites.BuffSource = attacker;
+        if (CompanionEvents.TryGetValue(companion, out var events)) events.Record(StatConditions.BeenIgnited, now);
+    }
+
     /// <summary>Applies damaging ailments from an accepted hostile contact to the golem.</summary>
     public static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now, double damagingAilmentFactor = 1,
-        double hitCriticalMultiplier = 1.3) => GolemHostileAilmentsLocked(player, golem, attacker, source, rolled,
+        double hitCriticalMultiplier = 1.3) => AllyHostileAilmentsLocked(player, golem, golem.Monster, attacker, source, rolled,
             critical, attack, now, MergeMonsterModAilments(default, source), damagingAilmentFactor, hitCriticalMultiplier,
             suppressedRecently: MinionBlockRecent(golem.SuppressedAt, now));
 
-    static void GolemHostileAilmentsLocked(Player player, GolemState.Golem golem, uint attacker,
+    // A Mercenary (no golem) takes only the ignite: its hits have no damaging ailments of their own.
+    static void AllyHostileAilmentsLocked(Player player, GolemState.Golem? golem, SpawnedMonster target, uint attacker,
         SpawnedMonster source, DamagePacket rolled, bool critical, bool attack, double now,
         PlayerElementalAilments.HitSettings ailments, double damagingAilmentFactor, double hitCriticalMultiplier,
-        bool spellHit = false, MonsterAttack? skill = null, bool melee = false, bool suppressedRecently = false)
+        bool spellHit = false, MonsterAttack? skill = null, bool melee = false, bool suppressedRecently = false,
+        bool igniteOnly = false)
     {
-        var target = golem.Monster;
         var effects = source.Effects;
         int Skill(uint stat) => ailments.SourceStats?.Invoke(stat) ?? 0;
         int Get(uint stat) => ailments.SourceStat(stat);
@@ -660,7 +669,7 @@ public static partial class Game
         if (Get(Stat.KeystoneElementalOverload) != 0) critical = false;
         if (!critical && Get(Stat.KeystoneAilmentCrit) != 0) return;
         double physical = baseHit[DamageType.Physical].Min;
-        bool elementalImmune = GolemElementalImmune(golem);
+        bool elementalImmune = golem is not null && GolemElementalImmune(golem);
 
         // The hit already carries the source's generic and hit-type damage.
         // Add only ailment modifiers, with critical bonuses in the DoT multiplier.
@@ -722,10 +731,13 @@ public static partial class Game
                 if (seconds > 0)
                 {
                     bool doubled = RandomRolls.Chance(Get(Stat.IgniteDamagePlus100PctFinalChance), 100, random);
-                    AddGolemIgniteLocked(player, golem, attacker, now, ignite.DamagePerSecond * (doubled ? 2 : 1), seconds);
+                    double damagePerSecond = ignite.DamagePerSecond * (doubled ? 2 : 1);
+                    if (golem is not null) AddGolemIgniteLocked(player, golem, attacker, now, damagePerSecond, seconds);
+                    else AddCompanionIgniteLocked(target, attacker, now, damagePerSecond, seconds);
                 }
             }
         }
+        if (igniteOnly || golem is null) return;
 
         int bleedChance = Math.Max(skill?.AlwaysBleedsOnHit == true || Get(Stat.GlobalBleedOnHit) != 0 ? 100 : 0,
             attack ? Get(Stat.BleedOnHitWithAttacksPct) : 0);

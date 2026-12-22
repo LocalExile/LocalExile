@@ -39,8 +39,15 @@ public static partial class Game
     };
 
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
-        bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null) =>
-        ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
+        bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null)
+    {
+        // Without a source this is a world spell's hit (a shrine's, a strongbox's, an encounter's).
+        if (source is null && !blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player)
+            && AilmentBearerLocked(player, player.Id, player.Walk.Position(now)) is { } bearer)
+            RedirectHitAilmentsLocked(player, bearer, null, null, null, baseHit, baseHit, critical);
+        else
+            ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
+    }
 
     internal static bool BlockedByCursedEnemyAilmentImmunity(SpawnedMonster attacker,
         IReadOnlyDictionary<uint, int> playerStats, double now) =>

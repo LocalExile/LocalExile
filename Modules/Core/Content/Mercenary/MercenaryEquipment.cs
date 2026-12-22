@@ -1221,6 +1221,7 @@ public static class MercenaryEquipment
             if (equipRow == PlayerInventories.Gloves)
                 AddLocalStat(stats, item, Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou);
             AddLocalStat(stats, item, Stat.LocalNearbyEnemiesBasePhysicalDamagePctToConvertToFire);
+            AddLocalStat(stats, item, Stat.LocalDisplayYouGetElementalAilmentsInsteadOfAllies);
             if (!hasActionSpeedFloorAura
                 && ItemModStats.LocalValue(item, Program.Items.Mods, Stat.LocalDisplayNearbyAlliesActionSpeedCannotBeReducedBelowBase) != 0)
                 hasActionSpeedFloorAura = true;

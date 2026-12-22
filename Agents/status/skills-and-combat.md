@@ -1281,6 +1281,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mercenary duels: Wrath adds flat lightning to attacks; Divine Ire converts once, channels ten stages and releases;
   Conflagration arrows detonate nearby with spread scaling and supported extra arrows (not checked live).
 - Garb of the Ephemeral's ally action-speed floor reaches players, minions, Mercenaries and Animate Guardians.
+- Sign of the Sin Eater moves the elemental ailments of hits on allies within 6 metres to its wearer, a player,
+  Mercenary or Animate Guardian (`AilmentRedirectAura.cs`).
+  Checked live 2026-12-23 for chill: a player takes it for their minions, and an Animate Guardian keeps it off them.
+  The chill on the Guardian itself, Mercenary wearers, party members and the other ailments are not checked live.
 - Player ailment and debuff icons (ignite, chill, freeze, shock, scorch, brittle, sap, impale, blind) show with their
   durations (not checked live; `PlayerElementalAilments.cs`, `RuleAilments.cs`).
 - Delirium `AfflictionSplit*` monster grants resolve their native `AfflictionSplitDemons` varieties via

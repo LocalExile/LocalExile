@@ -6661,21 +6661,8 @@ public static partial class Game
         TrimLeechLocked(player);
         // The enemy must already be bleeding or have the required stacks before this hit applies its own.
         int conditionalMaim = blocked ? 0 : ConditionalMonsterMaimChance(player, a, m.Effects, now);
-        var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
-        if (attackHit)
-            incomingAilments = incomingAilments with
-            {
-                Attack = true,
-                IgniteChance = ActorScale.Saturate((long)incomingAilments.IgniteChance
-                    + incomingAilments.SourceStat(Stat.AttackIgniteChancePct)),
-            };
         // Snapshot before this hit applies freeze or takes the victim across the low-life threshold.
-        if (incomingAilments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
-            && CriticalOnLowLife((uint)lifeBefore, player.PlayerMaxLife, stats))
-            incomingAilments = incomingAilments with { ShockChance = 100 };
-        else if (spellHit && incomingAilments.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct) is int frozenShockChance and not 0
-            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
-            incomingAilments = incomingAilments with { ShockChance = ActorScale.Saturate((long)incomingAilments.ShockChance + frozenShockChance) };
+        var incomingAilments = IncomingHitAilments(player, m, a, (uint)lifeBefore, stats, now);
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
         if (preventDamagingAilments) incomingAilments = incomingAilments with { NeverIgnite = true };
@@ -6686,7 +6673,11 @@ public static partial class Game
         // Retail PoE: suppressing a spell also reduces damaging ailments (ignite, bleed, poison) inflicted by that hit.
         double suppressionAilmentFactor = suppressed ? Math.Max(0, 100.0 - Math.Max(0, suppression.Effect)) / 100.0 : 1.0;
         var ailmentBaseHit = suppressionAilmentFactor < 1 ? dotBaseHit.Scale(suppressionAilmentFactor) : dotBaseHit;
-        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now)
+        if (m.Hostile && !blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player)
+            && AilmentBearerLocked(player, player.Id, here) is { } bearer)
+            RedirectHitAilmentsLocked(player, bearer, id, m, a, PlayerDamageTaken.Landed(rolled, StatOf, avoided), dotBaseHit,
+                monsterCritical);
+        else if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now)
             && !MonsterSuppressedByLinkBeamLocked(player, m, stats, now)
             && CanInflictAilmentFromSpellHit(suppressed, stats))
         {
@@ -7085,6 +7076,26 @@ public static partial class Game
         // Retail PoE 3.29: Cast when Stunned Support triggers "when Stunned or when you Block a Stunning Hit".
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds, stunnedNearby);
+    }
+
+    // What a monster's hit can inflict on the player, from the state they were in before it.
+    static PlayerElementalAilments.HitSettings IncomingHitAilments(Player player, SpawnedMonster m, MonsterAttack a,
+        uint lifeBefore, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        var ailments = MergeMonsterModAilments(a.Ailments, m);
+        if (!a.Spell && !a.Secondary)
+            ailments = ailments with
+            {
+                Attack = true,
+                IgniteChance = ActorScale.Saturate((long)ailments.IgniteChance + ailments.SourceStat(Stat.AttackIgniteChancePct)),
+            };
+        if (ailments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
+            && CriticalOnLowLife(lifeBefore, player.PlayerMaxLife, stats))
+            return ailments with { ShockChance = 100 };
+        if (a.Spell && !a.Secondary && ailments.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct) is int frozenShockChance and not 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
+            return ailments with { ShockChance = ActorScale.Saturate((long)ailments.ShockChance + frozenShockChance) };
+        return ailments;
     }
 
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, SpawnedMonster m) =>
