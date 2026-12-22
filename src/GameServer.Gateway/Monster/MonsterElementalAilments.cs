@@ -515,6 +515,11 @@ public sealed class MonsterElementalAilments
     public Effect? SpreadingCopy(Kind kind, double now) => ProliferatedCopiesSpread && spread.TryGetValue(kind, out var copy)
         && copy is { Spread: > 0, Holder: not null } && copy.From <= now ? copy : null;
 
+    /// <summary>The same for the strongest chill copy that increases cold damage taken, which a stronger ordinary one can
+    /// cover.</summary>
+    public Effect? SpreadingColdTakenCopy(double now) => ProliferatedCopiesSpread
+        && coldTakenSpread is { Spread: > 0, Holder: not null } copy && copy.From <= now ? copy : null;
+
     /// <summary>When true, a proliferated chill, freeze or shock keeps its source's radius and spreads on in turn (enemy 1
     /// to 2, then 2 to 3...); it still ends with the first one. False is the game's: a copy does not spread again.</summary>
     public static bool ProliferatedCopiesSpread { get; set; }
@@ -526,15 +531,17 @@ public sealed class MonsterElementalAilments
         Proliferated(kind, source, target, source is { ColdTaken: true } ? source : null);
 
     public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken) =>
-        Proliferated(kind, source, target, coldTaken, holder: null);
+        Proliferated(kind, source, target, coldTaken, holder: null, coldHolder: null);
 
     /// <param name="holder">Whose ailment <paramref name="source"/> is (<see cref="Effect.Holder"/>).</param>
-    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder)
+    /// <param name="coldHolder">Whose <paramref name="coldTaken"/> is.</param>
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder, object? coldHolder)
     {
         bool applies = source is not null && !Immune(kind, target);
         if (applies) spread[kind] = source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0, Holder = holder };
         else spread.Remove(kind);
-        if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
+        if (kind == Kind.Chill) coldTakenSpread = !applies || coldTaken is null || !ProliferatedCopiesSpread ? applies ? coldTaken : null
+            : coldTaken with { Holder = coldHolder };
     }
 
     internal static double ChillBaseSeconds => !Quantities.HasOverrides ? 2 : Math.Max(0, Quantities.Constant("chill_duration_seconds", 2));
