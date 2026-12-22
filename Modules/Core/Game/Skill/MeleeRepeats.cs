@@ -96,7 +96,7 @@ public static partial class Game
                 foreach (var (id, target) in player.Area.MonstersNear(here, reach))
                 {
                     if (!target.Hostile || target.Dead || target.Life == 0 || target.OwnerId is not null || target.WorldHidden
-                        || !MonsterFlight.IsMeleeReachable(target)) continue;
+                        || target.NonTargetable || !MonsterFlight.IsMeleeReachable(target)) continue;
                     var at = target.Walk.Position(now);
                     if (!SwingInReach(player, target, here, at, reach)) continue;
                     var effects = target.Effects;

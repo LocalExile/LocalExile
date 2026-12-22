@@ -48,7 +48,7 @@ public static class MonsterKits
         bool IsNovaProjectile,
         int ChancePct = 100);
 
-    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, byte Level, int FilterVersion, int ComboVersion), CachedKit>> Cache = new();
+    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, byte Level, int FilterVersion, int ComboVersion, long CooldownVersion), CachedKit>> Cache = new();
 
     const int EyeSpawnerFleshCall = 3070;
 
@@ -113,8 +113,9 @@ public static class MonsterKits
     public static CachedKit TemplateFor(Player player, MonsterCatalog.Variety variety, byte level)
     {
         var catalog = SkillsFor(player);
-        var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, byte, int, int), CachedKit>());
-        var key = (variety.Row, level, MonsterKitHooks.EffectFilterVersion, MonsterKitHooks.ComboProviderVersion);
+        var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, byte, int, int, long), CachedKit>());
+        var key = (variety.Row, level, MonsterKitHooks.EffectFilterVersion, MonsterKitHooks.ComboProviderVersion,
+            SkillCatalog.CooldownHookRevision);
         return map.GetOrAdd(key, _ => BuildTemplate(player, catalog, variety, level));
     }
 

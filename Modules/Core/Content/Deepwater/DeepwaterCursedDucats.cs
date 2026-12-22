@@ -404,21 +404,24 @@ public static class DeepwaterCursedDucats
         if (distinctCount > ActiveSlots) distinctCount = ActiveSlots;
 
         List<int>? lqfSet = null, lqfClear = null;
-        for (int i = 0; i < TotalSocketedLeagueFlags.Length; i++)
+        lock (player.Character.LeagueQuestFlags)
         {
-            int flag = TotalSocketedLeagueFlags[i];
-            bool want = distinctCount >= i + 1;
-            bool has = player.Character.LeagueQuestFlags.Contains(flag);
-            if (want && !has) (lqfSet ??= []).Add(flag);
-            else if (!want && has) (lqfClear ??= []).Add(flag);
-        }
-        for (int i = 0; i < SlotSocketedLeagueFlags.Length; i++)
-        {
-            int flag = SlotSocketedLeagueFlags[i];
-            bool want = (slotMask & (1 << i)) != 0;
-            bool has = player.Character.LeagueQuestFlags.Contains(flag);
-            if (want && !has) (lqfSet ??= []).Add(flag);
-            else if (!want && has) (lqfClear ??= []).Add(flag);
+            for (int i = 0; i < TotalSocketedLeagueFlags.Length; i++)
+            {
+                int flag = TotalSocketedLeagueFlags[i];
+                bool want = distinctCount >= i + 1;
+                bool has = player.Character.LeagueQuestFlags.Contains(flag);
+                if (want && !has) (lqfSet ??= []).Add(flag);
+                else if (!want && has) (lqfClear ??= []).Add(flag);
+            }
+            for (int i = 0; i < SlotSocketedLeagueFlags.Length; i++)
+            {
+                int flag = SlotSocketedLeagueFlags[i];
+                bool want = (slotMask & (1 << i)) != 0;
+                bool has = player.Character.LeagueQuestFlags.Contains(flag);
+                if (want && !has) (lqfSet ??= []).Add(flag);
+                else if (!want && has) (lqfClear ??= []).Add(flag);
+            }
         }
 
         uint carriedMask = 0;
@@ -635,8 +638,12 @@ public static class DeepwaterCursedDucats
     // ---- Drop logic for the 5 non-Velka Cursed Ducats + immediate LQF 1905–1909 unlock ----
 
     /// <summary>Whether this connection's league has already unlocked the given Cursed Ducat flag.</summary>
-    public static bool HasUnlocked(Player player, int unlockLeagueFlag) =>
-        unlockLeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(unlockLeagueFlag);
+    public static bool HasUnlocked(Player player, int unlockLeagueFlag)
+    {
+        if (unlockLeagueFlag <= 0) return false;
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(unlockLeagueFlag);
+    }
 
     /// <summary>Returns the <c>DeepwaterCursedDucats.Id</c> dropped by this monster variety and rarity, or <c>-1</c> if
     /// none (0-alloc hot-path filter):
@@ -678,7 +685,10 @@ public static class DeepwaterCursedDucats
             : ChanceSetting(RareDropChanceSetting, 25);
         if (chance <= 0 || (chance < 100 && AreaRng(player).Next(100) >= chance)) return;
 
-        if (HardcoreProgressBlocked(player) || !player.Character.LeagueQuestFlags.Add(info.UnlockLeagueFlag)) return;
+        if (HardcoreProgressBlocked(player)) return;
+        bool added;
+        lock (player.Character.LeagueQuestFlags) added = player.Character.LeagueQuestFlags.Add(info.UnlockLeagueFlag);
+        if (!added) return;
 
         PersonalStashOf(player).ChangeLeagueQuestFlags([info.UnlockLeagueFlag], true);
         roll.Items.Add(info.ItemId);
@@ -690,7 +700,9 @@ public static class DeepwaterCursedDucats
             {
                 try
                 {
-                    List<int> all = [.. player.Character.LeagueQuestFlags.Order()];
+                    List<int> all;
+                    lock (player.Character.LeagueQuestFlags)
+                        all = [.. player.Character.LeagueQuestFlags.Order()];
                     if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
                         await global::Game.SendWorldRecord(player, player.Id,
                             InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(all)),

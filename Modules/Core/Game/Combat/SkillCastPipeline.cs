@@ -765,10 +765,9 @@ public static partial class Game
             BeginCycloneStages(player, skillId, paymentGem, state.Action, state.ChannelGeneration.Value, at);
             if (player.ChannelMovement.Skill != 0) SyncCycloneMovementStats(player, at);
             else if (walkChanges) player.ApplyMovementSpeedAt(at);
-            if (IsMovingChannel(player, gem.Effect))
+            if (IsMovingChannel(player, gem.Effect) && !player.Connection.LockstepClient)
             {
-                // Cyclone starts moving on Frame 0 at the action's frame start (no Walk.Cancel stall): apply its initial
-                // cursor aim now; the lockstep aim bookkeeping below remembers it so the first 0x192 does not duplicate.
+                // A lockstep client's first path waits for the next frame's start (RepathLockstepCyclone).
                 ChannelAimedAt(player, state.To.X, state.To.Y, at);
             }
         }
@@ -778,7 +777,8 @@ public static partial class Game
         if (IsMovingChannel(player, gem.Effect) && player.Connection.LockstepClient)
         {
             double at = player.Connection.LockstepFrame?.Start ?? AreaTime(player);
-            player.LastLockstepChannelAim = (state.To, at);
+            // Due at the next frame's start, then every 100 ms from this one.
+            player.LastLockstepChannelAim = (state.To, at - CycloneRepathInterval);
             player.LastLockstepChannelSentAim = state.To;
             player.LockstepChannelAimPending = false;
         }

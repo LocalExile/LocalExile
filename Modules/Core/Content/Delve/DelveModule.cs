@@ -1200,7 +1200,7 @@ public sealed partial class DelveModule : IModule
     }
 
     static bool WalkableCell(ServerLevels.Level level, int x, int y) =>
-        x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] >= 2;
+        x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.WalkAt(x, y) >= 2;
 
     static (int X, int Y)? DelveStartAnchor(byte[] terrain)
     {

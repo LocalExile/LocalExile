@@ -11,6 +11,9 @@ public static partial class Game
     // skips them.
     static void StartLivingCollisions(Player player, PlayerUpdatesState updates)
     {
+        (int X, int Y)? lastIdlePushPos = null;
+        IReadOnlySet<(int X, int Y)>? lastIdleBarrier = null;
+        IReadOnlyList<ClientPathfinder.Blocker>? lastIdleBlockers = null;
         EveryFrameAsPlayer(player, () =>
         {
             if (PlayerUpdatesCurrent(player, updates) && player.PendingTransfer is null) return true;
@@ -36,6 +39,23 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 await ReleaseHeldMove(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
+                if (!player.Connection.LockstepClient)
+                {
+                    double pushNow = ProjectileWorldTime(player);
+                    if (player.Connection.PlayerSent && player.PlayerLife > 0
+                        && !(player.Walk.Slides && pushNow < player.Walk.ArrivesAt))
+                    {
+                        lastIdlePushPos = player.Walk.Position(pushNow);
+                        lastIdleBarrier = player.Barrier;
+                        lastIdleBlockers = player.PlayerStationaryBlockers;
+                    }
+                    else
+                    {
+                        lastIdlePushPos = null;
+                        lastIdleBarrier = null;
+                        lastIdleBlockers = null;
+                    }
+                }
             }
             if (ServerTrace.Sync) TraceSync(player);
             await ApplyKillShares(player);
@@ -46,6 +66,31 @@ public static partial class Game
                 await RevealHeldBack(player);
             }
 
+        }, needsWork: () =>
+        {
+            if (ServerTrace.Sync || !player.KillShares.IsEmpty) return true;
+            if (player.Paused)
+                return IsMonsterRunner(player)
+                    && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player));
+            if (player.FreezeShown != player.FreezeGeneration || player.HeldMove is not null
+                || player.LockstepAttack is { Open: true }) return true;
+            if (player.Area.Monsters.Count > 0 || player.Totems.All.Count > 0) return true;
+            if (IsMonsterRunner(player)
+                && (player.Instance.World.HeldBackMonsters.Count > 0 || MonsterEmerge.Unwatched(player)))
+                return true;
+            if (player.Instance is { PlayersSnapshot.Length: > 1 }) return true;
+            double now = AreaTime(player);
+            if (!player.Walk.Reached || player.Walk.ArrivesAt > player.WalkersSteppedTo || player.Walk.Moving(now))
+                return true;
+            if (!player.Connection.LockstepClient && player.Connection.PlayerSent && player.PlayerLife > 0)
+            {
+                double pushNow = ProjectileWorldTime(player);
+                if (lastIdlePushPos != player.Walk.Position(pushNow)
+                    || !ReferenceEquals(lastIdleBarrier, player.Barrier)
+                    || !ReferenceEquals(lastIdleBlockers, player.PlayerStationaryBlockers))
+                    return true;
+            }
+            return false;
         });
     }
 
@@ -488,7 +533,8 @@ public static partial class Game
             ClientEntityGrid.Stepped(player, id, cell);
             return true;
         }
-        bool body = ClientPathfinder.ObjectBlocks(id == player.Id ? bodies.ForPlayer : bodies.For(id),
+        bool body = ClientPathfinder.ObjectBlocks(
+            walk.OrderBodies?.Invoke() ?? (id == player.Id ? bodies.ForPlayer : bodies.For(id)),
             cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {

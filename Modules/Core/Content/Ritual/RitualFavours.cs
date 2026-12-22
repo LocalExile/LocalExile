@@ -872,8 +872,10 @@ public static class RitualFavours
     // The character receives the item and the character loses the deferred entry in one save. Tribute,
     // the in-memory offer and the client's inventory are updated only after that transaction commits.
     static BuyOutcome BuyOffer(Player player, PlayerInventories items,
-        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed, Guid area) =>
-        Saves.Atomically(() =>
+        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed, Guid area)
+    {
+        var offerLimits = PlayerInventories.ResolveStackLimits(offer.RealItem, ShapeOf);
+        return Saves.Atomically(() =>
         {
             bool expanded = buy.DestInventoryRow == PlayerInventories.ExpandedInventory;
             byte row = expanded && expandedAllowed ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
@@ -893,11 +895,11 @@ public static class RitualFavours
                     explicitY = (byte)y;
                 }
             }
-            if (!useExplicit && !items.Fits(row, offer.RealItem, ShapeOf))
+            if (!useExplicit && !items.Fits(row, offer.RealItem, ShapeOf, offerLimits))
             {
                 if (!expandedAllowed) return new BuyOutcome(BuyStatus.InventoryFull, row);
                 row = expanded ? PlayerInventories.MainInventory : PlayerInventories.ExpandedInventory;
-                if (!items.Fits(row, offer.RealItem, ShapeOf)) return new BuyOutcome(BuyStatus.InventoryFull, row);
+                if (!items.Fits(row, offer.RealItem, ShapeOf, offerLimits)) return new BuyOutcome(BuyStatus.InventoryFull, row);
             }
 
             if (offer.DeferredKey is Guid key)
@@ -930,11 +932,12 @@ public static class RitualFavours
             }
             else
             {
-                change = items.AddStacked(row, offer.RealItem, ShapeOf);
+                change = items.AddStacked(row, offer.RealItem, ShapeOf, offerLimits);
                 if (change.Left != 0) throw new InvalidOperationException("Ritual favour no longer fits");
             }
             return new BuyOutcome(BuyStatus.Purchased, row, change);
         });
+    }
 
     static async Task BroadcastFavoursAsync(Player player, RitualEncounter.State state, RitualEncounter encounter, uint? removedItemId, string reason)
     {

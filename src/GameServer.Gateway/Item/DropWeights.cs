@@ -7,7 +7,7 @@
 /// </summary>
 public sealed class DropWeights
 {
-    double _currency = 1, _gems = 1, _flasks = 1, _equipment = 1, _cards = 1, _scarabs = 1;
+    double _currency = 1, _gems = 1, _flasks = 1, _equipment = 1, _cards = 1, _scarabs = 1, _currencyMore = 1;
 
     public double Currency { get => _currency; set => _currency = Clean(value); }
     public double Gems { get => _gems; set => _gems = Clean(value); }
@@ -15,6 +15,11 @@ public sealed class DropWeights
     public double Equipment { get => _equipment; set => _equipment = Clean(value); }
     public double Cards { get => _cards; set => _cards = Clean(value); }
     public double Scarabs { get => _scarabs; set => _scarabs = Clean(value); }
+
+    /// <summary>How many times the currency a kill's rolls give, on top of everything else it drops: multiplies a map's
+    /// "more Currency found in Area" (<see cref="DropCategoryMultipliers.CurrencyMore"/>). <see cref="Currency"/> instead
+    /// makes more of the same drops currency.</summary>
+    public double CurrencyMore { get => _currencyMore; set => _currencyMore = Clean(value); }
 
     /// <summary>A factor per <c>BaseItemTypes</c> Id; a type not listed keeps 1.</summary>
     public Dictionary<string, double> Items { get; } = new(StringComparer.Ordinal);

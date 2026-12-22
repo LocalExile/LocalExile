@@ -570,7 +570,7 @@ public static partial class Game
         }
 
         static bool DamageGroundTarget(SpawnedMonster monster) =>
-            monster is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false }
+            monster is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, NonTargetable: false }
             && monster.Effects[Stat.BaseCannotBeDamaged] == 0;
 
         static void ApplyDamageGrounds(GameArea area, AreaDamageGrounds state, long from, long to)

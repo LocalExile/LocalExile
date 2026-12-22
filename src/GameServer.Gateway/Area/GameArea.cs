@@ -87,6 +87,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public int MonstersVersion;
     public long MonsterMotionRevision { get; internal set; }
 
+    /// <summary>Notifies area motion caches (e.g. blocker frame samples) that a monster's sleep/motion state changed.</summary>
+    public void NoteMonsterMotion() => MonsterMotionRevision++;
+
     // Life reaching zero and the death flag can be committed on different steps. Neither changes table size.
     internal void MonsterLifeStateChanged(bool restored)
     {
@@ -159,6 +162,9 @@ public sealed class GameArea(ulong seed) : IHasComponents
         return livingMonsters;
     }
 
+    /// <summary>Bumped whenever <see cref="SyncDeadMonsters"/> observes a dead-membership change.</summary>
+    public int DeadMonstersRevision;
+
     /// <summary>Dead monsters (corpses) in ascending object id order. Returns empty in O(1) when
     /// <see cref="HasDeadMonsters"/> is false; otherwise rebuilt lazily when monster count, version, or living count changes.</summary>
     public List<(uint Id, SpawnedMonster Monster)> SyncDeadMonsters(bool livingAlreadySynced = false)
@@ -168,7 +174,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
         int livingCount = livingMonsters.Count;
         if (count <= livingCount)
         {
-            deadMonsters.Clear();
+            if (deadMonsters.Count > 0)
+            {
+                deadMonsters.Clear();
+                DeadMonstersRevision++;
+            }
             deadSyncedCount = count;
             deadSyncedVersion = MonstersVersion;
             deadSyncedLivingCount = livingCount;
@@ -194,6 +204,7 @@ public sealed class GameArea(ulong seed) : IHasComponents
             deadSyncedCount = count;
             deadSyncedVersion = version;
             deadSyncedLivingCount = livingCount;
+            DeadMonstersRevision++;
             return deadMonsters;
         }
         // Compact out any corpse whose public Dead field was cleared directly (or whose life was restored).
@@ -213,7 +224,11 @@ public sealed class GameArea(ulong seed) : IHasComponents
                 transitionalMonsters.Add(m);
             }
         }
-        if (write < n) deadMonsters.RemoveRange(write, n - write);
+        if (write < n)
+        {
+            deadMonsters.RemoveRange(write, n - write);
+            DeadMonstersRevision++;
+        }
         return deadMonsters;
     }
     /// <summary>Where the walkers stand, by grid cell (AreaGrid): set by the movement phase each frame, and a monster as it
@@ -232,17 +247,28 @@ public sealed class GameArea(ulong seed) : IHasComponents
 
     /// <summary>The living monsters whose body may reach within <paramref name="radius"/> of <paramref name="at"/>, in id
     /// order (as the table's): the few grid cells the radius covers (AreaGrid), never a pass over every monster. A query
-    /// for hits, aggro, collision and anything else near a point; the caller keeps its exact distance test.</summary>
+    /// for hits, aggro, collision and anything else near a point; the caller keeps its exact distance test. Monsters marked
+    /// <see cref="SpawnedMonster.NonTargetable"/> are left out unless <paramref name="includeNonTargetable"/> asks for the
+    /// physical bodies too (collision and resync checks).</summary>
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius) =>
-        MonstersNear(at, radius, Time);
+        MonstersNear(at, radius, Time, includeNonTargetable: false);
 
-    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius, double when)
+    /// <summary>As <see cref="MonstersNear((int X, int Y), double)"/>, optionally including monsters that are only bodies
+    /// for collision/resync (<see cref="SpawnedMonster.NonTargetable"/>).</summary>
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius, bool includeNonTargetable) =>
+        MonstersNear(at, radius, Time, includeNonTargetable);
+
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius, double when) =>
+        MonstersNear(at, radius, when, includeNonTargetable: false);
+
+    public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((int X, int Y) at, double radius, double when, bool includeNonTargetable)
     {
         var near = new List<EntityId>();
         CollectNearbyMonsters(at, radius, when, near);
         near.Sort();
         foreach (var id in near)
-            if (Monsters.TryGetValue(id.Value, out var m)) yield return new(id.Value, m);
+            if (Monsters.TryGetValue(id.Value, out var m) && (includeNonTargetable || !m.NonTargetable))
+                yield return new(id.Value, m);
     }
 
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> MonstersNear((double X, double Y) at, double radius) =>

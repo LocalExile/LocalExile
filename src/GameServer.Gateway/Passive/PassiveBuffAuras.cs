@@ -63,12 +63,17 @@ public static class PassiveBuffAuras
     public static IDisposable Apply(IModuleLifetime owner, string template)
     {
         ImmutableInterlocked.Update(ref moduleTemplates, list => list.Add(template));
+        SourceRevisionClock.Bump();
         return owner.Own(new Applied(template));
     }
 
     sealed class Applied(string template) : IDisposable
     {
-        public void Dispose() => ImmutableInterlocked.Update(ref moduleTemplates, list => list.Remove(template));
+        public void Dispose()
+        {
+            ImmutableInterlocked.Update(ref moduleTemplates, list => list.Remove(template));
+            SourceRevisionClock.Bump();
+        }
     }
 
     /// <summary>The passive blind aura: every enemy in it is Blinded (Game.Blinded).</summary>

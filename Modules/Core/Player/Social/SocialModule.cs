@@ -644,14 +644,16 @@ lock (trade.Lock)
         var a = ItemsOf(trade.A);
         var b = ItemsOf(trade.B);
         List<Item> fromA = [.. a.Offered().Select(i => i.Item)], fromB = [.. b.Offered().Select(i => i.Item)];
-        noRoom = !a.CanExchange(fromB, ShapeOf) || !b.CanExchange(fromA, ShapeOf);
+        var fromALimits = fromA.Select(item => PlayerInventories.ResolveStackLimits(item, ShapeOf)).ToArray();
+        var fromBLimits = fromB.Select(item => PlayerInventories.ResolveStackLimits(item, ShapeOf)).ToArray();
+        noRoom = !a.CanExchange(fromB, ShapeOf, fromBLimits) || !b.CanExchange(fromA, ShapeOf, fromALimits);
         if (noRoom) trade.Accepted[trade.A] = trade.Accepted[trade.B] = null;
         else
         {
             Saves.Atomically(() =>
             {
-                gotA = a.Exchange(fromB, ShapeOf) ?? throw new InvalidOperationException("First trade inventory changed during exchange");
-                gotB = b.Exchange(fromA, ShapeOf) ?? throw new InvalidOperationException("Second trade inventory changed during exchange");
+                gotA = a.Exchange(fromB, ShapeOf, fromBLimits) ?? throw new InvalidOperationException("First trade inventory changed during exchange");
+                gotB = b.Exchange(fromA, ShapeOf, fromALimits) ?? throw new InvalidOperationException("Second trade inventory changed during exchange");
             });
             trade.Over = true;
             (countA, countB) = (fromA.Count, fromB.Count);

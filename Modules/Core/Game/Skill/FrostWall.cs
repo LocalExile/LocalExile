@@ -25,7 +25,8 @@ public static partial class Game
         {
             if (!Viewers.Add(viewer)) return;
             foreach (var (at, surface) in Sections)
-                viewer.SetObjectBlocker((uint)surface.Id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                viewer.SetObjectBlocker((uint)surface.Id, at.X, at.Y, FrostWallBlocker, actorOrChest: false,
+                    collisionRadius: null, blocks: null, phased: true);
         }
     }
 
@@ -235,7 +236,8 @@ public static partial class Game
                     wall.Sections.Add((at, surface));
                     foreach (var viewer in wall.Viewers)
                         if (!viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area))
-                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false,
+                                collisionRadius: null, blocks: null, phased: true);
                 }
 
                 Player.TrackProjectileObject(id);
@@ -307,7 +309,8 @@ public static partial class Game
                     wall.Sections.Add((at, surface));
                     foreach (var viewer in wall.Viewers)
                         if (!viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, area))
-                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false);
+                            viewer.SetObjectBlocker(id, at.X, at.Y, FrostWallBlocker, actorOrChest: false,
+                                collisionRadius: null, blocks: null, phased: true);
                 }
 
                 Player.TrackProjectileObject(id);

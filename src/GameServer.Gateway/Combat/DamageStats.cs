@@ -148,11 +148,42 @@ public static class DamageStats
         return new(min, max);
     }
 
+    static readonly uint[] TypeDamageIncreaseStats =
+    [
+        Stat.PhysicalDamagePlusPct, Stat.LightningDamagePlusPct, Stat.ColdDamagePlusPct, Stat.FireDamagePlusPct, Stat.ChaosDamagePlusPct,
+    ];
+    static readonly (uint Min, uint Max)[] GlobalAddedStats =
+    [
+        (Stat.Of("global_minimum_added_physical_damage"), Stat.Of("global_maximum_added_physical_damage")),
+        (Stat.Of("global_minimum_added_lightning_damage"), Stat.Of("global_maximum_added_lightning_damage")),
+        (Stat.Of("global_minimum_added_cold_damage"), Stat.Of("global_maximum_added_cold_damage")),
+        (Stat.Of("global_minimum_added_fire_damage"), Stat.Of("global_maximum_added_fire_damage")),
+        (Stat.Of("global_minimum_added_chaos_damage"), Stat.Of("global_maximum_added_chaos_damage")),
+    ];
+    static readonly (uint Min, uint Max)[] AttackAddedStats =
+    [
+        (Stat.Of("attack_minimum_added_physical_damage"), Stat.Of("attack_maximum_added_physical_damage")),
+        (Stat.Of("attack_minimum_added_lightning_damage"), Stat.Of("attack_maximum_added_lightning_damage")),
+        (Stat.Of("attack_minimum_added_cold_damage"), Stat.Of("attack_maximum_added_cold_damage")),
+        (Stat.Of("attack_minimum_added_fire_damage"), Stat.Of("attack_maximum_added_fire_damage")),
+        (Stat.Of("attack_minimum_added_chaos_damage"), Stat.Of("attack_maximum_added_chaos_damage")),
+    ];
+    static readonly (uint Min, uint Max)[] SpellAddedStats =
+    [
+        (Stat.Of("spell_minimum_added_physical_damage"), Stat.Of("spell_maximum_added_physical_damage")),
+        (Stat.Of("spell_minimum_added_lightning_damage"), Stat.Of("spell_maximum_added_lightning_damage")),
+        (Stat.Of("spell_minimum_added_cold_damage"), Stat.Of("spell_maximum_added_cold_damage")),
+        (Stat.Of("spell_minimum_added_fire_damage"), Stat.Of("spell_maximum_added_fire_damage")),
+        (Stat.Of("spell_minimum_added_chaos_damage"), Stat.Of("spell_maximum_added_chaos_damage")),
+    ];
+    static readonly uint BareMinAddedPhysical = Stat.Of("minimum_added_physical_damage"),
+        BareMaxAddedPhysical = Stat.Of("maximum_added_physical_damage");
+
     /// <summary>The additive increase bucket for an attack damage type in its actual skill context
     /// (<paramref name="wieldingWand"/> and <paramref name="retaliation"/> select Arcane Might's conditional grants).</summary>
     public static double AttackIncrease(Func<uint, int> get, DamageType type, bool melee,
         bool area = false, bool projectile = false, bool wieldingWand = false, bool retaliation = false) =>
-        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(Stat.Of($"{type.ToString().ToLowerInvariant()}_damage_+%"))
+        GlobalDamageIncrease(get) + get(Stat.AttackDamagePlusPct) + get(TypeDamageIncreaseStats[(int)type])
         + (DamageTypes.IsElemental(type)
             ? (double)get(Stat.ElementalDamagePlusPct) + get(Stat.ElementalDamageWithAttackSkillsPlusPct)
                 + get(type switch
@@ -365,8 +396,11 @@ public static class DamageStats
         };
     }
 
-    static DamageRange GlobalAdded(string slug, Func<uint, int> get) =>
-        new(get(Stat.Of($"global_minimum_added_{slug}_damage")), get(Stat.Of($"global_maximum_added_{slug}_damage")));
+    static DamageRange GlobalAdded(DamageType type, Func<uint, int> get)
+    {
+        var (minStat, maxStat) = GlobalAddedStats[(int)type];
+        return new(get(minStat), get(maxStat));
+    }
 
     public static DamagePacket AddGlobalBaseDamage(DamagePacket hit, Func<uint, int> get)
     {
@@ -374,17 +408,19 @@ public static class DamageStats
         var retyper = addedDamageRetype?.Invoke(get);
         if (retyper is null)
         {
-            foreach (var type in Types)
+            for (int i = 0; i < Types.Length; i++)
             {
-                var range = GlobalAdded(Slug(type), get);
+                var type = Types[i];
+                var range = GlobalAdded(type, get);
                 if (!range.IsZero) hit = hit.Add(type, range);
             }
             return hit;
         }
         var added = DamagePacket.Empty;
-        foreach (var type in Types)
+        for (int i = 0; i < Types.Length; i++)
         {
-            var range = GlobalAdded(Slug(type), get);
+            var type = Types[i];
+            var range = GlobalAdded(type, get);
             if (!range.IsZero) added = added.Add(type, range);
         }
         if (added.IsZero) return hit;
@@ -425,19 +461,20 @@ public static class DamageStats
         var retyper = retype ? addedDamageRetype?.Invoke(get) : null;
         bool retyping = retyper is not null;
         var retyped = DamagePacket.Empty;
-        foreach (var type in Types)
+        var scoped = spell ? SpellAddedStats : AttackAddedStats;
+        for (int i = 0; i < Types.Length; i++)
         {
-            string slug = Slug(type), prefix = spell ? "spell" : "attack";
+            var type = Types[i];
+            int idx = (int)type;
+            var (minStat, maxStat) = scoped[idx];
             // Global added damage applies to attacks and spells alike (a ring's "Adds # to # Fire Damage"); the
             // attack-/spell-specific stats are extra on top, not a replacement.
-            var range = new DamageRange(get(Stat.Of($"{prefix}_minimum_added_{slug}_damage")), get(Stat.Of($"{prefix}_maximum_added_{slug}_damage")))
-                .Add(GlobalAdded(slug, get));
+            var range = new DamageRange(get(minStat), get(maxStat)).Add(GlobalAdded(type, get));
             // The charm's "Adds X to Y Physical Damage if you've dealt a Critical Strike Recently" is a global physical
             // added range whose id keeps its condition, so StatConditions leaves it under that id.
             if (type == DamageType.Physical)
             {
-                range = range.Add(new DamageRange(get(Stat.Of("minimum_added_physical_damage")),
-                    get(Stat.Of("maximum_added_physical_damage"))))
+                range = range.Add(new DamageRange(get(BareMinAddedPhysical), get(BareMaxAddedPhysical)))
                     .Add(new DamageRange(get(Stat.MinimumAddedPhysicalDamageIfHaveCritRecently),
                         get(Stat.MaximumAddedPhysicalDamageIfHaveCritRecently)));
                 if (!spell && get(Stat.CurrentRage) >= 10)

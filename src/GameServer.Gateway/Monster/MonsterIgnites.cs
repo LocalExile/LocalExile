@@ -213,6 +213,8 @@ public sealed class MonsterIgnites
         public double BaseSeconds { get; init; }
         public bool TakenAsChaos { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        // Whose ignite a proliferated copy comes from, over every monster it passed.
+        public MonsterIgnites? Holder { get; init; }
     }
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner)
@@ -220,6 +222,8 @@ public sealed class MonsterIgnites
         public bool Malediction { get; init; }
         public bool TakenAsChaos { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        /// <summary>The ignites it is one of, for the copies of it that spread on.</summary>
+        public MonsterIgnites? Holder { get; init; }
     }
 
     public bool HasMalediction(double now)
@@ -233,6 +237,10 @@ public sealed class MonsterIgnites
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
     List<Ignite> corpse = [];
+
+    // The copy that spreads on from here, while it is alive (ProliferatedCopiesSpread). Kept when that ignite runs out, until
+    // the next proliferation has asked its holder for another one.
+    Ignite? carried;
     double corpseIgnitedUntil = double.NegativeInfinity;
 
     /// <summary>When an ignite was last applied (Controlled Blaze's "Enemy Ignited Recently" window).</summary>
@@ -469,11 +477,25 @@ public sealed class MonsterIgnites
     /// <summary>The attacking object shown as the buff source (0 for generic self-created ailments).</summary>
     public uint BuffSource;
 
+    /// <summary>The proliferation radius the shown buff went with (0: an ordinary buff, not an aura source).</summary>
+    public int BuffAura;
+
+    /// <summary>When the shown buff's timer runs out, on the area's clock.</summary>
+    public double BuffUntil;
+
+    /// <summary>The <see cref="ExpiryRate"/> the shown buff went with (the client counts at the current one).</summary>
+    public double BuffRate = 1;
+
+    /// <summary>The BuffVisuals row the shown buff went with, kept so a radius-only refresh keeps its art.</summary>
+    public ushort? BuffVisual;
+
     /// <summary>Moves the active instances and integration state to a fresh owner without restarting either.</summary>
     public void MoveTo(MonsterIgnites target)
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.carried = carried;
+        carried = null;
         target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
         target.carry = carry;
@@ -491,6 +513,9 @@ public sealed class MonsterIgnites
         target.DiedBurning = DiedBurning;
         target.BuffSource = BuffSource;
         target.Buff = null;
+        target.BuffAura = 0;
+        target.BuffUntil = 0;
+        target.BuffVisual = null;
 
         active.Clear();
         last = 0;
@@ -509,6 +534,9 @@ public sealed class MonsterIgnites
         DiedBurning = false;
         BuffSource = 0;
         Buff = null;
+        BuffAura = 0;
+        BuffUntil = 0;
+        BuffVisual = null;
     }
 
     public bool Burning => active.Count > 0;
@@ -565,8 +593,20 @@ public sealed class MonsterIgnites
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0 && accruedChaos == 0;
 
+    /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
+    /// while the monster is out of target selection.</summary>
+    public void ExpireWithoutDamage(double until) => Advance(until, 0);
+
     /// <summary>When the last of its ignites ends.</summary>
-    public double Until => active.Count == 0 ? 0 : active.Max(i => i.Until);
+    public double Until
+    {
+        get
+        {
+            double until = active.Count == 0 ? 0 : double.MinValue;
+            foreach (var ignite in active) until = Math.Max(until, ignite.Until);
+            return until;
+        }
+    }
 
     /// <summary>The strongest damage-taken modifier retained by a currently live ignite.</summary>
     public int DamageTaken(double now)
@@ -613,7 +653,17 @@ public sealed class MonsterIgnites
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
-        if (active.Count == 0) return now < corpseIgnitedUntil;
+        if (active.Count == 0)
+        {
+            if (now < corpseIgnitedUntil) return true;
+            // A copy that spreads on lasts while the monster it comes from has an ignite that spreads, and only while they
+            // do spread on.
+            if (!ProliferatedCopiesSpread) return false;
+            if (carried is { Holder: { } first } && first.SpreadsAt(now)) return true;
+            foreach (var ignite in corpse) // no lambda: every hit asks this
+                if (ignite.Proliferated && ignite.Holder is { } holder && holder.SpreadsAt(now)) return true;
+            return false;
+        }
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until) return true;
         return false;
@@ -687,8 +737,8 @@ public sealed class MonsterIgnites
         && (critical && !settings.CriticalNeedsIgniteChance || RandomRolls.Chance(settings.Chance, 100, random))
         && !(avoid > 0 && RandomRolls.Chance(avoid, 100, random));
 
-    /// <summary>The hit that killed it: when it would have ignited, the monster died ignited (<see cref="DiedBurning"/>),
-    /// with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
+    /// <summary>A killing hit that shattered it: when it would have ignited, the monster died ignited
+    /// (<see cref="DiedBurning"/>), with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
     public bool KilledBy(Settings settings, bool critical, int avoid, bool immune, Random random)
     {
         if (settings.NeverFromCrit) critical = false;
@@ -706,7 +756,7 @@ public sealed class MonsterIgnites
     public static bool AnySpreadAdded => Volatile.Read(ref spreadsAdded) > 0;
 
     /// <summary>True when this monster has any active or corpse-retained ignite that might spread.</summary>
-    public bool MaySpread => active.Count > 0 || corpse.Count > 0;
+    public bool MaySpread => active.Count > 0 || corpse.Count > 0 || carried is not null && ProliferatedCopiesSpread;
 
     public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct) =>
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, malediction: false);
@@ -923,12 +973,16 @@ public sealed class MonsterIgnites
     public void Clear(bool burnt = false)
     {
         DiedBurning |= burnt || Burning;
-        if (active.Count > 0)
+        if (active.Count > 0 || carried is not null)
         {
-            corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, active.Max(i => i.Until));
+            // A copy that spreads on (it alone has a radius) lasts with the monster it comes from, not to a time known now.
+            foreach (var i in active)
+                if (!i.Proliferated || i.Spread <= 0) corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, i.Until);
             corpse = active.Where(i => i.Spread > 0 && !i.Proliferated).ToList();
+            if (carried is { } copy) corpse.Add(copy);
         }
         active.Clear();
+        carried = null;
         carry = 0;
         chaosCarry = 0;
         accrued = 0;
@@ -941,12 +995,23 @@ public sealed class MonsterIgnites
     public void RetireCorpse()
     {
         corpse = [];
+        carried = null;
         corpseIgnitedUntil = double.NegativeInfinity;
     }
 
     /// <summary>Its own live ignites that spread (a corpse's included): each an aura of its own radius in cells.</summary>
     public IEnumerable<(double DamagePerSecond, double Until, int Radius)> Spreads(double now) =>
         LootSpreads(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius));
+
+    /// <summary>The widest radius in cells of its live ignites that spread now, copies that spread on included (0: none does; a corpse's not counted):
+    /// the ignited buff's aura radius, which draws the Elemental Proliferation art.</summary>
+    public int AuraRadius(double now)
+    {
+        int radius = 0;
+        foreach (var i in active)
+            if (CanSpread(i, now) || ProliferatedCopiesSpread && i.Proliferated && i.From <= now && now < i.Until) radius = Math.Max(radius, i.Spread);
+        return radius;
+    }
 
     /// <summary>The widest radius of its own ignites (0: none spreads), for the log.</summary>
     public int SpreadRadius => active.Where(i => !i.Proliferated).Select(i => i.Spread).DefaultIfEmpty().Max();
@@ -960,8 +1025,41 @@ public sealed class MonsterIgnites
                 yield return (spreads.Current, ignite.PhysicalConversion);
     }
 
+    bool SpreadsAt(double now)
+    {
+        foreach (var i in active.Count > 0 ? active : corpse)
+            if (CanSpread(i, now)) return true;
+        return false;
+    }
+
     static bool CanSpread(Ignite ignite, double now) =>
         ignite.Spread > 0 && !ignite.Proliferated && ignite.From <= now && now < ignite.Until;
+
+    /// <summary>When true, a proliferated copy keeps its source's radius and spreads on in turn (enemy 1 to 2, then 2 to
+    /// 3...); it still ends with the first monster's ignites. False is the game's: a copy does not spread again.</summary>
+    public static bool ProliferatedCopiesSpread { get; set; }
+
+    /// <summary>Whose ignite the copy that spreads on from here, alive or a corpse, comes from, how strong it is
+    /// and its radius (<see cref="ProliferatedCopiesSpread"/>); null when none does. The caller spreads that monster's
+    /// own ignites, not the copy: copies next to each other would keep themselves alive otherwise. When the ignite it
+    /// copied has ended, that is another one still burning there, or none (<see cref="EndSpreadingCopy"/>).</summary>
+    public (MonsterIgnites Holder, double DamagePerSecond, int Radius)? SpreadingCopy(double now)
+    {
+        if (!ProliferatedCopiesSpread) return null;
+        if (carried is { Holder: { } from } copy && copy.From <= now) return (from, copy.DamagePerSecond, copy.Spread);
+        if (active.Count > 0) return null;
+        foreach (var i in corpse)
+            if (i.Proliferated && i.Holder is { } holder) return (holder, i.DamagePerSecond, i.Spread);
+        return null;
+    }
+
+    /// <summary>Stops the copy spreading on from here, alive or a corpse: the monster it comes from has no ignite left that
+    /// spreads, copies do not spread on any more, or it was taken off.</summary>
+    public void EndSpreadingCopy()
+    {
+        carried = null;
+        if (corpse.Count > 0) corpse.RemoveAll(i => i.Proliferated);
+    }
 
     public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
         SpreadingIgnites(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius, i.Loot));
@@ -969,9 +1067,10 @@ public sealed class MonsterIgnites
     public IEnumerable<SpreadingIgnite> SpreadingIgnites(double now)
     {
         foreach (var i in active.Count > 0 ? active : corpse)
-            if (i.Spread > 0 && !i.Proliferated && i.From <= now && now < i.Until)
+            if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
-                { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry };
+                { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
+                    Holder = this };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -988,23 +1087,27 @@ public sealed class MonsterIgnites
 
     public bool ApplySpreadWithPhysicalConversion(SpreadingIgnite? source, int physicalConversion, double now)
     {
+        int radius = source is { } spreading && ProliferatedCopiesSpread ? spreading.Radius : 0;
         int at = active.FindIndex(i => i.Proliferated && i.Until > now);
         if (at >= 0)
         {
             var current = active[at];
-            if (source is { } same && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
+            if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
-                && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry)
+                && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
+                && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
                 return false;
             active[at] = current with { Until = now };
         }
+        carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
-        active.Add(new(now, s.Until, s.DamagePerSecond, Proliferated: true, Id: ++nextId, Loot: s.Loot,
-            DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
-            { Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
+        active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
+            Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
+            { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
                 PreventsWitherExpiry = s.PreventsWitherExpiry });
+        if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;
         return true;
     }
