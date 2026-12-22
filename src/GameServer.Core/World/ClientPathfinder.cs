@@ -520,6 +520,25 @@ public static class ClientPathfinder
         return false;
     }
 
+    /// <summary>Maximum radial extent of any blocker in <paramref name="blockers"/> covering (<paramref name="x"/>,
+    /// <paramref name="y"/>) for a mover at <paramref name="threshold"/>/<paramref name="radius"/>; 0 when unblocked.</summary>
+    public static int BlockingExtent(IReadOnlyList<Blocker> blockers, int x, int y, int threshold, int radius)
+    {
+        if (blockers.Count == 0) return 0;
+        int tx0 = Math.Max(0, (x - radius) / Tile), tx1 = (x + radius) / Tile + 1;
+        int ty0 = Math.Max(0, (y - radius) / Tile), ty1 = (y + radius) / Tile + 1;
+        int max = 0;
+        for (int i = 0; i < blockers.Count; i++)
+        {
+            var b = blockers[i];
+            if (!BlockerBlocks(b, x, y, threshold, radius, tx0, tx1, ty0, ty1)) continue;
+            int ext = Math.Max(Math.Max(0, b.Size),
+                b.Hull?.StampedExtent ?? (b.CollisionRadius is double cr ? (int)Math.Ceiling(cr) : 0));
+            if (ext > max) max = ext;
+        }
+        return max;
+    }
+
     internal static bool BlockerBlocks(Blocker b, int x, int y, int threshold, int radius, int tx0, int tx1, int ty0, int ty1)
     {
         if (b.RingRadius is double ring)

@@ -125,7 +125,7 @@ public sealed class HeistCacheEncounter
                 added: AdditionalLeagueChance(layout.Id, LeagueChances.Heist, stats, S(Stat.MapSmugglersCacheAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapHeistSmugglersCacheEncounterChancePlusPct));
             if (!MapDevices.IsMapArea(layout.Hash) && layout.Id == RampartsAreaId
-                && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
+                && !player.Character.HasQuestFlag(RampartsCacheFlag))
                 count = Math.Max(count, 1);
             if (forced + count > 0)
             {
@@ -371,7 +371,7 @@ public sealed class HeistCacheEncounter
                 ? (int)MarkersHighBase.Value + (level - 68) * (int)MarkersHighPerLevel.Value + rng.Next((int)MarkersHighMin.Value, (int)MarkersHighMax.Value + 1)
                 : (int)MarkersLowBase.Value + Math.Max(0, level - 45) * (int)MarkersLowPerLevel.Value + rng.Next((int)MarkersLowMin.Value, (int)MarkersLowMax.Value + 1);
             // First Smuggler's Cache opened in Acts 6-10 guarantees enough Rogue's Markers to introduce Rogue Harbour.
-            if (isCampaign && !player.Character.QuestFlags.Contains(UsedHeistCoinFlag))
+            if (isCampaign && !player.Character.HasQuestFlag(UsedHeistCoinFlag))
                 count = Math.Max(count, (int)MarkersFirstCache.Value);
             int doublePct = stats.GetValueOrDefault(Stat.HeistCoinsFromWorldChestsDoublePct);
             if (doublePct > 0 && rng.Next(100) < doublePct) count *= 2;
@@ -433,7 +433,7 @@ public sealed class HeistCacheEncounter
             }
         }
 
-        ramparts = isCampaign && player.Layout.Id == RampartsAreaId && !player.Character.QuestFlags.Contains(RampartsCacheFlag);
+        ramparts = isCampaign && player.Layout.Id == RampartsAreaId && !player.Character.HasQuestFlag(RampartsCacheFlag);
 
         GameEvents.RunChestDrops(player, "heist_cache", HeistCacheTables.Path, drops);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();

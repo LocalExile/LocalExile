@@ -25,11 +25,13 @@ public sealed class DoodadHull
     public List<(float X, float Y, float Z, float Radius)> HeightCircles { get; } = [];
     public bool HasHeight => HeightTriangles.Count != 0 || HeightCircles.Count != 0;
 
-    /// <summary>Rasterizes this hull's default section (<c>Sections[0]</c>, matching <c>FUN_141e06e40</c>) walk and
+    /// <summary>Rasterizes this hull's default section (<c>Sections[0]</c>, matching <c>0x141e06e40</c>) walk and
     /// projectile shapes at <paramref name="placed"/> into a compact <see cref="HullMask"/> matching the client's
     /// <c>0x141d8ad70</c> → <c>0x141d8b430</c> distance-field stamp.</summary>
     public HullMask? ToHullMask(PlacedDoodad placed)
     {
+        if (!float.IsFinite(placed.Angle) || !float.IsFinite(placed.Scale) || placed.Scale <= 0f)
+            return null;
         var s = Sections[0];
         if (s.Triangles[0].Count == 0 && s.Triangles[1].Count == 0
             && s.Circles[0].Count == 0 && s.Circles[1].Count == 0)
@@ -199,7 +201,7 @@ public sealed partial class Walkability
         HullShapeCells(hull, d, includeWalk: true, includeProjectile: true);
 
     /// <summary>The cells stamped by the hull's default unnamed section (<c>Sections[0]</c>) only, matching
-    /// <c>FUN_141e06e40</c> where named sections start disabled (<c>0</c>).</summary>
+    /// <c>0x141e06e40</c> where named sections start disabled (<c>0</c>).</summary>
     public static HashSet<(int X, int Y)> DefaultSectionWalkCells(DoodadHull hull, PlacedDoodad d) =>
         HullShapeCells(hull, d, includeWalk: true, includeProjectile: true, defaultSectionOnly: true);
 

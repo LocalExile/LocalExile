@@ -634,7 +634,7 @@ league flags through the ordinary Player component update. GuildStash's native c
 flag even though the local storage is per-account and no real guild membership is implemented. Disabling the
 Positioned blocking flag through 0x2b2 is incorrect: it also removes the stash from blocking spatial buckets.
 Blocking objects use object_size minus one (Heist Locker 2, Harvest station 7); static objects with a non-empty
-default unnamed model Hull section (`Sections[0]`, matching `FUN_141e06e40`) also attach a rasterized distance-field
+default unnamed model Hull section (`Sections[0]`, matching `0x141e06e40`) also attach a rasterized distance-field
 `HullMask` (`0x141d8ad70` → `0x141d8b430`, stored in `hideout_collision_hulls`) with rotation and mirroring applied.
 Blocking ones keep `max(0, object_size - 1)` alongside the mask; nonblocking ones use size `-1`.
 None of the 162 extracted models set `disable_rotation`; the `ServerLevels.ModelHull` fallback preserves it.

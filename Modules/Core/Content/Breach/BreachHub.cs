@@ -107,7 +107,7 @@ public static class BreachHub
         public uint LockerId;
         public (int X, int Y) LockerAt;
         public int LockerReach;
-        public readonly List<uint> BackDoorBlockerIds = [];
+        public readonly List<(uint Id, int X, int Y)> BackDoorBlockers = [];
     }
 
     sealed class HubState
@@ -284,19 +284,12 @@ public static class BreachHub
                 (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (locker.Id, (lx, ly), locker.Reach);
 
             // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
-            //    with TurnInChayulaBodyPart9 (LQF 1609); mirror walk blockers on the server until LQF 1609 is set.
-            if (!backDoorOpen)
-            {
-                var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
-                if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
-                foreach (var (bx, by) in blockerCells)
-                {
-                    uint bid = player.TakeObjectId();
-                    player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
-                        blocks: () => { lock (player.Character.LeagueQuestFlags) return !player.Character.LeagueQuestFlags.Contains(1609); }, phased: false);
-                    areaState.BackDoorBlockerIds.Add(bid);
-                }
-            }
+            //    with TurnInChayulaBodyPart9 (LQF 1609); record cell IDs once per area so every co-op player gets their own
+            //    per-player blockers matching their own LQF 1609 state.
+            var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
+            if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
+            foreach (var (bx, by) in blockerCells)
+                areaState.BackDoorBlockers.Add((player.TakeObjectId(), bx, by));
         }
 
         var state = States.GetOrCreateValue(player);
@@ -309,7 +302,20 @@ public static class BreachHub
         state.LockerOpen = false;
         state.IsHideoutLocker = false;
         state.BackDoorBlockerIds.Clear();
-        state.BackDoorBlockerIds.AddRange(areaState.BackDoorBlockerIds);
+        if (!backDoorOpen)
+        {
+            foreach (var (bid, bx, by) in areaState.BackDoorBlockers)
+            {
+                player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
+                    blocks: () => !player.Character.HasLeagueQuestFlag(LqfTurnInBodyPart9), phased: false);
+                state.BackDoorBlockerIds.Add(bid);
+            }
+        }
+        else
+        {
+            foreach (var (bid, _, _) in areaState.BackDoorBlockers)
+                player.RemoveBlocker(bid);
+        }
 
         await BreachGenesisTree.SyncStateAsync(player, "entered Monastery");
     }

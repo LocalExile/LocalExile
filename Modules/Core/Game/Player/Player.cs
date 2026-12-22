@@ -2745,8 +2745,8 @@ public static partial class Game
     public static int ResistancePenalty(Player player)
     {
         bool act5, act10;
-        act5 = ResistancePenaltyAct5.Any(player.Character.QuestFlags.Contains);
-        act10 = ResistancePenaltyAct10.Any(f => player.Character.QuestFlags.Contains(f) && !player.Character.UnearnedQuestFlags.Contains(f));
+        act5 = ResistancePenaltyAct5.Any(player.Character.HasQuestFlag);
+        act10 = ResistancePenaltyAct10.Any(player.Character.EarnedQuestFlag);
         return (act5 ? -30 : 0) + (act10 ? -30 : 0);
     }
 

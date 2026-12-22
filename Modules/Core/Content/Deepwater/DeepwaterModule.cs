@@ -215,11 +215,14 @@ public sealed partial class DeepwaterModule : IModule
                     }
                 }
                 var removed = new List<string>(2);
-                if (isController) player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
-                else if (player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController)) removed.Add(DeepwaterConstants.LanternController);
-                if (isOwner) player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
-                else if (!(isEnded && HubOwner(player)) && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner))
-                    removed.Add(DeepwaterConstants.MapOwner);
+                lock (player.Character.QuestFlagsLock)
+                {
+                    if (isController) player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
+                    else if (player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController)) removed.Add(DeepwaterConstants.LanternController);
+                    if (isOwner) player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
+                    else if (!(isEnded && HubOwner(player)) && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner))
+                        removed.Add(DeepwaterConstants.MapOwner);
+                }
                 if (removed.Count > 0) CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
                 player.RefreshBlockers();
                 if (DeepwaterRuleset.Row is { } rules)

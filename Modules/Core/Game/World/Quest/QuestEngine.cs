@@ -285,10 +285,15 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int> CachedQuestStats(Player player)
     {
         var slot = QuestStatCaches.GetOrCreateValue(player);
-        if (slot.Flags is null || !slot.Flags.SetEquals(player.Character.QuestFlags))
+        bool same;
+        lock (player.Character.QuestFlagsLock)
         {
-            slot.Flags = [.. player.Character.QuestFlags];
-            slot.Stats = QuestStaticRewards.Default.Stats(slot.Flags.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
+            same = slot.Flags is not null && slot.Flags.SetEquals(player.Character.QuestFlags);
+            if (!same) slot.Flags = [.. player.Character.QuestFlags];
+        }
+        if (!same)
+        {
+            slot.Stats = QuestStaticRewards.Default.Stats(slot.Flags!.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
         }
         return slot.Stats;
     }

@@ -464,6 +464,7 @@ public static partial class Game
                 player.LockstepActionStartedAt = 0;
                 player.LockstepActionScheduledAt = 0;
                 player.LockstepActionBackswingUntil = 0;
+                player.LockstepActionBackswingSnapped = false;
                 player.LockstepUse = null;
                 ClipCombos.Remove(player);
                 return;
@@ -494,7 +495,7 @@ public static partial class Game
                 {
                     endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
                     // The client's last tick before the 0x1ae may have laid a path, which the stop's own tick still walks.
-                    if (endedMovingChannel) RepathLockstepCyclone(player, frameStart);
+                    if (endedMovingChannel && !PlayerActionBlocked(player, at, at)) RepathLockstepCyclone(player, frameStart);
                     if (player.LockstepChannelAimPending)
                     {
                         AimChargedDash(player, channelAimAtRelease, at);
@@ -656,12 +657,22 @@ public static partial class Game
                     // Late Move-cancel after a spell's contact sets Actor +0x2a0 to the remaining cast duration
                     // (0x141e947d0 -> 0x141942f00), gating subsequent non-Move actions while allowing Move.
                     if (player.LockstepCastWindow is { } cast && frameStart >= cast.Start + cast.LateFrom)
-                        player.LockstepActionBackswingUntil = Math.Max(player.LockstepActionBackswingUntil, cast.Start + cast.Duration);
+                    {
+                        double castEnd = cast.Start + cast.Duration;
+                        if (castEnd > player.LockstepActionBackswingUntil)
+                        {
+                            player.LockstepActionBackswingUntil = castEnd;
+                            player.LockstepActionBackswingSnapped = false;
+                        }
+                    }
                     // Actor's gate reads +0x2a0 before its tick runs it down, so what waits for it starts with the first
                     // frame that begins after it, where an action queued behind a whole clip starts inside the clip's last.
-                    if (player.LockstepActionBackswingUntil > frameStart)
+                    if (!player.LockstepActionBackswingSnapped && player.LockstepActionBackswingUntil > frameStart)
+                    {
                         player.LockstepActionBackswingUntil = frameStart + frameLen
                             * Math.Ceiling((player.LockstepActionBackswingUntil - frameStart) / frameLen - 1e-6);
+                        player.LockstepActionBackswingSnapped = true;
+                    }
                     player.LockstepCastWindow = null;
                     // A Move taken inside a totem placement's hold does not end that hold: the next cast still
                     // waits for the client's own cadence, so the held key cannot repeat on the next frame and stop
@@ -729,9 +740,20 @@ public static partial class Game
     // client started it five frames later, and its walk trailed the server's by up to 18 cells.
     static void HoldForChannelEndClip(Player player, double frameStart)
     {
-        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
-        if (Animations.ActionClip(ao, AnimationWeaponProfileFor(player), "ChannelEnd", 0) is { } clip)
-            player.LockstepActionBackswingUntil = Math.Max(player.LockstepActionBackswingUntil, frameStart + clip.LengthMs / 1000.0);
+        string fallbackAo = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        string ao = WornMorph(player)?.Model ?? fallbackAo;
+        var weapon = AnimationWeaponProfileFor(player);
+        var clip = Animations.ActionClip(ao, weapon, "ChannelEnd", 0)
+            ?? (ao != fallbackAo ? Animations.ActionClip(fallbackAo, weapon, "ChannelEnd", 0) : null);
+        if (clip is { } found)
+        {
+            double end = frameStart + found.LengthMs / 1000.0;
+            if (end > player.LockstepActionBackswingUntil)
+            {
+                player.LockstepActionBackswingUntil = end;
+                player.LockstepActionBackswingSnapped = false;
+            }
+        }
     }
 
     // CycloneChannelled::Tick (0x141d47910) counts 0.1 s down from zero, so it paths (0x141d47c60) in the action's first

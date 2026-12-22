@@ -479,6 +479,7 @@ public static partial class Game
         // Per-player views for co-op players whose stationary blockers differ from first's (e.g., different quest/league flags).
         readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViews = [];
         readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViewPool = [];
+        readonly Dictionary<uint, (IReadOnlyList<ClientPathfinder.Blocker> Peer, IReadOnlyList<ClientPathfinder.Blocker> First, bool Same)> peerSameCache = [];
         // When respawns, co-op or a changed collision policy make a snapshot
         // ambiguous, use the complete construction below. Otherwise update only displaced slots.
         readonly List<(uint Id, bool Blocks, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> slots = [];
@@ -762,12 +763,25 @@ public static partial class Game
             if (players.Length > 1)
             {
                 if (peerPlayerViewPool.Count > players.Length * 2 + 8) peerPlayerViewPool.Clear();
+                if (peerSameCache.Count > players.Length * 2 + 8) peerSameCache.Clear();
                 for (int i = 0; i < players.Length; i++)
                 {
                     var p = players[i];
                     if (!p.Connection.PlayerSent || p.PlayerLife == 0 || p.IsPhasing) continue;
                     var peerStationary = p.PlayerStationaryBlockers;
-                    if (SameBlockers(peerStationary, playerStationary)) continue;
+                    bool same;
+                    if (peerSameCache.TryGetValue(p.Id, out var cached)
+                        && ReferenceEquals(cached.Peer, peerStationary)
+                        && ReferenceEquals(cached.First, playerStationary))
+                    {
+                        same = cached.Same;
+                    }
+                    else
+                    {
+                        same = SameBlockers(peerStationary, playerStationary);
+                        peerSameCache[p.Id] = (peerStationary, playerStationary, same);
+                    }
+                    if (same) continue;
                     if (!peerPlayerViewPool.TryGetValue(p.Id, out var pooled))
                         peerPlayerViewPool[p.Id] = pooled = (new BlockerSet(), []);
                     var (peerSet, peerIdx) = pooled;

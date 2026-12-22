@@ -85,7 +85,7 @@ static class HideoutFiles
         foreach (string path in models.Order(StringComparer.Ordinal))
         {
             if (DoodadHull.Load(ReadModelText, path) is not { IsEmpty: false } hull) continue;
-            // FUN_141e06e40 enables only the default unnamed section (Sections[0]); named sections start disabled.
+            // 0x141e06e40 enables only the default unnamed section (Sections[0]); named sections start disabled.
             var section = hull.Sections[0];
             var shapes = new List<object>();
             for (int layer = 0; layer <= 1; layer++)
@@ -107,7 +107,7 @@ static class HideoutFiles
         foreach (string path in models)
         {
             if (DoodadHull.Load(ReadModelText, path) is not { IsEmpty: false } hull) continue;
-            // Derive fallback radius from the default unnamed section (Sections[0]) only, matching FUN_141e06e40.
+            // Derive fallback radius from the default unnamed section (Sections[0]) only, matching 0x141e06e40.
             var section = hull.Sections[0];
             double radius = 0;
             for (int layer = 0; layer <= 1; layer++)

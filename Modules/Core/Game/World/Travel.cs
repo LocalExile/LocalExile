@@ -1883,8 +1883,12 @@ public static partial class Game
     internal static void ClearSessionQuestFlags(Player player, ushort destinationArea, ulong destinationInstance)
     {
         if (destinationArea == player.Layout.Hash && destinationInstance == player.InstanceNumber) return;
-        List<string> cleared = [.. player.Character.QuestFlags.Where(f => QuestStates.Default.IsSession(f) && !Quests.EveryCharacter.Contains(f))];
-        foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
+        List<string> cleared;
+        lock (player.Character.QuestFlagsLock)
+        {
+            cleared = [.. player.Character.QuestFlags.Where(f => QuestStates.Default.IsSession(f) && !Quests.EveryCharacter.Contains(f))];
+            foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
+        }
         if (cleared.Count > 0)
         {
             player.RefreshBlockers();
