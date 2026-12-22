@@ -437,7 +437,9 @@ public sealed partial class PlayerInventories
         if (PlaceCore(row, x, y, shapeOf, out _, expandedAllowed: true, preview: true, heldType: heldType, heldLimit: heldLimit)
             is not { Displaced: { } under, Held: var held }) return null;
         if (one && held.Item.StackSize > 1) return null;
-        int limit = held.Item.TypeHash == heldType && heldLimit > 0 ? heldLimit : Math.Max((int)(shapeOf(held.Item)?.MaxStack ?? 1), 1);
+        int limit = held.Item.TypeHash == heldType && heldLimit > 0
+            ? Math.Clamp(heldLimit, 1, ushort.MaxValue)
+            : Math.Max((int)(shapeOf(held.Item)?.MaxStack ?? 1), 1);
         return under.Item.TypeHash == held.Item.TypeHash && under.Item.Stolen == held.Item.Stolen
             && limit > 1
             && Stackable(held.Item) && Stackable(under.Item)
@@ -475,7 +477,9 @@ public sealed partial class PlayerInventories
             var held = incoming ?? cursor[0];
             if (shapeOf(held.Item) is not { } shape) { why = "unknown item type"; return null; }
             // The limit was resolved before the lock; a changed held item falls back to its catalogue size.
-            int mergeLimit = held.Item.TypeHash == heldType && heldLimit > 0 ? heldLimit : Math.Max((int)shape.MaxStack, 1);
+            int mergeLimit = held.Item.TypeHash == heldType && heldLimit > 0
+                ? Math.Clamp(heldLimit, 1, ushort.MaxValue)
+                : Math.Max((int)shape.MaxStack, 1);
             var slot = InstanceInventories.PlayerDefaults[row];
             List<InventoryItem> inTheWay;
             // A one-handed weapon put into an off hand while that side's main hand is empty goes to the main hand.
@@ -1779,7 +1783,7 @@ public sealed partial class PlayerInventories
         if (row == AnimatedGuardianEquipment) return new([], [], item.StackSize);
         var shape = shapeOf(item) ?? new(1, 1, "");
         int convertAt = Math.Max((int)shape.MaxStack, 1);
-        int max = HasSocketedGem(item) ? 1 : Math.Clamp(limit, 1, ushort.MaxValue), left = item.StackSize;
+        int max = HasSocketedGem(item) ? 1 : Math.Clamp(limit > 0 ? limit : convertAt, 1, ushort.MaxValue), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         var gone = new List<uint>();
@@ -2289,7 +2293,9 @@ public sealed partial class PlayerInventories
     /// <summary>Stage the entire multi-item reward before consuming any offered item; persist once.</summary>
     public Stacking? Sell(IReadOnlyList<Item> rewards, Func<Item, Shape?> shapeOf)
     {
-        var limits = rewards.Select(reward => ResolveStackLimits(reward, shapeOf)).ToArray();
+        var limits = GameEvents.ItemStackLimit.Any
+            ? rewards.Select(reward => ResolveStackLimits(reward, shapeOf)).ToArray()
+            : null;
         Stacking result;
         lock (_lock)
         {
@@ -2300,7 +2306,8 @@ public sealed partial class PlayerInventories
             for (int i = 0; i < rewards.Count; i++)
             {
                 var reward = rewards[i];
-                if (reward.StackSize > 0 && StackInto(MainInventory, after, reward, shapeOf, limits[i].Limit, limits[i].FullLimit,
+                var (limit, fullLimit) = limits is null ? (0, 0) : limits[i];
+                if (reward.StackSize > 0 && StackInto(MainInventory, after, reward, shapeOf, limit, fullLimit,
                         ref probe).Left > 0) return null;
             }
             foreach (var items in _items.Values) items.RemoveAll(i => _offered.ContainsKey(i.Id));
@@ -2321,11 +2328,13 @@ public sealed partial class PlayerInventories
     /// <summary>Whether <paramref name="received"/> fits the main inventory once every offered item is gone (a player
     /// trade checks both sides before either changes). Nothing changes.</summary>
     public bool CanExchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf) =>
-        CanExchange(received, shapeOf, received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray());
+        CanExchange(received, shapeOf, GameEvents.ItemStackLimit.Any
+            ? received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray()
+            : null);
 
     /// <summary>As <see cref="CanExchange(IReadOnlyList{Item}, Func{Item, Shape?})"/> with per-item stack limits
     /// already resolved outside locks.</summary>
-    public bool CanExchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[] limits)
+    public bool CanExchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[]? limits)
     {
         lock (_lock)
         {
@@ -2334,7 +2343,8 @@ public sealed partial class PlayerInventories
             for (int i = 0; i < received.Count; i++)
             {
                 var item = received[i];
-                if (item.StackSize > 0 && StackInto(MainInventory, after, item, shapeOf, limits[i].Limit, limits[i].FullLimit,
+                var (limit, fullLimit) = limits is null ? (0, 0) : limits[i];
+                if (item.StackSize > 0 && StackInto(MainInventory, after, item, shapeOf, limit, fullLimit,
                         ref probe).Left > 0) return false;
             }
             return true;
@@ -2362,9 +2372,11 @@ public sealed partial class PlayerInventories
         Receive(received, shapeOf, trade: false, limits);
 
     Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade) =>
-        Receive(received, shapeOf, trade, received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray());
+        Receive(received, shapeOf, trade, GameEvents.ItemStackLimit.Any
+            ? received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray()
+            : null);
 
-    Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade, (int Limit, int FullLimit)[] limits)
+    Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade, (int Limit, int FullLimit)[]? limits)
     {
         Stacking result;
         lock (_lock)
@@ -2375,7 +2387,8 @@ public sealed partial class PlayerInventories
             for (int i = 0; i < received.Count; i++)
             {
                 var item = received[i];
-                if (item.StackSize > 0 && StackInto(MainInventory, after, item, shapeOf, limits[i].Limit, limits[i].FullLimit,
+                var (limit, fullLimit) = limits is null ? (0, 0) : limits[i];
+                if (item.StackSize > 0 && StackInto(MainInventory, after, item, shapeOf, limit, fullLimit,
                         ref probe).Left > 0) return null;
             }
             if (trade)

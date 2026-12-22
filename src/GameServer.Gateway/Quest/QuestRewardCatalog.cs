@@ -287,7 +287,9 @@ public sealed class QuestRewardCatalog
         Func<Item, PlayerInventories.Shape?> shapeOf, bool expandedAllowed = false,
         int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false)
     {
-        var rewardLimits = rewards.Select(r => PlayerInventories.ResolveStackLimits(r.Reward, shapeOf)).ToArray();
+        var rewardLimits = GameEvents.ItemStackLimit.Any
+            ? rewards.Select(r => PlayerInventories.ResolveStackLimits(r.Reward, shapeOf)).ToArray()
+            : null;
         return Saves.Atomically(() =>
         {
         if (rewards.Count == 0) return null;
@@ -318,14 +320,15 @@ public sealed class QuestRewardCatalog
             eligible++;
 
             byte dest;
-            if (inventory.Fits(PlayerInventories.MainInventory, reward, shapeOf, rewardLimits[rewardIndex]))
+            var limits = rewardLimits is null ? (0, 0) : rewardLimits[rewardIndex];
+            if (inventory.Fits(PlayerInventories.MainInventory, reward, shapeOf, limits))
                 dest = PlayerInventories.MainInventory;
-            else if (expandedAllowed && inventory.Fits(PlayerInventories.ExpandedInventory, reward, shapeOf, rewardLimits[rewardIndex]))
+            else if (expandedAllowed && inventory.Fits(PlayerInventories.ExpandedInventory, reward, shapeOf, limits))
                 dest = PlayerInventories.ExpandedInventory;
             else
                 continue;
 
-            var placed = inventory.AddStacked(dest, reward, shapeOf, rewardLimits[rewardIndex]);
+            var placed = inventory.AddStacked(dest, reward, shapeOf, limits);
             if (placed.Left != 0) throw new InvalidOperationException("A quest reward did not fit after its capacity check");
             if (dest == PlayerInventories.MainInventory)
             {

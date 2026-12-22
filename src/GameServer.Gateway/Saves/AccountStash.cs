@@ -1197,7 +1197,7 @@ public sealed partial class AccountStash
     int MaxStack(TabState t, Item item, PlayerInventories.Shape shape, int x, int y, int gridLimit = 0, ushort? slottedMax = null) =>
         !item.Components.Contains("Stack") || PlayerInventories.HasSocketedGem(item) ? 1 :
         StashRules.IsGrid(t.Saved.Type)
-            ? Math.Max(gridLimit > 0 ? gridLimit : (int)shape.MaxStack, 1)
+            ? Math.Clamp(gridLimit > 0 ? gridLimit : (int)shape.MaxStack, 1, ushort.MaxValue)
             : _rules.TakesAnything(t.Saved.Type, x, y) || _rules.IsInputSlot(t.Saved.Type, x, y) || _rules.IsMapSlot(t.Saved.Type, x, y)
                 || _rules.AreaTypes(t.Saved.Type, x, y) is not null
                 ? Math.Max((int)shape.MaxStack, 1)
