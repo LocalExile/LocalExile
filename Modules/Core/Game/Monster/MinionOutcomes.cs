@@ -722,11 +722,7 @@ public static partial class Game
                                 byte[]? bytes = ProjectMinionOutput(player, item, out var multi, pendingSkillSignatures);
                                 head++;
                                 projecting = false;
-                                if (item.InvalidatesSkillSignature is GolemState.Golem invalidated
-                                    && (bytes is { Length: > 0 } || multi is { Length: > 0 }))
-                                {
-                                    pendingSkillSignatures.Add((invalidated, null));
-                                }
+                                int recordsBefore = records.Count;
                                 if (multi is not null)
                                 {
                                     for (int ri = 0; ri < multi.Length; ri++)
@@ -736,6 +732,11 @@ public static partial class Game
                                 else if (bytes is { Length: > 0 })
                                 {
                                     records.Add(PresentedRecord(targetObj, bytes, item.Log));
+                                }
+                                if (item.InvalidatesSkillSignature is GolemState.Golem invalidated
+                                    && records.Count > recordsBefore)
+                                {
+                                    pendingSkillSignatures.Add((invalidated, null));
                                 }
                             }
                         }

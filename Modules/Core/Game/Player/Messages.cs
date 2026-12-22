@@ -472,7 +472,7 @@ public static partial class Game
                 // Lockstep already gated admission in StartLockstepActions at frameStart.
                 if (!player.Connection.LockstepClient)
                 {
-                    if (!player.Paused && holdGraceRetries < MaxHoldGraceDefers
+                    if (!player.Paused && player.PlayerLife > 0 && holdGraceRetries < MaxHoldGraceDefers
                         && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
                     {
                         var slot = HoldGraceStates.GetOrCreateValue(player);
