@@ -989,13 +989,13 @@ public sealed class MonsterIgnites
     public IEnumerable<(double DamagePerSecond, double Until, int Radius)> Spreads(double now) =>
         LootSpreads(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius));
 
-    /// <summary>The widest radius in cells of its live ignites that spread now (0: none does; a corpse's not counted):
+    /// <summary>The widest radius in cells of its live ignites that spread now, copies that spread on included (0: none does; a corpse's not counted):
     /// the ignited buff's aura radius, which draws the Elemental Proliferation art.</summary>
     public int AuraRadius(double now)
     {
         int radius = 0;
         foreach (var i in active)
-            if (CanSpread(i, now)) radius = Math.Max(radius, i.Spread);
+            if (CanSpread(i, now) || ProliferatedCopiesSpread && i.Proliferated && i.From <= now && now < i.Until) radius = Math.Max(radius, i.Spread);
         return radius;
     }
 
@@ -1072,7 +1072,7 @@ public sealed class MonsterIgnites
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
-                && ReferenceEquals(same.Holder, current.Holder))
+                && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
                 return false;
             active[at] = current with { Until = now };
         }

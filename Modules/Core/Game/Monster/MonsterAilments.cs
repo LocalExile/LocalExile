@@ -1255,7 +1255,6 @@ public static partial class Game
                 ? AreaPlayer(player, burning.Ignites.BuffSource) : null) ?? player;
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by);
         }
-
     }
 
     /// <summary>Increased/reduced action speed adds with chill; less action speed (Temporal Chains) multiplies it.

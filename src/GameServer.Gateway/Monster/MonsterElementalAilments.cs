@@ -1639,12 +1639,13 @@ public sealed class MonsterElementalAilments
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude)> Present(double now) =>
         [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
 
-    /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread (0: none
+    /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread, copies that spread on included (0: none
     /// does). The client draws a spreading ailment's buff with its BuffVisuals aura art (EPKFiles2,
     /// <c>Effects/Spells/supports/aurafy</c>) when the buff is sent as an aura source with this radius.</summary>
     public int SpreadRadius(Kind kind, double now)
     {
-        int radius = 0;
+        int radius = SpreadingCopy(kind, now)?.Spread ?? 0;
+        if (kind == Kind.Chill && SpreadingColdTakenCopy(now) is { } cold) radius = Math.Max(radius, cold.Spread);
         // Asked for every active kind each AI tick: Spreading's test without its iterator.
         if (effects is not { } list) return radius;
         foreach (var e in list)
