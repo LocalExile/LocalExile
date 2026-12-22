@@ -592,7 +592,13 @@ public sealed class AreaFrames
             {
                 var (frames, y) = ((AreaFrames, FrameYield))o!;
                 bool removed;
-                lock (frames.gate) removed = frames.frameYields.Remove(y);
+                CancellationTokenRegistration toDispose = default;
+                lock (frames.gate)
+                {
+                    removed = frames.frameYields.Remove(y);
+                    if (removed) { toDispose = y.Cancel; y.Cancel = default; }
+                }
+                toDispose.Dispose();
                 if (removed) y.Signal.TrySetResult(false);
             }, (this, yield));
             bool completed;
@@ -615,12 +621,14 @@ public sealed class AreaFrames
         return drained;
     }
 
-    static void ResolveFrameYields(List<FrameYield>? yields, bool result)
+    void ResolveFrameYields(List<FrameYield>? yields, bool result)
     {
         if (yields is null) return;
         foreach (var y in yields)
         {
-            y.Cancel.Dispose();
+            CancellationTokenRegistration toDispose;
+            lock (gate) { toDispose = y.Cancel; y.Cancel = default; }
+            toDispose.Dispose();
             y.Signal.TrySetResult(result);
         }
     }

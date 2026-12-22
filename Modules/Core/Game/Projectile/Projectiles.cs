@@ -204,7 +204,9 @@ public static partial class Game
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
         bool invalid;
+        readonly Lock yieldCtsGate = new();
         CancellationTokenSource? outputYieldCts = new();
+        bool outputExited;
         readonly IDisposable? lifetime;
         public ProjectileRuntime Runtime { get; }
         public Task OutputCompleted { get; }
@@ -533,7 +535,16 @@ public static partial class Game
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
-            Interlocked.Exchange(ref outputYieldCts, null)?.Cancel();
+            CancellationTokenSource? yieldCts;
+            bool disposeYieldCts;
+            lock (yieldCtsGate)
+            {
+                yieldCts = outputYieldCts;
+                disposeYieldCts = outputExited;
+                if (outputExited) outputYieldCts = null;
+            }
+            yieldCts?.Cancel();
+            if (disposeYieldCts) yieldCts?.Dispose();
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -1044,9 +1055,13 @@ public static partial class Game
         {
             if (!Active || Player.Closed || Player.LeavingArea) return Task.FromResult(false);
             if (!Player.Frames.Running) return Task.FromResult(true);
-            var cts = Volatile.Read(ref outputYieldCts);
-            if (cts is null) return Task.FromResult(false);
-            return Player.Frames.WaitNextFrameAsync(cts.Token);
+            CancellationToken token;
+            lock (yieldCtsGate)
+            {
+                if (outputYieldCts is not { } cts) return Task.FromResult(false);
+                token = cts.Token;
+            }
+            return Player.Frames.WaitNextFrameAsync(token);
         }
 
         async Task RunOutput()
@@ -1096,6 +1111,18 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output failed: {ex}");
                 Player.Closed = true; Invalidate();
+            }
+            finally
+            {
+                CancellationTokenSource? yieldCts;
+                lock (yieldCtsGate)
+                {
+                    outputExited = true;
+                    yieldCts = outputYieldCts;
+                    outputYieldCts = null;
+                }
+                yieldCts?.Cancel();
+                yieldCts?.Dispose();
             }
         }
 

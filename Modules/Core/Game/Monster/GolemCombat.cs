@@ -155,7 +155,8 @@ public static partial class Game
     }
 
     static bool ShouldEmitMinionSkills(Player player, GolemState.Golem g, GolemState.Ability skill0, GolemState.Ability? beam,
-        out PublishedMinionSkillSignature? pendingSignature)
+        out PublishedMinionSkillSignature? pendingSignature,
+        IReadOnlyList<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pending = null)
     {
         ulong peersHash = PeersMembershipHash(player);
         int publishedCount = beam is null ? 1 : 2;
@@ -166,7 +167,15 @@ public static partial class Game
         long beamSec = beam is null ? 0 : BitConverter.DoubleToInt64Bits(beam.Attack.Seconds);
         ulong beamHash = beam is null ? 0 : HashAbilityNativeStats(player, beam);
 
-        if (PublishedMinionSkillSignatures.TryGetValue(g, out var prev)
+        PublishedMinionSkillSignature? prev = null;
+        if (pending is not null)
+        {
+            for (int i = pending.Count - 1; i >= 0; i--)
+                if (ReferenceEquals(pending[i].Golem, g)) { prev = pending[i].Signature; break; }
+        }
+        prev ??= PublishedMinionSkillSignatures.TryGetValue(g, out var published) ? published : null;
+
+        if (prev is not null
             && prev.Level == g.Monster.Level
             && prev.PublishedCount == publishedCount
             && prev.Skill0Id == skill0.Skill
@@ -1019,7 +1028,7 @@ public static partial class Game
             GolemStartCooldown(g, a, now);
             var chargeAction = InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.Item1, destination.Item2, a.Skill,
                 NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags);
-            if (!ShouldEmitMinionSkills(player, g, a, beam: null, out var pendingChargeSig))
+            if (!ShouldEmitMinionSkills(player, g, a, beam: null, out var pendingChargeSig, pendingSkillSignatures))
                 return [chargeAction];
             if (pendingChargeSig is not null)
             {
@@ -1053,7 +1062,7 @@ public static partial class Game
                 targetObjectId: beamChannel || pending.Target == 0 ? null : pending.Target);
         var presented = seconds == a.Attack.Seconds ? a : a with { Attack = a.Attack with { Seconds = seconds } };
         var beam = beamChannel ? g.Abilities.FirstOrDefault(skill => skill.Effect == EldritchEyeBeam) : null;
-        if (!ShouldEmitMinionSkills(player, g, presented, beam, out var pendingSig))
+        if (!ShouldEmitMinionSkills(player, g, presented, beam, out var pendingSig, pendingSkillSignatures))
             return [action];
         if (pendingSig is not null)
         {

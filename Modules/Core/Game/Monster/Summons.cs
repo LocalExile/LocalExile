@@ -1878,11 +1878,11 @@ public static partial class Game
                 ApplyMinionRadiantFaith(player, fighter, now);
                 bool farrulModsChanged = ReconcileFarrulBeastSpectreModsLocked(player, fighter, playerStats);
                 if (trackLoyalFew) loyalFew ??= LoyalFewPresenceFor(player, now);
+                int fightersBeforeStep = state.Fighters.Count;
+                bool wasDeadBeforeStep = fighter.Monster.Dead;
                 RefreshGolemLocked(player, fighter, playerStats, now, loyalFew);
                 if (farrulModsChanged) SyncFarrulSpectreOriginModsLocked(player, fighter);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
-                int fightersBeforeStep = state.Fighters.Count;
-                bool wasDeadBeforeStep = fighter.Monster.Dead;
                 GolemStepLocked(player, fighter, now, playerStats, refreshed: !farrulModsChanged && fighter.Definition.Kind != "Phantasm");
                 if (poolCounts is not null && (state.Fighters.Count != fightersBeforeStep || fighter.Monster.Dead != wasDeadBeforeStep)) RebuildPoolCounts();
             }
