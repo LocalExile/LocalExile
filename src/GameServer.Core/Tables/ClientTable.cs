@@ -517,7 +517,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     public static ClientTable Load(string dbPath, string name)
     {
         using var db = ClientTables.OpenReadOnly(dbPath);
-        return Read(db, name, new StringPool());
+        return Read(db, name, new StringPool(1));
     }
 
     /// <summary>A table made in memory, for a test: <paramref name="rows"/> hold each row's values by column name
@@ -571,7 +571,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             return Build(name, allNames, count, Value, exported: true);
 
         var resultColumns = new Column[allNames.Length];
-        var pool = new StringPool();
+        var pool = new StringPool(1);
         object?[]? scratch = null;
         int stockLimit = Math.Min(count, stock.Count);
 
@@ -722,7 +722,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     static ClientTable Build(string name, string[] names, int count, Func<int, string, object?> read, bool exported)
     {
         var columns = new Column[names.Length];
-        var pool = new StringPool();
+        var pool = new StringPool(1);
         var values = new object?[count];
         for (int k = 0; k < names.Length; k++)
             columns[k] = BuildColumn(name, names[k], count, read, exported, pool, values);
@@ -763,8 +763,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
 /// looked up by UTF-8 decoded characters in a thread-local buffer, so a repeat allocates nothing.</summary>
 internal sealed class StringPool
 {
-    const int ShardCount = 64;
-    const int ShardMask = ShardCount - 1;
+    public const int DefaultShardCount = 64;
     const int MaxCachedBufferChars = 65536;
 
     sealed class Shard
@@ -776,12 +775,18 @@ internal sealed class StringPool
     }
 
     readonly Shard[] shards;
+    readonly int shardMask;
     [ThreadStatic] static char[]? t_buffer;
 
-    public StringPool()
+    internal int ShardCount => shards.Length;
+
+    public StringPool(int shardCount = DefaultShardCount)
     {
-        shards = new Shard[ShardCount];
-        for (int i = 0; i < ShardCount; i++) shards[i] = new Shard();
+        if (shardCount < 1 || (shardCount & (shardCount - 1)) != 0)
+            throw new ArgumentOutOfRangeException(nameof(shardCount), shardCount, "Shard count must be a positive power of two.");
+        shards = new Shard[shardCount];
+        shardMask = shardCount - 1;
+        for (int i = 0; i < shardCount; i++) shards[i] = new Shard();
     }
 
     public int Count
@@ -789,7 +794,7 @@ internal sealed class StringPool
         get
         {
             int total = 0;
-            for (int i = 0; i < ShardCount; i++)
+            for (int i = 0; i < shards.Length; i++)
                 lock (shards[i].Gate) total += shards[i].Strings.Count;
             return total;
         }
@@ -797,7 +802,7 @@ internal sealed class StringPool
 
     public void Clear()
     {
-        for (int i = 0; i < ShardCount; i++)
+        for (int i = 0; i < shards.Length; i++)
             lock (shards[i].Gate) shards[i].Strings.Clear();
     }
 
@@ -822,7 +827,7 @@ internal sealed class StringPool
         try
         {
             var chars = buf.AsSpan(0, Encoding.UTF8.GetChars(utf8, buf));
-            var shard = shards[string.GetHashCode(chars) & ShardMask];
+            var shard = shards.Length == 1 ? shards[0] : shards[string.GetHashCode(chars) & shardMask];
             lock (shard.Gate)
             {
                 if (shard.Lookup.TryGetValue(chars, out var known)) return known;
@@ -840,7 +845,7 @@ internal sealed class StringPool
     public string Intern(string s)
     {
         if (s.Length == 0) return "";
-        var shard = shards[string.GetHashCode(s.AsSpan()) & ShardMask];
+        var shard = shards.Length == 1 ? shards[0] : shards[string.GetHashCode(s.AsSpan()) & shardMask];
         lock (shard.Gate)
         {
             if (shard.Strings.TryGetValue(s, out var known)) return known;

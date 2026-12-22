@@ -238,6 +238,7 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
 
     // CoreCLR ReadyToRun PE CoffHeader.Machine = base arch XOR OS override (Windows 0, Linux 0x7B79, macOS 0x4644, FreeBSD 0xADC4).
     static readonly ushort ExpectedReadyToRunMachine = ResolveExpectedReadyToRunMachine();
+    static readonly ushort ExpectedReadyToRunMajorVersion = ReadReadyToRunHeader(typeof(object).Assembly.Location, out _, out ushort major, out _) ? major : (ushort)0;
 
     static ushort ResolveExpectedReadyToRunMachine()
     {
@@ -257,9 +258,12 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
         return 0;
     }
 
-    internal static bool IsReadyToRunImage(string location)
+    static bool ReadReadyToRunHeader(string location, out uint signature, out ushort majorVersion, out ushort minorVersion)
     {
-        if (!ReadyToRunEnabled || ExpectedReadyToRunMachine == 0 || location.Length == 0) return false;
+        signature = 0;
+        majorVersion = 0;
+        minorVersion = 0;
+        if (ExpectedReadyToRunMachine == 0 || location.Length == 0) return false;
         try
         {
             using var stream = new FileStream(location, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -268,20 +272,29 @@ public sealed class ModLoadContext(string id, string folder, IReadOnlyList<ModLo
                 || (ushort)pe.PEHeaders.CoffHeader.Machine != ExpectedReadyToRunMachine)
                 return false;
             var dir = cor.ManagedNativeHeaderDirectory;
-            if (dir.Size < 4 || dir.RelativeVirtualAddress <= 0
+            if (dir.Size < 8 || dir.RelativeVirtualAddress <= 0
                 || !pe.PEHeaders.TryGetDirectoryOffset(dir, out int fileOffset)
-                || fileOffset < 0 || fileOffset > stream.Length - 4)
+                || fileOffset < 0 || fileOffset > stream.Length - 8)
                 return false;
             stream.Seek(fileOffset, SeekOrigin.Begin);
-            Span<byte> magic = stackalloc byte[4];
-            stream.ReadExactly(magic);
-            return System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(magic) == 0x00525452u; // "RTR\0"
+            Span<byte> header = stackalloc byte[8];
+            stream.ReadExactly(header);
+            signature = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(header);
+            majorVersion = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(header[4..]);
+            minorVersion = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(header[6..]);
+            return signature == 0x00525452u; // "RTR\0"
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException)
         {
             return false;
         }
     }
+
+    internal static bool IsReadyToRunImage(string location) =>
+        ReadyToRunEnabled
+        && ExpectedReadyToRunMajorVersion > 0
+        && ReadReadyToRunHeader(location, out _, out ushort majorVersion, out _)
+        && majorVersion == ExpectedReadyToRunMajorVersion;
 
     static bool IsReadyToRun(Assembly assembly) =>
         AssemblyLoadContext.GetLoadContext(assembly)?.IsCollectible != true

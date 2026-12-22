@@ -30,9 +30,12 @@ public static class ModScripts
 
     const string CacheFormatVersion = "modscripts-v2";
     const int MaxCachedScriptAssemblies = 128;
+    const int PruneWriteThreshold = 16;
     static readonly TimeSpan MaxScriptCacheAge = TimeSpan.FromDays(14);
+    static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(5);
     static readonly string ScriptCacheDir = ResolveScriptCacheDir();
-    static int _cachePruned;
+    static long _lastPruneTicks;
+    static int _writesSincePrune;
 
     static string ResolveScriptCacheDir()
     {
@@ -44,9 +47,23 @@ public static class ModScripts
         return Path.Combine(Path.GetTempPath(), $"localexile-script-cache-{safeUser}");
     }
 
+    static void MaybePruneCache(bool afterWrite = false)
+    {
+        long nowTicks = DateTime.UtcNow.Ticks;
+        long lastTicks = Volatile.Read(ref _lastPruneTicks);
+        bool due = lastTicks == 0 || (nowTicks - lastTicks) >= PruneInterval.Ticks;
+        if (afterWrite)
+        {
+            if (Interlocked.Increment(ref _writesSincePrune) >= PruneWriteThreshold)
+                due = true;
+        }
+        if (due) PruneCache();
+    }
+
     internal static void PruneCache()
     {
-        Interlocked.Exchange(ref _cachePruned, 1);
+        Interlocked.Exchange(ref _lastPruneTicks, DateTime.UtcNow.Ticks);
+        Interlocked.Exchange(ref _writesSincePrune, 0);
         if (!Directory.Exists(ScriptCacheDir)) return;
         try
         {
@@ -207,7 +224,7 @@ public static class ModScripts
                 return;
             }
         }
-        catch (BadImageFormatException) { }
+        catch (Exception ex) when (ex is BadImageFormatException or InvalidOperationException) { }
         AppendString(sha, Path.GetFileName(path));
         stream.Position = 0;
         int read;
@@ -279,8 +296,7 @@ public static class ModScripts
     internal static (string DllPath, string? PdbPath) LoadOrCompile(string id, IReadOnlyList<string> files, IReadOnlyList<string> referencePaths,
         ModLoadContext context)
     {
-        if (Interlocked.Exchange(ref _cachePruned, 1) == 0)
-            PruneCache();
+        MaybePruneCache();
         var sources = ReadSources(files);
         string fingerprint = Fingerprint(id, sources, referencePaths);
         string dll = Path.Combine(ScriptCacheDir, fingerprint + ".dll");
@@ -316,6 +332,7 @@ public static class ModScripts
             Directory.CreateDirectory(ScriptCacheDir);
             WriteAtomic(pdb, compiled.Pdb);
             WriteAtomic(dll, compiled.Dll);
+            MaybePruneCache(afterWrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

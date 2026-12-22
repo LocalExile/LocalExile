@@ -151,7 +151,7 @@ public static class ClientTables
         public readonly HashSet<string> Names;
         readonly ConcurrentDictionary<string, ClientTable> tables = new(StringComparer.Ordinal);
         readonly object connectionLock = new();
-        readonly StringPool strings = new();
+        readonly StringPool strings = new(1);
         SqliteConnection? connection;
 
         public Store(string path)

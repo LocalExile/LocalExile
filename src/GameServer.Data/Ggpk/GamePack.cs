@@ -67,14 +67,56 @@ public sealed class GamePack : IDisposable
     const ulong FnvOffsetBasis = 14695981039346656037UL;
     const ulong FnvPrime = 1099511628211UL;
 
-    readonly struct ZipEntry(ulong pathHash, long localHeaderOffset, uint compressedSize, uint uncompressedSize, ushort method, ushort pathLength)
+    readonly struct ZipEntry(ulong pathHash, long localHeaderOffset, uint compressedSize, uint uncompressedSize, uint crc32, ushort method, ushort pathLength)
     {
         public readonly ulong PathHash = pathHash;
         public readonly long LocalHeaderOffset = localHeaderOffset;
         public readonly uint CompressedSize = compressedSize;
         public readonly uint UncompressedSize = uncompressedSize;
+        public readonly uint Crc32 = crc32;
         public readonly ushort Method = method;
         public readonly ushort PathLength = pathLength;
+    }
+
+    static readonly uint[] Crc32Table = BuildCrc32Table();
+
+    static uint[] BuildCrc32Table()
+    {
+        const uint Poly = 0xEDB88320u;
+        var table = new uint[256];
+        for (uint i = 0; i < 256; i++)
+        {
+            uint c = i;
+            for (int b = 0; b < 8; b++)
+                c = (c & 1) != 0 ? (Poly ^ (c >> 1)) : (c >> 1);
+            table[i] = c;
+        }
+        return table;
+    }
+
+    static uint ComputeCrc32(ReadOnlySpan<byte> data)
+    {
+        uint crc = 0xFFFFFFFFu;
+        var table = Crc32Table;
+        for (int i = 0; i < data.Length; i++)
+            crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+        return ~crc;
+    }
+
+    static void VerifyCrc32(ReadOnlySpan<byte> data, uint expectedCrc32)
+    {
+        if (ComputeCrc32(data) != expectedCrc32)
+            throw new InvalidDataException("ZIP entry CRC-32 mismatch.");
+    }
+
+    void VerifyEmptyStoredEntry(in ZipEntry entry, long payloadOffset)
+    {
+        if (entry.CompressedSize != 0)
+            throw new InvalidDataException("Stored ZIP entry size mismatch.");
+        if (payloadOffset > _fileLength)
+            throw new InvalidDataException("Truncated ZIP local file header.");
+        if (entry.Crc32 != 0)
+            throw new InvalidDataException("ZIP entry CRC-32 mismatch.");
     }
 
     readonly SafeFileHandle _handle;
@@ -223,10 +265,7 @@ public sealed class GamePack : IDisposable
                     long fastPayloadOffset = entry.LocalHeaderOffset + dataRel;
                     if (entry.Method == MethodStored && entry.UncompressedSize == 0)
                     {
-                        if (entry.CompressedSize != 0)
-                            throw new InvalidDataException("Stored ZIP entry size mismatch.");
-                        if (fastPayloadOffset > _fileLength)
-                            throw new InvalidDataException("Truncated ZIP local file header.");
+                        VerifyEmptyStoredEntry(entry, fastPayloadOffset);
                         data = [];
                         return true;
                     }
@@ -244,10 +283,7 @@ public sealed class GamePack : IDisposable
                 long payloadOffset = entry.LocalHeaderOffset + 30L + localNameLen + localExtraLen;
                 if (entry.Method == MethodStored && entry.UncompressedSize == 0)
                 {
-                    if (entry.CompressedSize != 0)
-                        throw new InvalidDataException("Stored ZIP entry size mismatch.");
-                    if (payloadOffset > _fileLength)
-                        throw new InvalidDataException("Truncated ZIP local file header.");
+                    VerifyEmptyStoredEntry(entry, payloadOffset);
                     data = [];
                     return true;
                 }
@@ -283,10 +319,7 @@ public sealed class GamePack : IDisposable
         long largePayloadOffset = entry.LocalHeaderOffset + 30L + nameLen + extraLen;
         if (entry.Method == MethodStored && entry.UncompressedSize == 0)
         {
-            if (entry.CompressedSize != 0)
-                throw new InvalidDataException("Stored ZIP entry size mismatch.");
-            if (largePayloadOffset > _fileLength)
-                throw new InvalidDataException("Truncated ZIP local file header.");
+            VerifyEmptyStoredEntry(entry, largePayloadOffset);
             data = [];
             return true;
         }
@@ -302,9 +335,14 @@ public sealed class GamePack : IDisposable
         {
             if (entry.CompressedSize != entry.UncompressedSize)
                 throw new InvalidDataException("Stored ZIP entry size mismatch.");
-            if (entry.UncompressedSize == 0) return [];
+            if (entry.UncompressedSize == 0)
+            {
+                if (entry.Crc32 != 0) throw new InvalidDataException("ZIP entry CRC-32 mismatch.");
+                return [];
+            }
             byte[] result = new byte[entry.UncompressedSize];
             ReadExactlyAt(_handle, result, payloadOffset);
+            VerifyCrc32(result, entry.Crc32);
             return result;
         }
         if (entry.Method != MethodDeflate)
@@ -325,9 +363,14 @@ public sealed class GamePack : IDisposable
         {
             if (entry.CompressedSize != entry.UncompressedSize)
                 throw new InvalidDataException("Stored ZIP entry size mismatch.");
-            if (entry.UncompressedSize == 0) return [];
+            if (entry.UncompressedSize == 0)
+            {
+                if (entry.Crc32 != 0) throw new InvalidDataException("ZIP entry CRC-32 mismatch.");
+                return [];
+            }
             byte[] result = new byte[entry.UncompressedSize];
             Buffer.BlockCopy(buffer, offset, result, 0, result.Length);
+            VerifyCrc32(result, entry.Crc32);
             return result;
         }
         if (entry.Method != MethodDeflate)
@@ -339,6 +382,7 @@ public sealed class GamePack : IDisposable
         Span<byte> probe = stackalloc byte[1];
         if (deflate.Read(probe) != 0)
             throw new InvalidDataException("Deflate ZIP entry exceeded declared uncompressed size.");
+        VerifyCrc32(output, entry.Crc32);
         return output;
     }
 
@@ -394,6 +438,9 @@ public sealed class GamePack : IDisposable
                         ReadExactlyAt(handle, z64, z64Offset);
                         if (BinaryPrimitives.ReadUInt32LittleEndian(z64) == Zip64EocdSig)
                         {
+                            ulong z64Size = BinaryPrimitives.ReadUInt64LittleEndian(z64.Slice(4, 8));
+                            if (z64Size < 44 || z64Size > (ulong)(fileLength - z64Offset - 12))
+                                throw new InvalidDataException("Invalid ZIP64 End of Central Directory record size.");
                             uint z64DiskNumber = BinaryPrimitives.ReadUInt32LittleEndian(z64.Slice(16, 4));
                             uint z64CdStartDisk = BinaryPrimitives.ReadUInt32LittleEndian(z64.Slice(20, 4));
                             long z64DiskEntryCount = BinaryPrimitives.ReadInt64LittleEndian(z64.Slice(24, 8));
@@ -474,6 +521,7 @@ public sealed class GamePack : IDisposable
                 if ((gpFlags & 0x0001) != 0)
                     throw new InvalidDataException("Encrypted ZIP entries are not supported.");
                 ushort method = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 10, 2));
+                uint crc32 = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset + 16, 4));
                 uint comp32 = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset + 20, 4));
                 uint uncomp32 = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(offset + 24, 4));
                 ushort nameLen = BinaryPrimitives.ReadUInt16LittleEndian(buf.AsSpan(offset + 28, 2));
@@ -503,7 +551,7 @@ public sealed class GamePack : IDisposable
                     throw new InvalidDataException("ZIP entry size or offset out of range.");
 
                 ulong hash = HashUtf8Path(buf.AsSpan(offset + 46, nameLen));
-                sortable[parsed] = (new ZipEntry(hash, localOff, (uint)compSize, (uint)uncompSize, method, nameLen), parsed);
+                sortable[parsed] = (new ZipEntry(hash, localOff, (uint)compSize, (uint)uncompSize, crc32, method, nameLen), parsed);
                 parsed++;
                 offset += totalEntrySize;
             }
@@ -653,9 +701,18 @@ public sealed class GamePack : IDisposable
             }
             if (ascii) return true;
         }
-        return string.Equals(
-            Encoding.UTF8.GetString(entryNameUtf8).Replace('\\', '/'),
-            query.Replace('\\', '/'),
-            StringComparison.OrdinalIgnoreCase);
+        string entryName = Encoding.UTF8.GetString(entryNameUtf8);
+        if (entryName.Length != query.Length) return false;
+        for (int i = 0; i < entryName.Length; i++)
+        {
+            char ec = entryName[i];
+            char qc = query[i];
+            if (ec == '\\') ec = '/';
+            else ec = char.ToUpperInvariant(ec);
+            if (qc == '\\') qc = '/';
+            else qc = char.ToUpperInvariant(qc);
+            if (ec != qc) return false;
+        }
+        return true;
     }
 }
