@@ -795,15 +795,16 @@ public sealed class VillageMappingService(IOperationsHost host)
 
         int gearRolls = Math.Clamp(dropCount - currRolls, 1, 8);
         var gearBases = catalog.All.Where(t =>
-            t.Supported && !t.Stackable && t.DropLevel <= areaLevel
-            && OperationsData.IsRecombinableClass(t.Class)
-            && t.Class != "AtlasRelic" && t.Class != "FishingRod").ToList();
+            ItemDrops.Droppable(t) && !t.Stackable && t.DropLevel <= areaLevel
+            && OperationsData.IsRecombinableClass(t.Class)).ToList();
+        var gearIds = gearBases.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
+        var eligibleUniques = uniques.All
+            .Where(u => gearIds.Contains(u.BaseTypeId) && Drops.IsDropEligibleUnique(u, areaLevel)).ToList();
 
         for (int i = 0; i < gearRolls && gearBases.Count > 0; i++)
         {
-            if (rng.NextDouble() < 0.08 && uniques.All.Count > 0)
+            if (rng.NextDouble() < 0.08 && Drops.PickUnique(eligibleUniques, rng) is { } def)
             {
-                var def = uniques.All[rng.Next(uniques.All.Count)];
                 if (uniques.Create(def, rng) is { } unique && catalog.ByHash(unique.TypeHash) is { Supported: true })
                 {
                     results.Add(unique with { ItemLevel = (byte)areaLevel, Identified = true });
