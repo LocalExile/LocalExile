@@ -489,6 +489,8 @@ public static partial class Game
             if (player.LockstepSkill.ChannelReleased() is { } channel)
             {
                 endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
+                // The client's last tick before the 0x1ae may have laid a path, which the stop's own tick still walks.
+                if (endedMovingChannel) RepathLockstepCyclone(player, frameStart);
                 if (player.LockstepChannelAimPending)
                 {
                     AimChargedDash(player, channelAimAtRelease, at);
@@ -508,31 +510,15 @@ public static partial class Game
                     && player.ChannelMovement.Skill == player.ChannelSkill;
                 if (movingWalk)
                 {
-                    // CycloneChannelled::Tick repaths every 100 ms even when the cursor cell stays fixed, so speed
-                    // tiers (16/12/8/4 cells) and the deadzone re-evaluate as the player approaches the aim point.
-                    bool repathDue = player.LastLockstepChannelAim is not { } previous
-                        || at - previous.At >= CycloneRepathInterval - 1e-9;
+                    // The path due now is the one the client's last tick laid, so it goes before this frame's 0x01ad.
+                    RepathLockstepCyclone(player, frameStart);
                     if (player.LockstepChannelAimPending && player.LastLockstepChannelSentAim != aim)
                     {
-                        // 0x01ad target updates and CwC trigger aim stay responsive; walk repath waits for the 100 ms cadence.
                         AimChannelTriggers(player, aim);
                         channelAim = (player.ChannelSkillSequence, aim);
                         player.LastLockstepChannelSentAim = aim;
                     }
-                    if (repathDue && (player.LockstepChannelAimPending || player.Walk.Moving(at)
-                        || player.LastLockstepChannelAim is not { } last || aim != last.Aim))
-                    {
-                        ChannelAimedAt(player, aim.X, aim.Y, at);
-                        double repathAt = player.LastLockstepChannelAim is { } prev
-                            ? prev.At + Math.Floor((at - prev.At + 1e-9) / CycloneRepathInterval) * CycloneRepathInterval
-                            : at;
-                        player.LastLockstepChannelAim = (aim, repathAt);
-                        player.LockstepChannelAimPending = false;
-                    }
-                    else if (!player.Walk.Moving(at) && player.LastLockstepChannelAim is { } settled && aim == settled.Aim)
-                    {
-                        player.LockstepChannelAimPending = false;
-                    }
+                    player.LockstepChannelAimPending = false;
                 }
                 else if (player.LockstepChannelAimPending)
                 {
@@ -725,6 +711,21 @@ public static partial class Game
                 still: () => PlayerActionCurrent(player, action));
             if (moved) await CloseInteractionsIfMovingAway(player, target, AreaTime(player));
         }
+    }
+
+    // CycloneChannelled::Tick (0x141d47910) counts 0.1 s down from zero, so it paths (0x141d47c60) in the action's first
+    // tick and every 100 ms after, a fixed cursor cell included: speed tiers and the deadzone change on the way. The Actor
+    // ticks after Positioned has walked the frame, so a path laid in frame N takes its first step in N + 1. The server
+    // lays it at the start of N + 1, toward the target the client had in N (the 0x01ab's, then each 0x01ad's).
+    // Live 2026-12-22: laid at the start of N, the server led by a frame through the whole channel, and the first Move
+    // after it put the client 1-2 cells forward.
+    static void RepathLockstepCyclone(Player player, double frameStart)
+    {
+        if (player.LastLockstepChannelAim is not { } last || frameStart - last.At < CycloneRepathInterval - 1e-9) return;
+        var aim = player.LastLockstepChannelSentAim ?? last.Aim;
+        ChannelAimedAt(player, aim.X, aim.Y, frameStart);
+        player.LastLockstepChannelAim = (aim, last.At
+            + Math.Floor((frameStart - last.At + 1e-9) / CycloneRepathInterval) * CycloneRepathInterval);
     }
 
     // The estimate runs ahead of the client -- a round trip and the client's two frames (LockstepClientCell) -- and an

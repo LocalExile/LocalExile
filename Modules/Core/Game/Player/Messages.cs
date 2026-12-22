@@ -521,15 +521,12 @@ public static partial class Game
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
                         : !lockstep && actionName == "Move" ? player.Walk.Order(use.X, use.Y, actionAt, player.BlockersAt(actionAt))
                         : player.Walk.Order(use.X, use.Y, actionAt);
-                    // A moving channel (Cyclone) starts its own walk at frame start in SkillCastPipeline; cancelling
-                    // here stalled its first movement to Frame 1.
+                    // A predictive moving channel (Cyclone) starts its own walk in SkillCastPipeline; a lockstep one stops
+                    // the walk in progress first, and its own path starts a frame later (RepathLockstepCyclone).
                     if (inPlace && chargeBonus == 0)
                     {
-                        if (!movingChannelCast)
-                        {
-                            if (lockstep) player.Walk.Cancel(actionAt);
-                            else player.Walk.Order(px, py, at);
-                        }
+                        if (lockstep) player.Walk.Cancel(actionAt);
+                        else if (!movingChannelCast) player.Walk.Order(px, py, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
