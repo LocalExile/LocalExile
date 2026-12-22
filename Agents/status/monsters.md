@@ -665,7 +665,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   hostile, giving no experience or items when the skill says so, and not kept in the instance; the summoner plays its
   actor's `SpellAreaOfEffect` clip (0x1d1), as the skill's own action plays nothing on the client.
   Built for the Crematorium trial: its Immolators' skeletons checked live (2026-11-01), their opening being checked.
-  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`), Gateway.
+  A dead minion costs its summoner the life its `remove_parent_life_on_death_permyriad` names, which can kill it.
+  Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`),
+  `Modules/Core/Game/Monster/MonsterSummons.cs` (`TickMonsterLifeShares`), Gateway.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md) ("Monsters").
 - Monster flee: a player hit with a chance to cause monsters to flee (Surfcaster's small nodes, Chance to Flee Support)
   makes a living monster walk to a floor cell 5 m away from the player and not attack until that walk ends.

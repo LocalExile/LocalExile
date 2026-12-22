@@ -1976,6 +1976,9 @@ public sealed class SkillCatalog
         public int ActorScalePct { get; init; }
         public bool FallsOnSpawn { get; init; }
         public int DamageMorePct { get; init; }
+        /// <summary>The share of the summoner's maximum life, per ten thousand, it loses when one of these minions dies
+        /// (<c>remove_parent_life_on_death_permyriad</c>).</summary>
+        public int RemoveParentLifeOnDeathPermyriad { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
         public bool KeepsAttack { get; init; }
     }
@@ -2030,6 +2033,7 @@ public sealed class SkillCatalog
             // and SSMHarvestVultureParasite 20, SSMDelveSpidersOnDamageTaken 12); 0 leaves the server's default cap.
             Limit = Math.Max(0, Get(Stat.NumberOfGenericLimitedMinionsAllowed)),
             DamageMorePct = Get(Stat.ActiveSkillMinionDamagePlusPctFinal),
+            RemoveParentLifeOnDeathPermyriad = Get(Stat.RemoveParentLifeOnDeathPermyriad),
         };
     }
 

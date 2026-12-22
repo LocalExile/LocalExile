@@ -39,6 +39,10 @@ public static partial class Game
         }
 
         public readonly HashSet<uint> Counted = [], Changed = [];
+        // Held by reference across rebuilds: a shattered or consumed corpse leaves the area's table before its
+        // summoner is charged (MonsterSummons.cs TickMonsterLifeShares).
+        public readonly List<SpawnedMonster> LifeShareMinions = [];
+        public readonly List<LifeShareKill> LifeShareKills = [];
         int version = -1, dormant;
         public readonly HashSet<uint> DormantLiving = [];
         public int HeldCount = -1, HeldLiving;

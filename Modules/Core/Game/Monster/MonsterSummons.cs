@@ -4,6 +4,16 @@ public static partial class Game
 {
     sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted, double? ActivationRange);
     static readonly RuleTable<SpawnedMonster, MonsterSummonParent> MonsterSummonParents = new();
+    // Minions whose death costs their summoner life (remove_parent_life_on_death_permyriad), until charged.
+    sealed record MonsterLifeShare(uint ParentId, SpawnedMonster Parent, int Permyriad);
+    static readonly RuleTable<SpawnedMonster, MonsterLifeShare> MonsterLifeShares = new();
+    // A summoner those shares killed, until Owner's frame runs the kill.
+    internal sealed class LifeShareKill(uint id, SpawnedMonster body)
+    {
+        public readonly uint Id = id;
+        public readonly SpawnedMonster Body = body;
+        public Player? Owner;
+    }
 
     const ushort ProtectorBuff = 671; // melee_ancestor_totem_attack_speed
     sealed record ProtectorTotem(uint Id, SpawnedMonster Actor, int Range, int AttackSpeed);
@@ -45,6 +55,11 @@ public static partial class Game
                     ? summon.ParentActivationRange * Math.Max(0, 1 + parent.Effects[Stat.AncestorTotemParentActivationRangePlusPct] / 100d)
                     : null));
         else MonsterSummonParents.Remove(child);
+        if (summon.RemoveParentLifeOnDeathPermyriad > 0 && child.Binding is { } bound)
+        {
+            MonsterLifeShares.AddOrUpdate(child, new(id, parent, summon.RemoveParentLifeOnDeathPermyriad));
+            Rosters.GetOrCreateValue(bound.Area).LifeShareMinions.Add(child);
+        }
         if (child.Binding is { } binding && Rosters.TryGetValue(binding.Area, out var roster))
         {
             if (MonsterSummonParents.TryGetValue(child, out _)) roster.Summons[binding.Id] = child;
@@ -172,6 +187,7 @@ public static partial class Game
         var at = child.Walk.Position(now);
         child.Walk.Teleport(at.X, at.Y, now);
         MonsterSummonParents.Remove(child);
+        MonsterLifeShares.Remove(child);
         // A buried body has no death to show (clients are written life changes of risen monsters only): it goes.
         var world = player?.Instance.World ?? unwatched;
         var area = player?.Area ?? world?.Area;
@@ -185,6 +201,88 @@ public static partial class Game
         player?.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]),
             "summon's parent ended", id, child, WorldId: id));
         player?.Minions.OutputQueue.Add(new([], "summon dies with its parent", id, child, PlayerMinions.OutputKind.Life));
+    }
+
+    // The runner charges a dead minion's share from its own tick, not from the kill: a hit, a projectile, a player's
+    // minion, damage over time and a consumed corpse are then one case, charged once, and it does not matter who
+    // killed it or whether that player is still here. A summon the server takes away drops its share first
+    // (EndMonsterSummonLocked, RetireSummonedMonsters).
+    public static void TickMonsterLifeShares(Player player)
+    {
+        if (player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
+        var roster = Roster(player.Area);
+        var minions = roster.LifeShareMinions;
+        if (roster.LifeShareKills.Count == 0 && !minions.Exists(m => m.Dead || m.Life == 0)) return;
+        using (ProjectileMutation(player, advance: false))
+        {
+            for (int i = minions.Count - 1; i >= 0; i--)
+            {
+                var minion = minions[i];
+                if (!minion.Dead && minion.Life > 0) continue;
+                if (!MonsterLifeShares.TryGetValue(minion, out var share)) { minions.RemoveAt(i); continue; }
+                uint id = share.ParentId;
+                // A buried summoner pays when it is back in the area.
+                if (ReferenceEquals(player.Area.DormantRoster.GetValueOrDefault(id), share.Parent)) continue;
+                minions.RemoveAt(i);
+                MonsterLifeShares.Remove(minion);
+                // The same actor, not only the same id.
+                if (!player.Area.Monsters.TryGetValue(id, out var body) || !ReferenceEquals(body, share.Parent)
+                    || body.Dead || body.Life == 0) continue;
+                int loss = (int)Math.Clamp(Math.Ceiling((double)body.MaxLife * share.Permyriad / 10_000.0), 1, int.MaxValue);
+                uint before = body.Life;
+                // Not a hit: no mitigation and no energy shield, but what keeps a monster alive still does.
+                (body.Life, bool stageStarts) = TakeAreaDamageLocked(player.Area, body, loss, ProjectileWorldTime(player));
+                if (body.Kit.Count > 0) BossKits.TakeDamage(body, (long)before - body.Life);
+                if (stageStarts) CommitBossStage(player, id, body, ProjectileWorldTime(player));
+                if (body.ThresholdReached) player.KillShares.Enqueue(_ => QuestThreshold(player, id, body));
+                if (body.Life != 0) continue;
+                body.Aggro = false;
+                body.Dead = true;
+                BeginPortTransition(player, id, body);
+                CleanupDeadMonsterLocked(player.Area, id, body);
+                roster.LifeShareKills.Add(new(id, body));
+            }
+            QueueLifeShareKillsLocked(player, roster);
+        }
+    }
+
+    // Each kill runs from its owner's share queue, so one that fails does not take the others with it. An owner who
+    // disconnects or changes area before that leaves it listed, and the runner queues it again for someone here.
+    // No player landed it, so it is nobody's own on-kill effect (Gravebind may still credit it).
+    static void QueueLifeShareKillsLocked(Player runner, MonsterRoster roster)
+    {
+        var area = runner.Area;
+        bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+        foreach (var kill in roster.LifeShareKills)
+        {
+            if (kill.Owner is { } held && Here(held) && !HardcoreProgressBlocked(held)) continue;
+            var owner = LifeShareKillOwner(runner, kill.Body);
+            if (ReferenceEquals(owner, kill.Owner)) continue;
+            kill.Owner = owner;
+            owner.KillShares.Enqueue(async p =>
+            {
+                if (!ReferenceEquals(kill.Owner, p)) return;
+                // Gone, or a Hardcore death since it was queued: the runner's next tick queues it for someone else, if anyone.
+                if (!Here(p) || HardcoreProgressBlocked(p) && LifeShareKillOwner(p, kill.Body) != p) { kill.Owner = null; return; }
+                using (ProjectileMutation(p, advance: false))
+                {
+                    if (!roster.LifeShareKills.Remove(kill)) return;
+                    CollectVaalSoulAtDeathLocked(p, kill.Body);
+                }
+                await MonsterKilled(p, kill.Id, kill.Body, byMinion: true, byHit: false);
+            });
+        }
+    }
+
+    // As DotKilled, whoever's hit landed last on the summoner, else the runner; but with no such hitter a living player
+    // comes before a dead one. A dead Hardcore character is passed over: its kill gives nobody experience, items or
+    // quests (MonsterKilledBy).
+    static Player LifeShareKillOwner(Player runner, SpawnedMonster body)
+    {
+        bool Can(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, runner.Area) && !HardcoreProgressBlocked(p);
+        if (body.LastHitBy is { } by && Can(by)) return by;
+        IEnumerable<Player> others = runner.Instance?.PlayersExcept(runner.Id) ?? [];
+        return others.Prepend(runner).Where(Can).OrderByDescending(p => p.PlayerLife > 0).FirstOrDefault() ?? runner;
     }
 
     public static IDisposable CleanupMonsterSummons() => new MonsterSummonCleanup();

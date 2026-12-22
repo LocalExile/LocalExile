@@ -66,6 +66,7 @@ public static partial class Game
     public static async Task TickEssenceSummons(Player player, double now)
     {
         int ended = TickMonsterSummonParentsLocked(player, now);
+        TickMonsterLifeShares(player);
         IReadOnlyList<EssenceSummonCast> due = EssenceSummonsDueLocked(player, now);
         if (ended > 0) await SendRemainingMonsters(player);
         foreach (var cast in due)

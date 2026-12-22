@@ -415,6 +415,7 @@ public static partial class Game
         foreach (uint id in ids)
             if (area.Monsters.Remove(id, out var m))
             {
+                MonsterLifeShares.Remove(m);   // taken away, not killed: its summoner pays nothing
                 m.Dead = true; m.Life = 0; m.ActionGeneration++;
                 (instance ?? player.Instance)?.World.MonsterOrigins.TryRemove(id, out _);
                 gone.Add(id);
