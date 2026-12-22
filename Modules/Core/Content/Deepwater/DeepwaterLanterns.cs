@@ -210,7 +210,8 @@ internal static class DeepwaterLanterns
             if (run.PendingLanternTransfer is not { } offer || QuestObjectTypes.Find(TransferType) is not { Blocking: true } info)
                 return;
             foreach (var member in members)
-                member.SetObjectBlocker(offer.Id, offer.X, offer.Y, info.Size, info.ActorOrChest);
+                member.SetObjectBlocker(offer.Id, offer.X, offer.Y, info.Size, info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
         }
     }
 
@@ -371,7 +372,8 @@ internal static class DeepwaterLanterns
     static async Task BindForMember(Player player, DeepwaterRun.Lantern lantern)
     {
         if (QuestObjectTypes.Find(DeepwaterConstants.Lantern) is { } info)
-            player.SetObjectBlocker(lantern.Id, lantern.X, lantern.Y, Math.Max(1, info.Size), info.ActorOrChest);
+            player.SetObjectBlocker(lantern.Id, lantern.X, lantern.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(DeepwaterConstants.Lantern));
         if (DeepwaterRuleset.Anchor(lantern.X, lantern.Y, lantern.Id) is { } anchor)
             await PlayerOf(player).Send(anchor, $"0x02c9 ruleset DeepwaterRules mode 0: lantern anchor ({lantern.X}, {lantern.Y}) 0x{lantern.Id:x}");
     }

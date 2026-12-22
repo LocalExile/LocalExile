@@ -545,13 +545,16 @@ public sealed class BreachHive
     static void SyncBlockers(Player player, HiveState hive)
     {
         if (hive.Phase < PhaseSucceeded && Spec(StabiliserType) is { Size: > 0 } stabSpec)
-            player.SetObjectBlocker(hive.StabiliserId, hive.CentreX, hive.CentreY, stabSpec.Size, false);
+            player.SetObjectBlocker(hive.StabiliserId, hive.CentreX, hive.CentreY, stabSpec.Size, false,
+                collisionRadius: null, blocks: null, phased: true);
         if (Spec(BlockerType) is { Size: > 0 } wallSpec)
             foreach (var wall in hive.Walls)
-                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false);
+                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
         if (Spec(SpawnerCoverType) is { Size: > 0 } coverSpec)
             foreach (var sp in hive.Spawners)
-                if (!sp.Broken) player.SetObjectBlocker(sp.CoverId, sp.X, sp.Y, coverSpec.Size, false);
+                if (!sp.Broken) player.SetObjectBlocker(sp.CoverId, sp.X, sp.Y, coverSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
     }
 
     async Task PresentHiveObjects(Player player, HiveState hive)

@@ -556,7 +556,8 @@ internal static class DeepwaterLoot
         if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(thing.Type), blob),
             $"0x02bb Allflame {thing.Kind} 0x{id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}){(thing.Done ? " (used)" : "")}")) return;
         await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking && !(thing.Kind == Kind.WealthyBarrel && thing.Done)) player.SetObjectBlocker(id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking && !(thing.Kind == Kind.WealthyBarrel && thing.Done)) player.SetObjectBlocker(id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
     }
 
     // The Golden Lantern buff's instance on each connection.
@@ -795,7 +796,8 @@ internal static class DeepwaterLoot
             });
             if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
                 foreach (var member in members)
-                    member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest);
+                    member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: true);
             // The loot is the opener's, by character (a same-instance reload replaces the connection): none when they left.
             if (Members(ticking).FirstOrDefault(m => CharacterName(m) == opener) is { } here) await Reward(module, here, run, thing);
         }

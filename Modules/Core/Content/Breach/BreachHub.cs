@@ -276,7 +276,8 @@ public static class BreachHub
                 foreach (var (bx, by) in blockerCells)
                 {
                     uint bid = player.TakeObjectId();
-                    player.SetObjectBlocker(bid, bx, by, 5, false);
+                    player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
+                        blocks: () => !player.Character.LeagueQuestFlags.Contains(1609), phased: false);
                     areaState.BackDoorBlockerIds.Add(bid);
                 }
             }
@@ -317,7 +318,8 @@ public static class BreachHub
                 $"0x02bb {type.Split('/')[^1]} 0x{id:x} at ({x}, {y}), {stateName}={stateValue}"))
             return null;
         await SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(type));
         return (id, info.Size + 4);
     }
 

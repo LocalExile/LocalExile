@@ -221,6 +221,7 @@ public sealed partial class DeepwaterModule : IModule
                 else if (!(isEnded && HubOwner(player)) && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner))
                     removed.Add(DeepwaterConstants.MapOwner);
                 if (removed.Count > 0) CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
+                player.RefreshBlockers();
                 if (DeepwaterRuleset.Row is { } rules)
                     result.Add(($"0x001f ruleset DeepwaterRules (row {rules})", InstanceProtocol.AddRuleset(rules)));
             }

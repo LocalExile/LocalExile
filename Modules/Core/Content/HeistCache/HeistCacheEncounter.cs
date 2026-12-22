@@ -206,7 +206,8 @@ public sealed class HeistCacheEncounter
                     if (player.Area.Objects.Has(box.Id)) box.Shown = player.Area;
                     else { box.Id = WorldOf(player).NewObjectId(); await Present(player, box); Save(player, state); }
                 }
-                player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true);
+                player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true,
+                    collisionRadius: null, blocks: null, phased: true);
                 if (guarded && box.GuardPack == 0 && box.Stage == "closed")
                 {
                     await SpawnGuards(player, state, box);
@@ -244,7 +245,8 @@ public sealed class HeistCacheEncounter
     {
         var world = WorldOf(player);
         if (box.Id == 0) box.Id = world.NewObjectId();
-        player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true);
+        player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true,
+            collisionRadius: null, blocks: null, phased: true);
         bool opened = box.Stage == "open";
         // CreateInWakeZone already appends the wake bytes, so no wake: true here or the wake goes out twice. The factory
         // builds the bytes afresh for each client.

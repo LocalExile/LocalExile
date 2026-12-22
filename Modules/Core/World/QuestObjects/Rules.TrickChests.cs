@@ -131,7 +131,8 @@ static partial class QuestobjectsRules
         uint id = player.TakeObjectId();
         var map = ActiveTrickChests.GetOrCreateValue(player);
         lock (map) map[id] = chest;
-        player.SetObjectBlocker(id, chest.X, chest.Y, info.Size, info.ActorOrChest);
+        player.SetObjectBlocker(id, chest.X, chest.Y, info.Size, info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
         await SendWorldCreate(player, id,
             InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), TrickChestBlob(chest, info, opened)),
             $"0x02bb trick chest 0x{id:x} {rule.ChestType} at ({chest.X}, {chest.Y}), opened={opened}");
@@ -224,7 +225,8 @@ static partial class QuestobjectsRules
             map[openedId] = chest;
         }
         player.RemoveBlocker(oldId);
-        player.SetObjectBlocker(openedId, chest.X, chest.Y, info.Size, info.ActorOrChest);
+        player.SetObjectBlocker(openedId, chest.X, chest.Y, info.Size, info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
         var previousView = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try

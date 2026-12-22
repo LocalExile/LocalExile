@@ -137,7 +137,8 @@ public sealed partial class HeistModule : IModule
                 state.Locker = existing.Id;
                 state.LockerAt = (x, y);
                 state.LockerReach = reach;
-                if (info?.Blocking == true) player.SetObjectBlocker(existing.Id, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+                if (info?.Blocking == true) player.SetObjectBlocker(existing.Id, x, y, Math.Max(1, info.Size), info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
                 return;
             }
             var typeRow = ObjectTypes.All().FirstOrDefault(t => t.Type == HubLockerType);
@@ -154,7 +155,8 @@ public sealed partial class HeistModule : IModule
             if (!await SendWorldCreate(player, lockerId, () => packet,
                 $"0x02bb Rogue Harbour Heist Locker 0x{lockerId:x} at ({x}, {y})", wake: true, awaitBirth: false))
                 return;
-            if (info.Blocking) player.SetObjectBlocker(lockerId, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+            if (info.Blocking) player.SetObjectBlocker(lockerId, x, y, Math.Max(1, info.Size), info.ActorOrChest,
+                collisionRadius: null, blocks: null, phased: true);
             state.Locker = lockerId;
             state.LockerAt = (x, y);
             state.LockerReach = reach;

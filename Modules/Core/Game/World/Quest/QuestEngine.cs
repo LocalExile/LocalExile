@@ -663,7 +663,8 @@ public static partial class Game
         uint id = player.TakeObjectId();
         lock (player.QuestObjects) player.QuestObjects[id] = (rule, at, info);
         bool done = QuestObjectTransitioned(player, rule);
-        if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(rule.ObjectType));
         if (!done) ApplyQuestObjectBarrier(player, id, at, info, blocked: true);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
             $"0x02bb quest object 0x{id:x} {rule.ObjectType} at ({at.X}, {at.Y}), {(done ? "transitioned" : "untransitioned")}" +
@@ -789,7 +790,8 @@ public static partial class Game
                 if (info.Blocking)
                 {
                     if (done) player.RemoveBlocker(id);
-                    else player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+                    else player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(rule.ObjectType));
                 }
                 if (done && QuestObjectTypes.OpensInPlace(rule.ObjectType) && QuestObject.TransitionableIndex(info.Components) is int opening and >= 0)
                 {
@@ -954,7 +956,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.QuestChests) { player.QuestChests.Remove(id); player.QuestChests[next] = (rule, at); }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
+            player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
+                collisionRadius: null, blocks: null, phased: true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
@@ -971,7 +974,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.GlyphNests) { player.GlyphNests.Remove(id); player.GlyphNests[next] = nest; }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
+            player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true,
+                collisionRadius: null, blocks: null, phased: true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, nest.Type);
@@ -990,7 +994,8 @@ public static partial class Game
         bool opened = collected || player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player));
         uint id = player.TakeObjectId();
         lock (player.QuestChests) player.QuestChests[id] = (rule, at);
-        player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
+        player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
+            collisionRadius: null, blocks: null, phased: true);
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
             $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));

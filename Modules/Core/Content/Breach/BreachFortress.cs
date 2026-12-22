@@ -489,12 +489,15 @@ public sealed class BreachFortress
     static void SyncBlockers(Player player, FortressState state)
     {
         if (state.Phase < PhaseEscaping && Spec(StabiliserType) is { Size: > 0 } stabSpec)
-            player.SetObjectBlocker(state.StabiliserId, state.CoreX, state.CoreY, stabSpec.Size, false);
+            player.SetObjectBlocker(state.StabiliserId, state.CoreX, state.CoreY, stabSpec.Size, false,
+                collisionRadius: null, blocks: null, phased: true);
         if (Spec(BlockerType) is { Size: > 0 } wallSpec)
             foreach (var wall in state.Walls)
-                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false);
+                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
         foreach (var hand in state.Hands)
-            if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false);
+            if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false,
+                collisionRadius: null, blocks: null, phased: true);
     }
 
     async Task PresentObjects(Player player, FortressState state)
@@ -532,7 +535,8 @@ public sealed class BreachFortress
             {
                 await CreateWorldObject(player, hand.Id, hand.Type, hand.X, hand.Y, hand.Rotation,
                     model: HandModel, blocked: hand.Blocked, transitionState: hand.Blocked ? (byte)2 : (byte)1);
-                if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false);
+                if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false,
+                    collisionRadius: null, blocks: null, phased: true);
             }
         }
 
@@ -1518,7 +1522,8 @@ public sealed class BreachFortress
             if (!hand.Blocked) continue;
             await SetObjectTransition(runner, hand.Id, hand.Type, 2);
             await SetObjectBlocked(runner, hand.Id, hand.Type, blocked: true);
-            foreach (var m in members) m.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false);
+            foreach (var m in members) m.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false,
+                collisionRadius: null, blocks: null, phased: true);
         }
         Console.WriteLine($"[breach] Hive Fortress escape: {state.Hands.Count(h => h.Blocked)} of {state.Hands.Count} hand(s) raised, {open.Count} left open");
     }

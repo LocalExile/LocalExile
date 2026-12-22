@@ -187,7 +187,8 @@ static class TempleRewards
         }
         if (!opened) state.Closed[id] = cache;
         if (cache.Kind == "Door") BlockDoor(player, id, at, opened);
-        else if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        else if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(info.Type));
     }
 
     static void BlockDoor(Player player, uint id, PlacedTileObject at, bool opened)

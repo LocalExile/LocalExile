@@ -430,7 +430,9 @@ public static class SacredGrove
     internal static void Block(Player player, GroveObject o)
     {
         var (size, hull) = StationaryCollision.Resolve(o.Type);
-        if (size >= 0) player.SetObjectBlocker(o.Id, o.X, o.Y, size, QuestObjectTypes.Find(o.Type)?.ActorOrChest == true, hull);
+        var profile = StationaryCollision.For(o.Type);
+        if (size >= 0) player.SetObjectBlocker(o.Id, o.X, o.Y, size, QuestObjectTypes.Find(o.Type)?.ActorOrChest == true, hull,
+            blocks: null, phased: !profile.HasFlagCondition && hull is null);
         else player.RemoveBlocker(o.Id);
     }
 

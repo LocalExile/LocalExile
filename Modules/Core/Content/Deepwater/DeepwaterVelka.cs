@@ -487,7 +487,8 @@ public static partial class DeepwaterVelka
                     await CreateObject(player, pre, transitionState: 1, blocked: false, states: null, hideMinimap: false,
                         tasks: LightTask(player, pre));
                     if (Info(PrePlacedLanternType) is { Blocking: true } preInfo)
-                        player.SetObjectBlocker(pre.Id, pre.X, pre.Y, Math.Max(1, preInfo.Size), preInfo.ActorOrChest);
+                        player.SetObjectBlocker(pre.Id, pre.X, pre.Y, Math.Max(1, preInfo.Size), preInfo.ActorOrChest,
+                            collisionRadius: null, blocks: null, phased: true);
                 }
             }
 
@@ -528,7 +529,8 @@ public static partial class DeepwaterVelka
                     .Set("visible", a.AltarEnabled ? 1 : 0);
                 await CreateObject(player, a.Altar, transitionState: 1, blocked: false, states: altarStates, hideMinimap: !a.AltarEnabled);
                 if (a.AltarEnabled && Info(DescensionObjectType) is { Blocking: true } altarInfo)
-                    player.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, Math.Max(1, altarInfo.Size), altarInfo.ActorOrChest);
+                    player.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, Math.Max(1, altarInfo.Size), altarInfo.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: true);
             }
         }
         finally { enc.Gate.Release(); }

@@ -561,7 +561,8 @@ static partial class LegionMonolith
     /// <summary>The chest blocks the player's own walk.</summary>
     static void BlockBox(Player player, Box box, QuestObjectTypes.Info info)
     {
-        if (info.Blocking) player.SetObjectBlocker(box.Id, box.X, box.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(box.Id, box.X, box.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
     }
 
     /// <summary>A player who enters later: the area gives its client the chests and floating symbols as they are; the player's walk is blocked by them.</summary>

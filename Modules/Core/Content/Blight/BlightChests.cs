@@ -384,7 +384,8 @@ public static class BlightChests
         if (player.Area.Objects.Has(chest.Id))
         {
             if (info.Blocking && !chest.Opened)
-                player.SetObjectBlocker(chest.Id, chest.X, chest.Y, Math.Max(1, info.Size), info.ActorOrChest);
+                player.SetObjectBlocker(chest.Id, chest.X, chest.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
             return;
         }
         byte[] blob = BuildChestObject(chest, info).Blob();
@@ -394,7 +395,8 @@ public static class BlightChests
             wake: true, awaitBirth: false));
         if (info.Blocking && !chest.Opened)
             foreach (var member in membersOf(player))
-                member.SetObjectBlocker(chest.Id, chest.X, chest.Y, Math.Max(1, info.Size), info.ActorOrChest);
+                member.SetObjectBlocker(chest.Id, chest.X, chest.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
     }
 
     /// <summary>Handles clicking an unopened Blight reward chest: walks up, opens it, drops themed loot, and handles

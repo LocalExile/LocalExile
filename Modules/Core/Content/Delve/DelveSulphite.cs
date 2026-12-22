@@ -231,7 +231,8 @@ public sealed partial class DelveModule
                     // Late joiner / party member: deposits and Wild Niko are already in AreaObjectRecords, so only attach
                     // this player's walk blockers, NPC map entry, and delve resource data without recreating world objects.
                     foreach (var deposit in existing.Deposits)
-                        player.SetObjectBlocker(deposit.Id, deposit.X, deposit.Y, 4, QuestObjectTypes.Find(deposit.Type)?.ActorOrChest == true);
+                        player.SetObjectBlocker(deposit.Id, deposit.X, deposit.Y, 4, QuestObjectTypes.Find(deposit.Type)?.ActorOrChest == true,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(deposit.Type));
                 }
                 var niko = existing.Niko;
                 if (niko is { Id: > 0 } && niko.Index >= 0 && niko.Index < existing.Deposits.Length
@@ -282,7 +283,8 @@ public sealed partial class DelveModule
             await global::Game.SendWorldRecord(modPlayer, deposit.Id, InstanceProtocol.EnterWakeZone(deposit.Id));
         }
         else if (mined) await Deplete(modPlayer, encounter, deposit);
-        player.SetObjectBlocker(deposit.Id, deposit.X, deposit.Y, 4, QuestObjectTypes.Find(deposit.Type)?.ActorOrChest == true);
+        player.SetObjectBlocker(deposit.Id, deposit.X, deposit.Y, 4, QuestObjectTypes.Find(deposit.Type)?.ActorOrChest == true,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(deposit.Type));
     }
 
     // Both component updates replay for late arrivals. Recreating an awake vein or chest
@@ -405,7 +407,7 @@ public sealed partial class DelveModule
             peer.RemoveBlocker(previousId);
         }
         lock (peer.Npcs) peer.Npcs[nikoId] = spawnedNiko;
-        peer.SetObjectBlocker(nikoId, x, y, 2, actorNiko);
+        peer.SetObjectBlocker(nikoId, x, y, 2, actorNiko, collisionRadius: null, blocks: null, phased: true);
         Volatile.Write(ref ps.SeenNikoId, nikoId);
     }
 

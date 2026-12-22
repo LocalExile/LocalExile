@@ -1878,6 +1878,9 @@ public static partial class Game
         List<string> cleared = [.. player.Character.QuestFlags.Where(f => QuestStates.Default.IsSession(f) && !Quests.EveryCharacter.Contains(f))];
         foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
         if (cleared.Count > 0)
+        {
+            player.RefreshBlockers();
             Console.WriteLine($"[gateway] {CharacterName(player)}: session quest flag(s) cleared on instance change: {string.Join(", ", cleared)}");
+        }
     }
 }

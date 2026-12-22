@@ -366,7 +366,8 @@ public sealed class BreachBosses
         {
             if (!state.ObjectsCreated) await PresentPinnacleObjects(player, state);
             if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec)
-                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false);
+                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
             if (state.Phase == 4 && state.ExitPortalId != 0)
                 await EnsureExitPortal(player, state);
         }

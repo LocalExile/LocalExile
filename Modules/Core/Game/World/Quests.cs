@@ -112,6 +112,7 @@ public static partial class Game
         Dictionary<uint, string>? goneFlags = goneEntries.Count > 0 ? goneEntries.ToDictionary(g => g.Key, g => g.Flag) : null;
         foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
         player.UpdateBarrier();
+        player.RefreshBlockers();
         if (player.QuestBlockers.Any(b => effective.Contains(b.Rule.UnblockedBy))) UpdateQuestBlockers(player);
         return new(changed, all, effective, gone) { RemovedFlags = goneFlags };
     }

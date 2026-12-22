@@ -308,7 +308,8 @@ static class BenchFeature
                     $"0x02bb crafting recipe plaque 0x{id:x} ({entry.ObjectType}, recipe {entry.RecipeId}, unlocked={unlocked}) at ({x}, {y})",
                     wake: true, awaitBirth: false);
                 if (info.Blocking)
-                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest);
+                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(entry.ObjectType));
                 map[id] = new SpawnedPlaque
                 {
                     Id = id,

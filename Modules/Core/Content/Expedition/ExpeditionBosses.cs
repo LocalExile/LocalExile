@@ -899,7 +899,8 @@ public static class ExpeditionBosses
         {
             if (prop.Id == 0 || prop.Removed) continue;
             if (prop.Blocked)
-                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false);
+                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false,
+                    collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(prop.Type));
             if (HasObject(player, prop.Id)) continue;
             if (BuildPropCreatePacket(prop) is not { } blob) continue;
             shown.Add(prop.Id);

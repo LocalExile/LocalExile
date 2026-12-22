@@ -134,6 +134,7 @@ public static partial class BanditChoices
             foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
             player.Character.QuestFlags.Add(target.Flag);
             player.Character.UnearnedQuestFlags.Remove(target.Flag);
+            player.RefreshBlockers();
             List<string> changed = [.. cleared, target.Flag];
             if (ChangesQuestStats(changed))
             {
