@@ -47,16 +47,22 @@ public static partial class Game
         // An object of a player's own view blocks only them.
         if (Program.ViewOf.Value is { } viewer) { await Register(viewer); return; }
         var fixtures = FixturesOf(player);
-        fixtures.Collisions[id] = Register;
-        fixtures.Shapes[id] = (type, model, editorKey, mirrored);
+        lock (fixtures)
+        {
+            fixtures.Collisions[id] = Register;
+            fixtures.Shapes[id] = (type, model, editorKey, mirrored);
+        }
         foreach (var p in player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct()) await Register(p);
     }
 
     internal static void ForgetStationaryCollision(Player player, uint id)
     {
         var fixtures = FixturesOf(player);
-        fixtures.Collisions.Remove(id);
-        fixtures.Shapes.Remove(id);
+        lock (fixtures)
+        {
+            fixtures.Collisions.Remove(id);
+            fixtures.Shapes.Remove(id);
+        }
     }
 
     /// <summary>Updates a moved or rotated stationary object's collision (including re-rasterizing its rotated HullMask)
@@ -65,7 +71,10 @@ public static partial class Game
         bool mirrored, string? fallbackType = null, string? fallbackModel = null, string? fallbackEditorKey = null)
     {
         var fixtures = FixturesOf(player);
-        if (fixtures.Shapes.TryGetValue(id, out var known))
+        (string Type, string? Model, string? EditorKey, bool Mirrored) known;
+        bool hasKnown;
+        lock (fixtures) hasKnown = fixtures.Shapes.TryGetValue(id, out known);
+        if (hasKnown)
         {
             await RegisterStationaryCollision(player, id, known.Type, x, y, rotation,
                 known.EditorKey ?? fallbackEditorKey, known.Model ?? fallbackModel, mirrored);
@@ -94,8 +103,13 @@ public static partial class Game
         if (fixtures.Stash != 0) (player.StashObject, player.StashAt) = (fixtures.Stash, fixtures.StashAt);
         if (fixtures.GuildStash != 0) (player.GuildStashObject, player.GuildStashAt) = (fixtures.GuildStash, fixtures.GuildStashAt);
         if (fixtures.Bench != 0) (player.CraftingBenchObject, player.CraftingBenchAt) = (fixtures.Bench, fixtures.BenchAt);
-        foreach (var (id, register) in fixtures.Collisions.ToArray())
-            if (player.Area.Objects.Has(id)) await register(player); else fixtures.Collisions.Remove(id);
+        KeyValuePair<uint, Func<Player, Task>>[] collisions;
+        lock (fixtures) collisions = [.. fixtures.Collisions];
+        foreach (var (id, register) in collisions)
+        {
+            if (player.Area.Objects.Has(id)) await register(player);
+            else lock (fixtures) { fixtures.Collisions.Remove(id); fixtures.Shapes.Remove(id); }
+        }
     }
 
     /// <summary>The area's stash, guild stash or bench (what EnterAreaFixtures gives a later player).</summary>
