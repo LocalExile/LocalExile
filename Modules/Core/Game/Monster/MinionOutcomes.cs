@@ -640,7 +640,7 @@ public static partial class Game
                 => MonsterPositionCorrection(teleportId, teleportMonster, teleportAt, groundZ: groundZ),
             PlayerMinions.OutputKind.Packet when output.Packet.Length == 0 && output.At is { } moveTo
                 && output.Target is { } mover && output.TargetId is uint moverId
-                => GolemMoveAtGate(player, moverId, mover, moveTo),
+                => GolemMoveAtGate(player, moverId, mover, moveTo, output.Action),
             _ => output.Packet,
         };
     }
@@ -668,14 +668,12 @@ public static partial class Game
             {
                 (batch ??= []).Clear();
                 batch.Add((output, firstWorldId));
-                bool hasMove = IsQueuedMoveOrder(output);
                 int maxBatch = Math.Min(state.OutputQueue.Count, 64);
                 for (int i = 1; i < maxBatch; i++)
                 {
                     var candidate = state.OutputQueue[i];
                     if (!IsBatchableWorldOutput(candidate, out uint nextWorldId)) break;
                     batch.Add((candidate, nextWorldId));
-                    if (IsQueuedMoveOrder(candidate)) hasMove = true;
                 }
                 if (batch.Count > 1)
                 {
@@ -696,13 +694,8 @@ public static partial class Game
                     {
                         if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
                             || !ReferenceEquals(state.OutputQueue[0], batch[0].Output)) return null;
-                        double planningNow = AreaTime(player);
-                        if (hasMove && player.Connection.LockstepClient && player.Connection.LockstepFrame is { } moveFrame)
-                        {
-                            StepWalkers(player, moveFrame.Start);
-                            planningNow = moveFrame.Start;
-                        }
-                        using var planning = hasMove ? player.BeginPlanningBlockers(planningNow) : null;
+                        bool walkersSteppedForMoves = false;
+                        IDisposable? planning = null;
                         (records ??= new(batch.Count)).Clear();
                         (pendingSkillSignatures ??= []).Clear();
                         int head = 0;
@@ -712,6 +705,17 @@ public static partial class Game
                                 && ReferenceEquals(state.OutputQueue[head], batch[head].Output))
                             {
                                 var (item, wid) = batch[head];
+                                if (!walkersSteppedForMoves && IsQueuedMoveOrder(item))
+                                {
+                                    walkersSteppedForMoves = true;
+                                    double planningNow = AreaTime(player);
+                                    if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } moveFrame)
+                                    {
+                                        StepWalkers(player, moveFrame.Start);
+                                        planningNow = moveFrame.Start;
+                                    }
+                                    planning = player.BeginPlanningBlockers(planningNow);
+                                }
                                 var targetObj = targetMap[wid];
                                 byte[]? bytes = ProjectMinionOutput(player, item, out var multi, pendingSkillSignatures);
                                 head++;
@@ -736,6 +740,7 @@ public static partial class Game
                             pendingSkillSignatures?.Clear();
                             throw;
                         }
+                        finally { planning?.Dispose(); }
                         DrainOutputPrefix(state.OutputQueue, head);
                         return new([.. records]);
                     });

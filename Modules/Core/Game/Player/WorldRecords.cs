@@ -310,6 +310,8 @@ public static partial class Game
     public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null) =>
         SendWorldRecordsResult(player, id, records, log, still, sync);
 
+    /// <remarks>Do not call inside <see cref="Program.SendBatched"/> when not Lockstep or InAreaFrame: deferred batch
+    /// callbacks execute after <c>Send</c> returns, so the returned bool reflects only synchronous gate execution.</remarks>
     internal static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))

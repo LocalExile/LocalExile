@@ -17,7 +17,16 @@ public static partial class Game
         if (!InAreaFrame(owner))
         {
             if (owner.Instance?.PlayersSnapshot.Length > 1)
-                Program.ToArea(owner, peerAction, null, except: owner);
+            {
+                if (owner.Area.Owned)
+                    Program.ToArea(owner, peerAction, null, except: owner);
+                else
+                    owner.Area.Defer(_ =>
+                    {
+                        if (!owner.Closed && !owner.LeavingArea)
+                            Program.ToArea(owner, peerAction, null, except: owner);
+                    });
+            }
             return reply;
         }
         Program.ToArea(owner, peerAction, null, except: owner);

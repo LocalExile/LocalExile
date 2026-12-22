@@ -366,8 +366,8 @@ public static partial class Game
                             slot.Epoch = epoch;
                             slot.InterruptionGeneration = interruption;
                         }
-                        for (int tail = msgIndex; tail < messages.Count; tail++)
-                            EnqueueHoldGrace(player, slot, messages[tail].Id, messages[tail].Bytes, walkedUp);
+                        // Defer only hold-grace-subject action/channel messages so flasks, pause, exit, and chat run immediately.
+                        EnqueueHoldGrace(player, slot, id, bytes, walkedUp);
                         player.HeldMove = null;
                         if (!slot.Scheduled)
                         {
@@ -399,13 +399,9 @@ public static partial class Game
                                     {
                                         if (HoldEndsWithin(p, HoldEndGraceSeconds) is > 0 && nextRetry < MaxHoldGraceDefers)
                                         {
-                                            foreach (var item in queued)
-                                            {
-                                                if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
-                                                    || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption)
-                                                    break;
-                                                await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, nextRetry);
-                                            }
+                                            // Re-defer the entire remaining slice atomically so later items cannot jump ahead.
+                                            var raw = queued.Select(q => (q.Id, q.Bytes)).ToArray();
+                                            await OnClientMessagesCore(raw, [], p, 0, queued[0].WalkedUp, nextRetry);
                                             return;
                                         }
                                         // Scan backward to the last non-ChannelUpdate so a trailing aim update doesn't drop a Move.
@@ -419,20 +415,46 @@ public static partial class Game
                                         }
                                         return;
                                     }
-                                    foreach (var item in queued)
+                                    for (int qi = 0; qi < queued.Length; qi++)
                                     {
                                         if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                                             || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption)
                                             break;
+                                        var item = queued[qi];
+                                        if (HoldEndsWithin(p, HoldEndGraceSeconds) is > 0 && nextRetry < MaxHoldGraceDefers)
+                                        {
+                                            var tail = queued[qi..].Select(q => (q.Id, q.Bytes)).ToArray();
+                                            await OnClientMessagesCore(tail, [], p, 0, item.WalkedUp, nextRetry);
+                                            break;
+                                        }
                                         await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, nextRetry);
                                     }
                                 }
                                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
                             });
                         }
-                        break;
+                        continue;
                     }
-                    ClearHoldGraceDeferral(player);
+                    // Drain any previously deferred action messages in FIFO order before running the new live action.
+                    if (holdGraceRetries == 0 && HoldGraceStates.TryGetValue(player, out var pendingSlot) && pendingSlot.Pending.Count > 0)
+                    {
+                        var flush = pendingSlot.Pending.ToArray();
+                        int epoch = pendingSlot.Epoch;
+                        int interruption = pendingSlot.InterruptionGeneration;
+                        ClearHoldGraceDeferral(player);
+                        if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
+                            && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                        {
+                            for (int fi = 0; fi < flush.Length; fi++)
+                            {
+                                if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
+                                    || player.ProjectileEpoch != epoch || player.ActionInterruptionGeneration != interruption)
+                                    break;
+                                await OnClientMessagesCore([(flush[fi].Id, flush[fi].Bytes)], [], player, 0, flush[fi].WalkedUp, 1);
+                            }
+                        }
+                    }
+                    else ClearHoldGraceDeferral(player);
                 }
                 if (VaalCycloneHolds(player, AreaTime(player))) continue;
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))

@@ -1921,52 +1921,6 @@ public static partial class Game
         long statVersion = PlayerStatVersion(player, playerStats);
         var statIndex = GetMinionStatIndex();
         int peerCount = player.Instance?.PlayersSnapshot.Length ?? 1;
-        int statBuffsRevision = MinionStatBuffSets.TryGetValue(golem, out var cachedBuffs) ? cachedBuffs.Revision : -1;
-        int cEnd = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
-        int cFrz = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
-        int cPwr = golem.CombatCharges?.Held(ChargeType.Power) ?? 0;
-        var ownerCell = player.Walk.Position(now);
-        var minionCell = mBody.Walk.Position(now);
-        bool minionMoving = mBody.Walk.Moving(now);
-        bool inTownNow = InTown(player);
-        ulong ownerAurasHash = 0;
-        if (player.Auras.Count > 0)
-        {
-            ulong xor = 0, sum = 0;
-            foreach (var aura in player.Auras.Values)
-            {
-                var h = new HashCode();
-                h.Add(aura.SkillId); h.Add(aura.Buff); h.Add(aura.EffectId); h.Add(aura.Level); h.Add(aura.Quality);
-                h.Add(aura.AffectsSelf); h.Add(aura.Stance); h.Add(aura.SupportEffectPct); h.Add(aura.ExternalEffectPct);
-                h.Add(aura.PerAuraEffectPct); h.Add(aura.CommanderElementalResistancePct);
-                h.Add(aura.CommanderDamagePct); h.Add(aura.CommanderAttackCastSpeedPct);
-                h.Add(aura.SkillStats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura.SkillStats));
-                ulong z = MixStatPair((uint)h.ToHashCode(), aura.SkillId);
-                xor ^= z;
-                sum += z;
-            }
-            ownerAurasHash = xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)player.Auras.Count;
-        }
-        ulong sharedAurasHash = 0;
-        if (player.SharedAuras.Count > 0)
-        {
-            ulong xor = 0, sum = 0;
-            foreach (var sa in player.SharedAuras)
-            {
-                var aura = sa.Aura;
-                var h = new HashCode();
-                h.Add(sa.Radius); h.Add(sa.Effect);
-                h.Add(aura.SkillId); h.Add(aura.Buff); h.Add(aura.EffectId); h.Add(aura.Level); h.Add(aura.Quality);
-                h.Add(aura.AffectsSelf); h.Add(aura.Stance); h.Add(aura.SupportEffectPct); h.Add(aura.ExternalEffectPct);
-                h.Add(aura.PerAuraEffectPct); h.Add(aura.CommanderElementalResistancePct);
-                h.Add(aura.CommanderDamagePct); h.Add(aura.CommanderAttackCastSpeedPct);
-                h.Add(aura.SkillStats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura.SkillStats));
-                ulong z = MixStatPair((uint)h.ToHashCode(), aura.SkillId);
-                xor ^= z;
-                sum += z;
-            }
-            sharedAurasHash = xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)player.SharedAuras.Count;
-        }
         var fast = GolemRefreshFastCaches.GetOrCreateValue(golem);
         if (!ReferenceEquals(fast.Area, area) || fast.OwnerBuffRows is null || fast.OwnerBuffRows.Detached
             || fast.MinionBuffRows is null || fast.MinionBuffRows.Detached)
@@ -1976,56 +1930,121 @@ public static partial class Game
             fast.MinionBuffRows = area.Buffs.ObserveRows(golem.Id);
             fast.Frame = -1;
         }
-        long ownerBuffVersion = fast.OwnerBuffRows!.Version;
-        long minionBuffVersion = fast.MinionBuffRows!.Version;
-        // Bypass the fast cache in co-op (peer positions/life/SharedAuras can change independently) or when
-        // the minion carries animated equipment (item references can swap without changing EquipCount).
-        if (peerCount == 1 && golem.Equipment.Count == 0
+        bool canCheckFast = peerCount == 1 && golem.Equipment.Count == 0
             && golem.InputHash != 0 && fast.InputHash == golem.InputHash
             && fast.Frame == area.Frame
             && SameDouble(fast.Now, now)
             && fast.StatVersion == statVersion
-            && (statVersion >= 0 && ReferenceEquals(fast.PlayerStatsRef, playerStats))
+            && statVersion >= 0 && ReferenceEquals(fast.PlayerStatsRef, playerStats)
             && fast.MonstersVersion == area.MonstersVersion
-            && fast.MotionRevision == area.MonsterMotionRevision
-            && fast.OwnerBuffVersion == ownerBuffVersion
-            && fast.MinionBuffVersion == minionBuffVersion
-            && fast.OwnerAurasCount == player.Auras.Count
-            && fast.OwnerAurasHash == ownerAurasHash
-            && fast.SharedAurasCount == player.SharedAuras.Count
-            && fast.SharedAurasHash == sharedAurasHash
-            && fast.PeerCount == peerCount
-            && fast.StatBuffsRevision == statBuffsRevision
-            && fast.Life == mBody.Life && fast.MaxLife == mBody.MaxLife
-            && fast.Shield == golem.Shield && fast.Dead == mBody.Dead
-            && fast.Level == mBody.Level
-            && fast.OwnerLife == player.PlayerLife && fast.InTown == inTownNow
-            && fast.MinionMoving == minionMoving
-            && fast.ChargesFollowOwner == golem.ChargesFollowOwner
-            && fast.Endurance == cEnd && fast.Frenzy == cFrz && fast.Power == cPwr
-            && SameDouble(fast.BlockedAt, golem.BlockedAt)
-            && SameDouble(fast.SuppressedAt, golem.SuppressedAt)
-            && SameDouble(fast.LastDevouredCorpseAt, golem.LastDevouredCorpseAt)
-            && SameDouble(fast.RaisedAdrenalineUntil, golem.RaisedAdrenalineUntil)
-            && SameDouble(fast.UnholyMightUntil, golem.UnholyMightUntil)
-            && SameDouble(fast.SummonedAt, golem.SummonedAt)
-            && SameDouble(fast.FreshMeatUntil, golem.FreshMeatUntil)
-            && SameDouble(fast.LastShockedEnemyAt, golem.LastShockedEnemyAt)
-            && ReferenceEquals(fast.OwnRef, golem.Own) && fast.OwnCount == golem.Own.Count
-            && ReferenceEquals(fast.GearRef, golem.Gear) && fast.GearCount == golem.Gear.Count
-            && ReferenceEquals(fast.UtilityRef, golem.Utility) && fast.UtilityCount == golem.Utility.Count
-            && ReferenceEquals(fast.AurasRef, golem.Auras)
-            && ReferenceEquals(fast.RetainedRef, golem.RetainedSkillStats)
-            && ReferenceEquals(fast.SkeletonWeaponRef, golem.SkeletonWeapon)
-            && ReferenceEquals(fast.VarietyRef, mBody.Variety)
-            && ReferenceEquals(fast.ModsRef, mBody.Mods)
-            && ReferenceEquals(fast.EffectsRef, mBody.Effects)
-            && ReferenceEquals(fast.InheritedModsRef, golem.InheritedMods)
-            && ReferenceEquals(fast.DefinitionRef, golem.Definition)
-            && fast.EquipCount == golem.Equipment.Count
-            && fast.OwnerCell == ownerCell && fast.MinionCell == minionCell
-            && fast.LoyalFew == loyalFew)
-            return;
+            && fast.MotionRevision == area.MonsterMotionRevision;
+        ulong ownerAurasHash = 0;
+        ulong sharedAurasHash = 0;
+        void ComputeAuraHashes()
+        {
+            if (player.Auras.Count > 0)
+            {
+                ulong xor = 0, sum = 0;
+                foreach (var aura in player.Auras.Values)
+                {
+                    var h = new HashCode();
+                    h.Add(aura.SkillId); h.Add(aura.Effect); h.Add(aura.Buff); h.Add(aura.BuffRow);
+                    h.Add(aura.SourceBuff); h.Add(aura.EffectId); h.Add(aura.Level); h.Add(aura.Quality);
+                    h.Add(aura.AffectsSelf); h.Add(aura.SelfOnly); h.Add(aura.Stance); h.Add(aura.StanceOwner);
+                    h.Add(aura.SupportEffectPct); h.Add(aura.ExternalEffectPct); h.Add(aura.PerAuraEffectPct);
+                    h.Add(aura.GrantedDamagePct); h.Add(aura.MoreEffectPct); h.Add(aura.SecondaryMoreEffectPct);
+                    h.Add(aura.AllyAuraAttackCastSpeedPct);
+                    h.Add(aura.CommanderElementalResistancePct); h.Add(aura.CommanderDamagePct); h.Add(aura.CommanderAttackCastSpeedPct);
+                    h.Add(aura.FixedManaReservation); h.Add(aura.FixedLifeReservation);
+                    h.Add(aura.SkillStats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura.SkillStats));
+                    ulong z = MixStatPair((uint)h.ToHashCode(), aura.SkillId);
+                    xor ^= z;
+                    sum += z;
+                }
+                ownerAurasHash = xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)player.Auras.Count;
+            }
+            if (player.SharedAuras.Count > 0)
+            {
+                ulong xor = 0, sum = 0;
+                foreach (var sa in player.SharedAuras)
+                {
+                    var aura = sa.Aura;
+                    var h = new HashCode();
+                    h.Add(sa.Radius); h.Add(sa.Effect);
+                    h.Add(aura.SkillId); h.Add(aura.Effect); h.Add(aura.Buff); h.Add(aura.BuffRow);
+                    h.Add(aura.SourceBuff); h.Add(aura.EffectId); h.Add(aura.Level); h.Add(aura.Quality);
+                    h.Add(aura.AffectsSelf); h.Add(aura.SelfOnly); h.Add(aura.Stance); h.Add(aura.StanceOwner);
+                    h.Add(aura.SupportEffectPct); h.Add(aura.ExternalEffectPct); h.Add(aura.PerAuraEffectPct);
+                    h.Add(aura.GrantedDamagePct); h.Add(aura.MoreEffectPct); h.Add(aura.SecondaryMoreEffectPct);
+                    h.Add(aura.AllyAuraAttackCastSpeedPct);
+                    h.Add(aura.CommanderElementalResistancePct); h.Add(aura.CommanderDamagePct); h.Add(aura.CommanderAttackCastSpeedPct);
+                    h.Add(aura.FixedManaReservation); h.Add(aura.FixedLifeReservation);
+                    h.Add(aura.SkillStats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura.SkillStats));
+                    ulong z = MixStatPair((uint)h.ToHashCode(), aura.SkillId);
+                    xor ^= z;
+                    sum += z;
+                }
+                sharedAurasHash = xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)player.SharedAuras.Count;
+            }
+        }
+        int statBuffsRevision = MinionStatBuffSets.TryGetValue(golem, out var cachedBuffs) ? cachedBuffs.Revision : -1;
+        int cEnd = golem.CombatCharges?.Held(ChargeType.Endurance) ?? 0;
+        int cFrz = golem.CombatCharges?.Held(ChargeType.Frenzy) ?? 0;
+        int cPwr = golem.CombatCharges?.Held(ChargeType.Power) ?? 0;
+        var ownerCell = player.Walk.Position(now);
+        var minionCell = mBody.Walk.Position(now);
+        bool minionMoving = mBody.Walk.Moving(now);
+        bool inTownNow = InTown(player);
+        long ownerBuffVersion = fast.OwnerBuffRows!.Version;
+        long minionBuffVersion = fast.MinionBuffRows!.Version;
+        // Bypass the fast cache in co-op (peer positions/life/SharedAuras can change independently) or when
+        // the minion carries animated equipment (item references can swap without changing EquipCount).
+        if (canCheckFast)
+        {
+            ComputeAuraHashes();
+            if (fast.OwnerBuffVersion == ownerBuffVersion
+                && fast.MinionBuffVersion == minionBuffVersion
+                && fast.OwnerAurasCount == player.Auras.Count
+                && fast.OwnerAurasHash == ownerAurasHash
+                && fast.SharedAurasCount == player.SharedAuras.Count
+                && fast.SharedAurasHash == sharedAurasHash
+                && fast.PeerCount == peerCount
+                && fast.StatBuffsRevision == statBuffsRevision
+                && fast.Life == mBody.Life && fast.MaxLife == mBody.MaxLife
+                && fast.Shield == golem.Shield && fast.Dead == mBody.Dead
+                && fast.Level == mBody.Level
+                && fast.OwnerLife == player.PlayerLife && fast.InTown == inTownNow
+                && fast.MinionMoving == minionMoving
+                && fast.ChargesFollowOwner == golem.ChargesFollowOwner
+                && fast.Endurance == cEnd && fast.Frenzy == cFrz && fast.Power == cPwr
+                && SameDouble(fast.BlockedAt, golem.BlockedAt)
+                && SameDouble(fast.SuppressedAt, golem.SuppressedAt)
+                && SameDouble(fast.LastDevouredCorpseAt, golem.LastDevouredCorpseAt)
+                && SameDouble(fast.RaisedAdrenalineUntil, golem.RaisedAdrenalineUntil)
+                && SameDouble(fast.UnholyMightUntil, golem.UnholyMightUntil)
+                && SameDouble(fast.SummonedAt, golem.SummonedAt)
+                && SameDouble(fast.FreshMeatUntil, golem.FreshMeatUntil)
+                && SameDouble(fast.LastShockedEnemyAt, golem.LastShockedEnemyAt)
+                && ReferenceEquals(fast.OwnRef, golem.Own) && fast.OwnCount == golem.Own.Count
+                && ReferenceEquals(fast.GearRef, golem.Gear) && fast.GearCount == golem.Gear.Count
+                && ReferenceEquals(fast.UtilityRef, golem.Utility) && fast.UtilityCount == golem.Utility.Count
+                && ReferenceEquals(fast.AurasRef, golem.Auras)
+                && ReferenceEquals(fast.RetainedRef, golem.RetainedSkillStats)
+                && ReferenceEquals(fast.SkeletonWeaponRef, golem.SkeletonWeapon)
+                && ReferenceEquals(fast.VarietyRef, mBody.Variety)
+                && ReferenceEquals(fast.ModsRef, mBody.Mods)
+                && ReferenceEquals(fast.EffectsRef, mBody.Effects)
+                && ReferenceEquals(fast.InheritedModsRef, golem.InheritedMods)
+                && ReferenceEquals(fast.DefinitionRef, golem.Definition)
+                && fast.EquipCount == golem.Equipment.Count
+                && fast.OwnerCell == ownerCell && fast.MinionCell == minionCell
+                && fast.LoyalFew == loyalFew)
+                return;
+        }
+        else
+        {
+            ComputeAuraHashes();
+        }
 
         if (golem.Definition.Kind is "AnimatedGuardian" or "Clone" && golem.Equipment.Count != 0)
             RefreshAnimatedGear(player, golem, minionCell, now, areaLocked: true);

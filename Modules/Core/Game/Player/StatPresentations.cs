@@ -64,17 +64,10 @@ public static partial class Game
         PushOutOfCollision(player);
 
     // The party's auras: the ones this player gives and gets by range.
-    static Task SendNearbyAuras(Player player)
-    {
-        if (player.AuraStatsDirty || player.ReceivedAuras.Count > 0)
-            return SendOwnAuraChanges(player);
-        if (player.Instance.PlayersSnapshot.Length > 1
-            && player.Instance.PlayersExcept(player.Id).Any(p => p.SharedAuras.Count > 0))
-            return SendOwnAuraChanges(player);
-        if (player.Auras.Count > 0)
-            return OwnAuraPresentationDirty(player) ? SendOwnAuraChanges(player) : SendNonAuraBuffPresenters(player);
-        return Task.CompletedTask;
-    }
+    static Task SendNearbyAuras(Player player) =>
+        player.Auras.Count > 0 || player.ReceivedAuras.Count > 0 || player.AuraStatsDirty
+            || player.Instance.PlayersExcept(player.Id).Any(p => p.SharedAuras.Count > 0)
+            ? SendOwnAuraChanges(player) : Task.CompletedTask;
 
     // What the player comes near, as zones (OwnedZones): the waypoint's activation range and the Glyph Wall's sight (at
     // them, reaching the player), and the quests' sight of the watched monsters (around the player). Coming in presents

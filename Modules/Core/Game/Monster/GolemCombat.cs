@@ -1436,7 +1436,10 @@ public static partial class Game
             0x2909, NextMonsterMoveSequence(player, m), player.MonsterOrderFlags), null, g.Id, m, Action: gen, WorldId: g.Id));
     }
 
-    public static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to)
+    public static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to) =>
+        GolemMoveAtGate(player, id, m, to, expectedGeneration: 0);
+
+    internal static byte[]? GolemMoveAtGate(Player player, uint id, SpawnedMonster m, (int X, int Y) to, int expectedGeneration)
     {
         if (m.Dead || m.Life == 0 || MonsterAsleep(player, id)) return null;
         double at;
@@ -1449,7 +1452,13 @@ public static partial class Game
         if (m.Hostile && (MonsterImmobile(m) || !MonsterSummonMayAct(player, m, at))) return null;
         var from = m.Walk.Position(at);
         if (player.Connection.LockstepClient && !LockstepTakesMove(from, to)) return null;
-        if (player.Connection.LockstepClient && !HasMinionMoveBudget(player)) return null;
+        if (player.Connection.LockstepClient && !HasMinionMoveBudget(player))
+        {
+            // Let a budget-deferred move retry on the next frame unless a newer move already superseded it.
+            if (OwnedFighter(player, id) is { } deferred && (expectedGeneration == 0 || m.ActionGeneration == expectedGeneration))
+                deferred.NextMove = 0;
+            return null;
+        }
         var saved = m.Walk.Save();
         var start = m.Walk.Order(to.X, to.Y, at);
         if (m.Walk.Destination == from)

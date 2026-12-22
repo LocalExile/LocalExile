@@ -467,43 +467,6 @@ public static partial class Game
     }
     static readonly RuleTable<Player, AuraBuffPublishCache> AuraBuffPublishCaches = new();
 
-    internal static bool OwnAuraPresentationDirty(Player player)
-    {
-        if (player.AuraStatsDirty || player.ReceivedAuras.Count > 0 || GuardianBlessingTimes.TryGetValue(player, out _)) return true;
-        if (!AuraBuffPublishCaches.TryGetValue(player, out var pub) || !pub.Valid) return true;
-        if (!ReferenceEquals(pub.Area, player.Area)
-            || !ReferenceEquals(pub.StatSourcesRef, player.StatSourcesCache)
-            || pub.Pools != player.Pools
-            || pub.Stance != player.Stance
-            || pub.ActiveBlood != player.PetrifiedBlood.Active
-            || pub.Town != InTown(player)
-            || pub.CanRestore != (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0)
-            || pub.Auras.Length != player.Auras.Count)
-            return true;
-        if (!AuraReconcileCaches.TryGetValue(player, out var reconcileCache) || reconcileCache.Inputs is null)
-            return true;
-        var currentInputs = AuraReconcileInputs.Capture(player, reconcileCache.Inputs);
-        if (!reconcileCache.Inputs.Matches(currentInputs)) return true;
-        if (TemporaryAuraStates.TryGetValue(player, out var temp))
-        {
-            if (temp.PendingRenewals.Count > 0 || temp.StatsPending) return true;
-            double now = AreaTime(player);
-            foreach (var entry in temp.Active.Values)
-                if (now >= entry.Until) return true;
-        }
-        if (AreaTime(player) >= OwnAurasNextChangeAt(player)) return true;
-        if (player.Auras.Count > 0)
-        {
-            int i = 0;
-            foreach (var aura in player.Auras.Values)
-            {
-                if (i >= pub.Auras.Length || aura != pub.Auras[i]) return true;
-                i++;
-            }
-        }
-        return false;
-    }
-
     public static void ReconcileOwnAuras(Player player, bool validateSkills = false) =>
         _ = ReconcileOwnAurasCore(player, validateSkills);
 
@@ -513,15 +476,19 @@ public static partial class Game
             && (tempBefore.PendingRenewals.Count > 0 || tempBefore.StatsPending);
         bool dirtyBefore = player.AuraStatsDirty;
         int auraCountBefore = player.Auras.Count;
-        AuraCatalog.Aura[]? aurasBefore = auraCountBefore == 0 ? null : [.. player.Auras.Values];
+        var aurasHashBefore = new HashCode();
+        foreach (var aura in player.Auras.Values)
+            aurasHashBefore.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura));
+        int auraStampBefore = aurasHashBefore.ToHashCode();
         ExpireTemporaryAuras(player);
         ReconcileGuardianBlessingLocked(player);
         bool auraReplaced = false;
-        if (aurasBefore is not null && player.Auras.Count == auraCountBefore)
+        if (player.Auras.Count == auraCountBefore && auraCountBefore > 0)
         {
-            int i = 0;
+            var aurasHashAfter = new HashCode();
             foreach (var aura in player.Auras.Values)
-                if (aura != aurasBefore[i++]) { auraReplaced = true; break; }
+                aurasHashAfter.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura));
+            auraReplaced = aurasHashAfter.ToHashCode() != auraStampBefore;
         }
         bool preMutated = hadPendingRenewal || player.AuraStatsDirty != dirtyBefore
             || player.Auras.Count != auraCountBefore || auraReplaced;
@@ -715,37 +682,6 @@ public static partial class Game
         packets.AddRange(snapshot());
         return [.. packets.Where(p => p.Length > 0)];
     }
-
-    // Runs the non-aura presenters that piggyback on WithOwnAuraRecords without forcing full aura reconciliation.
-    internal static Task SendNonAuraBuffPresenters(Player player) => SendWorldRecords(player, player.Id, () =>
-    {
-        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
-        if (!player.Connection.PlayerObjectCreated && !player.Connection.PlayerSent) return null;
-        PresentAvianPhaseLocked(player);
-        PresentCrabLocked(player);
-        PresentSelfVulnerabilityLocked(player);
-        PresentFragileRegrowth(player);
-        PresentKalisa(player);
-        PresentMadnessLocked(player);
-        PresentCooldownTriggersLocked(player);
-        PresentCraftedAspectsLocked(player);
-        List<byte[]>? packets = null;
-        if (player.AuraStatsDirty)
-        {
-            using var scope = new PlayerStatScope(player, fresh: true);
-            player.AuraStatsDirty = false;
-            packets = [PlayerStatsOffFrames(player), .. PlayerSkillsBatchesIfChanged(player, PlayerSkills(player), forceRestore: true)];
-            player.Frames.Area?.Life.Changed(player);
-        }
-        var petrified = player.PetrifiedBlood;
-        if (petrified.Active)
-            player.Area.Buffs.Keep(player.Id, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
-                ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
-        else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
-        if (Lifetap.PresentationRecords(player) is { } lifetap)
-            (packets ??= []).AddRange(lifetap);
-        return packets is null ? null : [.. packets.Where(p => p.Length > 0)];
-    }, "non-aura buff presentation");
 
     public static Task SendOwnAuraChanges(Player player,
         bool replay = false) => SendWorldRecords(player, player.Id, () =>

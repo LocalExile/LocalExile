@@ -1759,6 +1759,7 @@ public static partial class Game
                 }
                 if (now >= until || !SpectreChildStillOwned(player, fighter))
                 {
+                    int beforeRem = state.Fighters.Count;
                     if (now >= until && !fighter.Monster.Dead && fighter.Monster.Life > 0)
                     {
                         if (fighter.Definition.Kind == VolatileAnomalyFamily)
@@ -1766,7 +1767,6 @@ public static partial class Game
                         else OwnedMinionDeathEffectsLocked(player, fighter, now);
                     }
                     // A Spectre child whose parent is gone dies where it stands too; only a Volatile Anomaly is removed at once.
-                    int beforeRem = state.Fighters.Count;
                     DecrementPoolCount(fighter);
                     RemoveSummonLocked(player, fighter, now, dies: fighter.Definition.Kind != VolatileAnomalyFamily);
                     if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeRem - state.Fighters.Count != 1)) RebuildPoolCounts();

@@ -1035,7 +1035,7 @@ public static partial class Game
             if (!Active || Player.Closed || Player.LeavingArea) return Task.FromResult(false);
             if (!Player.Frames.Running) return Task.FromResult(true);
             var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            InArea(Player, area =>
+            void Schedule(GameArea area)
             {
                 if (!Active || Player.Closed || Player.LeavingArea) { done.TrySetResult(false); return; }
                 area.Timers.Add(new AreaTimer
@@ -1046,7 +1046,14 @@ public static partial class Game
                     Owner = new EntityId(Player.Id),
                     Source = CombatLifetime,
                 }, area.Frame);
-            });
+            }
+            if (Player.Frames.Area is { Owned: true } owned) Schedule(owned);
+            else if (Player.Frames.Area is { } area) area.Defer(Schedule);
+            else _ = Player.Frames.AreaReady.ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully) t.Result.Defer(Schedule);
+                else done.TrySetResult(false);
+            }, TaskContinuationOptions.ExecuteSynchronously);
             return done.Task;
         }
 
@@ -1073,13 +1080,24 @@ public static partial class Game
                         else if (Player.Frames.Running && output.Reader.Count > 0
                             && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds >= OutputSliceMs)
                         {
-                            if (!await YieldOutputFrameAsync()) break;
+                            if (!await YieldOutputFrameAsync())
+                            {
+                                if (!Active || Player.Closed || Player.LeavingArea) return;
+                                break;
+                            }
                             sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         }
                     }
                 }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+            catch (OperationCanceledException) when (!Active || !CurrentGameWork)
+            { Invalidate(); }
+            catch (OperationCanceledException ex)
+            {
+                Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output canceled: {ex.Message}");
+                Invalidate();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             { Player.Closed = true; Invalidate(); }
             catch (Exception ex)
             {
