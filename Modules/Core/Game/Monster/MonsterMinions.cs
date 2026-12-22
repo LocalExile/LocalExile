@@ -13,6 +13,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     internal const int MercenaryDoubleStrike = 9566;
+    internal const int AbyssVendigoComboAttack = 6416; // GrantedEffects.AbyssVendigoComboAttack, the Abyss Vendigo's three-contact combo
     const int MercenaryDoubleVariety = 3617;
     const int DoubleMeleeEffect = 406;
 

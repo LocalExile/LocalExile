@@ -3423,6 +3423,11 @@ public static partial class Game
                 await RunMercenaryDoubleStrike(player, id, m, a, action, begunSeq, begun, begunSeconds);
                 return false;
             }
+            if (a.Effect == AbyssVendigoComboAttack)
+            {
+                await RunAbyssVendigoCombo(player, id, m, a, action, begunSeq, begun, begunSeconds);
+                return false;
+            }
             if (a.Effect == MercenaryHolySweep)
             {
                 var aim = player.Walk.Position(begun);
@@ -4234,6 +4239,11 @@ public static partial class Game
         if (a.Effect == MercenaryDoubleStrike)
         {
             await RunMercenaryDoubleStrike(player, id, m, a, action, seq, startedAt, seconds);
+            return false;
+        }
+        if (a.Effect == AbyssVendigoComboAttack)
+        {
+            await RunAbyssVendigoCombo(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
         if (a.Effect is MercenaryTunnelslam or UtulaRemoteSlam)
@@ -6028,6 +6038,35 @@ public static partial class Game
             previous = fraction;
             if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + seconds * fraction)) return;
             await MonsterContact(player, id, monster, action, sequence, attack);
+        }
+    }
+
+    // The Abyss Vendigo's combo (GrantedEffects 6416, the DualStrike clip's three contacts at 566 / 966 / 1733 ms of a
+    // 2300 ms swing): one contact per clip keyframe under the monster's own action, the third 30% harder by the use's
+    // maligaro_combo_attack_third_hit_damage_+%_final stat at the monster's level. Built like RunMercenaryDoubleStrike.
+    static async Task RunAbyssVendigoCombo(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double seconds)
+    {
+        var clip = StanceClipOf(player, monster, attack, sequence);
+        if (clip is null && monster.Variety is { } variety)
+            clip = SkillsFor(player).MonsterContact(variety.Id, "DualStrike", sequence);
+        var stats = GolemData.Skill(SkillsFor(player), AbyssVendigoComboAttack, monster.Level).Stats;
+        double thirdMore = stats.GetValueOrDefault(Stat.MaligaroComboAttackThirdHitDamagePlusPctFinal)
+            is int pct and not 0 ? Math.Max(0, 1 + pct / 100d) : 1.0;
+        double previous = 0;
+        for (int hit = 0; hit < 3; hit++)
+        {
+            // The clip's own contact frames (monster_contacts path: clip.Contacts, e.g. 566 / 966 / 1733 of 2300 ms,
+            // the SyndicateContacts precedent clip.Contacts[i].Ms / clip.LengthMs); evenly spaced only when the clip
+            // names fewer contacts than three.
+            double fraction = clip?.ContactFractionAt(hit)
+                ?? (clip is { } cl && cl.Contacts?.Count > hit ? (double?)Math.Clamp((double)cl.Contacts[hit].Ms / cl.LengthMs, 0, 1) : null)
+                ?? (hit == 0 ? clip?.ContactFraction : null)
+                ?? previous + (1 - previous) / (3 - hit);
+            previous = fraction;
+            if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + seconds * fraction)) return;
+            var use = thirdMore > 1.0 && hit == 2 ? attack with { Damage = attack.Damage.Scale(thirdMore) } : attack;
+            await MonsterContact(player, id, monster, action, sequence, use);
         }
     }
 
