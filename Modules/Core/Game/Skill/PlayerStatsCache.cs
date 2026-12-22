@@ -847,11 +847,11 @@ public static partial class Game
             Interlocked.Increment(ref frame.Outputs.FlaskUses);
             frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
         }
-        EffectRules.FlaskUsed(player);
     }
 
-    /// <summary>For the key of an answer kept from the raw sources: moves with each <see cref="FlaskUsed"/>.</summary>
-    static long FlaskUsesOf(Player player) =>
+    /// <summary>For the key of an answer kept from the raw sources and the after-kill rules: moves with each
+    /// <see cref="FlaskUsed"/>.</summary>
+    internal static long FlaskUsesOf(Player player) =>
         FrameStatsOf.TryGetValue(player, out var frame) ? Volatile.Read(ref frame.Outputs.FlaskUses) : 0;
 
     static void ReservedLifeLimitsChanged(Player player)
