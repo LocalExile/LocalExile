@@ -12,7 +12,7 @@ INSERT INTO "object_types" (
     "client_transitionable_on_transition"
 )
 SELECT
-    COALESCE(MAX("_row"), -1) + 1,
+    (SELECT COALESCE(MAX("_row"), -1) + 1 FROM "object_types"),
     'Metadata/NPC/Act3/ScionCage',
     '["Metadata/NPC/Act3/ScionCage"]',
     '[]',
@@ -32,7 +32,6 @@ SELECT
     'PlayAnimationByIndex(0); PauseAnimation();',
     'PlayAnimationByIndex(0); GoToAnimationEnd(); DisableTargetable(); DisableHighlighting();',
     'PlayAnimationByIndex(0); DisableTargetable();'
-FROM "object_types"
 WHERE NOT EXISTS (SELECT 1 FROM "object_types" WHERE "type" = 'Metadata/NPC/Act3/ScionCage');
 
 INSERT INTO "object_types" (
