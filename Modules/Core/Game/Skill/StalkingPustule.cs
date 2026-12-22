@@ -107,13 +107,9 @@ public static partial class Game
                 baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                 out bool critical, out var resisted, out _, out _, leech, canCull: true) is not { } accepted)
                 continue;
-            if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts
-                && TryPoisonOnHitLocked(player, monster, resisted, spell: true, critical, playerStats,
-                    gem.Stats, poison, now, rng, out _, out _))
-            {
-                player.Area.ActivePoisonMonsters.Add(id);
-                ShowPoisonBuff(player, id, monster, PoisonBuffToShow(player, monster, now));
-            }
+            if (damage > 0 && !accepted.StageStarts)
+                AcceptedHitPoisonLocked(player, id, monster, accepted, resisted, spell: true, critical, playerStats,
+                    gem.Stats, poison, now, rng);
             if (accepted.StageStarts)
             {
                 CommitProjectileBossStage(session, id, monster, session.Runtime.Now);

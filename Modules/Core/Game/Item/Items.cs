@@ -2612,6 +2612,7 @@ public static partial class Game
     {
         if (DrawStackedCard(player, type) is not { } card) return (false, null);
         bool freshId = type.Id == StackedDeck;
+        var cardLimits = PlayerInventories.ResolveStackLimits(card, ShapeOf);
         var drawn = Saves.Atomically<
             (InventoryItem? Left, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
@@ -2619,7 +2620,7 @@ public static partial class Game
             if (stash.IsTrade || stash.IsPublic(tab)) return null;
             if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } current) return null;
             bool toCursor = allowCursor && items.Items(PlayerInventories.Cursor).Count == 0;
-            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
+            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf, cardLimits)) return null;
             InventoryItem? left = null;
             if (current.Item.StackSize <= 1)
             {
@@ -2635,7 +2636,7 @@ public static partial class Game
                 var onCursor = items.Add(PlayerInventories.Cursor, 0, 0, card);
                 return (left, PlayerInventories.Cursor, [], [onCursor]);
             }
-            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
+            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf, cardLimits);
             return (left, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
@@ -2673,19 +2674,20 @@ public static partial class Game
     {
         if (DrawStackedCard(player, type) is not { } card) return (false, null);
         bool freshId = type.Id == StackedDeck;
+        var cardLimits = PlayerInventories.ResolveStackLimits(card, ShapeOf);
         var drawn = Saves.Atomically<
             (PlayerInventories.Consumption Taken, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
         {
             bool toCursor = allowCursor && row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
-            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
+            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf, cardLimits)) return null;
             if (items.ConsumeOne(row, item.Id, freshId) is not { } consumed) return null;
             if (toCursor)
             {
                 var onCursor = items.Add(PlayerInventories.Cursor, 0, 0, card);
                 return (consumed, PlayerInventories.Cursor, [], [onCursor]);
             }
-            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
+            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf, cardLimits);
             return (consumed, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
