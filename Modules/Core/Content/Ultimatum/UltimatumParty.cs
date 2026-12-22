@@ -84,12 +84,24 @@ public sealed class UltimatumParty
 
     public void Bank(Func<string, bool>? duplicate = null)
     {
+        string[] names;
+        lock (gate) names = [.. members.Values.Where(m => m.Status == Status.Active).Select(m => m.Name)];
+        // Run external callbacks outside the party monitor, then revalidate the member: a callback that withdraws
+        // itself must not be reinstated with the old active copy.
+        var duplicated = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (duplicate is not null)
+            foreach (string name in names) duplicated[name] = duplicate(name);
         lock (gate)
         {
-            foreach (var m in members.Values.Where(m => m.Status == Status.Active).ToArray()) members[m.Name] = m with
-                { Rewards = duplicate?.Invoke(m.Name) == true ? [.. m.Rewards, m.Preview, m.Preview] : [.. m.Rewards, m.Preview] };
-            foreach (var m in members.Values.Where(m => m.Status == Status.Active).ToArray())
-                members[m.Name] = m with { Vote = null, Confirmed = false };
+            foreach (string name in names)
+            {
+                if (members.GetValueOrDefault(name) is not { Status: Status.Active } m) continue;
+                members[name] = m with
+                {
+                    Rewards = duplicated.GetValueOrDefault(name) ? [.. m.Rewards, m.Preview, m.Preview] : [.. m.Rewards, m.Preview],
+                    Vote = null, Confirmed = false,
+                };
+            }
         }
     }
 
