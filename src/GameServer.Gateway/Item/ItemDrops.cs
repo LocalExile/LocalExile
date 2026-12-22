@@ -303,11 +303,48 @@ public sealed class ItemDrops
     static readonly string[] NotDropped = ["Royale", "Demigod", "Talisman", "Breach", "Synthesis", "Fishing", "Test", "Unarmed", "Atlas",
         "Expedition", "Heist", "Relic", "Basilisk", "Crusader", "Eyrie", "Elder", "Shaper", "Necropolis", "Sanctum", "Ultimatum", "Legion"];
 
-    /// <summary>Whether a base can be in the general drop table: not tagged not_for_sale (except Atlas bases, 3.25+
-    /// top-tier endgame armours, Maraketh weapons, basic jewels, and endgame recovery flasks whose not_for_sale tag only
+    // Items the client still holds without any marker, but that no 3.29 source gives (poewiki version histories).
+    static readonly HashSet<string> Retired = new(StringComparer.Ordinal)
+    {
+        // Carved, Engraved and Imbued Wand (3.27).
+        "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand3",
+        "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand8",
+        "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand13",
+        // The quivers replaced by QuiverNew1..13.
+        "Metadata/Items/Quivers/Quiver1", "Metadata/Items/Quivers/Quiver2", "Metadata/Items/Quivers/Quiver3",
+        "Metadata/Items/Quivers/Quiver4", "Metadata/Items/Quivers/Quiver5", "Metadata/Items/Quivers/Quiver6",
+        "Metadata/Items/Quivers/Quiver7", "Metadata/Items/Quivers/Quiver8", "Metadata/Items/Quivers/Quiver9",
+        "Metadata/Items/Quivers/Quiver10", "Metadata/Items/Quivers/Quiver11", "Metadata/Items/Quivers/Quiver12",
+        "Metadata/Items/Quivers/Quiver13",
+        // Eber's, Yriel's, Inya's and Volkuur's Key (Pale Council, 3.17).
+        "Metadata/Items/MapFragments/CurrencyProphecyFragment1", "Metadata/Items/MapFragments/CurrencyProphecyFragment2",
+        "Metadata/Items/MapFragments/CurrencyProphecyFragment3", "Metadata/Items/MapFragments/CurrencyProphecyFragment4",
+        // Vaal Breach (3.28).
+        "Metadata/Items/Gems/SkillGemVaalPortal",
+        // Omens of Resurgence, Bequeathal, Revenge and Acceleration (Ancestor only).
+        "Metadata/Items/Currency/AncestralOmenOnCriticalLifeRecoupLife",
+        "Metadata/Items/Currency/AncestralOmenOnDeathGemsGainExperience",
+        "Metadata/Items/Currency/AncestralOmenOnDeathNearbyEnemiesMoreDamage",
+        "Metadata/Items/Currency/AncestralOmenOnLevelingUpSpawnAccelerationShrine",
+        // Runegraft of the Gauche (never released).
+        "Metadata/Items/Currency/RunegraftOffhandInvert",
+        // Essence of Desolation (Mirage only, off since 3.28.0l).
+        "Metadata/Items/Currency/CurrencyEssenceFaridun1",
+    };
+
+    // The numbered bases (Talisman1_1 .. Talisman4) are the ones the 3.29 Talisman revamp replaced.
+    const string TalismanPrefix = "Metadata/Items/Amulets/Talismans/Talisman";
+
+    /// <summary>Whether an item left the game before 3.29 while its client row stayed. For pools a module picks from the
+    /// catalog by id; pools in <c>world.db</c> are governed by their own rows.</summary>
+    public static bool IsRetired(string id) => Retired.Contains(id)
+        || id.StartsWith(TalismanPrefix, StringComparison.Ordinal) && id.Length > TalismanPrefix.Length && char.IsDigit(id[TalismanPrefix.Length]);
+
+    /// <summary>Whether a base can be in the general drop table: not retired, not tagged not_for_sale (except Atlas bases,
+    /// 3.25+ top-tier endgame armours, Maraketh weapons, basic jewels, and endgame recovery flasks whose not_for_sale tag only
     /// suppresses NPC vendor stock), not a Heist experimental base, not an event/league base, and with name &amp; DropLevel.</summary>
     public static bool Droppable(ItemCatalog.BaseType type) =>
-        type.Supported && type.DropLevel >= 1 && !string.IsNullOrEmpty(type.Name)
+        type.Supported && type.DropLevel >= 1 && !string.IsNullOrEmpty(type.Name) && !IsRetired(type.Id)
         && !type.Tags.Contains("experimental_base")
         && (!type.Tags.Contains("not_for_sale")
             || type.Tags.Contains("atlas_base_type")
@@ -2304,17 +2341,8 @@ public sealed class ItemDrops
                 if (pick < weight) { chosen = KingInMistsUniques[u].Name; break; }
                 pick -= weight;
             }
-            bool light = false;
             if (uniques.Create(chosen, rng) is { } item && catalog.ByHash(item.TypeHash) is { } type)
-            {
                 drops.Add(new(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false }, type));
-                light = chosen == "The Light of Meaning";
-            }
-            // The Light of Meaning replaced That Which Was Taken in the 3.25 pool, but they are paired here: whenever the
-            // Light is the rolled unique, the original Crimson Jewel falls with it in the same drop event.
-            if (light
-                && uniques.Create("That Which Was Taken", rng) is { } taken && catalog.ByHash(taken.TypeHash) is { } takenType)
-                drops.Add(new(taken with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false }, takenType));
         }
         for (int e = 0; e < KingInMistsExtras.Count; e++)
             if (rng.NextDouble() < KingExtraChances[e].Value && catalog.Find(KingInMistsExtras[e].Id) is { Supported: true } type)
