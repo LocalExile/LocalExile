@@ -1249,6 +1249,23 @@ public sealed partial class AccountStash
         return result;
     }
 
+    /// <summary>Stack-limit values resolved before a transaction or the stash lock, with the tab type they belong to.</summary>
+    public readonly record struct StackLimits(byte TabType, int GridLimit, ushort? SlottedMax);
+
+    // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
+    StackLimits ResolveStackLimits(byte tabType, Item item, PlayerInventories.Shape shape) =>
+        new(tabType, StashRules.IsGrid(tabType) ? PlayerInventories.EffectiveMaxStack(item, shape) : 0, _rules.MaxStack(tabType, item.TypeHash));
+
+    /// <summary>Resolves stack-limit subscribers and the tab's slot limit outside any transaction or stash lock. Pass the
+    /// result to the matching <see cref="AddStacked(int, Item, Func{Item, PlayerInventories.Shape?}, out string, StackLimits)"/>
+    /// or <see cref="Merge(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, int, StackLimits)"/> overload;
+    /// revalidates the tab type inside the lock.</summary>
+    public StackLimits? ResolveStackLimits(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        if (TabType(tab) is not byte tabType || shapeOf(item) is not { } shape) return null;
+        return ResolveStackLimits(tabType, item, shape);
+    }
+
     /// <summary>
     /// The held stack put on a stack of its type with room at (x, y) in a tab (in a slotted tab, its own slot): that stack
     /// grows by what fits (up to the tab's max for the type; at most <paramref name="most"/>) and is returned with how many
@@ -1259,17 +1276,23 @@ public sealed partial class AccountStash
         int most = int.MaxValue)
     {
         if (TabType(tab) is not byte tabType || shapeOf(held.Item) is not { } shape) return null;
-        // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
-        int gridLimit = StashRules.IsGrid(tabType) ? PlayerInventories.EffectiveMaxStack(held.Item, shape) : 0;
-        ushort? slottedMax = _rules.MaxStack(tabType, held.Item.TypeHash);
+        return Merge(tab, x, y, held, shapeOf, most, ResolveStackLimits(tabType, held.Item, shape));
+    }
+
+    /// <summary>As <see cref="Merge(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, int)"/> with stack
+    /// limits resolved before any transaction or the stash lock.</summary>
+    public (InventoryItem Stack, int Moved)? Merge(int tab, int x, int y, InventoryItem held, Func<Item, PlayerInventories.Shape?> shapeOf,
+        int most, StackLimits resolved)
+    {
+        if (shapeOf(held.Item) is not { } shape) return null;
         (InventoryItem, int) result;
         lock (_lock)
         {
             if (tab < 0 || tab >= _tabs.Count) return null;
             var t = _tabs[tab];
-            if (t.Saved.Type != tabType) return null;
+            if (t.Saved.Type != resolved.TabType) return null;
             if (CellIn(t, held.Item, x, y, out _) is not var (cx, cy)) return null;
-            int max = MaxStack(t, held.Item, shape, cx, cy, gridLimit, slottedMax);
+            int max = MaxStack(t, held.Item, shape, cx, cy, resolved.GridLimit, resolved.SlottedMax);
             if (max <= 1 || held.Item.MercenaryContract is not null || held.Item.ContentData is { Count: > 0 }) return null;
             bool slotted = _rules.Slotted(t.Saved.Type);
             string? incomingNote = !t.Saved.Public && held.Item.Note is not null ? PrivateTabNote(held.Item.Note) : held.Item.Note;
@@ -1315,9 +1338,14 @@ public sealed partial class AccountStash
         if (TabType(tab) is not byte prefetchType) { why = "no such tab"; return null; }
         if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
         // Resolve stack-limit subscribers before taking the stash lock: one may read the character's inventory.
-        // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
-        int gridLimit = StashRules.IsGrid(prefetchType) ? PlayerInventories.EffectiveMaxStack(item, shape) : 0;
-        ushort? slottedMax = _rules.MaxStack(prefetchType, item.TypeHash);
+        return AddStacked(tab, item, shapeOf, out why, ResolveStackLimits(prefetchType, item, shape));
+    }
+
+    /// <summary>As <see cref="AddStacked(int, Item, Func{Item, PlayerInventories.Shape?}, out string)"/> with stack limits
+    /// resolved before any transaction or the stash lock.</summary>
+    public Stacking? AddStacked(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf, out string why, StackLimits resolved)
+    {
+        if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         int left;
@@ -1326,7 +1354,7 @@ public sealed partial class AccountStash
             why = "";
             if (tab < 0 || tab >= _tabs.Count) { why = "no such tab"; return null; }
             var t = _tabs[tab];
-            if (t.Saved.Type != prefetchType) { why = "the tab changed"; return null; }
+            if (t.Saved.Type != resolved.TabType) { why = "the tab changed"; return null; }
             bool slotted = _rules.Slotted(t.Saved.Type);
             List<(int X, int Y)> spots;
             if (CellIn(t, item, 0, 0, out why) is var (slotX, slotY))
@@ -1338,7 +1366,7 @@ public sealed partial class AccountStash
             }
             else return null;
             if (!t.Saved.Public && item.Note is not null) item = item with { Note = PrivateTabNote(item.Note) };   // as in Place
-            int SlotMax(int sx, int sy) => Math.Max(1, MaxStack(t, item, shape, sx, sy, gridLimit, slottedMax));
+            int SlotMax(int sx, int sy) => Math.Max(1, MaxStack(t, item, shape, sx, sy, resolved.GridLimit, resolved.SlottedMax));
             left = item.StackSize;
             foreach (var s in t.Items.Where(i => item.MercenaryContract is null && i.Item.MercenaryContract is null
                          && item.ContentData is not { Count: > 0 } && i.Item.ContentData is not { Count: > 0 }

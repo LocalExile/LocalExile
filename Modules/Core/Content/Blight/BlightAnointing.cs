@@ -501,19 +501,7 @@ public static class BlightAnointing
             return false;
         }
 
-        var recipeOils = new List<int>();
-        foreach (ushort gid in ItemAnoints.Read(target, catalog.Mods))
-        {
-            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _uniqueOrAmuletType && r.PassiveGraphId == gid);
-            if (rec is not null) recipeOils.AddRange(rec.OilRows);
-        }
-        foreach (var mod in target.Mods)
-        {
-            if (mod.Section != ModSection.Enchant) continue;
-            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _ringType && r.ModHash == mod.Hash);
-            if (rec is not null) recipeOils.AddRange(rec.OilRows);
-        }
-
+        var recipeOils = ExtractOilRows(target, catalog);
         if (recipeOils.Count == 0)
         {
             reason = "target item has no Blight anointments";
@@ -529,6 +517,23 @@ public static class BlightAnointing
         }
         extractedOil = ItemCatalog.Create(bt) with { ItemLevel = Math.Max((byte)1, target.ItemLevel), StackSize = 1 };
         return true;
+    }
+
+    static List<int> ExtractOilRows(Item target, ItemCatalog catalog)
+    {
+        var recipeOils = new List<int>();
+        foreach (ushort gid in ItemAnoints.Read(target, catalog.Mods))
+        {
+            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _uniqueOrAmuletType && r.PassiveGraphId == gid);
+            if (rec is not null) recipeOils.AddRange(rec.OilRows);
+        }
+        foreach (var mod in target.Mods)
+        {
+            if (mod.Section != ModSection.Enchant) continue;
+            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _ringType && r.ModHash == mod.Hash);
+            if (rec is not null) recipeOils.AddRange(rec.OilRows);
+        }
+        return recipeOils;
     }
 
     /// <summary>Creates a randomly anointed Rare Ring or Amulet (for <c>map_blight_bosses_drop_X_anointed_items</c>).</summary>
@@ -698,12 +703,18 @@ public static class BlightAnointing
         }
 
         // Ctrl + click oil out of row 36 back into main inventory (stack onto existing stack first, else free cell).
+        var prefetchedOil = items.RowOf(move.ItemId) == InputRow
+            ? items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) : null;
+        if (prefetchedOil is null || ShapeOf(prefetchedOil.Item) is not { } prefetchedOilShape) return true;
+        int prefetchedMaxStack = PlayerInventories.EffectiveMaxStack(prefetchedOil.Item, prefetchedOilShape);
         var takenOut = Saves.Atomically<(uint RemovedId, InventoryItem? Changed, InventoryItem? Added)?>(() =>
         {
             if (items.RowOf(move.ItemId) != InputRow
                 || items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) is not { } oilItem
+                || oilItem.Item.TypeHash != prefetchedOil.Item.TypeHash
+                || oilItem.Item.Components.Contains("Stack") != prefetchedOil.Item.Components.Contains("Stack")
                 || ShapeOf(oilItem.Item) is not { } shape) return null;
-            int maxStack = PlayerInventories.EffectiveMaxStack(oilItem.Item, shape);
+            int maxStack = prefetchedMaxStack;
             if (maxStack > 1)
             {
                 var stack = items.Items(PlayerInventories.MainInventory).FirstOrDefault(i =>
@@ -910,6 +921,16 @@ public static class BlightAnointing
         bool stashAllowed = StashItemsUsable(player);
         var rng = AreaRng(player);
         string? refusal = null;
+        // Resolve stack limits for every oil the probed target can yield before entering the transaction; the extracted
+        // type is rechecked against these inside.
+        var candidateOilLimits = new Dictionary<uint, (int Limit, int FullLimit)>();
+        foreach (int oilRow in ExtractOilRows(probeTarget.Item, catalog))
+        {
+            var candidate = BlightTables.Oils.FirstOrDefault(o => o.Row == oilRow);
+            if (candidate is null || catalog.Find(candidate.Id) is not { Supported: true } candidateType) continue;
+            var candidateItem = ItemCatalog.Create(candidateType);
+            candidateOilLimits.TryAdd(candidateItem.TypeHash, PlayerInventories.ResolveStackLimits(candidateItem, ShapeOf));
+        }
 
         // Re-locate, validate, consume extractor, destroy target, and place extracted oil in one atomic transaction.
         var outcome = Saves.Atomically<(ItemMoves.Spot UsedSpot, InventoryItem Used, ItemMoves.Spot TargetSpot, InventoryItem Target,
@@ -936,9 +957,14 @@ public static class BlightAnointing
                 refusal = reason;
                 return null;
             }
+            if (!candidateOilLimits.TryGetValue(extracted.TypeHash, out var extractedLimits))
+            {
+                refusal = "target item changed; try again";
+                return null;
+            }
 
             bool useCursor = items.Items(PlayerInventories.Cursor).Count == 0;
-            if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf))
+            if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf, extractedLimits))
             {
                 refusal = "no inventory space for extracted oil";
                 return null;
@@ -984,7 +1010,7 @@ public static class BlightAnointing
             else
             {
                 oilDestRow = PlayerInventories.MainInventory;
-                var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf);
+                var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf, extractedLimits);
                 if (!stacked.Any || stacked.Left > 0)
                     throw new InvalidOperationException("No inventory space for extracted oil after validation");
                 destRemoved.AddRange(stacked.RemovedIds);

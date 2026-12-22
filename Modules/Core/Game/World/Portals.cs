@@ -231,6 +231,19 @@ public static partial class Game
         var catalog = ItemsFor(owner ?? context);
         var items = PlayerInventories.For(ownerName, catalog);
         List<(byte Row, PlayerInventories.Stacking Change)> placed = [];
+        // Resolve stack-limit subscribers for every known pending type before the transaction; a concurrently added id
+        // stays pending for the next delivery.
+        string priorBefore = CharacterSaves.ModuleData(ownerName, PendingSoulsKey) ?? "";
+        var pendingBefore = priorBefore.Split('|', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (captured is not null) pendingBefore.Add(captured);
+        var limitsBefore = new Dictionary<uint, (int Limit, int FullLimit)>();
+        foreach (string id in pendingBefore)
+        {
+            if (catalog.Find(id) is not { Supported: true } type) continue;
+            var soulItem = ItemCatalog.Create(type);
+            if (!limitsBefore.ContainsKey(soulItem.TypeHash))
+                limitsBefore[soulItem.TypeHash] = PlayerInventories.ResolveStackLimits(soulItem, ShapeOf);
+        }
         Saves.Atomically(() =>
         {
             string prior = CharacterSaves.ModuleData(ownerName, PendingSoulsKey) ?? "";
@@ -241,8 +254,10 @@ public static partial class Game
             foreach (string id in pending)
             {
                 if (catalog.Find(id) is not { Supported: true } type) { remaining.Add(id); continue; }
+                var soulItem = ItemCatalog.Create(type);
+                if (!limitsBefore.TryGetValue(soulItem.TypeHash, out var soulLimits)) { remaining.Add(id); continue; }
                 var changes = items.StackAcross([PlayerInventories.MapDevice, PlayerInventories.MainInventory],
-                    ItemCatalog.Create(type), ShapeOf);
+                    soulItem, ShapeOf, soulLimits);
                 if (changes.Values.All(c => !c.Any)) remaining.Add(id);
                 foreach (var (row, change) in changes)
                     if (change.Any) placed.Add((row, change));

@@ -222,6 +222,7 @@ public static partial class AtlasAnomalies
 
             bool taken = false;
             var ownerStash = PersonalStashOf(owner);
+            var itemLimits = PlayerInventories.ResolveStackLimits(item, ShapeOf);
             PlayerInventories.Placement? Claim() => Saves.Atomically<PlayerInventories.Placement?>(() =>
             {
                 if (!CurrentGiftOwner(player, out int flag) || flag != state.AnomalyLqf || !ownerStash.LeagueQuestFlags.Contains(flag))
@@ -235,7 +236,7 @@ public static partial class AtlasAnomalies
                 }
                 else
                 {
-                    placement = items.PlaceIncoming(row, x, y, item, ShapeOf, out _, expanded,
+                    placement = items.PlaceIncoming(row, x, y, item, ShapeOf, out _, itemLimits, expanded,
                         allowDisplace: row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory));
                     if (placement is null) return null;
                 }

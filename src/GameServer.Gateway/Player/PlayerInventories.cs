@@ -372,21 +372,29 @@ public sealed partial class PlayerInventories
 
     // Vendor and quest-reward preflight uses the same placement checks without putting an unpaid item on the cursor.
     public Placement? PreviewPurchase(byte row, int x, int y, Item item, Func<Item, Shape?> shapeOf,
-        bool expandedAllowed = false, bool allowDisplace = true)
-    {
-        var (heldType, heldLimit) = ResolveItemStackLimit(item, shapeOf);
-        return PlaceCore(row, x, y, shapeOf, out _, expandedAllowed: expandedAllowed, incoming: new InventoryItem(0, 0, 0, item),
-            preview: true, allowDisplace: allowDisplace, heldType: heldType, heldLimit: heldLimit);
-    }
+        bool expandedAllowed = false, bool allowDisplace = true) =>
+        PreviewPurchase(row, x, y, item, shapeOf, ResolveStackLimits(item, shapeOf), expandedAllowed, allowDisplace);
+
+    /// <summary>As <see cref="PreviewPurchase(byte, int, int, Item, Func{Item, Shape?}, bool, bool)"/> with stack limits
+    /// resolved before any transaction or container lock.</summary>
+    public Placement? PreviewPurchase(byte row, int x, int y, Item item, Func<Item, Shape?> shapeOf,
+        (int Limit, int FullLimit) limits, bool expandedAllowed = false, bool allowDisplace = true) =>
+        PlaceCore(row, x, y, shapeOf, out _, expandedAllowed: expandedAllowed, incoming: new InventoryItem(0, 0, 0, item),
+            preview: true, allowDisplace: allowDisplace, heldType: item.TypeHash, heldLimit: limits.Limit);
 
     /// <summary>Places a newly acquired item (quest reward or vendor purchase) directly at (<paramref name="x"/>, <paramref name="y"/>)
     /// in <paramref name="row"/> using the same placement, stack-merge and single-item swap rules as <see cref="Place"/>.</summary>
     public Placement? PlaceIncoming(byte row, int x, int y, Item item, Func<Item, Shape?> shapeOf, out string why,
-        bool expandedAllowed = false, bool allowDisplace = true)
+        bool expandedAllowed = false, bool allowDisplace = true) =>
+        PlaceIncoming(row, x, y, item, shapeOf, out why, ResolveStackLimits(item, shapeOf), expandedAllowed, allowDisplace);
+
+    /// <summary>As <see cref="PlaceIncoming(byte, int, int, Item, Func{Item, Shape?}, out string, bool, bool)"/> with stack
+    /// limits resolved before any transaction or container lock.</summary>
+    public Placement? PlaceIncoming(byte row, int x, int y, Item item, Func<Item, Shape?> shapeOf, out string why,
+        (int Limit, int FullLimit) limits, bool expandedAllowed = false, bool allowDisplace = true)
     {
-        var (heldType, heldLimit) = ResolveItemStackLimit(item, shapeOf);
         var result = PlaceCore(row, x, y, shapeOf, out why, expandedAllowed: expandedAllowed,
-            incoming: new InventoryItem(0, 0, 0, item), allowDisplace: allowDisplace, heldType: heldType, heldLimit: heldLimit);
+            incoming: new InventoryItem(0, 0, 0, item), allowDisplace: allowDisplace, heldType: item.TypeHash, heldLimit: limits.Limit);
         if (result is not null) Persist();
         return result;
     }
@@ -1669,12 +1677,13 @@ public sealed partial class PlayerInventories
     /// cells, in one save. What does not fit is <see cref="Stacking.Left"/>.
     /// </summary>
     // Resolve stack-limit subscribers before taking the container lock: a subscriber may read another store.
+    // FullLimit 0 is the unmodded fast path: FoldFull resolves the catalogue limit only when a full stack completes.
     public static (int Limit, int FullLimit) ResolveStackLimits(Item item, Func<Item, Shape?> shapeOf)
     {
         var shape = shapeOf(item) ?? new Shape(1, 1, "");
         int limit = EffectiveMaxStack(item, shape);
-        int fullLimit = 1;
-        if (shape.FullStack is { } make)
+        int fullLimit = 0;
+        if (GameEvents.ItemStackLimit.Any && shape.FullStack is { } make)
         {
             var full = make();
             if (shapeOf(full) is { } fullShape) fullLimit = EffectiveMaxStack(full, fullShape);
@@ -1697,9 +1706,11 @@ public sealed partial class PlayerInventories
 
     /// <summary>Whether all of <paramref name="item"/> would fit into <paramref name="row"/> (<see cref="AddStacked"/>),
     /// changing nothing.</summary>
-    public bool Fits(byte row, Item item, Func<Item, Shape?> shapeOf)
+    public bool Fits(byte row, Item item, Func<Item, Shape?> shapeOf) => Fits(row, item, shapeOf, ResolveStackLimits(item, shapeOf));
+
+    /// <summary>As <see cref="Fits(byte, Item, Func{Item, Shape?})"/> with stack limits already resolved outside locks.</summary>
+    public bool Fits(byte row, Item item, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit) limits)
     {
-        var limits = ResolveStackLimits(item, shapeOf);
         lock (_lock)
         {
             uint id = _nextItemId;
@@ -1709,9 +1720,12 @@ public sealed partial class PlayerInventories
 
     /// <summary>Stacks across the requested grids before using their empty cells. A preview changes nothing.</summary>
     public IReadOnlyDictionary<byte, Stacking> StackAcross(IReadOnlyList<byte> rows, Item item,
-        Func<Item, Shape?> shapeOf, bool preview = false)
+        Func<Item, Shape?> shapeOf, bool preview = false) => StackAcross(rows, item, shapeOf, ResolveStackLimits(item, shapeOf), preview);
+
+    /// <summary>As <see cref="StackAcross"/> with stack limits already resolved outside locks.</summary>
+    public IReadOnlyDictionary<byte, Stacking> StackAcross(IReadOnlyList<byte> rows, Item item,
+        Func<Item, Shape?> shapeOf, (int Limit, int FullLimit) limits, bool preview = false)
     {
-        var limits = ResolveStackLimits(item, shapeOf);
         Dictionary<byte, Stacking> result;
         lock (_lock)
         {
@@ -1765,7 +1779,7 @@ public sealed partial class PlayerInventories
         if (row == AnimatedGuardianEquipment) return new([], [], item.StackSize);
         var shape = shapeOf(item) ?? new(1, 1, "");
         int convertAt = Math.Max((int)shape.MaxStack, 1);
-        int max = HasSocketedGem(item) ? 1 : Math.Max(limit, 1), left = item.StackSize;
+        int max = HasSocketedGem(item) ? 1 : Math.Clamp(limit, 1, ushort.MaxValue), left = item.StackSize;
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();
         var gone = new List<uint>();
@@ -1791,7 +1805,7 @@ public sealed partial class PlayerInventories
                 if (grown.Item.StackSize == convertAt && shape.FullStack is { } complete)
                 {
                     var full = Combine(item, complete);
-                    if (FoldFull(items, full, fullLimit, changed, added))
+                    if (FoldFull(items, full, fullLimit, shapeOf, changed, added))
                     {
                         items.RemoveAt(at);
                         gone.Add(s.Id);
@@ -1808,7 +1822,7 @@ public sealed partial class PlayerInventories
             // A whole group can go directly onto an existing stack even in a full grid, including during
             // StackAcross's first pass. Only allocate a cell and an id for an item that needs its own slot.
             var full = convertAt > 1 && take == convertAt && shape.FullStack is { } make ? Combine(item, make) : null;
-            if (full is null || !FoldFull(items, full, fullLimit, changed, added))
+            if (full is null || !FoldFull(items, full, fullLimit, shapeOf, changed, added))
             {
                 if (stacksOnly || FreeCellIn(row, items, shape.Width, shape.Height, shapeOf) is not { } cell) break;
                 var placed = new InventoryItem(nextId++, cell.X, cell.Y, full ?? item with { StackSize = (ushort)take });
@@ -1825,10 +1839,11 @@ public sealed partial class PlayerInventories
     /// 5 Scroll Fragments onto the Scroll of Wisdom stack, 20 Alteration Shards onto the Orb of Alteration stack. True when
     /// it did (the filled stack is then gone: the caller drops it); the grown stack is recorded in
     /// <paramref name="changed"/>, or updated in <paramref name="added"/> when it is new this time.</summary>
-    bool FoldFull(List<InventoryItem> items, Item full, int fullMax,
+    bool FoldFull(List<InventoryItem> items, Item full, int fullMax, Func<Item, Shape?> shapeOf,
         List<InventoryItem> changed, List<InventoryItem> added)
     {
-        fullMax = Math.Max(fullMax, 1);
+        if (fullMax <= 0) fullMax = shapeOf(full)?.MaxStack ?? 1;
+        fullMax = Math.Clamp(fullMax, 1, ushort.MaxValue);
         if (fullMax <= 1) return false;
         var onto = items.Where(i => !_offered.ContainsKey(i.Id) && i.Item.TypeHash == full.TypeHash && i.Item.StackSize < fullMax
                 && i.Item.Stolen == full.Stolen
@@ -2305,9 +2320,13 @@ public sealed partial class PlayerInventories
 
     /// <summary>Whether <paramref name="received"/> fits the main inventory once every offered item is gone (a player
     /// trade checks both sides before either changes). Nothing changes.</summary>
-    public bool CanExchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf)
+    public bool CanExchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf) =>
+        CanExchange(received, shapeOf, received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray());
+
+    /// <summary>As <see cref="CanExchange(IReadOnlyList{Item}, Func{Item, Shape?})"/> with per-item stack limits
+    /// already resolved outside locks.</summary>
+    public bool CanExchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[] limits)
     {
-        var limits = received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray();
         lock (_lock)
         {
             uint probe = _nextItemId;
@@ -2328,13 +2347,25 @@ public sealed partial class PlayerInventories
     public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf) =>
         Receive(received, shapeOf, trade: true);
 
+    /// <summary>As <see cref="Exchange(IReadOnlyList{Item}, Func{Item, Shape?})"/> with per-item stack limits already
+    /// resolved outside locks.</summary>
+    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[] limits) =>
+        Receive(received, shapeOf, trade: true, limits);
+
     /// <summary>Stack the entire batch in the main inventory, or change nothing. Offered items stay reserved.</summary>
     public Stacking? TryReceive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf) =>
         Receive(received, shapeOf, trade: false);
 
-    Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade)
+    /// <summary>As <see cref="TryReceive(IReadOnlyList{Item}, Func{Item, Shape?})"/> with per-item stack limits already
+    /// resolved outside locks.</summary>
+    public Stacking? TryReceive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[] limits) =>
+        Receive(received, shapeOf, trade: false, limits);
+
+    Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade) =>
+        Receive(received, shapeOf, trade, received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray());
+
+    Stacking? Receive(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, bool trade, (int Limit, int FullLimit)[] limits)
     {
-        var limits = received.Select(item => ResolveStackLimits(item, shapeOf)).ToArray();
         Stacking result;
         lock (_lock)
         {
