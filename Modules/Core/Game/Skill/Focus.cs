@@ -160,15 +160,9 @@ public static partial class Game
             if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
                     out ticket, null, true, null, source.Id, Current, reserveAttack: false,
                     triggered: true, advanceProjectiles: false) || ticket?.TryExecute(player, gem.Effect) != true) continue;
-            ticket.CommitNativeUse(player, source.Id);
-            if (actionToken.WillSelfAnnounce)
+            bool guardSpell = TriggerGuardSpell(player, gem);
+            void EmitFocusAction()
             {
-                actionToken.AttachCooldown(ticket);
-                ScheduleDeferredNativeCooldownRefresh(player, ticket);
-            }
-            else if (!TriggerGuardSpell(player, gem))
-            {
-                ScheduleDeferredNativeCooldownRefresh(player, ticket);
                 ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
                 var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
@@ -176,10 +170,21 @@ public static partial class Game
                     flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
                 PublishTriggeredAction(player, session, action, "0x01ce Focus triggers socketed spell");
             }
+            AttachSelfAnnouncedCooldown(player, source.Id, ticket, actionToken, callerAnnounces: !guardSpell);
+            if (actionToken.WillSelfAnnounce)
+            {
+                if (!guardSpell) actionToken.FallbackAnnounce = EmitFocusAction;
+            }
+            else if (!guardSpell)
+            {
+                ScheduleDeferredNativeCooldownRefresh(player, ticket);
+                EmitFocusAction();
+            }
             release();
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Focus socketed spell cost"));
+            if (!actionToken.WillSelfAnnounce)
+                session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
-        session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
 }

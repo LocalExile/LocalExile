@@ -131,18 +131,23 @@ public static partial class Game
         var releases = new List<Action>(positions.Count);
         var warpVolley = IsRegularLightningWarp(SkillsFor(player).EffectId(gem.Effect)) ? new LightningWarpVolley() : null;
         if (warpVolley is not null) singleOptions = (singleOptions ?? DefaultTriggerPayloadOptions) with { WarpVolley = warpVolley };
+        bool announced = false;
         for (int botIndex = 0; botIndex < positions.Count; botIndex++)
         {
             var pos = positions[botIndex];
-            // Only the first bot announces a client 0x01ce projectile action; later bots stay server-drawn so
+            // Only the first runnable bot announces a client 0x01ce projectile action; later bots stay server-drawn so
             // same-tick triggerbot casts do not announce a second player action for the same skill.
-            var botOptions = botIndex == 0
+            var botOptions = !announced
                 ? singleOptions
                 : (singleOptions ?? DefaultTriggerPayloadOptions) with { ActionToken = null, AllowClientProjectileAction = false };
             var single = PrepareTriggeredPayload(player, session, id, aim, current,
                 brandOrigin: pos, brandedTarget: brandedTarget, triggerTarget: triggerTarget, allowDead: allowDead,
                 family: family, options: botOptions);
-            if (single is not null) releases.Add(single);
+            if (single is not null)
+            {
+                announced = true;
+                releases.Add(single);
+            }
         }
         if (releases.Count == 0) return false;
         release = () =>

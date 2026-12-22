@@ -111,18 +111,14 @@ public static partial class Game
                     out ticket, null, true, null, skillId, Current,
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, gem.Effect) != true) continue;
-            ticket.CommitNativeUse(player, skillId);
-            if (actionToken.WillSelfAnnounce)
-            {
-                actionToken.AttachCooldown(ticket);
-                ScheduleDeferredNativeCooldownRefresh(player, ticket);
-            }
+            AttachSelfAnnouncedCooldown(player, skillId, ticket, actionToken);
             if (GameServer.Core.Diagnostics.ServerTrace.Skills)
                 Console.WriteLine($"[gateway] spellslinger 0x{controller.SkillId:x4} triggers skill 0x{skillId:x4} {SkillsFor(player).EffectId(gem.Effect)}");
             release();
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
                 session.Enqueue(() => SendSkillCost(player, paid.Life, "Spellslinger cost"));
-            session.Enqueue(() => SendNativeCooldownRefresh(player));
+            if (!actionToken.WillSelfAnnounce)
+                session.Enqueue(() => SendNativeCooldownRefresh(player));
         }
     }
 }

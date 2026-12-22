@@ -75,8 +75,13 @@ public static partial class Game
         if (ctx.Options.ActionToken is { HasAction: false } pending) pending.MarkSelfAnnounced();
         return () =>
         {
-            if (!ctx.Current()) return;
             var player = ctx.Player;
+            if (!ctx.Current())
+            {
+                if (ctx.Options.ActionToken is { HasAction: false, CooldownTicket: { } cancelled })
+                    ReleaseCancelledTriggerCooldown(player, ctx.Session, cancelled);
+                return;
+            }
             if (ctx.Options.ActionToken is not { HasAction: true })
             {
                 bool lockstep = player.Connection.LockstepClient;
@@ -477,12 +482,37 @@ public static partial class Game
             session.Enqueue(() => SendWorldRecord(player, player.Id, action, log));
     }
 
+    static void AttachSelfAnnouncedCooldown(Player player, ushort skillId, CooldownUseTicket ticket,
+        TriggeredActionToken actionToken, bool callerAnnounces = false)
+    {
+        bool selfAnnounce = actionToken.WillSelfAnnounce;
+        bool clientAction = callerAnnounces || selfAnnounce;
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
+        if (selfAnnounce)
+        {
+            actionToken.AttachCooldown(ticket);
+            ticket.HoldNativeRefresh();
+        }
+    }
+
     static void FinishAnnouncedTriggerCooldown(Player player, ProjectileSession session, CooldownUseTicket ticket)
     {
-        if (player.Connection.LockstepClient && InAreaFrame(player))
-            ScheduleDeferredNativeCooldownRefresh(player, ticket);
-        else if (ticket.NeedsNativeRefresh)
+        bool lockstepFrame = player.Connection.LockstepClient && InAreaFrame(player);
+        ticket.ReleaseNativeRefresh(lockstepFrame ? player.Connection.ServerFrame + 1 : 0);
+        if (!ticket.NeedsNativeRefresh) return;
+        if (lockstepFrame)
+            AfterSeconds(player, 0, () =>
+            {
+                if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
+            });
+        else
             session.Enqueue(() => SendNativeCooldownRefresh(player));
+    }
+
+    static void ReleaseCancelledTriggerCooldown(Player player, ProjectileSession session, CooldownUseTicket ticket)
+    {
+        ticket.RequestNativeProgress();
+        FinishAnnouncedTriggerCooldown(player, session, ticket);
     }
 
     static Action? PrepareProjectileRoute(TriggerPayloadContext ctx)
@@ -498,6 +528,14 @@ public static partial class Game
             && SkillsFor(ctx.Player).IsSpell(ctx.Gem.Effect);
         if (clientSpell && ctx.Options.ActionToken is { HasAction: false } pendingToken)
             pendingToken.MarkSelfAnnounced();
+        bool cooldownSettled = false;
+        void SettleCooldown(bool cancelled)
+        {
+            if (cooldownSettled || !clientSpell || ctx.Options.ActionToken?.CooldownTicket is not { } ticket) return;
+            cooldownSettled = true;
+            if (cancelled) ReleaseCancelledTriggerCooldown(ctx.Player, ctx.Session, ticket);
+            else FinishAnnouncedTriggerCooldown(ctx.Player, ctx.Session, ticket);
+        }
         void EmitAction(ushort sequence)
         {
             var player = ctx.Player;
@@ -507,8 +545,7 @@ public static partial class Game
                 origin: ctx.BrandOrigin, sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
             PublishTriggeredAction(player, ctx.Session, action,
                 $"0x01ce trigger casts projectile 0x{ctx.SkillId:x4} at {ctx.Aim}");
-            if (ctx.Options.ActionToken?.CooldownTicket is { } ticket)
-                FinishAnnouncedTriggerCooldown(player, ctx.Session, ticket);
+            SettleCooldown(cancelled: false);
         }
         ProjectileUse? Build(out Action? announce)
         {
@@ -516,6 +553,10 @@ public static partial class Game
             bool willPredict = clientSpell;
             ushort sequence = 0;
             bool emitNewAction = false;
+            var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
+            var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, weaponHand: null,
+                from: ctx.BrandOrigin, sacrifice: sacrifice,
+                additionalArrows: TakeMinionArrows(ctx.Player, MinionArrowsFor(ctx.Player, ctx.Gem.Effect)));
             if (clientSpell)
             {
                 if (ctx.Options.ActionToken is { HasAction: true } existing)
@@ -523,16 +564,13 @@ public static partial class Game
                     if (ctx.BrandOrigin is null) sequence = existing.Sequence;
                     else willPredict = false;
                 }
-                else
+                else if (use.Payload is ProjectileOffense { ClientPredicted: true })
                 {
                     sequence = NextTriggeredActionSequence(ctx.Player);
                     emitNewAction = true;
                 }
+                else willPredict = false;
             }
-            var critical = ctx.Options.CriticalRollFactory is { } factory ? factory() : captured!;
-            var use = CaptureGemProjectile(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, ctx.Aim, critical, weaponHand: null,
-                from: ctx.BrandOrigin, sacrifice: sacrifice,
-                additionalArrows: TakeMinionArrows(ctx.Player, MinionArrowsFor(ctx.Player, ctx.Gem.Effect)));
             if (ctx.Options.ClientDrawnVolley)
                 use = ClientDrawnVolley(ctx.Player, ctx.Session, ctx.SkillId, ctx.Skill, use, sequence, 0,
                     customOrigin: ctx.BrandOrigin is not null);
@@ -554,6 +592,19 @@ public static partial class Game
                 ushort emitSequence = sequence;
                 announce = () => EmitAction(emitSequence);
             }
+            else if (clientSpell && ctx.Options.ActionToken is { HasAction: false })
+            {
+                var fallback = ctx.Options.ActionToken.FallbackAnnounce;
+                announce = () =>
+                {
+                    if (fallback is not null)
+                    {
+                        fallback();
+                        SettleCooldown(cancelled: false);
+                    }
+                    else SettleCooldown(cancelled: true);
+                };
+            }
             return use with
             {
                 Sequence = predicted ? sequence : use.Sequence,
@@ -568,18 +619,23 @@ public static partial class Game
         if (ctx.Options.ImmediateProjectileRelease)
             return () =>
             {
-                if (!Valid())
+                if (!ctx.Session.Active || !Valid())
                 {
+                    SettleCooldown(cancelled: true);
                     ctx.Options.ReleaseCompleted?.Invoke(false);
                     return;
                 }
-                if (Build(out var announce) is { } use)
+                if (Build(out var announce) is { } use && use.Profile is not { Count: 0, LaunchArea: null })
                 {
                     announce?.Invoke();
                     ctx.Session.ReleaseNow(use);
                     ctx.Options.ReleaseCompleted?.Invoke(true);
                 }
-                else ctx.Options.ReleaseCompleted?.Invoke(false);
+                else
+                {
+                    SettleCooldown(cancelled: true);
+                    ctx.Options.ReleaseCompleted?.Invoke(false);
+                }
             };
         return () =>
         {
@@ -588,7 +644,7 @@ public static partial class Game
             {
                 announce = null;
                 return Build(out announce);
-            }, () => announce?.Invoke());
+            }, released: null, beforeRelease: () => announce?.Invoke(), aborted: () => SettleCooldown(cancelled: true));
         };
     }
 

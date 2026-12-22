@@ -48,13 +48,43 @@ public sealed record CooldownUseTicket(int Effect, int ActionToken, int Projecti
         return true;
     }
 
-    internal bool NeedsNativeRefresh => State?.NeedsNativeRefresh == true
-        || SharedUses.Any(u => u.State.NeedsNativeRefresh);
+    internal bool NeedsNativeRefresh
+    {
+        get
+        {
+            if (State?.NeedsNativeRefresh == true) return true;
+            for (int i = 0; i < SharedUses.Count; i++)
+                if (SharedUses[i].State.NeedsNativeRefresh) return true;
+            return false;
+        }
+    }
+
+    internal void RequestNativeProgress()
+    {
+        State?.RequestNativeProgress(UseVersion);
+        for (int i = 0; i < SharedUses.Count; i++)
+        {
+            var (state, version, _) = SharedUses[i];
+            state.RequestNativeProgress(version);
+        }
+    }
+
+    internal void HoldNativeRefresh()
+    {
+        State?.HoldNativeRefresh();
+        for (int i = 0; i < SharedUses.Count; i++) SharedUses[i].State.HoldNativeRefresh();
+    }
+
+    internal void ReleaseNativeRefresh(long frame)
+    {
+        State?.ReleaseNativeRefresh(frame);
+        for (int i = 0; i < SharedUses.Count; i++) SharedUses[i].State.ReleaseNativeRefresh(frame);
+    }
 
     internal void DeferNativeRefreshUntil(long frame)
     {
         State?.DeferNativeRefreshUntil(frame);
-        foreach (var (state, _, _) in SharedUses) state.DeferNativeRefreshUntil(frame);
+        for (int i = 0; i < SharedUses.Count; i++) SharedUses[i].State.DeferNativeRefreshUntil(frame);
     }
 
     public bool TryExecute(Player player, int effect)

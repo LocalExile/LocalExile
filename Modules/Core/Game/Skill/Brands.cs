@@ -2231,16 +2231,9 @@ public static partial class Game
                     return;
                 }
                 if (ticket?.TryExecute(player, spellGem.Effect) != true) continue;
-                bool clientAction = actionToken.WillSelfAnnounce;
-                // The brand casts without a player action packet unless the route announces 0x01ce.
-                ticket.CommitNativeUse(player, spellSkillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
-                if (clientAction)
-                {
-                    actionToken.AttachCooldown(ticket);
-                    ScheduleDeferredNativeCooldownRefresh(player, ticket);
-                }
+                AttachSelfAnnouncedCooldown(player, spellSkillId, ticket, actionToken);
                 (mana, life) = ticket.Paid ?? (0u, 0u);
-                session.Enqueue(() => SendNativeCooldownRefresh(player));
+                if (!actionToken.WillSelfAnnounce) session.Enqueue(() => SendNativeCooldownRefresh(player));
             }
             else
             {

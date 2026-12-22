@@ -480,7 +480,14 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         nativeDirty = true;
     }
     public bool NeedsNativeRefresh => nativeAcknowledged && nativeDirty;
-    public bool NativeRefreshDue(long frame) => NeedsNativeRefresh && frame >= nativeRefreshFrame;
+    int nativeRefreshHolds;
+    public void HoldNativeRefresh() => nativeRefreshHolds++;
+    public void ReleaseNativeRefresh(long frame)
+    {
+        if (nativeRefreshHolds > 0) nativeRefreshHolds--;
+        if (frame > 0) nativeRefreshFrame = Math.Max(nativeRefreshFrame, frame);
+    }
+    public bool NativeRefreshDue(long frame) => NeedsNativeRefresh && nativeRefreshHolds == 0 && frame >= nativeRefreshFrame;
     public void DeferNativeRefreshUntil(long frame) => nativeRefreshFrame = Math.Max(nativeRefreshFrame, frame);
 
     public void NativeRefreshed()

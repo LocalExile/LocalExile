@@ -395,17 +395,12 @@ public static partial class Game
         if (release is null || !TryBeginCooldownUseCore(player, gem.Effect, cooldown, instant: true, () => { },
                 out ticket, null, true, null, skillId, current, reserveAttack: false, triggered: true,
                 advanceProjectiles: false, cooldownAt: now) || ticket?.TryExecute(player, gem.Effect) != true) return false;
-        bool clientAction = actionToken.WillSelfAnnounce;
-        ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
-        if (clientAction)
-        {
-            actionToken.AttachCooldown(ticket);
-            ScheduleDeferredNativeCooldownRefresh(player, ticket);
-        }
+        AttachSelfAnnouncedCooldown(player, skillId, ticket, actionToken);
         release();
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, "CWDT cost"));
-        session.Enqueue(() => SendNativeCooldownRefresh(player));
+        if (!actionToken.WillSelfAnnounce)
+            session.Enqueue(() => SendNativeCooldownRefresh(player));
         return true;
     }
 

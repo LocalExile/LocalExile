@@ -1535,7 +1535,10 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   `0x141bb3e30`, creates the client projectile (`0x141ec47e0`), clones the `0x5e92` action and detaches it into
   `[Actor + 0x1e8..0x1f0]` (`0x141bb38c0`).
   `PrepareProjectileRoute` announces `0x01ce` and keeps `ClientPredicted = true` (with the same `sequence` passed to
-  `ClientDrawnVolley`) for triggered projectile spells so Ice Nova of Frostbolts and Vortex attach natively.
+  `ClientDrawnVolley`) when `ClientDrawnVolley`, `AllowClientProjectileAction` (cleared on later Triggerbots bots),
+  and `!AllowDead` (or living caster) hold. RE evidence above specifically covers `FrostBolt` (`0x5e92`); the same
+  `0x01ce` announcement (`flags |= 0x2000` with custom origin, including linked minion/peer origins under
+  `Intuitive Link`) is enabled for all triggered projectile spells so Ice Nova of Frostbolts and Vortex attach natively.
 - **Cast speed (#192).** Genuine Spell/non-Attack skills keep the catalog milliseconds in both
   `base_spell_cast_time_ms` and `virtual_base_spell_cast_time_ms`. The native spell action already divides that
   virtual base by `1 + cast_speed_+% / 100`; pre-dividing it on the server applied cast speed twice.
