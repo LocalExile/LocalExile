@@ -285,23 +285,29 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int> CachedQuestStats(Player player)
     {
         var slot = QuestStatCaches.GetOrCreateValue(player);
-        bool same;
+        var cur = slot.Current;
+        HashSet<string>? snapshot = null;
         lock (player.Character.QuestFlagsLock)
         {
-            same = slot.Flags is not null && slot.Flags.SetEquals(player.Character.QuestFlags);
-            if (!same) slot.Flags = [.. player.Character.QuestFlags];
+            if (cur is not null && cur.Flags.SetEquals(player.Character.QuestFlags))
+                return cur.Stats;
+            snapshot = [.. player.Character.QuestFlags];
         }
-        if (!same)
+        var stats = QuestStaticRewards.Default.Stats(snapshot.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
+        // Only publish if no newer snapshot superseded us while computing stats outside QuestFlagsLock.
+        lock (player.Character.QuestFlagsLock)
         {
-            slot.Stats = QuestStaticRewards.Default.Stats(slot.Flags!.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
+            if (snapshot.SetEquals(player.Character.QuestFlags))
+                slot.Current = new(snapshot, stats);
         }
-        return slot.Stats;
+        return stats;
     }
+
+    sealed record QuestStatSnapshot(HashSet<string> Flags, IReadOnlyDictionary<uint, int> Stats);
 
     sealed class QuestStatCache
     {
-        public HashSet<string>? Flags;
-        public IReadOnlyDictionary<uint, int> Stats = new Dictionary<uint, int>();
+        public volatile QuestStatSnapshot? Current;
     }
     static readonly Store<Player, QuestStatCache> QuestStatCaches = new();
 

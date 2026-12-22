@@ -101,13 +101,15 @@ public static class BreachHub
 
     sealed class HubAreaState
     {
+        public readonly SemaphoreSlim InitGate = new(1, 1);
+        public volatile bool Initialized;
         public uint TreeId;
         public (int X, int Y) TreeAt;
         public int TreeReach;
         public uint LockerId;
         public (int X, int Y) LockerAt;
         public int LockerReach;
-        public readonly List<(uint Id, int X, int Y)> BackDoorBlockers = [];
+        public volatile (uint Id, int X, int Y)[] BackDoorBlockers = [];
     }
 
     sealed class HubState
@@ -262,34 +264,43 @@ public static class BreachHub
 
         var areaState = HubAreas.GetOrCreateValue(player.Area);
 
-        // Spawn Monastery world objects once per GameArea instance so re-entering the same area does not duplicate them.
-        if (areaState.TreeId == 0 && areaState.LockerId == 0)
+        // Spawn Monastery world objects once per GameArea instance so concurrent co-op entry never duplicates objects
+        // or races BackDoorBlockers.
+        if (!areaState.Initialized)
         {
-            var roomObjects = player.Layout.Level?.RoomObjects ?? [];
+            await areaState.InitGate.WaitAsync();
+            try
+            {
+                if (!areaState.Initialized)
+                {
+                    var roomObjects = player.Layout.Level?.RoomObjects ?? [];
 
-            // 1. Genesis Tree (TreeTree) at (402, 221).
-            var treeObj = roomObjects.FirstOrDefault(o => o.Type == TreeTreeType);
-            var (tx, ty, trot, tz, tmodel) = treeObj is not null
-                ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
-                : TreePlacement;
-            if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel, TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
-                (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) = (tree.Id, (tx, ty), tree.Reach);
+                    // 1. Genesis Tree (TreeTree) at (402, 221).
+                    var treeObj = roomObjects.FirstOrDefault(o => o.Type == TreeTreeType);
+                    var (tx, ty, trot, tz, tmodel) = treeObj is not null
+                        ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
+                        : TreePlacement;
+                    if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel, TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
+                        (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) = (tree.Id, (tx, ty), tree.Reach);
 
-            // 2. Wombgift Locker (GraftLocker) at (345, 257).
-            var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
-            var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
-                ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
-                : LockerPlacement;
-            if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel, LockerStates, "open", 0) is { } locker)
-                (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (locker.Id, (lx, ly), locker.Reach);
+                    // 2. Wombgift Locker (GraftLocker) at (345, 257).
+                    var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
+                    var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
+                        ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
+                        : LockerPlacement;
+                    if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel, LockerStates, "open", 0) is { } locker)
+                        (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (locker.Id, (lx, ly), locker.Reach);
 
-            // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
-            //    with TurnInChayulaBodyPart9 (LQF 1609); record cell IDs once per area so every co-op player gets their own
-            //    per-player blockers matching their own LQF 1609 state.
-            var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
-            if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
-            foreach (var (bx, by) in blockerCells)
-                areaState.BackDoorBlockers.Add((player.TakeObjectId(), bx, by));
+                    // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
+                    //    with TurnInChayulaBodyPart9 (LQF 1609); record cell IDs once per area as an immutable array so every
+                    //    co-op player gets their own per-player blockers matching their own LQF 1609 state.
+                    var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
+                    if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
+                    areaState.BackDoorBlockers = [.. blockerCells.Select(c => (player.TakeObjectId(), c.X, c.Y))];
+                    areaState.Initialized = true;
+                }
+            }
+            finally { areaState.InitGate.Release(); }
         }
 
         var state = States.GetOrCreateValue(player);

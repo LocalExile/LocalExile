@@ -290,15 +290,15 @@ public static partial class Game
                     : sourceSave.Visited is not null && sourceSave.Visited.Contains("2_11_lab") && sourceSave.HideoutPlacements is not { Count: > 0 }
                         ? "HideoutTemplarLab"
                         : HideoutCatalog.DefaultArea;
-                bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
-                bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+                bool hadUnlockedHideouts = player.Character.HasLeagueQuestFlag(Quests.League.UnlockedHideouts);
+                bool hadHaveHideout = player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout);
                 if (BackfillLegacyAccountHideout(player, sourceSave, defaultArea) is not null)
                 {
                     unlockedHideouts = AccountUnlockedHideouts(player);
                     home = HomeHideout(player);
-                    if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+                    if (!hadUnlockedHideouts && player.Character.HasLeagueQuestFlag(Quests.League.UnlockedHideouts))
                         added.Add(Quests.League.UnlockedHideouts);
-                    if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
+                    if (!hadHaveHideout && player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout))
                         added.Add(Quests.League.HaveHideout);
                 }
             }

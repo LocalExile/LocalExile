@@ -494,8 +494,9 @@ public static partial class Game
                 if (player.ChannelSkill == 0 || player.ChannelSkillSequence == channel)
                 {
                     endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
+                    bool releaseBlocked = PlayerActionBlocked(player, at, at);
                     // The client's last tick before the 0x1ae may have laid a path, which the stop's own tick still walks.
-                    if (endedMovingChannel && !PlayerActionBlocked(player, at, at)) RepathLockstepCyclone(player, frameStart);
+                    if (endedMovingChannel && !releaseBlocked) RepathLockstepCyclone(player, frameStart);
                     if (player.LockstepChannelAimPending)
                     {
                         AimChargedDash(player, channelAimAtRelease, at);
@@ -506,7 +507,7 @@ public static partial class Game
                     }
                     player.LockstepChannelAimPending = false;
                     channelLanding = EndChannel(player, at);
-                    if (endedMovingChannel) HoldForChannelEndClip(player, frameStart);
+                    if (endedMovingChannel && !releaseBlocked) HoldForChannelEndClip(player, frameStart);
                 }
             }
             else if (HeldLockstepAimedChannel(player) && !PlayerActionBlocked(player, at, at))
