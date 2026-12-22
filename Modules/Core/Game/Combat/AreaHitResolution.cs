@@ -1095,6 +1095,11 @@ public static partial class Game
                     BlockedRecoveryMs: blockMs, BlockedCritical: critical);
             }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules);
+            int impaleMultiplier = 100;
+            if (critical)
+                impaleMultiplier = BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
+                    + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical);
+            var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
             if (overlay.FlickerCuts is { } flickerCuts)
             {
                 if (m is { Invulnerable: false, EntranceGrace: false }
@@ -1107,7 +1112,8 @@ public static partial class Game
                     int capturedDamage = damage;
                     bool cursed = false;
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        (when, part) =>
+                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules,
+                        (when, part, impaleToken) =>
                         {
                             if (part != CutPart.KillDamaging)
                             {
@@ -1133,10 +1139,17 @@ public static partial class Game
                             if (!m.Ailments.Shattered && (physical || CanAggravateBleed(captured.Bleed))
                                 && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
                                     playerOwned: true, playerStats: playerStats, skillStats: skillStats,
-                                    cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
+                                    cursedBeforeHit: cursed, physicalHit: physical, impaleToken: impaleToken) is { } bleeding)
                                 foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
                         });
+                    // The cut itself is a hit for 0 damage now: it gains what a hit gains and sets off the impales on the target.
                     ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                    if (!state.RageGranted)
+                        state.RageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
+                            snap.SweepWeaponClass, skillStats, playerStats: playerStats,
+                            secondWeaponClass: snap.SecondSweepWeaponClass, target: m, skillEffect: state.EffectId);
+                    if (critical) _ = GainFlaskChargesOnCrit(player);
+                    ReflectImpalesOnCutLocked(player, id, m, impaleRules, playerStats, skillId, skillStats, critical);
                 }
                 return default;
             }
@@ -1146,12 +1159,7 @@ public static partial class Game
             bool impaledBeforeBowHit = snap.WeaponAttack && !state.Spell && snap.SweepWeaponClass == "Bow"
                 && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
-            int impaleMultiplier = 100;
-            if (critical)
-                impaleMultiplier = BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
-                    + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical);
-            var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical, impaleMultiplier,
-                critical ? snap.CriticalImpale : snap.Impale, more);
+            var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical, impaleMultiplier, impaleRules, more);
             damage = impaleResult.Damage;
             ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
             if (impaleResult.Applied && state.OwnerContact) player.RecentEvents.Record("impaled", at);

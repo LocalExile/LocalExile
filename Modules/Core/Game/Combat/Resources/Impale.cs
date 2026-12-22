@@ -71,10 +71,29 @@ public static partial class Game
         if (rules.Base.Chance <= 0 && rules.ConsumeAllChance <= 0 && rules.DoNotConsumeHitChance <= 0
             && rules.PreserveStrongestChance <= 0 && target.Impale.Stacks == 0)
             return (ImpaleStats.AddReflected(directDamage, 0), 0, false);
-        double physical = rolled[DamageType.Physical].Min
-            * (critical ? Math.Max(0, sourceCriticalMultiplier) / 100.0 : 1) * Math.Max(0, hitMore);
+        double physical = ImpalePhysical(rolled, critical, sourceCriticalMultiplier, hitMore);
         return ApplyPlayerImpaleContact(player, target, directDamage, physical, AreaTime(player), ProjectileWorldTime(player),
             rules, AreaRng(player));
+    }
+
+    // The physical damage an impale stores a share of: the hit's own, before the target's reduction.
+    static double ImpalePhysical(DamagePacket rolled, bool critical, int sourceCriticalMultiplier, double hitMore) =>
+        rolled[DamageType.Physical].Min
+            * (critical ? Math.Max(0, sourceCriticalMultiplier) / 100.0 : 1) * Math.Max(0, hitMore);
+
+    /// <summary>A Vaal Flicker Strike cut hits for no damage of its own but still sets off, and uses up, the impales
+    /// already on the target. Its physical damage goes into the one impale the released wounds inflict.</summary>
+    static void ReflectImpalesOnCutLocked(Player player, uint id, SpawnedMonster target, ImpaleRules rules,
+        IReadOnlyDictionary<uint, int> stats, ushort skill, IReadOnlyDictionary<uint, int> skillStats, bool critical)
+    {
+        if (target.Impale.Stacks == 0) return;
+        double now = ProjectileWorldTime(player);
+        int damage = ApplyPlayerImpaleContact(player, target, 0, physical: 0, AreaTime(player), now,
+            rules, AreaRng(player)).Damage;
+        if (damage > 0)
+            DealReflectedImpaleLocked(player, ProjectilesFor(player), id, target, damage, player.Walk.Position(now), now, stats,
+                playerKill: true, "Vaal Flicker Strike cut",
+                onKill: () => VaalFlickerKillLocked(player, skill, target, skillStats, critical, now));
     }
 
     static (int Damage, double Reflected, bool Applied) ApplyPlayerImpaleContact(Player player, SpawnedMonster target,
@@ -199,32 +218,41 @@ public static partial class Game
         // inflicted by that contact. Their remaining hits stay with the corpse for a later Call of Steel.
         var centre = killed.Walk.Position(now);
         var session = ProjectilesFor(player);
-        long at = ProjectileRuntime.Time(now);
         foreach (var (id, enemy) in player.Area.MonstersNear(centre, KillingBlowImpaleRadius))
         {
             if (enemy is not { Hostile: true, OwnerId: null, Dead: false, Life: > 0, Invulnerable: false, WorldHidden: false }
                 || Dist(centre, enemy.Walk.Position(now)) > KillingBlowImpaleRadius) continue;
             int damage = MonsterImpaleDamage(enemy, stored, now);
-            if (damage <= 0 || ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: centre,
-                singleType: DamageType.Physical) is not { } hit)
-                continue;
-            var enemyAt = enemy.Walk.Position(now);
-            var order = HitOrder(player, player.Id);
-            if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
-            session.World(player.Id, SecondaryHitFeedback(player.Id, id,
-                HitAngle(enemyAt.X - centre.X, enemyAt.Y - centre.Y), killingBlow: hit.Life == 0,
-                orderKey: order.Key, checkpoint: order.Hit));
-            session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
-                $"killing-blow impale reflection on monster 0x{id:x} for {damage}");
-            if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
-            if (hit.Life != 0)
-            {
-                if (hit.Life == 1 && !playerKill) OwnedKillLocked(enemy, 1);
-                continue;
-            }
-            if (!playerKill) OwnedKillLocked(enemy, 0);
-            CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill);
+            if (damage > 0)
+                DealReflectedImpaleLocked(player, session, id, enemy, damage, centre, now, stats, playerKill, "killing-blow");
         }
+    }
+
+    // Reflected impale damage that is not part of a hit's own damage: applied, shown and, when it kills, settled here.
+    static void DealReflectedImpaleLocked(Player player, ProjectileSession session, uint id, SpawnedMonster enemy, int damage,
+        (int X, int Y) from, double now, IReadOnlyDictionary<uint, int> stats, bool playerKill, string source,
+        Action? onKill = null)
+    {
+        if (ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: from,
+            singleType: DamageType.Physical) is not { } hit) return;
+        long at = ProjectileRuntime.Time(now);
+        var enemyAt = enemy.Walk.Position(now);
+        var order = HitOrder(player, player.Id);
+        if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+        session.World(player.Id, SecondaryHitFeedback(player.Id, id,
+            HitAngle(enemyAt.X - from.X, enemyAt.Y - from.Y), killingBlow: hit.Life == 0,
+            orderKey: order.Key, checkpoint: order.Hit));
+        session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life, orderKey: order.Key, checkpoint: order.Life),
+            $"{source} impale reflection on monster 0x{id:x} for {damage}");
+        if (hit.StageStarts) CommitProjectileBossStage(session, id, enemy, at);
+        if (hit.Life != 0)
+        {
+            if (hit.Life == 1 && !playerKill) OwnedKillLocked(enemy, 1);
+            return;
+        }
+        if (!playerKill) OwnedKillLocked(enemy, 0);
+        onKill?.Invoke();
+        CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill);
     }
 
     static readonly RuleTable<Player, IncomingImpale> IncomingImpales = new();
