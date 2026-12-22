@@ -263,7 +263,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
   Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
-  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement),
+  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement; the Zealot's Vault offers
+  Greater Multistrike and Invention Support, its reward weights are the server's own; offline checks),
   all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header

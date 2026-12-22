@@ -126,7 +126,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   ordering, Chaos Golem Maelstrom Wither pause, Frostblink blocker clamping, default-attack crafted triggers, linear
   Journey Tattoo stacking, projectile PlayerHitAt, Blessed Call Consecrated Ground, Hallowing Flame, Gruthkul
   per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms (including the attached
-  Berserking effect), Hardcore Petrified Blood cleanup,
+  Berserking effect; the hit rate follows the current attack speed, offline checks), Hardcore Petrified Blood cleanup,
   overlapping banner selection, Animate Weapon Lingering Blades, tattoo source-lifetime reconciliation, banner/Divine
   Blast object tracking, conditional source_onslaught pool refreshes, solved-equipment weapon conditions (including
   Varunastra axe identity), fixed white-socket Chromatic guards, and peer/return portal arrival checks resolve.
@@ -150,7 +150,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
   out-of-range uses are refused and cost nothing.
   Each swing checks the area's living monsters in object ID order.
+  Vaal Flicker Strike's cuts grant Rage as they land; they use up Impales and the release leaves one (offline checks).
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
+- Aspect of the Cat's phases follow every duration support and mastery, Swift Affliction included.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
 - Fortification from melee hits. Docs: [Fortification](../docs/game/fortification.md).
