@@ -666,14 +666,22 @@ public static class ItemMoves
 
     /// <summary>As much of a stackable item as fits into the main inventory, and the record of how much, together.</summary>
     public static (int Placed, IReadOnlyList<PlayerInventories.Stacking> Stacks) ReceiveCurrency(PlayerInventories items, Item item, int amount,
-        Func<Item, PlayerInventories.Shape?> shapeOf, Func<int, bool> commit) => Saves.Atomically(() =>
+        Func<Item, PlayerInventories.Shape?> shapeOf, Func<int, bool> commit) =>
+        ReceiveCurrency(items, item, amount, shapeOf, commit, limits: null);
+
+    /// <summary>As <see cref="ReceiveCurrency(PlayerInventories, Item, int, Func{Item, PlayerInventories.Shape?}, Func{int, bool})"/>
+    /// with stack limits resolved once by the caller (for example a claim limited to one stack).</summary>
+    public static (int Placed, IReadOnlyList<PlayerInventories.Stacking> Stacks) ReceiveCurrency(PlayerInventories items, Item item, int amount,
+        Func<Item, PlayerInventories.Shape?> shapeOf, Func<int, bool> commit, (int Limit, int FullLimit)? limits) => Saves.Atomically(() =>
     {
         var stacks = new List<PlayerInventories.Stacking>();
         int placed = 0;
         while (placed < amount)
         {
             int chunk = Math.Min(amount - placed, ushort.MaxValue);
-            var into = items.AddStacked(Main, item with { StackSize = (ushort)chunk }, shapeOf);
+            var into = limits is { } resolved
+                ? items.AddStacked(Main, item with { StackSize = (ushort)chunk }, shapeOf, resolved)
+                : items.AddStacked(Main, item with { StackSize = (ushort)chunk }, shapeOf);
             if (into.Any) stacks.Add(into);
             placed += chunk - into.Left;
             if (into.Left > 0) break;

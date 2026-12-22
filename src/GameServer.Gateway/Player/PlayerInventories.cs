@@ -1669,7 +1669,7 @@ public sealed partial class PlayerInventories
     /// cells, in one save. What does not fit is <see cref="Stacking.Left"/>.
     /// </summary>
     // Resolve stack-limit subscribers before taking the container lock: a subscriber may read another store.
-    static (int Limit, int FullLimit) ResolveStackLimits(Item item, Func<Item, Shape?> shapeOf)
+    public static (int Limit, int FullLimit) ResolveStackLimits(Item item, Func<Item, Shape?> shapeOf)
     {
         var shape = shapeOf(item) ?? new Shape(1, 1, "");
         int limit = EffectiveMaxStack(item, shape);
@@ -1682,9 +1682,13 @@ public sealed partial class PlayerInventories
         return (limit, fullLimit);
     }
 
-    public Stacking AddStacked(byte row, Item item, Func<Item, Shape?> shapeOf)
+    public Stacking AddStacked(byte row, Item item, Func<Item, Shape?> shapeOf) =>
+        AddStacked(row, item, shapeOf, ResolveStackLimits(item, shapeOf));
+
+    /// <summary>As <see cref="AddStacked(byte, Item, Func{Item, Shape?})"/> with stack limits already resolved before
+    /// the lock (so a re-entrant call cannot resolve a different limit).</summary>
+    public Stacking AddStacked(byte row, Item item, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit) limits)
     {
-        var limits = ResolveStackLimits(item, shapeOf);
         Stacking result;
         lock (_lock) result = StackInto(row, ItemsIn(row), item, shapeOf, limits.Limit, limits.FullLimit, ref _nextItemId);
         if (result.Any) Persist();

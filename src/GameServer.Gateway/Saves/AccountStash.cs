@@ -1259,7 +1259,8 @@ public sealed partial class AccountStash
         int most = int.MaxValue)
     {
         if (TabType(tab) is not byte tabType || shapeOf(held.Item) is not { } shape) return null;
-        int gridLimit = PlayerInventories.EffectiveMaxStack(held.Item, shape);
+        // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
+        int gridLimit = StashRules.IsGrid(tabType) ? PlayerInventories.EffectiveMaxStack(held.Item, shape) : 0;
         ushort? slottedMax = _rules.MaxStack(tabType, held.Item.TypeHash);
         (InventoryItem, int) result;
         lock (_lock)
@@ -1314,7 +1315,8 @@ public sealed partial class AccountStash
         if (TabType(tab) is not byte prefetchType) { why = "no such tab"; return null; }
         if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
         // Resolve stack-limit subscribers before taking the stash lock: one may read the character's inventory.
-        int gridLimit = PlayerInventories.EffectiveMaxStack(item, shape);
+        // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
+        int gridLimit = StashRules.IsGrid(prefetchType) ? PlayerInventories.EffectiveMaxStack(item, shape) : 0;
         ushort? slottedMax = _rules.MaxStack(prefetchType, item.TypeHash);
         var changed = new List<InventoryItem>();
         var added = new List<InventoryItem>();

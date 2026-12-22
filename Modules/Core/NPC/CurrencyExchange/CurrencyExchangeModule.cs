@@ -557,10 +557,13 @@ public sealed class CurrencyExchangeModule : IModule
                 return (0, (IReadOnlyList<PlayerInventories.Stacking>)[]);
             receivedType = catalogType;
             var prototype = ItemCatalog.Create(catalogType);
-            var shape = global::Game.ShapeOf(prototype);
-            int maxStack = shape is { } claimShape
-                ? PlayerInventories.EffectiveMaxStack(prototype, claimShape)
-                : Math.Max(1, (int)catalogType.MaxStack);
+            (int Limit, int FullLimit)? limits = null;
+            if (claim.PressKind != 0)
+            {
+                // One-stack claim: resolve the hook once and reuse the same limit for the receive/stacking pass.
+                limits = PlayerInventories.ResolveStackLimits(prototype, global::Game.ShapeOf);
+            }
+            int maxStack = limits?.Limit ?? Math.Max(1, (int)catalogType.MaxStack);
             wanted = claim.PressKind == 0 ? available : Math.Min(available, (uint)maxStack);
             return ItemMoves.ReceiveCurrency(inv, prototype, (int)wanted, global::Game.ShapeOf, into =>
                 WorldOf(player).AccountData.Change(SaveKey, json =>
@@ -570,7 +573,7 @@ public sealed class CurrencyExchangeModule : IModule
                         || debited != (uint)into) return null;
                     changed = updated;
                     return book.Serialize();
-                }));
+                }), limits);
         });
         if (changed is not null) await SendOrder(player, changed, "claimed");
         foreach (var stack in stacks)
