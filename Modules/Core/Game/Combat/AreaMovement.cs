@@ -478,6 +478,7 @@ public static partial class Game
         bool separatePlayerView;
         // Per-player views for co-op players whose stationary blockers differ from first's (e.g., different quest/league flags).
         readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViews = [];
+        readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViewPool = [];
         // When respawns, co-op or a changed collision policy make a snapshot
         // ambiguous, use the complete construction below. Otherwise update only displaced slots.
         readonly List<(uint Id, bool Blocks, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> slots = [];
@@ -760,14 +761,18 @@ public static partial class Game
             }
             if (players.Length > 1)
             {
+                if (peerPlayerViewPool.Count > players.Length * 2 + 8) peerPlayerViewPool.Clear();
                 for (int i = 0; i < players.Length; i++)
                 {
                     var p = players[i];
                     if (!p.Connection.PlayerSent || p.PlayerLife == 0 || p.IsPhasing) continue;
                     if (ReferenceEquals(p.PlayerStationaryBlockers, playerStationary)
                         && p.PlayerStationaryBlockers.Count == playerStationary.Count) continue;
-                    var peerSet = new BlockerSet(p.PlayerStationaryBlockers);
-                    var peerIdx = new Dictionary<uint, int>();
+                    if (!peerPlayerViewPool.TryGetValue(p.Id, out var pooled))
+                        peerPlayerViewPool[p.Id] = pooled = (new BlockerSet(), []);
+                    var (peerSet, peerIdx) = pooled;
+                    peerSet.Reset(p.PlayerStationaryBlockers);
+                    peerIdx.Clear();
                     for (int j = 0; j < players.Length; j++)
                     {
                         var other = players[j];

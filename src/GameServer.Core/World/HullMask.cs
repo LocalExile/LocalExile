@@ -26,7 +26,7 @@ public sealed class HullMask
     public HullMask(int minX, int minY, int width, int height, int originX, int originY, int stampedExtent, int maxExtent, byte[] values)
     {
         ArgumentNullException.ThrowIfNull(values);
-        if (width <= 0 || height <= 0 || values.Length != width * height)
+        if (width <= 0 || height <= 0 || (long)width * height != values.Length)
             throw new ArgumentException($"Invalid HullMask dimensions {width}x{height} for length {values.Length}.", nameof(values));
         MinX = minX;
         MinY = minY;
@@ -42,15 +42,16 @@ public sealed class HullMask
     /// <summary>Whether a mover with <paramref name="threshold"/> (<c>moverSize + 1</c>) is blocked at world cell (<paramref name="x"/>, <paramref name="y"/>).</summary>
     public bool Blocks(int x, int y, int threshold)
     {
-        int lx = x - MinX, ly = y - MinY;
-        if ((uint)lx >= (uint)Width || (uint)ly >= (uint)Height) return false;
-        return Values[ly * Width + lx] < threshold;
+        long lx = (long)x - MinX, ly = (long)y - MinY;
+        if ((ulong)lx >= (ulong)Width || (ulong)ly >= (ulong)Height) return false;
+        return Values[(int)ly * Width + (int)lx] < threshold;
     }
 
     /// <summary>Stamps each cell to 0 and its Chebyshev neighborhood [-4..+4] to <c>min(existing, max(|dx|, |dy|))</c>,
     /// matching <c>0x141d8b430</c>. Returns null when <paramref name="stamped"/> is empty.</summary>
     public static HullMask? FromStampedCells(IEnumerable<(int X, int Y)> stamped, int originX, int originY)
     {
+        ArgumentNullException.ThrowIfNull(stamped);
         List<(int X, int Y)> cells = stamped is ICollection<(int X, int Y)> col
             ? new(col.Count)
             : [];
@@ -67,18 +68,23 @@ public sealed class HullMask
 
         // 0x141d8b430 writes Chebyshev distances 0..4 around each stamped cell.
         const int Apron = 4;
-        int gridMinX = minX - Apron;
-        int gridMinY = minY - Apron;
-        int width = (maxX + Apron) - gridMinX + 1;
-        int height = (maxY + Apron) - gridMinY + 1;
+        long gridMinX = (long)minX - Apron;
+        long gridMinY = (long)minY - Apron;
+        long widthL = ((long)maxX + Apron) - gridMinX + 1;
+        long heightL = ((long)maxY + Apron) - gridMinY + 1;
+        if (gridMinX < int.MinValue || gridMinY < int.MinValue || widthL <= 0 || heightL <= 0
+            || gridMinX + widthL - 1 > int.MaxValue || gridMinY + heightL - 1 > int.MaxValue
+            || widthL * heightL > int.MaxValue)
+            throw new OverflowException($"HullMask bounds overflow for [{minX}..{maxX}]x[{minY}..{maxY}].");
+        int gMinX = (int)gridMinX, gMinY = (int)gridMinY, width = (int)widthL, height = (int)heightL;
         var values = new byte[width * height];
         Array.Fill(values, Unblocked);
 
         for (int i = 0; i < cells.Count; i++)
         {
             var (cx, cy) = cells[i];
-            int lx0 = cx - gridMinX;
-            int ly0 = cy - gridMinY;
+            int lx0 = cx - gMinX;
+            int ly0 = cy - gMinY;
             for (int dy = -Apron; dy <= Apron; dy++)
             {
                 int row = (ly0 + dy) * width;
@@ -93,14 +99,15 @@ public sealed class HullMask
             }
         }
 
+        static int ClampedDist(long a, long b) => (int)Math.Min(int.MaxValue, Math.Abs(a - b));
         int stampedExtent = Math.Max(
-            Math.Max(Math.Abs(minX - originX), Math.Abs(maxX - originX)),
-            Math.Max(Math.Abs(minY - originY), Math.Abs(maxY - originY)));
-        int extX0 = Math.Abs(gridMinX - originX);
-        int extX1 = Math.Abs((gridMinX + width - 1) - originX);
-        int extY0 = Math.Abs(gridMinY - originY);
-        int extY1 = Math.Abs((gridMinY + height - 1) - originY);
+            Math.Max(ClampedDist(minX, originX), ClampedDist(maxX, originX)),
+            Math.Max(ClampedDist(minY, originY), ClampedDist(maxY, originY)));
+        int extX0 = ClampedDist(gMinX, originX);
+        int extX1 = ClampedDist(gMinX + width - 1L, originX);
+        int extY0 = ClampedDist(gMinY, originY);
+        int extY1 = ClampedDist(gMinY + height - 1L, originY);
         int maxExtent = Math.Max(Math.Max(extX0, extX1), Math.Max(extY0, extY1));
-        return new HullMask(gridMinX, gridMinY, width, height, originX, originY, stampedExtent, maxExtent, values);
+        return new HullMask(gMinX, gMinY, width, height, originX, originY, stampedExtent, maxExtent, values);
     }
 }

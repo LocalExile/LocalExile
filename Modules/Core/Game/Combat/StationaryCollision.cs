@@ -109,7 +109,7 @@ public static class StationaryCollision
         if (p.HasFlagCondition) return true;
         if (!p.Static) return false;
         string path = model ?? p.Model ?? "";
-        return path.Length > 0 && (Hulls.ContainsKey(path) || Radii.ContainsKey(path));
+        return path.Length > 0 && (Hulls.ContainsKey(path) || Radii.ContainsKey(path) || ServerLevels.ModelHull(path) is not null);
     }
 
     public static Profile For(string type) => Types.GetValueOrDefault(type)
@@ -130,6 +130,7 @@ public static class StationaryCollision
     {
         var p = For(type);
         if (!p.Static) return null;
+        if (!float.IsFinite(rotation) || !float.IsFinite(scale) || scale <= 0f) return null;
         string path = model ?? p.Model ?? "";
         if (path.Length == 0) return null;
         var hull = Hulls.GetValueOrDefault(path) ?? ServerLevels.ModelHull(path);

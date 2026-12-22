@@ -748,7 +748,7 @@ static partial class HideoutEditingFeature
         var p = entry!.Position;
         lock (areaDecorations)
             if (areaDecorations.TryGetValue(move.ObjectId, out var areaDoodad))
-                areaDecorations[move.ObjectId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
+                areaDecorations[move.ObjectId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation, Mirrored = move.Mirrored };
         foreach (var member in AreaPlayers(player))
         {
             if (!ReferenceEquals(member, player))
@@ -761,7 +761,7 @@ static partial class HideoutEditingFeature
                     member.Npcs[move.ObjectId] = npc with { X = p.X, Y = p.Y };
             lock (member.HideoutDoodads)
                 if (member.HideoutDoodads.TryGetValue(move.ObjectId, out var doodad))
-                    member.SetHideoutDoodad(move.ObjectId, doodad with { X = p.X, Y = p.Y, Rotation = p.Rotation });
+                    member.SetHideoutDoodad(move.ObjectId, doodad with { X = p.X, Y = p.Y, Rotation = p.Rotation, Mirrored = move.Mirrored });
             if (move.ObjectId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
                 member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
             member.Furniture = null;
@@ -781,8 +781,13 @@ static partial class HideoutEditingFeature
             if (npcForMove is not null)
             {
                 foreach (var member in AreaPlayers(player))
+                {
+                    bool hasNpc;
+                    lock (member.Npcs) hasNpc = member.Npcs.ContainsKey(move.ObjectId);
+                    if (!hasNpc) continue;
                     await global::Game.RegisterPlayerCollision(member, move.ObjectId, npcForMove.Npc.Id, p.X, p.Y,
                         p.Rotation, entry.Key, npcForMove.Npc.Model, move.Mirrored);
+                }
                 updatedCollision = true;
             }
             else
@@ -791,6 +796,8 @@ static partial class HideoutEditingFeature
                 lock (player.HideoutDoodads) knownDoodad = player.HideoutDoodads.GetValueOrDefault(move.ObjectId);
                 updatedCollision = await global::Game.MoveStationaryCollision(player, move.ObjectId, p.X, p.Y, p.Rotation,
                     move.Mirrored, knownDoodad?.Type ?? previous?.Type, knownDoodad?.Model ?? previous?.Model, entry.Key);
+                if (knownDoodad is not null && HideoutCatalog.IsPlaced(knownDoodad))
+                    global::Game.ApplyMapDeviceFallbackCap(player, move.ObjectId, knownDoodad);
             }
         }
         if (!updatedCollision && entry.BlockerSize >= 0)
@@ -961,8 +968,13 @@ static partial class HideoutEditingFeature
             if (npcForImport is not null)
             {
                 foreach (var member in AreaPlayers(player))
+                {
+                    bool hasNpc;
+                    lock (member.Npcs) hasNpc = member.Npcs.ContainsKey(objId);
+                    if (!hasNpc) continue;
                     await global::Game.RegisterPlayerCollision(member, objId, npcForImport.Npc.Id, p.X, p.Y,
                         p.Rotation, entry.Key, npcForImport.Npc.Model, mirrored: false);
+                }
                 updatedCollision = true;
             }
             else

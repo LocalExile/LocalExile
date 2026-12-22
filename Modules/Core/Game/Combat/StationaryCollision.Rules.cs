@@ -136,10 +136,16 @@ public static partial class Game
         string? unblockQuest = profile.UnblockingQuestFlag;
         bool hasFlag = profile.HasFlagCondition;
         Func<bool>? blocks = hasFlag
-            ? () => (blockLeague is not int bl || player.Character.LeagueQuestFlags.Contains(bl))
-                && (unblockLeague is not int ul || !player.Character.LeagueQuestFlags.Contains(ul))
-                && (blockQuest is null || ClientHasQuestFlag(player, blockQuest))
-                && (unblockQuest is null || !ClientHasQuestFlag(player, unblockQuest))
+            ? () =>
+            {
+                bool leagueOk;
+                lock (player.Character.LeagueQuestFlags)
+                    leagueOk = (blockLeague is not int bl || player.Character.LeagueQuestFlags.Contains(bl))
+                        && (unblockLeague is not int ul || !player.Character.LeagueQuestFlags.Contains(ul));
+                return leagueOk
+                    && (blockQuest is null || ClientHasQuestFlag(player, blockQuest))
+                    && (unblockQuest is null || !ClientHasQuestFlag(player, unblockQuest));
+            }
             : null;
         bool hasStaticHull = hullMask is not null || hullRadius is not null;
         if (hullMask is not null)

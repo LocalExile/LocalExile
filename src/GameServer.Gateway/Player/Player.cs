@@ -1842,6 +1842,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // Conditions are evaluated outside lock (_blockers) and cached in hiddenBlockers to avoid lock inversion.
     readonly Dictionary<uint, Func<bool>> blockerConditions = [];
     readonly HashSet<uint> hiddenBlockers = [];
+    long blockerRefreshGeneration;
     readonly HashSet<uint> phasedBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _phasingBlockers = [];
     // Cached player blocker snapshot (Blockers): reused while stationary, monster and peer bodies stay on the same cells.
@@ -1992,26 +1993,41 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>What the blockers' conditions read has changed.</summary>
     public void RefreshBlockers()
     {
-        KeyValuePair<uint, Func<bool>>[] snapshot;
-        lock (_blockers)
-        {
-            if (blockerConditions.Count == 0) return;
-            snapshot = [.. blockerConditions];
-        }
-        // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
-        var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
-        for (int i = 0; i < snapshot.Length; i++)
-            results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
         bool changed = false;
-        lock (_blockers)
+        // Re-read if another thread bumped blockerRefreshGeneration while predicates ran outside lock (_blockers),
+        // so a stale snapshot never overwrites a newer flag mutation.
+        for (int attempt = 0; attempt < 4; attempt++)
         {
-            foreach (var (id, pred, standing) in results)
+            KeyValuePair<uint, Func<bool>>[] snapshot;
+            long gen;
+            lock (_blockers)
             {
-                if (!blockerConditions.TryGetValue(id, out var cur) || !ReferenceEquals(cur, pred)) continue;
-                bool updated = standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
-                changed |= updated;
+                if (blockerConditions.Count == 0) break;
+                gen = ++blockerRefreshGeneration;
+                snapshot = [.. blockerConditions];
             }
-            if (changed) RefreshBlockerListsLocked();
+            // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
+            var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
+            for (int i = 0; i < snapshot.Length; i++)
+                results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+            bool retry = false;
+            lock (_blockers)
+            {
+                if (blockerRefreshGeneration != gen)
+                {
+                    retry = true;
+                }
+                else
+                {
+                    foreach (var (id, pred, standing) in results)
+                    {
+                        if (!blockerConditions.TryGetValue(id, out var cur) || !ReferenceEquals(cur, pred)) continue;
+                        changed |= standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
+                    }
+                    if (changed) RefreshBlockerListsLocked();
+                }
+            }
+            if (!retry) break;
         }
         if (changed) BlockersChanged?.Invoke();
     }
@@ -2023,8 +2039,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         bool notify;
         lock (_blockers)
         {
+            bool wasStanding = _blockers.ContainsKey(id) && IsStandingLocked(id);
             if (updateCondition)
             {
+                blockerRefreshGeneration++;
                 if (blocks is null)
                 {
                     blockerConditions.Remove(id);
@@ -2046,7 +2064,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             GameServer.Core.World.HullMask? resolvedHull = updateHull ? hull
                 : _blockers.TryGetValue(id, out var existing) ? existing.Hull : null;
             _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius, Hull = resolvedHull };
-            notify = !nonPlayerBlockers.Contains(id);
+            bool nowStanding = IsStandingLocked(id);
+            notify = !nonPlayerBlockers.Contains(id) && (wasStanding || nowStanding);
             RefreshBlockerListsLocked();
         }
         if (notify) BlockersChanged?.Invoke();

@@ -916,9 +916,12 @@ public static class GuildFeature
             if (on) changed |= player.Character.LeagueQuestFlags.Add(flag);
             else changed |= player.Character.LeagueQuestFlags.Remove(flag);
         }
-        Set(Quests.League.HaveGuild, inGuild);
-        Set(Quests.League.HaveGuildHideout, hasGuildHideout);
-        Set(Quests.League.IsGuildLeader, isLeaderOrOfficer);
+        lock (player.Character.LeagueQuestFlags)
+        {
+            Set(Quests.League.HaveGuild, inGuild);
+            Set(Quests.League.HaveGuildHideout, hasGuildHideout);
+            Set(Quests.League.IsGuildLeader, isLeaderOrOfficer);
+        }
         return changed;
     }
 
@@ -927,8 +930,11 @@ public static class GuildFeature
         if (!SyncGuildLeagueFlagsInMemory(player)) return;
         player.RefreshBlockers();
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        int[] bits;
+        lock (player.Character.LeagueQuestFlags)
+            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
         await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),
+            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits),
             "0x02bc guild league quest flags");
         await global::Game.UpdateQuestNpcs(player, "guild league quest flags");
     }

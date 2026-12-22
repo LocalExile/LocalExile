@@ -608,7 +608,7 @@ public static class BreachTables
         {
             if (at is { } pos && spec.Size > 0)
                 foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false,
-                    collisionRadius: null, blocks: null, phased: true);
+                    collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(spec.Type));
         }
         else
         {
