@@ -1156,6 +1156,7 @@ public static partial class Game
                 source.Ignites.RetireCorpse();
                 continue;
             }
+            if (!chain) source.Ignites.EndSpreadingCopy();
             foreach (var (ignite, physical) in source.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
             {
                 if (chain) AddFirst(state, first, (sourceId, ignite, physical), source.Ignites);
@@ -1219,6 +1220,12 @@ public static partial class Game
             if (!area.Monsters.TryGetValue(id, out var m)) continue;
             MonsterIgnites.SpreadingIgnite? best = choices.TryGetValue(id, out var chosen) ? chosen.Ignite : null;
             if (best is not null) affected.Add(id);
+            else if ((m.Dead || m.Life == 0) && m.Ignites.SpreadingCopy(now) is not null)
+            {
+                // Nothing reaches a corpse, but one that spreads its copy on keeps it: the burn tick may not have cleared it yet.
+                affected.Add(id);
+                continue;
+            }
             uint from = chosen.From;
             int conversion = chosen.Conversion;
             bool showing = m.Ignites.Buff is not null;

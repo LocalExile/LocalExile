@@ -655,6 +655,7 @@ public sealed class MonsterIgnites
             // A copy that spreads on lasts while the monster it comes from has an ignite that spreads, and only while they
             // do spread on.
             if (!ProliferatedCopiesSpread) return false;
+            if (carried is { Holder: { } first } && first.SpreadsAt(now)) return true;
             foreach (var ignite in corpse) // no lambda: every hit asks this
                 if (ignite.Proliferated && ignite.Holder is { } holder && holder.SpreadsAt(now)) return true;
             return false;
@@ -990,6 +991,7 @@ public sealed class MonsterIgnites
     public void RetireCorpse()
     {
         corpse = [];
+        carried = null;
         corpseIgnitedUntil = double.NegativeInfinity;
     }
 
@@ -1047,11 +1049,12 @@ public sealed class MonsterIgnites
         return null;
     }
 
-    /// <summary>Stops the copy spreading on from here: the monster it comes from has no ignite left that spreads.</summary>
+    /// <summary>Stops the copy spreading on from here, alive or a corpse: the monster it comes from has no ignite left that
+    /// spreads, copies do not spread on any more, or it was taken off.</summary>
     public void EndSpreadingCopy()
     {
         carried = null;
-        corpse.RemoveAll(i => i.Proliferated);
+        if (corpse.Count > 0) corpse.RemoveAll(i => i.Proliferated);
     }
 
     public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
