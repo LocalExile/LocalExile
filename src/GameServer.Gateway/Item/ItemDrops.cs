@@ -316,6 +316,16 @@ public sealed class ItemDrops
         "Metadata/Items/Quivers/Quiver7", "Metadata/Items/Quivers/Quiver8", "Metadata/Items/Quivers/Quiver9",
         "Metadata/Items/Quivers/Quiver10", "Metadata/Items/Quivers/Quiver11", "Metadata/Items/Quivers/Quiver12",
         "Metadata/Items/Quivers/Quiver13",
+        // The first tier of Heist's experimented weapons and shields (3.23) and the Mechalarm Belt (3.24).
+        "Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeE1", "Metadata/Items/Weapons/OneHandWeapons/Claws/ClawE1",
+        "Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerE1", "Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerE1",
+        "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceE1", "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordE1",
+        "Metadata/Items/Weapons/OneHandWeapons/Wands/WandE1", "Metadata/Items/Weapons/TwoHandWeapons/Bows/BowE1",
+        "Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffE1", "Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffE1",
+        "Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeE1", "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceE1",
+        "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordE1",
+        "Metadata/Items/Armours/Shields/ShieldDexE1", "Metadata/Items/Armours/Shields/ShieldIntE1",
+        "Metadata/Items/Armours/Shields/ShieldStrE1", "Metadata/Items/Belts/BeltE2",
         // Eber's, Yriel's, Inya's and Volkuur's Key (Pale Council, 3.17).
         "Metadata/Items/MapFragments/CurrencyProphecyFragment1", "Metadata/Items/MapFragments/CurrencyProphecyFragment2",
         "Metadata/Items/MapFragments/CurrencyProphecyFragment3", "Metadata/Items/MapFragments/CurrencyProphecyFragment4",

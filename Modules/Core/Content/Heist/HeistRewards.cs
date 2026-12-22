@@ -281,7 +281,7 @@ static class HeistRewards
         bool Eligible(ItemCatalog.BaseType t) => t.Supported && t.DropLevel <= level
             && !t.Id.EndsWith("Gamble", StringComparison.Ordinal) && kind switch
         {
-            "Experimented" => t.Tags.Contains("experimental_base"),
+            "Experimented" => t.Tags.Contains("experimental_base") && !ItemDrops.IsRetired(t.Id),
             "EnchantBody" or "EnchantMulti" => t.Class == "Body Armour" && ItemDrops.Droppable(t),
             "EnchantWeapon" => t.Components.Contains("Weapon") && ItemDrops.Droppable(t),
             "Enchanted" => (t.Components.Contains("Weapon") || t.Class == "Body Armour") && ItemDrops.Droppable(t),
