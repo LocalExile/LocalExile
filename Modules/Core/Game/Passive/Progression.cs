@@ -617,7 +617,7 @@ public static partial class Game
             (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
-            wardNow: ResourceEffectsTime(player), recent: recentEvents);
+            ResourceEffectsTime(player), recentEvents, out var elusiveQualification);
         if (conditionFlags.GetValueOrDefault("cursed_by_vulnerability"))
             auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability")
                 .Select(a => a.EffectId).Append("Vulnerability"));
@@ -655,8 +655,8 @@ public static partial class Game
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
             player.RecentEvents.RecordDependencies(cached.RecentDependencies);
-            // ItemConditionFlags above has just requalified the player's Elusive state for these inputs.
-            if (cached.HasElusiveStat) cached.Elusive = ElusiveQualificationOf(player);
+            // What ItemConditionFlags above derived for these inputs.
+            if (cached.HasElusiveStat) cached.Elusive = elusiveQualification;
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);

@@ -87,7 +87,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trades and Hardcore deaths also commit earlier personal stash changes.
   Stash moves, purchases, sales, currency used on items, gold respec, the map device and character deletion save all
   their parts in one transaction or none; a failed save rolls back, reloads what it changed and closes the connection.
-  Experience and kill flask refills are saved every 5 s, at a level-up and at disconnect.
+  Experience and flask charges are saved at the periodic checkpoint (45 s), at a level-up and at disconnect.
   Offered sale items keep their inventory cells, as 3.29's greyed imprints.
   The level comes from the saved experience.
   Unknown save fields are kept; a save holding items the game data doesn't know stops the login.

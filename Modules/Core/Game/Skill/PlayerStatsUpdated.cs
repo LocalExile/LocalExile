@@ -80,7 +80,7 @@ public static partial class Game
     }
 
     sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, long GemContent,
-        GemEligibility Eligibility, HashSet<uint> Watched, HashSet<uint> Stats);
+        GemEligibility Eligibility, IReadOnlySet<uint>? Inactive, long HooksRevision, HashSet<uint> Watched, HashSet<uint> Stats);
     static readonly RuleTable<Player, SkillChanceStatsCache> SkillChanceStatsByPlayer = new();
 
     internal static Func<uint, bool>? SkillHasChanceStatFor(Player player)
@@ -88,11 +88,13 @@ public static partial class Game
         var watched = EffectRules.SkillChanceStatsFor(player);
         if (watched.Count == 0) return null;
         var items = ItemsOf(player);
-        long changes = items.Changes, gemContent = items.GemContent;
+        long changes = items.Changes, gemContent = items.GemContent, hooks = GameHooks.SkillHooksRevision;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var eligibility = GemEligibility.Of(player);
         if (SkillChanceStatsByPlayer.TryGetValue(player, out var cached)
             && ReferenceEquals(cached.Items, items) && cached.Changes == changes
-            && cached.GemContent == gemContent && cached.Eligibility == eligibility && ReferenceEquals(cached.Watched, watched))
+            && cached.GemContent == gemContent && cached.Eligibility == eligibility
+            && cached.HooksRevision == hooks && SameInactiveItems(cached.Inactive, inactive) && ReferenceEquals(cached.Watched, watched))
             return cached.Stats.Count == 0 ? null : cached.Stats.Contains;
         HashSet<uint>? found = null;
         foreach (var source in PlayerSkillSourcesNow(player))
@@ -104,7 +106,7 @@ public static partial class Game
                     (found ??= []).Add(key);
         }
         var stats = found ?? [];
-        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, gemContent, eligibility, watched, stats));
+        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, gemContent, eligibility, inactive, hooks, watched, stats));
         return stats.Count == 0 ? null : stats.Contains;
     }
 }

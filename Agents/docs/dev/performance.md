@@ -646,3 +646,17 @@ chance to gain Elusive on critical strike, medians:
 | `fight` (no Elusive): Stats phase per frame | 964.2 µs / 99.1 KB | 932.1 µs / 99.1 KB |
 
 `sweep` times vary too much between runs to compare on this character. Live `stat-builds` was not measured.
+
+## Flask uses and kept skills (2026-12-22)
+
+A flask use saved its spent charges at once, which raised `PlayerInventories.Changes` and dropped every answer kept for
+that count: the active skills, the supported skills and the frame stats. Flasks that use themselves did that several
+times a second in a fight. Charges are now spent through `ChangeUnsaved`, like the ones kills refill, and
+`EquipmentSnapshot` returns the same array while no worn item changed. No kept answer may read a flask's current
+charges. Same character, 300 flask uses, one in-process run per build:
+
+| Per flask use | Before | After |
+|---|---:|---:|
+| The use itself (median) | 6.4 ms | 1.4 ms |
+| The Stats phase after it (median) | 4.4 ms | 0.9 ms |
+| Allocated | 3,570 KB | 418 KB |

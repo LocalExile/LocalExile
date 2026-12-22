@@ -32,6 +32,7 @@ public static partial class Game
         public bool HardMode;
         public bool HasGrant;
         public IReadOnlyList<(byte Row, InventoryItem Item)>? EquipmentSnapshot;
+        public long ItemChanges = -1;
 
         // Last presented buff state so Tick only touches Buffs when something changes.
         public bool PresentedExists;
@@ -187,16 +188,19 @@ public static partial class Game
         bool hardMode = LeagueFor(player).HardMode;
         int hash = unchecked(PrimalAegisNodesHash(player) * 31 + TimelessReplacedHash(player));
 
+        // The notable count reads the cluster jewels, which the equipment snapshot does not hold.
+        long itemChanges = ItemsOf(player).Changes;
         var equipment = state.HasGrant ? ItemsOf(player).EquipmentSnapshot() : null;
         if (state.PassivesCount != passives.Count || state.AscendancyCount != ascendancy.Count
             || state.ClusterCount != clusterCount || state.NodeHash != hash || state.HardMode != hardMode
-            || (state.HasGrant && !ReferenceEquals(state.EquipmentSnapshot, equipment)))
+            || (state.HasGrant && (state.ItemChanges != itemChanges || !ReferenceEquals(state.EquipmentSnapshot, equipment))))
         {
             state.PassivesCount = passives.Count;
             state.AscendancyCount = ascendancy.Count;
             state.ClusterCount = clusterCount;
             state.NodeHash = hash;
             state.HardMode = hardMode;
+            state.ItemChanges = itemChanges;
             state.EquipmentSnapshot = equipment ?? ItemsOf(player).EquipmentSnapshot();
 
             ushort[] nodes = EffectivePassiveGrantNodes(player, includeJewelNodes: true);

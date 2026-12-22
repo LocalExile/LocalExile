@@ -153,9 +153,9 @@ public sealed partial class PlayerInventories
     (byte Row, InventoryItem Item)[]? _equipmentSnapshot;
     long _equipmentSnapshotMutation = -1;
 
-    /// <summary>How many saved changes the items had (each Persist): a reader that saw the count sees whether they changed.
-    /// Flask charges and within-level gem experience changed by <see cref="ChangeUnsaved"/> are not counted, not even when
-    /// <see cref="SaveUnsaved()"/> writes them: no stat or skill reads them.</summary>
+    /// <summary>How many times the items' content changed: a reader that saw the count sees whether they changed. A charge
+    /// count changed by <see cref="ChangeUnsaved"/> is not counted, not even when <see cref="SaveUnsaved()"/> writes it:
+    /// charges are read live, never from an answer kept for this count. Its other changes count when they are saved.</summary>
     public long Changes => Interlocked.Read(ref _changes);
 
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
@@ -224,8 +224,9 @@ public sealed partial class PlayerInventories
             byte weaponSet;
             lock (_lock)
             {
-                // A content change that landed after SaveUnsaved looked is in this copy too: readers must see it.
-                if (_unsavedContent && !contentChanged) Interlocked.Increment(ref _changes);
+                // This copy also has a content change that landed after the count above (or after SaveUnsaved looked):
+                // count it too, or a reader keeps an answer from before it.
+                if (_unsavedContent) Interlocked.Increment(ref _changes);
                 _unsaved = _unsavedContent = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
                     kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
@@ -1602,10 +1603,10 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>
-    /// <see cref="Change"/> without saving it now: for flask charges from kills, which come by the hundred per second. It
-    /// is saved with the character's next save, or by <see cref="SaveUnsaved()"/> within
-    /// <see cref="CharacterSaves.ExperienceSaveInterval"/>; a crash loses at most those seconds of charges. Never for an
-    /// item's existence, place or mods.
+    /// <see cref="Change"/> without saving it now: for flask charges, gained by the hundred per second and spent several
+    /// times a second. It is saved with the character's next save, or by <see cref="SaveUnsaved()"/> at the next save
+    /// checkpoint (<c>Program.SaveCheckpointInterval</c>). Never for an item's existence or place; a caller that changes
+    /// more than the charges (an enchantment that decays with use) calls <see cref="SaveUnsaved()"/> right after.
     /// </summary>
     public InventoryItem? ChangeUnsaved(byte row, uint itemId, Func<Item, Item> change)
     {
@@ -1620,7 +1621,7 @@ public sealed partial class PlayerInventories
             if (GemExperienceRows.Contains(row)) GemContentChanged();
             var before = items[at].Item;
             var after = change(before);
-            if ((after with { Charges = before.Charges }) != before) _unsavedContent = true;
+            if (!ReferenceEquals(after, before) && (after with { Charges = before.Charges }) != before) _unsavedContent = true;
             return items[at] = items[at] with { Item = after };
         }
     }

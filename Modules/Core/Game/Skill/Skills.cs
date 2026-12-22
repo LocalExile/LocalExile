@@ -410,6 +410,11 @@ public static partial class Game
         return FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
     }
 
+    /// <summary>Whether two published inactive sets (<see cref="InactiveItems"/>) hold the same items.
+    /// <see cref="CharacterStatSources"/> replaces the set even on a cache hit, so its identity alone says nothing.</summary>
+    static bool SameInactiveItems(IReadOnlySet<uint>? known, IReadOnlySet<uint>? current) =>
+        ReferenceEquals(known, current) || known is not null && current is not null && known.SetEquals(current);
+
     readonly record struct GemEligibility(int Passives, HashSet<ushort> Clusters, int Tattoos, int Level,
         string Stance, int StanceRevision, int Auras)
     {
@@ -467,11 +472,9 @@ public static partial class Game
         {
             var character = Player.Character;
             var current = GemEligibility.Of(Player);
-            // CharacterStatSources replaces the inactive set even on a cache hit.
             if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsContent == items.GemContent
                 && GemsHooks == GameHooks.SkillHooksRevision
-                && (ReferenceEquals(GemsInactive, inactive)
-                    || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
+                && SameInactiveItems(GemsInactive, inactive)
                 && eligibility == current && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
                 && GemsDescendancyCount == character.DescendancyNodes.Count) return;
             if (GemsItems is not null)

@@ -329,7 +329,7 @@ public static partial class Game
     static SkillSourceSnapshot SkillSourcesFor(Player player, GemRequirementSnapshot? requirements, SkillBuildScope? build)
     {
         string name = CharacterName(player);
-        // The inventory returns the same snapshot until its next mutation, so its identity is the reuse key.
+        // The inventory returns the same snapshot until a worn item changes, so its identity is the reuse key.
         var equipment = requirements?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
         var previous = build?.SkillSources is { } kept && ReferenceEquals(kept.Equipment, equipment) ? kept : null;
         var granted = GrantedSkillsOf(player);
