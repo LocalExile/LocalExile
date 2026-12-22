@@ -22,7 +22,7 @@ public static class MutatedUniqueCatalog
     /// <see cref="GameDataCatalog.FoulbornMods"/>, by <see cref="UniqueCatalog.NameKey"/>).</summary>
     public static IReadOnlyList<string> EligibleUniques(ModCatalog mods) =>
         [.. GameDataCatalog.FoulbornMods.Keys.Union(_overlays.Select(o => o.Key), StringComparer.OrdinalIgnoreCase)
-            .Where(HasFoulborn).Order(StringComparer.OrdinalIgnoreCase)];
+            .Where(name => HasFoulborn(name, mods)).Order(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>The Foulborn modifier rows for <paramref name="uniqueName"/>: the ones its unique_item_foulborn_mods
     /// pairs name, which <see cref="Mutate"/> puts in place of their originals. Empty when it has no Foulborn version.</summary>
@@ -60,7 +60,7 @@ public static class MutatedUniqueCatalog
             // Retired in 3.28. Existing items still need their definitions when loaded.
             list.AddRange(pairs.Where(p => p.Original == original)
                 .Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>()
-                .Where(mod => !Retired.Contains(mod.Id) || AllowsRetired(mod.Id)));
+                .Where(Usable));
         }
         return [.. bySlot.Where(s => s.Value.Count > 0)
             .OrderBy(s => s.Key)
@@ -93,6 +93,8 @@ public static class MutatedUniqueCatalog
 
     static readonly HashSet<string> Retired = new(StringComparer.OrdinalIgnoreCase)
         { "MutatedUniqueRing20IgnitedEnemiesExplode", "MutatedUniqueGlovesDexInt7PoisonSpread" };
+
+    static bool Usable(ModCatalog.Mod foulborn) => !Retired.Contains(foulborn.Id) || AllowsRetired(foulborn.Id);
 
     static bool AllowsRetired(string modId)
     {
@@ -134,7 +136,9 @@ public static class MutatedUniqueCatalog
                 throw new ArgumentException($"{uniqueName}: a pair without a modifier id (\"{original}\", \"{foulborn}\").", nameof(pairs));
         UniqueCatalog.RollRange[] rolls = [.. ranges ?? []];
         foreach (var range in rolls)
-            if (Math.Max(range.Min, range.Max) == int.MaxValue)
+            if (string.IsNullOrWhiteSpace(range.Mod))
+                throw new ArgumentException($"{uniqueName}: a range without a modifier id.", nameof(ranges));
+            else if (Math.Max(range.Min, range.Max) == int.MaxValue)
                 throw new ArgumentOutOfRangeException(nameof(ranges), $"{range.Mod}[{range.Stat}]: {range.Min} to {range.Max}");
         var overlay = new Overlay(Interlocked.Increment(ref _nextOverlay), UniqueCatalog.NameKey(uniqueName), own, rolls);
         foreach (var (original, foulborn) in own)
@@ -145,6 +149,11 @@ public static class MutatedUniqueCatalog
 
     /// <summary>Whether the unique has a Foulborn version.</summary>
     public static bool HasFoulborn(string uniqueName) => PairsOf(uniqueName) is { Count: > 0 };
+
+    /// <summary>Whether <see cref="Mutate"/> can give the unique a Foulborn modifier: one of its pairs names modifiers that
+    /// exist, and not a retired one (<see cref="AllowRetiredHook"/>).</summary>
+    public static bool HasFoulborn(string uniqueName, ModCatalog mods) => PairsOf(uniqueName) is { } pairs
+        && pairs.Any(p => mods.ById(p.Original) is not null && mods.ById(p.Foulborn) is { } foulborn && Usable(foulborn));
 
     /// <summary>The (original, Foulborn) modifier ids of a unique: an overlay's, else world.db's; null when neither names it.</summary>
     public static IReadOnlyList<(string Original, string Foulborn)>? PairsOf(string uniqueName) =>

@@ -186,8 +186,9 @@ public static partial class BreachGenesisTree
     static Item? FoulbornUniqueOf(IEnumerable<string> names, Player player, int level, Random rng, bool mirage)
     {
         var uniques = UniquesFor(player);
+        var mods = ItemsFor(player).Mods;
         var pool = names
-            .Where(name => MutatedUniqueCatalog.HasFoulborn(name) && uniques.Find(name) is not null)
+            .Where(name => MutatedUniqueCatalog.HasFoulborn(name, mods) && uniques.Find(name) is not null)
             .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
         if (pool.Count == 0) return null;
         if (pool.All(p => p.Weight <= 0)) pool = [.. pool.Select(p => (p.Name, Weight: 1.0))];

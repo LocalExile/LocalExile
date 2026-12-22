@@ -181,9 +181,9 @@ public static class GameHooks
     /// ore and dust, Abyss chests, how many chests a blighted map gives), each from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
     public static readonly GameEvent<Func<Player, (int Iiq, int Iir), (int Iiq, int Iir)>> AreaQuantityRarity = new();
 
-    /// <summary>The most increased quantity or rarity <see cref="AreaQuantityRarity"/> may give (10,000 times), so the
-    /// percent stays well inside an int wherever 100 is added to it.</summary>
-    public const int MaxAreaQuantityRarity = 1_000_000;
+    /// <summary>The most increased quantity or rarity <see cref="AreaQuantityRarity"/> may give (1,000 times), so no
+    /// value makes one kill or container roll an unbounded number of items.</summary>
+    public const int MaxAreaQuantityRarity = 100_000;
 
     internal static (int Iiq, int Iir) ResolveAreaQuantityRarity(Player player, (int Iiq, int Iir) area) =>
         AreaQuantityRarity.Any ? ResolveAreaQuantityRarityCore(player, area) : area;

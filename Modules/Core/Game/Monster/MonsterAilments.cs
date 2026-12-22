@@ -1145,10 +1145,15 @@ public static partial class Game
                 Spread(sourceId, source, sourceId, ignite, physical);
             }
         }
-        if (first.Count > 0)
+        if (chain)
             foreach (var (sourceId, source) in state.Burning)
-                if (source.Ignites.SpreadingCopy(now) is { } copy && state.Holders.TryGetValue(copy.Holder, out var range))
+                if (source.Ignites.SpreadingCopy(now) is { } copy)
                 {
+                    if (!state.Holders.TryGetValue(copy.Holder, out var range))
+                    {
+                        if (source.Dead) source.Ignites.RetimeCorpseCopy(now, now);
+                        continue;
+                    }
                     var own = first[range.Start];
                     for (int i = range.Start + 1; i < range.Start + range.Count; i++)
                         if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Until),

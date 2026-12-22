@@ -93,6 +93,9 @@ public sealed class ItemDrops
 
     const double MaxTierPicks = 1_000_000;
 
+    /// <summary>The most items one <see cref="Container(int, int, int, Random)"/> call may be asked for.</summary>
+    public const int MaxContainerItems = 2_000;
+
     /// <summary>The most rolls one currency result of a kill makes, its own, "more currency"'s and the party's together, so
     /// a huge <see cref="DropWeights.CurrencyMore"/> cannot schedule an unbounded number of extra ones.</summary>
     const int MaxCurrencyScale = 1_000;
@@ -1202,7 +1205,7 @@ public sealed class ItemDrops
         Func<ItemCatalog.BaseType, bool>? accepts, DropContext? context, out int regular, double rarityMultiplier,
         double uniqueMultiplier, Chances baseChances)
     {
-        if (count < 0 || count > 2000) throw new ArgumentOutOfRangeException(nameof(count));
+        if (count < 0 || count > MaxContainerItems) throw new ArgumentOutOfRangeException(nameof(count));
         var state = CurrentState();
         var ctx = NormalizeContext(context, DropSourceMask.Container);
         int clampedLevel = Math.Clamp(level, 1, 100);
