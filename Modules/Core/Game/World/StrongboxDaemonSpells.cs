@@ -23,6 +23,10 @@ using static Program;
 /// <item>ChestVaalFirestorm (the Exquisite Vaal Vessel's Vaalsmithed Firestorm): the client draws its own storm from the
 /// cast, and the server lands a fire hit and a burning ground on each cell of it at its time
 /// (<see cref="VaalFirestormFalls"/>).</item>
+/// <item>ChestVaalBladeVortex (Exquisite Vaal Vessel, the "Of the Vaal" suffix): a vortex of blades starts on the box, moves
+/// toward the nearest living player it can hit (within 55 cells at 23 cells/s: our tuning, as the player's Vaal Blade
+/// Vortex uses; the gem data has none) and hits the players in its radius with physical damage every
+/// <c>base_blade_vortex_hit_rate_ms</c> for <c>base_skill_effect_duration</c>.</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
@@ -97,7 +101,7 @@ public static partial class MapStrongboxes
 
     /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
     static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
-        or "ChestVaalFirestorm" or "ChestVaalCausticArrow";
+        or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow";
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
     /// <param name="openerLeft">The player given is a party member standing in for an opener who has left: only the shared
@@ -148,7 +152,7 @@ public static partial class MapStrongboxes
 
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
-        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow";
+        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -257,7 +261,7 @@ public static partial class MapStrongboxes
                     && p.Connection.PlayerSent)
                 : null;
         }
-        // The daemon body must still be the live one before a delayed step acts (the meteors):
+        // The daemon body must still be the live one before a delayed step acts (the meteors and the vortex ticks):
         // it may have been retired by the finally, by an area unload, or by a replacement id.
         bool SourceLive() => shown != 0 && body is { Dead: false }
             && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
@@ -278,8 +282,11 @@ public static partial class MapStrongboxes
             int GetKey(uint key) => stats.GetValueOrDefault(key);
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
             double seconds = Get("base_skill_effect_duration") / 1000.0;
-            int radius = DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"));
-            radius = (int)Math.Round(radius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
+            // The Vaal Blade Vortex's base radius is its own, not that stat (see Show).
+            int radius = skill == "ChestVaalBladeVortex"
+                ? SkillArea.Radius(SkillArea.BaseRadius("VaalBladeVortex", GetKey), GetKey, spell: true)
+                : (int)Math.Round(DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"))
+                    * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
             shown = await Show(player, daemon, row, at);
@@ -425,6 +432,94 @@ public static partial class MapStrongboxes
                             / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
                         break;
                     }
+                case "ChestVaalBladeVortex":
+                {
+                    int vortexRateMs = Get("base_blade_vortex_hit_rate_ms");
+                    if (vortexRateMs <= 0)
+                    {
+                        Console.WriteLine($"[map-content] strongbox daemon {skill} vaal blade vortex hit rate stat is 0: not ticking");
+                        return;
+                    }
+                    int interval = Math.Max(1, vortexRateMs);
+                    double duration = Math.Max(1, Get("base_skill_effect_duration") / 1000.0);
+                    double stepSeconds = interval / 1000.0;
+                    if (catalog.ActionHash(row) is not ushort hash) return;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    if (body is null) return;
+                    // The vortex art rises at the box with the effect created once per cast and moves on
+                    // every tick the spot advances, like the player's own Vaal Blade Vortex.
+                    const string vortexArt = "Metadata/Effects/Spells/dancing_daggers/sword_combined.ao";
+                    float artScale = (float)(radius * (250.0 / 23) / (Art.ArtRadius(vortexArt) ?? 250));
+                    uint effectId = runner.TakeObjectId();
+                    var shownIn = runner.Instance;
+                    _ = SendWorldCreate(runner, effectId, () => InstanceEntities.CreateObject(effectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject(at.X, at.Y, vortexArt) { Scale = artScale }.Blob()), null,
+                        afterCreation: () => [InstanceProtocol.EnterWakeZone(effectId)]);
+                    // The skill's own increased critical strike chance (+100%), which the player's gem gets from its stats:
+                    // the monster hit path reads it off the attack only.
+                    var attack = new MonsterAttack(skillId, stepSeconds, radius, Hit("spell"))
+                    {
+                        Spell = true, Effect = row,
+                        ProjectileFormCriticalIncreasePct = Get("critical_strike_chance_+%"),
+                    };
+                    int ticks = (int)Math.Round(duration / stepSeconds);
+                    if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                        Console.WriteLine($"[map-content] vaal blade vortex radius {radius} every {interval} ms for {(int)Math.Round(duration)} s, {ticks} ticks");
+                    // The vortex's spot, with its fraction of a cell; it hits and is drawn at the nearest cell.
+                    var pos = new ProjectileVector(at.X, at.Y);
+                    double start = AreaTime(runner);
+                    try
+                    {
+                    // The first tick is due one interval after the cast, as for the player's own Vaal Blade Vortex.
+                    for (int i = 1; i <= ticks; i++)
+                    {
+                        double deadline = start + i * stepSeconds;
+                        if (Runner() is not { } current) break;
+                        // A tick whose next one is already due was missed: it neither walks nor hits, so a finished
+                        // duration just ends.
+                        if (AreaTime(current) >= deadline + stepSeconds) continue;
+                        if (!SourceLive()) break;
+                        // First the walk to this tick's spot, so the art has arrived there when the tick hits, as the
+                        // player's own Vaal Blade Vortex does.
+                        var next = SeekVortexSpot(current, pos, stepSeconds, VaalBladeVortexSeekRange, VaalBladeVortexSeekSpeed);
+                        var (from, to) = (Cell(pos), Cell(next));
+                        pos = next;
+                        if (to != from)
+                        {
+                            try { await SendWorldRecord(current, effectId, InstanceProtocol.MoveTo(effectId, to.X, to.Y, (float)stepSeconds, InstanceProtocol.FollowTerrain), null); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} vortex move on {current.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                        double wait = deadline - AreaTime(current);
+                        if (wait > 0) await Delay(current, wait);
+                        if (!SourceLive()) break;
+                        // Read the runner again after the wait: the opener may have left and a peer become the
+                        // runner, so the member list and the seek follow the new one.
+                        if (Runner() is not { } after) break;
+                        current = after;
+                        if (AreaTime(current) >= deadline + stepSeconds) continue;
+                        var inst = current.Instance;
+                        var centre = Cell(pos);
+                        foreach (var p in Members(current).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, centre) <= radius,
+                                () => Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                    }
+                    }
+                    finally
+                    {
+                        // The effect retires once the vortex stops, as the player's own does when the skill ends. A module
+                        // reload refuses the old module's sends, so it goes off the shared delta then.
+                        if (!stopping.IsCancellationRequested && shownIn is not null && Survivor(shownIn, runner) is { } viewer)
+                            await SendWorldRemoval(viewer, effectId, null);
+                        else ArenaHazards.RetireObjects(originalArea, [effectId]);
+                    }
+                    break;
+                }
                 case "ChestFreeze":
                     Ailment(runner, at, radius, PlayerElementalAilments.Kind.Freeze, 100, ChestFreezeSeconds);
                     break;
@@ -533,8 +628,14 @@ public static partial class MapStrongboxes
         int GetKey(uint key) => stats.GetValueOrDefault(key);
         // The client scales a skill's nova, storm and ground from these two; without them it shows its own default ring
         // instead of the skill's (the shrine's Ice Nova sets them the same way).
-        int baseRadius = DaemonBaseRadius(effect, GetStat("active_skill_base_area_of_effect_radius"));
+        // The Vaal Blade Vortex's own base 15 is shared with the hit path (the base fell through to DefaultRadius,
+        // drawing ~50 cells against the 36 the blades hit at); every other daemon keeps its fallback.
+        int baseRadius = SkillCatalog.ActionTypeId(effect) == "VaalBladeVortex"
+            ? SkillArea.BaseRadius("VaalBladeVortex", GetKey)
+            : DaemonBaseRadius(effect, GetStat("active_skill_base_area_of_effect_radius"));
         int radius = SkillArea.Radius(baseRadius, GetKey, true);
+        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+            Console.WriteLine($"[map-content] strongbox daemon {daemon} drawn radius {radius}");
         var action = new MonsterAttack(skillId, Math.Max(0.1, catalog.CastMs(effect) / 1000.0), radius, DamagePacket.Empty) { Spell = true };
         foreach (var (key, value) in action.InPlaceSkillStats()) stats[key] = value;
         void Set(string name, int value) { if (Stats.Key(name) is uint key) stats[key] = value; }
@@ -603,6 +704,34 @@ public static partial class MapStrongboxes
 
     static IEnumerable<Player> PlayersNear(Player player, (int X, int Y) at, double radius) => Members(player)
         .Where(c => c.Connection.PlayerSent && c.PlayerLife > 0 && Distance(c.Walk.Position(AreaTime(c)), at) <= radius);
+
+    /// <summary>The Blade Vortex daemon's spot: toward the nearest living player within the seek range at the
+    /// seek speed, so the vortex walks into its target like the player's own Vaal Blade Vortex does. As there, the spot
+    /// keeps its fraction of a cell between ticks: rounding each step to a cell would change the speed. A player the
+    /// hit would pass over (<c>ArenaHazards.Hit</c>: in the Grace Period, paused, on the way out) is not sought.</summary>
+    static ProjectileVector SeekVortexSpot(Player source, ProjectileVector pos, double stepSeconds, double seekRange, double seekSpeed)
+    {
+        double bestDist = double.MaxValue;
+        var next = pos;
+        foreach (var p in Members(source).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0
+            && c.PendingTransfer is null && !c.Paused && !InGracePeriod(c)))
+        {
+            var spot = p.Walk.Position(AreaTime(p));
+            var aim = new ProjectileVector(spot.X, spot.Y);
+            var direction = aim - pos;
+            double length = direction.Length;
+            if (length > seekRange || length >= bestDist) continue;
+            if (ProjectilesFor(source).TraceTerrain(pos, aim) is not null) continue;
+            var step = length == 0 ? pos : pos + direction.Unit * Math.Min(length, seekSpeed * stepSeconds);
+            var cell = Cell(step);
+            if (!source.Layout.WalkableFor(cell.X, cell.Y, 0) || source.Barrier.Contains(cell)) continue;
+            bestDist = length;
+            next = step;
+        }
+        return next;
+    }
+
+    static (int X, int Y) Cell(ProjectileVector at) => ((int)Math.Round(at.X), (int)Math.Round(at.Y));
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
