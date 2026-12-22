@@ -254,7 +254,7 @@ static partial class QuestobjectsRules
         var scale = ContainerLoot.Of(player, areaLevel: level, at: (chest.X, chest.Y));
         double quantity = TrickChestItems.Value * scale.Quantity() * Math.Max(0, rules.ItemDropMultiplier);
         var rng = AreaRng(player);
-        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        int count = (int)Math.Clamp(Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0), 1, ItemDrops.MaxContainerItems);
         var drops = new List<ItemDrops.Drop>(DropsFor(player).Container(level, count, scale.IncreasedRarity((int)TrickChestRarityPct.Value), rng,
             null, null, out int regular, uniqueMultiplier: scale.UniqueChanceRatio));
         scale.KeepSoloRate(drops, rng, DropsFor(player), level, null, scaledCount: regular);

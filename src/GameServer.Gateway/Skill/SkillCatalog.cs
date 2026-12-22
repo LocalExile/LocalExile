@@ -718,9 +718,42 @@ public sealed class SkillCatalog
         _tables is { } t && effectRow >= 0 && effectRow < t.Effects.Count ? t.Effects[effectRow].CastTime : 0;
 
     /// <summary>A GrantedEffects row's cooldown at a level in ms (GEPL Cooldown: Haste 1200, Righteous Fire 300), 0 when
-    /// it has none.</summary>
-    public int CooldownMs(int effectRow, int level) =>
-        _tables is { } t && t.PickPerLevel(effectRow, level) is int gepl and >= 0 ? t.Cooldowns[gepl].Ms : 0;
+    /// it has none. <see cref="CooldownHook"/> may change a cooldown it has.</summary>
+    public int CooldownMs(int effectRow, int level)
+    {
+        int ms = _tables is { } t && t.PickPerLevel(effectRow, level) is int gepl and >= 0 ? t.Cooldowns[gepl].Ms : 0;
+        if (ms <= 0 || CooldownHook is not { } hook || EffectId(effectRow) is not { } id) return ms;
+        try { return Math.Clamp(hook(id, level, ms), 1, MaxHookedCooldownMs); }
+        catch (Exception ex)
+        {
+            GameServer.Core.Diagnostics.HookFailures.Report("SkillCatalog.CooldownHook", id, ex.Message);
+            return ms;
+        }
+    }
+
+    // A day, so what adds to a cooldown stays inside an int.
+    const int MaxHookedCooldownMs = 86_400_000;
+
+    /// <summary>Changes the cooldown <see cref="CooldownMs"/> gives a GrantedEffects row that has one: receives the row's
+    /// Id, the level and the cooldown in ms, and returns the one to use (at least 1, so a row with a cooldown keeps
+    /// one, and at most a day). The trigger supports' cooldowns (Cast On Critical Strike's 150 ms, a unique's socketed-spell trigger) are
+    /// read here, and the skill records the client gets carry it. Null is the game's.</summary>
+    public static Func<string, int, int, int>? CooldownHook
+    {
+        get => Volatile.Read(ref s_cooldownHook);
+        set
+        {
+            if (ReferenceEquals(Interlocked.Exchange(ref s_cooldownHook, value), value)) return;
+            Interlocked.Increment(ref s_cooldownHookRevision);
+            SourceRevisionClock.Bump();
+        }
+    }
+
+    static Func<string, int, int, int>? s_cooldownHook;
+    static long s_cooldownHookRevision;
+
+    /// <summary>Changes whenever <see cref="CooldownHook"/> is set, replaced or cleared, for caches that keep skill records.</summary>
+    public static long CooldownHookRevision => Volatile.Read(ref s_cooldownHookRevision);
 
     public int CooldownUses(int effectRow, int level) =>
         _tables is { } t && t.PickPerLevel(effectRow, level) is int row and >= 0 ? t.Cooldowns[row].Uses : 0;
@@ -2312,7 +2345,7 @@ public sealed class SkillCatalog
         if (effectRow < 0 || effectRow >= t.StatSets.Count) return null;
         int gepl = t.FindExactPerLevel(effectRow, level);
         int gesspl = t.FindExactStatSetLevel(t.StatSets[effectRow], level);
-        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)t.Cooldowns[gepl].Ms)
+        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)CooldownMs(effectRow, level))
             { CooldownBypassType = (byte)t.Cooldowns[gepl].Bypass }, t, effectRow, level);
     }
 
@@ -2326,7 +2359,7 @@ public sealed class SkillCatalog
         if (_tables is not { } t || effectRow < 0 || effectRow >= t.StatSets.Count || t.StatSets[effectRow] < 0) return null;
         int statSet = t.StatSets[effectRow];
         int gepl = t.PickPerLevel(effectRow, level), gesspl = t.PickStatSetLevel(statSet, level);
-        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)t.Cooldowns[gepl].Ms)
+        return gepl < 0 || gesspl < 0 ? null : WithExtraSets(new GrantedSkill(id, (uint)gepl, (uint)gesspl, stats, (uint)CooldownMs(effectRow, level))
             { CooldownBypassType = (byte)t.Cooldowns[gepl].Bypass }, t, effectRow, level);
     }
 
