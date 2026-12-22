@@ -246,7 +246,7 @@ internal static class BetrayalRewards
             var pool = items.All.Where(t => t.Supported && t.DropLevel <= level && !t.Unmodifiable
                 && ((id, job) switch
                 {
-                    ("Jorgin", Job.Research) => t.Id.Contains("/Amulets/Talismans/", StringComparison.Ordinal),
+                    ("Jorgin", Job.Research) => TalismanBases.Obtainable(t.Id),
                     ("Jorgin", Job.Fortification) => ItemDrops.Droppable(t) && (t.Class == "Amulet"
                         || t.Tags.Contains("one_hand_weapon") || t.Tags.Contains("two_hand_weapon")),
                     ("Guff", Job.Research) => t.Class is "Ring" or "Amulet" && t.CanBeMirrored && ItemDrops.Droppable(t),
@@ -276,7 +276,6 @@ internal static class BetrayalRewards
                 "Hillock" => InfluencedItems.WithInfluencedAffix(rolls, type, item, rng),
                 "Vagan" => ItemRolls.FractureDropped(item, type, rng),
                 "Elreon" => CorruptOneDrop(items, rolls, Uniques, MapDevices, drops.UniqueWeight, new(item, type), rng).Item,
-                "Jorgin" => item with { Corrupted = true },
                 _ => item,
             };
         }
