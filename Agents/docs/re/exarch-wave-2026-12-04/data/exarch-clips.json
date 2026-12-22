@@ -1,0 +1,7979 @@
+{
+ "source_db": "F:\\local exile\\data\\client.db",
+ "build": "3.29.3c",
+ "evidence_class": "read-in-build (rows) unless a field is marked derived",
+ "notes": {
+  "directory_spelling": "The real directory is Metadata/Monsters/AtlasInvaders/CleansingMonsters (CleansingMonsters). The brief said \"CleaningMonsters\" - that is a typo; no table contains it.",
+  "player_rigs_are_a_dead_end": "animation_clips / animation_clip_events / animation_clip_contacts / animation_skill_clips / animation_default_attacks all hang off animation_rigs, which has only 7 rows - the 7 player character rigs. No monster .ao is decoded into them. The monster set is the monster_* family of tables."
+ },
+ "exarch": {
+  "monster_variety_row": 9589,
+  "monster_variety": {
+   "_row": 9589,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBossGauntlet",
+   "Name": "The Searing Exarch",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao\"]",
+   "Stance": "stance2",
+   "MonsterTypesKey": 3114,
+   "GrantedEffectsKeys": "[422,8250,8251,10553,12177,12182,12183,4563,7396,7372,12178,12179,12180,12181,3628,7397]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 37,
+   "BossHealthBar": 1
+  },
+  "contacts_row": {
+   "_row": 415,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.act",
+   "amd": "Art/Models/MONSTERS/TheCleansingFireBoss/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao",
+   "profile": 2129
+  },
+  "contact_clips": [
+   {
+    "_row": 40238,
+    "pool": "Charge",
+    "pool_resolves_to_animation_row": {
+     "_row": 10,
+     "Id": "Charge",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "teleport_01",
+    "index": 18,
+    "length_ms": 1866,
+    "length_s": 1.866,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40239,
+    "pool": "ChargeEnd",
+    "pool_resolves_to_animation_row": {
+     "_row": 11,
+     "Id": "ChargeEnd",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "teleport_end_01",
+    "index": 19,
+    "length_ms": 666,
+    "length_s": 0.666,
+    "length_s_derived": true,
+    "contact_column_ms": 0,
+    "contact_column_s": 0.0,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 58113,
+      "ord": 0,
+      "name": "contact",
+      "ms": 0,
+      "s": 0.0,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.0
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40240,
+    "pool": "ChargeStart",
+    "pool_resolves_to_animation_row": {
+     "_row": 111,
+     "Id": "ChargeStart",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "teleport_start_01",
+    "index": 20,
+    "length_ms": 2000,
+    "length_s": 2.0,
+    "length_s_derived": true,
+    "contact_column_ms": 917,
+    "contact_column_s": 0.917,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 58114,
+      "ord": 0,
+      "name": "contact",
+      "ms": 917,
+      "s": 0.917,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.917
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40241,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death_01",
+    "index": 4,
+    "length_ms": 6666,
+    "length_s": 6.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 3,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 58115,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     },
+     {
+      "_row": 58116,
+      "ord": 1,
+      "name": "actionframe",
+      "ms": 3536,
+      "s": 3.536,
+      "position": null,
+      "args": null
+     },
+     {
+      "_row": 58117,
+      "ord": 2,
+      "name": "adddeathepk",
+      "ms": 4002,
+      "s": 4.002,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40242,
+    "pool": "DodgeForward",
+    "pool_resolves_to_animation_row": {
+     "_row": 86,
+     "Id": "DodgeForward",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "dash_01",
+    "index": 3,
+    "length_ms": 1333,
+    "length_s": 1.333,
+    "length_s_derived": true,
+    "contact_column_ms": 506,
+    "contact_column_s": 0.506,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 3,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 58118,
+      "ord": 0,
+      "name": "leave_ground",
+      "ms": 333,
+      "s": 0.333,
+      "position": null,
+      "args": null
+     },
+     {
+      "_row": 58119,
+      "ord": 1,
+      "name": "contact",
+      "ms": 506,
+      "s": 0.506,
+      "position": null,
+      "args": null
+     },
+     {
+      "_row": 58120,
+      "ord": 2,
+      "name": "hit_ground",
+      "ms": 833,
+      "s": 0.833,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.506
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40243,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle_01",
+    "index": 8,
+    "length_ms": 4033,
+    "length_s": 4.033,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40244,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1500,
+    "length_s": 1.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40245,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run_01",
+    "index": 14,
+    "length_ms": 2000,
+    "length_s": 2.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40246,
+    "pool": "SpellAreaOfEffectFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 32,
+     "Id": "SpellAreaOfEffectFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "lantern_01",
+    "index": 10,
+    "length_ms": 6000,
+    "length_s": 6.0,
+    "length_s_derived": true,
+    "contact_column_ms": 5112,
+    "contact_column_s": 5.112,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 58121,
+      "ord": 0,
+      "name": "contact",
+      "ms": 5112,
+      "s": 5.112,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     5.112
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40247,
+    "pool": "SpellProjectileFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 24,
+     "Id": "SpellProjectileFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "bug_barrage_01",
+    "index": 2,
+    "length_ms": 4000,
+    "length_s": 4.0,
+    "length_s_derived": true,
+    "contact_column_ms": 1500,
+    "contact_column_s": 1.5,
+    "budget": null,
+    "weight": 1,
+    "position": "[-32.93259811401367,17.988800048828125,-256.43701171875]",
+    "event_count": 44,
+    "contact_event_count": 42,
+    "events": [
+     {
+      "_row": 58122,
+      "ord": 0,
+      "name": "start_face",
+      "ms": 500,
+      "s": 0.5,
+      "position": null,
+      "args": "{\"data\":\"200 0\",\"type\":\"StartFaceEventType\"}"
+     },
+     {
+      "_row": 58123,
+      "ord": 1,
+      "name": "contact",
+      "ms": 1500,
+      "s": 1.5,
+      "position": "[-32.933,17.989,-256.437]",
+      "args": null
+     },
+     {
+      "_row": 58124,
+      "ord": 2,
+      "name": "contact",
+      "ms": 1550,
+      "s": 1.55,
+      "position": "[44.657,-4.96,-263.412]",
+      "args": null
+     },
+     {
+      "_row": 58125,
+      "ord": 3,
+      "name": "contact",
+      "ms": 1600,
+      "s": 1.6,
+      "position": "[-32.966,17.947,-256.661]",
+      "args": null
+     },
+     {
+      "_row": 58126,
+      "ord": 4,
+      "name": "contact",
+      "ms": 1650,
+      "s": 1.65,
+      "position": "[44.668,-4.979,-263.71]",
+      "args": null
+     },
+     {
+      "_row": 58127,
+      "ord": 5,
+      "name": "contact",
+      "ms": 1700,
+      "s": 1.7,
+      "position": "[-33.014,17.888,-256.976]",
+      "args": null
+     },
+     {
+      "_row": 58128,
+      "ord": 6,
+      "name": "contact",
+      "ms": 1750,
+      "s": 1.75,
+      "position": "[44.687,-5.008,-264.109]",
+      "args": null
+     },
+     {
+      "_row": 58129,
+      "ord": 7,
+      "name": "contact",
+      "ms": 1800,
+      "s": 1.8,
+      "position": "[-33.073,17.813,-257.372]",
+      "args": null
+     },
+     {
+      "_row": 58130,
+      "ord": 8,
+      "name": "contact",
+      "ms": 1850,
+      "s": 1.85,
+      "position": "[44.71,-5.044,-264.595]",
+      "args": null
+     },
+     {
+      "_row": 58131,
+      "ord": 9,
+      "name": "contact",
+      "ms": 1900,
+      "s": 1.9,
+      "position": "[-33.146,17.722,-257.843]",
+      "args": null
+     },
+     {
+      "_row": 58132,
+      "ord": 10,
+      "name": "contact",
+      "ms": 1950,
+      "s": 1.95,
+      "position": "[44.737,-5.085,-265.157]",
+      "args": null
+     },
+     {
+      "_row": 58133,
+      "ord": 11,
+      "name": "contact",
+      "ms": 2000,
+      "s": 2.0,
+      "position": "[-33.224,17.62,-258.376]",
+      "args": null
+     },
+     {
+      "_row": 58134,
+      "ord": 12,
+      "name": "contact",
+      "ms": 2050,
+      "s": 2.05,
+      "position": "[44.767,-5.13,-265.787]",
+      "args": null
+     },
+     {
+      "_row": 58135,
+      "ord": 13,
+      "name": "contact",
+      "ms": 2100,
+      "s": 2.1,
+      "position": "[-33.314,17.508,-258.966]",
+      "args": null
+     },
+     {
+      "_row": 58136,
+      "ord": 14,
+      "name": "contact",
+      "ms": 2150,
+      "s": 2.15,
+      "position": "[44.799,-5.179,-266.475]",
+      "args": null
+     },
+     {
+      "_row": 58137,
+      "ord": 15,
+      "name": "contact",
+      "ms": 2200,
+      "s": 2.2,
+      "position": "[-33.408,17.39,-259.602]",
+      "args": null
+     },
+     {
+      "_row": 58138,
+      "ord": 16,
+      "name": "contact",
+      "ms": 2250,
+      "s": 2.25,
+      "position": "[44.834,-5.23,-267.211]",
+      "args": null
+     },
+     {
+      "_row": 58139,
+      "ord": 17,
+      "name": "contact",
+      "ms": 2300,
+      "s": 2.3,
+      "position": "[-33.51,17.262,-260.278]",
+      "args": null
+     },
+     {
+      "_row": 58140,
+      "ord": 18,
+      "name": "contact",
+      "ms": 2350,
+      "s": 2.35,
+      "position": "[44.871,-5.285,-267.986]",
+      "args": null
+     },
+     {
+      "_row": 58141,
+      "ord": 19,
+      "name": "contact",
+      "ms": 2400,
+      "s": 2.4,
+      "position": "[-33.613,17.132,-260.983]",
+      "args": null
+     },
+     {
+      "_row": 58142,
+      "ord": 20,
+      "name": "contact",
+      "ms": 2450,
+      "s": 2.45,
+      "position": "[44.908,-5.34,-268.79]",
+      "args": null
+     },
+     {
+      "_row": 58143,
+      "ord": 21,
+      "name": "contact",
+      "ms": 2500,
+      "s": 2.5,
+      "position": "[-33.719,16.998,-261.708]",
+      "args": null
+     },
+     {
+      "_row": 58144,
+      "ord": 22,
+      "name": "contact",
+      "ms": 2550,
+      "s": 2.55,
+      "position": "[44.946,-5.396,-269.614]",
+      "args": null
+     },
+     {
+      "_row": 58145,
+      "ord": 23,
+      "name": "contact",
+      "ms": 2600,
+      "s": 2.6,
+      "position": "[-33.829,16.86,-262.449]",
+      "args": null
+     },
+     {
+      "_row": 58146,
+      "ord": 24,
+      "name": "contact",
+      "ms": 2650,
+      "s": 2.65,
+      "position": "[44.985,-5.452,-270.449]",
+      "args": null
+     },
+     {
+      "_row": 58147,
+      "ord": 25,
+      "name": "contact",
+      "ms": 2700,
+      "s": 2.7,
+      "position": "[-33.939,16.722,-263.193]",
+      "args": null
+     },
+     {
+      "_row": 58148,
+      "ord": 26,
+      "name": "contact",
+      "ms": 2750,
+      "s": 2.75,
+      "position": "[45.024,-5.508,-271.283]",
+      "args": null
+     },
+     {
+      "_row": 58149,
+      "ord": 27,
+      "name": "contact",
+      "ms": 2800,
+      "s": 2.8,
+      "position": "[-34.049,16.583,-263.934]",
+      "args": null
+     },
+     {
+      "_row": 58150,
+      "ord": 28,
+      "name": "contact",
+      "ms": 2850,
+      "s": 2.85,
+      "position": "[45.062,-5.563,-272.111]",
+      "args": null
+     },
+     {
+      "_row": 58151,
+      "ord": 29,
+      "name": "contact",
+      "ms": 2900,
+      "s": 2.9,
+      "position": "[-34.156,16.446,-264.663]",
+      "args": null
+     },
+     {
+      "_row": 58152,
+      "ord": 30,
+      "name": "contact",
+      "ms": 2950,
+      "s": 2.95,
+      "position": "[45.098,-5.615,-272.92]",
+      "args": null
+     },
+     {
+      "_row": 58153,
+      "ord": 31,
+      "name": "contact",
+      "ms": 3000,
+      "s": 3.0,
+      "position": "[-34.259,16.314,-265.372]",
+      "args": null
+     },
+     {
+      "_row": 58154,
+      "ord": 32,
+      "name": "contact",
+      "ms": 3050,
+      "s": 3.05,
+      "position": "[45.134,-5.664,-273.703]",
+      "args": null
+     },
+     {
+      "_row": 58155,
+      "ord": 33,
+      "name": "contact",
+      "ms": 3100,
+      "s": 3.1,
+      "position": "[-34.428,16.097,-266.544]",
+      "args": null
+     },
+     {
+      "_row": 58156,
+      "ord": 34,
+      "name": "contact",
+      "ms": 3150,
+      "s": 3.15,
+      "position": "[45.191,-5.741,-274.951]",
+      "args": null
+     },
+     {
+      "_row": 58157,
+      "ord": 35,
+      "name": "contact",
+      "ms": 3200,
+      "s": 3.2,
+      "position": "[-34.552,15.937,-267.404]",
+      "args": null
+     },
+     {
+      "_row": 58158,
+      "ord": 36,
+      "name": "contact",
+      "ms": 3250,
+      "s": 3.25,
+      "position": "[45.232,-5.796,-275.858]",
+      "args": null
+     },
+     {
+      "_row": 58159,
+      "ord": 37,
+      "name": "contact",
+      "ms": 3300,
+      "s": 3.3,
+      "position": "[-34.644,15.819,-268.038]",
+      "args": null
+     },
+     {
+      "_row": 58160,
+      "ord": 38,
+      "name": "contact",
+      "ms": 3350,
+      "s": 3.35,
+      "position": "[45.262,-5.836,-276.526]",
+      "args": null
+     },
+     {
+      "_row": 58161,
+      "ord": 39,
+      "name": "contact",
+      "ms": 3400,
+      "s": 3.4,
+      "position": "[-34.712,15.73,-268.514]",
+      "args": null
+     },
+     {
+      "_row": 58162,
+      "ord": 40,
+      "name": "contact",
+      "ms": 3450,
+      "s": 3.45,
+      "position": "[45.283,-5.864,-277.02]",
+      "args": null
+     },
+     {
+      "_row": 58163,
+      "ord": 41,
+      "name": "contact",
+      "ms": 3500,
+      "s": 3.5,
+      "position": "[-34.76,15.674,-268.867]",
+      "args": null
+     },
+     {
+      "_row": 58164,
+      "ord": 42,
+      "name": "contact",
+      "ms": 3550,
+      "s": 3.55,
+      "position": "[45.3,-5.885,-277.383]",
+      "args": null
+     },
+     {
+      "_row": 58165,
+      "ord": 43,
+      "name": "end_face",
+      "ms": 3566,
+      "s": 3.566,
+      "position": null,
+      "args": "{\"type\":\"EndFaceEventType\"}"
+     }
+    ],
+    "contact_times_s": [
+     1.5,
+     1.55,
+     1.6,
+     1.65,
+     1.7,
+     1.75,
+     1.8,
+     1.85,
+     1.9,
+     1.95,
+     2.0,
+     2.05,
+     2.1,
+     2.15,
+     2.2,
+     2.25,
+     2.3,
+     2.35,
+     2.4,
+     2.45,
+     2.5,
+     2.55,
+     2.6,
+     2.65,
+     2.7,
+     2.75,
+     2.8,
+     2.85,
+     2.9,
+     2.95,
+     3.0,
+     3.05,
+     3.1,
+     3.15,
+     3.2,
+     3.25,
+     3.3,
+     3.35,
+     3.4,
+     3.45,
+     3.5,
+     3.55
+    ],
+    "frames": [
+     {
+      "_row": 10634,
+      "ord": 0,
+      "ms": 1500,
+      "s": 1.5,
+      "position": "[-32.93259811401367,17.988800048828125,-256.43701171875]"
+     },
+     {
+      "_row": 10635,
+      "ord": 1,
+      "ms": 1550,
+      "s": 1.55,
+      "position": "[44.656700134277344,-4.959710121154785,-263.4119873046875]"
+     },
+     {
+      "_row": 10636,
+      "ord": 2,
+      "ms": 1600,
+      "s": 1.6,
+      "position": "[-32.96649932861328,17.946500778198242,-256.6610107421875]"
+     },
+     {
+      "_row": 10637,
+      "ord": 3,
+      "ms": 1650,
+      "s": 1.65,
+      "position": "[44.667999267578125,-4.978539943695068,-263.7099914550781]"
+     },
+     {
+      "_row": 10638,
+      "ord": 4,
+      "ms": 1700,
+      "s": 1.7,
+      "position": "[-33.01369857788086,17.88789939880371,-256.97601318359375]"
+     },
+     {
+      "_row": 10639,
+      "ord": 5,
+      "ms": 1750,
+      "s": 1.75,
+      "position": "[44.68730163574219,-5.008269786834717,-264.1090087890625]"
+     },
+     {
+      "_row": 10640,
+      "ord": 6,
+      "ms": 1800,
+      "s": 1.8,
+      "position": "[-33.07279968261719,17.813100814819336,-257.37200927734375]"
+     },
+     {
+      "_row": 10641,
+      "ord": 7,
+      "ms": 1850,
+      "s": 1.85,
+      "position": "[44.71049880981445,-5.043869972229004,-264.5950012207031]"
+     },
+     {
+      "_row": 10642,
+      "ord": 8,
+      "ms": 1900,
+      "s": 1.9,
+      "position": "[-33.145599365234375,17.721500396728516,-257.8429870605469]"
+     },
+     {
+      "_row": 10643,
+      "ord": 9,
+      "ms": 1950,
+      "s": 1.95,
+      "position": "[44.73659896850586,-5.084569931030273,-265.1570129394531]"
+     },
+     {
+      "_row": 10644,
+      "ord": 10,
+      "ms": 2000,
+      "s": 2.0,
+      "position": "[-33.224300384521484,17.62019920349121,-258.3760070800781]"
+     },
+     {
+      "_row": 10645,
+      "ord": 11,
+      "ms": 2050,
+      "s": 2.05,
+      "position": "[44.7666015625,-5.130040168762207,-265.7869873046875]"
+     },
+     {
+      "_row": 10646,
+      "ord": 12,
+      "ms": 2100,
+      "s": 2.1,
+      "position": "[-33.3135986328125,17.50830078125,-258.96600341796875]"
+     },
+     {
+      "_row": 10647,
+      "ord": 13,
+      "ms": 2150,
+      "s": 2.15,
+      "position": "[44.79949951171875,-5.17933988571167,-266.4750061035156]"
+     },
+     {
+      "_row": 10648,
+      "ord": 14,
+      "ms": 2200,
+      "s": 2.2,
+      "position": "[-33.407901763916016,17.38990020751953,-259.60198974609375]"
+     },
+     {
+      "_row": 10649,
+      "ord": 15,
+      "ms": 2250,
+      "s": 2.25,
+      "position": "[44.83359909057617,-5.230309963226318,-267.21099853515625]"
+     },
+     {
+      "_row": 10650,
+      "ord": 16,
+      "ms": 2300,
+      "s": 2.3,
+      "position": "[-33.5098991394043,17.262300491333008,-260.27801513671875]"
+     },
+     {
+      "_row": 10651,
+      "ord": 17,
+      "ms": 2350,
+      "s": 2.35,
+      "position": "[44.87070083618164,-5.285309791564941,-267.9859924316406]"
+     },
+     {
+      "_row": 10652,
+      "ord": 18,
+      "ms": 2400,
+      "s": 2.4,
+      "position": "[-33.61320114135742,17.132099151611328,-260.9830017089844]"
+     },
+     {
+      "_row": 10653,
+      "ord": 19,
+      "ms": 2450,
+      "s": 2.45,
+      "position": "[44.90800094604492,-5.340000152587891,-268.7900085449219]"
+     },
+     {
+      "_row": 10654,
+      "ord": 20,
+      "ms": 2500,
+      "s": 2.5,
+      "position": "[-33.71910095214844,16.997900009155273,-261.7080078125]"
+     },
+     {
+      "_row": 10655,
+      "ord": 21,
+      "ms": 2550,
+      "s": 2.55,
+      "position": "[44.9463005065918,-5.395639896392822,-269.614013671875]"
+     },
+     {
+      "_row": 10656,
+      "ord": 22,
+      "ms": 2600,
+      "s": 2.6,
+      "position": "[-33.8291015625,16.860000610351562,-262.4490051269531]"
+     },
+     {
+      "_row": 10657,
+      "ord": 23,
+      "ms": 2650,
+      "s": 2.65,
+      "position": "[44.985198974609375,-5.452060222625732,-270.4490051269531]"
+     },
+     {
+      "_row": 10658,
+      "ord": 24,
+      "ms": 2700,
+      "s": 2.7,
+      "position": "[-33.938899993896484,16.72209930419922,-263.1929931640625]"
+     },
+     {
+      "_row": 10659,
+      "ord": 25,
+      "ms": 2750,
+      "s": 2.75,
+      "position": "[45.02360153198242,-5.507709980010986,-271.2829895019531]"
+     },
+     {
+      "_row": 10660,
+      "ord": 26,
+      "ms": 2800,
+      "s": 2.8,
+      "position": "[-34.048500061035156,16.583200454711914,-263.9339904785156]"
+     },
+     {
+      "_row": 10661,
+      "ord": 27,
+      "ms": 2850,
+      "s": 2.85,
+      "position": "[45.0619010925293,-5.562970161437988,-272.1109924316406]"
+     },
+     {
+      "_row": 10662,
+      "ord": 28,
+      "ms": 2900,
+      "s": 2.9,
+      "position": "[-34.15610122680664,16.44569969177246,-264.6629943847656]"
+     },
+     {
+      "_row": 10663,
+      "ord": 29,
+      "ms": 2950,
+      "s": 2.95,
+      "position": "[45.0984001159668,-5.614630222320557,-272.9200134277344]"
+     },
+     {
+      "_row": 10664,
+      "ord": 30,
+      "ms": 3000,
+      "s": 3.0,
+      "position": "[-34.25910186767578,16.31399917602539,-265.37200927734375]"
+     },
+     {
+      "_row": 10665,
+      "ord": 31,
+      "ms": 3050,
+      "s": 3.05,
+      "position": "[45.134300231933594,-5.663730144500732,-273.7030029296875]"
+     },
+     {
+      "_row": 10666,
+      "ord": 32,
+      "ms": 3100,
+      "s": 3.1,
+      "position": "[-34.42770004272461,16.097400665283203,-266.54400634765625]"
+     },
+     {
+      "_row": 10667,
+      "ord": 33,
+      "ms": 3150,
+      "s": 3.15,
+      "position": "[45.19089889526367,-5.740749835968018,-274.95098876953125]"
+     },
+     {
+      "_row": 10668,
+      "ord": 34,
+      "ms": 3200,
+      "s": 3.2,
+      "position": "[-34.551998138427734,15.936800003051758,-267.40399169921875]"
+     },
+     {
+      "_row": 10669,
+      "ord": 35,
+      "ms": 3250,
+      "s": 3.25,
+      "position": "[45.2318000793457,-5.7958598136901855,-275.8580017089844]"
+     },
+     {
+      "_row": 10670,
+      "ord": 36,
+      "ms": 3300,
+      "s": 3.3,
+      "position": "[-34.643699645996094,15.818900108337402,-268.0379943847656]"
+     },
+     {
+      "_row": 10671,
+      "ord": 37,
+      "ms": 3350,
+      "s": 3.35,
+      "position": "[45.26150131225586,-5.835549831390381,-276.5260009765625]"
+     },
+     {
+      "_row": 10672,
+      "ord": 38,
+      "ms": 3400,
+      "s": 3.4,
+      "position": "[-34.71189880371094,15.729900360107422,-268.5140075683594]"
+     },
+     {
+      "_row": 10673,
+      "ord": 39,
+      "ms": 3450,
+      "s": 3.45,
+      "position": "[45.28329849243164,-5.864120006561279,-277.0199890136719]"
+     },
+     {
+      "_row": 10674,
+      "ord": 40,
+      "ms": 3500,
+      "s": 3.5,
+      "position": "[-34.7598991394043,15.674200057983398,-268.86700439453125]"
+     },
+     {
+      "_row": 10675,
+      "ord": 41,
+      "ms": 3550,
+      "s": 3.55,
+      "position": "[45.29990005493164,-5.885220050811768,-277.38299560546875]"
+     }
+    ]
+   },
+   {
+    "_row": 40248,
+    "pool": "SpellProjectileUpwardCold",
+    "pool_resolves_to_animation_row": {
+     "_row": 29,
+     "Id": "SpellProjectileUpwardCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "push_flame_wall_01",
+    "index": 13,
+    "length_ms": 2000,
+    "length_s": 2.0,
+    "length_s_derived": true,
+    "contact_column_ms": 1161,
+    "contact_column_s": 1.161,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 58166,
+      "ord": 0,
+      "name": "contact",
+      "ms": 1161,
+      "s": 1.161,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     1.161
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40249,
+    "pool": "SpellProjectileUpwardFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 28,
+     "Id": "SpellProjectileUpwardFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "summon_flame_wall_01",
+    "index": 17,
+    "length_ms": 2500,
+    "length_s": 2.5,
+    "length_s_derived": true,
+    "contact_column_ms": 1423,
+    "contact_column_s": 1.423,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 3,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 58167,
+      "ord": 0,
+      "name": "start_face",
+      "ms": 0,
+      "s": 0.0,
+      "position": null,
+      "args": "{\"data\":\"0 0\",\"type\":\"StartFaceEventType\"}"
+     },
+     {
+      "_row": 58168,
+      "ord": 1,
+      "name": "end_face",
+      "ms": 1400,
+      "s": 1.4,
+      "position": null,
+      "args": "{\"type\":\"EndFaceEventType\"}"
+     },
+     {
+      "_row": 58169,
+      "ord": 2,
+      "name": "contact",
+      "ms": 1423,
+      "s": 1.423,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     1.423
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40250,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch_small_01",
+    "index": 7,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [
+   {
+    "_row": 9025,
+    "pool": "ChargeStart",
+    "ord": 0,
+    "animation": "teleport_start_01",
+    "contact": 917,
+    "contacts": [
+     917
+    ],
+    "index": 20,
+    "length": 2000,
+    "contact_times_s": [
+     0.917
+    ],
+    "length_s": 2.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 111,
+     "Id": "ChargeStart",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 9026,
+    "pool": "SpellAreaOfEffectFire",
+    "ord": 0,
+    "animation": "lantern_01",
+    "contact": 5112,
+    "contacts": [
+     5112
+    ],
+    "index": 10,
+    "length": 6000,
+    "contact_times_s": [
+     5.112
+    ],
+    "length_s": 6.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 32,
+     "Id": "SpellAreaOfEffectFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 9027,
+    "pool": "SpellProjectileFire",
+    "ord": 0,
+    "animation": "bug_barrage_01",
+    "contact": 1500,
+    "contacts": [
+     1500,
+     1550,
+     1600,
+     1650,
+     1700,
+     1750,
+     1800,
+     1850,
+     1900,
+     1950,
+     2000,
+     2050,
+     2100,
+     2150,
+     2200,
+     2250,
+     2300,
+     2350,
+     2400,
+     2450,
+     2500,
+     2550,
+     2600,
+     2650,
+     2700,
+     2750,
+     2800,
+     2850,
+     2900,
+     2950,
+     3000,
+     3050,
+     3100,
+     3150,
+     3200,
+     3250,
+     3300,
+     3350,
+     3400,
+     3450,
+     3500,
+     3550
+    ],
+    "index": 2,
+    "length": 4000,
+    "contact_times_s": [
+     1.5,
+     1.55,
+     1.6,
+     1.65,
+     1.7,
+     1.75,
+     1.8,
+     1.85,
+     1.9,
+     1.95,
+     2.0,
+     2.05,
+     2.1,
+     2.15,
+     2.2,
+     2.25,
+     2.3,
+     2.35,
+     2.4,
+     2.45,
+     2.5,
+     2.55,
+     2.6,
+     2.65,
+     2.7,
+     2.75,
+     2.8,
+     2.85,
+     2.9,
+     2.95,
+     3.0,
+     3.05,
+     3.1,
+     3.15,
+     3.2,
+     3.25,
+     3.3,
+     3.35,
+     3.4,
+     3.45,
+     3.5,
+     3.55
+    ],
+    "length_s": 4.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 24,
+     "Id": "SpellProjectileFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   }
+  ],
+  "melee_clocks": [
+   {
+    "_row": 553,
+    "monster": 415,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.act",
+    "amd": "Art/Models/MONSTERS/TheCleansingFireBoss/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1500,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 413,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBossGauntlet",
+    "act": null,
+    "amd": null,
+    "clips": null,
+    "death_clips": "[\"death_01\"]",
+    "death_unblock": 150,
+    "index": null,
+    "indexes": null,
+    "lengths": null,
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder1___": {
+  "monster_variety_row": 9546,
+  "monster_variety": {
+   "_row": 9546,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1___",
+   "Name": "Molten Imp",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3089,
+   "GrantedEffectsKeys": "[407,4561]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 46,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 417,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act",
+   "amd": "Art/Models/MONSTERS/HarpyMonster/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao",
+   "profile": 2113
+  },
+  "contact_clips": [
+   {
+    "_row": 40077,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_death_bwd_01",
+    "index": 7,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57942,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40078,
+    "pool": "Emerge",
+    "pool_resolves_to_animation_row": {
+     "_row": 43,
+     "Id": "Emerge",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_emerge_01",
+    "index": 8,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40079,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_idle_01",
+    "index": 11,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40080,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_attack_01",
+    "index": 5,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40081,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_run_01",
+    "index": 12,
+    "length_ms": 800,
+    "length_s": 0.8,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40082,
+    "pool": "SpellProjectile",
+    "pool_resolves_to_animation_row": {
+     "_row": 20,
+     "Id": "SpellProjectile",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16339,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_throw_mortar_01",
+    "index": 14,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": 585,
+    "contact_column_s": 0.585,
+    "budget": null,
+    "weight": 1,
+    "position": "[-20.676300048828125,-74.51399993896484,-185.74600219726562]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 57943,
+      "ord": 0,
+      "name": "contact",
+      "ms": 585,
+      "s": 0.585,
+      "position": "[-20.676,-74.514,-185.746]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.585
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40083,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_flinch_bwd_01",
+    "index": 10,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 555,
+    "monster": 417,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act",
+    "amd": "Art/Models/MONSTERS/HarpyMonster/rig.amd",
+    "animation": "flying_attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 5,
+    "length": 1066,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 415,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1___",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act",
+    "amd": "Art/Models/MONSTERS/HarpyMonster/rig.amd",
+    "clips": "[\"flying_flinch_bwd_01\"]",
+    "death_clips": "[\"flying_death_bwd_01\"]",
+    "death_unblock": 150,
+    "index": 10,
+    "indexes": "[10]",
+    "lengths": "[500]",
+    "emerge_clip": "flying_emerge_01",
+    "emerge_index": 8,
+    "emerge_length": 1066,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder1Spectre": {
+  "monster_variety_row": 9547,
+  "monster_variety": {
+   "_row": 9547,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1Spectre",
+   "Name": "Molten Imp",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3089,
+   "GrantedEffectsKeys": "[407,4561]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 46,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 416,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act",
+   "amd": "Art/Models/MONSTERS/HarpyMonster/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao",
+   "profile": 2113
+  },
+  "contact_clips": [
+   {
+    "_row": 40077,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_death_bwd_01",
+    "index": 7,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57942,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40078,
+    "pool": "Emerge",
+    "pool_resolves_to_animation_row": {
+     "_row": 43,
+     "Id": "Emerge",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_emerge_01",
+    "index": 8,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40079,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_idle_01",
+    "index": 11,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40080,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_attack_01",
+    "index": 5,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40081,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_run_01",
+    "index": 12,
+    "length_ms": 800,
+    "length_s": 0.8,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40082,
+    "pool": "SpellProjectile",
+    "pool_resolves_to_animation_row": {
+     "_row": 20,
+     "Id": "SpellProjectile",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16339,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_throw_mortar_01",
+    "index": 14,
+    "length_ms": 1066,
+    "length_s": 1.066,
+    "length_s_derived": true,
+    "contact_column_ms": 585,
+    "contact_column_s": 0.585,
+    "budget": null,
+    "weight": 1,
+    "position": "[-20.676300048828125,-74.51399993896484,-185.74600219726562]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 57943,
+      "ord": 0,
+      "name": "contact",
+      "ms": 585,
+      "s": 0.585,
+      "position": "[-20.676,-74.514,-185.746]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.585
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40083,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flying_flinch_bwd_01",
+    "index": 10,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 554,
+    "monster": 416,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act",
+    "amd": "Art/Models/MONSTERS/HarpyMonster/rig.amd",
+    "animation": "flying_attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 5,
+    "length": 1066,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 414,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1Spectre",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.act",
+    "amd": "Art/Models/MONSTERS/HarpyMonster/rig.amd",
+    "clips": "[\"flying_flinch_bwd_01\"]",
+    "death_clips": "[\"flying_death_bwd_01\"]",
+    "death_unblock": 150,
+    "index": 10,
+    "indexes": "[10]",
+    "lengths": "[500]",
+    "emerge_clip": "flying_emerge_01",
+    "emerge_index": 8,
+    "emerge_length": 1066,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder2": {
+  "monster_variety_row": 9548,
+  "monster_variety": {
+   "_row": 9548,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2",
+   "Name": "Molten Minotaur",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3090,
+   "GrantedEffectsKeys": "[407,414,7378,7384]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 18,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 418,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+   "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao",
+   "profile": 2114
+  },
+  "contact_clips": [
+   {
+    "_row": 40084,
+    "pool": "ChangeToStance2",
+    "pool_resolves_to_animation_row": {
+     "_row": 64,
+     "Id": "ChangeToStance2",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "rage_01",
+    "index": 10,
+    "length_ms": 2333,
+    "length_s": 2.333,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57944,
+      "ord": 0,
+      "name": "slam",
+      "ms": 1701,
+      "s": 1.701,
+      "position": "[-58.566,-97.762,0.0]",
+      "args": null
+     },
+     {
+      "_row": 57945,
+      "ord": 1,
+      "name": "slam",
+      "ms": 1767,
+      "s": 1.767,
+      "position": "[83.275,-101.653,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40085,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death_01",
+    "index": 7,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57946,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40086,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle_01",
+    "index": 9,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40087,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40088,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run_01",
+    "index": 13,
+    "length_ms": 1500,
+    "length_s": 1.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57947,
+      "ord": 0,
+      "name": "footstep",
+      "ms": 0,
+      "s": 0.0,
+      "position": "[36.047,-39.937,-7.31]",
+      "args": null
+     },
+     {
+      "_row": 57948,
+      "ord": 1,
+      "name": "footstep",
+      "ms": 743,
+      "s": 0.743,
+      "position": "[-36.069,-39.141,-6.999]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40089,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch_01",
+    "index": 8,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 556,
+    "monster": 418,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+    "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1666,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 416,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+    "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+    "clips": "[\"flinch_01\"]",
+    "death_clips": "[\"death_01\"]",
+    "death_unblock": 150,
+    "index": 8,
+    "indexes": "[8]",
+    "lengths": "[500]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder2Spectre": {
+  "monster_variety_row": 9549,
+  "monster_variety": {
+   "_row": 9549,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2Spectre",
+   "Name": "Molten Minotaur",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3090,
+   "GrantedEffectsKeys": "[407,414,7378,7384]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 18,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 419,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+   "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao",
+   "profile": 2114
+  },
+  "contact_clips": [
+   {
+    "_row": 40084,
+    "pool": "ChangeToStance2",
+    "pool_resolves_to_animation_row": {
+     "_row": 64,
+     "Id": "ChangeToStance2",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "rage_01",
+    "index": 10,
+    "length_ms": 2333,
+    "length_s": 2.333,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57944,
+      "ord": 0,
+      "name": "slam",
+      "ms": 1701,
+      "s": 1.701,
+      "position": "[-58.566,-97.762,0.0]",
+      "args": null
+     },
+     {
+      "_row": 57945,
+      "ord": 1,
+      "name": "slam",
+      "ms": 1767,
+      "s": 1.767,
+      "position": "[83.275,-101.653,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40085,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death_01",
+    "index": 7,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57946,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40086,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle_01",
+    "index": 9,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40087,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40088,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run_01",
+    "index": 13,
+    "length_ms": 1500,
+    "length_s": 1.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57947,
+      "ord": 0,
+      "name": "footstep",
+      "ms": 0,
+      "s": 0.0,
+      "position": "[36.047,-39.937,-7.31]",
+      "args": null
+     },
+     {
+      "_row": 57948,
+      "ord": 1,
+      "name": "footstep",
+      "ms": 743,
+      "s": 0.743,
+      "position": "[-36.069,-39.141,-6.999]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40089,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch_01",
+    "index": 8,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 557,
+    "monster": 419,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+    "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1666,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 417,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2Spectre",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+    "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+    "clips": "[\"flinch_01\"]",
+    "death_clips": "[\"death_01\"]",
+    "death_unblock": 150,
+    "index": 8,
+    "indexes": "[8]",
+    "lengths": "[500]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder2Uber": {
+  "monster_variety_row": 9550,
+  "monster_variety": {
+   "_row": 9550,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2Uber",
+   "Name": "Molten Minotaur",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3091,
+   "GrantedEffectsKeys": "[420,422,7378,7385]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 18,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 420,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+   "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao",
+   "profile": 2114
+  },
+  "contact_clips": [
+   {
+    "_row": 40084,
+    "pool": "ChangeToStance2",
+    "pool_resolves_to_animation_row": {
+     "_row": 64,
+     "Id": "ChangeToStance2",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "rage_01",
+    "index": 10,
+    "length_ms": 2333,
+    "length_s": 2.333,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57944,
+      "ord": 0,
+      "name": "slam",
+      "ms": 1701,
+      "s": 1.701,
+      "position": "[-58.566,-97.762,0.0]",
+      "args": null
+     },
+     {
+      "_row": 57945,
+      "ord": 1,
+      "name": "slam",
+      "ms": 1767,
+      "s": 1.767,
+      "position": "[83.275,-101.653,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40085,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death_01",
+    "index": 7,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57946,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40086,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle_01",
+    "index": 9,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40087,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40088,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run_01",
+    "index": 13,
+    "length_ms": 1500,
+    "length_s": 1.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57947,
+      "ord": 0,
+      "name": "footstep",
+      "ms": 0,
+      "s": 0.0,
+      "position": "[36.047,-39.937,-7.31]",
+      "args": null
+     },
+     {
+      "_row": 57948,
+      "ord": 1,
+      "name": "footstep",
+      "ms": 743,
+      "s": 0.743,
+      "position": "[-36.069,-39.141,-6.999]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40089,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch_01",
+    "index": 8,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 558,
+    "monster": 420,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+    "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1666,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 418,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2Uber",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.act",
+    "amd": "Art/Models/MONSTERS/VaalMonsters/VaalCultistBeast/rig.amd",
+    "clips": "[\"flinch_01\"]",
+    "death_clips": "[\"death_01\"]",
+    "death_unblock": 150,
+    "index": 8,
+    "indexes": "[8]",
+    "lengths": "[500]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder3": {
+  "monster_variety_row": 9551,
+  "monster_variety": {
+   "_row": 9551,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3",
+   "Name": "Molten Golem",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3092,
+   "GrantedEffectsKeys": "[407]",
+   "ModelSizeMultiplier": 130,
+   "MovementSpeed": 13,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 421,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act",
+   "amd": "Art/Models/MONSTERS/MaggotHusk/MaggotHusk/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao",
+   "profile": 2115
+  },
+  "contact_clips": [
+   {
+    "_row": 40090,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death_01",
+    "index": 4,
+    "length_ms": 1166,
+    "length_s": 1.166,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57949,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     },
+     {
+      "_row": 57950,
+      "ord": 1,
+      "name": "blaze",
+      "ms": 285,
+      "s": 0.285,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40091,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle_01",
+    "index": 23,
+    "length_ms": 2000,
+    "length_s": 2.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40092,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1333,
+    "length_s": 1.333,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40093,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "walk_01",
+    "index": 28,
+    "length_ms": 1266,
+    "length_s": 1.266,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40094,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch_small_01",
+    "index": 10,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 559,
+    "monster": 421,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act",
+    "amd": "Art/Models/MONSTERS/MaggotHusk/MaggotHusk/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1333,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 419,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act",
+    "amd": "Art/Models/MONSTERS/MaggotHusk/MaggotHusk/rig.amd",
+    "clips": "[\"flinch_small_01\"]",
+    "death_clips": "[\"death_01\"]",
+    "death_unblock": 150,
+    "index": 10,
+    "indexes": "[10]",
+    "lengths": "[500]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder3Spectre": {
+  "monster_variety_row": 9552,
+  "monster_variety": {
+   "_row": 9552,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3Spectre",
+   "Name": "Molten Golem",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3092,
+   "GrantedEffectsKeys": "[407]",
+   "ModelSizeMultiplier": 130,
+   "MovementSpeed": 13,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 422,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act",
+   "amd": "Art/Models/MONSTERS/MaggotHusk/MaggotHusk/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao",
+   "profile": 2115
+  },
+  "contact_clips": [
+   {
+    "_row": 40090,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death_01",
+    "index": 4,
+    "length_ms": 1166,
+    "length_s": 1.166,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 2,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57949,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     },
+     {
+      "_row": 57950,
+      "ord": 1,
+      "name": "blaze",
+      "ms": 285,
+      "s": 0.285,
+      "position": null,
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40091,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle_01",
+    "index": 23,
+    "length_ms": 2000,
+    "length_s": 2.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40092,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1333,
+    "length_s": 1.333,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40093,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "walk_01",
+    "index": 28,
+    "length_ms": 1266,
+    "length_s": 1.266,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40094,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch_small_01",
+    "index": 10,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 560,
+    "monster": 422,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act",
+    "amd": "Art/Models/MONSTERS/MaggotHusk/MaggotHusk/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1333,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 420,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3Spectre",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.act",
+    "amd": "Art/Models/MONSTERS/MaggotHusk/MaggotHusk/rig.amd",
+    "clips": "[\"flinch_small_01\"]",
+    "death_clips": "[\"death_01\"]",
+    "death_unblock": 150,
+    "index": 10,
+    "indexes": "[10]",
+    "lengths": "[500]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder4": {
+  "monster_variety_row": 9553,
+  "monster_variety": {
+   "_row": 9553,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4",
+   "Name": "Molten Wretch",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3093,
+   "GrantedEffectsKeys": "[407]",
+   "ModelSizeMultiplier": 125,
+   "MovementSpeed": 40,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 423,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act",
+   "amd": "Art/Models/MONSTERS/CityStalkers/Male/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao",
+   "profile": 2116
+  },
+  "contact_clips": [
+   {
+    "_row": 40095,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death",
+    "index": 7,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57951,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40096,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death1",
+    "index": 8,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57952,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40097,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death2",
+    "index": 9,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57953,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40098,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death3",
+    "index": 10,
+    "length_ms": 1266,
+    "length_s": 1.266,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57954,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40099,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death4",
+    "index": 11,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57955,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40100,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle",
+    "index": 15,
+    "length_ms": 3866,
+    "length_s": 3.866,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40101,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack1",
+    "index": 0,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 466,
+    "contact_column_s": 0.466,
+    "budget": null,
+    "weight": 1,
+    "position": "[-2.89977,-86.191,-117.759]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 57956,
+      "ord": 0,
+      "name": "contact",
+      "ms": 466,
+      "s": 0.466,
+      "position": "[-2.9,-86.191,-117.759]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.466
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40102,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run2",
+    "index": 20,
+    "length_ms": 700,
+    "length_s": 0.7,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40103,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch",
+    "index": 13,
+    "length_ms": 833,
+    "length_s": 0.833,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 561,
+    "monster": 423,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act",
+    "amd": "Art/Models/MONSTERS/CityStalkers/Male/rig.amd",
+    "animation": "attack1",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": 466,
+    "index": 0,
+    "length": 1000,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 421,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act",
+    "amd": "Art/Models/MONSTERS/CityStalkers/Male/rig.amd",
+    "clips": "[\"flinch\"]",
+    "death_clips": "[\"death\",\"death1\",\"death2\",\"death3\",\"death4\"]",
+    "death_unblock": 150,
+    "index": 13,
+    "indexes": "[13]",
+    "lengths": "[833]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingFodder4Spectre": {
+  "monster_variety_row": 9554,
+  "monster_variety": {
+   "_row": 9554,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4Spectre",
+   "Name": "Molten Wretch",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3093,
+   "GrantedEffectsKeys": "[407]",
+   "ModelSizeMultiplier": 125,
+   "MovementSpeed": 40,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 424,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act",
+   "amd": "Art/Models/MONSTERS/CityStalkers/Male/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao",
+   "profile": 2116
+  },
+  "contact_clips": [
+   {
+    "_row": 40095,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death",
+    "index": 7,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57951,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40096,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death1",
+    "index": 8,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57952,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40097,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death2",
+    "index": 9,
+    "length_ms": 1666,
+    "length_s": 1.666,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57953,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40098,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death3",
+    "index": 10,
+    "length_ms": 1266,
+    "length_s": 1.266,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57954,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40099,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death4",
+    "index": 11,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57955,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40100,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle",
+    "index": 15,
+    "length_ms": 3866,
+    "length_s": 3.866,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40101,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack1",
+    "index": 0,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 466,
+    "contact_column_s": 0.466,
+    "budget": null,
+    "weight": 1,
+    "position": "[-2.89977,-86.191,-117.759]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 57956,
+      "ord": 0,
+      "name": "contact",
+      "ms": 466,
+      "s": 0.466,
+      "position": "[-2.9,-86.191,-117.759]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.466
+    ],
+    "frames": []
+   },
+   {
+    "_row": 40102,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run2",
+    "index": 20,
+    "length_ms": 700,
+    "length_s": 0.7,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40103,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch",
+    "index": 13,
+    "length_ms": 833,
+    "length_s": 0.833,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 562,
+    "monster": 424,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act",
+    "amd": "Art/Models/MONSTERS/CityStalkers/Male/rig.amd",
+    "animation": "attack1",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": 466,
+    "index": 0,
+    "length": 1000,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 422,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4Spectre",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.act",
+    "amd": "Art/Models/MONSTERS/CityStalkers/Male/rig.amd",
+    "clips": "[\"flinch\"]",
+    "death_clips": "[\"death\",\"death1\",\"death2\",\"death3\",\"death4\"]",
+    "death_unblock": 150,
+    "index": 13,
+    "indexes": "[13]",
+    "lengths": "[833]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingPhantasm": {
+  "monster_variety_row": 9555,
+  "monster_variety": {
+   "_row": 9555,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm",
+   "Name": "Molten Phantasm",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 3094,
+   "GrantedEffectsKeys": "[407]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 32,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 425,
+   "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.act",
+   "amd": "Art/Models/MONSTERS/MinionOnKill/rig.amd",
+   "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.ao",
+   "profile": 2117
+  },
+  "contact_clips": [
+   {
+    "_row": 40104,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "death",
+    "index": 2,
+    "length_ms": 1500,
+    "length_s": 1.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 1,
+    "contact_event_count": 0,
+    "events": [
+     {
+      "_row": 57957,
+      "ord": 0,
+      "name": "remove_collidability",
+      "ms": 150,
+      "s": 0.15,
+      "position": "[0.0,0.0,0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40105,
+    "pool": "Emerge",
+    "pool_resolves_to_animation_row": {
+     "_row": 43,
+     "Id": "Emerge",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "possess_01",
+    "index": 10,
+    "length_ms": 454,
+    "length_s": 0.454,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40106,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle",
+    "index": 6,
+    "length_ms": 4000,
+    "length_s": 4.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40107,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "attack_01",
+    "index": 0,
+    "length_ms": 1166,
+    "length_s": 1.166,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40108,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "run",
+    "index": 7,
+    "length_ms": 2000,
+    "length_s": 2.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40109,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch",
+    "index": 5,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 563,
+    "monster": 425,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.act",
+    "amd": "Art/Models/MONSTERS/MinionOnKill/rig.amd",
+    "animation": "attack_01",
+    "ao": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 0,
+    "length": 1166,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 423,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm",
+    "act": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.act",
+    "amd": "Art/Models/MONSTERS/MinionOnKill/rig.amd",
+    "clips": "[\"flinch\"]",
+    "death_clips": "[\"death\"]",
+    "death_unblock": 150,
+    "index": 5,
+    "indexes": "[5]",
+    "lengths": "[500]",
+    "emerge_clip": null,
+    "emerge_index": null,
+    "emerge_length": null,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_CleansingPhantasmPossessionDemon": {
+  "monster_variety_row": 9556,
+  "monster_variety": {
+   "_row": 9556,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasmPossessionDemon",
+   "Name": "Daemon",
+   "ACTFiles": "[\"Metadata/Monsters/Daemon/Daemon.act\"]",
+   "AOFiles": "[\"Metadata/Monsters/Daemon/Daemon.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 1155,
+   "GrantedEffectsKeys": "[12190,12189,12188]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 8,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 426,
+   "act": "Metadata/Monsters/Daemon/Daemon.act",
+   "amd": "Art/Models/Effects/totems/rig.amd",
+   "ao": "Metadata/Monsters/Daemon/Daemon.ao",
+   "profile": 57
+  },
+  "contact_clips": [
+   {
+    "_row": 1000,
+    "pool": "BlastRain",
+    "pool_resolves_to_animation_row": {
+     "_row": 54,
+     "Id": "BlastRain",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 869,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1001,
+    "pool": "Block",
+    "pool_resolves_to_animation_row": {
+     "_row": 46,
+     "Id": "Block",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch",
+    "index": 14,
+    "length_ms": 733,
+    "length_s": 0.733,
+    "length_s_derived": true,
+    "contact_column_ms": 399,
+    "contact_column_s": 0.399,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-0.0]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 870,
+      "ord": 0,
+      "name": "contact",
+      "ms": 399,
+      "s": 0.399,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.399
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1002,
+    "pool": "CastFast",
+    "pool_resolves_to_animation_row": {
+     "_row": 91,
+     "Id": "CastFast",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast_fast",
+    "index": 3,
+    "length_ms": 200,
+    "length_s": 0.2,
+    "length_s_derived": true,
+    "contact_column_ms": 66,
+    "contact_column_s": 0.066,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 871,
+      "ord": 0,
+      "name": "contact",
+      "ms": 66,
+      "s": 0.066,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.066
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1003,
+    "pool": "Channel",
+    "pool_resolves_to_animation_row": {
+     "_row": 71,
+     "Id": "Channel",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "channel",
+    "index": 4,
+    "length_ms": 233,
+    "length_s": 0.233,
+    "length_s_derived": true,
+    "contact_column_ms": 66,
+    "contact_column_s": 0.066,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 872,
+      "ord": 0,
+      "name": "contact",
+      "ms": 66,
+      "s": 0.066,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.066
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1004,
+    "pool": "ChannelEnd",
+    "pool_resolves_to_animation_row": {
+     "_row": 92,
+     "Id": "ChannelEnd",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "channelend",
+    "index": 8,
+    "length_ms": 166,
+    "length_s": 0.166,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1005,
+    "pool": "ChannelUnleash",
+    "pool_resolves_to_animation_row": {
+     "_row": 93,
+     "Id": "ChannelUnleash",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "channel_unleash",
+    "index": 5,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1006,
+    "pool": "Cyclone",
+    "pool_resolves_to_animation_row": {
+     "_row": 73,
+     "Id": "Cyclone",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "passive",
+    "index": 16,
+    "length_ms": 1541,
+    "length_s": 1.541,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1007,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "submerge",
+    "index": 21,
+    "length_ms": 1416,
+    "length_s": 1.416,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1008,
+    "pool": "DoubleSlash",
+    "pool_resolves_to_animation_row": {
+     "_row": 16,
+     "Id": "DoubleSlash",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "pulse",
+    "index": 17,
+    "length_ms": 4000,
+    "length_s": 4.0,
+    "length_s_derived": true,
+    "contact_column_ms": 33,
+    "contact_column_s": 0.033,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-0.0]",
+    "event_count": 11,
+    "contact_event_count": 11,
+    "events": [
+     {
+      "_row": 873,
+      "ord": 0,
+      "name": "contact",
+      "ms": 33,
+      "s": 0.033,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 874,
+      "ord": 1,
+      "name": "contact",
+      "ms": 1333,
+      "s": 1.333,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 875,
+      "ord": 2,
+      "name": "contact",
+      "ms": 2333,
+      "s": 2.333,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 876,
+      "ord": 3,
+      "name": "contact",
+      "ms": 3000,
+      "s": 3.0,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 877,
+      "ord": 4,
+      "name": "contact",
+      "ms": 3333,
+      "s": 3.333,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 878,
+      "ord": 5,
+      "name": "contact",
+      "ms": 3533,
+      "s": 3.533,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 879,
+      "ord": 6,
+      "name": "contact",
+      "ms": 3700,
+      "s": 3.7,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 880,
+      "ord": 7,
+      "name": "contact",
+      "ms": 3833,
+      "s": 3.833,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 881,
+      "ord": 8,
+      "name": "contact",
+      "ms": 3933,
+      "s": 3.933,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 882,
+      "ord": 9,
+      "name": "contact",
+      "ms": 3966,
+      "s": 3.966,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 883,
+      "ord": 10,
+      "name": "contact",
+      "ms": 4000,
+      "s": 4.0,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.033,
+     1.333,
+     2.333,
+     3.0,
+     3.333,
+     3.533,
+     3.7,
+     3.833,
+     3.933,
+     3.966,
+     4.0
+    ],
+    "frames": [
+     {
+      "_row": 36,
+      "ord": 0,
+      "ms": 33,
+      "s": 0.033,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 37,
+      "ord": 1,
+      "ms": 1333,
+      "s": 1.333,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 38,
+      "ord": 2,
+      "ms": 2333,
+      "s": 2.333,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 39,
+      "ord": 3,
+      "ms": 3000,
+      "s": 3.0,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 40,
+      "ord": 4,
+      "ms": 3333,
+      "s": 3.333,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 41,
+      "ord": 5,
+      "ms": 3533,
+      "s": 3.533,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 42,
+      "ord": 6,
+      "ms": 3700,
+      "s": 3.7,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 43,
+      "ord": 7,
+      "ms": 3833,
+      "s": 3.833,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 44,
+      "ord": 8,
+      "ms": 3933,
+      "s": 3.933,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 45,
+      "ord": 9,
+      "ms": 3966,
+      "s": 3.966,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 46,
+      "ord": 10,
+      "ms": 4000,
+      "s": 4.0,
+      "position": "[0.0,-0.0,-0.0]"
+     }
+    ]
+   },
+   {
+    "_row": 1009,
+    "pool": "Emerge",
+    "pool_resolves_to_animation_row": {
+     "_row": 43,
+     "Id": "Emerge",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "emerge",
+    "index": 13,
+    "length_ms": 633,
+    "length_s": 0.633,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1010,
+    "pool": "Frenzy",
+    "pool_resolves_to_animation_row": {
+     "_row": 58,
+     "Id": "Frenzy",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 59,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 884,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1011,
+    "pool": "GroundSlam",
+    "pool_resolves_to_animation_row": {
+     "_row": 13,
+     "Id": "GroundSlam",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 104,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 885,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1012,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "passive",
+    "index": 16,
+    "length_ms": 1541,
+    "length_s": 1.541,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1013,
+    "pool": "IncreasingPulses",
+    "pool_resolves_to_animation_row": {
+     "_row": 89,
+     "Id": "IncreasingPulses",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "pulse",
+    "index": 17,
+    "length_ms": 4000,
+    "length_s": 4.0,
+    "length_s_derived": true,
+    "contact_column_ms": 33,
+    "contact_column_s": 0.033,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-0.0]",
+    "event_count": 11,
+    "contact_event_count": 11,
+    "events": [
+     {
+      "_row": 886,
+      "ord": 0,
+      "name": "contact",
+      "ms": 33,
+      "s": 0.033,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 887,
+      "ord": 1,
+      "name": "contact",
+      "ms": 1333,
+      "s": 1.333,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 888,
+      "ord": 2,
+      "name": "contact",
+      "ms": 2333,
+      "s": 2.333,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 889,
+      "ord": 3,
+      "name": "contact",
+      "ms": 3000,
+      "s": 3.0,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 890,
+      "ord": 4,
+      "name": "contact",
+      "ms": 3333,
+      "s": 3.333,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 891,
+      "ord": 5,
+      "name": "contact",
+      "ms": 3533,
+      "s": 3.533,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 892,
+      "ord": 6,
+      "name": "contact",
+      "ms": 3700,
+      "s": 3.7,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 893,
+      "ord": 7,
+      "name": "contact",
+      "ms": 3833,
+      "s": 3.833,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 894,
+      "ord": 8,
+      "name": "contact",
+      "ms": 3933,
+      "s": 3.933,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 895,
+      "ord": 9,
+      "name": "contact",
+      "ms": 3966,
+      "s": 3.966,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     },
+     {
+      "_row": 896,
+      "ord": 10,
+      "name": "contact",
+      "ms": 4000,
+      "s": 4.0,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.033,
+     1.333,
+     2.333,
+     3.0,
+     3.333,
+     3.533,
+     3.7,
+     3.833,
+     3.933,
+     3.966,
+     4.0
+    ],
+    "frames": [
+     {
+      "_row": 47,
+      "ord": 0,
+      "ms": 33,
+      "s": 0.033,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 48,
+      "ord": 1,
+      "ms": 1333,
+      "s": 1.333,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 49,
+      "ord": 2,
+      "ms": 2333,
+      "s": 2.333,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 50,
+      "ord": 3,
+      "ms": 3000,
+      "s": 3.0,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 51,
+      "ord": 4,
+      "ms": 3333,
+      "s": 3.333,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 52,
+      "ord": 5,
+      "ms": 3533,
+      "s": 3.533,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 53,
+      "ord": 6,
+      "ms": 3700,
+      "s": 3.7,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 54,
+      "ord": 7,
+      "ms": 3833,
+      "s": 3.833,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 55,
+      "ord": 8,
+      "ms": 3933,
+      "s": 3.933,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 56,
+      "ord": 9,
+      "ms": 3966,
+      "s": 3.966,
+      "position": "[0.0,-0.0,-0.0]"
+     },
+     {
+      "_row": 57,
+      "ord": 10,
+      "ms": 4000,
+      "s": 4.0,
+      "position": "[0.0,-0.0,-0.0]"
+     }
+    ]
+   },
+   {
+    "_row": 1014,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 897,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1015,
+    "pool": "OffFrenzy",
+    "pool_resolves_to_animation_row": {
+     "_row": 59,
+     "Id": "OffFrenzy",
+     "Mainhand_AnimationKey": 58,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 898,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1016,
+    "pool": "OffMelee",
+    "pool_resolves_to_animation_row": {
+     "_row": 3,
+     "Id": "OffMelee",
+     "Mainhand_AnimationKey": 1,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 899,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1017,
+    "pool": "OffPowerShot",
+    "pool_resolves_to_animation_row": {
+     "_row": 61,
+     "Id": "OffPowerShot",
+     "Mainhand_AnimationKey": 60,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 900,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1018,
+    "pool": "PowerShot",
+    "pool_resolves_to_animation_row": {
+     "_row": 60,
+     "Id": "PowerShot",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 61,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 901,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1019,
+    "pool": "Puncture",
+    "pool_resolves_to_animation_row": {
+     "_row": 82,
+     "Id": "Puncture",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 83,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 902,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1020,
+    "pool": "RainOfArrows",
+    "pool_resolves_to_animation_row": {
+     "_row": 53,
+     "Id": "RainOfArrows",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 903,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1021,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "passive",
+    "index": 16,
+    "length_ms": 1541,
+    "length_s": 1.541,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1022,
+    "pool": "ShadowProjectiles",
+    "pool_resolves_to_animation_row": {
+     "_row": 67,
+     "Id": "ShadowProjectiles",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 904,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1023,
+    "pool": "Snipe",
+    "pool_resolves_to_animation_row": {
+     "_row": 45,
+     "Id": "Snipe",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 905,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1024,
+    "pool": "SpectralThrow",
+    "pool_resolves_to_animation_row": {
+     "_row": 95,
+     "Id": "SpectralThrow",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 96,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 906,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1025,
+    "pool": "SpectralThrowOff",
+    "pool_resolves_to_animation_row": {
+     "_row": 96,
+     "Id": "SpectralThrowOff",
+     "Mainhand_AnimationKey": 95,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 907,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1026,
+    "pool": "SpellAreaOfEffect",
+    "pool_resolves_to_animation_row": {
+     "_row": 22,
+     "Id": "SpellAreaOfEffect",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 908,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1027,
+    "pool": "SpellAreaOfEffectChaos",
+    "pool_resolves_to_animation_row": {
+     "_row": 35,
+     "Id": "SpellAreaOfEffectChaos",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 909,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1028,
+    "pool": "SpellAreaOfEffectCold",
+    "pool_resolves_to_animation_row": {
+     "_row": 33,
+     "Id": "SpellAreaOfEffectCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 910,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1029,
+    "pool": "SpellAreaOfEffectFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 32,
+     "Id": "SpellAreaOfEffectFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 911,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1030,
+    "pool": "SpellAreaOfEffectLightning",
+    "pool_resolves_to_animation_row": {
+     "_row": 34,
+     "Id": "SpellAreaOfEffectLightning",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 912,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1031,
+    "pool": "SpellBuff",
+    "pool_resolves_to_animation_row": {
+     "_row": 23,
+     "Id": "SpellBuff",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 913,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1032,
+    "pool": "SpellBuffChaos",
+    "pool_resolves_to_animation_row": {
+     "_row": 39,
+     "Id": "SpellBuffChaos",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 914,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1033,
+    "pool": "SpellBuffCold",
+    "pool_resolves_to_animation_row": {
+     "_row": 37,
+     "Id": "SpellBuffCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 915,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1034,
+    "pool": "SpellBuffFast",
+    "pool_resolves_to_animation_row": {
+     "_row": 88,
+     "Id": "SpellBuffFast",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 916,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1035,
+    "pool": "SpellBuffFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 36,
+     "Id": "SpellBuffFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 917,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1036,
+    "pool": "SpellBuffLightning",
+    "pool_resolves_to_animation_row": {
+     "_row": 38,
+     "Id": "SpellBuffLightning",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 918,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1037,
+    "pool": "SpellProjectile",
+    "pool_resolves_to_animation_row": {
+     "_row": 20,
+     "Id": "SpellProjectile",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16339,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 919,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1038,
+    "pool": "SpellProjectileChaos",
+    "pool_resolves_to_animation_row": {
+     "_row": 27,
+     "Id": "SpellProjectileChaos",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 920,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1039,
+    "pool": "SpellProjectileCold",
+    "pool_resolves_to_animation_row": {
+     "_row": 25,
+     "Id": "SpellProjectileCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 921,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1040,
+    "pool": "SpellProjectileFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 24,
+     "Id": "SpellProjectileFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 922,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1041,
+    "pool": "SpellProjectileLightning",
+    "pool_resolves_to_animation_row": {
+     "_row": 26,
+     "Id": "SpellProjectileLightning",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 923,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1042,
+    "pool": "SpellProjectileUpward",
+    "pool_resolves_to_animation_row": {
+     "_row": 21,
+     "Id": "SpellProjectileUpward",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 924,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1043,
+    "pool": "SpellProjectileUpwardChaos",
+    "pool_resolves_to_animation_row": {
+     "_row": 31,
+     "Id": "SpellProjectileUpwardChaos",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 925,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1044,
+    "pool": "SpellProjectileUpwardCold",
+    "pool_resolves_to_animation_row": {
+     "_row": 29,
+     "Id": "SpellProjectileUpwardCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 926,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1045,
+    "pool": "SpellProjectileUpwardFire",
+    "pool_resolves_to_animation_row": {
+     "_row": 28,
+     "Id": "SpellProjectileUpwardFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 927,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1046,
+    "pool": "SpellProjectileUpwardLightning",
+    "pool_resolves_to_animation_row": {
+     "_row": 30,
+     "Id": "SpellProjectileUpwardLightning",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 928,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1047,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "flinch",
+    "index": 14,
+    "length_ms": 733,
+    "length_s": 0.733,
+    "length_s_derived": true,
+    "contact_column_ms": 399,
+    "contact_column_s": 0.399,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-0.0]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 929,
+      "ord": 0,
+      "name": "contact",
+      "ms": 399,
+      "s": 0.399,
+      "position": "[0.0,-0.0,-0.0]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.399
+    ],
+    "frames": []
+   },
+   {
+    "_row": 1048,
+    "pool": "Taunt",
+    "pool_resolves_to_animation_row": {
+     "_row": 62,
+     "Id": "Taunt",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "passive",
+    "index": 16,
+    "length_ms": 1541,
+    "length_s": 1.541,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 1049,
+    "pool": "Throw",
+    "pool_resolves_to_animation_row": {
+     "_row": 40,
+     "Id": "Throw",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 99,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "cast",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": 400,
+    "contact_column_s": 0.4,
+    "budget": null,
+    "weight": 1,
+    "position": "[0.0,-0.0,-132.159]",
+    "event_count": 1,
+    "contact_event_count": 1,
+    "events": [
+     {
+      "_row": 930,
+      "ord": 0,
+      "name": "contact",
+      "ms": 400,
+      "s": 0.4,
+      "position": "[0.0,-0.0,-132.159]",
+      "args": null
+     }
+    ],
+    "contact_times_s": [
+     0.4
+    ],
+    "frames": []
+   }
+  ],
+  "stance_clips": [
+   {
+    "_row": 16463,
+    "pool": "BlastRain",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 54,
+     "Id": "BlastRain",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16464,
+    "pool": "CastFast",
+    "ord": 0,
+    "animation": "cast_fast",
+    "contact": 66,
+    "contacts": [
+     66
+    ],
+    "index": 3,
+    "length": 200,
+    "contact_times_s": [
+     0.066
+    ],
+    "length_s": 0.2,
+    "pool_resolves_to_animation_row": {
+     "_row": 91,
+     "Id": "CastFast",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16465,
+    "pool": "Frenzy",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 58,
+     "Id": "Frenzy",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 59,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16466,
+    "pool": "GroundSlam",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 13,
+     "Id": "GroundSlam",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 104,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16467,
+    "pool": "Melee",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16468,
+    "pool": "Puncture",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 82,
+     "Id": "Puncture",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 83,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16469,
+    "pool": "RainOfArrows",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 53,
+     "Id": "RainOfArrows",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16470,
+    "pool": "ShadowProjectiles",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 67,
+     "Id": "ShadowProjectiles",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16471,
+    "pool": "Snipe",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 45,
+     "Id": "Snipe",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16472,
+    "pool": "SpellAreaOfEffect",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 22,
+     "Id": "SpellAreaOfEffect",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16473,
+    "pool": "SpellAreaOfEffectChaos",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 35,
+     "Id": "SpellAreaOfEffectChaos",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16474,
+    "pool": "SpellAreaOfEffectCold",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 33,
+     "Id": "SpellAreaOfEffectCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16475,
+    "pool": "SpellAreaOfEffectFire",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 32,
+     "Id": "SpellAreaOfEffectFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16476,
+    "pool": "SpellAreaOfEffectLightning",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 34,
+     "Id": "SpellAreaOfEffectLightning",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16477,
+    "pool": "SpellBuff",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 23,
+     "Id": "SpellBuff",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16478,
+    "pool": "SpellBuffCold",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 37,
+     "Id": "SpellBuffCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16479,
+    "pool": "SpellBuffFast",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 88,
+     "Id": "SpellBuffFast",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16480,
+    "pool": "SpellBuffFire",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 36,
+     "Id": "SpellBuffFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16481,
+    "pool": "SpellProjectile",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 20,
+     "Id": "SpellProjectile",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16339,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16482,
+    "pool": "SpellProjectileChaos",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 27,
+     "Id": "SpellProjectileChaos",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16483,
+    "pool": "SpellProjectileCold",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 25,
+     "Id": "SpellProjectileCold",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16484,
+    "pool": "SpellProjectileFire",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 24,
+     "Id": "SpellProjectileFire",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16485,
+    "pool": "SpellProjectileLightning",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 26,
+     "Id": "SpellProjectileLightning",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   },
+   {
+    "_row": 16486,
+    "pool": "Throw",
+    "ord": 0,
+    "animation": "cast",
+    "contact": 400,
+    "contacts": [
+     400
+    ],
+    "index": 2,
+    "length": 1000,
+    "contact_times_s": [
+     0.4
+    ],
+    "length_s": 1.0,
+    "pool_resolves_to_animation_row": {
+     "_row": 40,
+     "Id": "Throw",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 99,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    }
+   }
+  ],
+  "melee_clocks": [
+   {
+    "_row": 564,
+    "monster": 426,
+    "ord": 0,
+    "act": "Metadata/Monsters/Daemon/Daemon.act",
+    "amd": "Art/Models/Effects/totems/rig.amd",
+    "animation": "cast",
+    "ao": "Metadata/Monsters/Daemon/Daemon.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": 400,
+    "index": 2,
+    "length": 1000,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 424,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasmPossessionDemon",
+    "act": "Metadata/Monsters/Daemon/Daemon.act",
+    "amd": "Art/Models/Effects/totems/rig.amd",
+    "clips": "[\"flinch\"]",
+    "death_clips": "[\"submerge\"]",
+    "death_unblock": null,
+    "index": 14,
+    "indexes": "[14]",
+    "lengths": "[733]",
+    "emerge_clip": "emerge",
+    "emerge_index": 13,
+    "emerge_length": 633,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "minions_ConsumePhantasmGroundDaemon": {
+  "monster_variety_row": 9571,
+  "monster_variety": {
+   "_row": 9571,
+   "Id": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/ConsumePhantasmGroundDaemon",
+   "Name": "Daemon",
+   "ACTFiles": "[\"Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasmDaemon.act\"]",
+   "AOFiles": "[\"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Touching_Tentacle_Orb/sml_portal.ao\"]",
+   "Stance": "",
+   "MonsterTypesKey": 1155,
+   "GrantedEffectsKeys": "[12191]",
+   "ModelSizeMultiplier": 100,
+   "MovementSpeed": 8,
+   "BossHealthBar": 0
+  },
+  "contacts_row": {
+   "_row": 427,
+   "act": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasmDaemon.act",
+   "amd": "Art/particles/monster_particles/AtlasofWorldsBosses/Touching_Tentacle_Orb/mb/sml_portal/rig.amd",
+   "ao": "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Touching_Tentacle_Orb/sml_portal.ao",
+   "profile": 2123
+  },
+  "contact_clips": [
+   {
+    "_row": 40162,
+    "pool": "Death",
+    "pool_resolves_to_animation_row": {
+     "_row": 6,
+     "Id": "Death",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "vanish",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40163,
+    "pool": "Emerge",
+    "pool_resolves_to_animation_row": {
+     "_row": 43,
+     "Id": "Emerge",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "emerge",
+    "index": 0,
+    "length_ms": 500,
+    "length_s": 0.5,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40164,
+    "pool": "Idle",
+    "pool_resolves_to_animation_row": {
+     "_row": 0,
+     "Id": "Idle",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle",
+    "index": 1,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40165,
+    "pool": "Melee",
+    "pool_resolves_to_animation_row": {
+     "_row": 1,
+     "Id": "Melee",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": 3,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "vanish",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40166,
+    "pool": "Run",
+    "pool_resolves_to_animation_row": {
+     "_row": 4,
+     "Id": "Run",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": 16644,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "idle",
+    "index": 1,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40167,
+    "pool": "SpellAreaOfEffect",
+    "pool_resolves_to_animation_row": {
+     "_row": 22,
+     "Id": "SpellAreaOfEffect",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "vanish",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   },
+   {
+    "_row": 40168,
+    "pool": "TakeHit",
+    "pool_resolves_to_animation_row": {
+     "_row": 5,
+     "Id": "TakeHit",
+     "Mainhand_AnimationKey": null,
+     "Offhand_AnimationKey": null,
+     "Stat": null,
+     "__col8": null,
+     "__col10": null
+    },
+    "animation": "vanish",
+    "index": 2,
+    "length_ms": 1000,
+    "length_s": 1.0,
+    "length_s_derived": true,
+    "contact_column_ms": null,
+    "contact_column_s": null,
+    "budget": null,
+    "weight": 1,
+    "position": null,
+    "event_count": 0,
+    "contact_event_count": 0,
+    "events": [],
+    "contact_times_s": [],
+    "frames": []
+   }
+  ],
+  "stance_clips": [],
+  "melee_clocks": [
+   {
+    "_row": 565,
+    "monster": 427,
+    "ord": 0,
+    "act": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasmDaemon.act",
+    "amd": "Art/particles/monster_particles/AtlasofWorldsBosses/Touching_Tentacle_Orb/mb/sml_portal/rig.amd",
+    "animation": "vanish",
+    "ao": "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Touching_Tentacle_Orb/sml_portal.ao",
+    "budget": null,
+    "clock": 1,
+    "contact": null,
+    "index": 2,
+    "length": 1000,
+    "slow_begin": null,
+    "slow_end": null
+   }
+  ],
+  "takehit": [
+   {
+    "_row": 425,
+    "variety": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/ConsumePhantasmGroundDaemon",
+    "act": "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasmDaemon.act",
+    "amd": "Art/particles/monster_particles/AtlasofWorldsBosses/Touching_Tentacle_Orb/mb/sml_portal/rig.amd",
+    "clips": "[\"vanish\"]",
+    "death_clips": "[\"vanish\"]",
+    "death_unblock": null,
+    "index": 2,
+    "indexes": "[2]",
+    "lengths": "[1000]",
+    "emerge_clip": "emerge",
+    "emerge_index": 0,
+    "emerge_length": 500,
+    "death_unblockByKind_DeathFromDegen": null
+   }
+  ]
+ },
+ "granted_effects": [
+  {
+   "_row": 422,
+   "Id": "MeleeAtAnimationSpeedFireUnique",
+   "IsSupport": 0,
+   "CastTime": 1000,
+   "ActiveSkill": 108,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 435,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 108,
+    "Id": "melee",
+    "DisplayedName": "Default Attack",
+    "ActionType": 47,
+    "action_type": {
+     "_row": 47,
+     "Id": "Melee",
+     "HASH16": 45448
+    }
+   },
+   "CastTime_s_derived": 1.0
+  },
+  {
+   "_row": 3628,
+   "Id": "SSMUberExarchMinotaur",
+   "IsSupport": 0,
+   "CastTime": 1000,
+   "ActiveSkill": 500,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 3637,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 500,
+    "Id": "summon_specific_monsters_on_target",
+    "DisplayedName": "",
+    "ActionType": 292,
+    "action_type": {
+     "_row": 292,
+     "Id": "SummonSpecificMonsters",
+     "HASH16": 50489
+    }
+   },
+   "CastTime_s_derived": 1.0
+  },
+  {
+   "_row": 4563,
+   "Id": "MMSCleansingBossBugBarrage",
+   "IsSupport": 0,
+   "CastTime": 1000,
+   "ActiveSkill": 536,
+   "Animation": null,
+   "SkillID": 198,
+   "StatSet1": 4572,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 536,
+    "Id": "monster_mortar",
+    "DisplayedName": "",
+    "ActionType": 312,
+    "action_type": {
+     "_row": 312,
+     "Id": "MonsterMortar",
+     "HASH16": 35572
+    }
+   },
+   "CastTime_s_derived": 1.0
+  },
+  {
+   "_row": 7372,
+   "Id": "GACleansingBossDashSlash",
+   "IsSupport": 0,
+   "CastTime": 1000,
+   "ActiveSkill": 1241,
+   "Animation": null,
+   "SkillID": 916,
+   "StatSet1": 7377,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1241,
+    "Id": "geometry_attack",
+    "DisplayedName": "",
+    "ActionType": 806,
+    "action_type": {
+     "_row": 806,
+     "Id": "GeometryAttack",
+     "HASH16": 55741
+    }
+   },
+   "CastTime_s_derived": 1.0
+  },
+  {
+   "_row": 7396,
+   "Id": "GSCleansingBossLanternExplosion",
+   "IsSupport": 0,
+   "CastTime": 1000,
+   "ActiveSkill": 1242,
+   "Animation": null,
+   "SkillID": 939,
+   "StatSet1": 7401,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1242,
+    "Id": "geometry_spell",
+    "DisplayedName": "",
+    "ActionType": 807,
+    "action_type": {
+     "_row": 807,
+     "Id": "GeometrySpell",
+     "HASH16": 52470
+    }
+   },
+   "CastTime_s_derived": 1.0
+  },
+  {
+   "_row": 7397,
+   "Id": "GSCleansingBossLanternExplosionUber",
+   "IsSupport": 0,
+   "CastTime": 1000,
+   "ActiveSkill": 1242,
+   "Animation": null,
+   "SkillID": 949,
+   "StatSet1": 7402,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1242,
+    "Id": "geometry_spell",
+    "DisplayedName": "",
+    "ActionType": 807,
+    "action_type": {
+     "_row": 807,
+     "Id": "GeometrySpell",
+     "HASH16": 52470
+    }
+   },
+   "CastTime_s_derived": 1.0
+  },
+  {
+   "_row": 8250,
+   "Id": "EASCleansingBossBugBarrage",
+   "IsSupport": 0,
+   "CastTime": 4000,
+   "ActiveSkill": 1130,
+   "Animation": 24,
+   "SkillID": 0,
+   "StatSet1": 8242,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1130,
+    "Id": "empty_action_spell",
+    "DisplayedName": "",
+    "ActionType": 732,
+    "action_type": {
+     "_row": 732,
+     "Id": "EmptyActionSpell",
+     "HASH16": 18594
+    }
+   },
+   "animation_state": {
+    "_row": 24,
+    "Id": "SpellProjectileFire"
+   },
+   "clips_in_profile_2129": [
+    {
+     "_row": 40247,
+     "animation": "bug_barrage_01",
+     "index": 2,
+     "length": 4000,
+     "contact": 1500
+    }
+   ],
+   "CastTime_s_derived": 4.0
+  },
+  {
+   "_row": 8251,
+   "Id": "EASCleansingBossMurderLantern",
+   "IsSupport": 0,
+   "CastTime": 6000,
+   "ActiveSkill": 1130,
+   "Animation": 32,
+   "SkillID": 0,
+   "StatSet1": 8243,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1130,
+    "Id": "empty_action_spell",
+    "DisplayedName": "",
+    "ActionType": 732,
+    "action_type": {
+     "_row": 732,
+     "Id": "EmptyActionSpell",
+     "HASH16": 18594
+    }
+   },
+   "animation_state": {
+    "_row": 32,
+    "Id": "SpellAreaOfEffectFire"
+   },
+   "clips_in_profile_2129": [
+    {
+     "_row": 40246,
+     "animation": "lantern_01",
+     "index": 10,
+     "length": 6000,
+     "contact": 5112
+    }
+   ],
+   "CastTime_s_derived": 6.0
+  },
+  {
+   "_row": 10553,
+   "Id": "DTTCleansingBossDashSlash",
+   "IsSupport": 0,
+   "CastTime": 1333,
+   "ActiveSkill": 1477,
+   "Animation": 86,
+   "SkillID": 0,
+   "StatSet1": 10513,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1477,
+    "Id": "dash_to_target",
+    "DisplayedName": "",
+    "ActionType": 975,
+    "action_type": {
+     "_row": 975,
+     "Id": "DashToTarget",
+     "HASH16": 9978
+    }
+   },
+   "animation_state": {
+    "_row": 86,
+    "Id": "DodgeForward"
+   },
+   "clips_in_profile_2129": [
+    {
+     "_row": 40242,
+     "animation": "dash_01",
+     "index": 3,
+     "length": 1333,
+     "contact": 506
+    }
+   ],
+   "CastTime_s_derived": 1.333
+  },
+  {
+   "_row": 12177,
+   "Id": "CleansingFireWall",
+   "IsSupport": 0,
+   "CastTime": 2200,
+   "ActiveSkill": 1788,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 12126,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "DisplayedName": "",
+    "ActionType": 1148,
+    "action_type": {
+     "_row": 1148,
+     "Id": "CleansingFireWall",
+     "HASH16": 56418
+    }
+   },
+   "CastTime_s_derived": 2.2
+  },
+  {
+   "_row": 12178,
+   "Id": "CleansingFireWall2",
+   "IsSupport": 0,
+   "CastTime": 2200,
+   "ActiveSkill": 1788,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 12127,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "DisplayedName": "",
+    "ActionType": 1148,
+    "action_type": {
+     "_row": 1148,
+     "Id": "CleansingFireWall",
+     "HASH16": 56418
+    }
+   },
+   "CastTime_s_derived": 2.2
+  },
+  {
+   "_row": 12179,
+   "Id": "CleansingFireWall3",
+   "IsSupport": 0,
+   "CastTime": 2200,
+   "ActiveSkill": 1788,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 12128,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "DisplayedName": "",
+    "ActionType": 1148,
+    "action_type": {
+     "_row": 1148,
+     "Id": "CleansingFireWall",
+     "HASH16": 56418
+    }
+   },
+   "CastTime_s_derived": 2.2
+  },
+  {
+   "_row": 12180,
+   "Id": "CleansingFireWall4",
+   "IsSupport": 0,
+   "CastTime": 2200,
+   "ActiveSkill": 1788,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 12129,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "DisplayedName": "",
+    "ActionType": 1148,
+    "action_type": {
+     "_row": 1148,
+     "Id": "CleansingFireWall",
+     "HASH16": 56418
+    }
+   },
+   "CastTime_s_derived": 2.2
+  },
+  {
+   "_row": 12181,
+   "Id": "CleansingFireWall5",
+   "IsSupport": 0,
+   "CastTime": 2200,
+   "ActiveSkill": 1788,
+   "Animation": null,
+   "SkillID": 0,
+   "StatSet1": 12130,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1788,
+    "Id": "cleansing_fire_wall",
+    "DisplayedName": "",
+    "ActionType": 1148,
+    "action_type": {
+     "_row": 1148,
+     "Id": "CleansingFireWall",
+     "HASH16": 56418
+    }
+   },
+   "CastTime_s_derived": 2.2
+  },
+  {
+   "_row": 12182,
+   "Id": "SummonMovingFlameWall",
+   "IsSupport": 0,
+   "CastTime": 2500,
+   "ActiveSkill": 1789,
+   "Animation": 28,
+   "SkillID": 0,
+   "StatSet1": 12131,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1789,
+    "Id": "summon_moving_flame_wall",
+    "DisplayedName": "",
+    "ActionType": 1149,
+    "action_type": {
+     "_row": 1149,
+     "Id": "SummonMovingFlameWall",
+     "HASH16": 8899
+    }
+   },
+   "animation_state": {
+    "_row": 28,
+    "Id": "SpellProjectileUpwardFire"
+   },
+   "clips_in_profile_2129": [
+    {
+     "_row": 40249,
+     "animation": "summon_flame_wall_01",
+     "index": 17,
+     "length": 2500,
+     "contact": 1423
+    }
+   ],
+   "CastTime_s_derived": 2.5
+  },
+  {
+   "_row": 12183,
+   "Id": "PushMovingFlameWall",
+   "IsSupport": 0,
+   "CastTime": 2000,
+   "ActiveSkill": 1790,
+   "Animation": 29,
+   "SkillID": 0,
+   "StatSet1": 12132,
+   "StatSet2": "[]",
+   "active_skill": {
+    "_row": 1790,
+    "Id": "push_moving_flame_wall",
+    "DisplayedName": "",
+    "ActionType": 1150,
+    "action_type": {
+     "_row": 1150,
+     "Id": "PushMovingFlameWall",
+     "HASH16": 57221
+    }
+   },
+   "animation_state": {
+    "_row": 29,
+    "Id": "SpellProjectileUpwardCold"
+   },
+   "clips_in_profile_2129": [
+    {
+     "_row": 40248,
+     "animation": "push_flame_wall_01",
+     "index": 13,
+     "length": 2000,
+     "contact": 1161
+    }
+   ],
+   "CastTime_s_derived": 2.0
+  }
+ ],
+ "animation_state_table": {
+  "note": "Animation table (179 rows) IS the animation state machine vocabulary: Animation.Id is exactly the string used as monster_contact_clips.pool. GrantedEffects.Animation is a ROW NUMBER into this table.",
+  "states_used_by_exarch": [
+   {
+    "animation_row": 10,
+    "Id": "Charge",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 11,
+    "Id": "ChargeEnd",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 111,
+    "Id": "ChargeStart",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 6,
+    "Id": "Death",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 86,
+    "Id": "DodgeForward",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 0,
+    "Id": "Idle",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 1,
+    "Id": "Melee",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 4,
+    "Id": "Run",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 32,
+    "Id": "SpellAreaOfEffectFire",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 24,
+    "Id": "SpellProjectileFire",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 29,
+    "Id": "SpellProjectileUpwardCold",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 28,
+    "Id": "SpellProjectileUpwardFire",
+    "has_clip_in_profile_2129": true
+   },
+   {
+    "animation_row": 5,
+    "Id": "TakeHit",
+    "has_clip_in_profile_2129": true
+   }
+  ],
+  "pools_with_no_Animation_row": []
+ }
+}

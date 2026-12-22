@@ -141,12 +141,19 @@ static class AtlasBosses
     internal const int ExarchMurderLanternCastEffect = 8251;
     internal const int ExarchDashSlashCastEffect = 10553;
     internal const int ExarchFireWallEffect = 12177;
+    internal const int ExarchFireWall2Effect = 12178;
+    internal const int ExarchFireWall3Effect = 12179;
+    internal const int ExarchFireWall4Effect = 12180;
+    internal const int ExarchFireWall5Effect = 12181;
     internal const int ExarchSummonFlameWallEffect = 12182;
     internal const int ExarchPushFlameWallEffect = 12183;
     internal const int ExarchBugMortarEffect = 4563;
     internal const int ExarchLanternExplosionEffect = 7396;
     internal const int ExarchLanternExplosionUberEffect = 7397;
     internal const int ExarchDashSlashEffect = 7372;
+    internal const int ExarchMinotaurSummonEffect = 3628;
+    internal static readonly int[] ExarchMeteorEffects =
+        [ExarchFireWallEffect, ExarchFireWall2Effect, ExarchFireWall3Effect, ExarchFireWall4Effect, ExarchFireWall5Effect];
 
     // Maven & Nucleus GrantedEffects (memory uses server-owned sectors, without a native action start).
     internal const int MavenProjectileEffect = 11748;
@@ -499,9 +506,13 @@ static class AtlasBosses
         EaterDisintegrateBeamEffect, EaterOmegaTentaclesEffect, EaterTentacleCrossEffect, EaterTentacleArcEffect, EaterBonkedEffect, EaterDashSlamEffect, EaterSlamEffect,
         EaterDoomLaserEffect, EaterTentacleSlamEffect, EaterUltimateNukeEffect,
         EaterTentacleCrossAlternateEffect, EaterTentacleArcAlternateEffect, EaterTentacleUberEffect];
+    // Exact MonsterVarieties 9588 GrantedEffectsKeys order, so SkillId = 0x4070 + index names the same GrantedEffect
+    // (and therefore the same .act animation slot) on the client.
     internal static readonly int[] ExarchEffects = [FireUniqueMeleeEffect, ExarchBugBarrageCastEffect, ExarchMurderLanternCastEffect,
         ExarchDashSlashCastEffect, ExarchFireWallEffect, ExarchSummonFlameWallEffect, ExarchPushFlameWallEffect,
-        ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect, ExarchLanternExplosionUberEffect];
+        ExarchBugMortarEffect, ExarchLanternExplosionEffect, ExarchDashSlashEffect, ExarchFireWall2Effect,
+        ExarchFireWall3Effect, ExarchFireWall4Effect, ExarchFireWall5Effect, ExarchMinotaurSummonEffect,
+        ExarchLanternExplosionUberEffect];
     internal static readonly int[] MavenEffects = [MavenProjectileEffect, MavenLaserBarrageEffect,
         MavenCannonCastEffect, MavenCircleSlamCastEffect, MavenCircleSlamEffect, MavenColdCannonEffect,
         MavenSuperFireEffect, MavenSuperFireImpactEffect, MavenCollapseVolatilesEffect];
@@ -719,6 +730,11 @@ static class AtlasBosses
         // one gem-level row hands its level-1 values through HitDamage (Ember Tendril 1, Eyebeam 8-12, live
         // 2026-12-10). GolemData computes them at the actor's level from the row's own effectiveness.
         if (IsDread(variety) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } spell) damage = spell;
+        // The Exarch's elemental skills carry FloatStats (0.8/1.2) whose real values come from BaseEffectiveness and
+        // the actor's level: raw HitDamage returned 14-31 instead of 23,191-34,786 for Incineration (7396/7397), so
+        // the lamp played its clip and hit for nothing (live 2026-12-22). Scale the base packet the same way as
+        // GolemData does for monster kits; non-FloatStats skills (e.g. melee 422) keep the HitDamage/base fallback.
+        if (IsSearingExarch(variety) && InterpolatedSpellDamage(catalog, effect, level) is { } exarchDamage) damage = exarchDamage;
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };

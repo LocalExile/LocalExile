@@ -3323,7 +3323,8 @@ public static partial class Game
 
     internal static async Task<bool> MonsterSwingCore(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack? use = null, bool area = false, double areaRadius = 0, ushort? sequence = null,
-        double? begunAt = null, MonsterAiCadence? cadence = null)
+        double? begunAt = null, MonsterAiCadence? cadence = null,
+        Action<double, double, ushort, int>? onActionStarted = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
         if (StagedAttack.HeldGeneral(m) || MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
@@ -3627,6 +3628,7 @@ public static partial class Game
             : null)) return false;
         if (trace && seconds != requestedSeconds)
             Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) skill 0x{a.SkillId:x4} sequence {seq} accepted at {startedAt:0.000}, duration {seconds:0.000} s");
+        onActionStarted?.Invoke(startedAt, seconds, seq, action);
         if (MonsterKitHooks.HasActionLifecycleObservers && BossKits.EffectOf(m, a) is int observedEffect)
         {
             MonsterKitHooks.NotifyActionLifecycle(player, id, m, observedEffect, MonsterKitHooks.ActionLifecyclePhase.Started, startedAt);

@@ -1,0 +1,913 @@
+{
+  "build": "3.29.3c / 327984",
+  "binary": "F:\\LxClient\\Game.patched.exe",
+  "boss": {
+    "display": "The Searing Exarch",
+    "monster_variety_row": 9588,
+    "metadata": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss",
+    "ais": "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ais",
+    "granted_effects_rows": [
+      422,
+      3628,
+      4563,
+      7372,
+      7396,
+      7397,
+      8250,
+      8251,
+      10553,
+      12177,
+      12178,
+      12179,
+      12180,
+      12181,
+      12182,
+      12183
+    ]
+  },
+  "evidence_classes": [
+    "read-in-disassembler",
+    "read-in-build",
+    "inferred-from-caller",
+    "not-established"
+  ],
+  "method_notes": [
+    "resource_link.implemented-by.to_va is vtable slot 0 (the scalar deleting destructor), not a constructor; actctors.py pairs mov edx,<HASH16> with the nearest following lea and takes slot 0. Every class here was read at the anchor's enclosing .pdata function instead, and each class's slot 0 was then confirmed by dumping slot 0 of the vtable the constructor writes.",
+    "ActiveSkills.ActionType is a _row index into ActionTypes, not an ActionTypes.Id string. Joining on Id returns 0 rows silently.",
+    "All twelve anchors were verified byte-exact against the PE in this session (ba <imm16 lo> <imm16 hi> 00 00).",
+    "action.GeometryAttack has no resource_link row in re.db; its constructor was found by scanning .text for 'ba bd d9 00 00' (exactly one hit in the image).",
+    "Object sizes come from the allocating caller (0x142c8cb50 = per-thread heap malloc), not from the constructor, which is always called on pre-allocated memory.",
+    "Stat keys are the values passed to (*vtbl)(handle, key) where handle = FUN_141940aa0(entity, entity->byte+0x174). They are NOT Stats._row indices and no semantic name is claimed for them."
+  ],
+  "resolved_chain": [
+    {
+      "ge_row": 422,
+      "ge_id": "MeleeAtAnimationSpeedFireUnique",
+      "cast_time_ms": 1000,
+      "active_skills_row": 108,
+      "active_skills_id": "melee",
+      "action_type_row": 47,
+      "action_type_id": "Melee",
+      "hash16": "0xb188"
+    },
+    {
+      "ge_row": 3628,
+      "ge_id": "SSMUberExarchMinotaur",
+      "cast_time_ms": 1000,
+      "active_skills_row": 500,
+      "active_skills_id": "summon_specific_monsters_on_target",
+      "action_type_row": 292,
+      "action_type_id": "SummonSpecificMonsters",
+      "hash16": "0xc539"
+    },
+    {
+      "ge_row": 4563,
+      "ge_id": "MMSCleansingBossBugBarrage",
+      "cast_time_ms": 1000,
+      "active_skills_row": 536,
+      "active_skills_id": "monster_mortar",
+      "action_type_row": 312,
+      "action_type_id": "MonsterMortar",
+      "hash16": "0x8af4"
+    },
+    {
+      "ge_row": 7372,
+      "ge_id": "GACleansingBossDashSlash",
+      "cast_time_ms": 1000,
+      "active_skills_row": 1241,
+      "active_skills_id": "geometry_attack",
+      "action_type_row": 806,
+      "action_type_id": "GeometryAttack",
+      "hash16": "0xd9bd"
+    },
+    {
+      "ge_row": 7396,
+      "ge_id": "GSCleansingBossLanternExplosion",
+      "cast_time_ms": 1000,
+      "active_skills_row": 1242,
+      "active_skills_id": "geometry_spell",
+      "action_type_row": 807,
+      "action_type_id": "GeometrySpell",
+      "hash16": "0xccf6"
+    },
+    {
+      "ge_row": 7397,
+      "ge_id": "GSCleansingBossLanternExplosionUber",
+      "cast_time_ms": 1000,
+      "active_skills_row": 1242,
+      "active_skills_id": "geometry_spell",
+      "action_type_row": 807,
+      "action_type_id": "GeometrySpell",
+      "hash16": "0xccf6"
+    },
+    {
+      "ge_row": 8250,
+      "ge_id": "EASCleansingBossBugBarrage",
+      "cast_time_ms": 4000,
+      "active_skills_row": 1130,
+      "active_skills_id": "empty_action_spell",
+      "action_type_row": 732,
+      "action_type_id": "EmptyActionSpell",
+      "hash16": "0x48a2"
+    },
+    {
+      "ge_row": 8251,
+      "ge_id": "EASCleansingBossMurderLantern",
+      "cast_time_ms": 6000,
+      "active_skills_row": 1130,
+      "active_skills_id": "empty_action_spell",
+      "action_type_row": 732,
+      "action_type_id": "EmptyActionSpell",
+      "hash16": "0x48a2"
+    },
+    {
+      "ge_row": 10553,
+      "ge_id": "DTTCleansingBossDashSlash",
+      "cast_time_ms": 1333,
+      "active_skills_row": 1477,
+      "active_skills_id": "dash_to_target",
+      "action_type_row": 975,
+      "action_type_id": "DashToTarget",
+      "hash16": "0x26fa"
+    },
+    {
+      "ge_row": 12177,
+      "ge_id": "CleansingFireWall",
+      "cast_time_ms": 2200,
+      "active_skills_row": 1788,
+      "active_skills_id": "cleansing_fire_wall",
+      "action_type_row": 1148,
+      "action_type_id": "CleansingFireWall",
+      "hash16": "0xdc62"
+    },
+    {
+      "ge_row": 12178,
+      "ge_id": "CleansingFireWall2",
+      "cast_time_ms": 2200,
+      "active_skills_row": 1788,
+      "active_skills_id": "cleansing_fire_wall",
+      "action_type_row": 1148,
+      "action_type_id": "CleansingFireWall",
+      "hash16": "0xdc62"
+    },
+    {
+      "ge_row": 12179,
+      "ge_id": "CleansingFireWall3",
+      "cast_time_ms": 2200,
+      "active_skills_row": 1788,
+      "active_skills_id": "cleansing_fire_wall",
+      "action_type_row": 1148,
+      "action_type_id": "CleansingFireWall",
+      "hash16": "0xdc62"
+    },
+    {
+      "ge_row": 12180,
+      "ge_id": "CleansingFireWall4",
+      "cast_time_ms": 2200,
+      "active_skills_row": 1788,
+      "active_skills_id": "cleansing_fire_wall",
+      "action_type_row": 1148,
+      "action_type_id": "CleansingFireWall",
+      "hash16": "0xdc62"
+    },
+    {
+      "ge_row": 12181,
+      "ge_id": "CleansingFireWall5",
+      "cast_time_ms": 2200,
+      "active_skills_row": 1788,
+      "active_skills_id": "cleansing_fire_wall",
+      "action_type_row": 1148,
+      "action_type_id": "CleansingFireWall",
+      "hash16": "0xdc62"
+    },
+    {
+      "ge_row": 12182,
+      "ge_id": "SummonMovingFlameWall",
+      "cast_time_ms": 2500,
+      "active_skills_row": 1789,
+      "active_skills_id": "summon_moving_flame_wall",
+      "action_type_row": 1149,
+      "action_type_id": "SummonMovingFlameWall",
+      "hash16": "0x22c3"
+    },
+    {
+      "ge_row": 12183,
+      "ge_id": "PushMovingFlameWall",
+      "cast_time_ms": 2000,
+      "active_skills_row": 1790,
+      "active_skills_id": "push_moving_flame_wall",
+      "action_type_row": 1150,
+      "action_type_id": "PushMovingFlameWall",
+      "hash16": "0xdf85"
+    }
+  ],
+  "actions": [
+    {
+      "name": "action.CleansingFireWall",
+      "origin": "exarch-specific",
+      "ctor_va": "0x141a3e440",
+      "slot0_va": "0x1414e38d0",
+      "vtable": "0x1434e0c60",
+      "anchor": "0x141a3e46a",
+      "anchor_bytes": "ba 62 dc 00 00",
+      "base_ctor": "0x1419f13b0",
+      "base_hash_immediate": "0xdc62",
+      "object_size": "0x580",
+      "allocating_callers": [
+        "0x1412caca0",
+        "0x1419be0a0"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "logic",
+      "fields": {
+        "+0x520": "int state of the wall-placement machine; states 2,3,4,5,6,7 observed in 0x141a3f060 / 0x141a3eef0",
+        "+0x524": "byte, zeroed",
+        "+0x528/+0x530/+0x538": "vector begin/end/capacity of 8-byte marker entity handles; capacity reserved to 8 in the ctor",
+        "+0x540/+0x548": "qword pair handed to slot 0x7a8 as (this+0x540, (int)this[0xa9])",
+        "+0x54c": "float timer whose expiry calls slot 0x7a8 (and slot 0x460 when state == 5)",
+        "+0x550": "int, sum then average of the collected markers' +0x294",
+        "+0x554": "int, sum then average of the collected markers' +0x298",
+        "+0x558": "int, previous random segment index, initialised -1 (0x141a3e4eb mov dword [rdi+0x558],0xffffffff)",
+        "+0x55c": "int, placed-segment counter",
+        "+0x560": "float timer, refilled with 0.25 s after each segment; expiry calls slot 0x798",
+        "+0x564": "float, stat 0x3d5e / 1000 (seconds); the inter-segment pause, counted down only in state 2",
+        "+0x568": "float, stat 0x3d5f / 1000 (seconds); the state-6 dwell timer whose expiry moves the action to state 7",
+        "+0x56c": "float timer, counted down only in state 7; expiry calls slot 0x7b8",
+        "+0x578": "16-byte payload handed to FUN_141e37460 on the 6->7 transition"
+      },
+      "constants": {
+        "markers_required_exactly": 8,
+        "markers_required_bytes": "0x40",
+        "marker_capacity_reserved": 8,
+        "segment_rotation_step_rad": 1.5707964,
+        "segment_rotation_step_deg": 90.0,
+        "segment_rotation_formula": "(4 - i) * 1.5707964",
+        "inter_segment_delay_s": 0.25,
+        "inter_segment_delay_f32_bits": "0x3e800000",
+        "random_segment_index_range": [
+          4,
+          7
+        ],
+        "random_index_must_differ_from_previous": true,
+        "ms_to_s_divisor": 1000.0,
+        "ms_to_s_divisor_va": "0x1436af378"
+      },
+      "stats": [
+        {
+          "key": "0x3d5f",
+          "site": "0x141a3e518",
+          "site_bytes": "ba 5f 3d 00 00",
+          "transform": "/1000.0 (divss at 0x141a3e52a)",
+          "field": "+0x568",
+          "unit": "seconds",
+          "meaning": "state-6 dwell time"
+        },
+        {
+          "key": "0x3d5e",
+          "site": "0x141a3ebbe",
+          "site_bytes": "ba 5e 3d 00 00",
+          "transform": "/1000.0 (divss at 0x141a3ebd6)",
+          "field": "+0x564",
+          "unit": "seconds",
+          "meaning": "inter-segment pause"
+        }
+      ],
+      "key_functions": {
+        "start_slot31": "0x141a3e8f0",
+        "framemove_slot35": "0x141a3f060",
+        "place_next_segment": "0x141a3eaa0",
+        "state_handlers": [
+          "0x141a3eef0 (slot 41)"
+        ],
+        "spawn_projectile_object": "0x141a3e810"
+      },
+      "note": "Slot 31 (0x141a3e8f0) requires the marker vector to be EXACTLY 8 elements (cmp rax,0x40 at 0x141a3e912); otherwise it logs the wide string 'Not enough markers for Cleansing Fire Wall!' (0x1434dfc00, event hash 0x5d2a9f65) and aborts through slot 0x460. The 8 markers are collected at construction from FUN_1401aff80(entity, &out, 0x2034ce26) - they are entities on the caster, not coordinates in this action's packet. Segment placement (0x141a3eaa0) picks a random index in [4,7] that differs from the previous one (+0x558) and rotates the segment by (4-i)*pi/2. Metadata/Projectiles/CleansingFireWall (0x1434dfcd0, 38 wide chars) is appended by 0x141a3e810."
+    },
+    {
+      "name": "action.SummonMovingFlameWall",
+      "origin": "exarch-specific",
+      "ctor_va": "0x1412cfac0",
+      "slot0_va": "0x141493e20",
+      "vtable": "0x1433e4e78",
+      "anchor": "0x1412cfb97",
+      "anchor_bytes": "ba c3 22 00 00",
+      "base_ctor": "0x1419e9b10",
+      "base_hash_immediate": "0x22c3",
+      "object_size": "0x370",
+      "allocating_callers": [
+        "inline in the ctor (0x1412cfb7c mov ecx,0x370)"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "logic",
+      "fields": {
+        "+0x318": "byte, zeroed in ctor; set to 1 by the deserialiser",
+        "+0x31c": "int wire variant/mode; only variant 3 animates in FrameMove",
+        "+0x320": "u32 wire (variants 1 and 3 only)",
+        "+0x324/+0x328": "u32 pair read as one 8-byte helper from the wire",
+        "+0x32c/+0x330": "u32 pair read from the wire, variant 3 only",
+        "+0x334": "u32 wire",
+        "+0x338": "u32 wire",
+        "+0x33c": "u32 wire",
+        "+0x348": "byte wire, variant 3 only",
+        "+0x34c": "u32 wire",
+        "+0x350": "float, accumulated elapsed time (dt sum) in variant 3",
+        "+0x354": "8 bytes (two floats) = the path evaluator's output, written every frame",
+        "+0x35c": "float, (float) of the row member +0x24; NO /1000 scaling",
+        "+0x360": "intrusive list head; sentinel of 0x30 bytes with +0x18 = 0x101"
+      },
+      "constants": {
+        "path_evaluated_per_frame": true,
+        "variant_that_animates": 3,
+        "no_ms_to_s_division": true
+      },
+      "stats": [
+        {
+          "key": "0x15d",
+          "site": "0x1412cfc04",
+          "site_bytes": "ba 5d 01 00 00",
+          "transform": "used as the selector for the table lookup FUN_14228bed0(hash 0x8b4c2997), whose row member +0x24 becomes the float",
+          "field": "+0x35c",
+          "unit": "raw (no division)",
+          "meaning": "not-established"
+        }
+      ],
+      "key_functions": {
+        "framemove_slot36": "0x141494020",
+        "serialise_slot86": "0x141c4f250",
+        "deserialise_slot87": "0x141c4f470",
+        "path_evaluator": "0x141c4f0f0"
+      },
+      "note": "Serialise/deserialise are a matched pair; see wire_layout. Table lookup hash 0x8b4c2997 returns the row whose +0x24 int becomes +0x35c. FrameMove only does anything when +0x31c == 3: it accumulates dt at +0x350, evaluates the path into 8 bytes at +0x354 and calls FUN_141494b30(this,1)."
+    },
+    {
+      "name": "action.PushMovingFlameWall",
+      "origin": "exarch-specific",
+      "ctor_va": "0x141276eb0",
+      "slot0_va": "0x141242800",
+      "vtable": "0x14323e928",
+      "anchor": "0x141276f8d",
+      "anchor_bytes": "ba 85 df 00 00",
+      "base_ctor": "0x1419e9b10",
+      "base_hash_immediate": "0xdf85",
+      "object_size": "0x318",
+      "allocating_callers": [
+        "inline in the ctor (0x141276f76 mov ecx,0x318)"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "shell-none",
+      "fields": {},
+      "constants": {},
+      "note": "STRONGEST NEGATIVE IN THIS SET. The ctor writes only two pointers: &PTR_FUN_14323e928 at +0 and &PTR_FUN_14323e408 at +0xa8. 0x14323e928 is the BASE action table - the same one SummonSpecificMonsters writes - so the vtable diff against the base is empty for the first 163 slots. Unlike EmptyActionSpell this class has neither its own base ctor nor its own vtable: the object it builds is indistinguishable from a tentacle-summon. The ActionTypes row and the constructor exist; the class contributes nothing."
+    },
+    {
+      "name": "action.MonsterMortar",
+      "origin": "generic",
+      "ctor_va": "0x141a13160",
+      "slot0_va": "0x141325010",
+      "vtable": "0x1432a9f28",
+      "anchor": "0x141a1317e",
+      "anchor_bytes": "ba f4 8a 00 00",
+      "base_ctor": "0x1419f13b0",
+      "base_hash_immediate": "0x8af4",
+      "object_size": "0x548",
+      "allocating_callers": [
+        "0x1412b2440"
+      ],
+      "clone_caller": "0x141b8c3b0",
+      "evidence": "read-in-disassembler",
+      "class": "logic",
+      "fields": {
+        "+0x330": "byte, zeroed when the selected row's +0x3a byte is 0",
+        "+0x520": "MonsterMortar.dat row handle selected by stat key 0x1921",
+        "+0x530/+0x538": "qwords zeroed",
+        "+0x540": "word zeroed",
+        "+0x2b8": "byte, zeroed by StartAction"
+      },
+      "constants": {
+        "table_file": "Data/MonsterMortar.dat",
+        "table_file_literal_va": "0x1434d4390",
+        "table_file_literal_site": "0x141a131d1 (lea rax,[rip+0x1ac11b8]) / length at 0x141a131de",
+        "table_file_literal_chars": 22,
+        "unrecognised_variant_sentinel": "0xb3",
+        "fallback_animation_row_hex": "0x14",
+        "fallback_animation_row_dec": 20,
+        "fallback_animation_row_name": "SpellProjectile",
+        "aim_angle_normaliser_rad": 6.2831855
+      },
+      "stats": [
+        {
+          "key": "0x1921",
+          "site": "0x141a1322e",
+          "site_bytes": "ba 21 19 00 00",
+          "transform": "passed as the row index to FUN_142257c90(this+0x520, sel, &row)",
+          "field": "+0x520",
+          "unit": "row index",
+          "meaning": "selects a Data/MonsterMortar.dat row"
+        }
+      ],
+      "key_functions": {
+        "start_slot31": "0x141a13400",
+        "variant_lookup": "0x141a136f0"
+      },
+      "diagnostics": [
+        {
+          "va": "0x1434d4368",
+          "text": "MonsterMortar Variation not recognized"
+        },
+        {
+          "va": "0x1434d4420",
+          "text": "MonsterMortarAttack attempted to use mortar_projectile_distance_override with a self targetted cast."
+        }
+      ],
+      "note": "The bug barrage. StartAction (0x141a13400) aims the mortar at the current target: it reads the target's 2-int coordinate pair at +0x130, takes the delta against the actor's +0x294/+0x53, atan2s it, normalises to [0, 2*pi) and calls FUN_141e35920(entity, angle). The animation row comes from FUN_141a136f0; the sentinel 0xb3 means 'unrecognised variant' and is replaced by 0x14 (SpellProjectile, Animation.dat row 20)."
+    },
+    {
+      "name": "action.GeometryAttack",
+      "origin": "generic",
+      "ctor_va": "0x1412d3e10",
+      "slot0_va": "0x1414c3c00",
+      "vtable": "0x1433fc928",
+      "vtable_intermediate": "0x143559970",
+      "anchor": "0x1412d3ed9",
+      "anchor_bytes": "ba bd d9 00 00",
+      "anchor_note": "unique in the image (one hit); re.db has NO implemented-by row for this action, so the ctor was found by scanning .text",
+      "base_ctor": "0x141b58460",
+      "base_hash_immediate": "-0x2643",
+      "object_size": "0x4c8",
+      "allocating_callers": [
+        "inline in the ctor (0x1412d3ebe mov ecx,0x4c8, call at 0x1412d3ec3)"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "logic",
+      "fields": {
+        "+0x338": "embedded geometry sub-object built from the GeometryAttack.dat row selected by stat key 0x1921; own vtable 0x1433fb938 (intermediate 0x14355a410)",
+        "+0x358": "read by slot 4 (0x141c51d40) alongside +0x338",
+        "+0x350": "handle from the action/target context (FUN_141322270 -> FUN_1412cd7b0)"
+      },
+      "constants": {},
+      "stats": [
+        {
+          "key": "0x1921",
+          "site": "0x1412d3f02",
+          "site_bytes": "ba 21 19 00 00",
+          "transform": "passed as the row index to FUN_141967050(puVar4+0x338, sel)",
+          "field": "+0x338",
+          "unit": "row index",
+          "meaning": "selects a GeometryAttack.dat row"
+        }
+      ],
+      "key_functions": {
+        "framemove_slot35": "0x141c51d00",
+        "slot4": "0x141c51d40"
+      },
+      "note": "The dash slash. FrameMove is only two calls: FUN_1419685d0(this+0x338, dt) - the embedded geometry object's own frame move - then the shared base FUN_141940700. All motion and hit-window logic therefore lives in the +0x338 object; with no row index nothing moves. Its shape is streamed in via Actions::GeometryAttackBase::Deserialise (descriptor 0x1444f74f0, body not located)."
+    },
+    {
+      "name": "action.GeometrySpell",
+      "origin": "generic",
+      "ctor_va": "0x141514b10",
+      "slot0_va": "0x141514ac0",
+      "vtable": "0x143444e98",
+      "vtable_intermediate": "0x14353bc00",
+      "anchor": "0x141514b30",
+      "anchor_bytes": "ba f6 cc 00 00",
+      "base_ctor": "0x1419e9b10",
+      "base_hash_immediate": "-0x330a",
+      "object_size": "0x4a8",
+      "allocating_callers": [
+        "0x14128cd10",
+        "0x14128cf00"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "logic",
+      "fields": {
+        "+0x318": "embedded geometry sub-object built from the row selected by stat key 0x1921; own vtable 0x143446c70 (intermediate 0x14353ac30)",
+        "+0x330": "handle from the action/target context (FUN_141322270 -> FUN_1412cd7b0)",
+        "+0x338": "read by slot 4 (0x141bcb2e0) alongside +0x318"
+      },
+      "constants": {},
+      "stats": [
+        {
+          "key": "0x1921",
+          "site": "0x141514b56",
+          "site_bytes": "ba 21 19 00 00",
+          "transform": "passed as the row index to FUN_141967050(this+0x318, sel)",
+          "field": "+0x318",
+          "unit": "row index",
+          "meaning": "selects a GeometryAttack/GeometrySpell-style geometry row"
+        }
+      ],
+      "key_functions": {
+        "slot4": "0x141bcb2e0"
+      },
+      "note": "The lantern explosion. Two-stage vtable: 0x14353bc00 then 0x143444e98, both with slot 0 = 0x141514ac0."
+    },
+    {
+      "name": "action.EmptyActionSpell",
+      "origin": "generic",
+      "ctor_va": "0x1419bf0b0",
+      "slot0_va": "0x1419c6f60",
+      "vtable": "0x1434bbfc8",
+      "anchor": "0x1419bf18d",
+      "anchor_bytes": "ba a2 48 00 00",
+      "base_ctor": "0x1419cf930",
+      "base_hash_immediate": "0x48a2",
+      "object_size": "0x348",
+      "allocating_callers": [
+        "inline in the ctor (0x1419bf176 mov ecx,0x348)"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "shell",
+      "fields": {},
+      "constants": {},
+      "note": "Pure shell: 0x348-byte allocation, its own base ctor with 0x48a2, then two vtable writes. Both EASCleansingBossBugBarrage (cast 4000 ms) and EASCleansingBossMurderLantern (cast 6000 ms) land here, so all of their content is animation timing plus per-level stats."
+    },
+    {
+      "name": "action.DashToTarget",
+      "origin": "generic",
+      "ctor_va": "0x141b95200",
+      "slot0_va": "0x141420d70",
+      "vtable": "0x1433840f8",
+      "anchor": "0x141b95210",
+      "anchor_bytes": "ba fa 26 00 00",
+      "base_ctor": "0x1419e9b10",
+      "base_hash_immediate": "0x26fa",
+      "object_size": "0x338",
+      "allocating_callers": [
+        "0x14129c510",
+        "0x141999d30"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "logic",
+      "fields": {
+        "+0x320": "float, (float)stat 0x19e2 - NO /1000",
+        "+0x324": "dword zeroed",
+        "+0x328": "word zeroed",
+        "+0x32a": "byte zeroed",
+        "+0x330": "qword zeroed"
+      },
+      "constants": {
+        "no_ms_to_s_division": true
+      },
+      "stats": [
+        {
+          "key": "0x19e2",
+          "site": "0x141b95210",
+          "site_bytes": "ba fa 26 00 00",
+          "transform": "(float)i with NO /1000",
+          "field": "+0x320",
+          "unit": "raw (distance or speed, not a duration)",
+          "meaning": "not-established"
+        }
+      ],
+      "note": "One stat and no divisor, so this is a distance or a speed rather than a duration - the same discriminator the Eater's dash used."
+    },
+    {
+      "name": "action.SummonSpecificMonsters",
+      "origin": "generic",
+      "ctor_va": "0x1419b6870",
+      "slot0_va": "0x141242800",
+      "vtable": "0x14323e928",
+      "anchor": "0x1419b694d",
+      "anchor_bytes": "ba 39 c5 00 00",
+      "base_ctor": "0x1419e9b10",
+      "base_hash_immediate": "-0x3ac7",
+      "object_size": "0x318",
+      "allocating_callers": [
+        "inline in the ctor (0x1419b6936 mov ecx,0x318)"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "shell",
+      "fields": {},
+      "constants": {},
+      "note": "Pure shell: 0x318 bytes, base 0x1419e9b10 with 0xc539, two vtable writes. SSMUberExarchMinotaur is entirely data-driven. Writes the SAME vtable as PushMovingFlameWall."
+    },
+    {
+      "name": "action.Melee",
+      "origin": "generic",
+      "ctor_va": "0x141acc820",
+      "slot0_va": "0x141243eb0",
+      "vtable": "0x14327d668",
+      "anchor": "0x141acc82f",
+      "anchor_bytes": "ba 88 b1 00 00",
+      "other_anchors": [
+        "0x1419c065d",
+        "0x1412cd331"
+      ],
+      "base_ctor": "0x141b71600",
+      "base_hash_immediate": "-0x4e78",
+      "object_size": "0x520 / 0x530 (two variants)",
+      "allocating_callers": [
+        "0x1419c06b0 (0x520)",
+        "0x1412cd460 (0x530)"
+      ],
+      "evidence": "read-in-disassembler",
+      "class": "shell",
+      "fields": {},
+      "constants": {},
+      "note": "Five vtable pointers and a base call; not one field. The base 0x141b71600 is already named in the address index as 'Melee ctor: attack_repeat_count (stat 0x4eb) becomes action +0x2d0'. MeleeAtAnimationSpeedFireUnique is the Exarch's only melee effect."
+    }
+  ],
+  "wire_layout": [
+    {
+      "action": "action.SummonMovingFlameWall",
+      "serialise_va": "0x141c4f250",
+      "serialise_slot": 86,
+      "deserialise_va": "0x141c4f470",
+      "deserialise_slot": 87,
+      "evidence": "read-in-disassembler",
+      "gate": "both sides first test *(char*)(this+0x11e); when it is 0 they delegate to the entity's own action stream (FUN_141dc0bc0). The layout below applies when +0x11e != 0.",
+      "fixed_prefix_bytes": 25,
+      "fields": [
+        {
+          "order": 1,
+          "width": 1,
+          "encoding": "byte",
+          "dest": "+0x31c",
+          "cond": null
+        },
+        {
+          "order": 2,
+          "width": 8,
+          "encoding": "two u32 read by FUN_140df7350",
+          "dest": "+0x324, +0x328",
+          "cond": null
+        },
+        {
+          "order": 3,
+          "width": 4,
+          "encoding": "u32",
+          "dest": "+0x334",
+          "cond": null
+        },
+        {
+          "order": 4,
+          "width": 4,
+          "encoding": "u32",
+          "dest": "+0x338",
+          "cond": null
+        },
+        {
+          "order": 5,
+          "width": 4,
+          "encoding": "u32",
+          "dest": "+0x33c",
+          "cond": null
+        },
+        {
+          "order": 6,
+          "width": 4,
+          "encoding": "u32",
+          "dest": "+0x34c",
+          "cond": null
+        },
+        {
+          "order": 7,
+          "width": 4,
+          "encoding": "u32",
+          "dest": "+0x320",
+          "cond": "+0x31c == 1"
+        },
+        {
+          "order": 8,
+          "width": 4,
+          "encoding": "u32",
+          "dest": "+0x320",
+          "cond": "+0x31c == 3"
+        },
+        {
+          "order": 9,
+          "width": 8,
+          "encoding": "two u32 read by FUN_140df7350",
+          "dest": "+0x32c, +0x330",
+          "cond": "+0x31c == 3"
+        },
+        {
+          "order": 10,
+          "width": 1,
+          "encoding": "byte",
+          "dest": "+0x348",
+          "cond": "+0x31c == 3"
+        }
+      ],
+      "tail": "the variant-3 branch continues past the +0x348 byte read; that tail was truncated in this pass (not-established)",
+      "note": "The two u32 (+0x324, +0x328) are WRITTEN separately by the serialiser but read as one 8-byte helper by the deserialiser; a port that mirrors only one of them lands every following field 4 bytes early. 25 + 4 = 29 bytes for variant 1; 25 + 13 = 38 so far for variant 3."
+    }
+  ],
+  "hit_timing": {
+    "verdict": "animation-event driven",
+    "evidence": "read-in-build (decomp.db strings, TypeDescriptors of lambdas captured inside the methods)",
+    "descriptors": [
+      {
+        "va": "0x1444f74f0",
+        "name": "Actions::GeometryAttackBase::Deserialise(Utility::BufferStreamIn&)"
+      },
+      {
+        "va": "0x1444f7090",
+        "name": "Actions::GeometryAttackBase::Execute(Animation::StandardEvent const&)"
+      },
+      {
+        "va": "0x1444f7560",
+        "name": "Actions::GeometryAttackBase::GenerateHitCallback"
+      },
+      {
+        "va": "0x1444f76b0",
+        "name": "Actions::GeometryAttackBase::GenerateGEALCallback"
+      },
+      {
+        "va": "0x1444f6a90",
+        "name": "Actions::GeometryAttackBase::GenerateCallback"
+      },
+      {
+        "va": "0x1444f9800",
+        "name": "Actions::SingleGroundLaser::FrameMove(float)"
+      },
+      {
+        "va": "0x1444f8540",
+        "name": "Actions::SpawnObject::SpawnNewObject(Animation::StandardEvent const&)"
+      },
+      {
+        "va": "0x1444d8a00",
+        "name": "Actions::CleansingFireWallClient::ActionComplete()"
+      },
+      {
+        "va": "0x1444d8a60",
+        "name": "Actions::CleansingFireWallClient::StartCleansingFireWall()"
+      },
+      {
+        "va": "0x1444f84e0",
+        "name": "Actions::CleansingFireWall::FrameMove(float)"
+      }
+    ],
+    "framemove_implementations": [
+      {
+        "class": "CleansingFireWall",
+        "va": "0x141a3f060",
+        "slot": 35,
+        "size_bytes": 471,
+        "does": "six-state timer machine; never applies a hit"
+      },
+      {
+        "class": "GeometryAttack",
+        "va": "0x141c51d00",
+        "slot": 35,
+        "size_bytes": 50,
+        "does": "FUN_1419685d0(this+0x338,dt) then the base"
+      },
+      {
+        "class": "SummonMovingFlameWall",
+        "va": "0x141494020",
+        "slot": 36,
+        "size_bytes": 80,
+        "does": "path evaluation, variant 3 only"
+      },
+      {
+        "class": "shared attack base",
+        "va": "0x141babb20",
+        "slot": 35,
+        "size_bytes": null,
+        "does": "called by CleansingFireWall's FrameMove"
+      }
+    ],
+    "note": "The parameter type Animation::StandardEvent const& on Execute and SpawnNewObject is the answer: hits and object spawns fire on named animation events, not per-frame ticks. FrameMove(float) only advances timers and evaluates the moving-wall path."
+  },
+  "ai": {
+    "verdict": "server-side; the client is a dumb player of whatever action it is handed",
+    "evidence": [
+      {
+        "class": "read-in-build",
+        "fact": "strings '.ais' -> 0 strings in the whole image"
+      },
+      {
+        "class": "read-in-build",
+        "fact": "strings 'CleansingBoss.ais' -> 0 strings"
+      },
+      {
+        "class": "read-in-build",
+        "fact": "the AIS column header 'task_name, cooldown, if_actions, else_actions' at 0x1435dd318 is referenced by 0 functions - the format is known to the build and dead in it"
+      },
+      {
+        "class": "read-in-build",
+        "fact": "ActiveSkills.AIFile is empty for all sixteen of the Exarch's granted effects"
+      },
+      {
+        "class": "read-in-build",
+        "fact": "strings 'SkillSelection' -> 0, 'MonsterSkill' -> 0, 'BehaviourSelector' -> 0"
+      },
+      {
+        "class": "read-in-build",
+        "fact": "re.db client_data_reader has 0 rows whose file mentions 'ais'"
+      }
+    ],
+    "client_side_state_machine": {
+      "CleansingFireWall": {
+        "state_field": "+0x520 (int)",
+        "states_observed": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "transitions": "2 -> 2 while +0x55c <= *(uint*)(+0x2d4), else 2 -> 3; 4 -> 5 on slot 0x460 when +0x54c <= 0; 6 -> 7 when +0x568 expires, then emits FUN_141e37460 with a 16-byte payload; 5 and 7 end through slots 0x460 / 0x7b8",
+        "framemove": "0x141a3f060"
+      },
+      "SummonMovingFlameWall": {
+        "state_field": "+0x31c (wire variant)",
+        "states_observed": [
+          3
+        ],
+        "transitions": "variant 3 runs the path evaluator every frame; no other variant animates",
+        "framemove": "0x141494020"
+      }
+    },
+    "note": "Sequencing inside one flame-wall cast is client-side and hardcoded (eight segments, random order, 0.25 s + stat pause, 90 degrees apart). Sequencing between the boss's sixteen skills - which effect, in what order, when - is entirely the server's."
+  },
+  "string_searches": [
+    {
+      "needle": "Cleansing",
+      "hits": 21,
+      "note": "includes 'CleansingFireWall' (0x14326b3a8), 'cleansing_firewall' (0x143413a80), 'Metadata/Projectiles/CleansingFireWall' (0x1434dfcd0), 'Not enough markers for Cleansing Fire Wall!' (0x1434dfc00)"
+    },
+    {
+      "needle": "CleansingBoss",
+      "hits": 0,
+      "note": "FINDING: the client carries no identifier for this boss in code. Its identity is rows in GrantedEffects and the ActionType HASH16, nothing else. Same shape as the Eater's 0-hit 'ConsumeBoss'."
+    },
+    {
+      "needle": "CleansingFire",
+      "hits": 14,
+      "note": "as above plus UI art paths and the three CleansingFireWall lambdas"
+    },
+    {
+      "needle": "Exarch",
+      "hits": 1,
+      "note": "only 'Art/2DArt/Atlas/AtlasMapQuadrantSearingExarchEaterofWorlds.dds' (0x14314b660) - a UI texture, no code"
+    },
+    {
+      "needle": "SearingExarch",
+      "hits": 1,
+      "note": "the same single UI path"
+    },
+    {
+      "needle": "Annihilat",
+      "hits": 0,
+      "note": "FINDING: no Annihilation-class code, no 'Annihilate' skill name anywhere in the client"
+    },
+    {
+      "needle": "FlameWall",
+      "hits": 2,
+      "note": "'SummonMovingFlameWall' (0x143267138) and 'PushMovingFlameWall' (0x143267150) - the ActionTypes Id strings"
+    },
+    {
+      "needle": "Meteor",
+      "hits": 14,
+      "note": "all unrelated to the Exarch: OrionMeteor, AbberathMeteorUpheaval, BloodMeteor, FireElementalMeteor, SpawnBloodMeteors, the Elder's Volcanic markers. FINDING: the Exarch has no Meteor class"
+    },
+    {
+      "needle": ".ais",
+      "hits": 0,
+      "note": "FINDING: the client never names an .ais file"
+    }
+  ],
+  "not_established": [
+    {
+      "item": "Actions::GeometryAttackBase::Deserialise body and wire order",
+      "missing": "the descriptor gives the name and no VA; four (this, stream)-shaped slots on 0x1433fc928 are candidates (0x141c52060 394 B, 0x141c51aa0 376 B, 0x141c51dd0 331 B, 0x141c52000 87 B) and none was proven"
+    },
+    {
+      "item": "what stat key 0x1921 denotes",
+      "missing": "it acts as a .dat row index in MonsterMortar, GeometryAttack and GeometrySpell, and 0x141af41c0 caches it as a plain int at +0x334; the array it indexes was not read"
+    },
+    {
+      "item": "semantic names of stats 0x3d5e, 0x3d5f, 0x19e2, 0x15d, 0x168, 0xcb2, 0x7b1",
+      "missing": "the scaling is proven; the names are not. They are not Stats._row indices."
+    },
+    {
+      "item": "what *(uint*)(this+0x2d4) bounds in CleansingFireWall",
+      "missing": "it is the segment-counter ceiling and sits next to +0x2d0 (named attack_repeat_count from stat 0x4eb); 0x141b71600 was not read for +0x2d4"
+    },
+    {
+      "item": "the moving-wall path (FUN_141c4f0f0)",
+      "missing": "it returns 8 bytes (two floats) written to +0x354; the body was not read"
+    },
+    {
+      "item": "what the component hash 0x2034ce26 denotes",
+      "missing": "an in-function immediate, so no dataref row exists; the component registry entry was not found"
+    },
+    {
+      "item": "the tail of the variant-3 deserialise branch of 0x141c4f470",
+      "missing": "truncated in this pass"
+    },
+    {
+      "item": "the call path between CleansingFireWallClient::StartCleansingFireWall and the CleansingFireWall action object",
+      "missing": "both are named by descriptors; the caller of the function owning descriptor 0x1444d8a60 was not read"
+    }
+  ],
+  "contradictions_and_next_steps": [
+    "re.db has no implemented-by row for action.GeometryAttack even though the constructor is unique and byte-verifiable (0x1412d3ed9). The resource_layer generator should be able to fill it; until then a rebuild will keep showing the gap.",
+    "action.PushMovingFlameWall and action.SummonSpecificMonsters share slot 0 0x141242800 and the whole vtable 0x14323e928, so re.db cannot distinguish them by slot 0 alone. Any future report that assumes a distinct class from a distinct to_va is wrong for this pair.",
+    "The three classes that read stat 0x1921 all use it as a table row index, which is a stronger claim than 'a cached int' - if a later pass names 0x1921, it should be named for the row selection, not for the cache at 0x141af41c0."
+  ]
+}

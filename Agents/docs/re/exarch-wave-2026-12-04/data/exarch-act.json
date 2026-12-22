@@ -1,0 +1,32 @@
+{
+ "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingboss.act": {
+  "path": "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingboss.act",
+  "bytes": 4744,
+  "text": "animated_object \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao\"\n{\n\tIdle = \"idle_01\" subanim_continue \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/attachments/CleansingBoss/TheCleansingFireRobe.ao\" \"idle_01\";\n\tRun = \"run_01\" subanim_continue \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/attachments/CleansingBoss/TheCleansingFireRobe.ao\" \"idle_01\";\n\n\tTakeHit = \"flinch_small_01\" subanim_continue \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/attachments/CleansingBoss/TheCleansingFireRobe.ao\" \"idle_01\";\n\n\tDeath = \"death_01\" subanim \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/attachments/CleansingBoss/TheCleansingFireRobe.ao\" \"death_01\" effect \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_death.ao\" \"animate\";\n\n\tMelee = \"attack_01\";\n\t\tthen \"attack_02\";\n\tSpellProjectileFire = \"bug_barrage_01\" effect \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_bug_barrage.ao\" \"animate\";\n\tSpellAreaOfEffectFire = \"lantern_01\" effect \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_lantern.ao\" \"animate\";\n\tSpellProjectileUpwardFire = \"summon_flame_wall_01\" effect \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_flamewall.ao\" \"animate\";\n\tSpellProjectileUpwardCold = \"push_flame_wall_01\" effect \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/onact_push_flamewall.ao\" \"animate\";\n\tDodgeForward = \"dash_01\";\n\tChargeStart = \"teleport_start_01\";\n\tCharge = \"teleport_01\" subanim_continue \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_teleport_idle.ao\" \"idle\";\n\tChargeEnd = \"teleport_end_01\" subanim \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_teleport_idle.ao\" \"end\";\n\n\tstance stance2\n\t{\n\t\tIdle = \"idle_intro_01\" subanim \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/attachments/CleansingBoss/TheCleansingFireRobe.ao\" \"emerge_01\";\n\t\tChangeToStance1 = \"emerge_01\" subanim \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/attachments/CleansingBoss/TheCleansingFireRobe.ao\" \"emerge_01\" effect \"Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/CleansingFire/ao/on_act_emerge_01.ao\" \"animate\";\n\t}\n}\nmovement_speed 400\naction_set monster"
+ },
+ "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder1.act": {
+  "path": "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder1.act",
+  "bytes": 800,
+  "text": "animated_object \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder1.ao\"\n{\n\tIdle = \"flying_idle_01\";\n\tRun = \"flying_run_01\";\n\n\tTakeHit = \"flying_flinch_bwd_01\";\n\n\tDeath = \"flying_death_bwd_01\";\n\n\tMelee = \"flying_attack_01\";\n\t\tthen \"flying_attack_02\";\n\tSpellProjectile = \"flying_throw_mortar_01\";\n\n\tEmerge = \"flying_emerge_01\";\n}\nmovement_speed 500\naction_set monster\n"
+ },
+ "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder2.act": {
+  "path": "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder2.act",
+  "bytes": 834,
+  "text": "animated_object \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao\"\n{\n\tmovement_speed 200\n\t\n\tIdle = \"idle_01\";\n\tRun = \"run_01\";\n\n\tTakeHit = \"flinch_01\";\n\n\tDeath = \"death_01\";\n\n\tMelee = \"attack_01\";\n\t\tthen \"attack_02\";\n\n\tChangeToStance2 = \"rage_01\";\n\n\tstance stance2\n\t{\n\t\tmovement_speed 800\n\n\t\tRun = \"chain_run_01\";\n\n\t\tMelee = \"rage_attack_01\";\n\t}\n}\n\naction_set monster\n"
+ },
+ "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder3.act": {
+  "path": "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder3.act",
+  "bytes": 556,
+  "text": "animated_object \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder3.ao\"\n{\n\tIdle = \"idle_01\";\n\tRun = \"walk_01\";\n\n\tTakeHit = \"flinch_small_01\";\n\n\tDeath = \"death_01\";\n\n\tMelee = \"attack_01\";\n\t\tthen \"attack_02\";\n}\nmovement_speed 100\naction_set monster\n"
+ },
+ "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder4.act": {
+  "path": "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingfodder4.act",
+  "bytes": 644,
+  "text": "animated_object \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder4.ao\"\n{\n\tIdle = \"idle\";\n\tRun = \"run2\";\n\n\tTakeHit = \"flinch\";\n\n\tDeath = \"death,death1,death2,death3,death4\";\n\n\tMelee = \"attack1\";\n\t\tthen \"attack2\";\n\t\tthen \"attack3\";\n\t\tthen \"attack4\";\n}\nmovement_speed 350\naction_set monster\n"
+ },
+ "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingphantasm.act": {
+  "path": "metadata/monsters/atlasinvaders/cleansingmonsters/cleansingphantasm.act",
+  "bytes": 532,
+  "text": "animated_object \"Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingPhantasm.ao\"\n{\n\tIdle = \"idle\";\n\tRun = \"run\";\n\n\tTakeHit = \"flinch\";\n\n\tDeath = \"death\";\n\n\tMelee = \"attack_01\";\n\n\tEmerge = \"possess_01\";\n}\nmovement_speed 350\naction_set monster\n"
+ }
+}

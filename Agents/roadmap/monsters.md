@@ -48,6 +48,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Verify normal and Uber Sirus storm radii and projection timing in co-op, then calibrate AI and reward weights.
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.
+  Calibrate the Searing Exarch's LOW placeholder sizes and speeds and close its unfixed skills from
+  [REPAIR](../docs/re/exarch-wave-2026-12-04/REPAIR.md) §8.
   Check Maven returns mid-memory and mid-beam, Hunter party kill credit and gate cleanup, and Colosseum swap timing.
   Check the Infinite Hunger's pre-submerge visual and mire timing against retail. Verify party exits and late joins.
   Neglect's Sky Fall and dodges and Dread's tendrils and beam lanes have live coverage.
