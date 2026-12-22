@@ -634,7 +634,10 @@ What changed:
 Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`52c6abe682`, single
 baseline run) against `fix/summoner-perf-predictive-movement-latency` (`069b594a53`, after Round 5 review fixes and
 removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `stats`/`statflips` retained from
-`667bdc4e04` as unchanged):
+`667bdc4e04` as unchanged). Subsequent hardening commits in Round 6 (`82623c04ad`) and Round 7 (`9e74c65af8`) updated
+`Messages.cs`, `Projectiles.cs`, `AreaFrames.cs`, `GolemCombat.cs`, `MinionOutcomes.cs`, `PlayerMinions.cs`,
+`GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without re-running
+`PerfBench`. All `PerfBench` `MB`/`KB` figures below are decimal (`10^6` / `10^3` B):
 
 | Scenario / metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
 |---|---:|---:|
@@ -671,17 +674,18 @@ matched or improved vs baseline (unchanged `stats` retained from `667bdc4e04` wa
 `1.743 %` → `1.867 %` median; `killburst`: `0.772 % / 1.218 %` → `0.908 % / 1.37 %` median), down from Round 3
 (`2.116 %` and `1.066 % / 1.549 %`).
 
-30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps):
+30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps;
+binary `1024`-based MiB / KiB):
 
 | Metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
 |---|---:|---:|
 | Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 683.41 (678.73–687.87) ms (3.417 ms/step) |
-| Allocated (KB/step) | 67.54 MB (345.8 KB/step) | 47.03 MB (240.8 KB/step) |
+| Allocated (KiB/step) | 67.54 MiB (345.8 KiB/step) | 47.03 MiB (240.8 KiB/step) |
 | `MonsterMotionRevision` delta | 1,204 | 70 |
 | `0x02bc` skill updates (unchanged idle kit) | 0 | 0 |
 
 Removing `GolemRefreshFastCache` in `069b594a53` improved the 30-minion micro-bench further versus `667bdc4e04`
-(`704.47 ms / 47.63 MB` → `683.41 ms / 47.03 MB`) while deleting 213 lines (`+1 / -213` net `-212` for the cache;
+(`704.47 ms / 47.63 MiB` → `683.41 ms / 47.03 MiB`) while deleting 213 lines (`+1 / -213` net `-212` for the cache;
 `+2 / -215` total in `GolemSkills.cs` including `MinionStatIndex.Table` removal and comment) and reverting `AreaBuffs.cs`
 (`+1 / -7` net `-6`).
 
