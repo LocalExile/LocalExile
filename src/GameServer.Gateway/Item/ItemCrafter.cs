@@ -632,6 +632,8 @@ public static class ItemCrafter
             var createdDefinition = definition with { ItemLevel = (byte)uniqueLevel };
             if (uniques.Create(createdDefinition, random, (byte)uniqueQuality) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
             { error = $"{spec.Unique} could not be created"; return null; }
+            if (spec.Foulborn == true && spec.Mods is null && MutatedUniqueCatalog.FoulbornSlots(created, definition.Name, items.Mods).Count == 0)
+            { error = $"\"{definition.Name}\" has none of the modifiers that its Foulborn ones replace"; return null; }
             type = uniqueType;
             item = created with { Identified = spec.Identified };
             if (spec.Mods is null) mods = [.. item.Mods];

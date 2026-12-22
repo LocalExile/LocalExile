@@ -74,9 +74,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         int returnRoll = new Random(unchecked(use.Seed * 397 ^ (int)useId ^ 0x3172c85d)).Next(100);
         var unresolved = use.Profile;
         use = use with { Profile = ResolveReturn(use.Profile, returnRoll),
-            AllocateContinuationIndex = use.Profile.EndEmission is null ? null : ContinuationSlots(use.Profile.Count) };
+            AllocateContinuationIndex = use.Profile.EndEmission is null && !Aims(use.Profile.TravelEmission)
+                ? null : ContinuationSlots(use.Profile.Count) };
 
         static Func<int> ContinuationSlots(int next) => () => next++;
+        // Whether the recipe or one of its children's asks for a child's number in the use.
+        static bool Aims(ProjectileEmissionRecipe? e) => e is not null
+            && (e.ChildTarget is not null || Aims(e.Child.EndEmission) || Aims(e.Child.TravelEmission));
         bool independentSeries = use.Profile.SequentialDelay > 0 && !use.Profile.ShareSequentialHits && use.Profile.Count > 1;
         var launchArea = use.Profile.LaunchArea;
         if (!independentSeries && launchArea is { } area && use.CanEmit?.Invoke() != false)

@@ -147,11 +147,8 @@ public static class MutatedUniqueCatalog
         return GameEventOwners.Own(owner, new Undo(() => ImmutableInterlocked.Update(ref _overlays, list => list.Remove(overlay))));
     }
 
-    /// <summary>Whether the unique has a Foulborn version.</summary>
-    public static bool HasFoulborn(string uniqueName) => PairsOf(uniqueName) is { Count: > 0 };
-
-    /// <summary>Whether <see cref="Mutate"/> can give the unique a Foulborn modifier: one of its pairs names modifiers that
-    /// exist, and not a retired one (<see cref="AllowRetiredHook"/>).</summary>
+    /// <summary>Whether the unique has a Foulborn version: one of its pairs names modifiers that exist, and not a retired one
+    /// (<see cref="AllowRetiredHook"/>). <see cref="Mutate"/> still needs the original on the item (<see cref="FoulbornSlots"/>).</summary>
     public static bool HasFoulborn(string uniqueName, ModCatalog mods) => PairsOf(uniqueName) is { } pairs
         && pairs.Any(p => mods.ById(p.Original) is not null && mods.ById(p.Foulborn) is { } foulborn && Usable(foulborn));
 
