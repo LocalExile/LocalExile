@@ -632,51 +632,56 @@ What changed:
 ## Summoner hot paths, predictive movement, and projectile slicing (2026-12-22)
 
 Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`52c6abe682`, single
-baseline run) against `fix/summoner-perf-predictive-movement-latency` (`667bdc4e04`, after Round 3 review fixes;
-median and range over 3 runs per scenario):
+baseline run) against `fix/summoner-perf-predictive-movement-latency` (`069b594a53`, after Round 5 review fixes and
+removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `stats`/`statflips` retained from
+`667bdc4e04` as unchanged):
 
-| Scenario / metric | Before (`52c6abe682`) | After (`667bdc4e04`, 3-run median) |
+| Scenario / metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
 |---|---:|---:|
-| `stats`: `CharacterPlayerStats` per call | 153.82 µs / 73.526 KB | 162.174 (158.406–163.386) µs / 73.53 (73.53–73.532) KB |
-| `statflips`: poison per call (0 misses both) | 204.454 µs / 75.544 KB | 212.859 (211.409–218.738) µs / 75.544 (75.542–75.544) KB |
-| `statflips`: moving per call (0 misses both) | 160.852 µs / 75.466 KB | 169.903 (164.606–171.673) µs / 75.466 (75.466–75.467) KB |
-| `fight`: Stats phase per frame | 761.179 µs / 98.957 KB | 770.977 (766.388–800.304) µs / 95.064 (94.993–95.079) KB |
-| `fight`: full `PlayerSkills` per call | 8,454.913 µs / 3,868.215 KB | 9,011.19 (8,981.22–9,061.18) µs / 3,868.07 (3,867.83–3,868.1) KB |
+| `stats`: `CharacterPlayerStats` per call (`667bdc4e04`) | 153.82 µs / 73.526 KB | 162.174 (158.406–163.386) µs / 73.53 (73.53–73.532) KB |
+| `statflips`: poison per call (`667bdc4e04`, 0 misses) | 204.454 µs / 75.544 KB | 212.859 (211.409–218.738) µs / 75.544 (75.542–75.544) KB |
+| `statflips`: moving per call (`667bdc4e04`, 0 misses) | 160.852 µs / 75.466 KB | 169.903 (164.606–171.673) µs / 75.466 (75.466–75.467) KB |
+| `fight`: Stats phase per frame | 761.179 µs / 98.957 KB | 734.922 (719.307–744.574) µs / 94.965 (94.964–95.079) KB |
+| `fight`: full `PlayerSkills` per call | 8,454.913 µs / 3,868.215 KB | 8,660.61 (8,515.56–8,685.2) µs / 3,868.07 (3,867.86–3,868.15) KB |
 | `fight`: wire (`lists=1`, `deltas=3960`, `90.235 KB`) | identical counts/bytes | identical counts/bytes |
-| `killburst` (`STRICT=1`): survive frame max | 28.466 ms | 31.37 (29.139–33.787) ms |
-| `killburst` (`STRICT=1`): shatter frame max | 32.757 ms | 33.214 (33.033–33.289) ms |
-| `killburst` (`STRICT=1`): survive allocated | 17,799,392 B | 17,523,720 (17,522,088–17,531,592) B |
-| `killburst` (`STRICT=1`): shatter allocated | 21,517,376 B | 21,312,880 (21,305,000–21,319,832) B |
-| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 1.066 (0.992–1.067) % / 1.549 (1.463–1.571) % |
-| `juiced`: frame p50 / p95 | 7.884 / 19.844 ms | 10.711 (9.965–11.164) / 23.879 (23.527–24.52) ms |
-| `juiced`: frame p99 / max | 33.824 / 189.773 ms | 40.654 (39.38–51.168) / 204.183 (194.346–208.407) ms |
-| `juiced`: frames > 33 ms / allocated | 4 / 224.942 MB | 4 (4–5) / 227.163 (218.584–242.182) MB |
-| `juiced`: repeat burst / Legion activation max | 73.883 / 33.824 ms | 64.195 (61.024–88.348) / 40.654 (39.38–51.168) ms |
-| `juiced`: stat-builds time (CPU) / `CharacterStatSources` | 138.029 ms (1.743 %) / 408 | 167.551 ms (2.116 %, 1.978–2.132 %) / 429 (410–429) |
-| `lockstep`: idle alloc/frame / CPU | 57.104 KB / 356.711 ms/s | 61.592 (56.987–63.001) KB / 356.282 (354.442–373.937) ms/s |
-| `lockstep`: idle frame total p50 / p99 | 0.259 / 2.988 ms | 0.42 (0.386–0.451) / 3.605 (3.466–3.98) ms |
-| `lockstep`: fight alloc/frame / CPU | 210.506 KB / 91.75 ms/s | 168.374 (167.696–208.567) KB / 101.118 (98.973–107.732) ms/s |
-| `lockstep`: fight frame total p50 / p99 | 0.525 / 5.126 ms | 0.685 (0.666–0.788) / 5.894 (5.362–6.454) ms |
+| `killburst` (`STRICT=1`): survive frame max | 28.466 ms | 31.356 (29.447–31.586) ms |
+| `killburst` (`STRICT=1`): shatter frame max | 32.757 ms | 31.809 (29.726–32.731) ms |
+| `killburst` (`STRICT=1`): survive allocated | 17,799,392 B | 17,521,000 (17,520,200–17,532,700) B |
+| `killburst` (`STRICT=1`): shatter allocated | 21,517,376 B | 21,266,000 (21,263,400–21,266,800) B |
+| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 0.908 (0.83–0.939) % / 1.37 (1.275–1.387) % |
+| `juiced`: frame p50 / p95 | 7.884 / 19.844 ms | 8.529 (8.4–9.289) / 20.242 (18.956–21.202) ms |
+| `juiced`: frame p99 / max | 33.824 / 189.773 ms | 41.876 (33.138–53.793) / 192.621 (184.938–199.2) ms |
+| `juiced`: frames > 33 ms / allocated | 4 / 224.942 MB | 3 (3–4) / 224.518 (222.009–225.275) MB |
+| `juiced`: repeat burst / Legion activation max | 73.883 / 33.824 ms | 78.062 (77.695–78.847) / 41.876 (33.138–53.793) ms |
+| `juiced`: stat-builds time (CPU) / `CharacterStatSources` | 138.029 ms (1.743 %) / 408 | 147.804 ms (1.867 %, 1.844–1.874 %) / 412 (409–413) |
+| `lockstep`: idle alloc/frame / CPU | 57.104 KB / 356.711 ms/s | 56.979 (50.925–57.008) KB / 343.377 (335.354–354.138) ms/s |
+| `lockstep`: idle frame total p50 / p99 | 0.259 / 2.988 ms | 0.344 (0.316–0.379) / 3.303 (3.108–3.383) ms |
+| `lockstep`: fight alloc/frame / CPU | 210.506 KB / 91.75 ms/s | 171.886 (168.265–199.183) KB / 94.019 (93.553–97.62) ms/s |
+| `lockstep`: fight frame total p50 / p99 | 0.525 / 5.126 ms | 0.562 (0.546–0.623) / 5.457 (4.835–5.672) ms |
 
-Parity checks: `juiced` encounter counts matched the `52c6abe682` baseline (`190` hits, `96` kills/shatters, `209`
-Legion, `16` Breach, `3` Abyss, `12` Harbinger, `23` Strongbox guards, `24` Beyond packs, `96` Delirium kills);
-`ground drops` matched baseline (`33`: `16` first, `17` repeat) on runs 2–3 and rolled `36` (`19` first, `17` repeat)
-on run 1. A clean-process baseline `PlayerSkillsChange` wire SHA-256 (`841` bytes) matched identically between
-`52c6abe682` and `667bdc4e04` (`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Wall-clock timings
-reflect shared-host load variation during the batch (untouched `stats` rose ~5.4 % and `PlayerSkills` ~6.6 %);
-`stat-builds` CPU rose (`juiced`: `1.743 %` → `2.116 %` median, `1.978–2.132 %`; `killburst`: `0.772 % / 1.218 %` →
-`1.066 % / 1.549 %` median), and `juiced` / `lockstep` idle median allocations overlapped baseline (`224.942` →
-`227.163 MB`, `57.104` → `61.592 KB/frame`), while `fight` Stats (`98.957` → `95.064 KB`), `lockstep` fight
-(`210.506` → `168.374 KB/frame`), and `killburst` (`17.80` → `17.52 MB` / `21.52` → `21.31 MB`) improved.
+Parity checks: `juiced` encounter counts matched the `52c6abe682` baseline on all 3 runs (`190` hits, `96`
+kills/shatters, `209` Legion, `16` Breach, `3` Abyss, `12` Harbinger, `23` Strongbox guards, `24` Beyond packs, `96`
+Delirium kills, `33` ground drops: `16` first, `17` repeat). A clean-process baseline `PlayerSkillsChange` wire SHA-256
+(`841` bytes) matched identically between `52c6abe682` and `667bdc4e04`
+(`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Every median allocation metric matched or
+improved vs baseline: `fight` Stats (`98.957` → `94.965 KB/frame`), `lockstep` idle (`57.104` → `56.979 KB/frame`),
+`lockstep` fight (`210.506` → `171.886 KB/frame`, −18.3 %), `killburst` survive/shatter (`17.80` → `17.52 MB` /
+`21.52` → `21.27 MB`), and `juiced` (`224.942` → `224.518 MB`). `stat-builds` CPU moved slightly higher (`juiced`:
+`1.743 %` → `1.867 %` median; `killburst`: `0.772 % / 1.218 %` → `0.908 % / 1.37 %` median), down from Round 3
+(`2.116 %` and `1.066 % / 1.549 %`).
 
 30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps):
 
-| Metric | Before (`52c6abe682`) | After (`667bdc4e04`) |
+| Metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
 |---|---:|---:|
-| Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 704.47 ms (3.522 ms/step) |
-| Allocated (KB/step) | 67.54 MB (345.8 KB/step) | 47.63 MB (243.9 KB/step) |
+| Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 683.41 (678.73–687.87) ms (3.417 ms/step) |
+| Allocated (KB/step) | 67.54 MB (345.8 KB/step) | 47.03 MB (240.8 KB/step) |
 | `MonsterMotionRevision` delta | 1,204 | 70 |
 | `0x02bc` skill updates (unchanged idle kit) | 0 | 0 |
+
+Removing `GolemRefreshFastCache` in `069b594a53` improved the 30-minion micro-bench further versus `667bdc4e04`
+(`704.47 ms / 47.63 MB` → `683.41 ms / 47.03 MB`) while deleting 215 lines of cache state and the `AreaBuffs`
+detachment flag.
 
 The unchanged idle-kit micro-benchmark emits `0` skill updates in both runs and does not exercise active-cast `0x02bc`
 deduplication; a separate temporary end-to-end test through `GolemActionRecords` across 20 identical active casts (with
