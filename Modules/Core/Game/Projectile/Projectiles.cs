@@ -2121,7 +2121,10 @@ public static partial class Game
                 ReleaseFreezingBowTriggerLocked(Player, this, freezingBow, target.Walk.Position(at), at);
             if (ownHit && critical && player.GetValueOrDefault(FlaskGrounds.ProfaneChanceStat) > 0
                 && FlaskGrounds.ProfaneChance(key => player.GetValueOrDefault(key)) > 0)
-                Enqueue(() => MaybeCreateProfaneGround(Player, target.Walk.Position(at)));
+            {
+                var impact = target.Walk.Position(at);
+                Enqueue(() => MaybeCreateProfaneGround(Player, impact));
+            }
             return ProjectileHitResult.Hit;
         }
 
