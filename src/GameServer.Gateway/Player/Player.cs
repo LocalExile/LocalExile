@@ -2063,8 +2063,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 blockerRefreshRunning = false;
                 Monitor.PulseAll(_blockers);
             }
+            if (changed) BlockersChanged?.Invoke();
         }
-        if (changed) BlockersChanged?.Invoke();
     }
 
     void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool? blocksPlayer,
