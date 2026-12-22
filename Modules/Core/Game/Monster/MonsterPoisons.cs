@@ -430,10 +430,11 @@ public static partial class Game
                 }
                 else dots = m.Poisons;
                 if (dots.Idle) { (done ??= []).Add(id); continue; }
-                if (m.NonTargetable)
+                if (m.NonTargetable || m.EntranceGrace || m.ScriptHeld)
                 {
                     dots.Advance(now, 0);
-                    if (!leechReflection) EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
+                    if (!leechReflection && (m.NonTargetable || !m.Poisons.Poisoned))
+                        EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource);
                     if (dots.Idle) (done ??= []).Add(id);
                     continue;
                 }
@@ -460,9 +461,15 @@ public static partial class Game
                     var source = dots.LethalPoisonOwner;
                     var credited = source is null ? player : DotOwner(player, source);
                     if (lifeDamage > 0)
+                    {
+                        using var _ = new FloorDamageScope(leechReflection
+                            ? FloorDamageSource.Unowned
+                            : FloorDamageSource.PoisonDot);
                         (m.Life, stageStarts) = credited is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                             : TakeOwnerDamageLocked(credited, m, lifeDamage, poisonDeath: !leechReflection);
-                    m.Aggro = m.Life > 0;
+                    }
+                    if (m.Life > 0) dots.ClearAdvancedDeath();
+                    if (!m.EntranceGrace && !m.NonTargetable) m.Aggro = m.Life > 0;
                     if (m.Life == 0)
                     {
                         if (credited is null) CaptureLootAilmentsAtDeath(m, now);

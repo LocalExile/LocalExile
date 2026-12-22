@@ -83,6 +83,31 @@ public static partial class Game
         new(0, 0, CannotKill: owner.GetValueOrDefault(Stat.MinionsHitsCanOnlyKillIgnitedEnemies) != 0
             && !target.Ignites.IgnitedAt(now));
 
+    internal enum FloorDamageKind : byte { Unowned, Direct, Proxy, PoisonDot }
+
+    internal readonly record struct FloorDamageSource(FloorDamageKind Kind, Player? Source = null)
+    {
+        public static readonly FloorDamageSource Unowned = new(FloorDamageKind.Unowned);
+        public static readonly FloorDamageSource PoisonDot = new(FloorDamageKind.PoisonDot);
+        public static FloorDamageSource Direct(Player? source) => new(FloorDamageKind.Direct, source);
+        public static FloorDamageSource Proxy(Player? source) => new(FloorDamageKind.Proxy, source);
+    }
+
+    // Set synchronously around hit / non-player / DoT calls into TakeOwnerDamageLocked so non-lethal floor callbacks
+    // (such as Legion stasis breakout) know the exact damage source without changing public signatures.
+    [ThreadStatic] static FloorDamageSource currentFloorDamageSource;
+
+    internal ref struct FloorDamageScope
+    {
+        readonly FloorDamageSource previous;
+        public FloorDamageScope(FloorDamageSource source)
+        {
+            previous = currentFloorDamageSource;
+            currentFloorDamageSource = source;
+        }
+        public void Dispose() => currentFloorDamageSource = previous;
+    }
+
     // The hit's own damage, then the cull. A boss stage this hit starts, or one still running, keeps the boss alive.
     public static (uint Life, bool StageStarts) TakeOwnerHitLocked(Player player, SpawnedMonster m, int damage, Cull cull,
         bool? rampageSource = null, IReadOnlyDictionary<uint, int>? playerStats = null,
@@ -140,23 +165,30 @@ public static partial class Game
         bool shatter = cull.ShatterFrozen && !cull.CannotKill && m.Rarity != MonsterRarity.Unique
             && beforeHit * 3L < m.MaxLife
             && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, ProjectileWorldTime(player)) > 0;
-        var hit = TakeOwnerDamageLocked(player, m, damage, rampageSource, playerStats, deferLifeLoss: true);
+        (uint Life, bool StageStarts) TakeHitDamage(int amount)
+        {
+            using var _ = new FloorDamageScope(cull.Proxy ? FloorDamageSource.Proxy(player) : FloorDamageSource.Direct(player));
+            return TakeOwnerDamageLocked(player, m, amount, rampageSource, playerStats, deferLifeLoss: true);
+        }
+        var hit = TakeHitDamage(damage);
         // Glacial Hammer's shatter has its own condition and leaves no overkill damage or cull recovery. Neither it nor the
         // cull below hits an immune monster again (a Final Gasp ghost this hit just started): the second hit could take
         // nothing, and would end the window's start before the caller names a minion or totem as the killer.
-        if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning && !m.Invulnerable)
+        if (shatter && hit.Life > 0 && !hit.StageStarts && !m.StageRunning && !m.Invulnerable
+            && !m.NonTargetable && !m.EntranceGrace && !m.ScriptHeld)
         {
             m.Overkill = 0;
             if (hit.Life < m.Life && m.ObjectId != 0)
                 player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
             m.Life = hit.Life;
-            hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
+            hit = TakeHitDamage((int)Math.Min(int.MaxValue, hit.Life));
             return Complete(hit);
         }
         // The direct hit's excess feeds overkill effects; a subsequent cull contributes no overkill.
         m.Overkill = beforeHit > 0 && hit.Life == 0
             ? (int)Math.Clamp((long)damage - beforeHit, 0, int.MaxValue) : 0;
-        if (threshold <= 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable) return Complete(hit);
+        if (threshold <= 0 || hit.Life == 0 || hit.StageStarts || m.StageRunning || m.Invulnerable
+            || m.NonTargetable || m.EntranceGrace || m.ScriptHeld) return Complete(hit);
         long cullLife = m.MaxLife * (long)threshold / 100;
         if (Quantities.HasOverrides)
             cullLife = (long)Math.Clamp(Quantities.Of("culling_strike_life_threshold", cullLife,
@@ -165,7 +197,7 @@ public static partial class Game
         if (hit.Life < m.Life && m.ObjectId != 0)
             player.Frames.Area?.Life.LosingLife(m, InstanceProtocol.LifeReasonHit, lifeOrder);
         m.Life = hit.Life;
-        hit = TakeOwnerDamageLocked(player, m, (int)Math.Min(int.MaxValue, hit.Life), rampageSource, playerStats, deferLifeLoss: true);
+        hit = TakeHitDamage((int)Math.Min(int.MaxValue, hit.Life));
 
         if (hit.Life == 0 && m.Hostile)
         {

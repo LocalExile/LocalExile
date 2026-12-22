@@ -483,14 +483,17 @@ static partial class Game
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
                 bool stageStarts = false;
                 if (lifeDamage > 0)
+                {
+                    using var _ = new FloorDamageScope(owner is null ? FloorDamageSource.Unowned : FloorDamageSource.Direct(owner));
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
+                }
                 if (recoveries is not null && m.Life < before)
                 {
                     double applied = sum > 0 ? Math.Clamp((before - m.Life) / sum, 0, 1) : 1;
                     foreach (var (recover, life) in recoveries) recover(life * applied);
                 }
-                m.Aggro = m.Life > 0;
+                if (!m.EntranceGrace && !m.NonTargetable) m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);

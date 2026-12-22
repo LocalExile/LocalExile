@@ -607,6 +607,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vox shatters shields, Napuatzi sends waves and summons vipers, and Imperial banners buff nearby allies.
   Generals and Sergeants use the S6 combo hooks. Client checks cover scarabs, repeated breakouts, drops,
   crystal redemption and Karui rain, snipe and fire arrow sequences.
+  Bino's Kitchen Knife and Master Toxicist (ESTIMATED) poison spread chain across Legion stasis breakouts.
   Party visuals need live checks. Retail reward weights and difficulty need calibration.
   3.29: Timeless Splinters only from Legion, no Incubators, no Abyss reward icon (not checked in the client).
   3.29: each General can drop its Exceptional gem (3% ESTIMATED); Enshrouding Crystals only from Generals in maps.

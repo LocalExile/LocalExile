@@ -727,9 +727,13 @@ public static partial class Game
                         lifeBefore, shieldBefore, at);
                     continue;
                 }
-                var (life, stage) = TakeOwnerDamageLocked(player, monster, lifeDamage);
+                uint life;
+                bool stage;
+                using (new FloorDamageScope(winner.Siphoning is not null
+                    ? FloorDamageSource.Proxy(player) : FloorDamageSource.Direct(player)))
+                    (life, stage) = TakeOwnerDamageLocked(player, monster, lifeDamage);
                 monster.Life = life;
-                monster.Aggro = life > 0;
+                if (!monster.EntranceGrace && !monster.NonTargetable) monster.Aggro = life > 0;
                 if (stage) CommitProjectileBossStage(source, id, monster, to);
                 if (life == 0)
                 {

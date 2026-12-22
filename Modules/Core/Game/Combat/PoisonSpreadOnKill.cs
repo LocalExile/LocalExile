@@ -122,24 +122,191 @@ public static partial class Game
             bino, regenerates, name => sources.GetValueOrDefault(name), playerInflicted: true, masterToxicist, sources);
     }
 
-    static void SpreadPoisonFromKill(Player player, SpawnedMonster dead, (int X, int Y) at, double now,
-        bool bino, bool regenerates, Func<uint, int> stats, bool playerInflicted, bool masterToxicist = false,
-        IReadOnlyDictionary<uint, int>? sources = null, KillLootSupport loot = default)
+    static bool CanCreditSpread(Player? player, GameArea area) =>
+        CurrentGameWork
+        && player is { Closed: false, LeavingArea: false, Connection.PlayerSent: true, Connection.WorldOutput.Closed: false, PlayerLife: > 0 }
+        && ReferenceEquals(player.Area, area)
+        && !HardcoreProgressBlocked(player);
+
+    static Player? ResolveProxyFloorOwner(Player runner, GameArea area, uint targetId, (int X, int Y) at, double now, Player? source)
     {
-        if (dead.Poisons.Strongest(now) is not var (dps, _)) return;
-        double seconds = SpreadPoisonSeconds(stats);
-        int spread = 0;
-        IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
-        // The grid includes the receiver's body. Keep the precise centre/edge test below for each source.
-        int radius = bino || regenerates ? PoisonSpreadRadius : DuringFlaskSpreadRadius;
-        foreach (var (mid, m) in player.Area.MonstersNear(at, radius, now))
+        var proxyOwner = source is { Closed: false, LeavingArea: false, Connection.PlayerSent: true, Connection.WorldOutput.Closed: false } liveProxy
+            && ReferenceEquals(liveProxy.Area, area) ? liveProxy : null;
+        if (proxyOwner is not null)
+            return GravebindCreditsKill(proxyOwner, at, now) && !HardcoreProgressBlocked(proxyOwner)
+                ? proxyOwner : GravebindRecipientInArea(proxyOwner, targetId, at, now, excludePlayerId: proxyOwner.Id);
+        return GravebindRecipientInArea(runner, targetId, at, now, excludePlayerId: 0);
+    }
+
+    /// <summary>Spreads poison (Bino's Kitchen Knife / Master Toxicist) when a monster hits a non-lethal life floor
+    /// (such as a Legion stasis breakout), clears the broken target's remaining poison and leech reflection DoTs so it
+    /// cannot tick to death while held, and defers the spread onto the next area frame via <see cref="GameArea.Defer"/>
+    /// so <see cref="GameArea.ActivePoisonMonsters"/> is never mutated mid-enumeration. Returns the resolved living
+    /// floor-credit player (or <see langword="null"/> for unowned/uncredited damage) so breakout presentation stays
+    /// aligned with spread credit. Call inside the area's frame lock.</summary>
+    public static Player? SpreadPoisonAtFloorLocked(Player runner, SpawnedMonster target)
+    {
+        var area = runner.Area;
+        var floorSource = currentFloorDamageSource;
+        // Prefer the damaging attacker's clock so co-op breakouts never lag behind a same-tick poison applied by another player.
+        var clockPlayer = floorSource.Source is { Closed: false, LeavingArea: false, Connection.PlayerSent: true, Connection.WorldOutput.Closed: false } activeSource
+            && ReferenceEquals(activeSource.Area, area) ? activeSource : runner;
+        double now = Math.Max(ProjectileWorldTime(clockPlayer), AreaTime(clockPlayer));
+        var at = target.Walk.Position(now);
+        bool poisonFloor = floorSource.Kind == FloorDamageKind.PoisonDot;
+        if (poisonFloor) target.Poisons.RememberDeath(now, poisonDeath: true);
+        var strongest = target.Poisons.StrongestWithCredit(now);
+
+        Player? owner = null;
+        switch (floorSource.Kind)
         {
-            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || m.NonTargetable || !m.Hostile) continue;
+            case FloorDamageKind.PoisonDot:
+                if (strongest is var (_, _, poisonOwner, sourceIsPlayer))
+                    owner = sourceIsPlayer
+                        ? (poisonOwner is not null ? DotOwner(runner, poisonOwner) : null)
+                        : ResolveProxyFloorOwner(runner, area, target.ObjectId, at, now, poisonOwner);
+                break;
+            case FloorDamageKind.Direct:
+                owner = floorSource.Source is { Closed: false, LeavingArea: false, Connection.PlayerSent: true, Connection.WorldOutput.Closed: false } direct
+                    && ReferenceEquals(direct.Area, area) ? direct : null;
+                break;
+            case FloorDamageKind.Proxy:
+                owner = ResolveProxyFloorOwner(runner, area, target.ObjectId, at, now, floorSource.Source);
+                break;
+        }
+
+        if (!target.Poisons.Idle || target.Poisons.HasDeathSnapshot)
+        {
+            target.Poisons.Clear();
+            EndDot(runner, target.ObjectId, ref target.Poisons.Buff, target.Poisons.BuffSource);
+        }
+        if (LeechReflectionDots.TryGetValue(target, out var reflected)) reflected.Clear();
+
+        var credit = CanCreditSpread(owner, area) ? owner : null;
+        if (credit is null || strongest is not var (spreadDps, _, _, _)) return credit;
+
+        bool bino, masterToxicist, regenerates;
+        Dictionary<uint, int> sourcesSnapshot;
+        Dictionary<uint, int>? chillSnapshot;
+        // Co-op DoT ticks may acquire two same-area players' Gates in either order across frames; deadlock is prevented
+        // because all same-area frames run serially on one AreaFrames driver thread and off-frame callers never nest a
+        // second player's Gate. Locking credit.Gate here captures exact floor-time gear/flask state for every caller.
+        lock (LevelUpdatesFor(credit).Gate)
+        {
+            if (!CanCreditSpread(credit, area)) return null;
+            var liveSources = StatSourceValues(credit);
+            bino = liveSources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0;
+            masterToxicist = liveSources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesDuringFlaskEffect) > 0
+                && AnyFlaskEffect(credit, liveSources);
+            if (!bino && !masterToxicist) return credit;
+            regenerates = bino
+                && liveSources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0;
+            sourcesSnapshot = new Dictionary<uint, int>(liveSources);
+            chillSnapshot = sourcesSnapshot.GetValueOrDefault(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0
+                ? new Dictionary<uint, int>(PlayerStatValues(credit)) : null;
+        }
+
+        // Snapshot eligible targetable receivers at floor time so a same-tick ReleaseArmy waking the broken member
+        // (and previously broken shells) into fresh SpawnedMonster bodies cannot be poisoned by this deferred spread.
+        int radius = bino || regenerates ? PoisonSpreadRadius : DuringFlaskSpreadRadius;
+        List<(uint Id, SpawnedMonster Monster)>? receivers = null;
+        foreach (var (mid, m) in area.MonstersNear(at, radius, now))
+        {
+            if (ReferenceEquals(m, target) || m.Dead || m.Life == 0 || !m.Hostile
+                || m.Invulnerable || m.EntranceGrace || m.ScriptHeld || m.NonTargetable || m.ProjectileUntargetable) continue;
             int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
             if (Dist(m.Walk.Position(now), at) > reach) continue;
-            if (CannotBePoisoned(m.Effects)) continue;
+            (receivers ??= []).Add((mid, m));
+        }
+        if (receivers is null && !regenerates) return credit;
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)> receiverSnapshot = receivers is not null ? receivers : [];
+
+        area.Defer(world =>
+        {
+            if (!CanCreditSpread(credit, world)) return;
+            lock (LevelUpdatesFor(credit).Gate)
+            {
+                if (!CanCreditSpread(credit, world)) return;
+                world.AssertOwner();
+                if (ChargeSessions.TryGetValue(credit, out var charges)) charges.SettleDegeneration(ResourceEffectsTime(credit));
+                SpreadPoisonFromKill(credit, target, at, Math.Max(ProjectileWorldTime(credit), AreaTime(credit)),
+                    bino, regenerates, name => sourcesSnapshot.GetValueOrDefault(name),
+                    playerInflicted: true, masterToxicist, sourcesSnapshot, dpsOverride: spreadDps,
+                    chillStatsOverride: chillSnapshot, receiversOverride: receiverSnapshot);
+            }
+        });
+        return credit;
+    }
+
+    static void ClearMonsterPoisonOnAreaFrame(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (!area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(current, monster)) return;
+        if (!monster.Poisons.Idle || monster.Poisons.HasDeathSnapshot)
+        {
+            monster.Poisons.Clear();
+            if (monster.Poisons.Buff is ushort shown) area.Buffs.Clear(id, shown, monster.Poisons.BuffSource);
+            monster.Poisons.Buff = null;
+            area.ActivePoisonMonsters.Remove(id);
+        }
+        if (LeechReflectionDots.TryGetValue(monster, out var reflected))
+        {
+            reflected.Clear();
+            area.ActiveLeechReflectionMonsters.Remove(id);
+        }
+    }
+
+    /// <summary>Clears active poisons and poison buffs on monsters broken out by non-floor paths (e.g. Legion war
+    /// chest explosion, early end, or module unload) so lingering poison ticks cannot kill stasis shells after
+    /// <c>OnNonLethalZero</c> is cleared. Runs synchronously when the area frame is owned (or undriven in tests),
+    /// otherwise defers onto <paramref name="area"/> so <see cref="MonsterPoisons"/> is never inspected off-frame
+    /// and a single player leaving mid-await cannot skip cleanup.</summary>
+    public static void ClearMonstersPoisonOnBreakout(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> targets)
+    {
+        if (targets.Count == 0) return;
+        if (!area.Driven || area.Owned)
+        {
+            for (int i = 0; i < targets.Count; i++)
+                ClearMonsterPoisonOnAreaFrame(area, targets[i].Id, targets[i].Monster);
+            return;
+        }
+        var snapshot = new (uint Id, SpawnedMonster Monster)[targets.Count];
+        for (int i = 0; i < targets.Count; i++) snapshot[i] = targets[i];
+        area.Defer(world =>
+        {
+            for (int i = 0; i < snapshot.Length; i++)
+                ClearMonsterPoisonOnAreaFrame(world, snapshot[i].Id, snapshot[i].Monster);
+        });
+    }
+
+    /// <summary>Single-monster overload of <see cref="ClearMonstersPoisonOnBreakout"/>.</summary>
+    public static void ClearMonsterPoisonOnBreakout(GameArea area, uint id, SpawnedMonster monster)
+    {
+        if (!area.Driven || area.Owned)
+        {
+            ClearMonsterPoisonOnAreaFrame(area, id, monster);
+            return;
+        }
+        area.Defer(world => ClearMonsterPoisonOnAreaFrame(world, id, monster));
+    }
+
+    static void SpreadPoisonFromKill(Player player, SpawnedMonster dead, (int X, int Y) at, double now,
+        bool bino, bool regenerates, Func<uint, int> stats, bool playerInflicted, bool masterToxicist = false,
+        IReadOnlyDictionary<uint, int>? sources = null, KillLootSupport loot = default, double? dpsOverride = null,
+        IReadOnlyDictionary<uint, int>? chillStatsOverride = null,
+        IReadOnlyList<(uint Id, SpawnedMonster Monster)>? receiversOverride = null)
+    {
+        double dps;
+        if (dpsOverride is { } captured) dps = captured;
+        else if (dead.Poisons.Strongest(now) is var (strongestDps, _)) dps = strongestDps;
+        else return;
+        double seconds = SpreadPoisonSeconds(stats);
+        int spread = 0;
+        IReadOnlyDictionary<uint, int>? chillPlayerStats = chillStatsOverride;
+        void TryPoisonReceiver(uint mid, SpawnedMonster m)
+        {
+            if (CannotBePoisoned(m.Effects)) return;
             int avoid = AvoidPoisonPct(m.Effects);
-            if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) continue;
+            if (avoid > 0 && RandomRolls.Chance(avoid, 100, AreaRng(player))) return;
             double lasts = seconds * MonsterPoisons.SelfDuration(name => m.Effects[name]);
             if (m.Poisons.Add(now, dps, lasts, loot, player, preventsLifeRegeneration:
                 stats(Stat.EnemiesPoisonedByYouCannotRegenLife) != 0, sourceIsPlayer: playerInflicted))
@@ -154,6 +321,30 @@ public static partial class Game
                 }
                 ShowPoisonBuff(player, mid, m, PoisonBuffToShow(player, m, now));
                 spread++;
+            }
+        }
+        if (receiversOverride is not null)
+        {
+            for (int i = 0; i < receiversOverride.Count; i++)
+            {
+                var (mid, m) = receiversOverride[i];
+                if (!player.Area.Monsters.TryGetValue(mid, out var current) || !ReferenceEquals(current, m)) continue;
+                if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile
+                    || m.Invulnerable || m.EntranceGrace || m.ScriptHeld || m.NonTargetable || m.ProjectileUntargetable) continue;
+                TryPoisonReceiver(mid, m);
+            }
+        }
+        else
+        {
+            // The grid includes the receiver's body. Keep the precise centre/edge test below for each source.
+            int radius = bino || regenerates ? PoisonSpreadRadius : DuringFlaskSpreadRadius;
+            foreach (var (mid, m) in player.Area.MonstersNear(at, radius, now))
+            {
+                if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile
+                    || m.Invulnerable || m.EntranceGrace || m.ScriptHeld || m.NonTargetable || m.ProjectileUntargetable) continue;
+                int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
+                if (Dist(m.Walk.Position(now), at) > reach) continue;
+                TryPoisonReceiver(mid, m);
             }
         }
         if (playerInflicted && spread > 0) ReservationPoisonLocked(player, now);
@@ -171,8 +362,11 @@ public static partial class Game
         if (!regenerates) return;
         // Another player's grant is theirs, on their clock; their Stats phase presents it.
         foreach (var peer in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])
-            if (peer is { } other && peer.PlayerLife > 0 && Dist(peer.Walk.Position(AreaTime(peer)), at) <= PoisonSpreadRadius
-                && !other.Closed && !other.LeavingArea && SpreadPoisonRegenerationOf(other).Grant(AreaTime(other), seconds)
+            if (peer is { Closed: false, LeavingArea: false, Connection.WorldOutput.Closed: false, PlayerLife: > 0 } other
+                && ReferenceEquals(other.Area, player.Area)
+                && !HardcoreProgressBlocked(other)
+                && Dist(other.Walk.Position(AreaTime(other)), at) <= PoisonSpreadRadius
+                && SpreadPoisonRegenerationOf(other).Grant(AreaTime(other), seconds)
                 && Logged(true, () => PresentStats(other)))
                 Console.WriteLine($"[gateway] Bino's: regeneration granted to player 0x{peer.Id:x} for {seconds:0.0} s");
     }

@@ -101,7 +101,9 @@ public static partial class Game
             || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), m)) return;
         double now = AreaTime(player);
         uint before = m.Life;
-        (m.Life, bool stageStarts) = TakeOwnerDamageLocked(player, m, amount);
+        bool stageStarts;
+        using (new FloorDamageScope(FloorDamageSource.Direct(player)))
+            (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, amount);
         if (m.Life == before) return;
         if (m.Kit.Count > 0) BossKits.TakeDamage(m, (long)before - m.Life, dot: true);
         if (BrineRotLossArt.Value is { Length: > 0 } art)

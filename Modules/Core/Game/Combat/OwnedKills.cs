@@ -120,9 +120,12 @@ public static partial class Game
     // Gravebind's item attribution reaches 4 m (40 cells); Boon of the First Ones' BuffTemplates 675 aura reaches 60.
     static int GravebindReach(Player player)
     {
-        bool passive = StatSourceValues(player).GetValueOrDefault(Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0;
-        if (passive) return PassiveGravebindRadius;
-        return ReadEquippedLocalKillFlags(player).HasGravebind ? GravebindRadius : 0;
+        lock (LevelUpdatesFor(player).Gate)
+        {
+            bool passive = StatSourceValues(player).GetValueOrDefault(Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0;
+            if (passive) return PassiveGravebindRadius;
+            return ReadEquippedLocalKillFlags(player).HasGravebind ? GravebindRadius : 0;
+        }
     }
 
     /// <summary>Gravebind credits owned (minion/totem/trap/mine) kills within its reach (40 cells, or 60 for Boon of the First Ones) to a living owner.</summary>
@@ -133,17 +136,20 @@ public static partial class Game
         return reach > 0 && Dist(owner.Walk.Position(now), deathAt) <= reach;
     }
 
-    static Player? GravebindPartyRecipient(Player source, uint id, (int X, int Y) at, double now)
+    static Player? GravebindPartyRecipient(Player source, uint id, (int X, int Y) at, double now) =>
+        GravebindCreditsKill(source, at, now) ? null : GravebindRecipientInArea(source, id, at, now, excludePlayerId: source.Id);
+
+    static Player? GravebindRecipientInArea(Player anchor, uint id, (int X, int Y) at, double now, uint excludePlayerId)
     {
-        if (source.Instance is not { } instance || !instance.World.MonsterOrigins.ContainsKey(id)) return null;
-        var peers = instance.Presence.PlayersExcept(source.Id);
-        if (peers.Length == 0 || GravebindCreditsKill(source, at, now)) return null;
+        if (anchor.Instance is not { } instance || !instance.World.MonsterOrigins.ContainsKey(id)) return null;
+        var candidates = instance.Presence.PlayersExcept(excludePlayerId);
+        if (candidates.Length == 0) return null;
         Player? recipient = null;
         double closest = double.PositiveInfinity;
-        foreach (var other in peers)
+        foreach (var other in candidates)
         {
-            if (other is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true, PlayerLife: > 0 }
-                || !ReferenceEquals(source.Area, other.Area) || HardcoreProgressBlocked(other)) continue;
+            if (other is not { Closed: false, LeavingArea: false, Connection.PlayerSent: true, Connection.WorldOutput.Closed: false, PlayerLife: > 0 }
+                || !ReferenceEquals(anchor.Area, other.Area) || HardcoreProgressBlocked(other)) continue;
             double distance = Dist(other.Walk.Position(now), at);
             if (distance > PassiveGravebindRadius) continue;
             int reach = GravebindReach(other);

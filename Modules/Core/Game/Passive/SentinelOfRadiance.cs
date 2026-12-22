@@ -231,7 +231,7 @@ public static partial class Game
 
         foreach (var (id, target) in player.Area.MonstersNear(origin, radius + 16))
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep) continue;
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep) continue;
             var at = target.Walk.Position(now);
             if (Dist(origin, at) > radius + LivingCollision.Size(target)) continue;
 
@@ -250,8 +250,12 @@ public static partial class Game
             uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, target);
             int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, target, damage, chaos: false, now);
             bool stageStarts = false;
-            if (lifeDamage > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(player, target, lifeDamage);
-            target.Aggro = target.Life > 0;
+            if (lifeDamage > 0)
+            {
+                using var _ = new FloorDamageScope(FloorDamageSource.Proxy(player));
+                (target.Life, stageStarts) = TakeOwnerDamageLocked(player, target, lifeDamage);
+            }
+            if (!target.EntranceGrace && !target.NonTargetable) target.Aggro = target.Life > 0;
             if (target.Life == 0)
             {
                 target.Dead = true;
