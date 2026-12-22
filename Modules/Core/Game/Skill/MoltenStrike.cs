@@ -800,7 +800,7 @@ public static partial class Game
         int launched = 0;
         for (int t = 0; t < hitOrigins.Count; t++)
         {
-            int count = counts[t];
+            int count = Math.Min(counts[t], ProjectileLimits.Count); // the fifth attack adds to a count that may be at the limit
             if (count <= 0) continue;
             var origin = hitOrigins[t];
             var forward = origin - playerVec;

@@ -141,6 +141,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
   combat flask affixes cover shock/burning cleanse, low-life/low-mana instant recovery, life recovery on mana flask
   use, kill-charge multipliers, and Life Flask Onslaught (live client verification pending).
+- Mods change area quantity and rarity, tiered drop picks, unique roll weights and Foulborn pairs (not checked live).
+  Docs: [modding](../docs/dev/modding.md#hooks).
 - Utility-flask orbs replace enchantments. Instilling supports automatic use on Bleed, Poison or full charges.
   Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb".
 - Tinctures (#564): flask-belt placement, drops, toggle activation/deactivation, Mana Burn / Weeping Wounds drain,

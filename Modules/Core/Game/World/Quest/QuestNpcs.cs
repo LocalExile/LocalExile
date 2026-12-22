@@ -83,7 +83,7 @@ public static partial class Game
         lock (player.QuestNpcs) candidates = [.. player.QuestNpcs];
         string area = player.Layout.Id;
         bool Has(string f) => ClientHasQuestFlag(player, f);
-        bool HasLeague(int f) => player.Character.LeagueQuestFlags.Contains(f);
+        bool HasLeague(int f) => player.Character.HasLeagueQuestFlag(f);
         var quests = QuestsOf(player);
         foreach (var c in candidates)
         {

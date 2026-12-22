@@ -593,7 +593,7 @@ public static partial class MemoryTears
     public static int EligibleTearStage(Player player, int tier)
     {
         if (!player.Character.HasQuestFlag(Quests.EndGameAvailable)) return 0;
-        var lqfs = player.Character.LeagueQuestFlags;
+        var lqfs = player.Character.LeagueQuestFlagsSnapshot();
         if (tier >= 14 && !lqfs.Contains(LqfEagonHideoutUnlocked) && !lqfs.Contains(LqfNeglectDefeated))
             return 1;
         if (tier >= 15 && lqfs.Contains(LqfNeglectDefeated) && !lqfs.Contains(LqfFearDefeated)
@@ -795,7 +795,7 @@ public static partial class MemoryTears
 
     internal static async Task<bool> OpenMemoryBossQuest(Player player, NpcCatalog.Talk? talk = null)
     {
-        var lqfs = player.Character.LeagueQuestFlags;
+        var lqfs = player.Character.LeagueQuestFlagsSnapshot();
         (string AreaId, string PortalQf, string Label)? chosen = talk?.Row switch
         {
             3686 => (MomentOfLonelinessArea, QfNeglectMapPortalsActive, "Moment of Loneliness"),
@@ -955,11 +955,11 @@ public static partial class MemoryTears
     // Keep Eagon targetable (011) on first encounter until NPCTalk 3670/3671 grants 1494.
     static bool NeedsIntro(Player player, TearInstanceState tear) => tear.Stage == 1
         && !tear.TearUsed
-        && !player.Character.LeagueQuestFlags.Contains(LqfEagonMemoryQuestStartSeen);
+        && !player.Character.HasLeagueQuestFlag(LqfEagonMemoryQuestStartSeen);
 
     static bool NeedsCoordinates(Player player, TearInstanceState tear) => tear.Stage == 1
-        && player.Character.LeagueQuestFlags.Contains(LqfMemoryTearUsed)
-        && !player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked);
+        && player.Character.HasLeagueQuestFlag(LqfMemoryTearUsed)
+        && !player.Character.HasLeagueQuestFlag(LqfEagonHideoutUnlocked);
 
     static StateMachineData WildStates(WildPhase phase) => new(
         [
@@ -982,7 +982,7 @@ public static partial class MemoryTears
         }
         finally { ViewOf.Value = previous; }
         if (phase != WildPhase.Siphoning) return;
-        if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
+        if (!player.Character.HasLeagueQuestFlag(LqfEagonWildSpotted))
             await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
         if (!playApproachVoice) return;
         string line = speaker.Tear.Stage == 1 ? "EagonWildApproachTear" : "EagonApproachTear_Random";
@@ -998,12 +998,12 @@ public static partial class MemoryTears
         {
             if (speaker.Phase == WildPhase.Intro)
             {
-                if (player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted)
+                if (player.Character.HasLeagueQuestFlag(LqfEagonWildSpotted)
                     || global::Game.Dist(player.Walk.Position(AreaTime(player)), speaker.Cell) > 15) return;
                 if (!tear.Gate.Wait(0)) return;
                 try
                 {
-                    if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
+                    if (!player.Character.HasLeagueQuestFlag(LqfEagonWildSpotted))
                         await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
                 }
                 finally { tear.Gate.Release(); }
@@ -1156,7 +1156,7 @@ public static partial class MemoryTears
         if (stage == 1) lqfsToSet.Add(LqfEagonMemoryQuestStartSeen);
         if (_typesById.TryGetValue(typeId, out var typeInfo) && typeInfo.Lqf > 0)
             lqfsToSet.Add(typeInfo.Lqf);
-        var missing = lqfsToSet.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).Distinct().ToList();
+        var missing = lqfsToSet.Where(f => !player.Character.HasLeagueQuestFlag(f)).Distinct().ToList();
         if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
         await SendMemoryLines(player);
         await PlayerOf(player).Tell($"Memory Tear stabilized: Originator's Memory {typeId} added to Eagon's Map Device.");
@@ -1190,14 +1190,14 @@ public static partial class MemoryTears
         // Eagon (707/708/709/714) heard league flags (NPCTalk col 15) advance Eagon's conversation chains like Kirac's.
         if (talk.Npc is >= 707 and <= 714 && talk.RewardOffer is null && talk.HeardLeagueFlags.Count > 0)
         {
-            var missing = talk.HeardLeagueFlags.Where(f => f > 1 && !player.Character.LeagueQuestFlags.Contains(f)).ToList();
+            var missing = talk.HeardLeagueFlags.Where(f => f > 1 && !player.Character.HasLeagueQuestFlag(f)).ToList();
             if (missing.Count > 0) await SetLeagueQuestFlags(player, missing);
         }
         // EagonWild NPCTalk 3670/3671 ("Introduction" / "Zana's Memories"): 3671 grants LQF 1494 (making the first
         // tear label clickable) and its own Script plays EagonWildApproachTear; shift Eagon to Siphoning without repeating it.
         if (talk.Row is 3670 or 3671)
         {
-            if (!player.Character.LeagueQuestFlags.Contains(LqfEagonWildSpotted))
+            if (!player.Character.HasLeagueQuestFlag(LqfEagonWildSpotted))
                 await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
             if (talk.Row == 3671 && Speakers.TryGetValue(player, out var introSpeaker))
             {
@@ -1214,9 +1214,9 @@ public static partial class MemoryTears
         if (talk.Row == 3672)
         {
             var data = WorldOf(PlayerOf(player)).AccountData;
-            if (LoadLines(data).Count == 0 && !player.Character.LeagueQuestFlags.Contains(LqfNeglectDefeated))
+            if (LoadLines(data).Count == 0 && !player.Character.HasLeagueQuestFlag(LqfNeglectDefeated))
                 await ActivateMemoryTearChain(player, 1);
-            if (!player.Character.LeagueQuestFlags.Contains(LqfEagonHideoutUnlocked))
+            if (!player.Character.HasLeagueQuestFlag(LqfEagonHideoutUnlocked))
                 await SetLeagueQuestFlags(player, [LqfEagonHideoutUnlocked]);
             if (Speakers.TryGetValue(player, out var speaker))
             {
@@ -1831,7 +1831,7 @@ public static partial class MemoryTears
         }
         await SetQuestFlags(player, [QfWitnessZana3_2]);
         var unlockLqfs = new[] { LqfAtlasDestructionHasBegun, LqfDestroyingAtlas1, LqfDestroyingAtlas2 }
-            .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
+            .Where(f => !player.Character.HasLeagueQuestFlag(f)).ToList();
         if (unlockLqfs.Count > 0)
             await SetLeagueQuestFlags(player, unlockLqfs);
         await PlayerOf(player).Tell("Zana's fragmented memory dissipates. Speak to Eagon in your Hideout to receive your first Astrolabe.");
@@ -1883,7 +1883,7 @@ public static partial class MemoryTears
         });
 
         if (!changed) return;
-        if (readyLqf is int lqf && !player.Character.LeagueQuestFlags.Contains(lqf))
+        if (readyLqf is int lqf && !player.Character.HasLeagueQuestFlag(lqf))
             await SetLeagueQuestFlags(player, [lqf]);
         await SendMemoryLines(player);
         if (offerReward)
@@ -1917,14 +1917,14 @@ public static partial class MemoryTears
 
             case IncarnationOfNeglectVariety:
             case IncarnationOfNeglectUberVariety:
-                if (!player.Character.LeagueQuestFlags.Contains(LqfNeglectDefeated))
+                if (!player.Character.HasLeagueQuestFlag(LqfNeglectDefeated))
                     await SetLeagueQuestFlags(player, [LqfNeglectDefeated]);
                 await SetQuestFlags(player, [QfWitnessZana1]);
                 break;
 
             case IncarnationOfFearVariety:
             case IncarnationOfFearUberVariety:
-                if (!player.Character.LeagueQuestFlags.Contains(LqfFearDefeated))
+                if (!player.Character.HasLeagueQuestFlag(LqfFearDefeated))
                     await SetLeagueQuestFlags(player, [LqfFearDefeated]);
                 await SetQuestFlags(player, [QfWitnessZana2]);
                 break;
@@ -1932,7 +1932,7 @@ public static partial class MemoryTears
             case IncarnationOfDreadVariety:
             case IncarnationOfDreadUberVariety:
                 var dreadLqfs = new[] { LqfDreadDefeated, LqfOriginatorVoidstoneUnlocked }
-                    .Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
+                    .Where(f => !player.Character.HasLeagueQuestFlag(f)).ToList();
                 if (dreadLqfs.Count > 0) await SetLeagueQuestFlags(player, dreadLqfs);
                 if (ClientHasQuestFlag(player, QfMemoryBossCollectBothRoses))
                     await SetQuestFlags(player, [QfMemoryBossCollectBothRoses], on: false);
@@ -1948,9 +1948,9 @@ public static partial class MemoryTears
             if (lines.RemoveAll(l => string.Equals(l.FinalAreaId, finalAreaId, StringComparison.OrdinalIgnoreCase)) > 0)
                 SaveLines(data, lines);
         });
-        var toSet = setLqfs.Where(f => !player.Character.LeagueQuestFlags.Contains(f)).ToList();
+        var toSet = setLqfs.Where(f => !player.Character.HasLeagueQuestFlag(f)).ToList();
         if (toSet.Count > 0) await SetLeagueQuestFlags(player, toSet, on: true);
-        var toClear = clearLqfs.Where(f => player.Character.LeagueQuestFlags.Contains(f)).ToList();
+        var toClear = clearLqfs.Where(f => player.Character.HasLeagueQuestFlag(f)).ToList();
         if (toClear.Count > 0) await SetLeagueQuestFlags(player, toClear, on: false);
         await SendMemoryLines(player);
     }

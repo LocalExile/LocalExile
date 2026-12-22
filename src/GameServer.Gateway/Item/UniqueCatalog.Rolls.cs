@@ -120,7 +120,27 @@ public sealed partial class UniqueCatalog
         ["ChargeBonusMaximumPowerCharges"] = ["ChargeBonusMaximumPowerCharges"],
     };
 
+    /// <summary>Changes the weight of an option of a unique's roll group (unique_item_roll_options: Voices' 1, 3, 5 or 7
+    /// passives): receives the unique's name, the option's mod Id and its weight, and returns the one to use (0 or less
+    /// leaves the option out; when that leaves too few to draw, the game's weights count). Null is the game's.</summary>
+    public static Func<string, string, int, int>? RollWeightHook { get; set; }
+
+    /// <summary>The pools of the unique's roll groups by <see cref="RollWeightHook"/>'s weights, or by the game's when
+    /// those leave a pool too few options.</summary>
     IEnumerable<RollPool> RollGroupPools(Definition definition)
+    {
+        if (RollWeightHook is null) return RollGroupPools(definition, stockWeights: true);
+        List<RollPool> hooked = [.. RollGroupPools(definition, stockWeights: false)];
+        if (hooked.TrueForAll(pool => pool.Repeats ? pool.Options.Count > 0
+            : pool.Options.Count(option => !definition.Mods.Contains(option.Mod.Id)) >= pool.Count)) return hooked;
+        ReportTooFewOptions(definition);
+        return RollGroupPools(definition, stockWeights: true);
+    }
+
+    static void ReportTooFewOptions(Definition definition) =>
+        GameServer.Core.Diagnostics.HookFailures.Report("UniqueCatalog.RollWeightHook", definition.Name, "its weights leave too few options");
+
+    IEnumerable<RollPool> RollGroupPools(Definition definition, bool stockWeights)
     {
         bool repeats = definition.Name == "Precursor's Emblem";
         foreach (var group in definition.RollGroups ?? [])
@@ -132,6 +152,14 @@ public sealed partial class UniqueCatalog
             for (int i = 0; i < group.Options.Length; i++)
             {
                 int weight = group.Weights is { } weights && i < weights.Length ? weights[i] : 1;
+                if (!stockWeights && RollWeightHook is { } hook)
+                {
+                    try { weight = hook(definition.Name, group.Options[i], weight); }
+                    catch (Exception ex)
+                    {
+                        GameServer.Core.Diagnostics.HookFailures.Report("UniqueCatalog.RollWeightHook", $"{definition.Name} {group.Options[i]}", ex.Message);
+                    }
+                }
                 if (weight <= 0) continue;
                 if (items.Mods.ById(group.Options[i]) is { } mod)
                     options.Add(new RollOption(mod, weight) { Excludes = repeats ? PrecursorExclusions.GetValueOrDefault(mod.Id, []) : [] });
