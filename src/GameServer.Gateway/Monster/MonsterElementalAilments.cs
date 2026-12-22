@@ -155,7 +155,8 @@ public sealed class MonsterElementalAilments
     byte shownMask;
     /// <summary>The BuffVisuals row each shown kind's buff went with (null: the row's own), kept by its sender so a
     /// change of radius alone keeps the art.</summary>
-    public readonly Dictionary<Kind, (uint Source, ushort? Visual)> ShownVisuals = [];
+    public Dictionary<Kind, (uint Source, ushort? Visual)> ShownVisuals => shownVisuals ??= [];
+    Dictionary<Kind, (uint Source, ushort? Visual)>? shownVisuals;
     public int SentActionSpeed;
     public double WalkFactor = 1;
 
@@ -236,7 +237,7 @@ public sealed class MonsterElementalAilments
         (target.shownFreezeBuildupStacks, target.shownFreezeBuildupUntil) = (0, 0);
         target.Shattered = Shattered;
         target.shownMask = 0;
-        target.ShownVisuals.Clear();
+        target.shownVisuals?.Clear();
         target.SentActionSpeed = 0;
         target.WalkFactor = 1;
 
@@ -248,7 +249,7 @@ public sealed class MonsterElementalAilments
         (shownFreezeBuildupStacks, shownFreezeBuildupUntil) = (0, 0);
         Shattered = false;
         shownMask = 0;
-        ShownVisuals.Clear();
+        shownVisuals?.Clear();
         SentActionSpeed = 0;
         WalkFactor = 1;
     }
@@ -1656,7 +1657,7 @@ public sealed class MonsterElementalAilments
             else
             {
                 ClearShown(kind);
-                ShownVisuals.Remove(kind);
+                shownVisuals?.Remove(kind);
             }
             (changes ??= []).Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source, radius,
                 had && old.Magnitude == magnitude && old.Source == source));
