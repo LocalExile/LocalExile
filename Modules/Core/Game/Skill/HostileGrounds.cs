@@ -368,7 +368,8 @@ public static partial class Game
             if (count != 0) MarkHostileGroundsChanged(area);
             return bytes.Count > 0 ? bytes.Build() : null;
         });
-        if (count != 0)
+        // A trail lays one of these per segment of each arrow: with combat tracing only.
+        if (count != 0 && (trailEnd is null || GameServer.Core.Diagnostics.ServerTrace.Combat))
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{owner:x} leaves {kind.Type} ground 0x{first:x} (GroundEffects row {kind.ArtRow}) at "
                 + $"({at.X}, {at.Y}), radius {radius:0.#}, {seconds:0.#} s: " + string.Join(", ", stats.Select(s => $"{s.Key} {s.Value}"))
                 + (count > 1 ? $" ({count} patches)" : ""));

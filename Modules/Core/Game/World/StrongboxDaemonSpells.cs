@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -12,6 +13,8 @@ using static Program;
 /// <item>ChestFirestorm, ChestLightningStorm: an impact every <c>fire_storm_fireball_delay_ms</c> for the skill's duration,
 /// at random spots in its storm area, then burning or shocking ground at each for its ground duration.</item>
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
+/// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the opener) as the
+/// daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
 /// <item>ChestFreeze, ChestIgnite: freezes or ignites (its damage per minute over its duration) the players near the box.</item>
 /// <item>StrongboxCorpseExplode: every corpse near the box explodes, each an area hit.</item>
 /// <item>ChestReviveAllWithOnslaught: the monsters that died near the box rise again with Onslaught, as its guards.</item>
@@ -43,6 +46,10 @@ public static partial class MapStrongboxes
 
     /// <summary>Base duration of Arctic strongbox freeze (ChestFreeze has no duration stat in client.db; PoE's max base freeze is 3 s).</summary>
     const double ChestFreezeSeconds = 3;
+
+    /// <summary>The most arrows one Vaal Caustic Arrow nova may carry: the bound of BlightTowers.cs's cascade count
+    /// (1..64). A chest's own stat cannot exceed it, but an override can (a negative one makes a negative array).</summary>
+    const int MaxVaalCausticArrows = 64;
 
     /// <summary>The most meteors one daemon Vaal Firestorm lays out (MonsterVolleyCount's bound).</summary>
     const int MaxVaalFirestormMeteors = 256;
@@ -90,7 +97,7 @@ public static partial class MapStrongboxes
 
     /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
     static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
-        or "ChestVaalFirestorm";
+        or "ChestVaalFirestorm" or "ChestVaalCausticArrow";
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
     /// <param name="openerLeft">The player given is a party member standing in for an opener who has left: only the shared
@@ -141,7 +148,7 @@ public static partial class MapStrongboxes
 
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
-        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm";
+        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -279,7 +286,8 @@ public static partial class MapStrongboxes
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = AreaTime(player);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
-            Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), radius {radius}, " +
+            string reach = skill == "ChestVaalCausticArrow" ? "" : $"radius {radius}, ";
+            Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
@@ -382,6 +390,41 @@ public static partial class MapStrongboxes
                     AddZone(runner, area, new(at, radius, AreaTime(runner) + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
                         $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
                     break;
+                case "ChestVaalCausticArrow":
+                    {
+                        // The Exquisite Vaal Vessel's Caustic Arrow daemon: Vaal Caustic Arrow's nova (1 +
+                        // number_of_additional_projectiles arrows, one aimed at the opener) as the daemon monster's own
+                        // shot, with the flight and ground of a mercenary's Vaal Caustic Arrow. A monster's action draws no
+                        // arrow, so the server's projectiles are the arrows the client shows: they pierce, end at terrain and leave
+                        // caustic ground behind them, and one cast hits a player, golem or companion once. The hit is the
+                        // daemon's attack (stat set 12194 has no spell damage), converted 60% physical to chaos.
+                        if (body is null || catalog.ActionHash(row) is not ushort hash
+                            || catalog.Projectile("Metadata/Projectiles/VaalCausticArrow") is not { } arrow
+                            || Monsters.Find(daemon) is not { } variety) return;
+                        int arrows = 1 + Math.Clamp(Get("number_of_additional_projectiles"), 0, MaxVaalCausticArrows - 1);
+                        var shot = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
+                            catalog.ProjectileContactCells(arrow.Id) ?? 1) { Count = arrows };
+                        var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                        if (own.Damage.IsZero) return;
+                        var attack = own with
+                        {
+                            Damage = own.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                                Get("skill_physical_damage_%_to_convert_to_chaos"))),
+                            Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row,
+                        };
+                        var aim = runner.Walk.Position(AreaTime(runner));
+                        var toward = new ProjectileVector(aim.X - box.X, aim.Y - box.Y);
+                        toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                        // Each member's session draws, tests and lays the ground of its own copy of the same arrows, released
+                        // as the mercenaries' follow-up volleys are: one leaving does not end the others' ground, and grounds
+                        // of one type do not stack.
+                        ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
+                            MonsterActionSequence);
+                        // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
+                        await Delay(runner, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                            / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
+                        break;
+                    }
                 case "ChestFreeze":
                     Ailment(runner, at, radius, PlayerElementalAilments.Kind.Freeze, 100, ChestFreezeSeconds);
                     break;

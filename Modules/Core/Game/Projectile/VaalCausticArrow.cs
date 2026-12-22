@@ -6,6 +6,7 @@ public static partial class Game
     internal const string VaalCausticArrowEffect = "VaalCausticArrow";
     internal const string VaalCausticArrowProjectile = "Metadata/Projectiles/VaalCausticArrow";
     internal const int MercenaryVaalCausticArrow = 12244;
+    const int ChestVaalCausticArrow = 12246;
     const int VaalCausticBaseRadius = 12;
 
     static ProjectileUse ReleaseVaalCausticArrow(ProjectileReleaseContext context, ProjectileUse use,
@@ -107,7 +108,10 @@ public static partial class Game
                 if (GroundKindOf(caustic.Type, caustic.ArtVariation) is not { } kind) return;
                 var area = Player.Area;
                 var participants = hostile.Monster.CombatParticipants;
-                Enqueue(() => Active && ReferenceEquals(Player.Area, area)
+                // A dead member's copy of the box daemon's arrows flies on and lays no more ground: a dead opener no
+                // longer counts, and a living member's own copy lays the same paths.
+                bool box = (hostile.Attack.Effect ?? hostile.Attack.ReleaseEffect) == ChestVaalCausticArrow;
+                Enqueue(() => Active && ReferenceEquals(Player.Area, area) && (!box || Player.PlayerLife > 0)
                     ? PlaceHostileGround(Player, hostile.MonsterId, kind, caustic.Stats, RoundCell(previous.At),
                         caustic.Radius, caustic.Seconds, trailEnd: RoundCell(value.Position), combatParticipants: participants)
                     : Task.CompletedTask);
