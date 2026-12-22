@@ -457,7 +457,7 @@ public sealed class MonsterIgnites
         }
         int limit = DealingLimit(live);
         foreach (var ignite in live.OrderByDescending(Rate).Take(limit))
-            (shares ??= new()).Add(null, ignite.Skill, Rate(ignite) * seconds);
+            (shares ??= new()).Add(ignite.SpreadOwner, ignite.Skill, Rate(ignite) * seconds);
     }
 
     int DealingLimit(List<Ignite> live)
