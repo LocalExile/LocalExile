@@ -531,33 +531,33 @@ Poison stat flips took 11.9% longer in the single pair. Both builds reported zer
 ## Combat, stats, AI, and content hot paths (2026-12-21)
 
 Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`36df93568d`) against
-`perf/combat-stats-ai-content-hotpaths` (`6fdcc13cfc`, all 12 scenarios measured on this commit):
+`perf/combat-stats-ai-content-hotpaths` (`46d0c8dc06`, all 12 scenarios measured on this commit):
 
-| Scenario / metric | Before (`36df93568d`) | After (`6fdcc13cfc`) |
+| Scenario / metric | Before (`36df93568d`) | After (`46d0c8dc06`) |
 |---|---:|---:|
-| `stats`: `CharacterPlayerStats` per call | 297.235 µs / 110.829 KB | 143.998 µs / 74.715 KB |
-| `statflips`: poison / moving per call (0 misses both) | 274.969 / 220.527 µs (114.25 / 114.15 KB) | 184.723 / 148.203 µs (76.75 / 76.65 KB) |
-| `poolflips`: steady / pools / attributes (0 % rebuilds) | 224.976 / 216.007 / 207.428 µs | 158.525 / 145.583 / 143.899 µs |
-| `fight`: Stats phase per frame | 1,149.437 µs / 220.051 KB | 792.009 µs / 105.806 KB |
-| `fight`: full `PlayerSkills` per call | 8,425.738 µs / 4,801.387 KB | 7,642.962 µs / 3,874.650 KB |
-| `sweep`: 100 / 300 / 500 monsters (median) | 4.817 / 11.619 / 18.013 ms | 5.275 / 11.712 / 17.712 ms |
-| `sweep`: 100 / 300 / 500 monsters allocated | 0.452 / 0.682 / 0.909 MB | 0.427 / 0.678 / 0.865 MB |
-| `sweep`: `SupportedHit` / `CritChance` / `CritMult` | 949.5 / 829.5 / 732.9 µs | 772.9 / 675.3 / 572.8 µs |
-| `planner`: `PlanMonsterAi` per step | 475.650 µs / 25.563 KB | 367.763 µs / 11.013 KB |
-| `planner`: blocker frame per step | 51.155 µs | 42.888 µs |
-| `idle`: CPU / allocated per second | 35.443 ms/s / 605.227 KB/s | 34.486 ms/s / 506.774 KB/s |
-| `busy`: CPU / allocated per game second (0 Gen0/Gen2 GCs) | 124.051 ms/s / 1.342 MB/s | 97.462 ms/s / 1.146 MB/s |
-| `boss`: CPU / allocated / frame step avg / peak | 174.06 ms/s / 1.404 MB/s / 0.61 / 46.93 ms | 140.625 ms/s / 1.255 MB/s / 0.356 / 37.173 ms |
-| `killburst` (`STRICT=1`): survive / shatter frame max | 39.395 / 37.100 ms | 28.819 / 27.512 ms |
-| `killburst` (`STRICT=1`): survive / shatter allocated | 25.15 / 27.14 MB | 19.18 / 22.36 MB |
-| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 2.262 % / 2.184 % | 0.718 % / 1.432 % |
-| `juiced`: frame p50 / p95 / p99 / max | 11.773 / 29.194 / 90.223 / 213.321 ms | 7.378 / 18.173 / 31.923 / 174.425 ms |
-| `juiced`: frames > 33 ms / allocated / Gen2 GCs | 9 / 329.529 MB / 1 | 2 / 268.125 MB / 0 |
-| `juiced`: walking p50 / p95 / AI max | 9.954 / 22.058 / 24.643 ms | 5.984 / 15.344 / 12.110 ms |
-| `juiced`: repeat burst / Legion activation max | 105.355 / 90.223 ms | 70.575 / 29.435 ms |
-| `juiced`: stat-builds time (CPU) / `CharacterStatSources` calls | 265.793 ms (3.359 %) / 723 | 143.733 ms (1.815 %) / 578 |
-| `lockstep`: idle alloc/frame / CPU / frame total p50 / p99 | 71.262 KB / 335.364 ms/s / 0.440 / 3.634 ms | 66.962 KB / 327.670 ms/s / 0.231 / 2.439 ms |
-| `lockstep`: fight alloc/frame / CPU / frame total p50 / p99 | 316.850 KB / 124.890 ms/s / 0.784 / 6.711 ms | 185.955 KB / 95.462 ms/s / 0.395 / 4.969 ms |
+| `stats`: `CharacterPlayerStats` per call | 297.235 µs / 110.829 KB | 146.132 µs / 74.716 KB |
+| `statflips`: poison / moving per call (0 misses both) | 274.969 / 220.527 µs (114.25 / 114.15 KB) | 186.412 / 149.571 µs (76.74 / 76.65 KB) |
+| `poolflips`: steady / pools / attributes (0 % rebuilds) | 224.976 / 216.007 / 207.428 µs | 159.979 / 146.198 / 146.585 µs |
+| `fight`: Stats phase per frame | 1,149.437 µs / 220.051 KB | 664.741 µs / 105.956 KB |
+| `fight`: full `PlayerSkills` per call | 8,425.738 µs / 4,801.387 KB | 7,208.087 µs / 3,874.350 KB |
+| `sweep`: 100 / 300 / 500 monsters (median) | 4.817 / 11.619 / 18.013 ms | 4.886 / 12.099 / 18.208 ms |
+| `sweep`: 100 / 300 / 500 monsters allocated | 0.452 / 0.682 / 0.909 MB | 0.414 / 0.636 / 0.863 MB |
+| `sweep`: `SupportedHit` / `CritChance` / `CritMult` | 949.5 / 829.5 / 732.9 µs | 788.7 / 646.1 / 576.5 µs |
+| `planner`: `PlanMonsterAi` per step | 475.650 µs / 25.563 KB | 407.769 µs / 11.013 KB |
+| `planner`: blocker frame per step | 51.155 µs | 46.343 µs |
+| `idle`: CPU / allocated per second | 35.443 ms/s / 605.227 KB/s | 35.923 ms/s / 508.381 KB/s |
+| `busy`: CPU / allocated per game second (0 Gen0/Gen2 GCs) | 124.051 ms/s / 1.342 MB/s | 111.058 ms/s / 1.115 MB/s |
+| `boss`: CPU / allocated / frame step avg / peak | 174.06 ms/s / 1.404 MB/s / 0.61 / 46.93 ms | 144.021 ms/s / 1.403 MB/s / 0.355 / 36.181 ms |
+| `killburst` (`STRICT=1`): survive / shatter frame max | 39.395 / 37.100 ms | 27.845 / 29.324 ms |
+| `killburst` (`STRICT=1`): survive / shatter allocated | 25.15 / 27.14 MB | 19.14 / 22.43 MB |
+| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 2.262 % / 2.184 % | 0.709 % / 1.345 % |
+| `juiced`: frame p50 / p95 / p99 / max | 11.773 / 29.194 / 90.223 / 213.321 ms | 7.519 / 21.953 / 34.340 / 169.934 ms |
+| `juiced`: frames > 33 ms / allocated / Gen2 GCs | 9 / 329.529 MB / 1 | 3 / 286.714 MB / 0 |
+| `juiced`: walking p50 / p95 / AI max | 9.954 / 22.058 / 24.643 ms | 5.684 / 15.580 / 13.242 ms |
+| `juiced`: repeat burst / Legion activation max | 105.355 / 90.223 ms | 84.319 / 31.855 ms |
+| `juiced`: stat-builds time (CPU) / `CharacterStatSources` calls | 265.793 ms (3.359 %) / 723 | 172.227 ms (2.175 %) / 604 |
+| `lockstep`: idle alloc/frame / CPU / frame total p50 / p99 | 71.262 KB / 335.364 ms/s / 0.440 / 3.634 ms | 66.959 KB / 337.850 ms/s / 0.235 / 2.529 ms |
+| `lockstep`: fight alloc/frame / CPU / frame total p50 / p99 | 316.850 KB / 124.890 ms/s / 0.784 / 6.711 ms | 218.071 KB / 101.908 ms/s / 0.519 / 5.178 ms |
 
 Parity checks: `fight` produced identical `0x02bc`/`0x01b4` wire bytes (`lists=1 deltas=3960 bytes=92401`, SHA-256
 `0F94A6B52AB15389F55937CB672A74134FAB44BBD57EA8E0AC3CB6D7D930DFA2`), and `Game_STATS_FRAME_VERIFY=1` reported 0 stat
