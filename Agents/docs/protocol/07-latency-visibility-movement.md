@@ -541,8 +541,10 @@ walk. A stopped walk short of its goal near a hostile blocker can get one player
 attacks and channels. In dense packs, 0x128 left 8–14 cell gaps for several seconds because of its 20-cell
 threshold. Lockstep ignores 0x128 altogether. The timing of this visible correction is unverified against retail.
 
-For a Predictive Shield Charge that walks into range, the server sends the action start and end together.
-A new aim during bash recovery waits for the attack timer. An intervening action or stun cancels that aim.
+For a Predictive Shield Charge that walks into range, the owner receives only 0x1ac (co-op observers keep 0x1ab and
+0x1ac, matching Leap Slam and Whirling Blades below). A new aim during bash recovery waits for the attack timer,
+including after a Predictive Move cancels the post-arrival or stationary bash recovery (`ShieldCharge.cs`
+`MarkShieldChargeMoveCancel`); a non-Move skill, stun, or pause clears that queued follow-up.
 
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.

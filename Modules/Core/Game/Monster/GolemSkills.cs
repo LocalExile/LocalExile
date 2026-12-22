@@ -70,17 +70,9 @@ public static partial class Game
         }
     }
 
-    static volatile MinionStatIndex? CachedMinionStatIndex;
+    static readonly RuleTable<StatCatalog, MinionStatIndex> MinionStatIndexes = new();
 
-    static MinionStatIndex GetMinionStatIndex()
-    {
-        var table = Stats;
-        var cached = CachedMinionStatIndex;
-        if (cached is not null && ReferenceEquals(cached.Table, table)) return cached;
-        cached = new MinionStatIndex(table);
-        CachedMinionStatIndex = cached;
-        return cached;
-    }
+    static MinionStatIndex GetMinionStatIndex() => MinionStatIndexes.GetValue(Stats, static t => new(t));
 
     static ulong MixStatPair(uint key, int value)
     {
@@ -1955,7 +1947,7 @@ public static partial class Game
                     h.Add(aura.GrantedDamagePct); h.Add(aura.MoreEffectPct); h.Add(aura.SecondaryMoreEffectPct);
                     h.Add(aura.AllyAuraAttackCastSpeedPct);
                     h.Add(aura.CommanderElementalResistancePct); h.Add(aura.CommanderDamagePct); h.Add(aura.CommanderAttackCastSpeedPct);
-                    h.Add(aura.FixedManaReservation); h.Add(aura.FixedLifeReservation);
+                    h.Add(aura.FixedManaReservation); h.Add(aura.FixedLifeReservation); h.Add(aura.IsHerald);
                     h.Add(aura.SkillStats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura.SkillStats));
                     ulong z = MixStatPair((uint)h.ToHashCode(), aura.SkillId);
                     xor ^= z;
@@ -1978,7 +1970,7 @@ public static partial class Game
                     h.Add(aura.GrantedDamagePct); h.Add(aura.MoreEffectPct); h.Add(aura.SecondaryMoreEffectPct);
                     h.Add(aura.AllyAuraAttackCastSpeedPct);
                     h.Add(aura.CommanderElementalResistancePct); h.Add(aura.CommanderDamagePct); h.Add(aura.CommanderAttackCastSpeedPct);
-                    h.Add(aura.FixedManaReservation); h.Add(aura.FixedLifeReservation);
+                    h.Add(aura.FixedManaReservation); h.Add(aura.FixedLifeReservation); h.Add(aura.IsHerald);
                     h.Add(aura.SkillStats is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura.SkillStats));
                     ulong z = MixStatPair((uint)h.ToHashCode(), aura.SkillId);
                     xor ^= z;
@@ -2041,7 +2033,7 @@ public static partial class Game
                 && fast.LoyalFew == loyalFew)
                 return;
         }
-        else
+        else if (peerCount == 1 && golem.Equipment.Count == 0)
         {
             ComputeAuraHashes();
         }

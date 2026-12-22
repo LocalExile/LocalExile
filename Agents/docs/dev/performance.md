@@ -658,14 +658,16 @@ median and range over 3 runs per scenario):
 | `lockstep`: fight alloc/frame / CPU | 210.506 KB / 91.75 ms/s | 168.374 (167.696–208.567) KB / 101.118 (98.973–107.732) ms/s |
 | `lockstep`: fight frame total p50 / p99 | 0.525 / 5.126 ms | 0.685 (0.666–0.788) / 5.894 (5.362–6.454) ms |
 
-Parity checks: `juiced` encounter counts matched across all 3 runs (`190` hits, `96` kills/shatters, `209` Legion, `16`
-Breach, `3` Abyss, `12` Harbinger, `23` Strongbox guards, `24` Beyond packs, `96` Delirium kills; `ground drops` was
-`33` on runs 2–3 and `36` on run 1). A clean-process baseline `PlayerSkillsChange` wire SHA-256 (`841` bytes) matched
-identically between `52c6abe682` and `667bdc4e04`
-(`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Wall-clock timings reflect host-load variation
-during the batch (untouched `stats` rose ~5.4 % and `PlayerSkills` ~6.6 %); deterministic allocation metrics match or
-improve (`fight` Stats KB `98.957 -> 95.064`, `lockstep` fight KB/frame `210.506 -> 168.374`, `killburst` survive/shatter
-bytes `17.80 -> 17.52 MB` / `21.52 -> 21.31 MB`).
+Parity checks: `juiced` encounter counts matched the `52c6abe682` baseline (`190` hits, `96` kills/shatters, `209`
+Legion, `16` Breach, `3` Abyss, `12` Harbinger, `23` Strongbox guards, `24` Beyond packs, `96` Delirium kills);
+`ground drops` matched baseline (`33`: `16` first, `17` repeat) on runs 2–3 and rolled `36` (`19` first, `17` repeat)
+on run 1. A clean-process baseline `PlayerSkillsChange` wire SHA-256 (`841` bytes) matched identically between
+`52c6abe682` and `667bdc4e04` (`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Wall-clock timings
+reflect shared-host load variation during the batch (untouched `stats` rose ~5.4 % and `PlayerSkills` ~6.6 %);
+`stat-builds` CPU rose (`juiced`: `1.743 %` → `2.116 %` median, `1.978–2.132 %`; `killburst`: `0.772 % / 1.218 %` →
+`1.066 % / 1.549 %` median), and `juiced` / `lockstep` idle median allocations overlapped baseline (`224.942` →
+`227.163 MB`, `57.104` → `61.592 KB/frame`), while `fight` Stats (`98.957` → `95.064 KB`), `lockstep` fight
+(`210.506` → `168.374 KB/frame`), and `killburst` (`17.80` → `17.52 MB` / `21.52` → `21.31 MB`) improved.
 
 30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps):
 

@@ -454,12 +454,6 @@ public static partial class Game
     sealed class AuraBuffPublishCache
     {
         public GameArea? Area;
-        public object? StatSourcesRef;
-        public CharacterStats.Pools? Pools;
-        public string? Stance;
-        public bool ActiveBlood;
-        public bool Town;
-        public bool CanRestore;
         public int AuraAreaPct;
         public int FleshAreaPct;
         public AuraCatalog.Aura[] Auras = [];
@@ -672,12 +666,6 @@ public static partial class Game
                 ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
         else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
         if (Lifetap.PresentationRecords(player) is { } lifetap) packets.AddRange(lifetap);
-        buffPub.StatSourcesRef = player.StatSourcesCache;
-        buffPub.Pools = player.Pools;
-        buffPub.Stance = player.Stance;
-        buffPub.ActiveBlood = player.PetrifiedBlood.Active;
-        buffPub.Town = InTown(player);
-        buffPub.CanRestore = !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0;
         buffPub.Valid = true;
         packets.AddRange(snapshot());
         return [.. packets.Where(p => p.Length > 0)];

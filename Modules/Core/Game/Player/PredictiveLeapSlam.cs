@@ -18,12 +18,13 @@ public static partial class Game
         {
             if (owner.Instance?.PlayersSnapshot.Length > 1)
             {
-                if (owner.Area.Owned)
+                var area = owner.Area;
+                if (area.Owned)
                     Program.ToArea(owner, peerAction, null, except: owner);
                 else
-                    owner.Area.Defer(_ =>
+                    area.Defer(_ =>
                     {
-                        if (!owner.Closed && !owner.LeavingArea)
+                        if (!owner.Closed && !owner.LeavingArea && ReferenceEquals(owner.Area, area))
                             Program.ToArea(owner, peerAction, null, except: owner);
                     });
             }

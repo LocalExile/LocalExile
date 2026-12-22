@@ -699,6 +699,7 @@ public static partial class Game
                         (records ??= new(batch.Count)).Clear();
                         (pendingSkillSignatures ??= []).Clear();
                         int head = 0;
+                        bool projecting = false;
                         try
                         {
                             while (head < batch.Count && head < state.OutputQueue.Count
@@ -717,8 +718,10 @@ public static partial class Game
                                     planning = player.BeginPlanningBlockers(planningNow);
                                 }
                                 var targetObj = targetMap[wid];
+                                projecting = true;
                                 byte[]? bytes = ProjectMinionOutput(player, item, out var multi, pendingSkillSignatures);
                                 head++;
+                                projecting = false;
                                 if (multi is not null)
                                 {
                                     for (int ri = 0; ri < multi.Length; ri++)
@@ -733,8 +736,8 @@ public static partial class Game
                         }
                         catch
                         {
-                            // Drain items already mutated before the throw plus the throwing head so side effects cannot replay.
-                            int failedHead = head < batch.Count && head < state.OutputQueue.Count
+                            // Drain items already mutated before the throw plus the throwing projection (never unexecuted head+1).
+                            int failedHead = projecting && head < batch.Count && head < state.OutputQueue.Count
                                 && ReferenceEquals(state.OutputQueue[head], batch[head].Output) ? head + 1 : head;
                             DrainOutputPrefix(state.OutputQueue, failedHead);
                             pendingSkillSignatures?.Clear();

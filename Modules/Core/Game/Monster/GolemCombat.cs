@@ -257,14 +257,6 @@ public static partial class Game
         return list;
     }
 
-    static List<(uint Id, SpawnedMonster Monster)> SnapshotMonstersNear(GameArea area, (int X, int Y) centre, double radius, bool includeNonTargetable = false)
-    {
-        var list = new List<(uint Id, SpawnedMonster Monster)>();
-        foreach (var (id, m) in area.MonstersNear(centre, radius + AreaMaxMonsterRadius(area), includeNonTargetable))
-            list.Add((id, m));
-        return list;
-    }
-
     static void BeginGolemSaneRegeneration(GolemState.Golem golem, double now)
     {
         int percent = golem.Monster.Effects[SaneHitRecovery];
