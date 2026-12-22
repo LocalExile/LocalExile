@@ -125,7 +125,7 @@ public sealed class HeistCacheEncounter
                 added: AdditionalLeagueChance(layout.Id, LeagueChances.Heist, stats, S(Stat.MapSmugglersCacheAdditionalChancePct)),
                 encounterIncrease: S(Stat.MapHeistSmugglersCacheEncounterChancePlusPct));
             if (!MapDevices.IsMapArea(layout.Hash) && layout.Id == RampartsAreaId
-                && !player.Character.QuestFlags.Contains(RampartsCacheFlag))
+                && !player.Character.HasQuestFlag(RampartsCacheFlag))
                 count = Math.Max(count, 1);
             if (forced + count > 0)
             {
@@ -209,7 +209,8 @@ public sealed class HeistCacheEncounter
                     if (player.Area.Objects.Has(box.Id)) box.Shown = player.Area;
                     else { box.Id = WorldOf(player).NewObjectId(); await Present(player, box); Save(player, state); }
                 }
-                player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true);
+                player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true,
+                    collisionRadius: null, blocks: null, phased: true);
                 if (guarded && box.GuardPack == 0 && box.Stage == "closed")
                 {
                     await SpawnGuards(player, state, box);
@@ -247,7 +248,8 @@ public sealed class HeistCacheEncounter
     {
         var world = WorldOf(player);
         if (box.Id == 0) box.Id = world.NewObjectId();
-        player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true);
+        player.SetObjectBlocker(box.Id, box.Cell.X, box.Cell.Y, HeistCacheTables.BoxSize, true,
+            collisionRadius: null, blocks: null, phased: true);
         bool opened = box.Stage == "open";
         // CreateInWakeZone already appends the wake bytes, so no wake: true here or the wake goes out twice. The factory
         // builds the bytes afresh for each client.
@@ -327,7 +329,10 @@ public sealed class HeistCacheEncounter
             if (miIdx >= 0)
                 await SendWorldRecord(player, box.Id, InstanceEntities.HideMinimapIcon(box.Id, (byte)miIdx), null);
             await ChestAnimations.Open(player, box.Id);
-            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin))
+            bool foundCoin;
+            lock (player.Character.LeagueQuestFlags)
+                foundCoin = player.Character.LeagueQuestFlags.Contains(Quests.League.HeistFoundCoin);
+            if (!foundCoin)
                 await SetLeagueQuestFlags(player, [Quests.League.HeistFoundCoin]);
             if (ramparts) await SetQuestFlags(player, [RampartsCacheFlag]);
         });
@@ -366,7 +371,7 @@ public sealed class HeistCacheEncounter
                 ? (int)MarkersHighBase.Value + (level - 68) * (int)MarkersHighPerLevel.Value + rng.Next((int)MarkersHighMin.Value, (int)MarkersHighMax.Value + 1)
                 : (int)MarkersLowBase.Value + Math.Max(0, level - 45) * (int)MarkersLowPerLevel.Value + rng.Next((int)MarkersLowMin.Value, (int)MarkersLowMax.Value + 1);
             // First Smuggler's Cache opened in Acts 6-10 guarantees enough Rogue's Markers to introduce Rogue Harbour.
-            if (isCampaign && !player.Character.QuestFlags.Contains(UsedHeistCoinFlag))
+            if (isCampaign && !player.Character.HasQuestFlag(UsedHeistCoinFlag))
                 count = Math.Max(count, (int)MarkersFirstCache.Value);
             int doublePct = stats.GetValueOrDefault(Stat.HeistCoinsFromWorldChestsDoublePct);
             if (doublePct > 0 && rng.Next(100) < doublePct) count *= 2;
@@ -428,7 +433,7 @@ public sealed class HeistCacheEncounter
             }
         }
 
-        ramparts = isCampaign && player.Layout.Id == RampartsAreaId && !player.Character.QuestFlags.Contains(RampartsCacheFlag);
+        ramparts = isCampaign && player.Layout.Id == RampartsAreaId && !player.Character.HasQuestFlag(RampartsCacheFlag);
 
         GameEvents.RunChestDrops(player, "heist_cache", HeistCacheTables.Path, drops);
         var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();

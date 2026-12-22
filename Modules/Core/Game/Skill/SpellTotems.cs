@@ -925,7 +925,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Frostblink totem landing");
                         });
@@ -952,7 +952,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Flame Dash totem landing");
                         }, totem: totem);
@@ -981,7 +981,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Lightning Warp totem landing");
                         },
@@ -1073,7 +1073,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow totem landing");
                         });

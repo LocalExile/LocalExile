@@ -633,9 +633,17 @@ When local guild storage is spawned, its block_league_flag HaveGuild (native id 
 league flags through the ordinary Player component update. GuildStash's native collision predicate checks this
 flag even though the local storage is per-account and no real guild membership is implemented. Disabling the
 Positioned blocking flag through 0x2b2 is incorrect: it also removes the stash from blocking spatial buckets.
-Blocking objects use object_size minus one (Heist Locker 2, Harvest station 7); static nonblocking objects use
-their model hull (ordinary crafting bench about 9.273 cells). Interaction approaches use the registered clearance.
-A nonblocking object has editor size -1, distinct from a blocking object whose size is 0.
+Blocking objects use object_size minus one (Heist Locker 2, Harvest station 7); static objects with a non-empty
+default unnamed model Hull section (`Sections[0]`, matching `0x141e06e40`) also attach a rasterized distance-field
+`HullMask` (`0x141d8ad70` → `0x141d8b430`, stored in `hideout_collision_hulls`) with rotation and mirroring applied.
+Blocking ones keep `max(0, object_size - 1)` alongside the mask; nonblocking ones use size `-1`.
+None of the 162 extracted models set `disable_rotation`; the `ServerLevels.ModelHull` fallback preserves it.
+`hideout_collision_radii` likewise covers `Sections[0]` only as fallback for objects without a mask.
+Interaction approaches use `max(max(0, size), StampedExtent)` (or the ceiling of the fallback circle radius).
+Live 2026-12-22 (3.29.3d): moving and rotating the crafting bench re-rasterized its `HullMask` (`17x22` → `21x24` →
+`23x24` → `24x25`), saved across area re-entry via `EnterAreaFixtures`, and opened stash and bench with zero snaps.
+A nonblocking object has editor size -1 without a hull or fallback radius (0 with one), distinct from a blocking
+object whose size is 0.
 Waypoints and dropped loot remain traversable; built-in scenery remains governed by the area's terrain walk grid.
 The complete stationary scene is registered before arrival collision correction, in addition to regular tick checks.
 Live checks covered all nine functional hideout objects (Nessa, Niko, Helena, Kirac, both stashes, both benches

@@ -42,7 +42,7 @@ public static partial class Game
         // Walls prevent the teleport, but the detonation still releases smoke at both ends.
         if (from != to && player.PendingTransfer is null && Owner(Stat.YourMovementSkillsAreDisabled) == 0
             && player.Layout.WalkableFor(to.X, to.Y, 1) && !player.Barrier.Contains(to)
-            && !player.Blockers.Any(b => Math.Max(Math.Abs((long)to.X - b.X), Math.Abs((long)to.Y - b.Y)) - b.Size < 2)
+            && !ClientPathfinder.ObjectBlocks(player.Blockers, to.X, to.Y, LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4)
             && ClientPathfinder.Line(from, to).All(cell => !player.SightBarrier.Contains(cell)
                 && (player.Layout.Sight?.Invoke(cell.X, cell.Y) ?? (player.Layout.WalkableFor(cell.X, cell.Y, 0) ? 1 : 0)) >= 1))
         {

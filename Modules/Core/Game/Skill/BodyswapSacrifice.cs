@@ -140,7 +140,7 @@ public static partial class Game
             if (CommitBodyswapSacrifice(player, target, from, totem.Effect, own, contact, totem.BodySize) is not { } release) return;
             var (to, radius, minionLife) = release;
             totem.Relocate(to);
-            if (totem.Movement is null) player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+            if (totem.Movement is null) player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             TotemNovaLocked(player, session, totem, from, radius, sequence, sharedCritical: critical);

@@ -521,15 +521,12 @@ public static partial class Game
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
                         : !lockstep && actionName == "Move" ? player.Walk.Order(use.X, use.Y, actionAt, player.BlockersAt(actionAt))
                         : player.Walk.Order(use.X, use.Y, actionAt);
-                    // A moving channel (Cyclone) starts its own walk at frame start in SkillCastPipeline; cancelling
-                    // here stalled its first movement to Frame 1.
+                    // A predictive moving channel (Cyclone) starts its own walk in SkillCastPipeline; a lockstep one stops
+                    // the walk in progress first, and its own path starts a frame later (RepathLockstepCyclone).
                     if (inPlace && chargeBonus == 0)
                     {
-                        if (!movingChannelCast)
-                        {
-                            if (lockstep) player.Walk.Cancel(actionAt);
-                            else player.Walk.Order(px, py, at);
-                        }
+                        if (lockstep) player.Walk.Cancel(actionAt);
+                        else if (!movingChannelCast) player.Walk.Order(px, py, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
@@ -951,7 +948,10 @@ public static partial class Game
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
                     if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
-                    if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                    bool sanctumUnlocked;
+                    lock (player.Character.LeagueQuestFlags)
+                        sanctumUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts);
+                    if (!sanctumUnlocked)
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                         await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "/sanctum");
@@ -975,7 +975,10 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017e World panel Forbidden Sanctum pin");
                 if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
-                if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                bool sanctumUnlocked;
+                lock (player.Character.LeagueQuestFlags)
+                    sanctumUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts);
+                if (!sanctumUnlocked)
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                     await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "World panel Forbidden Sanctum pin");
