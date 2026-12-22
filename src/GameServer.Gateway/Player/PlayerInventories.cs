@@ -203,7 +203,12 @@ public sealed partial class PlayerInventories
 
     void Persist(bool saveWeaponSet = false, bool contentChanged = true)
     {
-        if (contentChanged) Interlocked.Increment(ref _changes);
+        if (contentChanged)
+            lock (_lock)
+            {
+                _unsavedContent = false;   // counted here
+                Interlocked.Increment(ref _changes);
+            }
         Interlocked.Increment(ref _mutations);
         RefreshGemHosts(saveWeaponSet);
         if (_owner is not { } owner) return;

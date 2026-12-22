@@ -377,6 +377,7 @@ public static partial class EffectRules
         public IReadOnlyDictionary<string, Rule> ById { get; init; } = new Dictionary<string, Rule>(StringComparer.Ordinal);
         public IReadOnlyDictionary<string, Rule> ByStat { get; init; } = new Dictionary<string, Rule>(StringComparer.Ordinal);
         public bool HasPhasingOnKillRule { get; init; }
+        public bool HasAfterKillRules { get; } = Rules.Any(r => r.When == What.KillAfterRecovery);
         public bool HasIntervalRules { get; init; }
         public bool HasDuringFlaskWorn { get; init; }
         public bool HasAreaTargetGrants { get; init; }
@@ -1844,12 +1845,19 @@ public static partial class EffectRules
         if (what >= 0) Run(player, e, what);
     }
 
+    /// <summary>A flask was used: a kill before the next stat frame configures its after-kill rules again first, with the
+    /// flask's effect. Spent charges are not in <see cref="PlayerInventories.Changes"/>.</summary>
+    internal static void FlaskUsed(Player player)
+    {
+        if (Enabled && CurrentFor(player).HasAfterKillRules && ConfiguredEquipment.TryGetValue(player, out var equipped))
+            ConfiguredEquipment.AddOrUpdate(player, equipped with { Changes = -1 });
+    }
+
     // The original kill event, at the point where the killer survived all recovery and losses.
     internal static void RunAfterKillRecovery(Player player, ChargeEvent.Kill kill)
     {
         if (!Enabled) return;
-        // A projectile can land between an equipment swap and the next stat frame. Buffs, a flask's too, reach these rules
-        // with that frame.
+        // A projectile can land between an equipment swap or a flask use (FlaskUsed) and the next stat frame.
         var items = Game.ItemsOf(player);
         if (ConfiguredEquipment.TryGetValue(player, out var equipped)
             && (!ReferenceEquals(equipped.Items, items) || equipped.Changes != items.Changes))

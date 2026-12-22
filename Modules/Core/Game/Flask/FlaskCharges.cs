@@ -231,6 +231,7 @@ public static partial class Game
             if (decayed) items.SaveUnsaved();
             if (!enough || done is null) return null;
             spent = done;
+            EffectRules.FlaskUsed(player);
             if (accepted is not null)
             {
                 double now = AreaTime(player);
