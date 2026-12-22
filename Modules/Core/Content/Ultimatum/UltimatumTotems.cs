@@ -13,7 +13,7 @@ public sealed partial class UltimatumModule
 
     async Task BuildTotems(Player p, Live live, Random rng)
     {
-        live.Totems.Clear();
+        lock (live.Checkpoint) live.Totems.Clear();
         foreach (ushort hash in live.Run.Active)
         {
             if (UltimatumTables.Totem(hash) is not { } config) continue;
@@ -24,7 +24,11 @@ public sealed partial class UltimatumModule
                 extraKit: kit, instanceOwned: true, scripted: true, nonBlocking: true,
                 owned: (_, body) => { body.NoRewards = true; body.DamageImmune = true; });
             if (id == 0) throw new InvalidDataException($"Ultimatum totem {config.Variety.Id} could not be spawned");
-            live.Members.TryAdd(id, 0); live.Totems.Add(new(id, hash, AreaTime(p))); Keep(p, live, defer: true);
+            lock (live.Checkpoint)
+            {
+                live.Members.TryAdd(id, 0); live.Totems.Add(new(id, hash, AreaTime(p)));
+            }
+            Keep(p, live, defer: true);
         }
     }
 
@@ -36,7 +40,7 @@ public sealed partial class UltimatumModule
     {
         foreach (var expired in live.TotemEffects.Where(e => e.Until <= now).ToArray())
         {
-            live.TotemEffects.Remove(expired);
+            lock (live.Checkpoint) live.TotemEffects.Remove(expired);
             RemoveTotemEffect(p, live, expired);
             if (Clients(p).FirstOrDefault(c => c.Id == expired.Target) is { } peer)
                 await ReleasePlayerDebuff(peer, TotemHolder(live, expired.Hash));
@@ -67,16 +71,20 @@ public sealed partial class UltimatumModule
                 foreach (var target in targets.Where(t => Distance(at, t.At) <= grant.Radius).ToArray())
                 {
                     var effect = new TotemEffect(target.Id, totem.Id, totem.Hash, totem.Enemies, now + grant.Seconds);
-                    foreach (var old in live.TotemEffects.Where(e => e.Target == target.Id && e.Hash == totem.Hash).ToArray())
-                        live.TotemEffects.Remove(old);
-                    live.TotemEffects.Add(effect); await ApplyTotemEffect(p, live, effect, now);
+                    lock (live.Checkpoint)
+                    {
+                        foreach (var old in live.TotemEffects.Where(e => e.Target == target.Id && e.Hash == totem.Hash).ToArray())
+                            live.TotemEffects.Remove(old);
+                        live.TotemEffects.Add(effect);
+                    }
+                    await ApplyTotemEffect(p, live, effect, now);
                 }
-                live.Totems[i] = totem with { Casting = false, Enemies = !totem.Enemies, Next = now };
+                lock (live.Checkpoint) live.Totems[i] = totem with { Casting = false, Enemies = !totem.Enemies, Next = now };
                 continue;
             }
             body.ActionGeneration++;
             body.BusyUntil = now + attack.Seconds;
-            live.Totems[i] = totem with { Casting = true, Next = body.BusyUntil };
+            lock (live.Checkpoint) live.Totems[i] = totem with { Casting = true, Next = body.BusyUntil };
         }
     }
 

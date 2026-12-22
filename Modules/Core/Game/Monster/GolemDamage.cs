@@ -5,10 +5,20 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    static bool HasGolemIncomingHit(List<GolemState.Incoming> hits, uint enemyId, int generation)
+    {
+        for (int i = 0; i < hits.Count; i++)
+        {
+            var h = hits[i];
+            if (h.Enemy == enemyId && h.Generation == generation) return true;
+        }
+        return false;
+    }
+
     static bool GolemEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, double now, double ownerDistance)
     {
         if (!enemy.Hostile || enemy.Attack is not { } attack || InTown(player) || InGracePeriod(player)) return false;
-        if (player.Golems.IncomingHits.Any(h => h.Enemy == id && h.Generation == enemy.ActionGeneration)
+        if (HasGolemIncomingHit(player.Golems.IncomingHits, id, enemy.ActionGeneration)
             || HasCompanionIncomingHit(player, id, enemy.ActionGeneration)) return true;
         if (enemy.BusyUntil > now || MonsterActionFactor(enemy, now) == 0) return false;
         var here = enemy.Walk.Position(now);
@@ -1452,7 +1462,7 @@ public static partial class Game
         ExpireMinionChargesLocked(player, g, double.PositiveInfinity);
         PublishEnergyShieldLocked(player, g);
         foreach (var hazard in g.Hazards) if (hazard.Object is uint obj) player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(obj), null, WorldId: obj, RemovesObject: true));
-        EndDot(player, g.Id, ref g.Monster.Ignites.Buff, g.Monster.Ignites.BuffSource);
+        EndDotBuffLocked(player, g.Id, g.Monster.Ignites);
         EndDot(player, g.Id, ref g.Monster.Bleeds.Buff, g.Monster.Bleeds.BuffSource);
         EndDot(player, g.Id, ref g.Monster.Poisons.Buff, g.Monster.Poisons.BuffSource);
         if (g.SpectreBuff != 0)

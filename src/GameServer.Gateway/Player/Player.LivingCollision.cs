@@ -158,14 +158,34 @@ public sealed partial class Player
     // blocker changes. Only the changing bodies have to be positioned on a stable pass.
     object? planningRevision;
     MonsterBlockerFrame? lastPlan;
+    int planningDormantVersion = -1;
+    int planningDormantCount = -1;
     readonly List<(uint Id, int Slot)> planningSlots = [];
+    readonly List<(uint Id, SpawnedMonster Monster, int Slot, bool BlocksPlayer)> planningCorpses = [];
+    readonly List<(uint Id, SpawnedMonster Monster, int Slot, bool BlocksPlayer)> planningDormant = [];
+
+    static bool HasMovingTotem(IReadOnlyList<TotemState.Totem> totems)
+    {
+        for (int i = 0; i < totems.Count; i++)
+            if (totems[i].Movement is not null) return true;
+        return false;
+    }
+
+    static bool SameBlockerList(List<ClientPathfinder.Blocker> cached, IReadOnlyList<ClientPathfinder.Blocker> current)
+    {
+        int count = cached.Count;
+        if (count != current.Count) return false;
+        for (int i = 0; i < count; i++)
+            if (cached[i] != current[i]) return false;
+        return true;
+    }
 
     public MonsterBlockerFrame BeginPlanningBlockers(double now, object? revision = null,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)>? changing = null)
     {
         Area.AssertOwner();
-        if (monsterFrame is not null || revision is null || changing is null || HasCorpses
-            || Area.DormantMonsters.Count != 0 || Totems.All.Count != 0 || Instance?.PlayersExcept(Id).Any() == true)
+        if (monsterFrame is not null || revision is null || changing is null
+            || HasMovingTotem(Totems.All) || (Instance?.PlayersExcept(Id).Length ?? 0) != 0)
         {
             planningRevision = null;
             return BeginMonsterBlockerFrame(now);
@@ -178,12 +198,28 @@ public sealed partial class Player
         }
         var frame = BeginMonsterBlockerFrame(now);
         planningSlots.Clear();
-        int slot = 0;
-        foreach (var (id, _) in changing)
+        int slot = frame.LivingBodyStart;
+        int end = frame.LivingBodyEnd;
+        for (int i = 0; i < changing.Count; i++)
         {
-            while (slot < frame.Bodies.Count && frame.Bodies[slot].Id < id) slot++;
-            planningSlots.Add((id, slot < frame.Bodies.Count && frame.Bodies[slot].Id == id ? slot : -1));
+            uint id = changing[i].Id;
+            while (slot < end && frame.Bodies[slot].Id < id) slot++;
+            planningSlots.Add((id, slot < end && frame.Bodies[slot].Id == id ? slot : -1));
         }
+        planningCorpses.Clear();
+        if (corpses.Count > 0)
+        {
+            foreach (var (cid, c) in corpses)
+                planningCorpses.Add((cid, c.Monster, frame.BodySlotOf(cid), !LivingCollision.PlayerPassesThrough(c.Monster)));
+        }
+        planningDormant.Clear();
+        if (Area.DormantMonsters.Count > 0)
+        {
+            foreach (var (did, dm) in Area.DormantMonsters)
+                planningDormant.Add((did, dm, frame.BodySlotOf(did), !LivingCollision.PlayerPassesThrough(dm)));
+        }
+        planningDormantVersion = Area.DormantMonsters.Version;
+        planningDormantCount = Area.DormantMonsters.Count;
         lastPlan = frame;
         planningRevision = revision;
         return frame;
@@ -191,26 +227,66 @@ public sealed partial class Player
 
     bool RefreshPlan(MonsterBlockerFrame frame, IReadOnlyList<(uint Id, SpawnedMonster Monster)> changing, double now)
     {
+        if (planningDormantVersion != Area.DormantMonsters.Version || planningDormantCount != Area.DormantMonsters.Count
+            || corpses.Count != planningCorpses.Count)
+            return false;
         var old = frame.Read;
         var stationary = StationaryBlockers;
         var playerFixed = PlayerStationaryBlockers;
         if (planningSlots.Count != changing.Count || old.Phasing != IsPhasing
             || old.Player.HasValue != (Connection.PlayerSent && PlayerLife > 0 && !IsPhasing)
             || old.HasSeparatePlayerFixed != !ReferenceEquals(stationary, playerFixed)
-            || !old.Fixed.SequenceEqual(stationary) || old.HasSeparatePlayerFixed && !old.PlayerFixed.SequenceEqual(playerFixed))
+            || !SameBlockerList(old.Fixed, stationary)
+            || old.HasSeparatePlayerFixed && !SameBlockerList(old.PlayerFixed, playerFixed))
             return false;
+        int copyCount = old.Copies.Count;
         for (int i = 0; i < changing.Count; i++)
         {
             var (id, m) = changing[i];
             var slot = planningSlots[i];
             if (slot.Id != id || LivingCollision.Blocks(m) != (slot.Slot >= 0)) return false;
             if (slot.Slot < 0) continue;
-            if (slot.Slot >= frame.Bodies.Count || slot.Slot >= old.Monsters.Count) return false;
+            int monsterIndex = slot.Slot - copyCount;
+            if (slot.Slot >= frame.Bodies.Count || (uint)monsterIndex >= (uint)old.Monsters.Count) return false;
             var before = frame.Bodies[slot.Slot];
             if (id != before.Id || LivingCollision.Size(m) != before.Size
-                || LivingCollision.PlayerPassesThrough(m) == old.Monsters[slot.Slot].BlocksPlayer) return false;
+                || LivingCollision.PlayerPassesThrough(m) == old.Monsters[monsterIndex].BlocksPlayer) return false;
             var at = m.Walk.Position(now);
             if (at.X != before.X || at.Y != before.Y) frame.Move(id, at.X, at.Y);
+        }
+        for (int i = 0; i < planningCorpses.Count; i++)
+        {
+            var (cid, cm, cslot, cBlocksPlayer) = planningCorpses[i];
+            if (!corpses.TryGetValue(cid, out var c) || !ReferenceEquals(c.Monster, cm)) return false;
+            if (!Area.Monsters.TryGetValue(cid, out var live) || !ReferenceEquals(live, cm) || !(cm.Dead || cm.Life == 0))
+                return false;
+            if (LivingCollision.PlayerPassesThrough(cm) == cBlocksPlayer) return false;
+            var body = MonsterBody(cid, cm, now);
+            if (body is not { } b)
+            {
+                if (cslot >= 0) return false;
+                continue;
+            }
+            if (cslot < 0 || cslot >= frame.Bodies.Count) return false;
+            var before = frame.Bodies[cslot];
+            if (cid != before.Id || b.Size != before.Size) return false;
+            if (b.X != before.X || b.Y != before.Y) frame.Move(cid, b.X, b.Y);
+        }
+        for (int i = 0; i < planningDormant.Count; i++)
+        {
+            var (did, dm, dslot, dBlocksPlayer) = planningDormant[i];
+            if (!Area.DormantMonsters.TryGetValue(did, out var live) || !ReferenceEquals(live, dm)) return false;
+            if (LivingCollision.PlayerPassesThrough(dm) == dBlocksPlayer) return false;
+            var body = MonsterBody(did, dm, now);
+            if (body is not { } b)
+            {
+                if (dslot >= 0) return false;
+                continue;
+            }
+            if (dslot < 0 || dslot >= frame.Bodies.Count) return false;
+            var before = frame.Bodies[dslot];
+            if (did != before.Id || b.Size != before.Size) return false;
+            if (b.X != before.X || b.Y != before.Y) frame.Move(did, b.X, b.Y);
         }
         if (old.Player.HasValue)
         {
@@ -355,13 +431,25 @@ public sealed partial class Player
     public PlayerWalk NewFlyingMonsterWalk(uint id, int x, int y, double speed, int size) =>
         NewMonsterWalk(id, x, y, speed, size, unique: false, throughBodies: true, airborne: true);
 
-    PlayerWalk NewMonsterWalk(uint id, int x, int y, double speed, int size, bool unique, bool throughBodies, bool airborne) =>
-        new(x, y, Math.Max(1, speed), (cx, cy) => (airborne && Layout.Sight is { } sight
-                ? sight(cx, cy) != 0 : Layout.WalkableFor(cx, cy, Math.Max(0, size)))
+    PlayerWalk NewMonsterWalk(uint id, int x, int y, double speed, int size, bool unique, bool throughBodies, bool airborne)
+    {
+        int clampedSize = Math.Max(0, size);
+        int w = Layout.GridW > 0 ? Layout.GridW : 4096;
+        int h = Layout.GridH > 0 ? Layout.GridH : 4096;
+        var walk = new PlayerWalk(x, y, Math.Max(1, speed), (cx, cy) => (airborne && Layout.Sight is { } sight
+                ? sight(cx, cy) != 0 : Layout.WalkableFor(cx, cy, clampedSize))
             && (Barrier is not { Count: > 0 } b || !b.Contains((cx, cy))),
-            Layout.GridW > 0 ? Layout.GridW : 4096, Layout.GridH > 0 ? Layout.GridH : 4096,
-            () => size < 0 || throughBodies ? StationaryBlockers : MonsterBlockers(id), Math.Max(0, size),
+            w, h,
+            () => size < 0 || throughBodies ? StationaryBlockers : MonsterBlockers(id), clampedSize,
             // The client's budget for this mover (0x141e50f90): 1000 expansions for a unique, 100 for any other monster.
             limit: unique ? ClientPathfinder.SearchLimit.Expansions1000 : ClientPathfinder.SearchLimit.Expansions100, sight: Layout.Sight)
         { FrameOf = LockstepFrameOf, SkipFrameAtRest = true };
+        if (Layout.Level is { } level && level.Width == w && level.Height == h)
+        {
+            byte[] gridCells = airborne ? level.Projectile : level.Walk;
+            if (gridCells.Length == w * h)
+                walk.SetFastWalkGrid(gridCells, airborne ? (byte)1 : (byte)Math.Min(255, clampedSize + 1), () => Barrier);
+        }
+        return walk;
+    }
 }

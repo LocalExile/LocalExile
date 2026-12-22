@@ -113,8 +113,10 @@ Mods/Binaries/<id>/
 
 ## Scripts
 
-Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
-reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a second or two for the first compile).
+Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn and cached on disk by
+content and reference fingerprint (falling back to a private temporary disk copy when the cache directory is unwritable), so unchanged
+scripts load without recompiling and saving one reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a
+second or two on a cache miss).
 
 ```csharp
 // Mods/Binaries/ping/Server/ping.cs
@@ -252,9 +254,10 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, `KillingBlow`, and `Source` (`ignite`, `bleed` and `poison` ticks carry the skills of the applications that dealt them, one event per skill when several did; other ticks are `dot` named for their effect) | |
 | `Drops` | its drops, before they roll | `Quantity`, `Rarity`, `Gold`, `MapRelated` (multipliers, on top of the league's), `Weights` (factors on the server's own kill roll: the kinds, a map's base card and scarab chances and its extra card, scarab and currency drops, and single currency, card and scarab types), `Cancel`, `Items` (extra items, named as `/item` takes them), `Stacks` (stackable items with a count, split at the item's stack size), `Made` (extra items, already made and rolled), `AddTransform` (a change to the rolled drops), `AddPlacing` (the finished drops just before they are placed; it may take some out) |
 | `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication; league reward chests too (Blight, Incursion's temple chests and cursed treasures, Heist, Betrayal raids, Expedition's excavated chests: kind `chest`, the chest's type id) | add, edit, or remove `ItemDrops.Drop` entries in the list |
+| `RewardPool` | a module's special reward pool produced its items (e.g. Kingsmarch shipping's `settlers_shipping_special_uniques`; `PoolId`, `Details` with the source context such as `port`/`quota`, `Player`, mutable `Rewards`) | add, change or remove `Item` rewards before they are stored |
 | `InstancePacks` | before the instance draws its map pool | return changed packs, including for empty combat areas |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
-| `StashStackLimit`, `StashTabGrid` | a slotted stash tab's stack limit, or a tab type's grid, is read (every subscriber, whatever its leagues) | the most one cell holds (up to 65,535), or the grid's width and height |
+| `ItemStackLimit`, `StashStackLimit`, `StashTabGrid` | an item type's per-cell stack limit in the player inventory or a normal grid stash tab (stackable types with a Stack component only; full-stack conversion, special tabs/lockers, card sets and reward piles keep catalogue sizes), a slotted stash tab's stack limit, or a tab type's grid, is read (every subscriber, whatever its leagues; runs outside container locks) | the most one cell holds (up to 65,535), or the grid's width and height |
 | `StashDepositTabs` | an item is Ctrl + clicked into the stash | tabs to try before the one the client chose |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
@@ -406,9 +409,10 @@ Gateway's log does with `[mods]`.
 - The assemblies and symbols load from a private disk copy under the system temporary directory, so a build can
   overwrite the originals while the mod runs. Each version loads into a load context that is never unloaded: the runtime
   ignores precompiled code in a collectible one, so an unloaded version stays in memory, inert, until the Gateway
-  restarts (its copy is removed at a later start). Before its entries' `Load` runs, every method of a version is compiled
-  (`[mods] <id>: n methods compiled in x ms`), so nothing of it compiles on a first call in game; a mod built in
-  `Mods/Source/` is precompiled at build time as the modules are (`Directory.Build.targets`). No client files are involved.
+  restarts (its copy is removed at a later start). Before its entries' `Load` runs, non-ReadyToRun assemblies have every
+  method compiled (`[mods] <id>: n methods compiled in x ms`), while matching ReadyToRun assemblies skip precompilation
+  because their native code is already in the image; a mod built in `Mods/Source/` is precompiled at build time as the
+  modules are (`Directory.Build.targets`). No client files are involved.
 - `/mod` lists the loaded mods first, with their version, kind and hook count, then why the others did not load.
   `/mod_reload [id]` reloads one (with its dependents) or all.
 - `/mod_disable <id>` unloads a mod and its dependents; `/mod_enable <id>` loads it and them again. The choice lasts across

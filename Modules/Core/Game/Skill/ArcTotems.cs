@@ -311,7 +311,7 @@ public static partial class Game
                 if (sourceTotem is not null) TotemElementalMapThornsOnHitLocked(player, sourceTotem, id, m, mitigated, Get, crit, now);
             }
             if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, crit, id, takenRules);
-            if (!m.Dead && damage > 0)
+            if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, true, crit, criticalMultiplier, caster, skill.Stats, now, AreaRng(player),
                     attackGains: default, sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,

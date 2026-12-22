@@ -11,6 +11,15 @@ public static class ItemWeaponStats
         BoundInputs = ["flat", "increased", "quality"],
         AttackMsInputs = ["base_ms", "local_speed_pct"];
 
+    static readonly (DamageType Type, uint Min, uint Max)[] LocalAddedStats =
+    [
+        (DamageType.Physical, Stat.Of("local_minimum_added_physical_damage"), Stat.Of("local_maximum_added_physical_damage")),
+        (DamageType.Lightning, Stat.Of("local_minimum_added_lightning_damage"), Stat.Of("local_maximum_added_lightning_damage")),
+        (DamageType.Cold, Stat.Of("local_minimum_added_cold_damage"), Stat.Of("local_maximum_added_cold_damage")),
+        (DamageType.Fire, Stat.Of("local_minimum_added_fire_damage"), Stat.Of("local_maximum_added_fire_damage")),
+        (DamageType.Chaos, Stat.Of("local_minimum_added_chaos_damage"), Stat.Of("local_maximum_added_chaos_damage")),
+    ];
+
     internal static long EffectiveQuality(int itemQuality, long bonusQuality)
     {
         long code = Math.Max(0L, (long)itemQuality + bonusQuality);
@@ -70,12 +79,12 @@ public static class ItemWeaponStats
         }
 
         var hit = DamagePacket.Empty;
-        foreach (var type in DamageTypes.ConversionOrder)
+        for (int i = 0; i < LocalAddedStats.Length; i++)
         {
+            var (type, minStat, maxStat) = LocalAddedStats[i];
             if (type == DamageType.Physical && Get(Stat.LocalWeaponNoPhysicalDamage) != 0) continue;
-            string slug = type.ToString().ToLowerInvariant();
-            long minimum = (type == DamageType.Physical ? basis.Min : 0L) + Get(Stat.Of($"local_minimum_added_{slug}_damage"));
-            long maximum = (type == DamageType.Physical ? basis.Max : 0L) + Get(Stat.Of($"local_maximum_added_{slug}_damage"));
+            long minimum = (type == DamageType.Physical ? basis.Min : 0L) + Get(minStat);
+            long maximum = (type == DamageType.Physical ? basis.Max : 0L) + Get(maxStat);
             if (type == DamageType.Physical && level >= 3)
             {
                 int steps = level / 3;

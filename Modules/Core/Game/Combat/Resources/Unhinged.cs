@@ -112,19 +112,18 @@ public static partial class Game
         && (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) == 0;
 
     static bool HitKillDestroysCorpseLocked(Player player, SpawnedMonster m, bool directPlayerHit,
-        IReadOnlyDictionary<uint, int>? playerStats)
+        IReadOnlyDictionary<uint, int>? playerStats, out bool ifIgnited)
     {
+        ifIgnited = false;
         if (!CanDestroyCorpse(player, m)) return false;
         var stats = playerStats ?? PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.EnemiesExplodeOnKill) != 0) return true;
         if (directPlayerHit && UnhingedCorpseDestruction(player)) return true;
-        if (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning)
-        {
-            if (stats.GetValueOrDefault(Stat.IgnitedEnemiesExplodeOnKill) != 0) return true;
-            if (stats.GetValueOrDefault(Stat.BaseChanceToDestroyCorpseOnKillPctVsIgnited) is > 0 and var ignitedChance
-                && RandomRolls.Chance(ignitedChance, 100, AreaRng(player)))
-                return true;
-        }
+        // Decided here for the killing hit's own ignite too, which comes after this (TakeUnhingedHitKillLocked).
+        ifIgnited = stats.GetValueOrDefault(Stat.IgnitedEnemiesExplodeOnKill) != 0
+            || stats.GetValueOrDefault(Stat.BaseChanceToDestroyCorpseOnKillPctVsIgnited) is > 0 and var ignitedChance
+                && RandomRolls.Chance(ignitedChance, 100, AreaRng(player));
+        if (ifIgnited && (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning)) return true;
         if (stats.GetValueOrDefault(Stat.DestroyCorpsesOnKillPctChance) is > 0 and var destroyChance
             && RandomRolls.Chance(destroyChance, 100, AreaRng(player)))
             return true;
@@ -141,7 +140,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats)
     {
         if (m.Life == 0)
-            m.UnhingedHitKill = new(player, HitKillDestroysCorpseLocked(player, m, directPlayerHit, playerStats));
+            m.UnhingedHitKill = new(player, HitKillDestroysCorpseLocked(player, m, directPlayerHit, playerStats, out bool ifIgnited))
+            {
+                DestroyIfIgnited = ifIgnited,
+            };
     }
 
     /// <summary>Consume the decision for this exact monster and owner. No current-state fallback is allowed.</summary>
@@ -150,7 +152,8 @@ public static partial class Game
         var receipt = m.UnhingedHitKill;
         if (receipt is null || !ReferenceEquals(receipt.Owner, player)) return false;
         m.UnhingedHitKill = null;
-        return receipt.DestroyCorpse;
+        return receipt.DestroyCorpse || receipt.DestroyIfIgnited
+            && (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning);
     }
 
     /// <summary>Marks a hit-killed monster's corpse destroyed immediately in the kill commit so death skills (such as

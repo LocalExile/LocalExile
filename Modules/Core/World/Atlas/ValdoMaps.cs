@@ -374,23 +374,44 @@ public static class ValdoMaps
         if (global::Game.IsRecreatedArea(player)) return;
         var state = Clears.GetValue(instance, _ => new ClearState());
         double now = AreaTime(player);
-        int living = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
-            .Count(m => MonsterLiving(m) && !IsValdoMapHazard(m.Variety?.Row))
-            + HeldBackLocked(player).Count(m => !IsValdoMapHazard(m.Variety));
-        int peak;
-        // Every player of the instance ticks: one check a second, and the reward once.
+        // Every player of the instance ticks: throttle BEFORE scanning monsters (one check a second).
         lock (state)
         {
             if (state.Rewarded || now < state.NextCheck) return;
             state.NextCheck = now + 1;
-            peak = state.Peak = Math.Max(state.Peak, living);
         }
+        int living = 0;
+        bool eliteLeft = false;
+        using (ProjectileMutation(player, advance: false))
+        {
+            var activeLiving = player.Area.SyncLivingMonsters();
+            for (int i = 0; i < activeLiving.Count; i++)
+            {
+                var m = activeLiving[i].Monster;
+                if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
+                living++;
+                if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            }
+            foreach (var m in player.Area.DormantMonsters.Values)
+            {
+                if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
+                living++;
+                if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            }
+            var heldBack = HeldBackLocked(player);
+            for (int i = 0; i < heldBack.Count; i++)
+            {
+                var m = heldBack[i];
+                if (IsValdoMapHazard(m.Variety)) continue;
+                living++;
+                if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
+            }
+        }
+        int peak;
+        lock (state)
+            peak = state.Peak = Math.Max(state.Peak, living);
         if (peak == 0 || global::Game.HasPendingMapBossDuplicate(instance) || !EncountersCompleted(player)) return;
-        // Rares and uniques must all be dead: those the area still holds back (far, not yet created) count as alive.
-        bool eliteLeft = player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
-                .Any(m => MonsterLiving(m) && !IsValdoMapHazard(m.Variety?.Row) && m.Rarity >= MonsterRarity.Rare)
-            || HeldBackLocked(player).Any(m => !IsValdoMapHazard(m.Variety) && m.Rarity >= MonsterRarity.Rare);
-        // At least 90% dead: at most a tenth of the most ever alive still living (integers: exactly 90% counts).
+        // Rares and uniques must all be dead, and at least 90% dead (at most a tenth of the most ever alive still living).
         if (eliteLeft || (long)living * ClearedDivisor > peak) return;
         lock (state)
         {

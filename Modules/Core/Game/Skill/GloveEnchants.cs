@@ -305,7 +305,7 @@ public static partial class Game
                 baseCritMult, criticalRoll, hitRolls, attack?.Against(rng) ?? packet, mods, penetration, rng, out int damage, out bool critical, out var resisted, out _, out _,
                 leech) is not { } accepted)
                 continue;
-            if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts && ignite.Max > 0)
+            if (damage > 0 && !accepted.StageStarts && ignite.Max > 0)
                 foreach (var record in IgniteOnHitLocked(player, id, monster, ignite, critical, now) ?? [])
                     player.Minions.OutputQueue.Add(new(record, $"{effectId} ignite", id, monster));
             var stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(damage, arctic), resisted, melee: false,

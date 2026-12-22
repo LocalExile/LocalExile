@@ -182,7 +182,7 @@ public static partial class Game
     public static bool CompanionCanCallSteel(Player player, SpawnedMonster source, (int X, int Y) center, double now)
     {
         int radius = SkillArea.Radius(SteelCollectionRadius, key => source.Effects[key], spell: false);
-        return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden
+        return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden && !m.NonTargetable
             && m.Impale.LiveStacks(now) > 0 && Dist(m.Walk.Position(now), center) <= radius);
     }
 
@@ -198,7 +198,7 @@ public static partial class Game
         int collection = SkillArea.Radius(SteelCollectionRadius, AreaStat, spell: false);
         int blast = SkillArea.Radius(SteelReflectionRadius, BlastStat, spell: false);
 
-        var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && m.OwnerId is null && !m.WorldHidden)
+        var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && m.OwnerId is null && !m.WorldHidden && !m.NonTargetable)
             .Select(m => (Monster: m, Position: m.Walk.Position(now)))
             .Where(m => Dist(m.Position, center) <= collection + blast).ToArray();
         double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SteelStealReflectDamagePlusPct) / 100d);

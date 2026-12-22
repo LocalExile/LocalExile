@@ -485,6 +485,19 @@ public sealed class CurrencyExchangeModule : IModule
         var owner = PlayerOf(player);
         var inv = global::Game.ItemsOf(owner);
 
+        // Resolve stack-limit subscribers once before either transaction (they run outside SaveDatabase._gate); the
+        // order's item type is revalidated inside.
+        var orderBefore = BookOf(player).Orders.Find(o => o.Id == claim.Order);
+        if (orderBefore is null || orderBefore.State == Wire.OrderState.Listed) return;
+        uint itemBefore = bought ? orderBefore.Want : orderBefore.Have;
+        if (ItemsFor(owner).ByHash(itemBefore) is not { } catalogBefore) return;
+        var prototypeBefore = ItemCatalog.Create(catalogBefore);
+        var shapeBefore = global::Game.ShapeOf(prototypeBefore);
+        (int Limit, int FullLimit) limitsBefore = shapeBefore is null
+            ? (Math.Max(1, (int)catalogBefore.MaxStack), 0)
+            : PlayerInventories.ResolveStackLimits(prototypeBefore, global::Game.ShapeOf);
+        int maxStackBefore = limitsBefore.Limit;
+
         if (claim.ToCursor)
         {
             InventoryItem? removedCursor = null, addedCursor = null;
@@ -495,8 +508,10 @@ public sealed class CurrencyExchangeModule : IModule
                     || current.State == Wire.OrderState.Listed) return false;
                 uint item = bought ? current.Want : current.Have;
                 uint available = bought ? current.ClaimWant : current.ClaimHave;
-                if (available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType) return false;
-                int maxStack = Math.Max(1, (int)catalogType.MaxStack);
+                if (item != itemBefore || available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType) return false;
+                var prototype = ItemCatalog.Create(catalogType);
+                var shape = global::Game.ShapeOf(prototype);
+                int maxStack = maxStackBefore;
                 var held = inv.Items(PlayerInventories.Cursor).FirstOrDefault();
                 if (held is not null && (held.Item.TypeHash != item || held.Item.StackSize >= maxStack)) return false;
                 int room = held is null ? maxStack : maxStack - held.Item.StackSize;
@@ -512,8 +527,6 @@ public sealed class CurrencyExchangeModule : IModule
                 });
                 if (!savedOk || taken == 0 || cursorOrder is null) return false;
 
-                var prototype = ItemCatalog.Create(catalogType);
-                var shape = global::Game.ShapeOf(prototype);
                 if (held is null)
                 {
                     var created = prototype with { StackSize = (ushort)taken };
@@ -551,12 +564,12 @@ public sealed class CurrencyExchangeModule : IModule
                 || current.State == Wire.OrderState.Listed) return (0, (IReadOnlyList<PlayerInventories.Stacking>)[]);
             uint item = bought ? current.Want : current.Have;
             uint available = bought ? current.ClaimWant : current.ClaimHave;
-            if (available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType)
+            if (item != itemBefore || available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType)
                 return (0, (IReadOnlyList<PlayerInventories.Stacking>)[]);
             receivedType = catalogType;
-            int maxStack = Math.Max(1, (int)catalogType.MaxStack);
-            wanted = claim.PressKind == 0 ? available : Math.Min(available, (uint)maxStack);
-            return ItemMoves.ReceiveCurrency(inv, ItemCatalog.Create(catalogType), (int)wanted, global::Game.ShapeOf, into =>
+            var prototype = ItemCatalog.Create(catalogType);
+            wanted = claim.PressKind == 0 ? available : Math.Min(available, (uint)maxStackBefore);
+            return ItemMoves.ReceiveCurrency(inv, prototype, (int)wanted, global::Game.ShapeOf, into =>
                 WorldOf(player).AccountData.Change(SaveKey, json =>
                 {
                     var book = ExchangeBook.Parse(json);
@@ -564,7 +577,7 @@ public sealed class CurrencyExchangeModule : IModule
                         || debited != (uint)into) return null;
                     changed = updated;
                     return book.Serialize();
-                }));
+                }), limitsBefore);
         });
         if (changed is not null) await SendOrder(player, changed, "claimed");
         foreach (var stack in stacks)

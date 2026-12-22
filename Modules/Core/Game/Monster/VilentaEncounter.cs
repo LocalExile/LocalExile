@@ -203,7 +203,7 @@ internal sealed class VilentaEncounter : IEncounter
                 b.RemoveTemporaryStats("vilenta_enrage");
                 b.RebuildStats();
                 area.Buffs.Clear(bossId, EnrageBuff, bossId);
-                b.WorldHidden = false;
+                Game.SetWorldHiddenField(b, false);
             }
             foreach (var p in gasExposures.Keys.ToArray())
                 _ = Combat.ReleasePlayerDebuff(p, gasHolder);

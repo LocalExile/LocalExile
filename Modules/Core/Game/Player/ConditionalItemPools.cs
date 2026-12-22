@@ -302,10 +302,16 @@ public static partial class Game
             foreach (var (key, value) in changes) building[key] = value;
             return building;
         }
+        var recorded = flags as ReadFlags;
         Dictionary<string, bool>? copy = null;
         foreach (var (key, value) in changes)
-            if (copy is not null) copy[key] = value;
-            else if (!flags.TryGetValue(key, out bool had) || had != value) (copy = new(flags))[key] = value;
+        {
+            if (copy is not null) { copy[key] = value; continue; }
+            bool same = recorded is not null
+                ? recorded.TryGetValueUnrecorded(key, out bool had) && had == value
+                : flags.TryGetValue(key, out had) && had == value;
+            if (!same) (copy = recorded is not null ? recorded.CopyUnrecorded() : new(flags))[key] = value;
+        }
         return copy ?? flags;
     }
 
@@ -472,7 +478,7 @@ public static partial class Game
     }
 
     static bool IsConditionalPoolStat(uint id, string name) =>
-        StatConditions.Of(name, default) != StatConditions.State.None
+        StatConditions.Of(id, name, default) != StatConditions.State.None
         || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
         || OwnedCountItemStats.IsCoefficient(id)
         || IsFlaggedItemStat(id)
@@ -719,10 +725,21 @@ public static partial class Game
             && before.Inactive.SetEquals(current.Inactive)
             && before.Sources.Count == current.Sources.Count
             && before.Sources.All(p => current.Sources.TryGetValue(p.Key, out int value) && value == p.Value))) return false;
-        player.Pools = PoolsFor(player, player.Pools.Level);
+        var oldPools = player.Pools;
+        var pools = PoolsFor(player, player.Pools.Level);
+        bool poolsChanged = !oldPools.Equals(pools);
+        if (poolsChanged) player.Pools = pools;
         player.ApplyMovementSpeed();
         player.PlayerLife = LifeReservation.Clamp(player.PlayerLife, LifeReservationOf(player));
-        player.PlayerMana = Math.Min(player.PlayerMana, (uint)UnreservedMana(player));
+        if (poolsChanged)
+        {
+            // Inside the stat graph auras are repriced right after the step (PlayerStatsUpdated); only the pools' own
+            // reservation total is needed here, not a synchronous own-aura reconciliation through stale skills.
+            uint unreserved = StatGraph.InRule
+                ? (uint)Math.Max(0, (int)pools.Mana - ReservedManaFor(player, pools))
+                : (uint)UnreservedMana(player);
+            player.PlayerMana = Math.Min(player.PlayerMana, unreserved);
+        }
         state.Revision++;
         return true;
     }

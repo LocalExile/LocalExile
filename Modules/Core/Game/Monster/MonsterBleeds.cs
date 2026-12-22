@@ -197,7 +197,7 @@ public static partial class Game
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
         bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0)
     {
-        if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
+        if (target.Invulnerable || target.NonTargetable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
         if (settings.NeverFromCrit) critical = false;
         SettleBleeding(target, now);
@@ -242,6 +242,9 @@ public static partial class Game
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
         {
+            // The lethal damage recorded who bled it before this hit's own bleed ("Enemies you kill that are Bleeding").
+            if (target.Life == 0 && target.BleedSourcesAtDeath is { } bled && !bled.Contains(player.Id))
+                target.BleedSourcesAtDeath = [.. bled, player.Id];
             bool notChilledBefore = PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Bleed, now + duration / target.Bleeds.ExpiryRate,
                 countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
@@ -255,6 +258,7 @@ public static partial class Game
                     InflictedLocked(player, target, target.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 2, now,
                         stats.GetValueOrDefault, stat => target.Effects[stat]),
                         countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned, wasNotChilledBefore: true);
+                CountKillingHitChillLocked(target, now);
             }
         }
         if (impaleToken != 0 && target.Hostile)

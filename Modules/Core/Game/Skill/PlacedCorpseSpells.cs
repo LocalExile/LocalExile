@@ -269,7 +269,7 @@ public static partial class Game
                     CommitProjectileBossStage(this, id, monster, Runtime.Now);
                     accepted = accepted with { StageStarts = false };
                 }
-                if (!monster.Dead && damage > 0)
+                if (damage > 0)   // a killing hit inflicts its ailments too
                 {
                     bool previousSecondary = Player.Reservations.Secondary;
                     Player.Reservations.Secondary = true;

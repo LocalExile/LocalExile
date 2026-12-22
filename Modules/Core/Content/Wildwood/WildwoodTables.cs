@@ -225,7 +225,7 @@ public static class WildwoodTables
         VividMonsters = ResolveMonsters(VividMonsterIds);
         PrimalMonsters = ResolveMonsters(PrimalMonsterIds);
         NeutralMonsters = ResolveMonsters(NeutralMonsterIds);
-        BlackMorrigan = Monsters.Find("Metadata/Monsters/LeagueAzmeri/GullGoliath_");
+        BlackMorrigan = Monsters.Find("Metadata/Monsters/LeagueAzmeri/GullGoliath_") is { Supported: true } morrigan ? morrigan : null;
         SaplingBosses = ResolveMonsters(SaplingBossIds);
         ClearingMinibosses = ResolveMonsters(MinibossIds);
 
@@ -239,7 +239,7 @@ public static class WildwoodTables
         if (Monsters is null) return [];
         var list = new List<MonsterCatalog.Variety>(ids.Length);
         foreach (string id in ids)
-            if (Monsters.Find(id) is { } v) list.Add(v);
+            if (Monsters.Find(id) is { Supported: true } v) list.Add(v);
         return list;
     }
 

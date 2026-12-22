@@ -50,16 +50,52 @@ static partial class LegionMonolith
     }
 
     static readonly ConditionalWeakTable<SpawnedMonster, Hold> Holds = new();
+    /// <summary>Client stats for a broken-out stasis shell: no life bar, no hover/name/target and no chain target
+    /// selection. The model and its LegionBreakout state stay until release; a late joiner gets these through
+    /// AreaStats.Join.</summary>
+    static readonly (uint Key, int Value)[] BrokenShellStats =
+        [(Stat.HideMiniLifeBar, 1), (Stat.VirtualIsHiddenMonster, 1), (Stat.IgnoredByEnemyTargetSelection, 1)];
+    static readonly Dictionary<uint, int> BrokenShellEffects = new() { [Stat.IgnoredByEnemyTargetSelection] = 1 };
+    const string BrokenShellStatsKey = "LegionStasisBroken";
+
+    /// <summary>Marks a frozen member that has broken out as an inert shell: it stays in the area for release, but is no
+    /// longer a target and shows no life bar. Returns it to the normal targetable state with <see cref="ClearBrokenShell"/>
+    /// on an Eternal Conflict re-arm or a failed break-out.</summary>
+    static void MarkBrokenShell(Player player, uint id, SpawnedMonster monster)
+    {
+        monster.OnNonLethalZero = null;
+        monster.EntranceGrace = true;
+        monster.ScriptHeld = true;
+        monster.Aggro = false;
+        monster.NoRewards = true;
+        monster.NonTargetable = true;
+        monster.SetTemporaryStats(BrokenShellStatsKey, BrokenShellEffects);
+        monster.RebuildStats();
+        global::Game.SetStats(player, id, BrokenShellStats);
+    }
+
+    static void ClearBrokenShell(Player player, uint id, SpawnedMonster monster)
+    {
+        monster.NonTargetable = false;
+        if (monster.RemoveTemporaryStats(BrokenShellStatsKey)) monster.RebuildStats();
+        global::Game.SetStats(player, id,
+            [(Stat.HideMiniLifeBar, 0), (Stat.VirtualIsHiddenMonster, 0), (Stat.IgnoredByEnemyTargetSelection, 0)]);
+    }
+
     static bool Multiple(Player player) => AreaStats(player).GetValueOrDefault(Stat.MapLegionMultipleBreakout) > 0;
 
     static string? ModelOf(int key) => LegionData.Current.MiscAnimatedModels.GetValueOrDefault(key);
 
-    static Player? ResolveRunner(Player fallback, InstanceState? instance)
+    static Player? ResolveRunner(Player fallback, InstanceState? instance, Player? exclude = null)
     {
-        if (!fallback.Closed && !fallback.LeavingArea && ReferenceEquals(fallback.Instance, instance)) return fallback;
+        if (!ReferenceEquals(fallback, exclude)
+            && !fallback.Closed && !fallback.LeavingArea && !fallback.Connection.WorldOutput.Closed
+            && ReferenceEquals(fallback.Instance, instance)) return fallback;
         if (instance is null) return null;
         foreach (var p in instance.PlayersExcept(0))
-            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)) return p;
+            if (!ReferenceEquals(p, exclude)
+                && !p.Closed && !p.LeavingArea && !p.Connection.WorldOutput.Closed
+                && ReferenceEquals(p.Instance, instance)) return p;
         return null;
     }
 
@@ -82,6 +118,7 @@ static partial class LegionMonolith
             target.ScriptHeld = true;
             var runner = ResolveRunner(player, instance);
             if (runner is null) return;
+            MarkBrokenShell(runner, hold.Member.Id, target);
             var attacker = target.LastHitBy is { Closed: false, LeavingArea: false } hitter && ReferenceEquals(hitter.Instance, instance)
                 ? hitter : runner;
             uint breakerId = attacker.Id;
@@ -111,7 +148,12 @@ static partial class LegionMonolith
         LegionStasis.ScaleFrozen(player, member.Id, monster, LegionScarabs.FrozenStats(e.FrozenDamageTakenPct, member), refill: false);
         monster.NoRewards = true;
         monster.ProjectileUntargetable = !hold.Revealed;
-        if (hold.Revealed && !hold.Broken) ArmFloor(module, player, hold, monster);
+        if (hold.Broken) MarkBrokenShell(player, member.Id, monster);
+        else if (hold.Revealed)
+        {
+            ClearBrokenShell(player, member.Id, monster);
+            ArmFloor(module, player, hold, monster);
+        }
         else { monster.OnNonLethalZero = null; monster.EntranceGrace = true; monster.ScriptHeld = true; }
     }
 
@@ -147,8 +189,11 @@ static partial class LegionMonolith
                     hold.BreakCheckpoint = 0;
                     revealed = hold.Revealed;
                 }
-                if (revealed && !monster.Dead && ResolveRunner(player, instance) is { } runner)
-                    ArmFloor(module, runner, hold, monster);
+                if (!monster.Dead && ResolveRunner(player, instance) is { } runner)
+                {
+                    ClearBrokenShell(runner, hold.Member.Id, monster);
+                    if (revealed) ArmFloor(module, runner, hold, monster);
+                }
             }
         }
     }
@@ -230,15 +275,14 @@ static partial class LegionMonolith
             ushort checkpoint = capturedOrderKey != 0 ? capturedCheckpoint : global::Game.HitOrder(player, defaultSource).Hit;
             lock (e)
                 if (e.Army is { } current && e.ArmyIndex.TryGetValue(id, out int idx)) hold.Member = current[idx];
-            monster.OnNonLethalZero = null;
-            monster.EntranceGrace = true;
-            monster.ScriptHeld = true;
+            MarkBrokenShell(player, id, monster);
             // The break-out carries the life percent the client reads its threshold shards from; 1 at least, as the last hit left 1 life.
             uint percent = (uint)Math.Max(1, (long)monster.Life * 100 / Math.Max(1, monster.MaxLife));
             LegionStasis.SetOriginState(player, id, LegionStasis.BreakingOut);
             if (multipleBreakout && !hold.Member.Chest)
                 player.Area.Buffs.Set(id, new Buff(LegionStasis.EnhancedBuff, Tag: 1));
-            // Seen in the live test: the life bar must not stay near 0 after the break-out. Full life/ES makes the client hide it; EntranceGrace blocks further damage.
+            // Keep the shell at full life/ES for the client's LegionBreakout shard thresholds; MarkBrokenShell hides its
+            // life bar and takes it out of target selection until release or the Eternal Conflict re-arm.
             monster.Life = monster.MaxLife;
             global::Game.RefillMonsterEnergyShieldLocked(player.Area, id, monster);
             var states = (monster.States ?? monster.Variety?.StateMachine)?.Set("present", 1).Set("breakout", 1);
@@ -284,6 +328,7 @@ static partial class LegionMonolith
                         rearmHold.BreakOrderKey = 0;
                         rearmHold.BreakCheckpoint = 0;
                     }
+                    ClearBrokenShell(runner, id, rearmMonster);
                     var reset = (rearmMonster.States ?? rearmMonster.Variety?.StateMachine)?.Set("breakout", 0);
                     if (reset is not null)
                     {
@@ -376,8 +421,7 @@ static partial class LegionMonolith
                 h.BreakOrderKey = chestOrderKey;
                 h.BreakCheckpoint = chestCheckpoint;
             }
-            monster.OnNonLethalZero = null;
-            monster.EntranceGrace = true;
+            MarkBrokenShell(player, m.Id, monster);
             near.Add((h, monster));
         }
         // Legion Scarab of Treasures (map_legion_%_chance_chests_break_out_spread_rewards):
@@ -434,8 +478,7 @@ static partial class LegionMonolith
             if (m.Broken || m.Chest || !player.Area.Monsters.TryGetValue(m.Id, out var monster) || monster.Dead || !Holds.TryGetValue(monster, out var hold)) continue;
             bool queued;
             lock (hold) { queued = hold.Broken; hold.Broken = true; }
-            monster.OnNonLethalZero = null;
-            monster.EntranceGrace = true;
+            MarkBrokenShell(player, m.Id, monster);
             // A hit already broke it and queued its BreakOut, which has not marked the saved member yet: mark it here, or the release would take it for
             // unbroken and remove it. The queued BreakOut then finds the member gone or sends its state 3 itself, so it is not freed twice.
             if (queued) inFlight.Add(m.Id); else left.Add((hold, monster));

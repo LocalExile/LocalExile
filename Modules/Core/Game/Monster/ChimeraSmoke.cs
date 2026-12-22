@@ -55,7 +55,7 @@ public static partial class Game
             CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss);
             if (boss.WorldHidden)
             {
-                boss.WorldHidden = false;
+                SetWorldHiddenField(boss, false);
                 var peer = phase.World.Frames.Players().FirstOrDefault(p =>
                     ReferenceEquals(p.Area, area) && !p.Closed && !p.LeavingArea && p.Connection.PlayerSent);
                 if (peer is not null && area.Owned && !boss.Dead && boss.Life > 0)
@@ -158,7 +158,7 @@ public static partial class Game
                 boss.Walk.StopAt(now);
                 var origin = boss.Walk.Position(now);
                 CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, true);
-                boss.WorldHidden = true;
+                SetWorldHiddenField(boss, true);
                 area.Delta.RemoveSharedObject(guardian.Key, InstanceProtocol.RemoveObject(guardian.Key));
                 await CampaignBossHelpers.SpawnTimedEffect(player, phase.Effects, origin, ChimeraTeleportArt + "smoke_explode.ao", now + 1, still: Current);
                 return;
@@ -203,7 +203,7 @@ public static partial class Game
                 phase.SpawnedInPhase = 0;
                 boss.BusyUntil = now + .5;
                 CampaignBossHelpers.SetInvulnerable(player, guardian.Key, boss, false);
-                boss.WorldHidden = false;
+                SetWorldHiddenField(boss, false);
                 AddMonsterCreate(player, guardian.Key, boss, now);
                 foreach (var cloud in phase.Clouds)
                     area.Delta.RemoveSharedObject(cloud.Id, InstanceProtocol.RemoveObject(cloud.Id));

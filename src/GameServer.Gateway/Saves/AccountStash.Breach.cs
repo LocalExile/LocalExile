@@ -77,4 +77,44 @@ public sealed partial class AccountStash
         }
         return first >= 0 ? first : tab;
     }
+
+    /// <summary>Takes a Wombgift out of one of a Breach tab's hidden pages (the Genesis Tree consumes it from the page
+    /// inventory the client selected). The page and item are checked before the caller predicate and rechecked under a
+    /// second lock after it. Null when the page is missing, hidden, renamed, not a Breach page, <paramref name="match"/>
+    /// rejects it, or the item changed.</summary>
+    public InventoryItem? TakeBreachPageMatching(int tab, uint itemId, Func<string, InventoryItem, bool> match)
+    {
+        string name;
+        InventoryItem candidate;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.Type != StashRules.Breach || t.Saved.UniqueCategory == 0) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            candidate = t.Items[at];
+            name = t.Saved.Name;
+        }
+        // Do not call arbitrary predicate code while retaining an index: a reentrant call may remove another item and
+        // shift the list. Re-find and verify the exact item after the predicate returns.
+        if (!match(name, candidate)) return null;
+        InventoryItem? taken = null;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (t.Saved.Hidden || t.Saved.Type != StashRules.Breach || t.Saved.UniqueCategory == 0) return null;
+            if (!string.Equals(t.Saved.Name, name, StringComparison.Ordinal)) return null;
+            int at = t.Items.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            var current = t.Items[at];
+            if (!ReferenceEquals(current.Item, candidate.Item) || current.X != candidate.X || current.Y != candidate.Y) return null;
+            taken = current;
+            t.Items.RemoveAt(at);
+            if (taken.Item.Note is { Length: > 0 }) _itemNotesDirty = true;
+        }
+        Persist(tab);
+        return taken;
+    }
 }

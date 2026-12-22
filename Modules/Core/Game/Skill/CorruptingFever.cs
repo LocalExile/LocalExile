@@ -326,7 +326,7 @@ public static partial class Game
                 double raw = cb.Accrued;
                 cb.Accrued = 0;
                 int damage = 0;
-                if (raw > 0 && !m.Invulnerable)
+                if (raw > 0 && !m.Invulnerable && !m.NonTargetable)
                 {
                     double total = cb.Carry + raw * MonsterDotTaken(m, DamageType.Physical, now);
                     damage = (int)Math.Min(int.MaxValue, Math.Floor(total));

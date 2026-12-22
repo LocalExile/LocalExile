@@ -119,7 +119,10 @@ public sealed partial class UltimatumModule
     async Task ResetObjectives(Player p, Live live)
     {
         await RemoveRunes(p, live);
-        live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+        lock (live.Checkpoint)
+        {
+            live.Contacts.Clear(); live.Batches = 0; live.Outside.Clear();
+        }
     }
 
     async Task RemoveRunes(Player p, Live live)
@@ -147,7 +150,7 @@ public sealed partial class UltimatumModule
             }
         }
         finally { Program.ViewOf.Value = previous; }
-        live.Runes = [];
+        lock (live.Checkpoint) live.Runes = [];
     }
 
     async Task ShowAllObjectives(Player p, Live live)
@@ -210,7 +213,10 @@ public sealed partial class UltimatumModule
         }
         var altarType = AltarData;
         if (altarType.States is null) return;
-        if (live.Altar == 0) { live.Altar = p.TakeObjectId(); Keep(p, live); }
+        bool newAltar = false;
+        lock (live.Checkpoint)
+            if (live.Altar == 0) { live.Altar = p.TakeObjectId(); newAltar = true; }
+        if (newAltar) Keep(p, live);
         var objective = live.Run.Objective;
         bool fighting = live.Run.Current == UltimatumRun.Stage.Fighting;
         bool failed = live.Run.Current == UltimatumRun.Stage.Failed;
@@ -241,13 +247,20 @@ public sealed partial class UltimatumModule
         if (terminal || live.Run.Current == UltimatumRun.Stage.Complete || objective?.State.Kind != UltimatumObjective.Kind.Conquer) return;
         var runeType = RuneData;
         if (runeType.States is null) return;
-        if (live.Runes.Length != objective.State.Circles.Length)
+        uint[] runes;
+        lock (live.Checkpoint) runes = live.Runes;
+        if (runes.Length != objective.State.Circles.Length)
         {
-            live.Runes = objective.State.Circles.Select(_ => p.TakeObjectId()).ToArray(); Keep(p, live);
+            lock (live.Checkpoint)
+            {
+                runes = objective.State.Circles.Select(_ => p.TakeObjectId()).ToArray();
+                live.Runes = runes;
+            }
+            Keep(p, live);
         }
-        for (int i = 0; i < live.Runes.Length; i++)
+        for (int i = 0; i < runes.Length; i++)
         {
-            var circle = objective.State.Circles[i]; uint id = live.Runes[i];
+            var circle = objective.State.Circles[i]; uint id = runes[i];
             bool captured = circle.Seconds >= objective.State.Target;
             var sm = runeType.States.Set("stage", !fighting ? 4 : captured ? 3 : 1);
             // Pinned rig.amd: koh_charge 2 (1000 ms), koh_charged 3, koh_end 4.
@@ -354,7 +367,7 @@ public sealed partial class UltimatumModule
                 continue;
             }
             if (Distance(m.Walk.Position(now), altar) <= hit.Attack.Range + 5)
-                AltarHit(p, m, hit.Attack, objective, now, p.IncomingHitRandom);
+                lock (live.Checkpoint) AltarHit(p, m, hit.Attack, objective, now, p.IncomingHitRandom);
         }
         if (objective.Destroyed) return;
         var players = Challengers(p, live).Where(peer => peer.PlayerLife > 0 && !InGracePeriod(peer)).ToArray();
@@ -420,7 +433,11 @@ public sealed partial class UltimatumModule
                         await SendWorldRecord(p, live.Altar, [], null, atGate: () =>
                         {
                             if (!stopped && live.Run.Current == UltimatumRun.Stage.Fighting && ReferenceEquals(live.Run.Objective, objective))
-                            { AltarDamage(p, body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true); Keep(p, live); }
+                            {
+                                lock (live.Checkpoint)
+                                    AltarDamage(p, body, attack, objective, AreaTime(p), p.IncomingHitRandom, launched: true);
+                                Keep(p, live, defer: true);
+                            }
                             return null;
                         });
                     } },

@@ -19,6 +19,7 @@ public sealed class AreaStats(GameArea area)
     readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> lists = new();
     readonly Lock singleGate = new();
     Dictionary<uint, Dictionary<uint, int>> single = [];
+    int singleCount;
     readonly ConcurrentDictionary<uint, IReadOnlyList<(uint Key, int Value)>> created = new();
     volatile bool publishing;
 
@@ -56,6 +57,7 @@ public sealed class AreaStats(GameArea area)
         {
             if (!single.TryGetValue(id, out var stats)) single[id] = stats = [];
             stats[key] = value;
+            Volatile.Write(ref singleCount, single.Count);
         }
     }
 
@@ -64,7 +66,10 @@ public sealed class AreaStats(GameArea area)
     {
         area.AssertOwner();
         written.Remove(id); listed.Remove(id); lists.TryRemove(id, out _); created.TryRemove(id, out _);
-        lock (singleGate) single.Remove(id);
+        lock (singleGate)
+        {
+            if (single.Remove(id)) Volatile.Write(ref singleCount, single.Count);
+        }
     }
 
     /// <summary>A client that joins the area is written the stats the area wrote of its entities since their creates.</summary>
@@ -79,48 +84,59 @@ public sealed class AreaStats(GameArea area)
     public void Publish()
     {
         area.AssertOwner();
-        foreach (var id in created.Keys)
+        if (created.IsEmpty && lists.IsEmpty && Volatile.Read(ref singleCount) == 0) return;
+        if (!created.IsEmpty)
         {
-            if (!created.TryRemove(id, out var stats)) continue;
-            var values = written[id] = [];
-            foreach (var (key, value) in stats) values[key] = value;
-            listed[id] = [.. values.Keys];
+            foreach (var id in created.Keys)
+            {
+                if (!created.TryRemove(id, out var stats)) continue;
+                var values = written[id] = [];
+                foreach (var (key, value) in stats) values[key] = value;
+                listed[id] = [.. values.Keys];
+            }
         }
-        var changes = new Dictionary<uint, List<(uint Key, int Value)>>();
         Dictionary<uint, Dictionary<uint, int>>? pendingSingle = null;
-        lock (singleGate)
+        if (Volatile.Read(ref singleCount) != 0)
         {
-            if (single.Count > 0)
+            lock (singleGate)
             {
-                pendingSingle = single;
-                single = [];
+                if (single.Count > 0)
+                {
+                    pendingSingle = single;
+                    single = [];
+                    Volatile.Write(ref singleCount, 0);
+                }
             }
         }
-        foreach (var id in lists.Keys)
+        Dictionary<uint, List<(uint Key, int Value)>>? changes = null;
+        if (!lists.IsEmpty)
         {
-            if (!lists.TryRemove(id, out var stats)) continue;
-            // A single-key override wins over the list, including an implicit removal. Compare only
-            // the last value for each key with the previous frame, so observers see no transient changes.
-            var overrides = pendingSingle?.GetValueOrDefault(id);
-            var keys = new HashSet<uint>(stats.Count);
-            for (int i = stats.Count - 1; i >= 0; i--)
+            foreach (var id in lists.Keys)
             {
-                var (key, value) = stats[i];
-                if (keys.Add(key) && overrides?.ContainsKey(key) != true) Change(changes, id, key, value);
+                if (!lists.TryRemove(id, out var stats)) continue;
+                // A single-key override wins over the list, including an implicit removal. Compare only
+                // the last value for each key with the previous frame, so observers see no transient changes.
+                var overrides = pendingSingle?.GetValueOrDefault(id);
+                var keys = new HashSet<uint>(stats.Count);
+                for (int i = stats.Count - 1; i >= 0; i--)
+                {
+                    var (key, value) = stats[i];
+                    if (keys.Add(key) && overrides?.ContainsKey(key) != true) Change(ref changes, id, key, value);
+                }
+                if (changes is not null && changes.TryGetValue(id, out var ordered)) ordered.Reverse();
+                if (listed.TryGetValue(id, out var before))
+                    foreach (var key in before)
+                        if (!keys.Contains(key) && overrides?.ContainsKey(key) != true) Change(ref changes, id, key, 0);
+                listed[id] = keys;
             }
-            if (changes.TryGetValue(id, out var ordered)) ordered.Reverse();
-            if (listed.TryGetValue(id, out var before))
-                foreach (var key in before)
-                    if (!keys.Contains(key) && overrides?.ContainsKey(key) != true) Change(changes, id, key, 0);
-            listed[id] = keys;
         }
         if (pendingSingle is not null)
         {
             foreach (var (id, stats) in pendingSingle)
                 foreach (var (key, value) in stats)
-                    Change(changes, id, key, value);
+                    Change(ref changes, id, key, value);
         }
-        if (changes.Count == 0) return;
+        if (changes is null || changes.Count == 0) return;
         publishing = true;
         try
         {
@@ -136,11 +152,12 @@ public sealed class AreaStats(GameArea area)
         }
     }
 
-    void Change(Dictionary<uint, List<(uint, int)>> changes, uint id, uint key, int value)
+    void Change(ref Dictionary<uint, List<(uint Key, int Value)>>? changes, uint id, uint key, int value)
     {
         if (!written.TryGetValue(id, out var values)) written[id] = values = [];
         if (values.TryGetValue(key, out int was) ? was == value : value == 0 && listed.ContainsKey(id)) return;
         values[key] = value;
+        changes ??= [];
         if (!changes.TryGetValue(id, out var list)) changes[id] = list = [];
         list.Add((key, value));
     }
