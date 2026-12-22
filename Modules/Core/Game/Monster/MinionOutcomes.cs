@@ -579,7 +579,7 @@ public static partial class Game
         && output.Target is not null && output.TargetId is not null;
 
     static byte[]? ProjectMinionOutput(Player player, PlayerMinions.Output output, out byte[][]? actionRecords,
-        List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pendingSkillSignatures = null)
+        List<(GolemState.Golem Golem, PublishedMinionSkillSignature? Signature)>? pendingSkillSignatures = null)
     {
         actionRecords = null;
         if (output.RemovesObject)
@@ -656,7 +656,7 @@ public static partial class Game
         Dictionary<uint, WorldObject>? targetMap = null;
         List<WorldObject>? requires = null;
         List<OutputRecord>? records = null;
-        List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pendingSkillSignatures = null;
+        List<(GolemState.Golem Golem, PublishedMinionSkillSignature? Signature)>? pendingSkillSignatures = null;
         while (true)
         {
             PlayerMinions.Output output;
@@ -722,6 +722,11 @@ public static partial class Game
                                 byte[]? bytes = ProjectMinionOutput(player, item, out var multi, pendingSkillSignatures);
                                 head++;
                                 projecting = false;
+                                if (item.InvalidatesSkillSignature is GolemState.Golem invalidated
+                                    && (bytes is { Length: > 0 } || multi is { Length: > 0 }))
+                                {
+                                    pendingSkillSignatures.Add((invalidated, null));
+                                }
                                 if (multi is not null)
                                 {
                                     for (int ri = 0; ri < multi.Length; ri++)
@@ -859,6 +864,18 @@ public static partial class Game
                     () => Project() is null ? null : actionRecords, output.Log);
                 if (admitted) CommitMinionSkillSignatures(pendingSkillSignatures);
                 else pendingSkillSignatures?.Clear();
+            }
+            else if (output.InvalidatesSkillSignature is GolemState.Golem invalidated && worldId is uint invTargetId)
+            {
+                bool admitted = false;
+                async Task SendInvalidating()
+                {
+                    admitted = await SendWorldRecordsResult(player, invTargetId,
+                        () => Project() is { Length: > 0 } single ? [single] : null, output.Log);
+                }
+                if (output.Private) await Private(player, SendInvalidating);
+                else await SendInvalidating();
+                if (admitted) PublishedMinionSkillSignatures.Remove(invalidated);
             }
             else if (worldId is uint targetId)
             {

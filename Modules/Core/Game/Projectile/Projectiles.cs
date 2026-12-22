@@ -206,7 +206,6 @@ public static partial class Game
         bool invalid;
         readonly Lock yieldCtsGate = new();
         CancellationTokenSource? outputYieldCts = new();
-        bool outputExited;
         readonly IDisposable? lifetime;
         public ProjectileRuntime Runtime { get; }
         public Task OutputCompleted { get; }
@@ -535,16 +534,7 @@ public static partial class Game
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
-            CancellationTokenSource? yieldCts;
-            bool disposeYieldCts;
-            lock (yieldCtsGate)
-            {
-                yieldCts = outputYieldCts;
-                disposeYieldCts = outputExited;
-                if (outputExited) outputYieldCts = null;
-            }
-            yieldCts?.Cancel();
-            if (disposeYieldCts) yieldCts?.Dispose();
+            lock (yieldCtsGate) outputYieldCts?.Cancel();
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -1117,7 +1107,6 @@ public static partial class Game
                 CancellationTokenSource? yieldCts;
                 lock (yieldCtsGate)
                 {
-                    outputExited = true;
                     yieldCts = outputYieldCts;
                     outputYieldCts = null;
                 }

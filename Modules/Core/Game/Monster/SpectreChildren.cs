@@ -129,9 +129,8 @@ public static partial class Game
             if (!state.SkillShown)
             {
                 var skills = GolemNativeSkills(player, parent.Monster.Level, [beam]);
-                PublishedMinionSkillSignatures.Remove(totem);
                 player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(totem.Id, skills, []), null,
-                    totem.Id, totem.Monster, WorldId: totem.Id));
+                    totem.Id, totem.Monster, WorldId: totem.Id) { InvalidatesSkillSignature = totem });
                 state.SkillShown = true;
             }
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(totem.Id, origin.X, origin.Y, aim.X, aim.Y,

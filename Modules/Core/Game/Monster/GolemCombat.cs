@@ -156,7 +156,7 @@ public static partial class Game
 
     static bool ShouldEmitMinionSkills(Player player, GolemState.Golem g, GolemState.Ability skill0, GolemState.Ability? beam,
         out PublishedMinionSkillSignature? pendingSignature,
-        IReadOnlyList<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pending = null)
+        IReadOnlyList<(GolemState.Golem Golem, PublishedMinionSkillSignature? Signature)>? pending = null)
     {
         ulong peersHash = PeersMembershipHash(player);
         int publishedCount = beam is null ? 1 : 2;
@@ -168,12 +168,19 @@ public static partial class Game
         ulong beamHash = beam is null ? 0 : HashAbilityNativeStats(player, beam);
 
         PublishedMinionSkillSignature? prev = null;
+        bool foundPending = false;
         if (pending is not null)
         {
             for (int i = pending.Count - 1; i >= 0; i--)
-                if (ReferenceEquals(pending[i].Golem, g)) { prev = pending[i].Signature; break; }
+                if (ReferenceEquals(pending[i].Golem, g))
+                {
+                    prev = pending[i].Signature;
+                    foundPending = true;
+                    break;
+                }
         }
-        prev ??= PublishedMinionSkillSignatures.TryGetValue(g, out var published) ? published : null;
+        if (!foundPending)
+            prev = PublishedMinionSkillSignatures.TryGetValue(g, out var published) ? published : null;
 
         if (prev is not null
             && prev.Level == g.Monster.Level
@@ -211,11 +218,16 @@ public static partial class Game
         return true;
     }
 
-    static void CommitMinionSkillSignatures(List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pending)
+    static void CommitMinionSkillSignatures(List<(GolemState.Golem Golem, PublishedMinionSkillSignature? Signature)>? pending)
     {
         if (pending is null || pending.Count == 0) return;
         for (int i = 0; i < pending.Count; i++)
-            PublishedMinionSkillSignatures.AddOrUpdate(pending[i].Golem, pending[i].Signature);
+        {
+            if (pending[i].Signature is { } sig)
+                PublishedMinionSkillSignatures.AddOrUpdate(pending[i].Golem, sig);
+            else
+                PublishedMinionSkillSignatures.Remove(pending[i].Golem);
+        }
         pending.Clear();
     }
 
@@ -938,7 +950,7 @@ public static partial class Game
     }
 
     static byte[][]? GolemActionRecords(Player player, PlayerMinions.Output output,
-        List<(GolemState.Golem Golem, PublishedMinionSkillSignature Signature)>? pendingSkillSignatures = null)
+        List<(GolemState.Golem Golem, PublishedMinionSkillSignature? Signature)>? pendingSkillSignatures = null)
     {
         if (output.TargetId is not uint id || OwnedFighter(player, id) is not { } g || !GolemCurrent(player, g)
             || g.Monster.Dead || g.Pending is not { Started: false } pending || pending.Generation != output.Action

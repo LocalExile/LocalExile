@@ -2090,8 +2090,8 @@ public static partial class Game
         {
             golem.Abilities = GolemAbilities(player, m.Variety!, m.Level, golem, playerStats, now, ownerResistances);
             golem.Skills = GolemNativeSkills(player, m.Level, golem.Abilities);
-            PublishedMinionSkillSignatures.Remove(golem);
-            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []), "golem abilities updated", golem.Id, m, WorldId: golem.Id));
+            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []), "golem abilities updated", golem.Id, m, WorldId: golem.Id)
+            { InvalidatesSkillSignature = golem });
         }
         int publishedMovement = m.Mods.Effects.MovementPct;
         if (GolemActionClocks.TryGetValue(golem, out var activeClock) && activeClock.Charge is { } activeCharge)
