@@ -277,7 +277,7 @@ public static class BreachHub
                 {
                     uint bid = player.TakeObjectId();
                     player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
-                        blocks: () => !player.Character.LeagueQuestFlags.Contains(1609), phased: false);
+                        blocks: () => { lock (player.Character.LeagueQuestFlags) return !player.Character.LeagueQuestFlags.Contains(1609); }, phased: false);
                     areaState.BackDoorBlockerIds.Add(bid);
                 }
             }

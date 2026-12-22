@@ -858,31 +858,34 @@ public static class AtlasFeature
         var completed = AtlasProgress.Completed(data);
         int completedCount = completed.Count;
         int bonusCount = AtlasProgress.BonusCompleted(data).Count;
-        changed |= completedCount > 0
-            ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
-            : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
-        // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
-        // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
-        bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
-        bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
-        int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
-        var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
-        bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
-        bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
-        changed |= slot5
-            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
-            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
-        changed |= slot6
-            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
-            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
-        int active = AtlasActivePreset(player);
-        for (int tree = 1; tree < TreeFlags.Length; tree++)
+        lock (player.Character.LeagueQuestFlags)
         {
-            bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
-                && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
-            changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
-            bool on = unlocked && active == tree;
-            changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
+            changed |= completedCount > 0
+                ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
+                : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
+            // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
+            // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
+            bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
+            bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
+            int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
+            var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
+            bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            changed |= slot5
+                ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
+                : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
+            changed |= slot6
+                ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
+                : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
+            int active = AtlasActivePreset(player);
+            for (int tree = 1; tree < TreeFlags.Length; tree++)
+            {
+                bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
+                    && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
+                changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
+                bool on = unlocked && active == tree;
+                changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
+            }
         }
         return changed;
     }
@@ -990,7 +993,12 @@ public static class AtlasFeature
             return true;
         });
         if (!ok || taken is null) return false;
-        player.Character.LeagueQuestFlags.Add(book.LeagueFlag);
+        int[] bits;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            player.Character.LeagueQuestFlags.Add(book.LeagueFlag);
+            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+        }
         player.Character.AtlasPassivePoints = nextPoints;
         uint invId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [item.Id],
@@ -1002,7 +1010,7 @@ public static class AtlasFeature
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,
-                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits),
                 $"0x02bc Atlas Book of Skill league flag {book.LeagueFlag}");
         }
         if (book.GrantFlag is { Length: > 0 } grantFlag && ClientHasQuestFlag(player, grantFlag))

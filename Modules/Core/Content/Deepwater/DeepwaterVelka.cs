@@ -1415,8 +1415,10 @@ public static partial class DeepwaterVelka
         var altarOn = BaseStates(DescensionObjectType)?.Set("enabled", 1).Set("visible", 1);
         int altarSize = Math.Max(1, Info(DescensionObjectType)?.Size ?? 3);
 
+        bool altarActorOrChest = Info(DescensionObjectType)?.ActorOrChest == true;
         foreach (var member in members)
-            member.SetBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize);
+            member.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize, altarActorOrChest,
+                collisionRadius: null, blocks: null, phased: true);
         await global::Game.SendToAreaMembers(members, async member =>
         {
             if (tpOff is not null) await SendObjectStates(member, a.Teleporter, tpOff, "active=0");

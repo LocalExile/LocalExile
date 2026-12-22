@@ -13,9 +13,12 @@ public static partial class Game
         List<int> wanted = [.. flags], all;
         if (HardcoreProgressBlocked(player)) return;
         PersonalStashOf(player).ChangeLeagueQuestFlags(wanted, on);
-        if (on) player.Character.LeagueQuestFlags.UnionWith(wanted); else player.Character.LeagueQuestFlags.ExceptWith(wanted);
+        lock (player.Character.LeagueQuestFlags)
+        {
+            if (on) player.Character.LeagueQuestFlags.UnionWith(wanted); else player.Character.LeagueQuestFlags.ExceptWith(wanted);
+            all = [.. player.Character.LeagueQuestFlags.Order()];
+        }
         player.RefreshBlockers();
-        all = [.. player.Character.LeagueQuestFlags.Order()];
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
         if (!player.Connection.PlayerSent) return;
         await SendWorldRecord(player, player.Id, InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(all)),

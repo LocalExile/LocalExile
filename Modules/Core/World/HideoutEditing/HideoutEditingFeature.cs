@@ -749,9 +749,14 @@ static partial class HideoutEditingFeature
         lock (areaDecorations)
             if (areaDecorations.TryGetValue(move.ObjectId, out var areaDoodad))
                 areaDecorations[move.ObjectId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation, Mirrored = move.Mirrored };
+        bool isSharedMove = global::Game.HasSharedStationaryCollision(player, move.ObjectId);
         foreach (var member in AreaPlayers(player))
         {
-            if (!ReferenceEquals(member, player))
+            bool ownsDoodad;
+            lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(move.ObjectId);
+            bool ownsNpc;
+            lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(move.ObjectId);
+            if (!ReferenceEquals(member, player) && (isSharedMove || ownsDoodad || ownsNpc))
                 member.HideoutEditor.Register(move.ObjectId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
             if (move.ObjectId == member.StashObject) member.StashAt = (p.X, p.Y);
             if (move.ObjectId == member.GuildStashObject) member.GuildStashAt = (p.X, p.Y);
@@ -797,7 +802,13 @@ static partial class HideoutEditingFeature
                 updatedCollision = await global::Game.MoveStationaryCollision(player, move.ObjectId, p.X, p.Y, p.Rotation,
                     move.Mirrored, knownDoodad?.Type ?? previous?.Type, knownDoodad?.Model ?? previous?.Model, entry.Key);
                 if (knownDoodad is not null && HideoutCatalog.IsPlaced(knownDoodad))
-                    global::Game.ApplyMapDeviceFallbackCap(player, move.ObjectId, knownDoodad);
+                {
+                    if (isSharedMove)
+                        foreach (var member in AreaPlayers(player))
+                            global::Game.ApplyMapDeviceFallbackCap(member, move.ObjectId, knownDoodad);
+                    else
+                        global::Game.ApplyMapDeviceFallbackCap(player, move.ObjectId, knownDoodad);
+                }
             }
         }
         if (!updatedCollision && entry.BlockerSize >= 0)
@@ -944,9 +955,15 @@ static partial class HideoutEditingFeature
             lock (areaDecorations)
                 if (areaDecorations.TryGetValue(objId, out var areaDoodad))
                     areaDecorations[objId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
+            bool isSharedImport = global::Game.HasSharedStationaryCollision(player, objId);
             foreach (var member in AreaPlayers(player))
             {
-                member.HideoutEditor.Register(objId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+                bool ownsDoodad;
+                lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(objId);
+                bool ownsNpc;
+                lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(objId);
+                if (ReferenceEquals(member, player) || isSharedImport || ownsDoodad || ownsNpc)
+                    member.HideoutEditor.Register(objId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
                 if (objId == member.StashObject) member.StashAt = (p.X, p.Y);
                 if (objId == member.GuildStashObject) member.GuildStashAt = (p.X, p.Y);
                 if (objId == member.CraftingBenchObject) member.CraftingBenchAt = (p.X, p.Y);

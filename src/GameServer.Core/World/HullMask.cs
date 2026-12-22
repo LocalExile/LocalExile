@@ -74,7 +74,7 @@ public sealed class HullMask
         long heightL = ((long)maxY + Apron) - gridMinY + 1;
         if (gridMinX < int.MinValue || gridMinY < int.MinValue || widthL <= 0 || heightL <= 0
             || gridMinX + widthL - 1 > int.MaxValue || gridMinY + heightL - 1 > int.MaxValue
-            || widthL * heightL > int.MaxValue)
+            || widthL > int.MaxValue / heightL)
             throw new OverflowException($"HullMask bounds overflow for [{minX}..{maxX}]x[{minY}..{maxY}].");
         int gMinX = (int)gridMinX, gMinY = (int)gridMinY, width = (int)widthL, height = (int)heightL;
         var values = new byte[width * height];

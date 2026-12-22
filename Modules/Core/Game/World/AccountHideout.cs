@@ -214,7 +214,7 @@ public static partial class Game
             added = true;
             return p with { UnlockedAreas = list };
         });
-        player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
+        lock (player.Character.LeagueQuestFlags) player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
         return added;
     }
 
@@ -229,8 +229,11 @@ public static partial class Game
         if (string.IsNullOrWhiteSpace(area)) return null;
         if (player.Character.Account is not null) UnlockAccountHideout(player, area);
         SelectAccountHideout(player, area);
-        player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
-        player.Character.LeagueQuestFlags.Add(Quests.League.HaveHideout);
+        lock (player.Character.LeagueQuestFlags)
+        {
+            player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
+            player.Character.LeagueQuestFlags.Add(Quests.League.HaveHideout);
+        }
         return area;
     }
 

@@ -1996,7 +1996,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         bool changed = false;
         // Re-read if another thread bumped blockerRefreshGeneration while predicates ran outside lock (_blockers),
         // so a stale snapshot never overwrites a newer flag mutation.
-        for (int attempt = 0; attempt < 4; attempt++)
+        for (int attempt = 0; attempt < 32; attempt++)
         {
             KeyValuePair<uint, Func<bool>>[] snapshot;
             long gen;
@@ -2062,7 +2062,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (blocksPlayer == true) nonPlayerBlockers.Remove(id);
             else if (blocksPlayer == false) nonPlayerBlockers.Add(id);
             GameServer.Core.World.HullMask? resolvedHull = updateHull ? hull
-                : _blockers.TryGetValue(id, out var existing) ? existing.Hull : null;
+                : _blockers.TryGetValue(id, out var existing) && existing.X == x && existing.Y == y ? existing.Hull : null;
             _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius, Hull = resolvedHull };
             bool nowStanding = IsStandingLocked(id);
             notify = !nonPlayerBlockers.Contains(id) && (wasStanding || nowStanding);

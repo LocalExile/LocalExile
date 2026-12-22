@@ -55,6 +55,12 @@ public static partial class Game
         foreach (var p in player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct()) await Register(p);
     }
 
+    internal static bool HasSharedStationaryCollision(Player player, uint id)
+    {
+        var fixtures = FixturesOf(player);
+        lock (fixtures) return fixtures.Shapes.ContainsKey(id);
+    }
+
     internal static void ForgetStationaryCollision(Player player, uint id)
     {
         var fixtures = FixturesOf(player);

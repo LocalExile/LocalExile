@@ -678,7 +678,9 @@ public static class DeepwaterCursedDucats
             : ChanceSetting(RareDropChanceSetting, 25);
         if (chance <= 0 || (chance < 100 && AreaRng(player).Next(100) >= chance)) return;
 
-        if (HardcoreProgressBlocked(player) || !player.Character.LeagueQuestFlags.Add(info.UnlockLeagueFlag)) return;
+        bool added;
+        lock (player.Character.LeagueQuestFlags) added = player.Character.LeagueQuestFlags.Add(info.UnlockLeagueFlag);
+        if (HardcoreProgressBlocked(player) || !added) return;
 
         PersonalStashOf(player).ChangeLeagueQuestFlags([info.UnlockLeagueFlag], true);
         roll.Items.Add(info.ItemId);

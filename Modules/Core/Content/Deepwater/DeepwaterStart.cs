@@ -530,7 +530,7 @@ public sealed partial class DeepwaterModule
             return;
         }
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
-        player.Character.LeagueQuestFlags.UnionWith(missing);
+        lock (player.Character.LeagueQuestFlags) player.Character.LeagueQuestFlags.UnionWith(missing);
     }
 
     /// <summary>League quest flag 1822 (the tracker's "plot a Voyage", Valerie's "Plan Voyage"): the charted inventory holds
