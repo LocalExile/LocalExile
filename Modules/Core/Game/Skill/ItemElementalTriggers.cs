@@ -11,7 +11,7 @@ public static partial class Game
         Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted,
         out int appliedMultiplier, out HitTakenRules takenRules, LeechSources? leech = null, bool canCull = false,
         int blockedPct = 0, int? confirmChance = null, ImpaleRules? impale = null, ImpaleRules? criticalImpale = null,
-        bool ailmentsFollow = false)
+        bool ailmentsFollow = false, Func<Cull, int, DamagePacket, bool, Cull>? beforeHit = null)
     {
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
@@ -43,6 +43,8 @@ public static partial class Game
         var taken = takenRules;
         var crit = critical;
         double arctic = MonsterArcticArmourFactor(target, ProjectileWorldTime(player));
+        // Given the cull, the damage, its parts by type and the critical result before life changes; returns the cull.
+        if (beforeHit is not null) cull = beforeHit(cull, damage, resisted, critical);
         void LeechFromHit() => LeechOnHitTargetLocked(player, target,
             MonsterArcticPacket(MonsterTakenComponents(target, components, !attack, now, taken), arctic),
             MonsterArcticInt(amount, arctic), leech!, id, crit);
