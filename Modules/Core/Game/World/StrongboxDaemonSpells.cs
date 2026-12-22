@@ -201,6 +201,8 @@ public static partial class MapStrongboxes
         bool shared = skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode";
         var instance = player.Instance;
         var frames = player.Frames;
+        // The cast retires its body from the area the cast started in, not the opener's current area.
+        var originalArea = player.Area;
         // A standalone reward trap has no tracked strongbox to retire its cast. Keep its
         // area and body for cleanup even if the opener travels or the Game module stops.
         var world = box.Index < 0 ? player.Area : null;
@@ -237,7 +239,7 @@ public static partial class MapStrongboxes
             var random = new Random(seed);
             var at = (box.X, box.Y);
             shown = await Show(player, daemon, row, at);
-            if (world is not null && shown != 0) body = world.Monsters.GetValueOrDefault(shown);
+            if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), radius {radius}, " +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
@@ -317,8 +319,8 @@ public static partial class MapStrongboxes
                     break;
             }
             await Delay(runner, 1);
-            if (world is null && Runner() is { } cleanupRunner)
-                RemoveDaemon(cleanupRunner, shown);
+            // No normal-end RemoveDaemon: the finally retires the tracked body for both paths
+            // (the standalone trap and the box), and both would send a removal for the same id.
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
@@ -327,8 +329,11 @@ public static partial class MapStrongboxes
         }
         finally
         {
-            if (world is not null && body is not null)
-                DropDaemon(world, instance, shown, body, "reward chest daemon ends");
+            // The exact tracked body retires from the area the cast started in, on every path:
+            // normal end, a stop condition, a fault.
+            if (shown != 0 && body is not null)
+                DropDaemon(originalArea, instance, shown, body,
+                    box.Index < 0 ? "reward chest daemon ends" : "strongbox daemon ends");
         }
     }
 
@@ -599,6 +604,8 @@ public static partial class MapStrongboxes
     static async Task ShowArt(Player player, (int X, int Y) at, string art, double seconds, bool playClip = false)
     {
         uint id = player.TakeObjectId();
+        var shownIn = player.Instance;
+        var area = player.Area;
         // The supported world send, callable from a daemon's continuation (the minion output queue is drained on the
         // area's frame).
         _ = SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
@@ -607,7 +614,8 @@ public static partial class MapStrongboxes
                 ? [InstanceProtocol.EnterWakeZone(id), InstanceProtocol.AnimationUpdate(id, 0, 0, 1)]
                 : [InstanceProtocol.EnterWakeZone(id)]);
         await AreaDelay(player, seconds);
-        if (Survivor(player) is { } viewer) await SendWorldRemoval(viewer, id, null);
+        if (shownIn is not null && Survivor(shownIn, player) is { } viewer) await SendWorldRemoval(viewer, id, null);
+        else ArenaHazards.RetireObjects(area, [id]);
     }
 
     /// <summary>An effect object that starts its first clip — what fires its SoundEvents — and is removed after
@@ -616,6 +624,8 @@ public static partial class MapStrongboxes
     static async Task FallingArt(Player player, (int X, int Y) at, string art, double life, float speed = 1)
     {
         uint id = player.TakeObjectId();
+        var shownIn = player.Instance;
+        var area = player.Area;
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, art).Blob()),
             $"{art} at ({at.X}, {at.Y})");
@@ -623,8 +633,8 @@ public static partial class MapStrongboxes
         await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, speed), null);
         SendAfter(player, life, async () =>
         {
-            if (Survivor(player) is not { } viewer) return;
-            await SendWorldRemoval(viewer, id, null);
+            if (shownIn is not null && Survivor(shownIn, player) is { } viewer) await SendWorldRemoval(viewer, id, null);
+            else ArenaHazards.RetireObjects(area, [id]);
         });
     }
 
