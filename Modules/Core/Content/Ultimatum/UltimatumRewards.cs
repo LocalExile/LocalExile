@@ -143,7 +143,7 @@ public sealed partial class UltimatumModule
         return result is null ? Array.Empty<(string, PendingWithdrawal)>() : result;
     }
 
-    static void RemovePendingWithdrawal(InstanceState instance, string id) =>
+    static bool RemovePendingWithdrawal(InstanceState instance, string id) =>
         instance.ContentState.TryRemove(PendingWithdrawalKey(id), out _);
 
     static void RestorePendingWithdrawalParties(InstanceState instance, Live live)

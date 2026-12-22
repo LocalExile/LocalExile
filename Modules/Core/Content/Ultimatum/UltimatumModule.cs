@@ -874,7 +874,8 @@ public sealed partial class UltimatumModule : IModule
         // Persist the withdrawal before any hook in Ground.Add can retire/reload this encounter. If Keep rejects the
         // snapshot because the module retired, leave the record for the replacement module to reconcile and place once.
         if (!Keep(p, live)) return null;
-        if (withdrawalId is not null) RemovePendingWithdrawal(instance, withdrawalId);
+        // If a replacement module already claimed this record, it owns placement; bail out instead of re-persisting.
+        if (withdrawalId is not null && !RemovePendingWithdrawal(instance, withdrawalId)) return null;
         var created = new List<(uint Id, WorldItemObject Ground)>();
         int processed = 0;
         try
