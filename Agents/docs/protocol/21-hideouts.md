@@ -632,9 +632,12 @@ league flags through the ordinary Player component update. GuildStash's native c
 flag even though the local storage is per-account and no real guild membership is implemented. Disabling the
 Positioned blocking flag through 0x2b2 is incorrect: it also removes the stash from blocking spatial buckets.
 Blocking objects use object_size minus one (Heist Locker 2, Harvest station 7); static nonblocking objects use
-their model hull (ordinary crafting bench about 9.273 cells). Interaction approaches use the registered clearance.
-The circle is wider than what the client blocks: beside the bench its player stands on cells the server refuses (live
-2026-12-22), so a walk along it can end a cell apart.
+their default unnamed model Hull section (`Sections[0]`, matching `FUN_141e06e40`), rasterized into a distance-field
+`HullMask` (`0x141d8ad70` → `0x141d8b430`, stored in `hideout_collision_hulls`) with rotation, `disable_rotation`, and
+mirroring applied. `hideout_collision_radii` likewise covers `Sections[0]` only as fallback for objects without a mask.
+Interaction approaches use the mask's `StampedExtent` (or the fallback circle radius).
+Live 2026-12-22 (3.29.3d): moving and rotating the crafting bench re-rasterized its `HullMask` (`17x22` → `21x24` →
+`23x24` → `24x25`), saved across area re-entry via `EnterAreaFixtures`, and opened stash and bench with zero snaps.
 A nonblocking object has editor size -1, distinct from a blocking object whose size is 0.
 Waypoints and dropped loot remain traversable; built-in scenery remains governed by the area's terrain walk grid.
 The complete stationary scene is registered before arrival collision correction, in addition to regular tick checks.

@@ -630,9 +630,11 @@ S→C 0x2b2 tells the client the same about a corpse, as GGG does: it clears Pos
 The client also clears that flag itself, from the corpse's death clip (§6 "Corpses"), so the message changes its paths
 only when it comes first.
 Phasing removes living bodies from the local player's path checks, and plain stationary ones (a stash, a Heist locker:
-the body test `0x141e65ae0`, traced 2026-12-22). A type with a `block_league_flag` is a body only for a player who has
-that league quest flag (`0x141e87180`), and then blocks a phasing walk too (`Player.PhasingBlockers`).
-`block_quest_flag` is not extracted, so an NPC without a league flag always blocks here.
+the body test `0x141e65ae0`, traced 2026-12-22). A type with any `block_league_flag`, `unblock_league_flag`,
+`block_quest_flag` or `unblock_quest_flag` stands only when all populated flags hold (`0x141e87180`), and blocks a
+phasing walk too, as does a static `HullMask` or fallback radius (`Player.PhasingBlockers`). Quest-flag updates call
+`Player.RefreshBlockers()` (evaluating predicates outside `lock (_blockers)`). Co-op peers track each other's views in
+`peerPlayerViews` so divergent flags do not cross-contaminate, while moving allied totems are excluded from blocking.
 A monster whose object type sets `set_phase_through_objects` in its Stats (Maven's orbs, volatile orbs, daemons: 116
 types, `phases` in data/object-types.json) phases the same way from the type alone: the client's player walks straight
 through it and it through every other body, in path searches and step checks alike (traced 2026-11-10 in the Maven's

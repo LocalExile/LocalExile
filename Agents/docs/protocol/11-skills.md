@@ -2014,6 +2014,7 @@ In lockstep, Cyclone's walk follows the client's own tick (traced per frame 2026
   (`RepathLockstepCyclone`).
 - **Bodies:** its path block always asks for a phasing path (`+0x7a6`, set by the constructor `0x1412d1630`) and its steps'
   blocked test answers no, so living bodies never stop or turn it (`PlayerWalk.OrderBodies`, `Player.PhasingBlockers`).
+  `PlayerWalk.StopAfter` clears `_orderBodies` before the stop frame's tick runs (`0x141e38420` clearing `+0x2c2` bit 4).
 - **End:** after 0x1ae the client plays the rig's `ChannelEnd` clip at its natural pace (208 ms for the Witch, Duelist and
   Templar, 166 ms for the rest; attack speed does not scale it). A Move cuts it; any other action waits for its end
   (`HoldForChannelEndClip`).
