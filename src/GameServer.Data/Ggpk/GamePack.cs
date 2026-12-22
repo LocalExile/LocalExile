@@ -702,17 +702,6 @@ public sealed class GamePack : IDisposable
             if (ascii) return true;
         }
         string entryName = Encoding.UTF8.GetString(entryNameUtf8);
-        if (entryName.Length != query.Length) return false;
-        for (int i = 0; i < entryName.Length; i++)
-        {
-            char ec = entryName[i];
-            char qc = query[i];
-            if (ec == '\\') ec = '/';
-            else ec = char.ToUpperInvariant(ec);
-            if (qc == '\\') qc = '/';
-            else qc = char.ToUpperInvariant(qc);
-            if (ec != qc) return false;
-        }
-        return true;
+        return string.Equals(entryName.Replace('\\', '/').ToUpperInvariant(), query.Replace('\\', '/').ToUpperInvariant(), StringComparison.Ordinal);
     }
 }
