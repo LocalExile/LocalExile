@@ -844,8 +844,8 @@ public static partial class MapStrongboxes
             await SendWorldRecord(player, box.Id, InstanceProtocol.EnterWakeZone(box.Id), null);
             area.Shown[box.Id] = box;
         }
-        // The box blocks each player's own walk.
-        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true);
+        // The box blocks each player's own walk (passed while phasing/Cyclone, 0x141e65ae0).
+        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true, collisionRadius: null, blocks: null, phased: true);
         shown.Add(box.Id);
         await Wear(player, box);
     }

@@ -13,8 +13,12 @@ public static partial class Game
         List<int> wanted = [.. flags], all;
         if (HardcoreProgressBlocked(player)) return;
         PersonalStashOf(player).ChangeLeagueQuestFlags(wanted, on);
-        if (on) player.Character.LeagueQuestFlags.UnionWith(wanted); else player.Character.LeagueQuestFlags.ExceptWith(wanted);
-        all = [.. player.Character.LeagueQuestFlags.Order()];
+        lock (player.Character.LeagueQuestFlags)
+        {
+            if (on) player.Character.LeagueQuestFlags.UnionWith(wanted); else player.Character.LeagueQuestFlags.ExceptWith(wanted);
+            all = [.. player.Character.LeagueQuestFlags.Order()];
+        }
+        player.RefreshBlockers();
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
         if (!player.Connection.PlayerSent) return;
         await SendWorldRecord(player, player.Id, InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(all)),
@@ -63,26 +67,33 @@ public static partial class Game
             ? InstanceHas(f) : Quests.ClientHas(f, ownBefore, clientBefore));
         var changed = new List<string>();
         List<string>? instanceChanges = null;
+        lock (player.Character.QuestFlagsLock)
+        {
+            foreach (string flag in wanted)
+            {
+                if (Quests.IsInstanceFlag(flag)) continue;
+                // A flag every character is given (Quests.EveryCharacter) but has not earned yet is earned now: saved, though
+                // the client may have had it (Kitava's death sets EndGameAvailable, which a hideout and the maps had).
+                if (on ? player.Character.QuestFlags.Add(flag) | player.Character.UnearnedQuestFlags.Remove(flag) : player.Character.QuestFlags.Remove(flag)) changed.Add(flag);
+            }
+        }
         foreach (string flag in wanted)
         {
-            if (Quests.IsInstanceFlag(flag))
-            {
-                if (player.Instance is { } instance && (on ? instance.SetState(flag) : instance.ClearState(flag)))
-                    (instanceChanges ??= []).Add(flag);
-                continue;
-            }
-            // A flag every character is given (Quests.EveryCharacter) but has not earned yet is earned now: saved, though
-            // the client may have had it (Kitava's death sets EndGameAvailable, which a hideout and the maps had).
-            if (on ? player.Character.QuestFlags.Add(flag) | player.Character.UnearnedQuestFlags.Remove(flag) : player.Character.QuestFlags.Remove(flag)) changed.Add(flag);
+            if (Quests.IsInstanceFlag(flag) && player.Instance is { } instance && (on ? instance.SetState(flag) : instance.ClearState(flag)))
+                (instanceChanges ??= []).Add(flag);
         }
         if (changed.Count == 0 && instanceChanges is null) return null;
         if (changed.Count > 0) CharacterSaves.ChangeQuestFlags(CharacterName(player), changed, on);
         List<string>? autoCleared = null;
         if (on && changed.Count > 0)
         {
-            foreach (string retired in QuestsOf(player).ClearedWhenSet(changed))
-                if (player.Character.QuestFlags.Remove(retired))
-                    (autoCleared ??= []).Add(retired);
+            var retiredFlags = QuestsOf(player).ClearedWhenSet(changed);
+            lock (player.Character.QuestFlagsLock)
+            {
+                foreach (string retired in retiredFlags)
+                    if (player.Character.QuestFlags.Remove(retired))
+                        (autoCleared ??= []).Add(retired);
+            }
             if (autoCleared is not null)
                 CharacterSaves.ChangeQuestFlags(CharacterName(player), autoCleared, on: false);
         }
@@ -111,6 +122,7 @@ public static partial class Game
         Dictionary<uint, string>? goneFlags = goneEntries.Count > 0 ? goneEntries.ToDictionary(g => g.Key, g => g.Flag) : null;
         foreach (uint id in gone) player.QuestRoomObjects.Remove(id);
         player.UpdateBarrier();
+        player.RefreshBlockers();
         if (player.QuestBlockers.Any(b => effective.Contains(b.Rule.UnblockedBy))) UpdateQuestBlockers(player);
         return new(changed, all, effective, gone) { RemovedFlags = goneFlags };
     }
@@ -162,9 +174,14 @@ public static partial class Game
             // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
             await UpdateQuestObjectStates(player, immediateEffective);
         }
-        if (on && change.Changed.Contains("a6q4-AreaCleared")
-            && !player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked))
-            await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
+        if (on && change.Changed.Contains("a6q4-AreaCleared"))
+        {
+            bool hasLilly;
+            lock (player.Character.LeagueQuestFlags)
+                hasLilly = player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked);
+            if (!hasLilly)
+                await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
+        }
         foreach (uint id in change.Removed)
             await Private(player, async () =>
             {
@@ -245,7 +262,8 @@ public static partial class Game
     public static bool LabyrinthTrialsDone(Player player, int tier, out int done, out int count)
     {
         var trials = LabyrinthTrials.Trials.Where(t => LabyrinthTrials.Tier(t) == tier).ToList();
-        done = trials.Count(t => player.Character.HasQuestFlag(t.Flag) || player.Character.LeagueQuestFlags.Contains(t.LeagueFlag));
+        lock (player.Character.LeagueQuestFlags)
+            done = trials.Count(t => player.Character.HasQuestFlag(t.Flag) || player.Character.LeagueQuestFlags.Contains(t.LeagueFlag));
         count = trials.Count;
         return count > 0 && done == count;
     }
@@ -625,7 +643,7 @@ public static partial class Game
         if (GameEvents.HasAreaQuestFlag(player, flag)) return true;
         if (Quests.Rows([flag]) is not [int row]) return false;
         bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null || player.Layout.Hash == StashCatalog.DelveHub;
-        if (player.Character.UnearnedQuestFlags.Contains(flag) && Quests.EndgameOnly.Contains(flag)
+        if (player.Character.HasUnearnedQuestFlag(flag) && Quests.EndgameOnly.Contains(flag)
             && (inHideout || MapDevices.IsMapArea(player.Layout.Hash))) return true;
         // Combat reads individual flags for every Pantheon/stat calculation. Keep the World panel's access and visit
         // semantics without rebuilding, sorting and allocating its complete flag list for each membership test.

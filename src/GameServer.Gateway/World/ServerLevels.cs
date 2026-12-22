@@ -981,6 +981,10 @@ public static class ServerLevels
     // Read via GamePack directly (internally locked) so live door/quest hull lookups never race on _files.
     static DoodadHull? LoadModelHull(string model) => ModelHulls.GetOrAdd(model, static m => DoodadHull.Load(ReadText, m));
 
+    /// <summary>The parsed <see cref="DoodadHull"/> of a model (its .ao, or the .ao it extends); null when empty or missing.</summary>
+    public static DoodadHull? ModelHull(string model) =>
+        !string.IsNullOrEmpty(model) && LoadModelHull(model) is { IsEmpty: false } hull ? hull : null;
+
     /// <summary>Height contributed by a placed model, independent of its walk and sight blockers.</summary>
     public static HeightRectangle? ModelSurface(PlacedDoodad placement, int baseSteps) =>
         LoadModelHull(placement.Model) is { HasHeight: true } hull

@@ -156,8 +156,8 @@ public static class HarbingerCatalog
 
     static IReadOnlyList<Entry> Data = [];
     static HashSet<string> ManagedVarieties = new(StringComparer.Ordinal);
-    static readonly ConcurrentDictionary<(HarbingerKind Kind, int Level), WaveProfile> WaveProfiles = new();
-    static readonly ConcurrentDictionary<string, VarietyKit> VarietyKits = new(StringComparer.Ordinal);
+    static readonly ConcurrentDictionary<(HarbingerKind Kind, int Level, long CooldownVersion), WaveProfile> WaveProfiles = new();
+    static readonly ConcurrentDictionary<(string Id, long CooldownVersion), VarietyKit> VarietyKits = new();
 
     public static void LoadGameData()
     {
@@ -212,7 +212,7 @@ public static class HarbingerCatalog
     /// <summary>Wave summoning cadence, monster count, rarity limits, life-loss permyriad and <c>skill_repeat_count</c>
     /// read from <c>HarbingerSummonMonsters</c> / <c>2</c> / <c>Atlas</c> in <c>client.db</c>.</summary>
     public static WaveProfile Profile(HarbingerKind kind, int level) =>
-        WaveProfiles.GetOrAdd((kind, Math.Clamp(level, 1, 100)), static key => LoadWaveProfile(key.Kind, key.Level));
+        WaveProfiles.GetOrAdd((kind, Math.Clamp(level, 1, 100), SkillCatalog.CooldownHookRevision), static key => LoadWaveProfile(key.Kind, key.Level));
 
     static WaveProfile LoadWaveProfile(HarbingerKind kind, int level)
     {
@@ -281,7 +281,7 @@ public static class HarbingerCatalog
     /// <summary>Decodes the real <c>GrantedEffectsKeys</c> skills and <c>ModsKeys</c> implicit auras of a Harbinger,
     /// King helper or Empowered Obelisk variety from <c>client.db</c>.</summary>
     public static VarietyKit KitFor(string varietyId) =>
-        VarietyKits.GetOrAdd(varietyId, LoadVarietyKit);
+        VarietyKits.GetOrAdd((varietyId, SkillCatalog.CooldownHookRevision), static key => LoadVarietyKit(key.Id));
 
     static VarietyKit LoadVarietyKit(string varietyId)
     {

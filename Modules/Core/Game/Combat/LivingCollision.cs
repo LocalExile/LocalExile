@@ -533,7 +533,8 @@ public static partial class Game
             ClientEntityGrid.Stepped(player, id, cell);
             return true;
         }
-        bool body = ClientPathfinder.ObjectBlocks(id == player.Id ? bodies.ForPlayer : bodies.For(id),
+        bool body = ClientPathfinder.ObjectBlocks(
+            walk.OrderBodies?.Invoke() ?? (id == player.Id ? bodies.ForPlayer : bodies.For(id)),
             cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {

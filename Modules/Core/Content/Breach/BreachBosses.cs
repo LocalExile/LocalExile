@@ -372,7 +372,8 @@ public sealed class BreachBosses
         {
             if (!state.ObjectsCreated) await PresentPinnacleObjects(player, state);
             if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec)
-                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false);
+                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
             if (state.Phase == 4 && state.ExitPortalId != 0)
                 await EnsureExitPortal(player, state);
         }
@@ -641,7 +642,10 @@ public sealed class BreachBosses
         foreach (var member in members)
         {
             await SetQuestFlags(member, [DefeatedFlag]);
-            if (!member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated))
+            bool defeated;
+            lock (member.Character.LeagueQuestFlags)
+                defeated = member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated);
+            if (!defeated)
                 await SetLeagueQuestFlags(member, [BreachHub.LqfEshAndTulDefeated]);
             await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
             if (MakeWombgift(member, AncientWombgift, state.Level, rng) is { } ancient)

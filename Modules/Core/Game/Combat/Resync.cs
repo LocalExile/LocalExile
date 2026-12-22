@@ -312,8 +312,8 @@ public static partial class Game
         if (landing == from || landing.X < 0 || landing.Y < 0 || landing.X >= player.Layout.GridW
             || landing.Y >= player.Layout.GridH || !walkable(landing.X, landing.Y) || player.Barrier.Contains(landing))
             return false;
-        return !player.Blockers.Any(b => Math.Max(Math.Abs((long)landing.X - b.X), Math.Abs((long)landing.Y - b.Y))
-            - b.Size < 2);
+        return !ClientPathfinder.ObjectBlocks(player.Blockers, landing.X, landing.Y,
+            LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
     }
 
     internal static double FlameDashPointToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)

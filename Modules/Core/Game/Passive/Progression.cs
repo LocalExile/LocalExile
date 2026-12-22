@@ -146,11 +146,14 @@ public static partial class Game
         // Legacy saves (before OpeningTutorial) and imported builds have no Tutorial record: keep their tutorials
         // disabled without rewriting the save, while new characters start with tutorials active until skipped or completed.
         var initialFlags = save is { Tutorial: null } ? Quests.EveryCharacter.Concat(Quests.AllTutorialFlags) : Quests.EveryCharacter;
-        player.Character.UnearnedQuestFlags = [.. initialFlags.Except(save?.QuestFlags ?? [])];
-        // An unearned endgame flag is not the character's (Quests.EndgameOnly): PlayerQuestFlags sends it where it is needed.
-        player.Character.QuestFlags = [.. save?.QuestFlags ?? [], .. initialFlags.Where(f => !(Quests.EndgameOnly.Contains(f) && player.Character.UnearnedQuestFlags.Contains(f)))];
+        lock (player.Character.QuestFlagsLock)
+        {
+            player.Character.UnearnedQuestFlags = [.. initialFlags.Except(save?.QuestFlags ?? [])];
+            // An unearned endgame flag is not the character's (Quests.EndgameOnly): PlayerQuestFlags sends it where it is needed.
+            player.Character.QuestFlags = [.. save?.QuestFlags ?? [], .. initialFlags.Where(f => !(Quests.EndgameOnly.Contains(f) && player.Character.UnearnedQuestFlags.Contains(f)))];
+        }
         // The league's (SetLeagueQuestFlags): every character of the account in this league shares them.
-        player.Character.LeagueQuestFlags.UnionWith(PersonalStashOf(player).LeagueQuestFlags);
+        player.Character.AddLeagueQuestFlags(PersonalStashOf(player).LeagueQuestFlags);
         SyncAccountUnlocksAndBackfill(player, save);
         player.Character.ExtraPassivePoints = save?.ExtraPassivePoints ?? 0;
         player.Character.RefundPoints = save?.RefundPoints ?? 0;
@@ -238,7 +241,7 @@ public static partial class Game
         var added = new List<int>();
         void EnsureLqf(int id)
         {
-            if (player.Character.LeagueQuestFlags.Add(id)) added.Add(id);
+            if (player.Character.AddLeagueQuestFlag(id)) added.Add(id);
         }
 
         // Account-wide hideout unlock propagation across leagues and characters (including skip-campaign / legacy saves).
@@ -262,7 +265,7 @@ public static partial class Game
             }
 
             CharacterSaves.Save? sourceSave = null;
-            if (save is not null && SaveHasHideoutProgress(save, player.Character.QuestFlags, player.Character.Visited))
+            if (save is not null && SaveHasHideoutProgress(save, player.Character.QuestFlagsSnapshot(), player.Character.Visited))
                 sourceSave = save;
             else if (Saves.IsOpen && !string.IsNullOrWhiteSpace(player.Character.Account))
             {
@@ -287,15 +290,15 @@ public static partial class Game
                     : sourceSave.Visited is not null && sourceSave.Visited.Contains("2_11_lab") && sourceSave.HideoutPlacements is not { Count: > 0 }
                         ? "HideoutTemplarLab"
                         : HideoutCatalog.DefaultArea;
-                bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
-                bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+                bool hadUnlockedHideouts = player.Character.HasLeagueQuestFlag(Quests.League.UnlockedHideouts);
+                bool hadHaveHideout = player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout);
                 if (BackfillLegacyAccountHideout(player, sourceSave, defaultArea) is not null)
                 {
                     unlockedHideouts = AccountUnlockedHideouts(player);
                     home = HomeHideout(player);
-                    if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+                    if (!hadUnlockedHideouts && player.Character.HasLeagueQuestFlag(Quests.League.UnlockedHideouts))
                         added.Add(Quests.League.UnlockedHideouts);
-                    if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
+                    if (!hadHaveHideout && player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout))
                         added.Add(Quests.League.HaveHideout);
                 }
             }
@@ -501,7 +504,8 @@ public static partial class Game
         var catalog = ItemsFor(player);
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
-        long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.EquipmentHandRules.Revision;
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.RequirementLevel.Revision
+            + GameEvents.EquipmentHandRules.Revision;
         long passiveHooksRev = PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision + ClusterJewelStats.AlsoGrantHookRevision;
         var rawBefore = InactiveItems.GetValueOrDefault(CharacterName(player));
         var exemptions = GameEvents.ExemptItems(player);
@@ -1460,7 +1464,8 @@ public static partial class Game
                     GameEvents.ResolveRequirementAttribute(player, Stat.Dexterity, Math.Max(dex, requirement)),
                     GameEvents.ResolveRequirementAttribute(player, Stat.Intelligence, Math.Max(intel, requirement)));
             }
-            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment, level ?? player.Pools.Level,
+            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment,
+                GameEvents.ResolveRequirementLevel(player, level ?? player.Pools.Level),
                 Totals, before, exemptions, catalog.Mods);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
@@ -5061,7 +5066,7 @@ public static partial class Game
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var skills = SkillsFor(player);
-        int playerLevel = player.Pools.Level;
+        int playerLevel = GameEvents.ResolveRequirementLevel(player, player.Pools.Level);
         int corruptedBonus = PlayerStat(player, Stat.CorruptedGemExperienceGainPlusPct);
         Item? lastBlueHost = null;
         int blueBonus = 0;

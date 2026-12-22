@@ -21,6 +21,8 @@ public static class ClientPathfinder
     public readonly record struct Blocker(int X, int Y, int Size)
     {
         public double? CollisionRadius { get; init; }
+        /// <summary>Exact rasterized static Hull distance field (<c>0x141d8b430</c>); overrides circle approximations.</summary>
+        public HullMask? Hull { get; init; }
         /// <summary>Hollow circular arena wall: blocks cells on the ring perimeter <c>|dist - RingRadius| &lt; threshold + 1.5</c>
         /// while leaving interior and exterior cells walkable.</summary>
         public double? RingRadius { get; init; }
@@ -518,6 +520,25 @@ public static class ClientPathfinder
         return false;
     }
 
+    /// <summary>Maximum radial extent of any blocker in <paramref name="blockers"/> covering (<paramref name="x"/>,
+    /// <paramref name="y"/>) for a mover at <paramref name="threshold"/>/<paramref name="radius"/>; 0 when unblocked.</summary>
+    public static int BlockingExtent(IReadOnlyList<Blocker> blockers, int x, int y, int threshold, int radius)
+    {
+        if (blockers.Count == 0) return 0;
+        int tx0 = Math.Max(0, (x - radius) / Tile), tx1 = (x + radius) / Tile + 1;
+        int ty0 = Math.Max(0, (y - radius) / Tile), ty1 = (y + radius) / Tile + 1;
+        int max = 0;
+        for (int i = 0; i < blockers.Count; i++)
+        {
+            var b = blockers[i];
+            if (!BlockerBlocks(b, x, y, threshold, radius, tx0, tx1, ty0, ty1)) continue;
+            int ext = Math.Max(Math.Max(0, b.Size),
+                b.Hull?.StampedExtent ?? (b.CollisionRadius is double cr ? (int)Math.Ceiling(cr) : 0));
+            if (ext > max) max = ext;
+        }
+        return max;
+    }
+
     internal static bool BlockerBlocks(Blocker b, int x, int y, int threshold, int radius, int tx0, int tx1, int ty0, int ty1)
     {
         if (b.RingRadius is double ring)
@@ -526,11 +547,17 @@ public static class ClientPathfinder
             double dist = Math.Sqrt(dx * dx + dy * dy);
             return Math.Abs(dist - ring) < threshold + 1.5;
         }
-        if (b.CollisionRadius is double hull)
+        if (b.Hull is { } hullMask)
+        {
+            if (hullMask.Blocks(x, y, threshold)) return true;
+            if (b.Size < 0) return false;
+        }
+        else if (b.CollisionRadius is double hull)
         {
             double dx = b.X - x, dy = b.Y - y, clearance = hull + threshold;
             if (dx * dx + dy * dy < clearance * clearance) return true;
         }
+        if (b.Size < 0) return false;
         int adx = b.X - x; if (adx < 0) adx = -adx;
         int ady = b.Y - y; if (ady < 0) ady = -ady;
         if ((adx > ady ? adx : ady) - b.Size >= threshold) return false;

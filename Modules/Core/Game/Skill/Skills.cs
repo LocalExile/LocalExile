@@ -2073,7 +2073,15 @@ public static partial class Game
         if (held is null || !(ItemModStats.EquipmentRows.Contains(row) || row is 14 or 15)) return null;
         if (ItemsFor(player).ByHash(held.TypeHash) is not { } t) return null;
         int needs = SentLevelRequirement(held, t.DropLevel, ItemsFor(player).Mods);
-        return player.Pools.Level < needs ? $"{t.Name} requires level {needs} (character is {player.Pools.Level})" : null;
+        return RequirementLevelRefusal(player, t.Name, needs);
+    }
+
+    // Why the character is below a worn item's level requirement, by the level that mods let it count as
+    // (GameEvents.RequirementLevel), or null.
+    static string? RequirementLevelRefusal(Player player, string item, int needs)
+    {
+        int level = GameEvents.ResolveRequirementLevel(player, player.Pools.Level);
+        return level < needs ? $"{item} requires level {needs} (character is {level})" : null;
     }
 
     // Why a gem may not go into a socket: the character's level is below the gem's level requirement (GrantedEffectStatSetsPerLevel
@@ -2113,7 +2121,7 @@ public static partial class Game
         int effect = type.Variant(gem.GemVariant).Effect;
         if (effect < 0) return null;
         string name = ItemsFor(player).GemName(gem);
-        int characterLevel = snapshot?.Level ?? player.Pools.Level;
+        int characterLevel = GameEvents.ResolveRequirementLevel(player, snapshot?.Level ?? player.Pools.Level);
         if (SkillsFor(player).PlayerLevelReq(effect, level) is int needs and > 0 && characterLevel < needs)
             return $"{name} at level {level} requires level {needs} (character is {characterLevel})";
         if (snapshot?.IgnoreAttributeRequirements ?? player.Pools.IgnoreAttributeRequirements) return null;

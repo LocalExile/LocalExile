@@ -1109,6 +1109,7 @@ public static partial class Game
         if (WaypointCatalog.Areas.Find(player.Layout.Hash) is not { } entry) return;
         if (HardcoreProgressBlocked(player)) return;
         lock (player.Character.Waypoints) if (!player.Character.Waypoints.Add(entry.Id)) return;
+        player.RefreshBlockers();
         ClearLocalGateCheckpoint(player);
         CharacterSaves.AddWaypoints(CharacterName(player), [entry.Id]);
         await SendWaypointList(player, $"waypoint of {entry.Name} ({entry.Id}) activated: {why}");
@@ -1134,6 +1135,7 @@ public static partial class Game
             }
         }
         if (added.Count == 0) return 0;
+        player.RefreshBlockers();
         CharacterSaves.AddWaypoints(CharacterName(player), added);
         if (WaypointCatalog.Areas.Entries.Count > 0 && !player.Closed && player.Connection.PlayerSent)
             await SendWaypointList(player, $"{why}: {added.Count} waypoint(s)");
@@ -1181,7 +1183,9 @@ public static partial class Game
         var own = player.Character.QuestFlagsSnapshot();
         BanditChoices.AddDialogueFlags(player, own);
         // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
-        bool hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+        bool hasHideout;
+        lock (player.Character.LeagueQuestFlags)
+            hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
         bool inOwnHideout = OwnHideout(player);
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
         var granted = GameEvents.RunAreaQuestFlags(player);
@@ -1220,6 +1224,7 @@ public static partial class Game
         if (WaypointCatalog.Visits.For(player.Layout.Id).Count == 0) return false;
         if (HardcoreProgressBlocked(player)) return false;
         lock (player.Character.Waypoints) if (!player.Character.Visited.Add(player.Layout.Id)) return false;
+        player.RefreshBlockers();
         CharacterSaves.AddVisited(CharacterName(player), [player.Layout.Id]);
         return true;
     }
@@ -1455,8 +1460,11 @@ public static partial class Game
             return;
         }
         SelectAccountHideout(player, hideout.AreaId);
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout)
-            || !player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+        bool hasHideoutFlags;
+        lock (player.Character.LeagueQuestFlags)
+            hasHideoutFlags = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout)
+                && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
+        if (!hasHideoutFlags)
             await SetLeagueQuestFlags(player, [Quests.League.UnlockedHideouts, Quests.League.HaveHideout]);
         player.TalkingTo = 0;
         player.InNpcTalk = false;
@@ -1875,9 +1883,16 @@ public static partial class Game
     internal static void ClearSessionQuestFlags(Player player, ushort destinationArea, ulong destinationInstance)
     {
         if (destinationArea == player.Layout.Hash && destinationInstance == player.InstanceNumber) return;
-        List<string> cleared = [.. player.Character.QuestFlags.Where(f => QuestStates.Default.IsSession(f) && !Quests.EveryCharacter.Contains(f))];
-        foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
+        List<string> cleared;
+        lock (player.Character.QuestFlagsLock)
+        {
+            cleared = [.. player.Character.QuestFlags.Where(f => QuestStates.Default.IsSession(f) && !Quests.EveryCharacter.Contains(f))];
+            foreach (string flag in cleared) player.Character.QuestFlags.Remove(flag);
+        }
         if (cleared.Count > 0)
+        {
+            player.RefreshBlockers();
             Console.WriteLine($"[gateway] {CharacterName(player)}: session quest flag(s) cleared on instance change: {string.Join(", ", cleared)}");
+        }
     }
 }

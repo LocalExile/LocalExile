@@ -113,7 +113,8 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     void TrackBounds(ClientPathfinder.Blocker blocker)
     {
-        int r = Math.Max(blocker.Size, blocker.CollisionRadius is double cr ? (int)Math.Ceiling(cr) : 0);
+        int r = Math.Max(Math.Max(0, blocker.Size),
+            blocker.Hull?.MaxExtent ?? (blocker.CollisionRadius is double cr ? (int)Math.Ceiling(cr) : 0));
         if (r > reach) reach = r;
         if (blocker.X < minX) minX = blocker.X;
         if (blocker.X > maxX) maxX = blocker.X;
@@ -332,6 +333,7 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
                 ref readonly var b = ref allSpan[index];
                 if (footprintOnly)
                 {
+                    if (b.Size < 0) continue;
                     int dx = b.X - x; if (dx < 0) dx = -dx;
                     int dy = b.Y - y; if (dy < 0) dy = -dy;
                     if ((dx > dy ? dx : dy) - b.Size < threshold) return true;
@@ -366,6 +368,7 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
                             ref readonly var b = ref allSpan[index];
                             if (footprintOnly)
                             {
+                                if (b.Size < 0) continue;
                                 int dx = b.X - x; if (dx < 0) dx = -dx;
                                 int dy = b.Y - y; if (dy < 0) dy = -dy;
                                 if ((dx > dy ? dx : dy) - b.Size < threshold) return true;

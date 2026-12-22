@@ -619,7 +619,8 @@ public static class BreachTables
         await SendWorldCreate(player, id, () => blob, log ?? $"0x02bb Breach {wireType} 0x{id:x} at ({x}, {y})",
             wake: true, awaitBirth: false);
         if (blocked && spec.Size > 0)
-            player.SetObjectBlocker(id, x, y, spec.Size, false);
+            player.SetObjectBlocker(id, x, y, spec.Size, false,
+                collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(wireType));
         return true;
     }
 
@@ -642,7 +643,8 @@ public static class BreachTables
         if (blocked)
         {
             if (at is { } pos && spec.Size > 0)
-                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false);
+                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false,
+                    collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(spec.Type));
         }
         else
         {
