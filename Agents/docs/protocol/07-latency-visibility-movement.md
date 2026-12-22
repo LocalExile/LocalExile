@@ -524,10 +524,11 @@ Review of retail Predictive behavior supports player-first corrections associate
 not establish a universal trigger or selection radius. It does not prove that every recovery is a standalone 0x1d1 followed
 by 0x128. The [build contract manifest](../re/tooling.md#network-contract-evidence) pins the native branch.
 
-The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby monster
-and omits the player, to avoid correcting the player to an inaccurate server estimate. `/oos`, recovery and the other
-resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave alone;
-restoring player-first snapshots requires validating the server's player estimate as well.
+The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby hostile
+monster (excluding allied minions and companions via `LivingCollision.PlayerPassesThrough` in both `landing` and
+`!landing` scans) and omits the player, to avoid correcting the player to an inaccurate server estimate. `/oos`, recovery
+and the other resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave
+alone; restoring player-first snapshots requires validating the server's player estimate as well.
 
 After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7. It ends
 their server walks on the transmitted cells because the client clears its partial steps there. The check includes
@@ -566,12 +567,13 @@ The native 0x1ac handler decrements the pending counter, then in Predictive rele
 It does not stop the local player's predicted nonnegative-sequence action. For an action walking into range, the release
 permits its swing; the historical `ActionEnded` helper name must not be read as a generic stop instruction.
 
-**Predictive Leap Slam acknowledgement.** The 3.29.3c Actor dispatcher (`0x14219aa10`) treats a local predictive
-actor's nonnegative-sequence 0x1ab as a source-cell check, not an action start: squared error at least `0x2110`
-(92 cells) relocates it to that source. A live Leap Slam had already landed at the packet target, 109 cells from
-the server's old source, and this handler put it back there. 0x1ac decrements Actor's pending-action counter
-(`+0x22c`) without stopping its predicted positive-sequence action. The Game module therefore sends only 0x1ac
-to that Leap Slam owner; observers retain the original 0x1ab and 0x1ac, including target and sequence.
+**Predictive movement acknowledgement (Leap Slam, Whirling Blades, Shield Charge).** The 3.29.3c Actor dispatcher
+(`0x14219aa10`) treats a local predictive actor's nonnegative-sequence 0x1ab as a source-cell check, not an action
+start: squared error at least `0x2110` (92 cells) relocates it to that source. A live Leap Slam had already landed at
+the packet target, 109 cells from the server's old source, and this handler put it back there. 0x1ac decrements Actor's
+pending-action counter (`+0x22c`) without stopping its predicted positive-sequence action. The Game module therefore
+sends only 0x1ac to the predictive owner for nonnegative-sequence Leap Slam, Whirling Blades, and Shield Charge
+(`PredictsMovementAction`); co-op observers retain the full 0x1ab and 0x1ac, including target and sequence.
 Lockstep and negative-sequence server actions retain their full replies. This does not establish that all other
 movement or collision drift is resolved.
 

@@ -628,3 +628,39 @@ What changed:
   checkpoints, `bulk: true` wave spawns (including `Expedition` and `Abyss`), eager `PlayerEntered` state init in
   `MtxStatisticTracking`, and O(1)/spatial guards across Beyond, Strongboxes, Harbinger, Breach, Blight, Mercenary,
   Deepwater, Shrines, Valdo, Maven, Essence, and Elusive.
+
+## Summoner hot paths, predictive movement, and projectile slicing (2026-12-22)
+
+Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`52c6abe682`) against
+`fix/summoner-perf-predictive-movement-latency` (`9c1705cf52` for `PerfBench`; `e0d0cd474e` added a lock-safety fix in
+`RunLater` and ran the 30-minion micro-bench and `fighthash` check):
+
+| Scenario / metric | Before (`52c6abe682`) | After (`9c1705cf52`) |
+|---|---:|---:|
+| `stats`: `CharacterPlayerStats` per call | 153.82 µs / 73.526 KB | 149.417 µs / 73.528 KB |
+| `statflips`: poison / moving per call (0 misses both) | 204.454 / 160.852 µs (75.544 / 75.466 KB) | 202.37 / 159.88 µs (75.543 / 75.465 KB) |
+| `fight`: Stats phase per frame | 761.179 µs / 98.957 KB | 704.754 µs / 94.165 KB |
+| `fight`: full `PlayerSkills` per call | 8,454.913 µs / 3,868.215 KB | 8,298.203 µs / 3,868.248 KB |
+| `fight`: wire (`lists=1`, `deltas=3960`, `90.235 KB`) | identical counts/bytes | identical counts/bytes |
+| `killburst` (`STRICT=1`): survive / shatter frame max | 28.466 / 32.757 ms | 34.201 / 29.07 ms |
+| `killburst` (`STRICT=1`): survive / shatter allocated | 17,799,392 / 21,517,376 B | 17,465,224 / 21,215,696 B |
+| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 0.761 % / 1.17 % |
+| `juiced`: frame p50 / p95 / p99 / max | 7.884 / 19.844 / 33.824 / 189.773 ms | 8.377 / 20.355 / 33.247 / 199.072 ms |
+| `juiced`: frames > 33 ms / allocated | 4 / 224.942 MB | 3 / 218.677 MB |
+| `juiced`: repeat burst / Legion activation max | 73.883 / 33.824 ms | 78.016 / 33.247 ms |
+| `juiced`: stat-builds time (CPU) / `CharacterStatSources` calls | 138.029 ms (1.743 %) / 408 | 136.047 ms (1.719 %) / 415 |
+| `lockstep`: idle alloc/frame / CPU / frame total p50 / p99 | 57.104 KB / 356.711 ms/s / 0.259 / 2.988 ms | 50.892 KB / 340.118 ms/s / 0.25 / 2.895 ms |
+| `lockstep`: fight alloc/frame / CPU / frame total p50 / p99 | 210.506 KB / 91.75 ms/s / 0.525 / 5.126 ms | 206.799 KB / 90.543 ms/s / 0.473 / 4.833 ms |
+
+Parity checks: `juiced` encounter counts matched identically, and a clean-process baseline `PlayerSkillsChange` wire
+SHA-256 (`841` bytes) matched identically between `52c6abe682` and `e0d0cd474e`
+(`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`).
+
+30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps):
+
+| Metric | Before (`52c6abe682`) | After (`e0d0cd474e`) |
+|---|---:|---:|
+| Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 719.83–739.70 ms (3.599–3.699 ms/step) |
+| Allocated (KB/step) | 67.54 MB (345.8 KB/step) | 47.57 MB (243.6 KB/step) |
+| `MonsterMotionRevision` delta | 1,204 | 54 |
+| `0x02bc` skill updates (idle/unchanged kit) | 0 | 0 |
