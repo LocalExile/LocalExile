@@ -70,9 +70,15 @@ public static partial class Game
         float rotation, string? editorKey = null, string? model = null)
     {
         var (size, hull) = StationaryCollision.Resolve(type, model);
-        bool blockedByGuildFlag = StationaryCollision.For(type).BlockingLeagueFlag == "HaveGuild"
-            && !player.Character.LeagueQuestFlags.Contains(Quests.League.HaveGuild);
-        if (size >= 0 && !blockedByGuildFlag) player.SetObjectBlocker(id, x, y, size, QuestObjectTypes.Find(type)?.ActorOrChest == true, hull);
+        var profile = StationaryCollision.For(type);
+        // A type with a flag is a body to a player who has it, phasing or not; any other plain body stops no phasing walk
+        // (0x141e65ae0). A hull is terrain to the client. An NPC keeps stopping one: many have a quest flag instead
+        // (block_quest_flag), which object_types does not carry.
+        Func<bool>? blocks = StationaryCollision.BlockingFlag(profile) is int flag
+            ? () => player.Character.LeagueQuestFlags.Contains(flag) : null;
+        bool npc = type.StartsWith("Metadata/NPC/", StringComparison.Ordinal);
+        if (size >= 0) player.SetObjectBlocker(id, x, y, size, QuestObjectTypes.Find(type)?.ActorOrChest == true, hull,
+            blocks, phased: profile.BlockingLeagueFlag is null && hull is null && !npc);
         else player.RemoveBlocker(id);
         Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}): size {size}, hull {hull?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
         if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, size, hull);

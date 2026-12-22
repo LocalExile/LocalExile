@@ -450,7 +450,8 @@ public static partial class Game
             ClientEntityGrid.Stepped(first, id, cell);
             return true;
         }
-        bool body = ClientPathfinder.ObjectBlocks(bodies.For(id), cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
+        bool body = ClientPathfinder.ObjectBlocks(walk.OrderBodies?.Invoke() ?? bodies.For(id), cell.X, cell.Y,
+            walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {
             walk.StopAt(at);
@@ -480,6 +481,7 @@ public static partial class Game
         readonly List<(uint Id, bool Blocks, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> slots = [];
         readonly List<(uint Id, SpawnedMonster Monster, bool Allied, int Size, int Slot, int PlayerSlot)> corpseSlots = [];
         readonly List<(uint Id, SpawnedMonster Monster, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> dormantSlots = [];
+        readonly Dictionary<uint, IReadOnlyList<ClientPathfinder.Blocker>> phasing = [];
         uint solo;
         object? revision;
         int dormantVersion = -1;
@@ -593,6 +595,7 @@ public static partial class Game
             if (playerIndex.Count > 0) playerIndex.Clear();
             playerIds.Clear();
             passThrough.Clear();
+            phasing.Clear();
 
             void PromoteToSeparatePlayerView()
             {
@@ -613,7 +616,7 @@ public static partial class Game
                 var p = players[i];
                 if (!p.Connection.PlayerSent || p.PlayerLife == 0) continue;
                 playerIds.Add(p.Id);
-                if (p.IsPhasing) { passThrough.Add(p.Id); continue; }
+                if (p.IsPhasing) { passThrough.Add(p.Id); phasing[p.Id] = p.PhasingBlockers; continue; }
                 var at = p.Walk.Position(now);
                 ClientPathfinder.Blocker body = new(at.X, at.Y, LivingCollision.PlayerSize);
                 index[p.Id] = current.Add(body);
@@ -759,6 +762,7 @@ public static partial class Game
 
         public IReadOnlyList<ClientPathfinder.Blocker> For(uint self)
         {
+            if (phasing.TryGetValue(self, out var phased)) return phased;
             if (separatePlayerView && playerIds.Contains(self))
             {
                 if (passThrough.Contains(self)) return playerFixedSet;

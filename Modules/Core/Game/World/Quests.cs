@@ -14,6 +14,7 @@ public static partial class Game
         if (HardcoreProgressBlocked(player)) return;
         PersonalStashOf(player).ChangeLeagueQuestFlags(wanted, on);
         if (on) player.Character.LeagueQuestFlags.UnionWith(wanted); else player.Character.LeagueQuestFlags.ExceptWith(wanted);
+        player.RefreshBlockers();
         all = [.. player.Character.LeagueQuestFlags.Order()];
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
         if (!player.Connection.PlayerSent) return;

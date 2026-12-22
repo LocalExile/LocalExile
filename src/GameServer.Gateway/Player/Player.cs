@@ -1838,6 +1838,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     volatile IReadOnlyList<ClientPathfinder.Blocker> _blockerList = [];
     readonly HashSet<uint> nonPlayerBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _playerStationaryBlockers = [];
+    // Blockers that stand only while their condition holds, and those a phasing walk passes.
+    readonly Dictionary<uint, Func<bool>> blockerConditions = [];
+    readonly HashSet<uint> phasedBlockers = [];
+    volatile IReadOnlyList<ClientPathfinder.Blocker> _phasingBlockers = [];
     // Cached player blocker snapshot (Blockers): reused while stationary, monster and peer bodies stay on the same cells.
     // Never mutated after publication so concurrent readers stay race-free.
     readonly Lock _playerBlockersGate = new();
@@ -1847,9 +1851,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public IReadOnlyList<ClientPathfinder.Blocker> BlockersAt(double now)
     {
+        if (IsPhasing) return _phasingBlockers;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
         if (Instance?.World.AreaBodies is { } area) return area(Id);
         var fixedOnes = _playerStationaryBlockers;
-        if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
         lock (_playerBlockersGate)
         {
             var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
@@ -1905,6 +1909,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>Stationary blockers that also block player walkers (excludes player-allied totems, which carry
     /// Positioned +0x1e0 bit 15 so players walk through them while hostile monsters stay blocked).</summary>
     public IReadOnlyList<ClientPathfinder.Blocker> PlayerStationaryBlockers => _playerStationaryBlockers;
+    /// <summary>The stationary blockers that also stop a player's phasing walk.</summary>
+    public IReadOnlyList<ClientPathfinder.Blocker> PhasingBlockers => _phasingBlockers;
 
     public (int X, int Y)? StationaryPosition(uint id)
     {
@@ -1925,7 +1931,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         get
         {
             lock (_blockers) return sceneryBlockers ??= actorOrChestBlockers.Count == 0 ? _blockerList
-                : new GameServer.Core.World.BlockerSet(_blockers.Where(b => !actorOrChestBlockers.Contains(b.Key)).Select(b => b.Value));
+                : new GameServer.Core.World.BlockerSet(StandingLocked().Where(b => !actorOrChestBlockers.Contains(b.Key)).Select(b => b.Value));
         }
     }
 
@@ -1938,6 +1944,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         {
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
+            blockerConditions.Remove(id);
+            phasedBlockers.Remove(id);
             _blockers[id] = new(x, y, 0) { RingRadius = ringRadius };
             RefreshBlockerListsLocked();
         }
@@ -1950,10 +1958,32 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius, bool blocksPlayer) =>
         UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer);
 
-    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool blocksPlayer)
+    /// <summary>A blocker that stands only while <paramref name="blocks"/> holds (read again by <see cref="RefreshBlockers"/>)
+    /// and, with <paramref name="phased"/>, stops no phasing walk.</summary>
+    public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
+        Func<bool>? blocks, bool phased) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true, blocks, phased);
+
+    /// <summary>What the blockers' conditions read has changed.</summary>
+    public void RefreshBlockers()
     {
         lock (_blockers)
         {
+            if (blockerConditions.Count == 0) return;
+            RefreshBlockerListsLocked();
+        }
+        BlockersChanged?.Invoke();
+    }
+
+    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool blocksPlayer,
+        Func<bool>? blocks = null, bool phased = false)
+    {
+        lock (_blockers)
+        {
+            if (blocks is null) blockerConditions.Remove(id);
+            else blockerConditions[id] = blocks;
+            if (phased) phasedBlockers.Add(id);
+            else phasedBlockers.Remove(id);
             if (actorOrChest == true) actorOrChestBlockers.Add(id);
             else if (actorOrChest == false) actorOrChestBlockers.Remove(id);
             if (blocksPlayer) nonPlayerBlockers.Remove(id);
@@ -1964,12 +1994,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         if (blocksPlayer) BlockersChanged?.Invoke();
     }
 
+    Dictionary<uint, ClientPathfinder.Blocker> StandingLocked() => blockerConditions.Count == 0 ? _blockers
+        : _blockers.Where(b => !blockerConditions.TryGetValue(b.Key, out var blocks) || blocks()).ToDictionary();
+
     void RefreshBlockerListsLocked()
     {
-        _blockerList = new GameServer.Core.World.BlockerSet(_blockers.Values);
+        var standing = StandingLocked();
+        _blockerList = new GameServer.Core.World.BlockerSet(standing.Values);
         _playerStationaryBlockers = nonPlayerBlockers.Count == 0
             ? _blockerList
-            : new GameServer.Core.World.BlockerSet(_blockers.Where(b => !nonPlayerBlockers.Contains(b.Key)).Select(b => b.Value));
+            : new GameServer.Core.World.BlockerSet(standing.Where(b => !nonPlayerBlockers.Contains(b.Key)).Select(b => b.Value));
+        _phasingBlockers = phasedBlockers.Count == 0
+            ? _playerStationaryBlockers
+            : new GameServer.Core.World.BlockerSet(standing
+                .Where(b => !nonPlayerBlockers.Contains(b.Key) && !phasedBlockers.Contains(b.Key)).Select(b => b.Value));
         sceneryBlockers = null;
     }
 
@@ -1983,6 +2021,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (!_blockers.Remove(id)) return;
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
+            blockerConditions.Remove(id);
+            phasedBlockers.Remove(id);
             RefreshBlockerListsLocked();
         }
     }
@@ -2509,7 +2549,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LastChannelUpdateAt;
     /// <summary>Whether the next lockstep frame owes a moving channel a cursor update.</summary>
     public bool LockstepChannelAimPending;
-    /// <summary>The cursor and frame time last applied to the current moving channel.</summary>
+    /// <summary>The cursor last applied to the current channel, and when: for a moving one, the 100 ms mark it was due at.</summary>
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
     /// <summary>The last cursor sent to a lockstep moving channel with 0x01ad (dedupe for responsive retargets).</summary>
     public (int X, int Y)? LastLockstepChannelSentAim;

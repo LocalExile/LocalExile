@@ -925,6 +925,7 @@ public static class GuildFeature
     public static async Task PushGuildLeagueFlags(Player player)
     {
         if (!SyncGuildLeagueFlagsInMemory(player)) return;
+        player.RefreshBlockers();
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),

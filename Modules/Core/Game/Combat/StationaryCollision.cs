@@ -13,9 +13,33 @@ public static class StationaryCollision
 
     public sealed record Profile(int Size, bool Blocking, bool Static, string? Model)
     {
+        /// <summary>The .ot's <c>block_league_flag</c>: the object is a body only for a player with this league quest flag
+        /// (type +0x26, tested by 0x141e87180 in the client's searches and steps). Others walk through it.</summary>
         public string? BlockingLeagueFlag { get; init; }
         public int BlockerSize(double? hull) => Blocking ? Math.Max(0, Size - 1) : hull > 0 ? 0 : -1;
     }
+
+    /// <summary>The league quest flags the types' <c>block_league_flag</c> names, by the client's id. League quest flags are
+    /// no table: the ids are the client's built-in list's (21-hideouts.md §1).</summary>
+    static readonly Dictionary<string, int> LeagueFlags = new(StringComparer.Ordinal)
+    {
+        ["HaveGuild"] = Quests.League.HaveGuild, ["DelveEncounterComplete"] = Quests.League.DelveEncounterComplete,
+        ["EinharMissionComplete"] = Quests.League.EinharMissionComplete, ["KiracUnlocked"] = Quests.League.KiracUnlocked,
+        ["LillyHideoutUnlocked"] = Quests.League.LillyHideoutUnlocked,
+        ["VillageKingsmarchUnlocked"] = Quests.League.VillageKingsmarchUnlocked,
+        ["ChayulaLeagueAreaUnlocked"] = Quests.League.ChayulaLeagueAreaUnlocked,
+        ["BlightEncounterComplete"] = 372, ["NecropolisAreaUnlocked"] = 419, ["FirstBetrayalEncounterComplete"] = 592,
+        ["FirstIncursionComplete"] = 606, ["EagonUnlocked"] = 635, ["TaneOctaviusEncountered"] = 660,
+        ["ExpeditionDannigMet"] = 1092, ["ExpeditionGwennenMet"] = 1093, ["ExpeditionTujenMet"] = 1094,
+        ["ExpeditionRogMet"] = 1095, ["HellscapeNPCUnlocked"] = 1155, ["VillageKingsmarchRecombinatorUnlocked"] = 1578,
+        ["ChayulaTreeJuiced1"] = 1594, ["ChayulaTreeJuiced3"] = 1596, ["ChayulaTreeJuiced7"] = 1600,
+        ["AtlasPassAccess1"] = 375, ["AtlasPassAccess2"] = 376, ["AtlasPassAccess3"] = 377, ["AtlasPassAccess4"] = 378,
+        ["AtlasPassAccess5"] = 379, ["AtlasPassAccess6"] = 380, ["AtlasPassAccess7"] = 381, ["AtlasPassAccess8"] = 382,
+    };
+
+    /// <summary>The league quest flag a player needs for this type to be a body to them; null for a type without one.</summary>
+    public static int? BlockingFlag(Profile type) =>
+        type.BlockingLeagueFlag is { } name && LeagueFlags.TryGetValue(name, out int id) ? id : null;
 
     public static IReadOnlySet<uint> StaticPositionedTypes { get; private set; } = new HashSet<uint>();
 

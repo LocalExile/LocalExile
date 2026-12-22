@@ -239,9 +239,9 @@ public sealed partial class Player
                 indices.Add(id, (Bodies.Count, current.Add(blocker), pIndex));
                 Bodies.Add((id, blocker.X, blocker.Y, blocker.Size));
             }
-            forPlayer = !separatePlayer
-                ? (Read.Phasing ? fixedBlockers : playerBody >= 0 ? current.Without(playerBody) : current)
-                : (Read.Phasing ? playerFixedBlockers : playerCurrent);
+            forPlayer = Read.Phasing ? owner.PhasingBlockers
+                : separatePlayer ? playerCurrent
+                : playerBody >= 0 ? current.Without(playerBody) : current;
             owner.Connection.Performance.Elapsed(LatencyPhase.BlockerBuild, startedAt);
         }
 
