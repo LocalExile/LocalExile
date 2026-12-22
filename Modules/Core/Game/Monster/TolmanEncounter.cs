@@ -151,7 +151,7 @@ internal sealed class TolmanEncounter : IEncounter
             if (tolmanId != 0 && area.Monsters.TryGetValue(tolmanId, out var t))
             {
                 ClearInvulnerableOnUnload(area, tolmanId, t, CannotBeDamagedBuff);
-                t.WorldHidden = false;
+                Game.SetWorldHiddenField(t, false);
             }
         }
 

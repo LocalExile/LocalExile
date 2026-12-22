@@ -594,7 +594,7 @@ public static partial class Game
         () => ConsumeHallowingFlameLocked(player, m, flame, at);
 
     static VictimHitOutcome ExecuteVictimHitLocked(AreaHitExecutionState state, int victim, uint id, SpawnedMonster m,
-        bool isSplashVictim, double splashScale, bool sunderShockwave)
+        bool isSplashVictim, double splashScale, bool sunderShockwave, bool advanceProjectiles = true)
     {
         var context = state.Context;
         var overlay = state.Overlay;
@@ -605,7 +605,7 @@ public static partial class Game
         var gem = state.Gem;
         var skillStats = state.SkillStats;
 
-        using (ProjectileMutationFast(player, advance: overlay.ScheduledSession is null))
+        using (ProjectileMutationFast(player, advance: advanceProjectiles && overlay.ScheduledSession is null))
         {
             double at = ProjectileWorldTime(player);
             if (player.Closed || player.LeavingArea || player.RageRetired
@@ -1679,6 +1679,7 @@ public static partial class Game
         var gem = state.Gem;
         var wireBatch = Program.BeginWireBatch(player);
 
+        bool needsAdvance = overlay.ScheduledSession is null;
         try
         {
             for (int victim = 0; ; victim++)
@@ -1686,6 +1687,7 @@ public static partial class Game
                 if (victim == state.Targets.Count)
                 {
                     if (wireBatch is not null) await wireBatch.PauseAsync();
+                    needsAdvance = overlay.ScheduledSession is null;
                     if (state.Sunder is not null)
                     {
                         state.SweepStats?.Dispose();
@@ -1722,6 +1724,7 @@ public static partial class Game
                 if (state.TravellingSweep && victim < state.Reach.Length && state.Reach[victim] > 0)
                 {
                     if (wireBatch is not null) await wireBatch.PauseAsync();
+                    needsAdvance = overlay.ScheduledSession is null;
                     if (!await WaitProjectileTime(player, state.SweepStart + state.Reach[victim], state.Epoch))
                     {
                         if (state.Wave || state.VaalWave)
@@ -1737,7 +1740,8 @@ public static partial class Game
                     Console.WriteLine($"[gateway] {player.Connection.Remote} {gem.Name} wave reaches 0x{id:x} at {state.Reach[victim] * cellsPerSecond:0.#} cells {state.Reach[victim]:0.###} s after the slam");
                 }
 
-                var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave);
+                var outcome = ExecuteVictimHitLocked(state, victim, id, m, isSplashVictim, splashScale, sunderShockwave, advanceProjectiles: needsAdvance);
+                needsAdvance = false;
                 if (outcome.StopLoop) break;
                 if (outcome.Evaded)
                 {
@@ -1750,8 +1754,16 @@ public static partial class Game
                         if (overlay.ScheduledSession is { } scheduledEvade)
                             scheduledEvade.World(player.Id, evadePacket);
                         else
-                            await SendWorldRecord(player, player.Id, evadePacket,
+                        {
+                            var evadeTask = SendWorldRecord(player, player.Id, evadePacket,
                                 $"0x01b0 {gem.Name} on monster 0x{id:x} evaded (sequence 0x{state.FeedbackSequence:x4})");
+                            if (!evadeTask.IsCompleted)
+                            {
+                                await evadeTask;
+                                needsAdvance = overlay.ScheduledSession is null;
+                            }
+                            else evadeTask.GetAwaiter().GetResult();
+                        }
                     }
                     continue;
                 }
@@ -1768,8 +1780,16 @@ public static partial class Game
                         if (overlay.ScheduledSession is { } scheduledBlocked)
                             scheduledBlocked.World(player.Id, blockPacket);
                         else
-                            await SendWorldRecord(player, player.Id, blockPacket,
+                        {
+                            var blockTask = SendWorldRecord(player, player.Id, blockPacket,
                                 $"0x01af {gem.Name} on monster 0x{id:x} blocked (sequence 0x{state.FeedbackSequence:x4})");
+                            if (!blockTask.IsCompleted)
+                            {
+                                await blockTask;
+                                needsAdvance = overlay.ScheduledSession is null;
+                            }
+                            else blockTask.GetAwaiter().GetResult();
+                        }
                     }
                     continue;
                 }
@@ -1798,8 +1818,23 @@ public static partial class Game
                 }
                 bool pauseDelivery = hit.Life == 0 || hit.StageStarts || m.ThresholdReached
                     || (outcome.Critical && state.Snapshot?.HasProfaneGroundChance == true);
-                if (pauseDelivery && wireBatch is not null) await wireBatch.PauseAsync();
-                await DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
+                if (pauseDelivery && wireBatch is not null)
+                {
+                    var pauseTask = wireBatch.PauseAsync();
+                    if (!pauseTask.IsCompleted)
+                    {
+                        await pauseTask;
+                        needsAdvance = overlay.ScheduledSession is null;
+                    }
+                    else pauseTask.GetAwaiter().GetResult();
+                }
+                var deliverTask = DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
+                if (!deliverTask.IsCompleted)
+                {
+                    await deliverTask;
+                    needsAdvance = overlay.ScheduledSession is null;
+                }
+                else deliverTask.GetAwaiter().GetResult();
                 if (pauseDelivery && wireBatch is not null) wireBatch.Resume();
             }
         }

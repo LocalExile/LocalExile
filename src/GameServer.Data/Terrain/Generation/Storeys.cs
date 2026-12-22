@@ -71,39 +71,42 @@ sealed class Storeys(TileGrid grid, int offsetX, int offsetY, int width, int hei
             {
                 if (Entry(x, y) is not { } e || StoreyGround(e) is not { } g) continue;
                 var (w, h) = Size(e);
-                var found = new SortedSet<int>();
-                // A neighbour that is not plain: its turned key, origin and offset.
-                void Offer(int nx, int ny, Action<TileKey, int, int, int> take)
+                int count = 0, foundVal = 0;
+                void AddVal(int v)
                 {
-                    if (Entry(nx, ny) is not { } n || Plain(n)) return;
-                    take(n.Tile.Key.Rotate(n.Orientation), nx - n.OffsetX, ny - n.OffsetY, n.HeightOffset);
+                    if (count == 0) { foundVal = v; count = 1; }
+                    else if (v != foundVal) count = 2;
                 }
-                bool Along(int v, int from, int length) => from <= v && v < from + length;
-                if (x > 0)
-                    Offer(x - 1, y, (k, nx, ny, o) =>
-                    {
-                        if (k.Grounds[1] == g && Along(ny, y, h)) found.Add(o + k.Heights[1]);
-                        if (k.Grounds[2] == g && Along(ny + k.Height, y, h)) found.Add(o + k.Heights[2]);
-                    });
-                if (x + w < width)
-                    Offer(x + w, y, (k, nx, ny, o) =>
-                    {
-                        if (k.Grounds[0] == g && Along(ny, y, h)) found.Add(o + k.Heights[0]);
-                        if (k.Grounds[3] == g && Along(ny + k.Height, y, h)) found.Add(o + k.Heights[3]);
-                    });
-                if (y > 0)
-                    Offer(x, y - 1, (k, nx, ny, o) =>
-                    {
-                        if (k.Grounds[3] == g && Along(nx, x, w)) found.Add(o + k.Heights[3]);
-                        if (k.Grounds[2] == g && Along(nx + k.Width, x, w)) found.Add(o + k.Heights[2]);
-                    });
-                if (y + h < height)
-                    Offer(x, y + h, (k, nx, ny, o) =>
-                    {
-                        if (k.Grounds[0] == g && Along(nx, x, w)) found.Add(o + k.Heights[0]);
-                        if (k.Grounds[1] == g && Along(nx + k.Width, x, w)) found.Add(o + k.Heights[1]);
-                    });
-                if (found.Count == 1) Apply(x, y, found.Min);
+                static bool Along(int v, int from, int length) => from <= v && v < from + length;
+                if (x > 0 && Entry(x - 1, y) is { } nl && !Plain(nl))
+                {
+                    var k = nl.Tile.RotatedKey(nl.Orientation);
+                    int ny = y - nl.OffsetY, o = nl.HeightOffset;
+                    if (k.Grounds[1] == g && Along(ny, y, h)) AddVal(o + k.Heights[1]);
+                    if (k.Grounds[2] == g && Along(ny + k.Height, y, h)) AddVal(o + k.Heights[2]);
+                }
+                if (x + w < width && Entry(x + w, y) is { } nr && !Plain(nr))
+                {
+                    var k = nr.Tile.RotatedKey(nr.Orientation);
+                    int ny = y - nr.OffsetY, o = nr.HeightOffset;
+                    if (k.Grounds[0] == g && Along(ny, y, h)) AddVal(o + k.Heights[0]);
+                    if (k.Grounds[3] == g && Along(ny + k.Height, y, h)) AddVal(o + k.Heights[3]);
+                }
+                if (y > 0 && Entry(x, y - 1) is { } nu && !Plain(nu))
+                {
+                    var k = nu.Tile.RotatedKey(nu.Orientation);
+                    int nx = x - nu.OffsetX, o = nu.HeightOffset;
+                    if (k.Grounds[3] == g && Along(nx, x, w)) AddVal(o + k.Heights[3]);
+                    if (k.Grounds[2] == g && Along(nx + k.Width, x, w)) AddVal(o + k.Heights[2]);
+                }
+                if (y + h < height && Entry(x, y + h) is { } nd && !Plain(nd))
+                {
+                    var k = nd.Tile.RotatedKey(nd.Orientation);
+                    int nx = x - nd.OffsetX, o = nd.HeightOffset;
+                    if (k.Grounds[0] == g && Along(nx, x, w)) AddVal(o + k.Heights[0]);
+                    if (k.Grounds[1] == g && Along(nx + k.Width, x, w)) AddVal(o + k.Heights[1]);
+                }
+                if (count == 1) Apply(x, y, foundVal);
             }
     }
 
@@ -116,18 +119,23 @@ sealed class Storeys(TileGrid grid, int offsetX, int offsetY, int width, int hei
             {
                 if (Entry(x, y) is not { } e || Done(x, y) || StoreyGround(e) is not { } g) continue;
                 var (w, h) = Size(e);
-                var found = new SortedSet<int>();
+                int count = 0, foundVal = 0;
                 void Offer(int nx, int ny)
                 {
-                    if (Done(nx, ny) && Entry(nx, ny) is { } n && Plain(n, g)) found.Add(n.HeightOffset);
+                    if (Done(nx, ny) && Entry(nx, ny) is { } n && Plain(n, g))
+                    {
+                        int v = n.HeightOffset;
+                        if (count == 0) { foundVal = v; count = 1; }
+                        else if (v != foundVal) count = 2;
+                    }
                 }
                 if (x > 0) Offer(x - 1, y);
                 if (x + w < width) Offer(x + w, y);
                 if (y > 0) Offer(x, y - 1);
                 if (y + h < height) Offer(x, y + h);
-                if (found.Count == 1)
+                if (count == 1)
                 {
-                    Apply(x, y, found.Min);
+                    Apply(x, y, foundVal);
                     changed++;
                 }
             }

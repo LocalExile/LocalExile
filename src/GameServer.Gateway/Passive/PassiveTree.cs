@@ -23,9 +23,10 @@ public sealed class PassiveTree
         this.hardMode = hardMode;
         _nodes = LoadNodes(folder, hardMode);
         _rows = LoadRows(folder);
-        _nodesById = LoadNodesById();
+        _nodesById = BuildNodesById(_nodes);
         _effects = LoadEffects(folder);
-        _groups = LoadGroups(folder, LoadEffects(folder));
+        _effectsByHash = BuildEffectsByHash(_effects);
+        _groups = LoadGroups(folder, _effects);
         _respecCosts = LoadRespecCosts(folder);
         _jewelSockets = LoadJewelSockets(folder);
         _positions = LoadPositions(folder);
@@ -171,10 +172,24 @@ public sealed class PassiveTree
     private readonly Dictionary<int, ushort> _rows;
     private readonly Dictionary<string, Node> _nodesById;
 
-    Dictionary<string, Node> LoadNodesById() =>
-        LoadNodes(folder, hardMode).Values.GroupBy(n => n.Id, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+    static Dictionary<string, Node> BuildNodesById(Dictionary<ushort, Node> nodes)
+    {
+        var byId = new Dictionary<string, Node>(nodes.Count, StringComparer.Ordinal);
+        foreach (var node in nodes.Values)
+            byId.TryAdd(node.Id, node);
+        return byId;
+    }
+
+    static Dictionary<ushort, MasteryEffect> BuildEffectsByHash(Dictionary<int, MasteryEffect> effects)
+    {
+        var byHash = new Dictionary<ushort, MasteryEffect>(effects.Count);
+        foreach (var effect in effects.Values)
+            byHash.TryAdd(effect.Hash, effect);
+        return byHash;
+    }
+
     private readonly Dictionary<int, MasteryEffect> _effects;
+    private readonly Dictionary<ushort, MasteryEffect> _effectsByHash;
     private readonly Dictionary<int, List<MasteryEffect>> _groups;
     private readonly Dictionary<int, int> _respecCosts;
     private readonly JewelSockets _jewelSockets;
@@ -198,7 +213,7 @@ public sealed class PassiveTree
     /// <summary>The node with this PassiveSkills.dat Id (<c>affliction_notable_*</c> …), or null.</summary>
     public Node? FindById(string id) => _nodesById.GetValueOrDefault(id);
 
-    /// <summary>The PassiveJewels1 pane slot (0..59) of a normal passive tree jewel socket, or null. Cluster expansion
+    /// <summary>The PassiveJewels1 pane slot of a normal passive tree jewel socket, or null. Cluster expansion
     /// rows and the three ascendancy charm sockets are not ordinary jewel sockets.</summary>
     public ushort? JewelNodeForSlot(int slot) =>
         _jewelSockets.BySlot.TryGetValue(slot, out ushort node) ? node : null;
@@ -328,7 +343,8 @@ public sealed class PassiveTree
 
     /// <summary>The effect by the client's HASH16, falling back to the data-table row index.</summary>
     public MasteryEffect? FindEffect(int id) =>
-        _effects.Values.FirstOrDefault(e => e.Hash == id) ?? _effects.GetValueOrDefault(id);
+        (id is >= 0 and <= ushort.MaxValue && _effectsByHash.TryGetValue((ushort)id, out var byHash) ? byHash : null)
+        ?? _effects.GetValueOrDefault(id);
 
     /// <summary>The skill points the allocated nodes grant themselves (the client counts them as extra points).</summary>
     public int PointsGranted(IEnumerable<ushort> nodes) => nodes.Sum(n => Find(n)?.PointsGranted ?? 0);
@@ -483,7 +499,7 @@ public sealed class PassiveTree
     }
 
     /// <summary>
-    /// The PassiveJewels1 pane slots (0..59) and the PassiveSkills.dat row each one belongs to. PassiveJewelSlots.dat's
+    /// The PassiveJewels1 pane slots (60 stock, plus appended rows) and the PassiveSkills.dat row each one belongs to. PassiveJewelSlots.dat's
     /// first column (<c>Slot</c>) is that row index; the ordinary tree's 21 jewel sockets are slots 0..20 (six of them
     /// large, which also accept a large cluster jewel), and the rows with a <c>ReplacesSlot</c> are the expansion cells
     /// a cluster jewel in the parent socket creates (large 11/12/13/15/17/20 -> three medium sockets each, a medium ->

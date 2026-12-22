@@ -194,9 +194,10 @@ These are suggestions that have worked well, for people and agents alike; use yo
 - **Everything is compiled before it runs.** Every build precompiles the servers, the modules and mods to machine code
   (crossgen2, `Directory.Build.targets`); what is left to compile on a first use in game is the framework's generic code
   used with framework types only (`Dictionary<byte, uint>`, LINQ over tuples), which the runtime looks for only in the
-  framework's own images. A loaded module or mod also has
-  every method prepared before its `Load` runs (`[modules] <id>: n methods compiled in x ms`). A cold build of
-  everything takes about two minutes; a module's own build seconds.
+  framework's own images. Before `Load` runs, matching ReadyToRun assemblies skip method preparation because their native
+  code is already in the image, while non-ReadyToRun assemblies and compiled scripts prepare every method
+  (`[modules] <id>: n methods compiled in x ms`). A cold build of everything takes about two minutes; a module's own build
+  seconds.
 - **Reloaded versions stay in memory.** The runtime only uses precompiled code in a load context that is never
   unloaded, so each version of a module stays loaded, inert, until the Gateway restarts. A long session of reloads of
   the game module grows the Gateway's memory; a restart frees it.

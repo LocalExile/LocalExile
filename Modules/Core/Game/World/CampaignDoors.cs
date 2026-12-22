@@ -127,8 +127,17 @@ public static class CampaignDoors
                     player.Instance.ContentState[PlanKey] = System.Text.Json.JsonSerializer.Serialize(plan);
                 Bind(player.Instance, area, plan);
             }
-            foreach (var door in area.Doors!)
-                await Present(player, area, door);
+            bool barrierChanged = false;
+            try
+            {
+                foreach (var door in area.Doors!)
+                    if (await Present(player, area, door, updateBarrier: false))
+                        barrierChanged = true;
+            }
+            finally
+            {
+                if (barrierChanged) player.UpdateBarrier();
+            }
         }
         finally { area.Gate.Release(); }
     }
@@ -227,15 +236,15 @@ public static class CampaignDoors
         return [];
     }
 
-    static void ApplyBlocking(Player player, Door door, DoorDef def, bool opened)
+    static bool ApplyBlocking(Player player, Door door, DoorDef def, bool opened, bool updateBarrier = true)
     {
         if (opened)
         {
             player.RemoveBlocker(door.Id);
             bool removed = player.DoorBarriers.Remove(door.Id);
             removed |= player.SightDoorBarriers.Remove(door.Id);
-            if (removed) player.UpdateBarrier();
-            return;
+            if (removed && updateBarrier) player.UpdateBarrier();
+            return removed;
         }
         var barrier = BarrierCells(player, door, def);
         // Non-smashable doors are serialized with blocksNoWalker: true (+0x1e6 & 0x40), so the client's 0x141e65ae0
@@ -252,8 +261,10 @@ public static class CampaignDoors
                 player.SightDoorBarriers[door.Id] = ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation);
             else
                 player.SightDoorBarriers.Remove(door.Id);
-            player.UpdateBarrier();
+            if (updateBarrier) player.UpdateBarrier();
+            return true;
         }
+        return false;
     }
 
     static byte[] DoorBlob(Door door, DoorDef def, bool opened)
@@ -294,11 +305,11 @@ public static class CampaignDoors
             door.Z, blockage: blockage, blocked: !opened);
     }
 
-    static async Task Present(Player player, Area area, Door door)
+    static async Task<bool> Present(Player player, Area area, Door door, bool updateBarrier = true)
     {
         var shown = Presented.GetOrCreateValue(player);
-        if (shown.Contains(door.Id)) return;
-        if (!Supported.TryGetValue(door.Type, out var def)) return;
+        if (shown.Contains(door.Id)) return false;
+        if (!Supported.TryGetValue(door.Type, out var def)) return false;
         bool opened = player.Instance.Transitioned(door.Type, door.X, door.Y);
         if (!area.Shown.ContainsKey(door.Id))
         {
@@ -309,8 +320,9 @@ public static class CampaignDoors
                 wake: true, awaitBirth: false);
             area.Shown[door.Id] = opened;
         }
-        ApplyBlocking(player, door, def, opened);
+        bool changed = ApplyBlocking(player, door, def, opened, updateBarrier);
         shown.Add(door.Id);
+        return changed;
     }
 
     static async Task OpenDoorLocked(Player player, Area area, Door door, DoorDef def)

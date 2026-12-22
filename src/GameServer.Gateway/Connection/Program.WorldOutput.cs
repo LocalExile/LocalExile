@@ -306,7 +306,7 @@ public partial class Program
             // makes (ViewOf) is that player's alone.
             var view = ViewOf.Value;
             foreach (var record in batch.Records)
-                delta.Add(new(record.Object?.Id ?? 0, record.CopyBytes(), record.Log,
+                delta.Add(new(record.Object?.Id ?? 0, record.Bytes, record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {
                         OutputRecord.RecordKind.Immediate => AreaDelta.Kind.Message,
@@ -401,7 +401,6 @@ public partial class Program
             player.Connection.Performance.Frame(player.Connection.ServerFrame);
             if (player.Connection.LockstepClient) player.Connection.LockstepFrame = next;
             committed = true;
-            player.Connection.TurnFrame();
             long writing = Stopwatch.GetTimestamp();
             int bytes = 0;
             // The frame's records and its end in one write. Prepend S→C 0x0023 for any unseen non-monster object types

@@ -24,34 +24,72 @@ public static class MagicProperties
         byte? alternateQualityType, byte alternateQuality,
         IReadOnlyList<uint>? nameWords = null, string? customName = null, byte u7a = 0)
     {
-        var sections = mods.Where(m => identified || m.Section != ModSection.Explicit).GroupBy(m => m.Section)
-            .ToDictionary(g => g.Key, g => g.ToList());
         bool custom = identified && customName is { Length: > 0 };
         bool words = identified && !custom && nameWords is { Count: > 0 };
         ushort flags = (ushort)(rarity & 7 | (identified ? Identified : 0) | (custom ? CustomName : 0) | (words ? NameWords : 0));
-        foreach (var s in sections.Keys) flags |= (ushort)(1 << (byte)s);
         if (alternateQualityType is not null) flags |= 0x200;
+
+        int modCount = mods.Count;
+        if (modCount == 0)
+        {
+            w.U16(flags).U8(u7a);
+            if (alternateQualityType is byte q0) w.U8(q0).U8(alternateQuality);
+            WriteName(w, custom, customName, words, nameWords);
+            return;
+        }
+
+        // Slots 0..4 map to Implicit, Enchant, Scourge, Hidden, Explicit.
+        Span<int> counts = stackalloc int[5];
+        for (int i = 0; i < modCount; i++)
+        {
+            var section = mods[i].Section;
+            if (!identified && section == ModSection.Explicit) continue;
+            flags |= (ushort)(1 << (byte)section);
+            int slot = section switch
+            {
+                ModSection.Implicit => 0,
+                ModSection.Enchant => 1,
+                ModSection.Scourge => 2,
+                ModSection.Hidden => 3,
+                ModSection.Explicit => 4,
+                _ => -1,
+            };
+            if (slot >= 0) counts[slot]++;
+        }
+
         w.U16(flags).U8(u7a);
         if (alternateQualityType is byte quality) w.U8(quality).U8(alternateQuality);
-        foreach (var s in Order) List(w, sections, s);
+        for (int s = 0; s < Order.Length; s++)
+            if (counts[s] > 0) WriteSection(w, mods, Order[s], counts[s]);
         // The name comes between the lists read for every object and the identified-only explicit list.
+        WriteName(w, custom, customName, words, nameWords);
+        if (counts[4] > 0) WriteSection(w, mods, ModSection.Explicit, counts[4]);
+    }
+
+    static void WriteName(BlobWriter w, bool custom, string? customName, bool words, IReadOnlyList<uint>? nameWords)
+    {
         if (custom) w.WStr32(customName!);
         else if (words)
         {
-            w.U8((byte)Math.Min(nameWords!.Count, 255));
-            foreach (uint word in nameWords.Take(255)) w.U32(word);
+            int n = Math.Min(nameWords!.Count, 255);
+            w.U8((byte)n);
+            for (int i = 0; i < n; i++) w.U32(nameWords[i]);
         }
-        List(w, sections, ModSection.Explicit);
     }
 
-    static void List(BlobWriter w, Dictionary<ModSection, List<ItemMod>> sections, ModSection s)
+    static void WriteSection(BlobWriter w, IReadOnlyList<ItemMod> mods, ModSection section, int count)
     {
-        if (!sections.TryGetValue(s, out var mods)) return;
-        w.U8((byte)Math.Min(mods.Count, 255));
-        foreach (var m in mods.Take(255))
+        int limit = Math.Min(count, 255);
+        w.U8((byte)limit);
+        int written = 0;
+        for (int i = 0; i < mods.Count && written < limit; i++)
         {
+            var m = mods[i];
+            if (m.Section != section) continue;
             w.U16(m.Hash);
-            foreach (int v in m.Values) w.CompactI(v);
+            var vals = m.Values;
+            for (int j = 0; j < vals.Count; j++) w.CompactI(vals[j]);
+            written++;
         }
     }
 }

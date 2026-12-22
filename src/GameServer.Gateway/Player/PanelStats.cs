@@ -393,16 +393,36 @@ public static class PanelStats
         int level = Math.Clamp(playerLevel, 1, Progression.MaxLevel);
         bool blockElemental = character(Penetration.ElementalProhibition) != 0 || own(Penetration.ElementalProhibition) != 0;
         long Combined(uint name) => (long)character(name) + own(name);
-        long SelectedSum(Sum sum) => Combined(sum.Display)
-            + sum.Sources.Sum(s => Combined(s.Name) * s.Mul * (s.PerPlayerLevel ? level : 1) / s.Div)
-            + Total(sum.Local, sum.Hand switch { Hand.Main => mainHand, Hand.Off => offHand, _ => null }, level)
-            + (sum.Hand switch { Hand.Main => mainArmed, Hand.Off => offArmed, _ => false }
-                ? sum.Armed?.Sum(s => Combined(s.Name) * s.Mul / s.Div) ?? 0 : 0)
-            + QualifiedProjectileChance(sum, Combined, mainProjectileAttack, offProjectileAttack);
-        return [.. SelectedSums.Select(sum => (sum.Display,
-            blockElemental && Penetration.IsElementalDisplay(sum.Display) ? 0
-                : Project(sum, BleedFlags(sum, SelectedSum(sum), Combined,
-                    sum.Hand switch { Hand.Main => mainHand, Hand.Off => offHand, _ => null }))))];
+        Func<uint, long> combined = Combined;
+        var result = new List<(uint Stat, int Value)>(SelectedSums.Length);
+        for (int i = 0; i < SelectedSums.Length; i++)
+        {
+            var sum = SelectedSums[i];
+            if (blockElemental && Penetration.IsElementalDisplay(sum.Display))
+            {
+                result.Add((sum.Display, 0));
+                continue;
+            }
+            var local = sum.Hand == Hand.Main ? mainHand : sum.Hand == Hand.Off ? offHand : null;
+            long total = Combined(sum.Display);
+            var srcs = sum.Sources;
+            for (int j = 0; j < srcs.Length; j++)
+            {
+                var s = srcs[j];
+                total += Combined(s.Name) * s.Mul * (s.PerPlayerLevel ? level : 1) / s.Div;
+            }
+            total += Total(sum.Local, local, level);
+            bool armed = sum.Hand == Hand.Main ? mainArmed : sum.Hand == Hand.Off && offArmed;
+            if (armed && sum.Armed is { } armedSrcs)
+                for (int j = 0; j < armedSrcs.Length; j++)
+                {
+                    var s = armedSrcs[j];
+                    total += Combined(s.Name) * s.Mul / s.Div;
+                }
+            total += QualifiedProjectileChance(sum, combined, mainProjectileAttack, offProjectileAttack);
+            result.Add((sum.Display, Project(sum, BleedFlags(sum, total, combined, local))));
+        }
+        return result;
     }
 
     /// <summary>The global duration coefficient shared by the panel and actual flask uses. The display's virtual
@@ -423,6 +443,47 @@ public static class PanelStats
         return total;
     }
 
+    sealed class HandDamageStats
+    {
+        public readonly uint[] Rows;
+        public readonly uint MinTotal, MaxTotal;
+        public readonly uint[] MinByType = new uint[5], MaxByType = new uint[5];
+        public HandDamageStats(string hand)
+        {
+            MinTotal = Stat.Of($"{hand}_minimum_total_damage");
+            MaxTotal = Stat.Of($"{hand}_maximum_total_damage");
+            string[] slugs = ["physical", "lightning", "cold", "fire", "chaos"];
+            for (int i = 0; i < 5; i++)
+            {
+                MinByType[i] = Stat.Of($"{hand}_minimum_{slugs[i]}_damage");
+                MaxByType[i] = Stat.Of($"{hand}_maximum_{slugs[i]}_damage");
+            }
+            Rows =
+            [
+                MinTotal, MaxTotal,
+                MinByType[(int)DamageType.Physical], MaxByType[(int)DamageType.Physical],
+                MinByType[(int)DamageType.Fire], MaxByType[(int)DamageType.Fire],
+                MinByType[(int)DamageType.Cold], MaxByType[(int)DamageType.Cold],
+                MinByType[(int)DamageType.Lightning], MaxByType[(int)DamageType.Lightning],
+                MinByType[(int)DamageType.Chaos], MaxByType[(int)DamageType.Chaos],
+            ];
+        }
+    }
+
+    static readonly HandDamageStats MainHandDamageStats = new("main_hand"),
+        OffHandDamageStats = new("off_hand"),
+        SecondaryDamageStats = new("secondary"),
+        SpellDamageStats = new("spell");
+
+    static HandDamageStats? HandDamageStatsFor(string hand) => hand switch
+    {
+        "main_hand" => MainHandDamageStats,
+        "off_hand" => OffHandDamageStats,
+        "secondary" => SecondaryDamageStats,
+        "spell" => SpellDamageStats,
+        _ => null,
+    };
+
     /// <summary>
     /// The Offence tab's per-hand damage rows (issue #75): the hit the server actually swings with, per damage type and
     /// in total. The client shows whole numbers, so each range is rounded down. An empty packet adds no rows, which
@@ -432,16 +493,34 @@ public static class PanelStats
     /// minimum then maximum, for callers that clear or fill every row.</summary>
     public static IEnumerable<uint> DamageRows(string hand)
     {
-        foreach (string type in new[] { "total", "physical", "fire", "cold", "lightning", "chaos" })
-            foreach (string bound in new[] { "minimum", "maximum" })
-                yield return Stat.Of($"{hand}_{bound}_{type}_damage");
+        if (HandDamageStatsFor(hand) is { } cached) return cached.Rows;
+        return SlowDamageRows(hand);
+        static IEnumerable<uint> SlowDamageRows(string h)
+        {
+            foreach (string type in new[] { "total", "physical", "fire", "cold", "lightning", "chaos" })
+                foreach (string bound in new[] { "minimum", "maximum" })
+                    yield return Stat.Of($"{h}_{bound}_{type}_damage");
+        }
     }
 
     public static List<(uint Stat, int Value)> HandDamage(DamagePacket packet, string hand)
     {
-        var result = new List<(uint, int)>();
+        var result = new List<(uint, int)>(12);
         if (packet.IsZero) return result;
         static int Whole(double value) => (int)Math.Floor(Math.Max(0, value));
+        if (HandDamageStatsFor(hand) is { } cached)
+        {
+            result.Add((cached.MinTotal, Whole(packet.MinTotal)));
+            result.Add((cached.MaxTotal, Whole(packet.MaxTotal)));
+            foreach (var (type, range) in packet.Components)
+            {
+                int idx = (int)type;
+                if ((uint)idx >= 5u) continue;
+                result.Add((cached.MinByType[idx], Whole(range.Min)));
+                result.Add((cached.MaxByType[idx], Whole(range.Max)));
+            }
+            return result;
+        }
         result.Add((Stat.Of($"{hand}_minimum_total_damage"), Whole(packet.MinTotal)));
         result.Add((Stat.Of($"{hand}_maximum_total_damage"), Whole(packet.MaxTotal)));
         foreach (var (type, range) in packet.Components)
