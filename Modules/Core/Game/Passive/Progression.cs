@@ -655,6 +655,8 @@ public static partial class Game
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
             player.RecentEvents.RecordDependencies(cached.RecentDependencies);
+            // ItemConditionFlags above has just requalified the player's Elusive state for these inputs.
+            if (cached.HasElusiveStat) cached.Elusive = ElusiveQualificationOf(player);
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
@@ -2466,6 +2468,8 @@ public static partial class Game
         internal bool HasAvatarOfFireStat { get; init; }
         internal bool HasHerEmbraceStat { get; init; }
         internal bool HasElusiveStat { get; init; }
+        // What the last full key match qualified the Elusive state as. Null until one has run for this result.
+        internal ElusiveQualification? Elusive { get; set; }
         internal bool HasSourcePhasingStat { get; init; }
         internal bool HasBaseOnslaught { get; init; }
         internal bool HasConditionalOnslaught { get; init; }
@@ -2730,7 +2734,12 @@ public static partial class Game
             case "_while_you_have_elusive":
             {
                 if (player.LeavingArea) return 0;
-                if (cached.HasElusiveStat) return -2;
+                // The sources and grant depend only on inputs the fast path has already matched, so the state needs no new
+                // qualification while it still holds what the last full match gave it.
+                if (cached.HasElusiveStat && (!alive || !activeOwner || cached.Elusive is not { } qualified
+                    || player.ResourceEffectsState is not ResourceEffectsState resources || !ResourceEffectsCurrent(player, resources)
+                    || ElusiveQualificationOf(player) != qualified))
+                    return -2;
                 if (alive && activeOwner)
                 {
                     // Must requalify on area/epoch/rule change so ElusiveState.Epoch tracks the new area for Nightblade/Withering Step.

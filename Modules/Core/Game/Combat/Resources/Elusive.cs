@@ -91,6 +91,12 @@ public static partial class Game
         return WithFlags(flags, ("_while_affected_by_elusive", running), ("_while_elusive", running), ("_while_you_have_elusive", running));
     }
 
+    /// <summary>What RequalifyElusive derives from the worn items, passives and stats, without the running effect.</summary>
+    internal readonly record struct ElusiveQualification(string Source, ElusiveGrant Grant, int? LowLifeThreshold);
+
+    static ElusiveQualification? ElusiveQualificationOf(Player player) =>
+        Elusives.TryGetValue(player, out var state) ? new(state.Source, state.Grant, state.LowLifeThreshold) : null;
+
     static ElusiveGrant ElusiveGrantFrom(IReadOnlyDictionary<uint, int> raw)
     {
         int Input(uint key) => GolemStat(raw, key);

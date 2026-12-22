@@ -559,7 +559,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
   hit roll and drops them along the swing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Combat load: incremental stat/skill caches and per-sweep hit gates cut dense-hit and stat-refresh costs;
+- Combat load: incremental stat/skill caches and per-sweep hit gates cut dense-hit and stat-refresh costs, also with a
+  gain-Elusive stat (not checked live);
   pathfinding and entry spikes remain under investigation. Docs: [performance](../docs/dev/performance.md).
 - Survivors league, the mod `survivors` in LocalExile-Mods. Docs: [Survivors league](../docs/game/survivors-mode.md).
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.

@@ -628,3 +628,21 @@ What changed:
   checkpoints, `bulk: true` wave spawns (including `Expedition` and `Abyss`), eager `PlayerEntered` state init in
   `MtxStatisticTracking`, and O(1)/spatial guards across Beyond, Strongboxes, Harbinger, Breach, Blight, Mercenary,
   Deepwater, Shrines, Valdo, Maven, Essence, and Elusive.
+
+## Stat sources with a gain-Elusive stat (2026-12-22)
+
+A character with any chance to gain Elusive (on critical strike, on kill or on reaching low life) never took the
+`EquipmentStatSources` fast match: its Elusive flag always asked for the full key comparison. The cached result now
+keeps the qualification (source, grant, low life threshold) it matched with, and the fast match uses the flag while the
+live state still has it. `PerfBench`, Release, three interleaved runs per build on a saved level 100 character with 9 %
+chance to gain Elusive on critical strike, medians:
+
+| Scenario / metric | Before (`5b4d919c59`) | After |
+|---|---:|---:|
+| `stats`: `CharacterPlayerStats` per call | 1,790.9 µs / 1,049.7 KB | 257.3 µs / 131.0 KB |
+| `statflips`: poison / moving per call | 1,740.5 / 1,546.0 µs | 267.3 / 212.6 µs |
+| `skills`: full `PlayerSkills` per call | 26,151.5 µs / 12,456.9 KB | 9,722.4 µs / 4,035.6 KB |
+| `sweep`: `SupportedHit` allocated per call | 1,348.1 KB | 276.7 KB |
+| `fight` (no Elusive): Stats phase per frame | 964.2 µs / 99.1 KB | 932.1 µs / 99.1 KB |
+
+`sweep` times vary too much between runs to compare on this character. Live `stat-builds` was not measured.
