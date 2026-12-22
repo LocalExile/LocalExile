@@ -25,17 +25,18 @@ public sealed partial class UniqueCatalog
         if (definition.RollGroups is not { Length: > 0 }) return true;
         int own = mods.Count;
         bool hooked = RollWeightHook is not null;
-        if (RollGroupModifiers(definition, random, mods, stockWeights: false)) return true;
+        if (RollGroupModifiers(RollGroupPools(definition), definition, random, mods)) return true;
         if (!hooked) return false;
         mods.RemoveRange(own, mods.Count - own);
-        if (!RollGroupModifiers(definition, random, mods, stockWeights: true)) return false;
-        GameServer.Core.Diagnostics.HookFailures.Report("UniqueCatalog.RollWeightHook", definition.Name, "its weights leave too few options");
+        // Groups that share options can still run out of them.
+        if (!RollGroupModifiers(RollGroupPools(definition, stockWeights: true), definition, random, mods)) return false;
+        ReportTooFewOptions(definition);
         return true;
     }
 
-    bool RollGroupModifiers(Definition definition, Random random, List<ItemMod> mods, bool stockWeights)
+    bool RollGroupModifiers(IEnumerable<RollPool> pools, Definition definition, Random random, List<ItemMod> mods)
     {
-        foreach (var pool in RollGroupPools(definition, stockWeights))
+        foreach (var pool in pools)
         {
             // A row the item already has is drawn again only from a pool that repeats.
             var options = pool.Options

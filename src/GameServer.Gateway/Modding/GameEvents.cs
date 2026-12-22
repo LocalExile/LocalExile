@@ -877,7 +877,8 @@ public static class GameEvents
     /// <summary>Overrides the character level that level requirements are checked against: socketing and using gems,
     /// the requirement a socketed gem adds to its item, how far a gem's experience may level it, and equipping and
     /// wearing items (charms, jewels and tinctures too). Return a replacement level or null to keep the character's own.
-    /// The client checks gem levels itself, so a mod raising this needs a client half for the client to allow the same.</summary>
+    /// The client checks levels itself: gems by its own tables, so a mod raising this needs a client half for them, and an
+    /// item by the requirement the server sends (<c>Item.LevelRequirementOf</c>, which the mod can wrap to lower it).</summary>
     public static readonly GameEvent<Func<Player, int, int?>> RequirementLevel = new();
 
     public static int ResolveRequirementLevel(Player player, int level)

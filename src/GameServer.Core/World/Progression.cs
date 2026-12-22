@@ -72,6 +72,7 @@ public static class Progression
             {
                 double changed = hook(playerLevel, effMonster, penalty);
                 if (double.IsFinite(changed)) penalty = changed;
+                else Diagnostics.HookFailures.Report("Progression.LevelDifferencePenaltyHook", null, $"returned {changed}");
             }
             catch (Exception ex) { Diagnostics.HookFailures.Report("Progression.LevelDifferencePenaltyHook", null, ex.Message); }
         }

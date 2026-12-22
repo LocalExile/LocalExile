@@ -315,6 +315,13 @@ public static partial class Game
     /// make of it for the player's loot (<see cref="GameHooks.AreaQuantityRarity"/>).</summary>
     public static (int Iiq, int Iir) AreaQuantityRarityPct(Player? player, MapMods? mods, InstanceState? instance)
     {
+        var area = OwnAreaQuantityRarityPct(player, mods, instance);
+        return player is null ? area : GameHooks.ResolveAreaQuantityRarity(player, area);
+    }
+
+    /// <summary>The same before <see cref="GameHooks.AreaQuantityRarity"/>.</summary>
+    static (int Iiq, int Iir) OwnAreaQuantityRarityPct(Player? player, MapMods? mods, InstanceState? instance)
+    {
         var instanceLoot = LootStateIfAny(instance);
         int altarIiq = instanceLoot?.AltarIiqPct ?? 0;
         int altarIir = instanceLoot?.AltarIirPct ?? 0;
@@ -341,8 +348,7 @@ public static partial class Game
             areaIir = (int)Math.Clamp(Quantities.Of("map_area_effective_iir", areaIir,
                 MapAreaEffectiveIirInputs, [modsIir, altarIir, appFlag, altarIiq]), int.MinValue, int.MaxValue);
         }
-        // A player's loot also takes what mods make of the area's (GameHooks.AreaQuantityRarity).
-        return player is null ? (areaIiq, areaIir) : GameHooks.ResolveAreaQuantityRarity(player, (areaIiq, areaIir));
+        return (areaIiq, areaIir);
     }
 
     /// <summary>Builds the separated 4-bucket <see cref="LootModifiers"/> snapshot (Player, Area, Party, Monster,

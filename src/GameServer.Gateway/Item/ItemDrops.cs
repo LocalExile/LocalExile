@@ -107,7 +107,9 @@ public sealed class ItemDrops
             GameServer.Core.Diagnostics.HookFailures.Report("ItemDrops.TierPicksHook", pick.ToString(), ex.Message);
             return 1;
         }
-        return double.IsFinite(picks) && picks > 0 ? Math.Min(picks, MaxTierPicks) : 1;
+        if (double.IsFinite(picks) && picks > 0) return Math.Min(picks, MaxTierPicks);
+        GameServer.Core.Diagnostics.HookFailures.Report("ItemDrops.TierPicksHook", pick.ToString(), $"returned {picks}");
+        return 1;
     }
 
     /// <summary>The weights that make one pick as likely to give each entry as the rarest of <paramref name="picks"/>

@@ -617,7 +617,7 @@ public sealed class MonsterIgnites
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
-        if (active.Count == 0) return now < corpseIgnitedUntil;
+        if (active.Count == 0) return now < corpseIgnitedUntil || corpse.Exists(i => i.Proliferated && now < i.Until);
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until) return true;
         return false;
@@ -929,8 +929,10 @@ public sealed class MonsterIgnites
         DiedBurning |= burnt || Burning;
         if (active.Count > 0)
         {
-            corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, active.Max(i => i.Until));
             // Copies too: only those that may spread on have a radius (ProliferatedCopiesSpread), asked again as they spread.
+            // Those end with the ignite they come from (RetimeCorpseCopy), not at a time known now.
+            foreach (var i in active)
+                if (!i.Proliferated || i.Spread <= 0) corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, i.Until);
             corpse = active.Where(i => i.Spread > 0).ToList();
         }
         active.Clear();
@@ -989,7 +991,6 @@ public sealed class MonsterIgnites
     {
         for (int i = 0; i < corpse.Count; i++)
             if (corpse[i].Proliferated && now < corpse[i].Until) corpse[i] = corpse[i] with { Until = until };
-        corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, until);
     }
 
     public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
