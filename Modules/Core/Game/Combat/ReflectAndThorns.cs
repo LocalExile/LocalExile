@@ -131,7 +131,9 @@ public static partial class Game
         }
         uint before = m.Life;
         bool stageStarts = false;
-        if (lifeDamage > 0) (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
+        if (lifeDamage > 0)
+            using (new FloorDamageScope(byMinion ? FloorDamageSource.Proxy(player) : FloorDamageSource.Direct(player)))
+                (m.Life, stageStarts) = TakeOwnerDamageLocked(player, m, lifeDamage);
         long removed = (long)before - m.Life;
         if (shieldBefore > 0) removed += (long)shieldBefore - MonsterEnergyShieldOf(m).Current;
         if (removed > 0 && player.PlayerLife > 0 && m.Effects[Stat.CannotHaveLifeLeechedFrom] == 0
