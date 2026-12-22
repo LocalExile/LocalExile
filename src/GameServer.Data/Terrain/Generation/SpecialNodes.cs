@@ -113,7 +113,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
                 {
                     int mask = 0;
                     for (int o = 0; o < 8; o++)
-                        if (SameShape(room.Key.Rotate(o), p.Key)) mask |= 1 << o;
+                        if (SameShape(room.RotatedKey(o), p.Key)) mask |= 1 << o;
                     if (mask == 0) continue;
                     if (size < best) (best, group) = (size, []);
                     group.Add((room, mask, p));
@@ -122,7 +122,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
             if (group.Count == 0) { notes.Add($"room injector for {row.Name}: none matches"); continue; }
             var (r, m, at) = group[(int)rng.Next((uint)group.Count)];
             int code = LevelRandom.OrientationFromMask((byte)m, rng.Next(840u));
-            (at.Path, at.Room, at.Tile, at.Orientation, at.Key) = (r.Path, r, null, code, r.Key.Rotate(code));
+            (at.Path, at.Room, at.Tile, at.Orientation, at.Key) = (r.Path, r, null, code, r.RotatedKey(code));
             notes.Add($"room injector for {row.Name}: {at}");
         }
 
@@ -819,7 +819,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
 
     // The placed tile at a graph position, its key turned by its orientation, and the entry's offset inside it.
     (TileKey Key, int OffsetX, int OffsetY)? Neighbour(int x, int y) =>
-        grid[x + offsetX, y + offsetY] is { } e ? (e.Tile.Key.Rotate(e.Orientation), e.OffsetX, e.OffsetY) : null;
+        grid[x + offsetX, y + offsetY] is { } e ? (e.Tile.RotatedKey(e.Orientation), e.OffsetX, e.OffsetY) : null;
 
     /// <summary><c>0x142123fb0</c>: keeps room on each side that has an edge for the edge (its size, twice for a virtual
     /// edge).</summary>
@@ -845,7 +845,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
         if (n.Orientation < 8)
         {
             foreach (var v in matches)
-                if (v.Weight != 0) result.Add((v.Room.Path, v.Room, null, n.Orientation, v.Room.Key.Rotate(n.Orientation), v.Weight));
+                if (v.Weight != 0) result.Add((v.Room.Path, v.Room, null, n.Orientation, v.Room.RotatedKey(n.Orientation), v.Weight));
         }
         else
         {
@@ -854,7 +854,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
             {
                 foreach (var v in matches)
                 {
-                    var k = v.Room.Key.Rotate(v.Orientation);
+                    var k = v.Room.RotatedKey(v.Orientation);
                     if (v.Weight != 0 && SidesFit(k, sides, n, strict)) result.Add((v.Room.Path, v.Room, null, v.Orientation, k, v.Weight));
                 }
                 if (result.Count != 0) break;
@@ -872,7 +872,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
             if (n.Orientation < 8)
             {
                 foreach (var (tile, _, weight) in list)
-                    if (tile.Tag == n.Tag && weight != 0) result.Add((tile.Path, null, tile, n.Orientation, tile.Key.Rotate(n.Orientation), weight));
+                    if (tile.Tag == n.Tag && weight != 0) result.Add((tile.Path, null, tile, n.Orientation, tile.RotatedKey(n.Orientation), weight));
                 continue;
             }
             foreach (bool strict in new[] { true, false })
@@ -881,7 +881,7 @@ sealed class SpecialNodes(TerrainCache files, LevelRandom rng, List<string> note
                 foreach (var (tile, o, weight) in list)
                 {
                     if (tile.Tag != n.Tag) continue;
-                    var k = tile.Key.Rotate(o);
+                    var k = tile.RotatedKey(o);
                     if (weight != 0 && SidesFit(k, sides, n, strict)) result.Add((tile.Path, null, tile, o, k, weight));
                 }
             }
@@ -1268,13 +1268,13 @@ sealed class RoomSetIndex
     public RoomSetIndex(TerrainCache files, string roomSetPath)
     {
         // The lines as a tile list's (0x142a16cb0: weight, path, orientation words); only the orientations a line allows.
-        foreach (var (weight, path, mask) in files.TileList(roomSetPath))
+        foreach (var (weight, path, mask) in files.TileListCached(roomSetPath))
         {
             if (files.Room(path) is not { } room) continue;
             Rooms.Add(room);
             if (!_byTag.TryGetValue(room.Tag, out var list)) _byTag[room.Tag] = list = [];
             for (int o = 0; o < 8; o++)
-                if ((mask & 1 << o) != 0) list.Add(new Variant(room, o, room.Key.Rotate(o).Edges, weight));
+                if ((mask & 1 << o) != 0) list.Add(new Variant(room, o, room.RotatedKey(o).Edges, weight));
         }
     }
 

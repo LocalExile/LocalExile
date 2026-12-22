@@ -346,14 +346,18 @@ public static partial class Game
             {
                 int bossDropStart = drops.Count;
                 AddMutewindBoots(player, boss.Id, m.Level, drops, rng);
-                // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
-                if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
+                // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone; Oshabi's guaranteed
+                // weighting is rolled by OshabiEncounter.Drops from the same rows and must not also roll independently.
+                if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss)
+                    && boss.Id != "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss")
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current,
                         uberForbidden: boss.Id is AtlasBosses.EaterOfWorlds or AtlasBosses.SearingExarch
                             && IsUberBossDrop(boss.Id, map, DropDataProvider.Default.Current, player.Layout.Id, areaLevel)));
                     AddPactBossRewards(player, boss.Id, m.Level, drops, rng);
                 // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
-                // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
+                // and boss unique pools), skipping bosses owned by dedicated module drop handlers. Harvest T4 bosses
+                // roll their exclusive unique through EncounterJewels above and their Blossom in HarvestLifeforce, so
+                // BossDrops must skip them to avoid rolling the Blossom a second time.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
                     || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
                     || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);

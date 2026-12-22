@@ -86,6 +86,8 @@ public static class MavenWitnessing
         public bool FirstWitness;
         public bool SpectatorSpawned;
         public uint SpectatorId;
+        public uint BossId;
+        public int BossSearchVersion = -1;
         public bool BossBuffed;
         public bool BossHealed;
         public bool ExtraBossesSpawned;
@@ -114,8 +116,13 @@ public static class MavenWitnessing
         public bool SpectatorSpawned;
     }
 
+    sealed record SpawnedSpectator(GameArea Area, int Epoch, uint SpectatorId);
     static readonly ConditionalWeakTable<InstanceState, MapWitnessState> MapStates = new();
     static readonly ConditionalWeakTable<InstanceState, CrucibleState> CrucibleStates = new();
+    static readonly ConditionalWeakTable<Player, SpawnedSpectator> SpawnedSpectators = new();
+
+    /// <summary>Empties per-player spectator state when the Atlas module unloads.</summary>
+    public static void ClearTables() => SpawnedSpectators.Clear();
 
     internal static CrucibleState? CrucibleStateOf(Player player) =>
         player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
@@ -482,18 +489,39 @@ public static class MavenWitnessing
 
     static async Task EnsureMavenSpectatorSpawned(Player player, MapWitnessState state)
     {
-        bool hasObserver;
+        if (SpawnedSpectators.TryGetValue(player, out var shown)
+            && ReferenceEquals(shown.Area, player.Area) && shown.Epoch == player.ProjectileEpoch)
+        {
+            if (state.SpectatorId == 0) state.SpectatorId = shown.SpectatorId;
+            return;
+        }
+        uint existingId = 0;
         lock (player.Npcs)
-            hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
-        if (hasObserver) return;
+        {
+            foreach (var (id, npc) in player.Npcs)
+                if (string.Equals(npc.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal)) { existingId = id; break; }
+        }
+        if (existingId != 0)
+        {
+            state.SpectatorId = existingId;
+            state.SpectatorSpawned = true;
+            SpawnedSpectators.AddOrUpdate(player, new SpawnedSpectator(player.Area, player.ProjectileEpoch, existingId));
+            return;
+        }
         if (global::Game.Npcs.Find(MavenObserverNpcId) is not { Supported: true } observer) return;
         var boss = player.Area.Monsters.Values.FirstOrDefault(m => !m.Dead && m.Rarity == MonsterRarity.Unique);
         var at = boss is not null
             ? player.Layout.Near((boss.Walk.Position(global::Game.AreaTime(player)).X + 6,
                 boss.Walk.Position(global::Game.AreaTime(player)).Y - 6))
             : player.Layout.Near((player.Layout.SpawnX + 8, player.Layout.SpawnY));
-        state.SpectatorId = await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
-        state.SpectatorSpawned = true;
+        uint spawnedId = await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
+        if (spawnedId == 0) return;
+        lock (state)
+        {
+            state.SpectatorId = spawnedId;
+            state.SpectatorSpawned = true;
+        }
+        SpawnedSpectators.AddOrUpdate(player, new SpawnedSpectator(player.Area, player.ProjectileEpoch, spawnedId));
     }
 
     /// <summary>Scales Destructive Play's 1–3 summoned bosses inversely with remaining monsters in the map.</summary>
@@ -527,24 +555,55 @@ public static class MavenWitnessing
             if (p.Closed || p.LeavingArea) return;
             if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
-            if (state.BossBuffed && state.BossHealed) return;
-
-            var node = AtlasProgress.OfArea(p.Layout.Id);
-            KeyValuePair<uint, SpawnedMonster> target = default;
-            foreach (var kv in p.Area.Monsters)
+            bool done;
+            uint cachedBossId;
+            int cachedSearchVer;
+            lock (state)
             {
-                var m = kv.Value;
-                if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
-                if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
-                target = kv;
-                break;
+                done = state.BossBuffed && state.BossHealed;
+                cachedBossId = state.BossId;
+                cachedSearchVer = state.BossSearchVersion;
             }
-            if (target.Key == 0) return;
-            var boss = target.Value;
-            if (boss.MaxLife == 0) return;
+            if (done) return;
+
+            uint targetKey = 0;
+            SpawnedMonster? boss = null;
+            AtlasProgress.Node? node = null;
+            using (global::Game.ProjectileMutation(p, advance: false))
+            {
+                if (cachedBossId != 0 && p.Area.Monsters.TryGetValue(cachedBossId, out var cachedBoss)
+                    && !cachedBoss.Dead && cachedBoss.Life > 0 && cachedBoss.Rarity == MonsterRarity.Unique)
+                {
+                    targetKey = cachedBossId;
+                    boss = cachedBoss;
+                }
+                else
+                {
+                    int ver = p.Area.MonstersVersion;
+                    if (cachedBossId == 0 && cachedSearchVer == ver) return;
+                    node = AtlasProgress.OfArea(p.Layout.Id);
+                    var living = p.Area.SyncLivingMonsters();
+                    for (int i = 0; i < living.Count; i++)
+                    {
+                        var (id, m) = living[i];
+                        if (m.Dead || m.Life == 0 || m.Rarity != MonsterRarity.Unique) continue;
+                        if (node is not null && m.Variety is { } v && !node.FinalBosses.Contains(v.Id)) continue;
+                        targetKey = id;
+                        boss = m;
+                        break;
+                    }
+                    lock (state)
+                    {
+                        state.BossId = targetKey;
+                        state.BossSearchVersion = ver;
+                    }
+                }
+            }
+            if (boss is null || boss.MaxLife == 0) return;
 
             if (!state.ExtraBossesSpawned && boss.Life < boss.MaxLife)
             {
+                node ??= AtlasProgress.OfArea(p.Layout.Id);
                 state.ExtraBossesSpawned = true;
                 int extraChance = global::Game.MapModsOf(p)?.Get(Stat.AtlasKeystoneMavenSpawnsExtraMapBossesWhileWitnessingChancePct) ?? 0;
                 if (Quantities.HasOverrides)
@@ -581,9 +640,9 @@ public static class MavenWitnessing
             {
                 state.BossBuffed = true;
                 ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceEntities.AddBuff(target.Key, buffInst, MavenBossBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven's Grace buff on boss 0x{target.Key:x}");
+                await global::Game.SendWorldRecord(p, targetKey,
+                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossBuffRow, state.SpectatorId),
+                    $"0x01c1 Maven's Grace buff on boss 0x{targetKey:x}");
                 await PlayMavenDialog(p, "MavenGuardSkill", state.SpectatorId);
             }
             else if (!state.BossHealed && boss.Life < boss.MaxLife * 60L / 100L)
@@ -592,12 +651,12 @@ public static class MavenWitnessing
                 uint heal = Math.Max(1u, boss.MaxLife * 15u / 100u);
                 boss.Life = Math.Min(boss.MaxLife, boss.Life + heal);
                 ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceEntities.AddBuff(target.Key, buffInst, MavenBossHealBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven boss heal buff on boss 0x{target.Key:x}");
-                await global::Game.SendWorldRecord(p, target.Key,
-                    InstanceProtocol.LifeUpdate(target.Key, boss.Life),
-                    $"0x01b1 Maven heals witnessed boss 0x{target.Key:x} to {boss.Life}/{boss.MaxLife}");
+                await global::Game.SendWorldRecord(p, targetKey,
+                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossHealBuffRow, state.SpectatorId),
+                    $"0x01c1 Maven boss heal buff on boss 0x{targetKey:x}");
+                await global::Game.SendWorldRecord(p, targetKey,
+                    InstanceProtocol.LifeUpdate(targetKey, boss.Life),
+                    $"0x01b1 Maven heals witnessed boss 0x{targetKey:x} to {boss.Life}/{boss.MaxLife}");
                 await PlayMavenDialog(p, "MavenHealSkill", state.SpectatorId);
             }
         };

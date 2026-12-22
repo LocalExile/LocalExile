@@ -608,17 +608,22 @@ public static class BestiaryAltar
             List<uint> invRemoved = [];
             List<InventoryItem> invAdded = [];
             bool found = false, placed = false;
+            var prefetched = items.Items(Slot).FirstOrDefault(i => i.Id == itemId);
+            (int Limit, int FullLimit)? prefetchLimits = prefetched is null ? null : PlayerInventories.ResolveStackLimits(prefetched.Item, ShapeOf);
             Saves.Atomically(() =>
             {
                 var entry = items.Items(Slot).FirstOrDefault(i => i.Id == itemId);
                 if (entry is null || items.IsOffered(entry.Id)) return;
+                if (prefetched is null || prefetchLimits is not { } entryLimits
+                    || entry.Item.TypeHash != prefetched.Item.TypeHash
+                    || entry.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack")) return;
                 found = true;
                 foreach (byte row in destRows)
                 {
-                    if (!items.Fits(row, entry.Item, ShapeOf)) continue;
+                    if (!items.Fits(row, entry.Item, ShapeOf, entryLimits)) continue;
                     if (items.Remove(Slot, entry.Id) != entry)
                         throw new InvalidOperationException("Blood Altar item changed during transfer");
-                    var stacked = items.AddStacked(row, entry.Item, ShapeOf);
+                    var stacked = items.AddStacked(row, entry.Item, ShapeOf, entryLimits);
                     if (stacked.Left != 0) throw new InvalidOperationException("Blood Altar item no longer fits");
                     invRemoved.AddRange(stacked.RemovedIds);
                     invAdded.AddRange(stacked.AddedItems);

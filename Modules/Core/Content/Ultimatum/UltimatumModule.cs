@@ -47,9 +47,14 @@ public sealed partial class UltimatumModule : IModule
         public InventoryItem[] BankItems = [];
         public uint NextPreviewItemId = 2;
     }
-    sealed class Live(Kept saved, UltimatumRun run)
+    sealed class Live(Kept saved, UltimatumRun run, InstanceState? home = null)
     {
         public readonly SemaphoreSlim Gate = new(1);
+        public readonly object Checkpoint = new();
+        readonly WeakReference<InstanceState>? homeRef = home is null ? null : new(home);
+        public InstanceState? Home => homeRef is not null && homeRef.TryGetTarget(out var instance) ? instance : null;
+        public volatile bool Dirty;
+        public bool Retired;
         public readonly UltimatumRun Run = run;
         public readonly int[] RuinOrder = RuinFamilies(run.Seed);
         public readonly UltimatumParty Party = saved.Party is { } party ? UltimatumParty.Restore(party)!
@@ -82,6 +87,31 @@ public sealed partial class UltimatumModule : IModule
         public int Total = saved.Total;
 
         public readonly Dictionary<ushort, double> EffectsAt = saved.EffectsAt ?? [];
+        public readonly List<Item> HeldLoot = [.. saved.HeldLoot ?? []];
+        public readonly List<Item> PendingPayout = [.. saved.PendingPayout ?? []];
+        /// <summary>Monsters whose TrialDrops roll was accepted this wave (in-memory only; cleared when a wave starts).</summary>
+        public readonly HashSet<uint> DropCaptured = [];
+        public readonly Queue<uint> DropCapturedOrder = new();
+        /// <summary>Last player credited with a wave monster's kill (GameEvents.Kill; cleared when a wave starts).</summary>
+        public readonly Dictionary<uint, Player> KillCredited = [];
+        public readonly Dictionary<uint, Player> KillProducers = [];
+        public uint FinalLootMonster;
+        public bool FinalLootPending;
+        public bool FinalLootAwaitingKill;
+        public Player? FinalLootKiller;
+        public string? FinalLootKillerName;
+        /// <summary>The player whose kill/loot chain produces the delayed last drop (differs from credit under Gravebind).</summary>
+        public Player? FinalLootProducer;
+        public string? FinalLootProducerName;
+        public double FinalLootDeadline;
+        /// <summary>Pending final loot loaded from a checkpoint: its original callback may no longer be able to run.</summary>
+        public bool FinalLootRestored;
+        /// <summary>Final monsters whose pending roll was settled without a drop; a late roll is still paid once at
+        /// the altar instead of falling on the corpse or entering a later wave.</summary>
+        public readonly HashSet<uint> LateFinalLoot = [];
+        /// <summary>Final kills whose roll was settled (delivered or cancelled); duplicates are discarded.</summary>
+        public readonly HashSet<uint> FinalLootSettled = [];
+        public long CheckpointVersion;
         public readonly UltimatumDecisionClock Decision = new(saved.ChoiceSeconds ?? UltimatumDecisionClock.Duration);
         public long ChoiceTick = System.Diagnostics.Stopwatch.GetTimestamp();
         public int PublishedChoiceSecond = -1;
@@ -100,7 +130,7 @@ public sealed partial class UltimatumModule : IModule
         Totem[]? Totems = null, TotemEffect[]? TotemEffects = null, Daemon[]? Daemons = null,
         Dictionary<ushort, double>? DaemonNext = null, uint[]? Raised = null,
         DaemonCast[]? DaemonCasts = null, BladeGround[]? BladeBlood = null, Dictionary<uint, double>? Births = null,
-        TrialmasterState? Boss = null, bool Inscribed = false);
+        TrialmasterState? Boss = null, bool Inscribed = false, Item[]? HeldLoot = null, Item[]? PendingPayout = null);
     sealed class Cleanup(Action action) : IDisposable { public void Dispose() => action(); }
 
     public void Load(IModuleContext module)
@@ -114,6 +144,7 @@ public sealed partial class UltimatumModule : IModule
         module.Lifetime.Own(new Cleanup(() =>
         {
             stopped = true;
+            foreach (var (instance, live) in runs) Flush(instance, live, retire: true);
             foreach (var entry in views) ClearPlayerEffects(entry.Key);
             foreach (var entry in runs)
             {
@@ -131,6 +162,7 @@ public sealed partial class UltimatumModule : IModule
             standaloneTrialmasters.Clear();
             runs.Clear(); views.Clear(); begunBossTransfers.Clear();
         }));
+        GameEvents.BeforeSaveFlush.Add(id, FlushAll);
         GameEvents.ScriptedMonster.Add(id, StandaloneTrialmasterPlan);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(StandaloneTrialmasterArea, TickStandaloneTrialmaster));
         // The HUD subscribes once when it binds to the area (0x1406973a0). A late 0x1f can open
@@ -167,6 +199,7 @@ public sealed partial class UltimatumModule : IModule
         GameEvents.NpcUsesLeagueFlags.Add(id, (_, npc) => npc.Id == UltimatumTables.Trialmaster);
         GameEvents.ObjectUse.Add(id, TakeBossCurrency);
         GameEvents.MonsterKilled.Add(id, Killed);
+        GameEvents.Kill.Add(id, CreditKill);
         GameEvents.HitReceived.Add(id, ReceiveRuin);
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustCompleteUltimatum && Of(player) is { Run.Completed: >= 10 });
@@ -193,6 +226,26 @@ public sealed partial class UltimatumModule : IModule
             }
             finally
             {
+                if (p.Instance is { } leavingInstance && runs.TryGetValue(leavingInstance, out var live))
+                {
+                    // A queued kill/loot callback on the departing player's projectile queue will never run. Only clear
+                    // when that player is the armed final killer; a bystander leaving must not drop another member's
+                    // pending final loot (an unknown killer settles by its deadline in TickActive).
+                    lock (live.Checkpoint)
+                    {
+                        if (live.FinalLootPending
+                            && (ReferenceEquals(live.FinalLootKiller, p)
+                                || ReferenceEquals(live.FinalLootProducer, p)
+                                || live.FinalLootKillerName == CharacterName(p)
+                                || live.FinalLootProducerName == CharacterName(p)))
+                        {
+                            CancelFinalLoot(live, trackLate: true);
+                            live.CheckpointVersion++;
+                            live.Dirty = true;
+                        }
+                    }
+                    Flush(leavingInstance, live);
+                }
                 await ClearGroundRecipient(p);
                 await LeaveStandaloneTrialmaster(p);
             }
@@ -229,10 +282,33 @@ public sealed partial class UltimatumModule : IModule
         catch (JsonException) { return null; }
         if (saved is not { Run: not null, Preview: not null } || UltimatumRun.Restore(saved.Run) is not { } restored
             || saved.Inscribed && (saved.Preview.UltimatumTrial is null || saved.Party is null || restored.Limit != 1 || restored.HasBoss)
-            || saved.Party is { } party && UltimatumParty.Restore(party) is null) return null;
+            || saved.Party is { } party && UltimatumParty.Restore(party) is null
+            || saved.HeldLoot is { } held && held.Any(item => item is null)
+            || saved.PendingPayout is { } pending && pending.Any(item => item is null)) return null;
         // A generation interrupted before its complete wave was recorded must never pay that wave.
         restored.CancelBuild();
-        return runs.GetValue(instance, _ => new(saved, restored));
+        return runs.GetValue(instance, _ =>
+        {
+            var live = new Live(saved, restored, instance);
+            if (saved.Run.PendingFinalLoot != 0)
+            {
+                live.FinalLootMonster = saved.Run.PendingFinalLoot;
+                live.FinalLootPending = true;
+                live.FinalLootRestored = true;
+                live.FinalLootKillerName = saved.Run.PendingFinalLootKiller;
+                live.FinalLootProducerName = saved.Run.PendingFinalLootProducer;
+                live.FinalLootAwaitingKill = saved.Run.PendingFinalLootAwaitingKill || saved.Run.PendingFinalLootKiller is null;
+                live.FinalLootDeadline = double.PositiveInfinity;
+            }
+            if (saved.Run.LateFinalLoot is { Length: > 0 } late)
+                foreach (uint id in late) live.LateFinalLoot.Add(id);
+            if (saved.Run.CapturedDrops is { Length: > 0 } captured)
+                foreach (uint id in captured) AddCapturedDrop(live, id);
+            if (saved.Run.SettledFinalLoot is { Length: > 0 } settled)
+                foreach (uint id in settled) live.FinalLootSettled.Add(id);
+            RestorePendingWithdrawalParties(instance, live);
+            return live;
+        });
     }
 
     // Both Act 7 rooms place a forced NPC and an altar. Their ordinary league chance is zero.
@@ -380,20 +456,83 @@ public sealed partial class UltimatumModule : IModule
         string owner = CampaignTrial(p) ? CharacterName(p) : MapOwnerOf(p) ?? CharacterName(p);
         var saved = new Kept(owner, at.X, at.Y, area.Level, encounter.Row, 0,
             CharacterSaves.ToSaved(preview), run.Save());
-        var live = runs.GetValue(p.Instance, _ => new(saved, run));
+        var live = runs.GetValue(p.Instance, _ => new(saved, run, p.Instance));
         Keep(p, live);
         module.Log($"Ultimatum placed at ({live.X}, {live.Y}) in {p.Layout.Id}, owner={live.Owner}");
         await Task.CompletedTask;
     }
 
-    static void Keep(Player p, Live live)
+    void FlushAll()
     {
-        var saved = new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview,
-            live.Run.Save(), [.. live.Members.Keys], live.Altar, live.Runes, live.Party.Save(), [.. live.Hazards],
-            new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects], [.. live.Daemons], new(live.DaemonNext), [.. live.Raised],
-            [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births), live.Boss, live.Inscription is not null);
-        p.Instance.ContentState[StateKey] = JsonSerializer.Serialize(saved);
-        live.Snapshot = saved;
+        foreach (var (instance, live) in runs) Flush(instance, live);
+    }
+
+    static Kept BuildSnapshot(Live live)
+    {
+        // Callers hold Checkpoint (reentrant); every gameplay writer takes the same lock around its state mutation so
+        // this copy sees one consistent detached state, and Flush serializes it after releasing the lock.
+        lock (live.Checkpoint)
+        {
+            lock (live.HeldLoot)
+            {
+                Item[] held = [.. live.HeldLoot], pending = [.. live.PendingPayout];
+                string? killerName = live.FinalLootKiller is { } killer ? CharacterName(killer) : live.FinalLootKillerName;
+                string? producerName = live.FinalLootProducer is { } producer ? CharacterName(producer) : live.FinalLootProducerName;
+                uint finalMonster = live.FinalLootPending ? live.FinalLootMonster : 0;
+                return new Kept(live.Owner, live.X, live.Y, live.Level, live.Encounter, live.Total, live.Preview,
+                    live.Run.Save(finalMonster, killerName, live.FinalLootAwaitingKill, [.. live.LateFinalLoot],
+                        [.. live.DropCaptured], [.. live.FinalLootSettled], live.FinalLootPending ? producerName : null),
+                    [.. live.Members.Keys], live.Altar, [.. live.Runes], live.Party.Save(), [.. live.Hazards],
+                    new(live.EffectsAt), live.Decision.Remaining, [.. live.Totems], [.. live.TotemEffects], [.. live.Daemons],
+                    new(live.DaemonNext), [.. live.Raised], [.. live.DaemonCasts], [.. live.BladeBlood], new(live.Births),
+                    live.Boss, live.Inscription is not null,
+                    held.Length == 0 ? null : held, pending.Length == 0 ? null : pending);
+            }
+        }
+    }
+
+    // Gameplay publishes a detached Kept while it owns the run. Shutdown never waits for
+    // an encounter that may itself be waiting for output or a new area frame.
+    static bool Flush(InstanceState instance, Live live, bool retire = false)
+    {
+        bool retiredNow = false;
+        while (true)
+        {
+            Kept pending;
+            long version;
+            lock (live.Checkpoint)
+            {
+                if (live.Retired && !retiredNow) return false;
+                if (retire) { live.Retired = true; retiredNow = true; }
+                if (!live.Dirty) return true;
+                pending = BuildSnapshot(live);
+                live.Snapshot = pending;
+                version = live.CheckpointVersion;
+            }
+            string text = JsonSerializer.Serialize(pending);
+            lock (live.Checkpoint)
+            {
+                if (!retire && live.Retired) return false;
+                if (live.CheckpointVersion != version) continue;
+                instance.ContentState[StateKey] = text;
+                live.Dirty = false;
+                return true;
+            }
+        }
+    }
+
+    // Deferred keeps only mark the run dirty; Flush builds and serializes the latest state once, coalescing a burst
+    // of spawns/hits but still materializing the newest state when the module retires.
+    static bool Keep(Player p, Live live, bool defer = false)
+    {
+        lock (live.Checkpoint)
+        {
+            if (live.Retired) return false;
+            live.CheckpointVersion++;
+            live.Dirty = true;
+            if (defer) return true;
+        }
+        return (live.Home ?? p.Instance) is { } instance ? Flush(instance, live) : true;
     }
 
     const string BossArena = "UltimatumBossArena";
@@ -463,24 +602,33 @@ public sealed partial class UltimatumModule : IModule
         try
         {
             if (ReferenceEquals(live.BossTransferPlayer, p)) live.BossTransferPlayer = null;
-            if (live.Run.Current != UltimatumRun.Stage.Building || !live.Run.BossRound || !Active(p, live)) return;
             if (accepted)
             {
-                live.Party.Withdraw(CharacterName(p));
-                live.Run.FinishTransfer();
+                lock (live.Checkpoint)
+                {
+                    if (live.Run.Current != UltimatumRun.Stage.Building || !live.Run.BossRound || !Active(p, live)) return;
+                    live.Party.Withdraw(CharacterName(p));
+                    live.Run.FinishTransfer();
+                }
                 Keep(p, live);
                 await ShowAllObjectives(p, live);
                 await Publish(p, live);
             }
-            else if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0)
-            {
-                await StartWave(p, live);
-                await Publish(p, live);
-            }
             else
             {
-                await EndFight(p, live);
-                await Publish(p, live);
+                bool building;
+                lock (live.Checkpoint) building = live.Run.Current == UltimatumRun.Stage.Building && live.Run.BossRound && Active(p, live);
+                if (!building) return;
+                if (!p.Closed && !p.LeavingArea && p.PlayerLife > 0)
+                {
+                    await StartWave(p, live);
+                    await Publish(p, live);
+                }
+                else
+                {
+                    await EndFight(p, live);
+                    await Publish(p, live);
+                }
             }
         }
         finally { live.Gate.Release(); }
@@ -498,7 +646,7 @@ public sealed partial class UltimatumModule : IModule
             || UltimatumRun.Restore(snapshot) is not { Current: UltimatumRun.Stage.Building, BossRound: true } run) return;
         var altar = p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == AltarType + "Arena");
         var (x, y) = altar is null ? p.Layout.Anchor : (altar.X, altar.Y);
-        var live = runs.GetValue(p.Instance, _ => new Live(saved with { X = x, Y = y }, run));
+        var live = runs.GetValue(p.Instance, _ => new Live(saved with { X = x, Y = y }, run, p.Instance));
         Keep(p, live);
     }
 
@@ -554,8 +702,10 @@ public sealed partial class UltimatumModule : IModule
         await live.Gate.WaitAsync();
         try
         {
+            await ReconcilePendingWithdrawals(p, live);
             await Pause(p, live);
             await ShowObjectives(p, live);
+            if (live.PendingPayout.Count > 0) await ReleaseHeldLoot(p, live);
             bool ended = false;
             if (p.Layout.Id == BossArena && live.Run.Current == UltimatumRun.Stage.Building && Active(p, live))
                 await StartWave(p, live);
@@ -640,16 +790,19 @@ public sealed partial class UltimatumModule : IModule
             return false;
         var rules = OfferRules(p);
         if (choice.Index >= UltimatumTables.Offers([], live.Run.Seed, 0, live.Encounter, rules).Count) return false;
-        live.Party.Join(live.Owner, live.Preview);
-        foreach (var peer in Clients(p).Where(peer => peer != p && peer.PlayerLife > 0
-            && Distance(peer.Walk.Position(AreaTime(peer)), (live.X, live.Y)) <= Radius(p, live)).Take(5))
+        lock (live.Checkpoint)
         {
-            var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), 1));
-            if (Reward(peer, live.Level, 1, rng, mapOwner: false) is { } preview)
-                live.Party.Join(CharacterName(peer), CharacterSaves.ToSaved(preview));
+            live.Party.Join(live.Owner, live.Preview);
+            foreach (var peer in Clients(p).Where(peer => peer != p && peer.PlayerLife > 0
+                && Distance(peer.Walk.Position(AreaTime(peer)), (live.X, live.Y)) <= Radius(p, live)).Take(5))
+            {
+                var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), 1));
+                if (Reward(peer, live.Level, 1, rng, mapOwner: false) is { } preview)
+                    live.Party.Join(CharacterName(peer), CharacterSaves.ToSaved(preview));
+            }
+            live.Run.Open(live.Encounter, rules);
+            BeginDecision(live);
         }
-        live.Run.Open(live.Encounter, rules);
-        BeginDecision(live);
         return true;
     }
 
@@ -701,17 +854,50 @@ public sealed partial class UltimatumModule : IModule
     // in that state, so settle each challenger under the same gate as an early withdrawal.
     static List<(uint Id, WorldItemObject Ground)>? CommitRewards(Player p, Live live)
     {
-        if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)
-            || live.Party.Withdraw(CharacterName(p)) is not { } rewards) return null;
-        if (!live.Party.Any) live.Run.Claim();
-        // The claim is committed before any network await; a replay cannot create another reward.
-        var created = new List<(uint Id, WorldItemObject Ground)>();
-        foreach (var saved in rewards)
+        if ((live.Home ?? p.Instance) is not { } instance) return null;
+        string owner = CharacterName(p);
+        List<Item> rewards = [];
+        string? withdrawalId = null;
+        lock (live.Checkpoint)
         {
-            var ground = new WorldItemObject(live.X, live.Y, CharacterSaves.FromSaved(saved, ItemsFor(p)));
-            created.Add((p.Instance.Ground.Add(ground, p, shared: false), ground));
+            if (live.Retired) return null;
+            if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)) return null;
+            if (live.Party.Withdraw(owner) is not { } savedRewards) return null;
+            if (!live.Party.Any) live.Run.Claim();
+            rewards = [.. savedRewards.Select(saved => CharacterSaves.FromSaved(saved, ItemsFor(p)))];
+            // Persist the withdrawal record atomically with withdrawing the party: a reload between the two would
+            // otherwise restore the party without the rewards record and lose them.
+            if (rewards.Count > 0) withdrawalId = AddPendingWithdrawal(instance, owner, rewards);
+            live.CheckpointVersion++;
+            live.Dirty = true;
         }
-        Keep(p, live);
+        // Persist the withdrawal before any hook in Ground.Add can retire/reload this encounter. If Keep rejects the
+        // snapshot because the module retired, leave the record for the replacement module to reconcile and place once.
+        if (!Keep(p, live)) return null;
+        // If a replacement module already claimed this record, it owns placement; bail out instead of re-persisting.
+        if (withdrawalId is not null && !RemovePendingWithdrawal(instance, withdrawalId)) return null;
+        var created = new List<(uint Id, WorldItemObject Ground)>();
+        int processed = 0;
+        try
+        {
+            for (; processed < rewards.Count; processed++)
+            {
+                if (live.Retired)
+                {
+                    if (processed < rewards.Count) AddPendingWithdrawal(instance, owner, rewards.GetRange(processed, rewards.Count - processed));
+                    return created;
+                }
+                var item = rewards[processed];
+                var ground = new WorldItemObject(live.X, live.Y, item);
+                uint id = instance.Ground.Add(ground, p, shared: false);
+                if (id != 0) created.Add((id, ground));
+            }
+        }
+        catch
+        {
+            if (processed < rewards.Count) AddPendingWithdrawal(instance, owner, rewards.GetRange(processed, rewards.Count - processed));
+            throw;
+        }
         return created;
     }
 
@@ -722,25 +908,36 @@ public sealed partial class UltimatumModule : IModule
         bool early = choosing && live.Run.Completed > 0;
         if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
         if (choosing) await Pause(p, live);
-        try
+        foreach (var (id, ground) in created)
         {
-            foreach (var (id, ground) in created)
+            if (p.Closed || p.LeavingArea) break;
+            try { await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true); }
+            catch (Exception e)
             {
-                if (p.Closed || p.LeavingArea) return;
-                await SendGroundItem(p, id, ground, "Ultimatum earned reward", justDropped: true);
+                Console.WriteLine($"[ultimatum] reward notification to {p.Connection.Remote} failed: {e.Message}");
+                break;
             }
-            if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
         }
-        catch (Exception e) when (Disconnected(p, e)) { }
+        if (early)
+        {
+            try { await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken"); }
+            catch (Exception e) when (IsOutputFailure(p, e)) { }
+        }
     }
 
     static bool Disconnected(Player p, Exception error) => (p.Closed || p.LeavingArea)
         && error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException;
 
+    static bool IsOutputFailure(Player p, Exception error) => error is IOException or System.Net.Sockets.SocketException
+        or ObjectDisposedException or OperationCanceledException or InvalidOperationException;
+
     static void BeginDecision(Live live)
     {
-        live.Decision.Reset(); live.ChoiceTick = System.Diagnostics.Stopwatch.GetTimestamp();
-        live.PublishedChoiceSecond = -1;
+        lock (live.Checkpoint)
+        {
+            live.Decision.Reset(); live.ChoiceTick = System.Diagnostics.Stopwatch.GetTimestamp();
+            live.PublishedChoiceSecond = -1;
+        }
     }
 
     async Task<bool> ForfeitMissing(Player p, Live live)
@@ -775,9 +972,9 @@ public sealed partial class UltimatumModule : IModule
             return;
         }
 
-        int count = live.Party.Active.Count();
+        int count = live.Party.ActiveCount;
         bool ready = Voters(p, live).Count() == count;
-        live.Decision.Advance(seconds, ready && count > 1);
+        lock (live.Checkpoint) live.Decision.Advance(seconds, ready && count > 1);
         // After a deferred death, departure or reload the last survivor may already have
         // confirmed. A solo decision has no deadline, so it must not require another packet.
         if (ready && (live.Party.Decided || count > 1 && live.Decision.Expired))
@@ -803,18 +1000,33 @@ public sealed partial class UltimatumModule : IModule
 
     async Task StartVotedRound(Player p, Live live, bool expired = false)
     {
-        if (live.Run.Current != UltimatumRun.Stage.Choosing) return;
-        var challengers = Voters(p, live).ToArray();
-        if (challengers.Length != live.Party.Active.Count() || challengers.MinBy(peer => peer.Id) is not { } driver
-            || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count, expired) is not byte index
-            || live.Run.Accept(index, true) is null) return;
+        Player? driver;
+        lock (live.Checkpoint)
+        {
+            if (live.Run.Current != UltimatumRun.Stage.Choosing) return;
+            var challengers = Voters(p, live).ToArray();
+            if (challengers.Length != live.Party.ActiveCount || challengers.MinBy(peer => peer.Id) is not { } picked
+                || live.Party.Resolve(live.Run.Seed ^ live.Run.Completed, live.Run.Offered.Count, expired) is not byte index
+                || live.Run.Accept(index, true) is null) return;
+            driver = picked;
+        }
         if (!await TravelToBoss(driver, live)) await StartWave(driver, live);
     }
 
     async Task StartWave(Player p, Live live)
     {
-        foreach (ushort hash in live.Run.Active) live.EffectsAt.TryAdd(hash, AreaTime(p));
-        live.Party.ClearVotes();
+        lock (live.Checkpoint)
+        {
+            foreach (ushort hash in live.Run.Active) live.EffectsAt.TryAdd(hash, AreaTime(p));
+            live.Party.ClearVotes();
+            lock (live.HeldLoot)
+            {
+                live.DropCaptured.Clear();
+                live.DropCapturedOrder.Clear();
+                live.KillCredited.Clear();
+                live.KillProducers.Clear();
+            }
+        }
         Keep(p, live);
         foreach (var peer in Challengers(p, live)) await PlayerEffects(peer, live);
         await Pause(p, live);
@@ -921,10 +1133,13 @@ public sealed partial class UltimatumModule : IModule
                 owned: (_, body) => { body.EntranceGrace = true; });
             if (id != 0)
             {
-                spawned.Add(id); live.Members.TryAdd(id, 0);
-                live.Births[id] = AreaTime(p);
-                if (live.Run.BossRound) live.Boss = new(id, Next: AreaTime(p) + 1, Casts: [], Zones: []);
-                Keep(p, live);
+                lock (live.Checkpoint)
+                {
+                    spawned.Add(id); live.Members.TryAdd(id, 0);
+                    live.Births[id] = AreaTime(p);
+                    if (live.Run.BossRound) live.Boss = new(id, Next: AreaTime(p) + 1, Casts: [], Zones: []);
+                }
+                Keep(p, live, defer: true);
             }
         }
         if ((!replenish && spawned.Count == 0) || stopped)
@@ -933,13 +1148,17 @@ public sealed partial class UltimatumModule : IModule
             Keep(p, live);
             return;
         }
-        if (replenish) live.Run.Replenished(spawned);
+        if (replenish)
+            lock (live.Checkpoint) live.Run.Replenished(spawned);
         else
         {
             // Extra monsters increase the population, not the kill requirement. Terrain can limit actual spawns.
-            live.Total = Math.Min(quota, spawned.Count);
-            live.Run.Spawned(spawned, MakeObjective(p, live, kind, live.Total));
-            live.LastTick = AreaTime(p); live.NextRefill = live.LastTick + 2;
+            lock (live.Checkpoint)
+            {
+                live.Total = Math.Min(quota, spawned.Count);
+                live.Run.Spawned(spawned, MakeObjective(p, live, kind, live.Total));
+                live.LastTick = AreaTime(p); live.NextRefill = live.LastTick + 2;
+            }
             await ShowAllObjectives(p, live);
         }
         Keep(p, live);
@@ -1035,6 +1254,7 @@ public sealed partial class UltimatumModule : IModule
             || !ReferenceEquals(driver, p) || !await live.Gate.WaitAsync(0)) return;
         try
         {
+            await ReconcilePendingWithdrawals(p, live);
             if (!live.CanContinue)
             { await EndFight(p, live); Keep(p, live); await Publish(p, live); return; }
             // A replacement module restores an existing choice before combat resumes; no new scene entry is needed.
@@ -1046,10 +1266,78 @@ public sealed partial class UltimatumModule : IModule
             if (p.Layout.Id != BossArena && live.Run.Current == UltimatumRun.Stage.Building && !BossTransferAlive(p, live))
             { await EndFight(p, live); Keep(p, live); await Publish(p, live); return; }
             if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
-            bool changed = await FailRuined(p, live);
-            foreach (uint id in live.Run.Living.ToArray())
+            if (ApplyQueuedDeferredDrops(p, live)) _ = ReleaseLateFinalLootAsync(p, live);
+            bool changed = false;
+            // Settle a pending final roll when its known killer left, when its drop callback already ran, or when no
+            // kill/drop callback was ever observed (an unowned death may emit neither MonsterKilled nor a Kill credit).
+            // Once a kill/drop callback is known, its drop runs later in the same kill chain even if other hooks or
+            // queued projectile work delay it past the grace window, so the deadline must not cut it off.
+            if (live.FinalLootPending)
+            {
+                double killNow = AreaTime(p);
+                bool cancelled = false;
+                lock (live.Checkpoint)
+                {
+                    if (double.IsPositiveInfinity(live.FinalLootDeadline))
+                        live.FinalLootDeadline = killNow + FinalLootGraceSeconds;
+                    var finalKiller = ResolveFinalLootKiller(live, p);
+                    if (!live.FinalLootAwaitingKill && live.FinalLootKillerName is not null)
+                        cancelled = finalKiller is null || finalKiller.Closed || finalKiller.LeavingArea
+                            || !ReferenceEquals(finalKiller.Instance, live.Home ?? p.Instance);
+                    if (!cancelled && live.FinalLootProducerName is not null)
+                    {
+                        var finalProducer = ResolveFinalLootProducer(live, p);
+                        cancelled = finalProducer is null || finalProducer.Closed || finalProducer.LeavingArea
+                            || !ReferenceEquals(finalProducer.Instance, live.Home ?? p.Instance);
+                    }
+                    if (!cancelled && FinalDropCaptured(live, live.FinalLootMonster)) cancelled = true;
+                    if (!cancelled && (live.FinalLootAwaitingKill || live.FinalLootRestored) && killNow >= live.FinalLootDeadline) cancelled = true;
+                    if (cancelled)
+                    {
+                        CancelFinalLoot(live, trackLate: true);
+                        changed = true;
+                    }
+                }
+            }
+            bool readyNow;
+            lock (live.Checkpoint) readyNow = live.Run.Ready && !live.FinalLootPending;
+            if (readyNow)
+            {
+                await Finish(p, live);
+                Keep(p, live);
+                await Publish(p, live);
+                return;
+            }
+            changed |= await FailRuined(p, live);
+            uint[] livingSnapshot;
+            lock (live.Checkpoint) livingSnapshot = [.. live.Run.Living];
+            foreach (uint id in livingSnapshot)
                 if (p.Area.Monsters.TryGetValue(id, out var monster) && (monster.Dead || monster.Life == 0))
-                { live.Run.Killed(id); changed = true; }
+                {
+                    lock (live.Checkpoint)
+                    {
+                        bool wasReady = live.Run.Ready;
+                        bool nowReady = live.Run.Killed(id);
+                        changed = true;
+                        if (!wasReady && nowReady)
+                        {
+                            // Counted the corpse before its queued kill/loot callback: keep the round in Fighting until the
+                            // final roll is captured (TrialDrops may have run before MonsterKilled), or settle it as empty
+                            // when no roll is expected or its callback can never arrive (deadline in TickActive).
+                            if (ExpectLootRoll(p, id) && !FinalDropCaptured(live, id))
+                            {
+                                live.FinalLootMonster = id;
+                                live.FinalLootPending = true;
+                                var credited = KillCreditedOf(live, id);
+                                SetFinalLootKiller(live, credited);
+                                SetFinalLootProducer(live, KillProducerOf(live, id) ?? credited);
+                                live.FinalLootAwaitingKill = credited is null;
+                                live.FinalLootDeadline = AreaTime(p) + FinalLootGraceSeconds;
+                            }
+                            else ClearFinalLoot(live);
+                        }
+                    }
+                }
             double now = AreaTime(p);
             int radius = Radius(p, live);
             foreach (var peer in Challengers(p, live).ToArray())
@@ -1072,31 +1360,157 @@ public sealed partial class UltimatumModule : IModule
             {
                 double seconds = live.LastTick < 0 ? 0 : Math.Max(0, now - live.LastTick);
                 live.LastTick = now;
-                int activeBefore = live.Party.Active.Count();
+                int activeBefore = live.Party.ActiveCount;
                 EscalateMonsters(p, live, now);
                 await TickTrialmaster(p, live.Fight, now);
                 if (p.Paused) { Keep(p, live); return; }
-                live.Run.Objective?.Advance(seconds, Challengers(p, live).Select(peer => peer.Walk.Position(now)));
+                bool objectiveProgressed;
+                lock (live.Checkpoint)
+                {
+                    var before = live.Run.Objective?.State;
+                    live.Run.Objective?.Advance(seconds, Challengers(p, live).Select(peer => peer.Walk.Position(now)));
+                    var after = live.Run.Objective?.State;
+                    objectiveProgressed = before is not null && after is not null && !ReferenceEquals(before, after);
+                }
+                // Mark timed progress dirty without writing per frame; the progress block below flushes it once per
+                // interval, and retirement flushes the latest elapsed/capture progress.
+                if (objectiveProgressed) Keep(p, live, defer: true);
                 if (live.Run.Objective?.State.Kind == UltimatumObjective.Kind.Defense) await Defend(p, live, now);
                 await TickHazards(p, live, now);
-                if (live.Party.Active.Count() != activeBefore) changed = true;
+                if (live.Party.ActiveCount != activeBefore) changed = true;
                 if (!live.CanContinue) { await EndFight(p, live); changed = true; }
                 else if (live.Run.Objective?.Destroyed == true) { await EndFight(p, live, objectiveLost: true); changed = true; }
-                else if (live.Run.Ready) { await Finish(p, live); changed = true; }
+                else if (live.Run.Ready && !live.FinalLootPending) { await Finish(p, live); changed = true; }
                 else if (live.Run.Objective?.Replenishes == true && now >= live.NextRefill)
                 {
                     live.NextRefill = now + 2;
                     if (live.Run.Living.Count <= WavePopulation(p) / 2) await BuildWave(p, live, replenish: true);
                 }
+                // Routine progress writes/broadcasts stay on the quarter-second cadence; a retiring module still
+                // flushes the newest deferred state through Flush(retire:true).
                 if (!changed && now >= live.NextProgress)
                 {
                     live.NextProgress = now + .25;
-                    Keep(p, live); await PublishProgress(p, live);
+                    if (live.Dirty) Keep(p, live);
+                    await PublishProgress(p, live);
                 }
             }
             if (changed) { Keep(p, live); await Publish(p, live); }
         }
         finally { live.Gate.Release(); }
+    }
+
+    // Bounded fallback for a final kill whose kill/loot callback is skipped (minion/totem/trap/mine/unowned kills emit
+    // GameEvents.Kill without MonsterKilled, and an unowned death may not roll loot through TrialDrops at all).
+    const double FinalLootGraceSeconds = 2.0;
+
+    static void ClearFinalLoot(Live live)
+    {
+        live.FinalLootMonster = 0;
+        live.FinalLootPending = false;
+        live.FinalLootAwaitingKill = false;
+        live.FinalLootKiller = null;
+        live.FinalLootKillerName = null;
+        live.FinalLootProducer = null;
+        live.FinalLootProducerName = null;
+        live.FinalLootDeadline = 0;
+        live.FinalLootRestored = false;
+    }
+
+    static void SetFinalLootKiller(Live live, Player? killer)
+    {
+        live.FinalLootKiller = killer;
+        live.FinalLootKillerName = killer is null ? null : CharacterName(killer);
+    }
+
+    static void SetFinalLootProducer(Live live, Player? producer)
+    {
+        if (producer is not null) live.FinalLootProducer = producer;
+        if (live.FinalLootProducer is { } known) live.FinalLootProducerName = CharacterName(known);
+    }
+
+    static Player? ResolveFinalLootKiller(Live live, Player p)
+    {
+        if (live.FinalLootKiller is { } known) return known;
+        if (live.FinalLootKillerName is not { Length: > 0 } name) return null;
+        var killer = (live.Home ?? p.Instance)?.PlayersSnapshot.FirstOrDefault(peer => CharacterName(peer) == name)
+            ?? p.Instance?.PlayersSnapshot.FirstOrDefault(peer => CharacterName(peer) == name);
+        if (killer is not null) live.FinalLootKiller = killer;
+        return killer;
+    }
+
+    static Player? ResolveFinalLootProducer(Live live, Player p)
+    {
+        if (live.FinalLootProducer is { } known) return known;
+        if (live.FinalLootProducerName is not { Length: > 0 } name) return null;
+        var producer = (live.Home ?? p.Instance)?.PlayersSnapshot.FirstOrDefault(peer => CharacterName(peer) == name)
+            ?? p.Instance?.PlayersSnapshot.FirstOrDefault(peer => CharacterName(peer) == name);
+        if (producer is not null) live.FinalLootProducer = producer;
+        return producer;
+    }
+
+    // Caller holds Checkpoint. A settled pending roll with no captured drop stays eligible for one late altar payout.
+    static void CancelFinalLoot(Live live, bool trackLate)
+    {
+        if (trackLate && live.FinalLootPending && live.FinalLootMonster is uint id && id != 0)
+        {
+            lock (live.HeldLoot)
+                if (!live.DropCaptured.Contains(id)) live.LateFinalLoot.Add(id);
+        }
+        ClearFinalLoot(live);
+    }
+
+    static bool FinalDropCaptured(Live live, uint monsterId)
+    {
+        lock (live.Checkpoint)
+            lock (live.HeldLoot) return live.DropCaptured.Contains(monsterId);
+    }
+
+    static Player? KillCreditedOf(Live live, uint monsterId)
+    {
+        lock (live.Checkpoint)
+            lock (live.HeldLoot) return live.KillCredited.GetValueOrDefault(monsterId);
+    }
+
+    static Player? KillProducerOf(Live live, uint monsterId)
+    {
+        lock (live.Checkpoint)
+            lock (live.HeldLoot) return live.KillProducers.GetValueOrDefault(monsterId);
+    }
+
+    // GameEvents.Kill runs for indirect kills too (minion/totem/trap/mine), before their queued loot roll. Recording
+    // the credited player lets a tick-first final corpse name its killer so only that player's departure cancels it.
+    void CreditKill(KillContext kill)
+    {
+        uint id = kill.Monster.ObjectId;
+        if (Of(kill.Player) is not { } live || !live.Members.ContainsKey(id)) return;
+        lock (live.Checkpoint)
+        {
+            lock (live.HeldLoot)
+            {
+                live.KillCredited[id] = kill.Player;
+                live.KillProducers[id] = kill.Producer ?? kill.Player;
+            }
+            // The area tick may have counted a corpse before its Kill credit arrived (indirect/deferred paths): name
+            // the killer now so only that player's departure cancels the pending final roll.
+            if (live.FinalLootPending && live.FinalLootMonster == id)
+            {
+                if (live.FinalLootKiller is null) SetFinalLootKiller(live, kill.Player);
+                SetFinalLootProducer(live, kill.Producer ?? kill.Player);
+                live.FinalLootAwaitingKill = false;
+                live.FinalLootDeadline = AreaTime(kill.Player) + FinalLootGraceSeconds;
+            }
+        }
+    }
+
+    static bool ExpectLootRoll(Player p, uint id)
+    {
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return false;
+        var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
+        if (body is null) return false;
+        if (global::Game.MonsterGivesNoItems(body)) return false;
+        if (global::Game.MapModsOf(p)?.Get(Stat.MapMonsterNoDrops) > 0) return false;
+        return GameEvents.AllowsLoot(p);
     }
 
     async Task Killed(MonsterKill kill)
@@ -1105,20 +1519,77 @@ public sealed partial class UltimatumModule : IModule
         await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current != UltimatumRun.Stage.Fighting || !live.Run.Living.Contains(kill.Monster.ObjectId)) return;
-            bool finished = live.Run.Killed(kill.Monster.ObjectId);
-            if (!finished) await RaiseGraveyard(kill, live);
-            if (finished) await Finish(kill.Player, live);
+            uint id = kill.Monster.ObjectId;
+            bool pendingAwaiting, expectRoll, finished, enteredFinal;
+            lock (live.Checkpoint)
+            {
+                if (live.Run.Current != UltimatumRun.Stage.Fighting) return;
+                pendingAwaiting = live.FinalLootPending && live.FinalLootAwaitingKill && live.FinalLootMonster == id;
+                expectRoll = pendingAwaiting && ExpectLootRoll(kill.Player, id) && !FinalDropCaptured(live, id);
+                if (pendingAwaiting && expectRoll)
+                {
+                    live.FinalLootAwaitingKill = false;
+                    SetFinalLootKiller(live, kill.Player);
+                    SetFinalLootProducer(live, kill.Producer ?? kill.Player);
+                    live.FinalLootDeadline = AreaTime(kill.Player) + FinalLootGraceSeconds;
+                }
+                else if (pendingAwaiting)
+                {
+                    CancelFinalLoot(live, trackLate: false);
+                }
+                finished = false; enteredFinal = false;
+                if (!pendingAwaiting)
+                {
+                    if (!live.Run.Living.Contains(id)) return;
+                    finished = live.Run.Killed(id);
+                    if (finished && ExpectLootRoll(kill.Player, id) && !FinalDropCaptured(live, id))
+                    {
+                        // The kill notification runs before DropLoot (Combat) or the queued projectile loot commit.
+                        // Keep the round in Fighting until TrialDrops has accepted that final monster's drops.
+                        live.FinalLootMonster = id;
+                        live.FinalLootPending = true;
+                        live.FinalLootAwaitingKill = false;
+                        SetFinalLootKiller(live, kill.Player);
+                        SetFinalLootProducer(live, kill.Producer ?? kill.Player);
+                        live.FinalLootDeadline = AreaTime(kill.Player) + FinalLootGraceSeconds;
+                        enteredFinal = true;
+                    }
+                    else if (finished) ClearFinalLoot(live);
+                }
+            }
+            if (pendingAwaiting)
+            {
+                if (expectRoll)
+                {
+                    Keep(kill.Player, live, defer: true);
+                    return;
+                }
+                await Finish(kill.Player, live);
+                Keep(kill.Player, live);
+                await Publish(kill.Player, live);
+                return;
+            }
+            if (!finished)
+            {
+                Keep(kill.Player, live, defer: true);
+                await RaiseGraveyard(kill, live);
+                return;
+            }
+            if (enteredFinal)
+            {
+                Keep(kill.Player, live, defer: true);
+                return;
+            }
+            await Finish(kill.Player, live);
             Keep(kill.Player, live);
-            if (finished) await Publish(kill.Player, live);
-            else await PublishProgress(kill.Player, live);
+            await Publish(kill.Player, live);
         }
         finally { live.Gate.Release(); }
     }
 
     async Task Finish(Player p, Live live)
     {
-        if (!live.Run.Ready) return;
+        if (!live.Run.Ready || live.FinalLootPending) return;
         bool defeatedTrialmaster = live.Run.BossRound;
         await ForfeitMissing(p, live);
         if (!live.CanContinue)
@@ -1133,29 +1604,41 @@ public sealed partial class UltimatumModule : IModule
             await EndFight(p, live, fightersRemoved: true);
             return;
         }
-        if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
-        if (live.Inscription is null)
-            live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
-                < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
         var challengers = Challengers(p, live).ToArray();
         string[]? winners = null;
-        if (live.Run.Current == UltimatumRun.Stage.Complete)
+        bool completedAll;
+        lock (live.Checkpoint)
         {
-            // Bank every winner and persist before any network output so a disconnect cannot lose earned rewards.
-            Keep(p, live);
-            winners = live.Party.Active.Select(member => member.Name).ToArray();
+            if (!live.Run.Finish(live.Preview, live.Encounter, OfferRules(p))) return;
+            if (live.Inscription is null)
+                live.Party.Bank(name => new Random(RewardSeed(live.Run.Seed, name, live.Run.Completed)).Next(100)
+                    < Math.Clamp(S(p, "map_ultimatum_reward_duplicated_chance_%"), 0, 100));
+            lock (live.HeldLoot)
+            {
+                if (live.HeldLoot.Count > 0)
+                {
+                    live.PendingPayout.AddRange(live.HeldLoot);
+                    live.HeldLoot.Clear();
+                }
+            }
+            completedAll = live.Run.Current == UltimatumRun.Stage.Complete;
+            if (completedAll) winners = live.Party.Active.Select(member => member.Name).ToArray();
         }
-        else
+        if (!completedAll)
         {
             BeginDecision(live);
             foreach (var peer in challengers)
             {
-                var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), live.Run.Completed + 1));
-                if (Reward(peer, live.Level, live.Run.Completed + 1, rng, Owner(peer, live)) is { } next)
+                int nextRound;
+                lock (live.Checkpoint) nextRound = live.Run.Completed + 1;
+                var rng = new Random(RewardSeed(live.Run.Seed, CharacterName(peer), nextRound));
+                if (Reward(peer, live.Level, nextRound, rng, Owner(peer, live)) is { } next)
                     live.Party.Preview(CharacterName(peer), CharacterSaves.ToSaved(next));
             }
-            Keep(p, live);
         }
+        // Persist victory, banked rewards and the pending held-loot payout before any output or ground placement.
+        Keep(p, live);
+        await ReleaseHeldLoot(p, live);
         foreach (var peer in Clients(p))
         {
             try
@@ -1193,10 +1676,17 @@ public sealed partial class UltimatumModule : IModule
         ClearTotemEffects(p, live);
         ClearDaemonEffects(p);
         await ClearTrialmaster(p, live.Fight);
-        foreach (var blood in live.BladeBlood) await RemoveShared(blood.Art, "Ultimatum blood ground ended");
-        live.BladeBlood.Clear(); live.DaemonCasts.Clear();
+        List<BladeGround> bloods;
+        lock (live.Checkpoint) bloods = [.. live.BladeBlood];
+        foreach (var blood in bloods) await RemoveShared(blood.Art, "Ultimatum blood ground ended");
+        uint[] members;
+        lock (live.Checkpoint)
+        {
+            live.BladeBlood.Clear(); live.DaemonCasts.Clear();
+            members = [.. live.Members.Keys];
+        }
         var removed = new List<uint>();
-        foreach (uint id in live.Members.Keys)
+        foreach (uint id in members)
         {
             var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
             if (body is null || body.Dead || body.Life == 0) continue;
@@ -1212,11 +1702,14 @@ public sealed partial class UltimatumModule : IModule
             p.Instance.World.MonsterOrigins.TryRemove(id, out _);
             removed.Add(id);
         }
-        live.Contacts.Clear();
-        live.Hazards.Clear();
-        live.Totems.Clear(); live.TotemEffects.Clear();
-        live.Daemons.Clear(); live.DaemonNext.Clear();
-        live.Raised.Clear(); live.Births.Clear();
+        lock (live.Checkpoint)
+        {
+            live.Contacts.Clear();
+            live.Hazards.Clear();
+            live.Totems.Clear(); live.TotemEffects.Clear();
+            live.Daemons.Clear(); live.DaemonNext.Clear();
+            live.Raised.Clear(); live.Births.Clear();
+        }
         if (removed.Count > 0) p.Area.MonstersVersion++;
         foreach (uint id in removed) await RemoveShared(id, "Ultimatum ended");
 
@@ -1231,9 +1724,19 @@ public sealed partial class UltimatumModule : IModule
     {
         // Disconnect can reject output; the forfeiture is authoritative before any cleanup packet is awaited.
         live.BossTransferPlayer = null;
-        live.Run.Fail();
-        var active = live.Party.Active.ToArray();
-        foreach (var member in active) live.Party.Fail(member.Name);
+        UltimatumParty.Member[] active;
+        lock (live.Checkpoint)
+        {
+            CancelFinalLoot(live, trackLate: true);
+            lock (live.HeldLoot)
+            {
+                live.HeldLoot.Clear();
+                live.PendingPayout.Clear();
+            }
+            live.Run.Fail();
+            active = live.Party.Active.ToArray();
+            foreach (var member in active) live.Party.Fail(member.Name);
+        }
         Keep(p, live);
         if (objectiveLost)
             await Task.WhenAll(active.Select(member => TrialResult(p, member.Name, won: false)));
@@ -1255,17 +1758,23 @@ public sealed partial class UltimatumModule : IModule
         {
             // A hazard can report death while the trial tick owns Gate. Its area frame commits the forfeiture;
             // the tick then cleans up without clearing a hazard collection during its own enumeration.
-            if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting
-                && live.Party.Fail(CharacterName(p)))
+            bool failed;
+            lock (live.Checkpoint)
+                failed = live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting
+                    && live.Party.Fail(CharacterName(p));
+            if (failed)
             { ClearPlayerEffects(p); Keep(p, live); _ = TrialResult(p, CharacterName(p), won: false); }
             return;
         }
         if (!deferIfBusy) await live.Gate.WaitAsync();
         try
         {
-            if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting)) return;
             string name = CharacterName(p);
-            if (!live.Party.Fail(name)) return;
+            lock (live.Checkpoint)
+            {
+                if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building or UltimatumRun.Stage.Fighting)
+                    || !live.Party.Fail(name)) return;
+            }
             Keep(p, live);
             if (live.Run.Current == UltimatumRun.Stage.Fighting || live.Run.Completed > 0)
                 await TrialResult(p, name, won: false);
@@ -1293,7 +1802,7 @@ public sealed partial class UltimatumModule : IModule
         // A spectator must not inherit an active player's countdown or modifiers.
         if (stage == ClosedStage)
             return InstanceUltimatum.Choices(stage, 0, 0, 0, (byte)live.Run.Limit, false, byte.MaxValue, [], []);
-        byte players = (byte)live.Party.Active.Count();
+        byte players = (byte)live.Party.ActiveCount;
         bool choosing = live.Run.Current == UltimatumRun.Stage.Choosing;
         // ClientUltimatum clears 0x16f's timer (+0x1fc) on combat entry. It is a vote deadline.
         float remaining = choosing && players > 1 ? (float)live.Decision.Remaining : 0;
@@ -1489,7 +1998,8 @@ public sealed partial class UltimatumModule : IModule
     void Describe(Player p, JsonObject state)
     {
         if (Of(p) is not { } live) return;
-        var saved = live.Snapshot;
+        Kept saved;
+        lock (live.Checkpoint) saved = live.Dirty ? BuildSnapshot(live) : live.Snapshot;
         state["ultimatum"] = JsonSerializer.SerializeToNode(new
         {
             owner = saved.Owner, x = saved.X, y = saved.Y, stage = saved.Run.Stage.ToString(),

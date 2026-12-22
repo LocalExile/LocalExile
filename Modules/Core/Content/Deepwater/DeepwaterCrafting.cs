@@ -151,8 +151,11 @@ public static class DeepwaterCrafting
         return (((baseCost * classMul) / 100) * levelMul) / 100;
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     // ---- inventory 105 / 106 validation & C→S 0x010f quick-move ----
 
@@ -1063,7 +1066,8 @@ public static class DeepwaterCrafting
             $"0x02bb GhostflameCraftingOutput 0x{vat.Id:x} at ({vat.X}, {vat.Y}), has_item {(vat.Copy is not null ? 1 : 0)}, open {vat.OpenAttempts}, take {vat.TakeState}"))
             return;
         await global::Game.SendWorldRecord(modPlayer, vat.Id, InstanceProtocol.EnterWakeZone(vat.Id));
-        if (info.Blocking) player.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
     }
 
     static async Task RecreateVat(Player player, Vat vat, uint oldId)
@@ -1078,6 +1082,7 @@ public static class DeepwaterCrafting
         });
         if (VatInfo is { Blocking: true } info)
             foreach (var member in members)
-                member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest);
+                member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
     }
 }

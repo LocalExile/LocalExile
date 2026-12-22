@@ -1,4 +1,5 @@
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -107,7 +108,9 @@ public static partial class Game
     public static void SpreadPoisonOnKill(KillContext kill)
     {
         var player = kill.Player;
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill) return;
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !kill.PlayerKill || player.PlayerLife == 0) return;
+        double now = ProjectileWorldTime(player);
+        if (kill.Monster.Poisons.StacksAtDeath(now) == 0) return;
         var sources = StatSourceValues(player);
         bool bino = sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyEnemiesOnKill) > 0;
         bool masterToxicist = !ChestExplosions.TryGetValue(kill.Monster, out _)
@@ -115,8 +118,7 @@ public static partial class Game
             && AnyFlaskEffect(player);
         if (!bino && !masterToxicist) return;
         bool regenerates = bino && sources.GetValueOrDefault(Stat.UniqueSpreadPoisonToNearbyAlliesAs200LifeRegenerationPerSecondOnKill) > 0;
-        if (player.PlayerLife == 0) return;
-        SpreadPoisonFromKill(player, kill.Monster, kill.At, ProjectileWorldTime(player),
+        SpreadPoisonFromKill(player, kill.Monster, kill.At, now,
             bino, regenerates, name => sources.GetValueOrDefault(name), playerInflicted: true, masterToxicist, sources);
     }
 
@@ -128,9 +130,11 @@ public static partial class Game
         double seconds = SpreadPoisonSeconds(stats);
         int spread = 0;
         IReadOnlyDictionary<uint, int>? chillPlayerStats = null;
-        foreach (var (mid, m) in player.Area.Monsters)
+        // The grid includes the receiver's body. Keep the precise centre/edge test below for each source.
+        int radius = bino || regenerates ? PoisonSpreadRadius : DuringFlaskSpreadRadius;
+        foreach (var (mid, m) in player.Area.MonstersNear(at, radius, now))
         {
-            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile) continue;
+            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || m.NonTargetable || !m.Hostile) continue;
             int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
             if (Dist(m.Walk.Position(now), at) > reach) continue;
             if (CannotBePoisoned(m.Effects)) continue;
@@ -155,7 +159,7 @@ public static partial class Game
         if (playerInflicted && spread > 0) ReservationPoisonLocked(player, now);
         if (regenerates)
         {
-            foreach (var ally in player.Area.Monsters.Values)
+            foreach (var (_, ally) in player.Area.MonstersNear(at, PoisonSpreadRadius, now))
                 if (ally is { Hostile: false, Dead: false, Life: > 0 }
                     && Dist(ally.Walk.Position(now), at) <= PoisonSpreadRadius)
                     AllySpreadPoisonRegenerations.GetValue(ally, _ => new()).Grant(now, seconds, trackRecovery: true);
@@ -163,7 +167,7 @@ public static partial class Game
                 SpreadPoisonRegenerationOf(player).Grant(AreaTime(player), seconds);
         }
         PresentStats(player);
-        Console.WriteLine($"[gateway] poison spread to {spread} enemies ({dps:0} dps, {seconds:0.0} s)");
+        if (ServerTrace.Skills) Console.WriteLine($"[gateway] poison spread to {spread} enemies ({dps:0} dps, {seconds:0.0} s)");
         if (!regenerates) return;
         // Another player's grant is theirs, on their clock; their Stats phase presents it.
         foreach (var peer in player.Instance?.Presence.PlayersExcept(player.Id) ?? [])

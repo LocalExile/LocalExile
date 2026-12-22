@@ -305,6 +305,7 @@ public static partial class AtlasAnomalies
         // A new Anomaly never inherits the saved state of an earlier one.
         var stash = PersonalStashOf(player);
         stash.ChangeModuleData(OfferKey(anomaly.UnlockLqf), _ => "");
+        stash.ChangeModuleData(OfferVersionKey(anomaly.UnlockLqf), _ => "");
         if (anomaly.AreaId == VentorsStrongboxArea) ResetVentorsBox(stash);
         if (anomaly.AreaId is NamelessSeerArea or VaalTraderArea)
             stash.ChangeModuleData(GiftDiscovery(anomaly.UnlockLqf), _ => Guid.NewGuid().ToString("N"));

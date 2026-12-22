@@ -49,7 +49,9 @@ public static partial class Game
     /// <summary>The charm's "X% chance to gain Phasing for 4 seconds on Kill": one roll per kill.</summary>
     public static void GainPhasingOnKill(Player player)
     {
-        int chance = StatSourceValues(player).GetValueOrDefault(Stat.PhasingFor4SecondsOnKillPct);
+        // The raw Sources snapshot follows gear changes before the next Stats phase. The final
+        // graph can still contain the old charm, or a derived stat supplied by a mod.
+        int chance = RawStatSourceValues(player).GetValueOrDefault(Stat.PhasingFor4SecondsOnKillPct);
         if (chance <= 0 || AreaRng(player).Next(100) >= Math.Min(100, chance)) return;
         GainPhasing(player, 4);
         Console.WriteLine($"[gateway] phasing on kill: {chance}% -> 4 seconds (until {player.PhasingUntil:0.###})");

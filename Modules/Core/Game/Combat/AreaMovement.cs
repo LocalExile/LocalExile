@@ -16,6 +16,7 @@ public static partial class Game
     sealed class AreaWalkState
     {
         public double SteppedTo = double.NaN;
+        public readonly WalkingBodies Sample = new();
         public readonly Dictionary<uint, PlayerWalk> Walks = [];
         public readonly Dictionary<uint, TotemState.Totem> MovingTotems = [];
         public readonly Dictionary<uint, (SpawnedMonster M, Player Target)> Chases = [];
@@ -26,6 +27,71 @@ public static partial class Game
         public readonly List<(double At, (int X, int Y) Cell)> StepScratch = [];
     }
     static readonly ConditionalWeakTable<InstanceWorld, AreaWalkState> AreaWalks = new();
+
+    // The wake transition stops a walk. A script can still teleport a sleeping actor, change
+    // its collision policy or issue a new walk. Check those inputs when gathering the awake
+    // list, so neither the step loop nor each AI pass needs to find the sleepers again.
+    sealed class WalkingBodies
+    {
+        public readonly List<(uint Id, SpawnedMonster Monster)> Living = [], Changing = [];
+        readonly List<(uint Id, (int X, int Y) At, int Size, bool Phasing, bool Blocking, bool Allied)> resting = [];
+        public object Revision = new();
+        public long Frame = -1;
+        public int Version = -1;
+        public long MotionRevision = -1;
+        public int DeadRevision = -1;
+        int live, asleep;
+        bool changed;
+
+        public void Begin(GameArea area)
+        {
+            live = asleep = 0;
+            Changing.Clear();
+            changed = Version != area.MonstersVersion
+                || MotionRevision != area.MonsterMotionRevision
+                || DeadRevision != area.DeadMonstersRevision;
+            Version = area.MonstersVersion;
+            MotionRevision = area.MonsterMotionRevision;
+            DeadRevision = area.DeadMonstersRevision;
+            Frame = area.Frame;
+        }
+
+        public void Observe(Player first, uint id, SpawnedMonster m, double from)
+        {
+            if (m.Dead || m.Life == 0) return;
+            if (live == Living.Count || Living[live].Id != id || !ReferenceEquals(Living[live].Monster, m))
+            {
+                changed = true;
+                if (live == Living.Count) Living.Add((id, m));
+                else Living[live] = (id, m);
+                if (!ClientEntityGrid.Lists(first, id)) ClientEntityGrid.Stepped(first, id, m.Walk.Position(from));
+            }
+            live++;
+            var walk = m.Walk;
+            if (!m.Asleep || !walk.Reached || walk.ArrivesAt > from || m.ClientActionWalkStop is not null || ServerTrace.Sync)
+            {
+                Changing.Add((id, m));
+                return;
+            }
+            var body = (id, walk.Position(from), LivingCollision.Size(m),
+                LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m),
+                LivingCollision.Blocks(m), LivingCollision.PlayerPassesThrough(m));
+            if (asleep == resting.Count || resting[asleep] != body)
+            {
+                changed = true;
+                if (asleep == resting.Count) resting.Add(body);
+                else resting[asleep] = body;
+            }
+            asleep++;
+        }
+
+        public void End()
+        {
+            if (changed || live != Living.Count || asleep != resting.Count) Revision = new();
+            if (live < Living.Count) Living.RemoveRange(live, Living.Count - live);
+            if (asleep < resting.Count) resting.RemoveRange(asleep, resting.Count - asleep);
+        }
+    }
 
     /// <summary>Whether this connection's area steps its walkers itself: an instance whose frames run, with a lockstep
     /// player in it (an area of predictive clients only keeps their own time-ordered pass).</summary>
@@ -43,18 +109,55 @@ public static partial class Game
     public static bool PlaceWalkers(Player[] players, double now, AreaGrid grid)
     {
         bool moved = false;
-        var living = players[0].Area.SyncLivingMonsters();
-        for (int i = 0; i < living.Count; i++)
+        var area = players[0].Area;
+        var zones = area.Zones;
+        long revisionBefore = grid.Revision;
+        var members = Roster(area).Members;
+        var activity = Activities.GetOrCreateValue(area);
+        activity.Contagions.Clear();
+        activity.Drains.Clear();
+        activity.HitTargets.Clear();
+        for (int i = 0; i < members.Count; i++)
         {
-            var (id, m) = living[i];
-            moved |= grid.Set(new(id), m.Walk.Position(now), m.StopRange);
+            var (id, m, _, _) = members[i];
+            // Direct and spread applications can arrive between AI and movement. Observe them
+            // here while stamping the area's grid, including a final expired buff to remove.
+            activity.ObserveDots(id, m);
+            if (!m.Dead && m.Life > 0)
+            {
+                EntityId entity = new(id);
+                var at = m.Walk.Position(now);
+                int body = m.StopRange;
+                int zoneRadius = Math.Max(body, LivingCollision.Size(m));
+                bool hadOld = grid.TryGet(entity, out var oldAt, out _);
+                if (grid.Set(entity, at, body))
+                {
+                    moved = true;
+                    if (hadOld) zones.NoteMoved(oldAt, at, zoneRadius);
+                    else zones.NoteMoved(at.X, at.Y, zoneRadius);
+                }
+            }
         }
         for (int i = 0; i < players.Length; i++)
         {
             var p = players[i];
-            if (p.Connection.PlayerSent) moved |= grid.Set(new(p.Id), p.Walk.Position(now));
+            if (p.Connection.PlayerSent)
+            {
+                EntityId entity = new(p.Id);
+                var at = p.Walk.Position(now);
+                bool hadOld = grid.TryGet(entity, out var oldAt, out _);
+                if (grid.Set(entity, at))
+                {
+                    moved = true;
+                    if (hadOld) zones.NoteMoved(oldAt, at, LivingCollision.PlayerSize);
+                    else zones.NoteMoved(at.X, at.Y, LivingCollision.PlayerSize);
+                }
+            }
         }
-        return grid.EndPass() | moved;
+        // Keep both endpoints of the previous simulation tick, including quantisation.
+        bool removed = grid.EndPass(now - 0.034);
+        zones.TrackGridPass(revisionBefore, removed);
+        return removed | moved;
     }
 
     public static void StepAreaWalkers(Player player, double now)
@@ -82,14 +185,30 @@ public static partial class Game
             if (players[i].HasCorpses) anyCorpses = true;
         }
         var first = players[0];
-        var living = first.Area.SyncLivingMonsters();
+        var sample = state.Sample;
+        if (sample.Frame != first.Area.Frame
+            || sample.Version != first.Area.MonstersVersion
+            || sample.MotionRevision != first.Area.MonsterMotionRevision
+            || sample.DeadRevision != first.Area.DeadMonstersRevision
+            || !first.Area.Driven)
+        {
+            sample.Begin(first.Area);
+            foreach (var (id, monster, _, _) in Roster(first.Area).Members) sample.Observe(first, id, monster, from);
+            sample.End();
+        }
         var walks = state.Walks;
         walks.Clear();
-        for (int i = 0; i < living.Count; i++)
+        var chases = state.Chases;
+        chases.Clear();
+        foreach (var (id, m) in sample.Changing)
         {
-            var (id, m) = living[i];
-            if (!ClientEntityGrid.Lists(first, id)) ClientEntityGrid.Stepped(first, id, m.Walk.Position(from));
-            if (LivingCollision.StepsWithBodies(m)) walks[id] = m.Walk;
+            var walk = m.Walk;
+            bool chasing = m.ClientChase is not null && m.Target is { } target && ContainsPlayer(players, target) && WalkUpOpen(target, m);
+            if (chasing) chases[id] = (m, m.Target!);
+            // Resting bodies still block. Only an unfinished path, a pending stop or a walk-up
+            // needs a turn. A step already in progress must finish even if a script set Asleep.
+            if ((chasing || walk.ArrivesAt > from || !walk.Reached || m.ClientActionWalkStop is not null || ServerTrace.Sync)
+                && LivingCollision.StepsWithBodies(m)) walks[id] = walk;
         }
         if (anyCorpses)
         {
@@ -121,7 +240,7 @@ public static partial class Game
         }
         try
         {
-            StepAreaFrames(first, players, state, living, anyCorpses, from, now, Program.FrameMs / 1000d);
+            StepAreaFrames(first, players, state, anyCorpses, from, now, Program.FrameMs / 1000d);
         }
         finally
         {
@@ -140,18 +259,11 @@ public static partial class Game
     }
 
     static void StepAreaFrames(Player first, Player[] players, AreaWalkState state,
-        List<(uint Id, SpawnedMonster Monster)> living, bool anyCorpses,
+        bool anyCorpses,
         double from, double to, double length)
     {
         var walks = state.Walks;
         var chases = state.Chases;
-        chases.Clear();
-        for (int i = 0; i < living.Count; i++)
-        {
-            var (id, m) = living[i];
-            if (m.Target is { } target && ContainsPlayer(players, target) && WalkUpOpen(target, m))
-                chases[id] = (m, target);
-        }
         var attacks = state.Attacks;
         attacks.Clear();
         for (int i = 0; i < players.Length; i++)
@@ -178,7 +290,7 @@ public static partial class Game
         turn.Clear();
         for (int i = 0; i < order.Count; i++) turn[order[i]] = i;
         var bodies = state.Bodies;
-        bodies.Reset(first, players, living, state.MovingTotems, anyCorpses, from);
+        bodies.Reset(first, players, state.Sample, state.MovingTotems, anyCorpses, from);
         var stepScratch = state.StepScratch;
         var world = first.Instance.World;
         world.AreaBodies = bodies.For;
@@ -338,7 +450,8 @@ public static partial class Game
             ClientEntityGrid.Stepped(first, id, cell);
             return true;
         }
-        bool body = ClientPathfinder.ObjectBlocks(bodies.For(id), cell.X, cell.Y, walk.Size + 1, walk.Size + 4);
+        bool body = ClientPathfinder.ObjectBlocks(walk.OrderBodies?.Invoke() ?? bodies.For(id), cell.X, cell.Y,
+            walk.Size + 1, walk.Size + 4);
         if (body && !walk.WalksThrough && !walk.Slides)
         {
             walk.StopAt(at);
@@ -360,13 +473,108 @@ public static partial class Game
         readonly Dictionary<uint, int> index = [], playerIndex = [];
         readonly List<IReadOnlyList<ClientPathfinder.Blocker>?> currentViews = [], playerViews = [];
         readonly HashSet<uint> passThrough = [], playerIds = [];
-        IReadOnlyList<ClientPathfinder.Blocker>? lastStationary, lastPlayerStationary;
-        int lastStationaryCount = -1, lastPlayerStationaryCount = -1;
+        IReadOnlyList<ClientPathfinder.Blocker>? lastStationary, lastPlayerStationary, lastPhasing;
+        int lastStationaryCount = -1, lastPlayerStationaryCount = -1, lastPhasingCount = -1;
         bool separatePlayerView;
+        // Per-player views for co-op players whose stationary blockers differ from first's (e.g., different quest/league flags).
+        readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViews = [];
+        readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViewPool = [];
+        readonly Dictionary<uint, (IReadOnlyList<ClientPathfinder.Blocker> Peer, IReadOnlyList<ClientPathfinder.Blocker> First, bool Same)> peerSameCache = [];
+        // When respawns, co-op or a changed collision policy make a snapshot
+        // ambiguous, use the complete construction below. Otherwise update only displaced slots.
+        readonly List<(uint Id, bool Blocks, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> slots = [];
+        readonly List<(uint Id, SpawnedMonster Monster, bool Allied, int Size, int Slot, int PlayerSlot)> corpseSlots = [];
+        readonly List<(uint Id, SpawnedMonster Monster, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> dormantSlots = [];
+        readonly Dictionary<uint, IReadOnlyList<ClientPathfinder.Blocker>> phasing = [];
+        uint solo;
+        object? revision;
+        int dormantVersion = -1;
+        int dormantCount = -1;
 
-        public void Reset(Player first, Player[] players, List<(uint Id, SpawnedMonster Monster)> living,
+        bool TryRefresh(Player first, List<(uint Id, SpawnedMonster Monster)> living, double now)
+        {
+            if (solo != first.Id || slots.Count != living.Count
+                || dormantVersion != first.Area.DormantMonsters.Version || dormantCount != first.Area.DormantMonsters.Count
+                || dormantSlots.Count != dormantCount
+                || first.KeptCorpseIds.Count != corpseSlots.Count
+                || !ReferenceEquals(first.StationaryBlockers, lastStationary)
+                || first.StationaryBlockers.Count != lastStationaryCount
+                || !ReferenceEquals(first.PlayerStationaryBlockers, separatePlayerView ? lastPlayerStationary : lastStationary)
+                || (separatePlayerView && first.PlayerStationaryBlockers.Count != lastPlayerStationaryCount)
+                || (first.IsPhasing && (!ReferenceEquals(first.PhasingBlockers, lastPhasing) || first.PhasingBlockers.Count != lastPhasingCount))
+                || first.IsPhasing != passThrough.Contains(first.Id)) return false;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                var (id, m) = living[i];
+                var slot = slots[i];
+                if (id != slot.Id || slot.Blocks != LivingCollision.Blocks(m)
+                    || slot.Phases != (LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m))
+                    || slot.Allied != LivingCollision.PlayerPassesThrough(m) || slot.Size != LivingCollision.Size(m))
+                    return false;
+                if (!slot.Blocks) continue;
+                var at = m.Walk.Position(now);
+                var old = current[slot.Slot];
+                if (at.X == old.X && at.Y == old.Y) continue;
+                current.Replace(slot.Slot, new(at.X, at.Y, slot.Size));
+                if (slot.PlayerSlot >= 0) playerCurrent.Replace(slot.PlayerSlot, new(at.X, at.Y, slot.Size));
+            }
+            for (int i = 0; i < corpseSlots.Count; i++)
+            {
+                var c = corpseSlots[i];
+                if (!first.Area.Monsters.TryGetValue(c.Id, out var live) || !ReferenceEquals(live, c.Monster)
+                    || !first.CorpseWalks(c.Id, c.Monster)
+                    || c.Allied != LivingCollision.PlayerPassesThrough(c.Monster)) return false;
+                var body = first.MonsterBody(c.Id, c.Monster, now);
+                if (body is not { } b)
+                {
+                    if (c.Slot >= 0) return false;
+                    continue;
+                }
+                if (c.Slot < 0 || b.Size != c.Size) return false;
+                var old = current[c.Slot];
+                if (b.X != old.X || b.Y != old.Y)
+                {
+                    current.Replace(c.Slot, b);
+                    if (c.PlayerSlot >= 0) playerCurrent.Replace(c.PlayerSlot, b);
+                }
+            }
+            for (int i = 0; i < dormantSlots.Count; i++)
+            {
+                var d = dormantSlots[i];
+                if (!first.Area.DormantMonsters.TryGetValue(d.Id, out var live) || !ReferenceEquals(live, d.Monster)
+                    || d.Phases != (LivingCollision.StepsWithBodies(d.Monster) && LivingCollision.Phases(d.Monster))
+                    || d.Allied != LivingCollision.PlayerPassesThrough(d.Monster))
+                    return false;
+                var body = first.MonsterBody(d.Id, d.Monster, now);
+                if (body is not { } b)
+                {
+                    if (d.Slot >= 0) return false;
+                    continue;
+                }
+                if (d.Slot < 0 || b.Size != d.Size) return false;
+                var old = current[d.Slot];
+                if (b.X != old.X || b.Y != old.Y)
+                {
+                    current.Replace(d.Slot, b);
+                    if (d.PlayerSlot >= 0) playerCurrent.Replace(d.PlayerSlot, b);
+                }
+            }
+            var playerAt = first.Walk.Position(now);
+            Move(first.Id, playerAt.X, playerAt.Y);
+            return true;
+        }
+
+        public void Reset(Player first, Player[] players, WalkingBodies sample,
             IReadOnlyDictionary<uint, TotemState.Totem> movingTotems, bool anyCorpses, double now)
         {
+            bool simple = players.Length == 1 && first.Connection.PlayerSent && first.PlayerLife > 0
+                && movingTotems.Count == 0;
+            if (simple && revision == sample.Revision && TryRefresh(first, sample.Changing, now)) return;
+            var living = sample.Living;
+            revision = null;
+            slots.Clear();
+            corpseSlots.Clear();
+            dormantSlots.Clear();
             var stationary = first.StationaryBlockers;
             var playerStationary = first.PlayerStationaryBlockers;
             if (!ReferenceEquals(stationary, lastStationary) || stationary.Count != lastStationaryCount)
@@ -392,6 +600,10 @@ public static partial class Game
             if (playerIndex.Count > 0) playerIndex.Clear();
             playerIds.Clear();
             passThrough.Clear();
+            phasing.Clear();
+            if (peerPlayerViews.Count > 0) peerPlayerViews.Clear();
+            lastPhasing = first.PhasingBlockers;
+            lastPhasingCount = lastPhasing.Count;
 
             void PromoteToSeparatePlayerView()
             {
@@ -412,7 +624,7 @@ public static partial class Game
                 var p = players[i];
                 if (!p.Connection.PlayerSent || p.PlayerLife == 0) continue;
                 playerIds.Add(p.Id);
-                if (p.IsPhasing) { passThrough.Add(p.Id); continue; }
+                if (p.IsPhasing) { passThrough.Add(p.Id); phasing[p.Id] = p.PhasingBlockers; continue; }
                 var at = p.Walk.Position(now);
                 ClientPathfinder.Blocker body = new(at.X, at.Y, LivingCollision.PlayerSize);
                 index[p.Id] = current.Add(body);
@@ -451,20 +663,38 @@ public static partial class Game
                     if (!p.HasCorpses) continue;
                     foreach (uint id in p.KeptCorpseIds)
                     {
-                        if (index.ContainsKey(id)) continue;
-                        if (!first.Area.Monsters.TryGetValue(id, out var m)) continue;
+                        if (index.ContainsKey(id))
+                        {
+                            if (simple) simple = false;
+                            continue;
+                        }
+                        if (!first.Area.Monsters.TryGetValue(id, out var m))
+                        {
+                            if (simple) simple = false;
+                            continue;
+                        }
                         if (p.MonsterBody(id, m, now) is { } found)
                         {
-                            if (LivingCollision.PlayerPassesThrough(m))
+                            int cSlot;
+                            int pSlot = -1;
+                            bool allied = LivingCollision.PlayerPassesThrough(m);
+                            if (allied)
                             {
                                 PromoteToSeparatePlayerView();
-                                index[id] = current.Add(found);
+                                cSlot = current.Add(found);
+                                index[id] = cSlot;
                             }
                             else
                             {
-                                index[id] = current.Add(found);
-                                if (separatePlayerView) playerIndex[id] = playerCurrent.Add(found);
+                                cSlot = current.Add(found);
+                                index[id] = cSlot;
+                                if (separatePlayerView) playerIndex[id] = pSlot = playerCurrent.Add(found);
                             }
+                            if (simple) corpseSlots.Add((id, m, allied, found.Size, cSlot, pSlot));
+                        }
+                        else if (simple)
+                        {
+                            corpseSlots.Add((id, m, LivingCollision.PlayerPassesThrough(m), -1, -1, -1));
                         }
                     }
                 }
@@ -473,24 +703,144 @@ public static partial class Game
             {
                 foreach (var (id, m) in first.Area.DormantMonsters)
                 {
-                    if (LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m)) passThrough.Add(id);
+                    bool phases = LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m);
+                    if (phases) passThrough.Add(id);
+                    bool allied = LivingCollision.PlayerPassesThrough(m);
+                    int dSlot = -1, pSlot = -1, dSize = -1;
                     for (int pi = 0; pi < players.Length; pi++)
                         if (players[pi].MonsterBody(id, m, now) is { } found)
                         {
-                            if (LivingCollision.PlayerPassesThrough(m))
+                            dSize = found.Size;
+                            if (allied)
                             {
                                 PromoteToSeparatePlayerView();
-                                index[id] = current.Add(found);
+                                dSlot = current.Add(found);
+                                index[id] = dSlot;
                             }
                             else
                             {
-                                index[id] = current.Add(found);
-                                if (separatePlayerView) playerIndex[id] = playerCurrent.Add(found);
+                                dSlot = current.Add(found);
+                                index[id] = dSlot;
+                                if (separatePlayerView) playerIndex[id] = pSlot = playerCurrent.Add(found);
                             }
                             break;
                         }
+                    if (simple) dormantSlots.Add((id, m, phases, allied, dSize, dSlot, pSlot));
                 }
             }
+            if (simple)
+            {
+                solo = first.Id;
+                dormantVersion = first.Area.DormantMonsters.Version;
+                dormantCount = first.Area.DormantMonsters.Count;
+                slots.Clear();
+                foreach (var (id, m) in sample.Changing)
+                {
+                    bool blocks = index.TryGetValue(id, out int slot);
+                    slots.Add((id, blocks, passThrough.Contains(id), LivingCollision.PlayerPassesThrough(m), LivingCollision.Size(m),
+                        slot, separatePlayerView ? playerIndex.GetValueOrDefault(id, -1) : -1));
+                }
+                if (separatePlayerView && corpseSlots.Count > 0)
+                {
+                    for (int ci = 0; ci < corpseSlots.Count; ci++)
+                    {
+                        var c = corpseSlots[ci];
+                        if (c.Slot >= 0)
+                            corpseSlots[ci] = c with { PlayerSlot = playerIndex.GetValueOrDefault(c.Id, -1) };
+                    }
+                }
+                if (separatePlayerView && dormantSlots.Count > 0)
+                {
+                    for (int di = 0; di < dormantSlots.Count; di++)
+                    {
+                        var d = dormantSlots[di];
+                        if (d.Slot >= 0)
+                            dormantSlots[di] = d with { PlayerSlot = playerIndex.GetValueOrDefault(d.Id, -1) };
+                    }
+                }
+                revision = sample.Revision;
+            }
+            if (players.Length > 1)
+            {
+                if (peerPlayerViewPool.Count > players.Length * 2 + 8) peerPlayerViewPool.Clear();
+                if (peerSameCache.Count > players.Length * 2 + 8) peerSameCache.Clear();
+                for (int i = 0; i < players.Length; i++)
+                {
+                    var p = players[i];
+                    if (!p.Connection.PlayerSent || p.PlayerLife == 0 || p.IsPhasing) continue;
+                    var peerStationary = p.PlayerStationaryBlockers;
+                    bool same;
+                    if (peerSameCache.TryGetValue(p.Id, out var cached)
+                        && ReferenceEquals(cached.Peer, peerStationary)
+                        && ReferenceEquals(cached.First, playerStationary))
+                    {
+                        same = cached.Same;
+                    }
+                    else
+                    {
+                        same = SameBlockers(peerStationary, playerStationary);
+                        peerSameCache[p.Id] = (peerStationary, playerStationary, same);
+                    }
+                    if (same) continue;
+                    if (!peerPlayerViewPool.TryGetValue(p.Id, out var pooled))
+                        peerPlayerViewPool[p.Id] = pooled = (new BlockerSet(), []);
+                    var (peerSet, peerIdx) = pooled;
+                    peerSet.Reset(peerStationary);
+                    peerIdx.Clear();
+                    for (int j = 0; j < players.Length; j++)
+                    {
+                        var other = players[j];
+                        if (other.Id == p.Id || !other.Connection.PlayerSent || other.PlayerLife == 0 || other.IsPhasing) continue;
+                        var at = other.Walk.Position(now);
+                        peerIdx[other.Id] = peerSet.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+                    }
+                    for (int j = 0; j < living.Count; j++)
+                    {
+                        var (mid, m) = living[j];
+                        if (!LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)) continue;
+                        var at = m.Walk.Position(now);
+                        peerIdx[mid] = peerSet.Add(new(at.X, at.Y, LivingCollision.Size(m)));
+                    }
+                    if (anyCorpses)
+                    {
+                        for (int pi = 0; pi < players.Length; pi++)
+                        {
+                            var cp = players[pi];
+                            if (!cp.HasCorpses) continue;
+                            foreach (uint cid in cp.KeptCorpseIds)
+                            {
+                                if (peerIdx.ContainsKey(cid) || !first.Area.Monsters.TryGetValue(cid, out var cm)
+                                    || LivingCollision.PlayerPassesThrough(cm)) continue;
+                                if (cp.MonsterBody(cid, cm, now) is { } found)
+                                    peerIdx[cid] = peerSet.Add(found);
+                            }
+                        }
+                    }
+                    if (first.Area.DormantMonsters.Count > 0)
+                    {
+                        foreach (var (did, dm) in first.Area.DormantMonsters)
+                        {
+                            if (peerIdx.ContainsKey(did) || LivingCollision.PlayerPassesThrough(dm)) continue;
+                            for (int pi = 0; pi < players.Length; pi++)
+                                if (players[pi].MonsterBody(did, dm, now) is { } found)
+                                {
+                                    peerIdx[did] = peerSet.Add(found);
+                                    break;
+                                }
+                        }
+                    }
+                    peerPlayerViews[p.Id] = (peerSet, peerIdx);
+                }
+            }
+        }
+
+        static bool SameBlockers(IReadOnlyList<ClientPathfinder.Blocker> a, IReadOnlyList<ClientPathfinder.Blocker> b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Count != b.Count) return false;
+            for (int k = 0; k < a.Count; k++)
+                if (a[k] != b[k]) return false;
+            return true;
         }
 
         static IReadOnlyList<ClientPathfinder.Blocker> ViewFor(BlockerSet set, List<IReadOnlyList<ClientPathfinder.Blocker>?> cache, int slot)
@@ -501,6 +851,8 @@ public static partial class Game
 
         public IReadOnlyList<ClientPathfinder.Blocker> For(uint self)
         {
+            if (phasing.TryGetValue(self, out var phased)) return phased;
+            if (peerPlayerViews.TryGetValue(self, out var peer)) return peer.Set;
             if (separatePlayerView && playerIds.Contains(self))
             {
                 if (passThrough.Contains(self)) return playerFixedSet;
@@ -518,12 +870,19 @@ public static partial class Game
                 current.Replace(i, new(x, y, current[i].Size));
             if (separatePlayerView && playerIndex.TryGetValue(id, out int pi))
                 playerCurrent.Replace(pi, new(x, y, playerCurrent[pi].Size));
+            if (peerPlayerViews.Count > 0)
+                foreach (var (set, idx) in peerPlayerViews.Values)
+                    if (idx.TryGetValue(id, out int slot)) set.Replace(slot, new(x, y, set[slot].Size));
         }
 
         public void Remove(uint id)
         {
+            revision = null;
             if (index.Remove(id, out int i)) current.Remove(i);
             if (separatePlayerView && playerIndex.Remove(id, out int pi)) playerCurrent.Remove(pi);
+            if (peerPlayerViews.Count > 0)
+                foreach (var (set, idx) in peerPlayerViews.Values)
+                    if (idx.Remove(id, out int slot)) set.Remove(slot);
         }
     }
 }

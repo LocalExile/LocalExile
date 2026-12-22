@@ -93,19 +93,18 @@ public static partial class Game
                 null, true, null, grant.Id, Current, reserveAttack: false, triggered: true, advanceProjectiles: false,
                 cooldownAt: now) || ticket?.TryExecute(player, dash.Effect) != true) return null;
 
-        ticket.CommitNativeUse(player, grant.Id, synchronizeProgress: true);
+        CommitItemTrigger(player, grant.Id, ticket);
         player.Walk.TeleportForSkill(to.X, to.Y, now);
         RecordFlameDashTravelUse(player, dash, grant.Id, to, AreaTime(player));
         RegisterFlameDashGround(player, grant.Id, dash, from, to, now);
         ushort sequence = TriggeredActionSequence(player);
-        session.World(player.Id, InstanceProtocol.InstantAction(player.Id, grant.Id, to.X, to.Y, sequence: sequence,
+        PublishItemTrigger(player, session, InstanceProtocol.InstantAction(player.Id, grant.Id, to.X, to.Y, sequence: sequence,
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true), "0x01ce socketed Flame Dash");
         session.World(player.Id, InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "0x01b7 socketed Flame Dash landing");
         EmitFlameDashGroundSegment(player, session, grant.Id, dash, from, to, sequence,
             "0x02c8 socketed Flame Dash burning ground");
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
             session.Enqueue(() => SendSkillCost(player, paid.Life, "socketed Flame Dash cost"));
-        session.Enqueue(() => SendNativeCooldownRefresh(player));
         var payload = (grant.Id, grant.Effect, grant.Name, grant.Level, grant.Quality, grant.Gem);
         session.Enqueue(() => AreaSkillHitForUse(null, player, grant.Id, payload, from, to, immediate: true,
             sequence: sequence, triggeredCurrent: Current, triggeredSpellSource: dash));

@@ -2006,6 +2006,19 @@ and multiplier once and rolls them per monster; every monster gets its hit, life
 sweep's deaths run their loot, experience and quest work (`AreaSkillHit`). Before, a sweep recalculated the whole skill
 per monster and handled each death inline, spreading one sweep over up to 1.4 s in a crowd.
 
+In lockstep, Cyclone's walk follows the client's own tick (traced per frame 2026-12-22):
+
+- **Phase:** `CycloneChannelled::Tick` (`0x141d47910`) paths (`0x141d47c60`) in the action's first tick and every 100 ms
+  after, a still cursor included. Actor ticks after Positioned has walked the frame, so a path laid in frame N takes its
+  first step in N + 1. The server lays it at the start of N + 1, toward the target the client had in N
+  (`RepathLockstepCyclone`).
+- **Bodies:** its path block always asks for a phasing path (`+0x7a6`, set by the constructor `0x1412d1630`) and its steps'
+  blocked test answers no, so living bodies never stop or turn it (`PlayerWalk.OrderBodies`, `Player.PhasingBlockers`).
+  `PlayerWalk.StopAfter` clears `_orderBodies` before the stop frame's tick runs (`0x141e38420` clearing `+0x2c2` bit 4).
+- **End:** after 0x1ae the client plays the rig's `ChannelEnd` clip at its natural pace (208 ms for the Witch, Duelist and
+  Templar, 166 ms for the rest; attack speed does not scale it). A Move cuts it; any other action waits for its end
+  (`HoldForChannelEndClip`).
+
 An accepted channel owns `ChannelGeneration` as well as its action token.
 The initial timer starts only after payment succeeds; 0x199 invalidates the generation under the combat lock.
 Queued sweeps check it again after mana publication and inside each hit commit, so releasing and restarting the same

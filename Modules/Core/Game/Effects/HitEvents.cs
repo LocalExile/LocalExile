@@ -80,14 +80,22 @@ public static partial class Game
     public static void HitLandedLocked(Player player, SpawnedMonster m, bool critical, bool spell,
         IReadOnlyDictionary<uint, int>? skill, string who, ushort sourceSkill = 0, double? at = null,
         GameServer.Core.World.DamagePacket? damage = null, IReadOnlyDictionary<uint, int>? playerStats = null, uint monsterId = 0,
-        bool? enemyWasFullLife = null, bool? wasNotChilledBefore = null)
+        bool? enemyWasFullLife = null, bool? wasNotChilledBefore = null) =>
+        HitLandedLocked(player, m, critical, spell, skill, who, sourceSkill, at, damage, playerStats, monsterId,
+            enemyWasFullLife, wasNotChilledBefore, killing: m.Dead || m.Life == 0);
+
+    // killing: false for the other hits of a kill that several made together, so one of them counts as the killing one.
+    static void HitLandedLocked(Player player, SpawnedMonster m, bool critical, bool spell,
+        IReadOnlyDictionary<uint, int>? skill, string who, ushort sourceSkill, double? at,
+        GameServer.Core.World.DamagePacket? damage, IReadOnlyDictionary<uint, int>? playerStats, uint monsterId,
+        bool? enemyWasFullLife, bool? wasNotChilledBefore, bool killing)
     {
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Hit);
         if (!rules && !GameEvents.Combat.Any) return;
         double hitAt = at ?? ProjectileWorldTime(player);
         bool wasFullLife = enemyWasFullLife ?? WasFullLifeAtHitLocked(m, hitAt);
         bool notChilledBefore = wasNotChilledBefore ?? (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, hitAt) <= 0);
-        var hit = new HitLanded(critical, spell, m.Dead || m.Life == 0, skill)
+        var hit = new HitLanded(critical, spell, killing, skill)
         {
             Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage,
             PlayerStats = playerStats, MonsterId = monsterId, EnemyWasFullLife = wasFullLife,

@@ -17,6 +17,7 @@ public static partial class Game
 
     internal static void RetireNotableEffects(Player player)
     {
+        if (CombatNotableStates.TryGetValue(player, out var state)) HoldBloodPhylactery(player, state, 0);
         CombatNotableStates.Remove(player);
         HierophantManaSpendStates.Remove(player);
         KalandraDegenStates.Remove(player);
@@ -47,6 +48,35 @@ public static partial class Game
             : (int)Math.Clamp(Quantities.Of("blood_phylactery_gain", code, BloodPhylGainInputs, [lifeSpent, per20], league), 0, int.MaxValue);
     }
 
+    // The client shows the pool as the number on its icon (BuffDefinitions "blood_phylactery", "Baryatic Tension": ShowCount).
+    static ushort BloodPhylacteryBuffRow => BuffRows.Find("blood_phylactery");
+
+    static void HoldBloodPhylactery(Player player, CombatNotablePlayerState state, int held)
+    {
+        if (state.BloodPhylactery == held) return;
+        state.BloodPhylactery = held;
+        if (player.Frames.Area is not { } area || BloodPhylacteryBuffRow is not (> 0 and var row)) return;
+        if (held > 0) area.Buffs.Set(player.Id, new(row, player.Id, Stacks: (ushort)Math.Min(held, ushort.MaxValue)));
+        else area.Buffs.Clear(player.Id, row, player.Id);
+    }
+
+    // The client lets the player remove the icon with a right click: the pool goes with it.
+    internal static bool CancelBloodPhylacteryLocked(Player player, Buff buff)
+    {
+        if (buff.Row != BloodPhylacteryBuffRow || buff.Source != player.Id
+            || !CombatNotableStates.TryGetValue(player, out var state) || state.BloodPhylactery <= 0) return false;
+        HoldBloodPhylactery(player, state, 0);
+        return true;
+    }
+
+    // A refund of the passive ends the pool, and a lower maximum life lowers it.
+    static void ReconcileBloodPhylactery(Player player, Func<uint, int> get)
+    {
+        if (CombatNotableStates.TryGetValue(player, out var state) && state.BloodPhylactery > 0)
+            HoldBloodPhylactery(player, state, Math.Min(state.BloodPhylactery,
+                ComputeBloodPhylacteryMax(player.PlayerMaxLife, get(Stat.MaximumBloodPhylacteryPctOfLife), LeagueFor(player))));
+    }
+
     /// <summary>Bound Flesh: stores Blood Phylactery when spending life on upfront spell costs.</summary>
     public static void RecordBloodPhylacterySpellLifeSpent(Player player, int lifeSpent, IReadOnlyDictionary<uint, int> stats)
     {
@@ -57,7 +87,7 @@ public static partial class Game
         int gain = ComputeBloodPhylacteryGain(lifeSpent, per20, LeagueFor(player));
         if (cap <= 0 || gain <= 0) return;
         var st = CombatNotableStateOf(player);
-        st.BloodPhylactery = (int)Math.Min(cap, (long)st.BloodPhylactery + gain);
+        HoldBloodPhylactery(player, st, (int)Math.Min(cap, (long)st.BloodPhylactery + gain));
     }
 
     /// <summary>Bound Flesh: recover stored Blood Phylactery on taking a Savage Hit (&gt;= 15% of maximum life).</summary>
@@ -69,7 +99,7 @@ public static partial class Game
         if (!CombatNotableStates.TryGetValue(player, out var st) || st.BloodPhylactery <= 0) return;
         int cap = ComputeBloodPhylacteryMax(player.PlayerMaxLife, stats.GetValueOrDefault(Stat.MaximumBloodPhylacteryPctOfLife), LeagueFor(player));
         int heal = (int)Math.Min(Math.Min(st.BloodPhylactery, cap), Math.Max(0L, (long)player.PlayerMaxLife - player.PlayerLife));
-        st.BloodPhylactery = Math.Min(st.BloodPhylactery, cap) - heal;
+        HoldBloodPhylactery(player, st, Math.Min(st.BloodPhylactery, cap) - heal);
         if (heal == 0) return;
         double carry = 0;
         player.PlayerLife = PetrifiedBlood.RecoverLife(player, player.PlayerLife, heal, ref carry, minimum: 1);

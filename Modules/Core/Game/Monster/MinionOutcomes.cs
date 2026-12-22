@@ -339,7 +339,7 @@ public static partial class Game
         var at = monster.Walk.Position(now);
         QueueDeathBurst(player, victimId, monster, at);
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
-        bool corpseDestroyed = destroyCorpse && DestroyHitKillCorpseLocked(player, victimId, monster);
+        bool corpseDestroyed = destroyCorpse && !monster.Ailments.Shattered && DestroyHitKillCorpseLocked(player, victimId, monster);
         if (corpseDestroyed)
             ProjectilesFor(player).EnqueueLater(async () =>
             {
@@ -360,6 +360,12 @@ public static partial class Game
         }
         var partyShares = PartyExperienceShares(player, at);
         ShareKill(player, victimId, monster, variety, at, partyShares, now, gravebindRecipient);
+        // A shattered kill leaves no corpse: it goes with its burst (Shatter.cs). After ShareKill, which looks it up.
+        if (ShatterCorpseLocked(player, victimId, monster))
+        {
+            var (area, instance, epoch) = (player.Area, player.Instance, player.ProjectileEpoch);
+            ProjectilesFor(player).EnqueueLater(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
+        }
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, victimId, monster, now, player);
@@ -378,8 +384,9 @@ public static partial class Game
             {
                 Monster = monster,
                 Ignited = monster.Ignites.Burning || monster.Ignites.DiedBurning,
-                Chilled = monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-                Shocked = monster.Ailments.ShockedAtDeath(now),
+                Chilled = monster.ChilledAtDeath
+                    ?? monster.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+                Shocked = monster.ShockedAtDeath ?? monster.Ailments.ShockedAtDeath(now),
                 Cursed = monster.CursedAtDeath,
                 WitherStacks = monster.WitherStacksAtDeath,
                 Taunted = monster.TauntedAtDeath || monster.TauntedUntil > now,
@@ -505,12 +512,39 @@ public static partial class Game
     public static Task PublishMinionOutcomes(Player player) =>
         PublishMinionOutcomesFor(player, CombatLifetime);
 
+    // Most map kills leave the overlay at "more than 50". Prove that with a prefix of the live table.
+    // A party member may still need the count, and Thorough Exploration needs the exact total.
+    static bool RemainingAlreadyCapped(Player player, ref List<SpawnedMonster>? witnesses)
+    {
+        const int cap = InstanceProtocol.MonstersRemainingMoreThan50;
+        if (player.SentMonstersRemaining != cap || player.Area.Monsters.Count < cap
+            || player.Instance?.Presence.PlayersExcept(player.Id).Length > 0
+            || MapModsOf(player)?.Get(Stat.MapBossesHaveAzmeriDustIfFewerThanXMonstersRemain) > 0) return false;
+        // A kill hook can change the population without replacing the table. Recheck the actual
+        // survivors before skipping a count, including their binding in case the hook removed them.
+        if (witnesses is { Count: cap })
+        {
+            int i = 0;
+            while (i < cap && ReferenceEquals(witnesses[i].ActiveArea, player.Area) && MonsterLiving(witnesses[i])) i++;
+            if (i == cap) return true;
+        }
+        (witnesses ??= new(cap)).Clear();
+        foreach (var monster in player.Area.Monsters.Values)
+        {
+            if (!MonsterLiving(monster)) continue;
+            witnesses.Add(monster);
+            if (witnesses.Count == cap) return true;
+        }
+        return false;
+    }
+
     static async Task PublishMinionOutcomesFor(Player player,
         IModuleLifetime? rules)
     {
         bool Current() => CurrentGameWork && ReferenceEquals(CombatLifetime, rules);
         if (Current()) await RunMinionDeathHits(player);
         var state = player.Minions;
+        List<SpawnedMonster>? survivors = null;
         while (true)
         {
             PlayerMinions.Output output;
@@ -560,7 +594,7 @@ public static partial class Game
                 await notification;
                 // A minion's kill is committed here, not through Game.MonsterKilled: the overlay's count (S→C 0x1a0) is one
                 // monster smaller too.
-                await SendRemainingMonsters(player);
+                if (!RemainingAlreadyCapped(player, ref survivors)) await SendRemainingMonsters(player);
                 continue;
             }
             if (output.Kind == PlayerMinions.OutputKind.GroundItem)
@@ -727,7 +761,10 @@ public static partial class Game
             await SendPlayerMana(player); await SendPlayerEnergyShield(player);
             if (Current() && !player.Closed && !player.LeavingArea) state.PresentedStatRevision = Math.Max(state.PresentedStatRevision, revision);
         }
-        await SendSentinelOwnership(player, Current);
+        // Links already shown still need a removal when the last summon dies.
+        if (player.Summons.PresentedOwnership.Count != 0 || player.Summons.Fighters.Count != 0
+            || player.Golems.All.Count != 0 || player.Reservations.Fighters.Count != 0 || state.All.Count != 0)
+            await SendSentinelOwnership(player, Current);
         if (!Current() || account == state.PresentedAccountRevision) return;
         if (!HardcoreProgressBlocked(player))
         {

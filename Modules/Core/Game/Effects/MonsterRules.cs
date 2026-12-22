@@ -12,12 +12,13 @@ public static partial class Game
         FxRules.MonsterRule[] Active,
         FxRules.MonsterRule[] Hit,
         FxRules.MonsterRule[] WhenHit,
-        FxRules.MonsterRule[] Death)
+        FxRules.MonsterRule[] Death,
+        bool ActiveHasAlwaysOrVariety)
     {
         public bool IsEmpty => Active.Length == 0 && Hit.Length == 0 && WhenHit.Length == 0 && Death.Length == 0;
     }
 
-    static readonly CompiledMonsterTable EmptyMonsterTable = new([], [], [], []);
+    static readonly CompiledMonsterTable EmptyMonsterTable = new([], [], [], [], false);
     static readonly RuleTable<FxRules.MonsterRule[], CompiledMonsterTable> MonsterTables = new();
 
     static CompiledMonsterTable CompileTable(IEnumerable<FxRules.MonsterRule> all)
@@ -26,9 +27,12 @@ public static partial class Game
         var hit = all.Where(r => r.Trigger == "hit").ToArray();
         var whenHit = all.Where(r => r.Trigger == "when_hit").ToArray();
         var death = all.Where(r => r.Trigger == "death").ToArray();
-        return active.Length == 0 && hit.Length == 0 && whenHit.Length == 0 && death.Length == 0
-            ? EmptyMonsterTable
-            : new(active, hit, whenHit, death);
+        if (active.Length == 0 && hit.Length == 0 && whenHit.Length == 0 && death.Length == 0)
+            return EmptyMonsterTable;
+        bool activeAlwaysOrVariety = false;
+        for (int i = 0; i < active.Length; i++)
+            if (active[i].Always || active[i].VarietyPrefix is not null) { activeAlwaysOrVariety = true; break; }
+        return new(active, hit, whenHit, death, activeAlwaysOrVariety);
     }
 
     static CompiledMonsterTable CurrentMonsterRules(LeagueRuntime? league) =>
@@ -710,17 +714,22 @@ public static partial class Game
         if (table.Active.Length == 0 && !hasStore && !hasProjectedActive) return;
         grantState ??= AreaMonsterGrants.GetOrCreateValue(area);
 
-        // 1. Expire timed monster grants.
+        // 1. Expire timed monster grants without allocating unless something actually expired.
         if (grantState.Timed.Count > 0)
         {
-            foreach (var (key, (tid, srcId, until, shows)) in grantState.Timed.ToArray())
-            {
-                if (now < until && !key.Target.Dead && key.Target.Life > 0) continue;
-                grantState.Timed.Remove(key);
-                ChangeGrantLayer(area, tid, key.Target, key.Key, null, null, area.League);
-                if (shows is ushort row)
-                    grantState.UpdateRow(area, key.Target, tid, srcId, key.Key, row, now, null);
-            }
+            List<((SpawnedMonster Target, string Key) Key, uint Tid, uint SrcId, ushort? Shows)>? expired = null;
+            foreach (var (key, (tid, srcId, until, shows)) in grantState.Timed)
+                if (now >= until || key.Target.Dead || key.Target.Life == 0)
+                    (expired ??= []).Add((key, tid, srcId, shows));
+            if (expired is not null)
+                for (int i = 0; i < expired.Count; i++)
+                {
+                    var (key, tid, srcId, shows) = expired[i];
+                    grantState.Timed.Remove(key);
+                    ChangeGrantLayer(area, tid, key.Target, key.Key, null, null, area.League);
+                    if (shows is ushort row)
+                        grantState.UpdateRow(area, key.Target, tid, srcId, key.Key, row, now, null);
+                }
         }
 
         // 2. Reconcile standing ("active") monster & player grants.
@@ -732,6 +741,7 @@ public static partial class Game
         int matchedActiveProjectedMonsters = 0;
         if (table.Active.Length > 0 || hasProjectedActive)
         {
+            bool tableNeedsEffects = table.Active.Length > 0 && !table.ActiveHasAlwaysOrVariety;
             for (int i = 0; i < living.Count; i++)
             {
                 var (sourceId, source) = living[i];
@@ -739,7 +749,9 @@ public static partial class Game
                 CompiledMonsterTable[] projSnapshot = hasMonsterActive && MonsterRuleStates.TryGetValue(source, out var srcState)
                     ? srcState.ProjectedSnapshot : [];
                 if (projSnapshot.Length > 0 && HasAnyActiveRules(projSnapshot)) matchedActiveProjectedMonsters++;
-                if (table.Active.Length == 0 && (!source.Hostile || areaProjActive.Length == 0) && projSnapshot.Length == 0) continue;
+                bool runTable = table.Active.Length > 0 && (!tableNeedsEffects || source.Effects.Ids.Count > 0);
+                bool runAreaProj = source.Hostile && areaProjActive.Length > 0;
+                if (!runTable && !runAreaProj && projSnapshot.Length == 0) continue;
                 var origin = source.Walk.Position(now);
                 void RunActiveRules(FxRules.MonsterRule[] activeRules)
                 {
@@ -839,8 +851,8 @@ public static partial class Game
                         }
                     }
                 }
-                if (table.Active.Length > 0) RunActiveRules(table.Active);
-                if (source.Hostile && areaProjActive.Length > 0) RunActiveRules(areaProjActive);
+                if (runTable) RunActiveRules(table.Active);
+                if (runAreaProj) RunActiveRules(areaProjActive);
                 foreach (var pt in projSnapshot)
                     if (pt.Active.Length > 0) RunActiveRules(pt.Active);
             }

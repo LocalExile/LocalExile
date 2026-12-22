@@ -25,13 +25,13 @@ public static partial class BossSummons
         (.150, new(74.123f, 80.961f, 0)),
     ];
 
-    static readonly ConcurrentDictionary<(int Boss, int Effect), SkillCatalog.MonsterSummonInfo?> Cache = new();
+    static readonly ConcurrentDictionary<(int Boss, int Effect, long CooldownVersion), SkillCatalog.MonsterSummonInfo?> Cache = new();
 
     /// <summary>The summon for a boss's skill whose tables name no monster, or null for a skill that summons nothing
     /// (or nothing the server can create).</summary>
     public static SkillCatalog.MonsterSummonInfo? For(SkillCatalog catalog, MonsterCatalog.Variety boss, int effect)
     {
-        var info = Cache.GetOrAdd((boss.Row, effect), _ => Resolve(catalog, boss, effect));
+        var info = Cache.GetOrAdd((boss.Row, effect, SkillCatalog.CooldownHookRevision), _ => Resolve(catalog, boss, effect));
         // A guessed summon takes the count the caller last set (a test or a runtime override): the cached row was
         // built with the count at its first resolution, and an explicit row names its own count, so only a guessed
         // one is re-counted here.

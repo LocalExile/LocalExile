@@ -198,6 +198,59 @@ public sealed record ProjectileOffense(DamagePacket Hit, bool Spell, int Accurac
     public bool HitPacket { get; init; }
     // A retired device may no longer be the flight's presentation emitter.
     internal uint? KillerId { get; init; }
+
+    // Per-volley contact caches: a multi-hit projectile volley shares the same offense record and player stats,
+    // so hit roll modifiers, cull rules, outgoing-damage hook cache, and ailment context are computed once per snapshot.
+    internal sealed class ContactCache
+    {
+        public IReadOnlyDictionary<uint, int>? PlayerStats;
+        public long StatsVersion = -1;
+        public HitRollModifiers BaseRolls;
+        public HitRollModifiers AreaRolls;
+        public HitRollModifiers FinalRepeatBaseRolls;
+        public HitRollModifiers FinalRepeatAreaRolls;
+        public byte RollsMask; // bit 0 = !final&!area, 1 = !final&area, 2 = final&!area, 3 = final&area
+        public long CriticalDoubleDamage;
+        public int OverwhelmPhys;
+        public GameEvents.OutgoingDamageCache? OutgoingDamage;
+        public Game.Cull CullNormal;
+        public Game.Cull CullCrit;
+        public bool HasCull;
+        public LeechSources ClawLeech = default!;
+        public bool HasClawLeech;
+        public bool CloseRangeBowKnockbackStat;
+        public bool WeaponAllDamageChills;
+        public int WeaponWitherChance;
+        public bool HasWeaponFlags;
+        public IReadOnlyDictionary<uint, int>? AilmentSkillStats;
+        public BlindHitInput WeaponHandBlind;
+        public Game.AttackAilmentGains AttackGains;
+        public object? AilmentContext;
+        public double AilmentContextArea = double.NaN;
+        public int AilmentGalvanicChance;
+        public int AilmentGalvanicDuration;
+        public int AilmentEffectRulesRev;
+        public int AilmentEffectConfigureVer;
+        public long AilmentCombatEventsRev;
+        public int AilmentMonstersVersion;
+        public long AilmentGemContent;
+        public long AilmentItemChanges;
+        public bool AilmentCorruptingFever;
+    }
+
+    // External weak cache keyed by reference identity so record value equality, GetHashCode, and `with`-clones
+    // stay strictly immutable and isolated across clones, and hot-reload drops the cache via RuleTable.
+    static readonly RuleTable<ProjectileOffense, ContactCache> ContactCaches = new();
+    internal ContactCache GetContactCache(IReadOnlyDictionary<uint, int> playerStats, long statsVersion = -1, bool immutableCaster = false)
+    {
+        if (ContactCaches.TryGetValue(this, out var cache)
+            && ReferenceEquals(cache.PlayerStats, playerStats)
+            && (immutableCaster ? cache.StatsVersion < 0 : statsVersion >= 0 && cache.StatsVersion == statsVersion))
+            return cache;
+        cache = new ContactCache { PlayerStats = playerStats, StatsVersion = immutableCaster ? -1L : statsVersion };
+        ContactCaches.AddOrUpdate(this, cache);
+        return cache;
+    }
     public ushort? ActionSequence { get; init; }
     public IReadOnlyDictionary<uint, int> SkillStats { get; init; } = new Dictionary<uint, int>();
     internal int ArtVariation { get; init; }

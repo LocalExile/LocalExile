@@ -9,6 +9,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
+  and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
+  Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
+  Conditional item-pool rebuilds clamp mana from the pools' own total inside stat steps, skip it when pools are
+  unchanged, and own-aura repricing resolves each aura's supported gem once using the already-built raw sources.
+
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
   `0x01c1` bit-6 replace, live aura metadata and retail `List[]` values on Pride (`[min, max]`) and Molten Shell
   (`[remaining, initial, absorbPct, 0, 0]` + `Stacks`), `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback,
@@ -137,10 +143,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   A normal Storm Call totem places and retires its own markers.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Player skill art combines the skill's own variation with the worn effect's offset. Docs: [23](../docs/protocol/23-microtransactions.md) §3.
+- Poisonous Concoction's worn effects select its own art family: the skill carries its GrantedEffects `SkillID` as
+  `skill_behaviour_variation`. Docs: [23](../docs/protocol/23-microtransactions.md).
 - Holy Sweep's area: its swings hit around the player. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Flicker Strike: teleports to a reachable target with varied landing rings, randomized Multistrike repeat targeting,
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
   out-of-range uses are refused and cost nothing.
+  Each swing checks the area's living monsters in object ID order.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
@@ -242,8 +251,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
-  have server timing, repath and deadzone tiers, buff refresh and beam chaining. Held aim reaches release skills
-  before the next frame. Full live verification is pending.
+  have server timing, repath and deadzone tiers, buff refresh and beam chaining.
+  Held aim reaches release skills before the next frame.
+  Cyclone's repath frame, path through bodies, `StopAfter` reset and end clip, Incinerate channel hold/cut, and
+  Quartz Flask phasing are verified live; the remaining movement skills still need a live check.
 - Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
   Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
   Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.
@@ -524,6 +535,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
+- Enemies whose ignite, chill, freeze or shock proliferates show the client's proliferation art (aura-source buffs).
+  Docs: [20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters).
+- A player's killing hit inflicts its ignite, bleed and poison on the corpse too; the corpse's ignite proliferates.
 - A mine skill grants the built-in Detonate Mines (the D button, kept off the skill bar), sharing the gem's
   cooldown, and each mine is thrown as its own skill's object; a held D survives the detonation flag updates.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
@@ -700,6 +714,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Automation and Autoexertion trigger eligible instant spells (including Arcane Cloak, Withering Step, Berserk,
   Corrupting Fever, Plague Bearer, Frostblink, Banners without auto-cancel or double cost, Signal Prey, and Bladefall
   of Trarthus) with linked counts, toggle buffs, reservations, and area carry.
+  [Live Lockstep runs](../docs/dev/performance.md#post-kill-lockstep-latency) covered Frostblink, Signal Prey and Choir.
 - Strike targeting: spirit strikes and the previous location. Frost Blades and Lightning Strike resolve their extra
   melee contacts and projectile volleys. Docs: [11](../docs/protocol/11-skills.md) Â§10d.
 - Passive enemy auras. Docs: [11](../docs/protocol/11-skills.md) Â§10e.

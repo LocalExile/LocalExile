@@ -847,7 +847,7 @@ public static partial class Game
             // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
             foreach (var monster in player.Area.Monsters.Values)
             {
-                if (monster.Dead || monster.Life == 0 || !monster.Hostile) continue;
+                if (monster.Dead || monster.Life == 0 || !monster.Hostile || monster.NonTargetable) continue;
                 var position = monster.Walk.Position(at);
                 foreach (var centre in centres)
                     if (Dist(position, centre) <= radius)
@@ -1002,7 +1002,7 @@ public static partial class Game
     {
         double until = target.NonAuraHexUntilAtDeath;
         if (until <= Math.Max(now, player.WitchbaneImmunityUntil) || player.PlayerLife == 0
-            || StatSourceValues(player).GetValueOrDefault(Stat.ImmuneToCursesOnKillingCursedEnemyForRemainingDurationOfCurse) == 0)
+            || RawStatSourceValues(player).GetValueOrDefault(Stat.ImmuneToCursesOnKillingCursedEnemyForRemainingDurationOfCurse) == 0)
             return;
         player.WitchbaneImmunityUntil = until;
         if (HasMapHexes(MapModsOf(player))) RecomputePoolsAndSpeed(player);

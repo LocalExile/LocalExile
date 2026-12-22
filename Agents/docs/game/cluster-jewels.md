@@ -66,7 +66,10 @@ Voices, the unique large cluster jewel, is the exception the server uses as its 
 - A **small** cluster jewel has one socket position in its template (index 4), but no pane cell opens for it: it is a
   stat-less node in the small's layout, not a cluster-jewel socket.
 - A cluster jewel of a smaller size fits a larger socket (small into medium or large, medium into large). The client pads
-  the cell with empty nodes, so only the jewel's own passives count.
+  the cell with empty nodes, so only the jewel's own passives count. When a **medium** cluster jewel is socketed directly
+  in an outer large tree socket, the client (`FUN_141f16a00`) attaches its single socket to the middle child's grandchild
+  cell (`ClusterIndex 1 -> 0`: cells `11 -> 25`, `12 -> 31`, `13 -> 37`, `15 -> 43`, `17 -> 49`, `20 -> 55`), leaving the
+  intermediate medium cell empty so the opened socket carries the small size.
 - Normal jewels (ordinary, magic, rare, unique) can go into any of them; abyss jewels are a separate item class.
 - The client numbers the socket cells of a large jewel 51, 52 and 53 whatever its socket count (it offers 53 even for a
   two-socket large). Its two **real** sockets are attached to its first and third child slots (cells 51 and 53), not

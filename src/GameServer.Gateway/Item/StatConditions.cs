@@ -255,6 +255,26 @@ public static class StatConditions
     /// id carries no condition this build can move.</summary>
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string?> PlainNames = new(StringComparer.Ordinal);
 
+    static readonly Func<Subject, State> AlwaysNone = static _ => State.None;
+    const int FastStatIdLimit = 24576;
+    sealed record PlainSlot(string Name, string? Plain);
+    sealed record ConditionSlot(string Name, Func<Subject, State> Fn);
+    static readonly PlainSlot?[] PlainById = new PlainSlot?[FastStatIdLimit];
+
+    public static string? PlainOf(uint statId, string name)
+    {
+        if (statId > 0 && statId < FastStatIdLimit)
+        {
+            var slot = Volatile.Read(ref PlainById[statId]);
+            if (slot is not null)
+                return string.Equals(slot.Name, name, StringComparison.Ordinal) ? slot.Plain : PlainOf(name);
+            string? parsed = PlainOf(name);
+            Volatile.Write(ref PlainById[statId], new PlainSlot(name, parsed));
+            return parsed;
+        }
+        return PlainOf(name);
+    }
+
     public static string? PlainOf(string statId) =>
         PlainNames.GetOrAdd(statId, ParsePlainName);
 
@@ -808,6 +828,7 @@ public static class StatConditions
     {
         public readonly IReadOnlyDictionary<string, TableEntry>? Table = table;
         public readonly ConcurrentDictionary<string, Func<Subject, State>> Parsed = new(StringComparer.Ordinal);
+        public readonly ConditionSlot?[] ById = new ConditionSlot?[FastStatIdLimit];
         public Func<Subject, State> Resolve(string statId) =>
             !DedicatedConsumers.Contains(statId) && !HasFixedKnownCondition(statId)
                 && Table is not null && Table.TryGetValue(statId, out var entry)
@@ -1143,10 +1164,35 @@ public static class StatConditions
         }
     }
 
+    public static State Of(uint statId, string name, in Subject subject)
+    {
+        var set = ActiveConditions();
+        if (statId > 0 && statId < FastStatIdLimit)
+        {
+            var slot = Volatile.Read(ref set.ById[statId]);
+            Func<Subject, State> fn;
+            if (slot is not null)
+            {
+                fn = string.Equals(slot.Name, name, StringComparison.Ordinal)
+                    ? slot.Fn
+                    : set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set);
+            }
+            else
+            {
+                fn = set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set);
+                Volatile.Write(ref set.ById[statId], new ConditionSlot(name, fn));
+            }
+            return ReferenceEquals(fn, AlwaysNone) ? State.None : fn(subject);
+        }
+        var resolved = set.Parsed.GetOrAdd(name, static (id, from) => from.Resolve(id), set);
+        return ReferenceEquals(resolved, AlwaysNone) ? State.None : resolved(subject);
+    }
+
     public static State Of(string statId, in Subject subject)
     {
         var set = ActiveConditions();
-        return set.Parsed.GetOrAdd(statId, static (id, from) => from.Resolve(id), set)(subject);
+        var fn = set.Parsed.GetOrAdd(statId, static (id, from) => from.Resolve(id), set);
+        return ReferenceEquals(fn, AlwaysNone) ? State.None : fn(subject);
     }
 
     // Parse the immutable stat id once; the predicate still reads the live subject on every call.
@@ -1421,7 +1467,7 @@ public static class StatConditions
             statId.Contains("_if_", StringComparison.Ordinal))
             return static _ => State.NotModelled;
 
-        return static _ => State.None;
+        return AlwaysNone;
     }
 
     /// <summary>Whether an id is one ChargeEffects (<c>_per_&lt;type&gt;_charge</c>) or ChargeGains
@@ -1664,11 +1710,49 @@ public static class StatConditions
     public static bool IsModelledAura(string family) =>
         family.Split("_and_", StringSplitOptions.RemoveEmptyEntries).All(p => ModelledAuras.Contains(p));
 
+    static readonly Dictionary<string, uint> ModelledAuraBits = new(StringComparer.Ordinal)
+    {
+        ["clarity"] = 1u << 0, ["vitality"] = 1u << 1, ["precision"] = 1u << 2, ["haste"] = 1u << 3,
+        ["determination"] = 1u << 4, ["grace"] = 1u << 5, ["discipline"] = 1u << 6,
+        ["anger"] = 1u << 7, ["hatred"] = 1u << 8, ["wrath"] = 1u << 9, ["zealotry"] = 1u << 10,
+        ["malevolence"] = 1u << 11, ["envy"] = 1u << 12, ["pride"] = 1u << 13,
+        ["cat_aspect"] = 1u << 14,
+        ["vulnerability"] = 1u << 15,
+        ["purity_of_elements"] = 1u << 16, ["purity_of_fire"] = 1u << 17, ["purity_of_ice"] = 1u << 18, ["purity_of_lightning"] = 1u << 19,
+        ["a_herald"] = 1u << 20, ["herald_of_ash"] = 1u << 21, ["herald_of_ice"] = 1u << 22,
+        ["herald_of_thunder"] = 1u << 23, ["herald_of_purity"] = 1u << 24, ["herald_of_agony"] = 1u << 25,
+    };
+    const uint AHeraldBit = 1u << 20;
+    public const uint VulnerabilityAuraBit = 1u << 15;
+    static readonly ConcurrentDictionary<string, string?> StatNamesByEffectId = new(StringComparer.Ordinal);
+    static readonly ConcurrentDictionary<string, uint> AuraBitsByEffectId = new(StringComparer.Ordinal);
+
+    /// <summary>Bitmask of modelled aura names contributed by <paramref name="effectId"/> (including <c>a_herald</c> for heralds).</summary>
+    public static uint AuraBitOfEffect(string effectId)
+    {
+        if (string.IsNullOrEmpty(effectId)) return 0;
+        if (AuraBitsByEffectId.TryGetValue(effectId, out uint bits)) return bits;
+        string? name = StatNameOf(effectId);
+        uint computed = name is not null && ModelledAuraBits.TryGetValue(name, out uint b)
+            ? (name.StartsWith("herald_of_", StringComparison.Ordinal) ? b | AHeraldBit : b)
+            : 0u;
+        return AuraBitsByEffectId.GetOrAdd(effectId, computed);
+    }
+
+    public static uint AuraMaskOf(IReadOnlySet<string> auras)
+    {
+        uint mask = 0;
+        foreach (string name in auras)
+            if (ModelledAuraBits.TryGetValue(name, out uint bit)) mask |= bit;
+        return mask;
+    }
+
     /// <summary>The stat-id spelling of an aura the server runs, from an <c>AuraCatalog</c> effect id ("Grace" → "grace").
     /// Null when it is not an ordinary aura this build knows.</summary>
     public static string? StatNameOf(string effectId)
     {
         if (string.IsNullOrEmpty(effectId)) return null;
+        if (StatNamesByEffectId.TryGetValue(effectId, out string? cached)) return cached;
         string family = AuraCatalog.Family(effectId);
         var snake = new System.Text.StringBuilder(family.Length + 4);
         foreach (char c in family)
@@ -1677,7 +1761,8 @@ public static class StatConditions
             snake.Append(char.ToLowerInvariant(c));
         }
         string name = snake.ToString();
-        return ModelledAuras.Contains(name) ? name : null;
+        string? resolved = ModelledAuras.Contains(name) ? name : null;
+        return StatNamesByEffectId.GetOrAdd(effectId, resolved);
     }
 
     static string? CandidateCatFlag(string statId)

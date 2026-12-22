@@ -135,7 +135,16 @@ public sealed class BreachFortress
         public int StalkX { get; set; }
         public int StalkY { get; set; }
         public float StalkRot { get; set; }
+        public float StalkScale { get; set; } = 1f;
+        public float? StalkHeight { get; set; }
+        public bool StalkFlipped { get; set; }
         public uint StabiliserId { get; set; }
+        /// <summary>The core's room placement, and the 2x visual scale live 2026-12-19 showed the Hive Fortress core
+        /// model and its minimap marker needed (the .arm line itself is 1; the model is the main landmark of the arena).</summary>
+        public float CoreRotation { get; set; }
+        public float CoreScale { get; set; } = 2f;
+        public bool CoreFlipped { get; set; }
+        public float? CoreHeight { get; set; }
         public uint AilithId { get; set; }
         /// <summary>The Ailith NPC position at the map-side Fortress entrance (the stalk).</summary>
         public int StalkAilithX { get; set; }
@@ -205,7 +214,8 @@ public sealed class BreachFortress
         public List<FortressSkill> Skills { get; set; } = [];
         public List<uint> Monsters { get; set; } = [];
         public HashSet<uint> CreditedDeaths { get; set; } = [];
-        [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        [JsonIgnore] internal readonly BreachCheckpoint<FortressState> Checkpoint = new();
+        [JsonIgnore] internal SemaphoreSlim Gate => Checkpoint.Gate;
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal bool ObjectsCreated;
         [JsonIgnore] internal ConcurrentDictionary<uint, byte> AllMonsterIds { get; } = new();
@@ -225,26 +235,38 @@ public sealed class BreachFortress
     readonly JsonSerializerOptions _json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     volatile bool _unloaded;
 
+    const float MaxFortressScale = 1000f;
+    static float FiniteRotation(float value) => float.IsFinite(value) ? value : 0f;
+    static float FiniteScale(float value, float fallback, double multiplier = 1d)
+    {
+        if (!float.IsFinite(value) || value <= 0f) return fallback;
+        double scaled = value * multiplier;
+        if (!double.IsFinite(scaled) || scaled <= 0d) return fallback;
+        return (float)Math.Clamp(scaled, 0.01d, MaxFortressScale);
+    }
+    static float? FiniteHeight(float? value) => value is float z && float.IsFinite(z) ? z : null;
+
+    // Transform values persisted in ContentState must be finite and usable by the JSON/object wire; layout records,
+    // legacy saves and malformed transform data are normalized before Save/Flush and again after Restore.
+    static void SanitizeTransforms(FortressState state)
+    {
+        state.CoreRotation = FiniteRotation(state.CoreRotation);
+        state.CoreScale = FiniteScale(state.CoreScale, 2f);
+        state.CoreHeight = FiniteHeight(state.CoreHeight);
+        state.StalkRot = FiniteRotation(state.StalkRot);
+        state.StalkScale = FiniteScale(state.StalkScale, 1f);
+        state.StalkHeight = FiniteHeight(state.StalkHeight);
+        state.StalkAilithRot = FiniteRotation(state.StalkAilithRot);
+        foreach (var wall in state.Walls) wall.Rotation = FiniteRotation(wall.Rotation);
+        foreach (var chest in state.Chests) chest.Rotation = FiniteRotation(chest.Rotation);
+        foreach (var hand in state.Hands) hand.Rotation = FiniteRotation(hand.Rotation);
+    }
+
     public void Clear()
     {
         _unloaded = true;
-        foreach (var (instance, state) in _fortresses)
-        {
-            bool taken = state.Gate.Wait(200);
-            try
-            {
-                lock (state.HeldLoot)
-                {
-                    if (state.LootReleased || (state.HeldLoot.Count == 0 && state.SavedLoot is null)) continue;
-                    var items = state.SavedLoot ?? [];
-                    items.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
-                    state.HeldLoot.Clear();
-                    state.SavedLoot = items;
-                    instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-                }
-            }
-            finally { if (taken) state.Gate.Release(); }
-        }
+        foreach (var (instance, current) in _fortresses)
+            current.Checkpoint.Flush(instance, StateKey, _json, retire: true, normalize: SanitizeTransforms);
         _fortresses.Clear();
     }
 
@@ -256,6 +278,7 @@ public sealed class BreachFortress
         return _fortresses.GetValue(instance, _ =>
         {
             var restored = JsonSerializer.Deserialize<FortressState>(text, _json) ?? new();
+            SanitizeTransforms(restored);
             foreach (uint id in restored.Monsters) restored.AllMonsterIds.TryAdd(id, 0);
             return restored;
         });
@@ -265,9 +288,37 @@ public sealed class BreachFortress
         player.Instance is { } instance && _fortresses.TryGetValue(instance, out var f)
         && f.Phase is PhaseDefense or PhaseEscaping;
 
+    internal void Flush(InstanceState? instance)
+    {
+        if (instance is null)
+        {
+            foreach (var (owner, current) in _fortresses)
+                current.Checkpoint.Flush(owner, StateKey, _json, normalize: SanitizeTransforms);
+        }
+        else if (_fortresses.TryGetValue(instance, out var current))
+            current.Checkpoint.Flush(instance, StateKey, _json, normalize: SanitizeTransforms);
+    }
+
     void Save(InstanceState instance, FortressState state)
     {
-        if (!_unloaded) instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
+        if (_unloaded) return;
+        SanitizeTransforms(state);
+        state.Checkpoint.Save(instance, StateKey, JsonSerializer.Serialize(state, _json));
+    }
+
+    void SavePreservingHeldLoot(InstanceState instance, FortressState state)
+    {
+        lock (state.HeldLoot)
+        {
+            if (state.HeldLoot.Count > 0)
+            {
+                var combined = new List<Item>(state.SavedLoot ?? []);
+                combined.AddRange(ItemDrops.Stacked(state.HeldLoot).Select(d => d.Item));
+                state.SavedLoot = combined;
+                state.HeldLoot.Clear();
+            }
+        }
+        Save(instance, state);
     }
 
     static BreachAtlas AtlasOf(Player player, FortressState state) => state.Atlas ??= BreachAtlas.From(player);
@@ -318,6 +369,10 @@ public sealed class BreachFortress
             WholeArea = whole,
             SubX0 = x0, SubY0 = y0, SubX1 = x1, SubY1 = y1,
             CoreX = core.X, CoreY = core.Y,
+            CoreRotation = FiniteRotation(coreStab?.Rotation ?? 0f),
+            CoreScale = FiniteScale(coreStab?.Scale ?? 1f, 2f, 2d),
+            CoreFlipped = coreStab?.Flip ?? false,
+            CoreHeight = FiniteHeight(coreStab?.Z),
             AilithX = ailith.X, AilithY = ailith.Y,
             ExitX = exitCell.Item1, ExitY = exitCell.Item2,
             StabiliserId = instance.World.TakeObjectId(),
@@ -331,7 +386,10 @@ public sealed class BreachFortress
             state.StalkId = instance.World.TakeObjectId();
             state.StalkX = stalkObj.X;
             state.StalkY = stalkObj.Y;
-            state.StalkRot = stalkObj.Rotation;
+            state.StalkRot = FiniteRotation(stalkObj.Rotation);
+            state.StalkScale = FiniteScale(stalkObj.Scale, 1f);
+            state.StalkFlipped = stalkObj.Flip;
+            state.StalkHeight = FiniteHeight(stalkObj.Z);
             // The entrance room's own Ailith (Metadata/NPC/League/Chayula/ChayulaFarmerWild), nearest the stalk.
             var entranceAilith = level?.RoomObjects.Where(o => o.Type == ChayulaFarmerNpcType && !InRect(o))
                 .OrderBy(o => double.Hypot(o.X - stalkObj.X, o.Y - stalkObj.Y)).FirstOrDefault();
@@ -436,6 +494,7 @@ public sealed class BreachFortress
             });
         }
 
+        SanitizeTransforms(state);
         _fortresses.AddOrUpdate(instance, state);
         Save(instance, state);
         await PresentObjects(player, state);
@@ -476,18 +535,22 @@ public sealed class BreachFortress
 
     static void SyncBlockers(Player player, FortressState state)
     {
-        if (state.Phase < PhaseEscaping && Spec(StabiliserType) is { Size: > 0 } stabSpec)
-            player.SetObjectBlocker(state.StabiliserId, state.CoreX, state.CoreY, stabSpec.Size, false);
+        if (state.Phase < PhaseEscaping && Spec(StabiliserFortressType) is { Size: > 0 } stabSpec)
+            player.SetObjectBlocker(state.StabiliserId, state.CoreX, state.CoreY, stabSpec.Size, false,
+                collisionRadius: null, blocks: null, phased: true);
         if (Spec(BlockerType) is { Size: > 0 } wallSpec)
             foreach (var wall in state.Walls)
-                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false);
+                if (!wall.Destroyed) player.SetObjectBlocker(wall.Id, wall.X, wall.Y, wallSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
         foreach (var hand in state.Hands)
-            if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false);
+            if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false,
+                collisionRadius: null, blocks: null, phased: true);
     }
 
     async Task PresentObjects(Player player, FortressState state)
     {
         state.ObjectsCreated = true;
+        SanitizeTransforms(state);
         // Ailith from the start: at the Fortress core where she is defended, and at the entrance on the map, at the spot
         // brequel_sky_fortress_entrance.arm gives her (beside the stalk, not inside it).
         var members = Members(player);
@@ -495,12 +558,17 @@ public sealed class BreachFortress
         foreach (var member in members)
             await EnsureFortressAiliths(member, state);
         if (state.StalkId != 0)
-            await CreateWorldObject(player, state.StalkId, StalkFortressType, state.StalkX, state.StalkY, state.StalkRot,
+            await CreateWorldObjectTransformed(player, state.StalkId, StalkFortressType, state.StalkX, state.StalkY,
+                FiniteRotation(state.StalkRot),
+                scale: float.IsFinite(state.StalkScale) && state.StalkScale > 0f ? state.StalkScale : 1f,
+                height: FiniteHeight(state.StalkHeight), flipped: state.StalkFlipped,
                 states: [("fortress_complete", state.Phase is PhaseEscaping or PhaseComplete ? 1 : 0)]);
 
-        await CreateWorldObject(player, state.StabiliserId, StabiliserType, state.CoreX, state.CoreY,
-            blocked: state.Phase < PhaseEscaping,
+        await CreateWorldObjectTransformed(player, state.StabiliserId, StabiliserFortressType, state.CoreX, state.CoreY,
+            FiniteRotation(state.CoreRotation), blocked: state.Phase < PhaseEscaping,
             log: $"0x02bb Hive Fortress Core Stabiliser 0x{state.StabiliserId:x} at ({state.CoreX}, {state.CoreY})",
+            scale: float.IsFinite(state.CoreScale) && state.CoreScale > 0f ? state.CoreScale : 2f,
+            height: FiniteHeight(state.CoreHeight), flipped: state.CoreFlipped,
             states: [
                 ("interaction_state", state.Phase == PhaseIdle ? 0 : 1),
                 ("bomb_defence", state.Phase switch { PhaseDefense => 1, PhaseEscaping or PhaseComplete => 2, PhaseFailed => 3, _ => 0 }),
@@ -520,7 +588,8 @@ public sealed class BreachFortress
             {
                 await CreateWorldObject(player, hand.Id, hand.Type, hand.X, hand.Y, hand.Rotation,
                     model: HandModel, blocked: hand.Blocked, transitionState: hand.Blocked ? (byte)2 : (byte)1);
-                if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false);
+                if (hand.Blocked) player.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false,
+                    collisionRadius: null, blocks: null, phased: true);
             }
         }
 
@@ -639,7 +708,7 @@ public sealed class BreachFortress
             state.EnvironmentOn = true;
         }
 
-        await SetObjectStates(player, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 1));
+        await SetObjectStates(player, state.StabiliserId, StabiliserFortressType, ("interaction_state", 1), ("bomb_defence", 1));
         if (Monsters.Find(ChayulaFarmerWildMonsterId) is { Supported: true } ailithVariety)
         {
             uint aid = await SpawnMonster(player, ailithVariety, AreaLevel(player), MonsterRarity.Unique, state.AilithX, state.AilithY,
@@ -679,15 +748,24 @@ public sealed class BreachFortress
         {
             double now = AreaTime(runner);
             var members = Members(runner);
+            var memberPositions = new (int X, int Y)[members.Count];
+            var memberInside = new bool[members.Count];
+            for (int i = 0; i < members.Count; i++)
+            {
+                var pos = members[i].Walk.Position(now);
+                memberPositions[i] = pos;
+                memberInside[i] = InSubArea(state, pos);
+            }
             var atlas = AtlasOf(runner, state);
             bool dirty = false;
 
             if (state.Phase == PhaseIdle)
             {
-                foreach (var m in members)
+                for (int i = 0; i < members.Count; i++)
                 {
+                    var m = members[i];
                     if (m.PlayerLife == 0) continue;
-                    var (mx, my) = m.Walk.Position(now);
+                    var (mx, my) = memberPositions[i];
                     double dist = double.Hypot(state.CoreX - mx, state.CoreY - my);
                     if (dist <= 85 && state.SpottedPlayers.Add(m.Id))
                     {
@@ -702,16 +780,26 @@ public sealed class BreachFortress
             if (state.Phase is PhaseComplete or PhaseFailed)
             {
                 // Embedded Fortresses wait until everyone exits back to the map; standalone WholeArea pays immediately.
-                if (members.Count == 0 || (!state.WholeArea && members.Any(m => InSubArea(state, m.Walk.Position(now))))) return;
-                state.PayoutPending = false;
-                if (state.Phase == PhaseComplete)
-                    await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
-                if (state.RewardsPending)
+                bool anyInside = false;
+                if (!state.WholeArea)
+                    for (int i = 0; i < memberInside.Length; i++) if (memberInside[i]) { anyInside = true; break; }
+                if (members.Count == 0 || anyInside) return;
+                bool pay = state.RewardsPending;
+                int banked = 0;
+                if (pay)
                 {
                     state.RewardsPending = false;
-                    await PayCompletion(runner, members, state, atlas);
+                    banked = state.PendingHiveblood;
+                    state.PendingHiveblood = 0;
+                    // Publish the claimed reward balance before external drops while leaving PayoutPending set for held loot.
+                    SavePreservingHeldLoot(instance, state);
                 }
+                if (state.Phase == PhaseComplete)
+                    await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
+                if (pay)
+                    await PayCompletion(runner, members, state, atlas, banked);
                 await ReleaseHeldLoot(members, state);
+                state.PayoutPending = false;
                 Save(instance, state);
                 return;
             }
@@ -721,9 +809,17 @@ public sealed class BreachFortress
             if (state.Phase is PhaseIdle or PhaseDefense)
             {
                 // Auto-burn core walls on player proximity
-                foreach (var wall in state.Walls.Where(w => !w.Destroyed))
+                for (int w = 0; w < state.Walls.Count; w++)
                 {
-                    var breaker = members.FirstOrDefault(m => m.PlayerLife > 0 && double.Hypot(wall.X - m.Walk.Position(now).X, wall.Y - m.Walk.Position(now).Y) <= 8);
+                    var wall = state.Walls[w];
+                    if (wall.Destroyed) continue;
+                    Player? breaker = null;
+                    for (int i = 0; i < members.Count; i++)
+                    {
+                        if (members[i].PlayerLife <= 0) continue;
+                        var (mx, my) = memberPositions[i];
+                        if (double.Hypot(wall.X - mx, wall.Y - my) <= 8) { breaker = members[i]; break; }
+                    }
                     if (breaker is not null)
                     {
                         wall.Destroyed = true;
@@ -739,7 +835,10 @@ public sealed class BreachFortress
             {
                 // Death inside the Fortress fails the defence (party members outside on the map do not fail it), and so
                 // does teleporting out of a Mirage's Fortress.
-                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))))
+                bool deadInside = false;
+                for (int i = 0; i < members.Count; i++)
+                    if (members[i].PlayerLife == 0 && memberInside[i]) { deadInside = true; break; }
+                if (deadInside)
                 {
                     await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
                     Save(instance, state);
@@ -792,10 +891,11 @@ public sealed class BreachFortress
                     foreach (uint id in state.AuraUntilByPlayer.Keys.Where(id => state.AuraUntilByPlayer[id] <= now).ToArray())
                         state.AuraUntilByPlayer.Remove(id);
                     var burn = BreachHive.FlameBurnHit(AreaLevel(runner), atlas);
-                    foreach (var m in members)
+                    for (int i = 0; i < members.Count; i++)
                     {
+                        var m = members[i];
                         if (m.PlayerLife == 0 || !state.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
-                        var at = m.Walk.Position(now);
+                        var at = memberPositions[i];
                         await BreachHive.DamageMonstersNear(runner, state.Monsters, state.PendingKills, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Fortress walls near its bearer down too.
                         foreach (var wall in state.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - at.X, w.Y - at.Y) <= 28))
@@ -906,11 +1006,14 @@ public sealed class BreachFortress
                 }
                 // Track defenders inside the Fortress and verify at least one genuinely reaches the exit gate or takes the exit transition.
                 bool anyoneInsideFar = false;
-                foreach (var m in members)
+                bool deadInsideEscape = false;
+                for (int i = 0; i < members.Count; i++)
                 {
-                    var pos = m.Walk.Position(now);
-                    if (InSubArea(state, pos))
+                    var m = members[i];
+                    var pos = memberPositions[i];
+                    if (memberInside[i])
                     {
+                        if (m.PlayerLife == 0) deadInsideEscape = true;
                         state.EscapingInside.Add(m.Id);
                         if (double.Hypot(pos.X - state.ExitX, pos.Y - state.ExitY) <= 16)
                         {
@@ -927,7 +1030,7 @@ public sealed class BreachFortress
                     }
                 }
                 // Dying inside the Fortress, or letting the escape timer expire without a genuine escape, fails the Fortress.
-                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now)))
+                if (deadInsideEscape
                     || (now >= state.EscapeEndsAt && (!state.EscaperReachedExit || anyoneInsideFar)))
                 {
                     await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
@@ -951,9 +1054,15 @@ public sealed class BreachFortress
                     }
                     if (state.WholeArea)
                     {
+                        int banked = state.PendingHiveblood;
+                        state.PendingHiveblood = 0;
+                        state.RewardsPending = false;
+                        state.PayoutPending = true;
+                        SavePreservingHeldLoot(instance, state);
                         await BreachHive.ClearMonsters(runner, state.Monsters, state.AllMonsterIds);
-                        await PayCompletion(runner, members, state, atlas);
+                        await PayCompletion(runner, members, state, atlas, banked);
                         if (members.Count > 0) await ReleaseHeldLoot(members, state);
+                        state.PayoutPending = false;
                     }
                     else
                     {
@@ -966,7 +1075,7 @@ public sealed class BreachFortress
                 }
             }
 
-            if (dirty) Save(instance, state);
+            if (dirty || state.Checkpoint.Dirty) Save(instance, state);
         }
         finally
         {
@@ -1001,15 +1110,34 @@ public sealed class BreachFortress
         return teleported;
     }
 
+    /// <summary>Keeps a Wombgift rolled by a corridor chest opened before the Fortress ends with its held loot, so it
+    /// falls only when the Fortress ends; false once the encounter has ended.</summary>
+    bool TryHoldWombgift(Player player, FortressState state, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (state.HeldLoot)
+        {
+            if (_unloaded || state.LootReleased || state.Phase is not (PhaseIdle or PhaseDefense or PhaseEscaping)) return false;
+            state.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+            ItemDrops.Drop[] held = [.. state.HeldLoot];
+            Item[] prior = [.. state.SavedLoot ?? []];
+            if (!state.Checkpoint.Publish(0,
+                copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true))
+            {
+                state.HeldLoot.RemoveAt(state.HeldLoot.Count - 1);
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>The Fortress's completion rewards, once the players have escaped: the kills' banked Hiveblood, the
     /// completion Hiveblood, two Wombgifts and independent Gland and body-part rolls, dropped where each player stands.</summary>
-    static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas)
+    static async Task PayCompletion(Player runner, List<Player> members, FortressState state, BreachAtlas atlas, int banked)
     {
         var rng = AreaRng(runner);
         byte level = AreaLevel(runner);
         int baseBlood = BreachAtlas.DefenceHiveblood(280 + state.Wave * 30, level, fortress: true);
-        int banked = state.PendingHiveblood;
-        state.PendingHiveblood = 0;
         foreach (var m in members)
         {
             var at = m.Walk.Position(AreaTime(m));
@@ -1017,8 +1145,8 @@ public sealed class BreachFortress
             int gifts = atlas.RollWombgiftQuantity(2, rng);
             for (int g = 0; g < gifts; g++)
             {
-                string giftId = atlas.RollWombgiftBaseId(m, rng);
-                if (MakeWombgift(m, giftId, level, rng) is { } gift)
+                string? giftId = atlas.RollWombgiftBaseId(m, level, rng);
+                if (giftId is not null && MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, at, gift, "Hive Fortress Wombgift");
             }
             // ESTIMATED: estimated Gland chance until observed drop rates are available.
@@ -1070,7 +1198,7 @@ public sealed class BreachFortress
                 await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, bossId, null));
             }
         }
-        await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("bomb_defence", 3));
+        await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
         if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 3));
         foreach (var m in members)
         {
@@ -1119,8 +1247,8 @@ public sealed class BreachFortress
         state.LastInside.Clear();
         foreach (var m in members)
             if (m.PlayerLife > 0 && InSubArea(state, m.Walk.Position(now))) state.EscapingInside.Add(m.Id);
-        await SetObjectStates(runner, state.StabiliserId, StabiliserType, ("interaction_state", 1), ("bomb_defence", 2));
-        await SetObjectBlocked(runner, state.StabiliserId, StabiliserType, blocked: false);
+        await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("interaction_state", 1), ("bomb_defence", 2));
+        await SetObjectBlocked(runner, state.StabiliserId, StabiliserFortressType, blocked: false);
         if (state.AilithId != 0)
             await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 2), ("shielded", 0));
         if (state.StalkId != 0)
@@ -1343,7 +1471,7 @@ public sealed class BreachFortress
         var atlas = AtlasOf(player, state);
         int dropLevel = AreaLevel(player);
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            isLarge: chest.Bonus, isFortress: true);
+            brokenSpawners: 0, isLarge: chest.Bonus, isFortress: true, holdWombgift: gift => TryHoldWombgift(player, state, gift));
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));
@@ -1415,6 +1543,10 @@ public sealed class BreachFortress
             {
                 if (_unloaded || state.LootReleased || (state.Phase is PhaseComplete or PhaseFailed && !state.PayoutPending)) return;
                 state.HeldLoot.AddRange(drops);
+                ItemDrops.Drop[] held = [.. state.HeldLoot];
+                Item[] prior = [.. state.SavedLoot ?? []];
+                if (!state.Checkpoint.Publish(0,
+                    copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true)) return;
             }
             drops.Clear();
         });
@@ -1427,6 +1559,7 @@ public sealed class BreachFortress
         List<Item>? saved;
         lock (state.HeldLoot)
         {
+            if (!state.Checkpoint.Publish(0, copy => copy.SavedLoot = null, items: true)) return;
             state.LootReleased = true;
             held = [.. state.HeldLoot];
             state.HeldLoot.Clear();
@@ -1463,7 +1596,8 @@ public sealed class BreachFortress
             if (!hand.Blocked) continue;
             await SetObjectTransition(runner, hand.Id, hand.Type, 2);
             await SetObjectBlocked(runner, hand.Id, hand.Type, blocked: true);
-            foreach (var m in members) m.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false);
+            foreach (var m in members) m.SetObjectBlocker(hand.Id, hand.X, hand.Y, HandBlockSize, false,
+                collisionRadius: null, blocks: null, phased: true);
         }
         Console.WriteLine($"[breach] Hive Fortress escape: {state.Hands.Count(h => h.Blocked)} of {state.Hands.Count} hand(s) raised, {open.Count} left open");
     }
@@ -1693,7 +1827,15 @@ public sealed class BreachFortress
             int baseBlood = kill.Monster.Rarity switch { MonsterRarity.Unique => 50, MonsterRarity.Rare => 20, MonsterRarity.Magic => 7, _ => 3 };
             bool enraged = state.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
             state.PendingHiveblood += atlas.ScaleHiveblood(actor, baseBlood, enragedBonus: enraged);
-            Save(instance, state);
+            var counts = (state.Kills, state.WaveKills, state.IndirectKills, state.PendingHiveblood);
+            var credited = new HashSet<uint>(state.CreditedDeaths);
+            var enragedIds = new HashSet<uint>(state.EnragedMonsterIds);
+            state.Checkpoint.Publish(0, copy =>
+            {
+                (copy.Kills, copy.WaveKills, copy.IndirectKills, copy.PendingHiveblood) = counts;
+                copy.CreditedDeaths = credited;
+                copy.EnragedMonsterIds = enragedIds;
+            });
         }
         finally { state.Gate.Release(); }
     }

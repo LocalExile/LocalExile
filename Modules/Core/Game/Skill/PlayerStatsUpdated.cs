@@ -1,14 +1,27 @@
 public static partial class Game
 {
+    static bool IsResonanceOnlyChange(IReadOnlyCollection<uint> changed)
+    {
+        if (changed.Count == 0) return false;
+        foreach (uint key in changed)
+            if (key is not (Stat.FireResonance or Stat.ColdResonance or Stat.LightningResonance or Stat.VirtualLowestResonance
+                or Stat.PhysicalUnholyResonance or Stat.ChaosUnholyResonance or Stat.LightningUnholyResonance or Stat.VirtualLowestUnholyResonance))
+                return false;
+        return true;
+    }
+
     /// <summary>
     /// The player's stats changed (or a life, mana or moving condition flipped), after the area's Stats phase: the systems
     /// that take their configuration from the stats read them here, once, instead of inside the steps that compute them.
     /// </summary>
-    static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats)
+    static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats, IReadOnlyCollection<uint>? changed = null)
     {
-        int Get(uint key) => stats.GetValueOrDefault(key);
         PresentStats(player);
+        // Pure Trinity/Unholy Trinity resonance counter ticks affect none of the reconcilers below.
+        if (changed is not null && IsResonanceOnlyChange(changed)) return;
+        int Get(uint key) => stats.GetValueOrDefault(key);
         RecoveryRatesChanged(player);
+        ReconcileInsanityEffects(player, stats);
         double now = AreaTime(player);
         double buffExpiryRate = RecipientEffectTime.Rate(1, Get);
         FortificationOf(player).SetExpiryRate(now, buffExpiryRate);
@@ -21,7 +34,7 @@ public static partial class Game
         player.IncomingAilments.SetExpiryRate(now, Get);
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.
-        ChargesOf(player).Observe(Get);
+        ChargesOf(player).Observe(stats, PlayerStatVersion(player, stats));
         WakeCharges(player);
         WakeFootsteps(player);
         ReconcileArcaneWakeSource(player);
@@ -35,6 +48,7 @@ public static partial class Game
         EnsureFortificationPools(player);
         EnsureEverlastingSacrificePools(player, Get);
         ReconcileBloodBarrier(player, Get);
+        ReconcileBloodPhylactery(player, Get);
         ConfigureFortificationRecovery(player, player.Pools.Life, Get);
         ConfigureLeech(player, Get, CriticalOnLowLife(player, stats));
         ConfigureKillOnslaught(player, Get);

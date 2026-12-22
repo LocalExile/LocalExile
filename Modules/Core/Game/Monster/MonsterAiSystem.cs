@@ -131,17 +131,18 @@ public static partial class Game
             var scheduler = SchedulerFor(a);
             if (scheduler.Count > 0)
             {
+                scheduler.PruneParked();
                 if (scheduler.HasDue(a.Time))
                 {
+                    var players = frames.Players();
                     if (!timing.LevelOfDetail)
-                        scheduler.Tick(a.Time, static (brain, now) => brain.NextThinkAt = now + MonsterAiCadence.StepSeconds);
+                        scheduler.Tick(a.Time, static (brain, now) => brain.NextThinkAt = now + MonsterAiCadence.StepSeconds, players);
                     else
                     {
-                        var players = frames.Players();
                         scheduler.Tick(a.Time, (brain, now) =>
                             brain.NextThinkAt = now + (brain.Aggro || brain.State is not MonsterState.Idle
                                 ? MonsterAiCadence.StepSeconds
-                                : MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now), timing)));
+                                : MonsterAiThink.Interval(brain, NearestPlayerCells(scheduler, brain, players, now), timing)), players);
                     }
                 }
                 else
@@ -256,8 +257,14 @@ public static partial class Game
     }
 
     /// <summary>A player hit lands on a monster: an idle LOD brain thinks now, as a damage event wakes a sleeping body.</summary>
-    internal static void MonsterHitWakes(Player player, uint id, SpawnedMonster monster, double now) =>
+    internal static void MonsterHitWakes(Player player, uint id, SpawnedMonster monster, double now)
+    {
+        // The hit can apply a debuff after this frame's movement snapshot.
+        if (Activities.TryGetValue(player.Area, out var activity)) activity.HitTargets.Add(id);
         MonsterBrains.Wake(monster, now);
+        if (MonsterBrains.Find(monster) is { } brain && AreaSchedulers.TryGetValue(player.Area, out var scheduler))
+            scheduler.Resume(brain, now);
+    }
 
     static async Task SendMonsterAiArea(AreaAiRuntime runtime,
         List<(Player Player, PlayerUpdatesState Updates, MonsterAiPlan Plan)> plans)
@@ -405,7 +412,7 @@ public static partial class Game
     // The pass's upkeep, before its plan as in the AI loop: summons running out, traps, markers, grounds, debuffs.
     static async Task MonsterAiUpkeep(Player player)
     {
-        await ExpireSummonedMonsters(player);
+        if (Roster(player.Area).NextExpiry <= AreaTime(player)) await ExpireSummonedMonsters(player);
         await TickMercenaryWitheringStep(player);
         if (IsMonsterRunner(player)) TickMercenaryOfferings(player.Area, AreaTime(player));
         MonsterSkills.TickHostileFlameLinks(player);
@@ -470,9 +477,10 @@ public static partial class Game
 
     static void UseAiView(Player player, PlayerUpdatesState updates)
     {
-        AreaUpdateContext.Value = updates;
-        Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(player, updates);
-        Program.ActingPlayer.Value = player;
+        var guard = updates.OutputGuard ??= () => PlayerUpdatesCurrent(player, updates);
+        if (!ReferenceEquals(AreaUpdateContext.Value, updates)) AreaUpdateContext.Value = updates;
+        if (!ReferenceEquals(Program.ProjectileOutputGuard.Value, guard)) Program.ProjectileOutputGuard.Value = guard;
+        if (!ReferenceEquals(Program.ActingPlayer.Value, player)) Program.ActingPlayer.Value = player;
     }
 
     // The original aim and action clock survive a party member dying or leaving mid-cast.

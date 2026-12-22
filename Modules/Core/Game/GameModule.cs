@@ -84,6 +84,7 @@ public sealed class GameModule : IModule, IDisposable
         global::MonsterKitHooks.Clear();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
+        global::MapStrongboxes.RetireWaves();
         RuleTables.Empty();
     }
 
@@ -277,18 +278,7 @@ public sealed class GameModule : IModule, IDisposable
         // A map device's portal labels read "<area> (Completed)" once that run's boss is dead (World/Portals.cs).
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickMapRunBoss(player)));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.TickSporeguardFungalGround(player, Rules.AreaTime(player))));
-        GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
-        {
-            Rules.RecordMapBossKill(kill.Player, kill.Monster.VarietyId, kill.Monster.ObjectId);
-            return Rules.TickMapRunBoss(kill.Player, force: true);
-        });
-        // Minion, projectile-commit and other non-playerKill deaths emit GameEvents.Kill without MonsterKilled;
-        // record the boss row and re-check the run even when the corpse left the roster before the kill event.
-        GameEvents.Kill.Add(module.Manifest.Id, kill =>
-        {
-            Rules.RecordMapBossKill(kill.Player, kill.VarietyId, kill.Monster.ObjectId);
-            kill.Later(() => Rules.TickMapRunBoss(kill.Player, force: true));
-        });
+        GameEvents.Kill.Add(module.Manifest.Id, Rules.MapBossDeath);
         // A dead monster's debuffs come off: each player's step for it.
         GameEvents.MonsterKilled.Add(module.Manifest.Id, kill =>
         {
@@ -578,6 +568,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::InnocenceEncounter.Leaving(player));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.KaomsStronghold, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.DaressosDream, global::DaressoKaomEncounters.Tick));
+        GameEvents.ObjectUse.Add(id, global::DaressoKaomEncounters.Use);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.GrandArena, global::DaressoKaomEncounters.Tick));
         GameEvents.Kill.Add(id, global::DaressoKaomEncounters.OnKill);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::BellyPiety.Area, global::BellyPiety.Tick));

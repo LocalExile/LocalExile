@@ -88,6 +88,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
   re-sends 0x1a3 right after 0x1a4 so the Atlas and portal labels update without an area change. Map-device rarity and
   corruption qualify a separate, one-time passive point and objective count ([21](../docs/protocol/21-hideouts.md)).
+  Local mod support: appended normal, unique and eligible recipe-backed Atlas nodes can complete through their
+  world areas. The stock masks keep their existing size; saved appended completions are sent as 0x01a4 after
+  0x01a3. An in-area refresh can repeat a client completion notice for a restored node.
   Atlas passive gold respec (C→S 0x3f gold flag and 0x40 Refund All via Kirac's Atlas Respecialisation), preset
   renaming (C→S 0x2a7 / S→C 0x3c), free resets (0x3d bit 0 / C→S 0x41) and 0x129 → 0x91/0x12a replies are wired.
   Scrying Orbs carry their source map into the Atlas. Applying one changes the destination map’s divination-card pool. An Orb of Scouring clears the link.
@@ -132,6 +135,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
   Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
   Nightmare map and *Maven's Invitation: The Atlas* (LQF `983`), enforced server-side on placement and activation.
+  On area entry, both map inventories use the restored Atlas progress to block only the slots still locked.
   Currency Exchange (`/exchange` and Faustus, 10 default order slots) unlocks per-league from Act 6 (`2_6_town`).
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
   accounts.
@@ -214,6 +218,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Capture circles disappear for each viewer on a round change, defeat or reward claim.
+  Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
+  failed rounds forfeit it.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -263,6 +269,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
+  Altars open their choice UI at any click distance and accept `0x028e` without a range check.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
   consecration and the boss hinder aura; the map-choice auras add their elements to physical damage at the attacker.
   Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
@@ -273,6 +280,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
   Foyer wait for a reward decision from the owner. Cadiro retains the same offer after closing and reopening.
+  The Nameless Seer and Ipaatiki offer 8-13 uniques (retail clip range, persisted; old 3-item saves re-roll);
+  Cadiro keeps 3.
   Planned Heist generates a Mansion wing. Two clients entered all four invited safehouses guest first,
   completed the leader encounters and collected rewards without changing the saved boards. The Caravan
   routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
@@ -286,7 +295,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
-  on re-entry.
+  on re-entry. Map monsters drop Rogue's Markers only while the map has a Smuggler's Cache (not campaign or maps
+  without the encounter); the hardcoded map-monster rate/stack curve moved to `loot_constants`.
   Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
   From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
@@ -325,8 +335,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map Delirium Mirror: native fog, reward bars, extra Atlas completion reward types, all five scarabs, Mania
   depth/counter growth, Paranoia types, Neuroses bosses/kill types, Delusions found-map enchants, shared reload/reentry
   and single payout ([boundaries](../docs/game/league-encounters.md#delirium-scarabs)).
-- Map Delirium Mirror monsters take one Touch kind, Vengeful Blast, Grip, Bones, Stalker and Pack/Gang, and Spatial
-  Distortion; not checked live
+  Map bosses drop only the small-cluster uniques (The Siege, Kitava's Teachings, Natural Affinity, The Interrogation,
+  The Front Line, Calamitous Visions, One With Nothing).
+  Voices and Megalomaniac stay Simulacrum-only (12-19).
+- Map Delirium Mirror monsters take one Touch kind, Vengeful Blast, Grip, Bones, Stalker and Pack/Gang, Spatial
+  Distortion, Banishing Flame, Crushing Terror, Cascading Storm, Vengeful Chase, Skyfire and Soul; not checked live
   ([modifiers](../docs/game/league-encounters.md#delirium-scarabs)).
 - Delirium 3.29: Omniphobia/Kosis scale with deliriousness, Astrolabe fog scaling, and Kosis shield/beam.
 - Simulacrum and mirror rewards include Labyrinth and leave out Legion and Abyss (not checked in the client).
@@ -503,6 +516,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
+  Extreme Archaeology's +200% radius and +100% placement range are folded into the composed area stats that the
+  placement preview reads; `ExpeditionEncounter.MakePlan` does not add them a second time (preview retest pending).
 - [Incursion](../docs/game/league-encounters.md) architects carry upgrade or replacement minimap icons.
 - [Alva and Chronicles](../docs/game/league-encounters.md) on 3.29.3d. Two clients completed 12 incursions across
   four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
@@ -570,6 +585,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
+  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed on Eternal Conflict);
   rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
   The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
@@ -593,7 +609,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   layout is given one when put in the map device or when its window opens,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
-  chests, Cassia anointing, and Oil Extractor; HUD live check pending).
+  chests, Cassia anointing, and Oil Extractor; HUD live check pending). Lane-end portals and pathway beams show the
+  spawn points and trajectories on the minimap; roots pre-create hidden and their portals/pathways appear as delayed
+  lanes spawn; opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Docs: [Blight](../docs/game/blight.md).

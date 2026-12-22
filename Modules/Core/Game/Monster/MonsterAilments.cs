@@ -475,6 +475,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null, bool wasNotChilledBefore = false, bool ownAilment = true,
         bool? inflictRulesListens = null, int? ignitedOrChilledValue = null, int? shockedOrFrozenValue = null)
     {
+        if (m.NonTargetable) return;
         m.MarkSource(player.Id, InflictedKeys[(int)type], until);
         if (countAsInflicted) GainHeraldHivePressureLocked(player);
         if (type == AilmentType.Poison)
@@ -760,7 +761,8 @@ public static partial class Game
 
     /// <summary>A proliferated ailment is its inflicters' too: the source monster's marks of the type pass to the
     /// monster it reached as spread marks (SpreadInflictedKeys, cleared first: ClearSpreadMarks), for no longer than
-    /// the spread copy lasts. Only the source's direct marks pass on, as a copy never spreads again. An inflicter
+    /// the spread copy lasts. Only the source's direct marks pass on: a copy that spreads on (ProliferatedCopiesSpread)
+    /// brings those of the monster whose ailment it is. An inflicter
     /// whose own ailment it was passes their value for it too while that own ailment still runs, unless their own
     /// ailment of the pair the value is for (ignite or chill, shock or freeze) runs on the reached monster, as an
     /// ignite copy does.</summary>
@@ -768,7 +770,7 @@ public static partial class Game
         double now)
     {
         string key = InflictedKeys[(int)type], spread = SpreadInflictedKeys[(int)type];
-        foreach (var (source, mark) in from.SourceMarks(key).ToList())
+        foreach (var (source, mark) in from.SourceMarks(key))
             to.MarkSource(source, spread, Math.Min(mark, until));
         string? valueKey = type == AilmentType.Chill ? IgnitedOrChilledResistance
             : type is AilmentType.Shock or AilmentType.Freeze ? ShockedOrFrozenElementalTaken : null;
@@ -865,7 +867,7 @@ public static partial class Game
         if (killed.Ailments.ShockAtDeath(now) is not { } shock) return;
         var at = killed.Walk.Position(now);
         foreach (var other in player.Area.Monsters.Values)
-            if (!ReferenceEquals(other, killed) && !other.Dead && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
+            if (!ReferenceEquals(other, killed) && !other.Dead && !other.NonTargetable && other.Hostile && Dist(other.Walk.Position(now), at) <= 20)
             {
                 other.Ailments.Equivalent(killed.Ailments, shock, now, name => other.Effects[name]);
                 // Equivalent moves the shock's remaining time to this monster's expiry rate; its marks too.
@@ -951,12 +953,19 @@ public static partial class Game
     }
 
     // The lethal damage recorded the ailments at death (CaptureLethalStateLocked) before this hit inflicted its own: the
-    // killing hit's shock and freeze count as well ("Shocked Enemies you Kill"), and a shatter below would clear them.
+    // killing hit's shock, freeze and chill count as well ("Shocked Enemies you Kill"), and a shatter below would clear them.
     static void CountKillingHitAilmentsLocked(SpawnedMonster m, double now)
     {
         if (m.ShockedAtDeath is null) CaptureLootAilmentsAtDeath(m, now);
         m.ShockedAtDeath |= m.Ailments.ShockedAtDeath(now);
         m.FrozenAtDeath |= m.Ailments.FrozenAtDeath(now);
+        m.ChilledAtDeath |= m.Ailments.Magnitude(Kind.Chill, now) > 0;
+    }
+
+    // As above for the chill that the killing hit's own poison or bleed inflicts, which comes later.
+    static void CountKillingHitChillLocked(SpawnedMonster m, double now)
+    {
+        if (m.Dead || m.Life == 0) m.ChilledAtDeath |= m.Ailments.Magnitude(Kind.Chill, now) > 0;
     }
 
     static bool IsUnshockedLivingEnemy(SpawnedMonster monster, double now) =>
@@ -995,84 +1004,232 @@ public static partial class Game
     /// spreading chill's, freeze's or shock's own radius (cells, 10 to the metre) of its holder, a monster corpse
     /// included, has the strongest of each kind that reaches it until that ends (MonsterElementalAilments.Proliferated).
     /// In the area's frame.</summary>
-    static void ProliferateLocked(Player player, double now)
+    struct SpreadChoice
     {
-        if (!MonsterElementalAilments.AnySpreadAdded && !player.Area.HasProliferatedAilments) return;
-        List<(SpawnedMonster? M, (int X, int Y) At, MonsterElementalAilments.Effect Ailment)>? sources = null;
-        foreach (var m in player.Area.Monsters.Values)
-            if (!m.Ailments.Idle && !(m.Dead && (m.CorpseConsumed || m.Ailments.Shattered)))
-                foreach (var ailment in m.Ailments.Spreading(now))
-                    (sources ??= []).Add((m, m.Walk.Position(now), ailment));
+        public SpawnedMonster? Origin;
+        public MonsterElementalAilments.Effect? Best, ColdTaken;
+        // Whose ailments Best and ColdTaken are, for the copies that spread on (ProliferatedCopiesSpread).
+        public object? Holder, ColdHolder;
+
+        public void Offer(SpawnedMonster? origin, MonsterElementalAilments.Effect effect, object holder)
+        {
+            if (Best is null || (effect.Magnitude, effect.Until).CompareTo((Best.Magnitude, Best.Until)) > 0)
+                (Origin, Best, Holder) = (origin, effect, holder);
+            // A weaker Bonechill still increases cold damage under a stronger ordinary chill.
+            if (effect.ColdTaken && (ColdTaken is null
+                || (effect.Magnitude, effect.Until).CompareTo((ColdTaken.Magnitude, ColdTaken.Until)) > 0))
+                (ColdTaken, ColdHolder) = (effect, holder);
+        }
+    }
+
+    static void ProliferateLocked(Player player, double now, MonsterActivity state)
+    {
+        var area = player.Area;
+        var choices = state.Effects;
+        choices.Clear();
+        var affected = state.ElementalRecipients;
+        bool chain = MonsterElementalAilments.ProliferatedCopiesSpread;
+        var first = state.FirstEffects;
+        first.Clear();
+        state.Holders.Clear();
+        foreach (var (_, m) in state.Elemental)
+            foreach (var ailment in m.Ailments.Spreading(now))
+                Spread(m, m.Walk.Position(now), ailment, m.Ailments);
         foreach (var peer in AreaPlayers(player))
         {
-            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, player.Area)) continue;
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || !ReferenceEquals(peer.Area, area)) continue;
             foreach (var shock in peer.ElementalAilments.SpreadingShocks(now, peer.Id))
-                (sources ??= []).Add((null, peer.Walk.Position(now), shock));
+                Spread(null, peer.Walk.Position(now), shock, peer.ElementalAilments);
         }
-        if (sources is null && !player.Area.HasProliferatedAilments) return;
-        player.Area.HasProliferatedAilments = sources is not null;
-        foreach (var m in player.Area.Monsters.Values)
+        if (first.Count > 0)
+            foreach (var (id, m) in state.Elemental)
+                for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
+                {
+                    SpreadCopy(id, m, m.Ailments.SpreadingCopy(kind, now), coldTaken: false);
+                    if (kind == Kind.Chill) SpreadCopy(id, m, m.Ailments.SpreadingColdTakenCopy(now), coldTaken: true);
+                }
+        area.HasProliferatedAilments = choices.Count != 0;
+        if (affected.Count == 0) return;
+        var order = state.Order;
+        order.Clear();
+        order.AddRange(affected);
+        order.Sort();
+        affected.Clear();
+        foreach (uint id in order)
         {
-            bool reached = sources is not null && !m.Dead && m.Hostile;
-            var at = reached ? m.Walk.Position(now) : default;
+            if (!area.Monsters.TryGetValue(id, out var m)) continue;
             for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
             {
-                var reaching = reached ? sources!.Where(s => s.Ailment.Kind == kind && !ReferenceEquals(s.M, m)
-                    && Dist(s.At, at) <= s.Ailment.Spread).ToList() : [];
-                var chosen = reaching.Count == 0 ? default : reaching.MaxBy(s => (s.Ailment.Magnitude, s.Ailment.Until));
-                // A weaker Bonechill can still increase cold damage taken under a stronger ordinary chill.
-                MonsterElementalAilments.Effect? coldTaken = chosen.Ailment is { ColdTaken: true } marked ? marked : null;
-                if (kind == Kind.Chill && coldTaken is null)
-                    foreach (var (_, _, ailment) in reaching)
-                        if (ailment.ColdTaken && (coldTaken is null
-                            || (ailment.Magnitude, ailment.Until).CompareTo((coldTaken.Magnitude, coldTaken.Until)) > 0))
-                            coldTaken = ailment;
-                m.Ailments.Proliferated(kind, chosen.Ailment, name => m.Effects[name],
-                    coldTaken);
+                var chosen = choices.GetValueOrDefault((id, kind));
+                if (chosen.Best is not null) affected.Add(id);
+                m.Ailments.Proliferated(kind, chosen.Best, name => m.Effects[name], chosen.ColdTaken, chosen.Holder, chosen.ColdHolder);
                 if (!m.Dead) ClearSpreadMarks(m, TypeOf(kind));
-                if (chosen.M is not null) ProliferatedMarksLocked(chosen.M, m, TypeOf(kind), chosen.Ailment.Until, now);
+                if (chosen.Origin is not null) ProliferatedMarksLocked(chosen.Origin, m, TypeOf(kind), chosen.Best!.Until, now);
             }
         }
+
+        void Spread(SpawnedMonster? origin, (int X, int Y) at, MonsterElementalAilments.Effect effect, object holder)
+        {
+            if (chain) AddFirst(state, first, (origin, effect), holder);
+            SpreadFrom(origin, at, origin, effect, holder);
+        }
+
+        // Spreads the holder's ailment that the copy is of. One that a new hit replaced is not there any more; the copy
+        // takes the new one.
+        void SpreadCopy(uint id, SpawnedMonster m, MonsterElementalAilments.Effect? copy, bool coldTaken)
+        {
+            if (m.NonTargetable || copy is not { Holder: { } holder } || !state.Holders.TryGetValue(holder, out var range)) return;
+            (SpawnedMonster? Origin, MonsterElementalAilments.Effect? Effect) best = default;
+            for (int i = range.Start; i < range.Start + range.Count; i++)
+                if (first[i] is var (_, e) && e.Kind == copy.Kind && (!coldTaken || e.ColdTaken) && (best.Effect is null
+                    || CloserToCopy((e.Magnitude, e.Spread, e.Until), (best.Effect.Magnitude, best.Effect.Spread, best.Effect.Until),
+                        (copy.Magnitude, copy.Spread))))
+                    best = first[i];
+            if (best.Effect is not { } effect) return;
+            SpreadFrom(m, m.Walk.Position(now), best.Origin, effect, holder);
+            // Nothing reaches a corpse, but one that spreads its copy on keeps it as long as a living one.
+            if (!m.Dead) return;
+            affected.Add(id);
+            System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(choices, (id, effect.Kind), out _)
+                .Offer(null, effect, holder);
+        }
+
+        // From the carrier, the monster the ailment is on (origin) or one with a copy of it. It never comes back to origin.
+        void SpreadFrom(SpawnedMonster? carrier, (int X, int Y) at, SpawnedMonster? origin,
+            MonsterElementalAilments.Effect effect, object holder)
+        {
+            state.Near.Clear();
+            area.CollectNearbyMonsters(at, effect.Spread, now, state.Near);
+            foreach (var key in state.Near)
+            {
+                uint id = key.Value;
+                if (!area.Monsters.TryGetValue(id, out var m) || m.Dead || m.NonTargetable || !m.Hostile
+                    || ReferenceEquals(m, origin) || ReferenceEquals(m, carrier)
+                    || Dist(at, m.Walk.Position(now)) > effect.Spread) continue;
+                affected.Add(id);
+                ref var choice = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
+                    choices, (id, effect.Kind), out _);
+                choice.Offer(origin, effect, holder);
+            }
+        }
+    }
+
+    // Records an ailment that is no copy for the copies that spread on: each holder's come one after another.
+    static void AddFirst<T>(MonsterActivity state, List<T> first, T ailment, object holder)
+    {
+        ref var range = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(state.Holders, holder, out bool known);
+        range = known ? (range.Start, range.Count + 1) : (first.Count, 1);
+        first.Add(ailment);
+    }
+
+    // Which of a holder's ailments a copy is of: the strongest no stronger than it, else the weakest; of equal ones the
+    // one with its radius, then the longest.
+    static bool CloserToCopy((double Strength, int Radius, double Until) one, (double Strength, int Radius, double Until) other,
+        (double Strength, int Radius) copy)
+    {
+        if (one.Strength != other.Strength)
+        {
+            bool within = one.Strength <= copy.Strength;
+            return within != (other.Strength <= copy.Strength) ? within : within == (one.Strength > other.Strength);
+        }
+        bool same = one.Radius == copy.Radius;
+        return same != (other.Radius == copy.Radius) ? same : one.Until > other.Until;
     }
 
     /// <summary>Ignite proliferation, once per AI tick: every living hostile monster that can be ignited, within a
     /// spreading ignite's own radius (cells) of the monster it is on, a corpse included, burns with the strongest that
     /// reaches it (MonsterIgnites.Proliferated). A monster that starts burning from it gets the ignited buff. Under the
     /// Monsters lock.</summary>
-    static void ProliferateIgnitesLocked(Player player, double now)
+    static void ProliferateIgnitesLocked(Player player, double now, MonsterActivity state)
     {
-        if (!MonsterIgnites.AnySpreadAdded && !player.Area.HasProliferatedIgnites) return;
-        List<(uint Id, (int X, int Y) At, MonsterIgnites.SpreadingIgnite Ignite, int PhysicalConversion)>? sources = null;
-        foreach (var (id, m) in player.Area.Monsters)
+        var area = player.Area;
+        var choices = state.Ignites;
+        choices.Clear();
+        var affected = state.IgniteRecipients;
+        bool chain = MonsterIgnites.ProliferatedCopiesSpread;
+        var first = state.FirstIgnites;
+        first.Clear();
+        state.Holders.Clear();
+        foreach (var (sourceId, source) in state.Burning)
         {
-            if (!m.Ignites.MaySpread) continue;
-            // A shattered or consumed corpse is gone: its retained ignites retire, and the copies it gave end below.
-            if (m.Dead && (m.Ailments.Shattered || m.CorpseConsumed))
+            if (!chain) source.Ignites.EndSpreadingCopy();
+            if (source.NonTargetable) continue;
+            if (source.Dead && (source.Ailments.Shattered || source.CorpseConsumed))
             {
-                m.Ignites.RetireCorpse();
+                source.Ignites.RetireCorpse();
                 continue;
             }
-            foreach (var (ignite, conversion) in m.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
-                (sources ??= []).Add((id, m.Walk.Position(now), ignite, conversion));
-        }
-        if (sources is null && !player.Area.HasProliferatedIgnites) return;
-        player.Area.HasProliferatedIgnites = sources is not null;
-        foreach (var (id, m) in player.Area.Monsters)
-        {
-            if (sources is null && m.Ignites.Idle) continue;
-            MonsterIgnites.SpreadingIgnite? best = null;
-            uint from = 0;
-            int conversion = 0;
-            var e = m.Effects;
-            if (sources is not null && !m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
-                && !CannotBeIgnited(e))
+            foreach (var (ignite, physical) in source.Ignites.SpreadingIgnitesWithPhysicalConversion(now))
             {
-                var at = m.Walk.Position(now);
-                foreach (var s in sources)
-                    if (s.Id != id && Dist(s.At, at) <= s.Ignite.Radius && (best is not { } b
-                        || (s.Ignite.DamagePerSecond, s.Ignite.Until).CompareTo((b.DamagePerSecond, b.Until)) > 0))
-                        (best, from, conversion) = (s.Ignite, s.Id, s.PhysicalConversion);
+                if (chain) AddFirst(state, first, (sourceId, ignite, physical), source.Ignites);
+                Spread(sourceId, source, sourceId, ignite, physical);
             }
+        }
+        if (chain)
+            foreach (var (sourceId, source) in state.Burning)
+                if (!source.NonTargetable && source.Ignites.SpreadingCopy(now) is { } copy)
+                {
+                    if (!state.Holders.TryGetValue(copy.Holder, out var range))
+                    {
+                        source.Ignites.EndSpreadingCopy();
+                        continue;
+                    }
+                    var own = first[range.Start];
+                    for (int i = range.Start + 1; i < range.Start + range.Count; i++)
+                        if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Radius, first[i].Ignite.Until),
+                            (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until), (copy.DamagePerSecond, copy.Radius))) own = first[i];
+                    Spread(sourceId, source, own.From, own.Ignite, own.Conversion);
+                }
+        area.HasProliferatedIgnites = choices.Count != 0;
+        if (affected.Count != 0) ApplyIgniteSpreadsLocked(player, now, state);
+        // A source's own radius changes with no spread reaching anyone (its spreading ignite ran out under a longer one,
+        // or a wider one ended): its art follows it whether or not it receives a spread itself.
+        foreach (var (id, burning) in state.Burning) RefreshIgniteAuraLocked(player, id, burning, now);
+
+        // From the carrier, the monster the ignite is on (from) or one with a copy of it. It never comes back to from.
+        void Spread(uint carrierId, SpawnedMonster carrier, uint from, MonsterIgnites.SpreadingIgnite ignite, int physical)
+        {
+            var at = carrier.Walk.Position(now);
+            state.Near.Clear();
+            area.CollectNearbyMonsters(at, ignite.Radius, now, state.Near);
+            foreach (var key in state.Near)
+            {
+                uint id = key.Value;
+                if (carrierId == id || from == id || !area.Monsters.TryGetValue(id, out var target)
+                    || target.Dead || target.Life == 0 || !target.Hostile || target.Invulnerable || target.NonTargetable
+                    || Dist(at, target.Walk.Position(now)) > ignite.Radius || CannotBeIgnited(target.Effects)) continue;
+                affected.Add(id);
+                if (!choices.TryGetValue(id, out var old)
+                    || (ignite.DamagePerSecond, ignite.Until).CompareTo((old.Ignite.DamagePerSecond, old.Ignite.Until)) > 0)
+                    choices[id] = (from, ignite, physical);
+            }
+        }
+    }
+
+    // Puts each recipient's strongest spreading ignite on it, or takes the copy off a monster out of every one's reach.
+    static void ApplyIgniteSpreadsLocked(Player player, double now, MonsterActivity state)
+    {
+        var area = player.Area;
+        var choices = state.Ignites;
+        var affected = state.IgniteRecipients;
+        var order = state.Order;
+        order.Clear();
+        order.AddRange(affected);
+        order.Sort();
+        affected.Clear();
+        foreach (uint id in order)
+        {
+            if (!area.Monsters.TryGetValue(id, out var m)) continue;
+            MonsterIgnites.SpreadingIgnite? best = choices.TryGetValue(id, out var chosen) ? chosen.Ignite : null;
+            if (best is not null) affected.Add(id);
+            else if ((m.Dead || m.Life == 0) && m.Ignites.SpreadingCopy(now) is not null)
+            {
+                // Nothing reaches a corpse, but one that spreads its copy on keeps it: the burn tick may not have cleared it yet.
+                affected.Add(id);
+                continue;
+            }
+            uint from = chosen.From;
+            int conversion = chosen.Conversion;
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (!m.Dead) ClearSpreadMarks(m, AilmentType.Ignite);
@@ -1101,7 +1258,10 @@ public static partial class Game
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
-            ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now);
+            // A minion's ignite names no owner: take whom its monster's buff names.
+            var by = best.Value.Owner ?? (area.Monsters.TryGetValue(from, out var burning)
+                ? AreaPlayer(player, burning.Ignites.BuffSource) : null) ?? player;
+            ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by);
         }
     }
 
@@ -1187,7 +1347,7 @@ public static partial class Game
     /// Tempest), unless the monster shatters; a corpse neither flees nor reflects. A living monster may flee (MonsterFlee), and a Mirrored one puts the
     /// ailments on the player too: at once, or into <paramref name="reflected"/> for the caller to apply after a sweep
     /// whose hits land together (<see cref="ReflectAilmentsLocked"/>). <paramref name="poison"/>: the hit's poison rows
-    /// (<see cref="PoisonOnHitLocked"/>); a hit without them does not poison.
+    /// (<see cref="HitPoisonLocked"/>); a hit without them does not poison.
     /// </summary>
     public static void AilmentsOnHitLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
@@ -1235,8 +1395,9 @@ public static partial class Game
         bool weaponAllDamageChills = false, string? who = null, DamagePacket? maceChillDamage = null,
         bool secondaryHit = false, TotemState.Totem? sourceTotem = null, bool hallowHandledByMelee = false, uint? witherAttacker = null,
         Func<uint, int>? playerLookup = null, Func<uint, int>? skillLookup = null, double? ailmentAreaOverride = null,
-        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null)
+        DamagePacket? precomputedTaken = null, HitAilmentContext? context = null, bool resolvesKill = true)
     {
+        if (m.NonTargetable) return false;
         using var calcLease = AilmentHitCalculator.Rent(context, playerStats, skill, skillLookup);
         var calc = calcLease.Calculator;
         bool owned = ownHit ?? playerHit;
@@ -1305,7 +1466,7 @@ public static partial class Game
         bool preCursed = m.HasCurses && m.Curses.HasActive(now);
         if (context?.HitEventsNeeded != false)
             HitLandedLocked(player, m, critical, spell, skill, who ?? (playerHit ? CombatActors.Self : CombatActors.Trap), sourceSkill, now,
-                mitigated, playerStats, targetId, wasNotChilledBefore: !chilledBeforeHit);
+                mitigated, playerStats, targetId, null, !chilledBeforeHit, killing: resolvesKill && (m.Dead || m.Life == 0));
         long sapChilling = 0, coldSnapSap = 0, extraSapChance = 0;
         bool allColdSkillDamageCanSap = false;
         if (context?.SapPossible != false)
@@ -1346,7 +1507,7 @@ public static partial class Game
             TriggerWindburstLocked(player, sourceSkill, sourceEffect, m.Walk.Position(now), now, movementMetres, playerStats);
         if (sourceSkill != 0 && player.PlayerLife != 0 && m.Hostile
             && (m.Rarity is MonsterRarity.Rare or MonsterRarity.Unique || m.Dead || m.Life == 0))
-            PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill);
+            PhantasmsOnHitLocked(player, m, sourceSkill, now, random, skill: skill, killingBlow: resolvesKill);
         if (context?.CurseOnHit != false)
             CursesOnHitLocked(player, m, sourceSkill, spell, now, skill, playerStats, playerHit, owned, random, meleeStrike,
                 secondaryHit: secondaryHit, capturedHitHexes: context?.SocketedHitHexes);
@@ -1370,7 +1531,7 @@ public static partial class Game
             if (m.Mods.Mods.Count != 0) QueueTalismanBloodWormsOnHitLocked(player, targetId, m, now, random);
             if (playerHit && !spell && sourceSkill != 0 && ShieldWeapon(player, sourceSkill) is not null)
                 TryCreateBarnacleOnOffhandEventLocked(player, m, sourceEffect, offhandAttack: true,
-                    killingBlow: m.Life == 0 || m.Dead, now, random);
+                    killingBlow: resolvesKill && (m.Life == 0 || m.Dead), now, random);
         }
         if (playerHit && critical && context?.ArcaneSurgeOnCritPossible != false)
             ArcaneSurgeOnCritLocked(player, playerStats, now, random);
@@ -1392,7 +1553,7 @@ public static partial class Game
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
         bool knockedBack = false;
-        if (context?.KnockbackPossible != false)
+        if (context?.KnockbackPossible != false || closeRangeBowKnockback || kineticismKnockback)
         {
             bool criticalProjectileKnockback = critical && projectileDamage
                 && (playerStats.GetValueOrDefault(Stat.KnockbackOnCritWithProjectileDamage) != 0
@@ -1533,7 +1694,7 @@ public static partial class Game
                 || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         double freezeDamageMultiplier = Math.Max(0, 1 + glacialFreezeMore / 100.0);
         uint ailmentThreshold = AilmentThresholdOf(m);
-        if (context is { PlainElementalAilments: true } && maceChillDamage is null)
+        if (context is { PlainElementalAilments: true } && maceChillDamage is null && projectileFreezeChance == 0)
             m.Ailments.InflictPlain(added, taken, critical, ailmentThreshold, now, random,
                 freezeDamageMultiplier, context.HitRules, m.Effects, coldTakenFromChill,
                 context.ChillSpread, context.FreezeSpread, context.ShockSpread,
@@ -1639,9 +1800,13 @@ public static partial class Game
                     ReservationShockLocked(player, now, sourceEffect);
             }
         }
+        // A killing hit still inflicts its ailments: chill, freeze, shock and the alternates above, its poison below
+        // (HitPoisonLocked), and the callers' ignite and bleed. The corpse keeps them, so they spread and count for
+        // "enemies you kill while ignited/poisoned/bleeding".
         if (m.Dead || m.Life == 0)
         {
             CountKillingHitAilmentsLocked(m, now);
+            if (!resolvesKill) return froze;
             if (owned) RecordKilledByCriticalStrike(m, critical);
             if (owned) GainInnervationLocked(player, m, skill, playerStats, now, sourceEffect);
             if (ownMeleeHit && m.Hostile
@@ -1659,32 +1824,11 @@ public static partial class Game
             if (playerHit && Player(Stat.ExplodeOnKillPctFireDamageToDeal) > 0
                 && (spell || sourceSkill != 0 && SkillsFor(player).IsAttack(SupportedSkill(player, sourceSkill).Effect)))
                 CaptureEquippedHitExplosionLocked(m, playerStats);
-            // Shatter (wiki Shatter, Freeze): a non-unique monster a hit kills while frozen, the killing hit's own freeze
-            // included, leaves no corpse, so nothing spreads from it and the kill's shock has nothing to land on.
-            bool shatterByState = Skill(Stat.ShatterOnKillingBlow) != 0
-                || (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
-                    && m.Bleeds.IgnitedAt(now)
-                || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
-                    && m.Poisons.Stacks(now) > 0
-                || (ownHit ?? playerHit) && chillsCauseShattering
-                    && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
-            bool canGainShatterSoul = (ownHit ?? playerHit) && !m.Ailments.Shattered;
-            if (m.Rarity != MonsterRarity.Unique && (m.Ailments.Magnitude(Kind.Freeze, now) > 0 || shatterByState))
-            {
-                bool newlyShattered = !m.Ailments.Shattered;
-                m.Ailments.Shatter();
-                if (newlyShattered && owned && m.Hostile && sourceEffect >= 0
-                    && Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) is var rarity && rarity != 0
-                    && SkillsFor(player).EffectId(sourceEffect) is "GlacialHammer" or "GlacialHammerAltX" or "GlacialHammerAltY" or VaalGlacialHammerEffect)
-                    m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
-                if (canGainShatterSoul) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
-                m.RuleAilments.Clear();
-                if (ownHit ?? playerHit) player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
-                if (newlyShattered && owned && m.Hostile
-                    && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
-                    CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
-            }
-            else ShockOnKillLocked(player, m, playerStats, now, playerAilmentOwned);
+            if (!ShatterKilledLocked(player, targetId, m, playerStats, skill, now, random, owned, sourceEffect, chillsCauseShattering))
+                ShockOnKillLocked(player, m, playerStats, now, playerAilmentOwned);
+            HitPoisonLocked(player, targetId, m, mitigated, spell, critical, playerStats, skill, now, random, poison, poisonSkill,
+                sourceEffect, sourceSkill, playerHit, owned, playerAilmentOwned, preCursed, needPreChill ? !chilledBeforeHit : null,
+                context, playerGet, sourceTotem);
             return froze;
         }
         if (context?.SkillDecayPossible != false)
@@ -1783,6 +1927,103 @@ public static partial class Game
                 if (RandomRolls.Chance(chance, 100, random)) GrantTimedUnholyMightLocked(player, now, 4);
             }
         }
+        HitPoisonLocked(player, targetId, m, mitigated, spell, critical, playerStats, skill, now, random, poison, poisonSkill,
+            sourceEffect, sourceSkill, playerHit, owned, playerAilmentOwned, preCursed, needPreChill ? !chilledBeforeHit : null,
+            context, playerGet, sourceTotem);
+        if (context?.FleePossible != false)
+        {
+            int fleeChance = MonsterFlee.Chance(spell, playerGet, skillGet);
+            if (owned && m.Bleeds.IgnitedAt(now))
+                fleeChance = ActorScale.Saturate((long)fleeChance + Player(Stat.PctChanceToCauseBleedingEnemiesToFleeOnHit));
+            if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
+                MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
+            if (fleeChance > 0 && TryFleeFromHitLocked(player, m, hitOrigin ?? player.Walk.Position(now), fleeChance, now))
+            {
+                // Which hit made it run, and from what chance: the stat sources are not logged by the panel, and a fleeing
+                // monster reads as broken AI (reported live 2026-11-23).
+                Console.WriteLine($"[gateway] monster 0x{targetId:x} ({m.Label}) flees from a {(spell ? "spell" : "hit")} " +
+                    $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
+            }
+        }
+        else if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
+            MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
+        if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
+        bool directReflect = (ownHit ?? playerHit) && context?.PlayerDirectReflectPossible != false
+            && (Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
+                || Player(Stat.ElementalAilmentsReflectedToSelf) != 0);
+        int monsterReflectChance = m.Effects[Stat.ReflectNonDamagingAilmentsPctChance];
+        if (directReflect || monsterReflectChance > 0 && RandomRolls.Chance(monsterReflectChance, 100, random))
+        {
+            // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
+            ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random);
+        }
+        else
+        {
+            if (owned && alternate.Count > 0)
+                ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random, individualOnly: true);
+            if (context?.PlayerFilterReflectPossible == false || !FilterReflectedElementalAilments(added, playerStats, owned))
+                return froze;
+        }
+        if (added.Count == 0) return froze;
+        if (reflected is not null) reflected.AddRange(added);
+        else ReflectAilmentsLocked(player, added, now, playerStats, random);
+        return froze;
+    }
+
+    // A kill by a hit of the player's that does not go through AilmentsOnHitLocked: it shatters, or spreads what the
+    // monster had. Before the hit's own ignite and poison reach the corpse.
+    static void KilledByOwnHitLocked(Player player, uint id, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skill, double now, Random random, int sourceEffect)
+    {
+        if (!ShatterKilledLocked(player, id, m, playerStats, skill, now, random, owned: true, sourceEffect,
+            playerStats.GetValueOrDefault(Stat.ChillsFromYourHitsCauseShattering) != 0))
+            ShockOnKillLocked(player, m, playerStats, now, ownAilment: true);
+    }
+
+    /// <summary>The shatter decision of a killing hit (wiki Shatter, Freeze), for every hit that kills, before its ignite,
+    /// bleed and poison: a non-unique monster killed while frozen, the killing hit's own freeze included, leaves no corpse,
+    /// so nothing spreads from it and the kill's shock has nothing to land on. True when it shattered now.</summary>
+    static bool ShatterKilledLocked(Player player, uint targetId, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skill, double now, Random random, bool owned, int sourceEffect,
+        bool chillsCauseShattering)
+    {
+        if (m.Rarity == MonsterRarity.Unique) return false;
+        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Skill(uint key) => skill?.GetValueOrDefault(key) ?? 0;
+        bool shatterByState = Skill(Stat.ShatterOnKillingBlow) != 0
+            || (Player(Stat.ShatterOnKillVsBleedingEnemies) != 0 || Skill(Stat.ShatterOnKillVsBleedingEnemies) != 0)
+                && m.Bleeds.IgnitedAt(now)
+            || (Player(Stat.ShatterOnKillVsPoisonedEnemies) != 0 || Skill(Stat.ShatterOnKillVsPoisonedEnemies) != 0)
+                && m.Poisons.Stacks(now) > 0
+            || owned && chillsCauseShattering
+                && m.SourceMarked(player.Id, "shatter_from_hit_chill", now) && m.Ailments.Magnitude(Kind.Chill, now) > 0;
+        if (!shatterByState && m.Ailments.Magnitude(Kind.Freeze, now) <= 0) return false;
+        bool newlyShattered = !m.Ailments.Shattered;
+        m.Ailments.Shatter();
+        if (newlyShattered && owned && m.Hostile && sourceEffect >= 0
+            && Player(Stat.GlacialHammerItemRarityOnShatteringEnemyPlusPct) is var rarity && rarity != 0
+            && SkillsFor(player).EffectId(sourceEffect) is "GlacialHammer" or "GlacialHammerAltX" or "GlacialHammerAltY" or VaalGlacialHammerEffect)
+            m.KilledWithItemRarityPct = ActorScale.Saturate((long)m.KilledWithItemRarityPct + rarity);
+        if (newlyShattered && owned) CollectVaalSoulOnShatterLocked(player, targetId, m, now, playerStats, random);
+        m.RuleAilments.Clear();
+        if (owned) player.RecentEvents.Record(StatConditions.ShatteredEnemy, now);
+        if (newlyShattered && owned && m.Hostile
+            && RandomRolls.Chance(Player(Stat.ConsecrateGroundOnShatterPctChanceFor3Seconds), 100, random))
+            CreateFreezeRewardGroundLocked(player, m, FlaskGrounds.Kind.ConsecratedGround, now, playerStats);
+        return true;
+    }
+
+    // A hit's poison, a killing one's on the corpse it leaves included: a shattered monster has none.
+    static void HitPoisonLocked(Player player, uint targetId, SpawnedMonster m, DamagePacket mitigated, bool spell, bool critical,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill, double now, Random random,
+        MonsterPoisons.Settings poison, SkillPoisonStats poisonSkill, int sourceEffect, ushort sourceSkill, bool playerHit,
+        bool owned, bool playerAilmentOwned, bool preCursed, bool? notChilledBefore, HitAilmentContext? context,
+        Func<uint, int> playerGet, TotemState.Totem? sourceTotem = null)
+    {
+        bool killingHit = m.Dead || m.Life == 0;
+        if (killingHit && m.Ailments.Shattered) return;
+        int Player(uint key) => playerStats.GetValueOrDefault(key);
+        int Skill(uint key) => skill?.GetValueOrDefault(key) ?? 0;
         bool poisonPossible = poison.Seconds > 0 || poison.RecentDuration is not null;
         int poisonStacksBefore = poisonPossible ? m.Poisons.Stacks(now) : 0;
         if (poisonPossible)
@@ -1866,19 +2107,20 @@ public static partial class Game
             }
         }
         int reflectionCap = playerHit && Player(Stat.PoisonReflectedToSelf) != 0 ? 100
-            : (ownHit ?? playerHit) && sourceEffect >= 0
+            : owned && sourceEffect >= 0
                 && Player(Stat.TravelSkillsPoisonReflectedToSelfUpTo5Poisons) != 0
                 && SkillsFor(player).IsTravel(sourceEffect) ? 5 : 0;
         List<double>? reflectedPoison = reflectionCap > 0 ? [] : null;
         if (TryPoisonOnHitLocked(player, m, mitigated, spell, critical, playerStats, skill, effectivePoison, now, random,
                 poisonSkill, out double poisonDps, out double poisonSeconds, playerAilmentOwned, cursedBeforeHit: preCursed,
                 elementalSkillChance: elementalSkillPoison, ownHit: owned, appliedPoisonDamage: reflectedPoison,
-                 wasNotChilledBefore: needPreChill ? !chilledBeforeHit : null))
+                 wasNotChilledBefore: notChilledBefore, killingHit: killingHit, targetId: targetId))
         {
             if (player.Reservations.Secondary && playerAilmentOwned && sourceEffect >= 0
                 && SkillsFor(player).EffectId(sourceEffect) == "HeraldOfThunder")
                 ReservationPoisonLocked(player, now, thunderPoison: true);
-            player.Area.ActivePoisonMonsters.Add(targetId);
+            // The death was captured before this hit's poison landed (CaptureLethalStateLocked): count it in.
+            if (killingHit) m.Poisons.RememberDeath(now);
             if (owned) AlchemistGroundOnAilmentLocked(player, m, DamageType.Chaos, now);
             if (m.Poisons.Stacks(now) > poisonStacksBefore || m.Poisons.Until > poisonUntilBefore)
                 ShowPoisonBuff(player, targetId, m, PoisonBuffToShow(player, m, now));
@@ -1897,44 +2139,6 @@ public static partial class Game
             }
         }
         }
-        if (context?.FleePossible != false)
-        {
-            int fleeChance = MonsterFlee.Chance(spell, playerGet, skillGet);
-            if (owned && m.Bleeds.IgnitedAt(now))
-                fleeChance = ActorScale.Saturate((long)fleeChance + Player(Stat.PctChanceToCauseBleedingEnemiesToFleeOnHit));
-            if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
-                MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
-            if (fleeChance > 0 && TryFleeFromHitLocked(player, m, hitOrigin ?? player.Walk.Position(now), fleeChance, now))
-            {
-                // Which hit made it run, and from what chance: the stat sources are not logged by the panel, and a fleeing
-                // monster reads as broken AI (reported live 2026-11-23).
-                Console.WriteLine($"[gateway] monster 0x{targetId:x} ({m.Label}) flees from a {(spell ? "spell" : "hit")} " +
-                    $"0x{sourceSkill:x4}: {fleeChance}% chance, {m.Effects[Stat.MonsterChanceToNotFleePct]}% not to, to {m.FleeTo}");
-            }
-        }
-        else if (context is null || context.MonsterWhenHitRulesPossible || m.HasProjectedMonsterRules)
-            MonsterWhenHitRulesLocked(player, targetId, m, spell, critical, ownMeleeHit, now);
-        if (added.Count + alternate.Count == 0 || player.PlayerLife == 0) return froze;
-        bool directReflect = (ownHit ?? playerHit) && context?.PlayerDirectReflectPossible != false
-            && (Player(Stat.NonDamagingAilmentsReflectedToSelf) != 0
-                || Player(Stat.ElementalAilmentsReflectedToSelf) != 0);
-        int monsterReflectChance = m.Effects[Stat.ReflectNonDamagingAilmentsPctChance];
-        if (directReflect || monsterReflectChance > 0 && RandomRolls.Chance(monsterReflectChance, 100, random))
-        {
-            // Scorch and Brittle stop no action, so they act on the player at once, even inside a sweep.
-            ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random);
-        }
-        else
-        {
-            if (owned && alternate.Count > 0)
-                ReflectAlternateAilmentsLocked(player, alternate, now, playerGet, random, individualOnly: true);
-            if (context?.PlayerFilterReflectPossible == false || !FilterReflectedElementalAilments(added, playerStats, owned))
-                return froze;
-        }
-        if (added.Count == 0) return froze;
-        if (reflected is not null) reflected.AddRange(added);
-        else ReflectAilmentsLocked(player, added, now, playerStats, random);
-        return froze;
     }
 
     static bool TryFleeFromHitLocked(Player player, SpawnedMonster monster, (int X, int Y) from, int chance, double now)
@@ -1994,34 +2198,19 @@ public static partial class Game
 
     static List<(byte[] Packet, string Log)>? CollectAreaAilmentChangesLocked(Player player, double now, MonsterAiPlan? plan = null)
     {
-        ProliferateLocked(player, now);
+        var activity = Activities.GetOrCreateValue(player.Area);
+        activity.Refresh(player, now);
+        ProliferateLocked(player, now, activity);
         List<(byte[] Packet, string Log)>? changes = null;
         if (ConvertedMonsters.TryGetValue(player.Area, out var converted) && converted.Count > 0)
+        {
+            Roster(player.Area).Changed.UnionWith(converted);
             ExpireConversionTrapsLocked(player, now, changes ??= []);
-        ProliferateIgnitesLocked(player, now);
+        }
+        ProliferateIgnitesLocked(player, now, activity);
         TickBlockTarGroundsLocked(player, now);
-        if (!MonsterElementalAilments.AnyApplied && !player.Area.HasProliferatedAilments && !player.Area.HasSpiderWebs)
-        {
-            var living = player.Area.SyncLivingMonsters();
-            for (int i = 0; i < living.Count; i++)
-            {
-                var (id, m) = living[i];
-                if (m.Dead || m.Life <= 0 || m.Asleep) continue;
-                ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
-            }
-            return changes;
-        }
-        foreach (var (id, m) in player.Area.Monsters)
-        {
-            if (m.Asleep) continue;
-            if ((m.Dead || m.Life <= 0)
-                && (m.CorpseConsumed || m.Ailments.Shattered
-                    || (m.Ailments.Idle && m.RuleAilments.Idle && m.TemporaryAllyUntil <= 0
-                        && m.KnockbackPending is null && !BearTraps.TryGetValue(m, out _)
-                        && !ExtinguishedMonsters.TryGetValue(m, out _))))
-                continue;
+        foreach (var (id, m) in activity.Presentation)
             ProcessMonsterAilmentLocked(player, id, m, now, ref changes, plan);
-        }
         return changes;
     }
 
@@ -2151,11 +2340,16 @@ public static partial class Game
 
     static void PresentMonsterElementalAilmentsLocked(Player player, uint id, MonsterElementalAilments ailments, double now)
     {
-        foreach (var (kind, removed, added, magnitude, source) in ailments.PresentWithSource(now))
+        foreach (var (kind, removed, added, magnitude, source, spread, spreadOnly) in ailments.PresentWithSourceAndSpread(now))
         {
             if (removed is not null && added is null) player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
-            if (added is not null) SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now),
-                AilmentArtVisual(player, kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
+            if (added is null) continue;
+            // The art of who inflicted it, not of whoever drives the area's tick; an inflicter who left keeps what it showed.
+            var by = source == 0 ? player : AreaPlayer(player, source);
+            if (!ailments.ShownVisuals.TryGetValue(kind, out var art) || art.Source != source || !spreadOnly && by is not null)
+                art = ailments.ShownVisuals[kind] = (source, by is null ? null : AilmentArtVisual(by,
+                    kind switch { Kind.Chill => "chill", Kind.Freeze => "freeze", _ => "shock" }));
+            SetAilmentBuff(player, id, kind, magnitude, source, ailments.Remaining(kind, now), art.Visual, spread, ailments.ExpiryRate);
         }
     }
 
@@ -2199,13 +2393,23 @@ public static partial class Game
     /// </summary>
     // Freeze carries no value, so it is the one sent with its duration (u68): without one the client draws no icon under
     // the monster's life bar (live 2026-10-30). Chill and shock still end only by 0x1c2.
-    // An elemental ailment's buff (its row is the kind's + 1): one per object, whoever caused it.
-    public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds = 0, ushort? visual = null)
+    // An elemental ailment's buff (its row is the kind's + 1): one per object, whoever caused it. A proliferating one
+    // (spread: its radius in cells) goes as an aura source (AddBuff flags bit0), which makes the client draw the row's
+    // BuffVisuals EPKFiles2, the Elemental Proliferation art (supports/aurafy/chilled, ice, light), in place of EPKFiles1.
+    public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds = 0,
+        ushort? visual = null) => SetAilmentBuff(player, id, kind, magnitude, source, seconds, visual, spread: 0);
+
+    public static void SetAilmentBuff(Player player, uint id, Kind kind, int magnitude, uint source, double seconds,
+        ushort? visual, int spread, double expiryRate = 1)
     {
         player.Area.Buffs.ClearRow(id, (ushort)(kind + 1));
-        player.Area.Buffs.Set(id, new((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],
-            U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: visual));
+        player.Area.Buffs.Set(id, new Buff((ushort)(kind + 1), source, U82: 0, Values: kind == Kind.Freeze ? null : [(uint)magnitude],
+            U68: kind == Kind.Freeze && seconds > 0 ? Buff.Seconds(seconds) : null, Visual: spread > 0 ? AuraVisual(visual) : visual, AuraSource: spread > 0)
+            { AuraRadius = AuraRadiusByte(spread), ExpiryRate = expiryRate });
     }
+
+    /// <summary>A proliferation radius in cells as AddBuff's aura radius byte (1..255).</summary>
+    internal static byte AuraRadiusByte(int cells) => (byte)Math.Clamp(cells, 1, byte.MaxValue);
     public static void AilmentsOnHitLocked(Player player, SpawnedMonster m, DamagePacket mitigated, bool spell,
         bool critical, int criticalMultiplier, IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skill,
         double now, Random random, List<MonsterElementalAilments.Effect>? reflected = null,

@@ -56,6 +56,11 @@ public sealed partial class Character
     /// the expansion flag (C->S 0x34/0x36) and carried in 0x33's third list. Empty until a cluster jewel is socketed.
     /// </summary>
     public HashSet<ushort> ClusterPassives = [];
+    public void SetClusterPassives(HashSet<ushort> nodes)
+    {
+        ClusterPassives = nodes;
+        StatsChanged?.Invoke(StatInput.Passives);
+    }
     public AscendancyProgress MainAscendancy = new();
     // The Descendancy.dat specialisation row the client shows as a second ascendancy layer (0: none). 0x33 carries it in
     // its spare byte; Affliction's Wildwood classes and the 3.29 Bloodline classes are rows of that table.
@@ -86,6 +91,9 @@ public sealed partial class Character
     // The varieties whose death freed one are saved with the character (CharacterSaves.AddKilledVarieties) and read back at
     // login, so a freed NPC stays freed after a relog.
     public readonly HashSet<string> KilledVarieties = new(StringComparer.Ordinal);
+    /// <summary>Synchronizes reads and mutations of <see cref="QuestFlags"/> and <see cref="UnearnedQuestFlags"/>.
+    /// Release before taking <see cref="Waypoints"/>, <c>CharacterSaves</c>, or <c>Player._blockers</c>.</summary>
+    public readonly object QuestFlagsLock = new();
     /// <summary>The character's quest flags (QuestFlags.dat Ids), saved in data/saves/.</summary>
     public HashSet<string> QuestFlags = [];
     /// <summary>Of <see cref="Quests.EveryCharacter"/> (given on login, in <see cref="QuestFlags"/> but for
@@ -97,13 +105,14 @@ public sealed partial class Character
     /// <summary>The chosen Pantheon gods (PantheonPanelLayout Ids, null = none), from the save (CharacterSaves.SetPantheon);
     /// the Pantheon module changes them in the area's frame (campaign/pantheon.md).</summary>
     public string? PantheonMajor, PantheonMinor;
-    // QuestFlags is changed in the area's frame (SetQuestFlagsHeld); code that may run beside it (the player tick)
-    // reads it through these, under the same lock.
-    public HashSet<string> QuestFlagsSnapshot() { return [.. QuestFlags]; }
-    public bool HasQuestFlag(string flag) { return QuestFlags.Contains(flag); }
+    // QuestFlags and UnearnedQuestFlags are guarded by QuestFlagsLock so concurrent readers (e.g. RefreshBlockers)
+    // never race mutations in CommitQuestFlags, BanditChoices, DeepwaterModule, or ClearSessionQuestFlags.
+    public HashSet<string> QuestFlagsSnapshot() { lock (QuestFlagsLock) return [.. QuestFlags]; }
+    public bool HasQuestFlag(string flag) { lock (QuestFlagsLock) return QuestFlags.Contains(flag); }
+    public bool HasUnearnedQuestFlag(string flag) { lock (QuestFlagsLock) return UnearnedQuestFlags.Contains(flag); }
     /// <summary>Whether the character earned the flag: it has it, and not only as one every character is given at login
     /// (<see cref="UnearnedQuestFlags"/>: EndGameAvailable before Kitava's Act 10 death).</summary>
-    public bool EarnedQuestFlag(string flag) { return QuestFlags.Contains(flag) && !UnearnedQuestFlags.Contains(flag); }
+    public bool EarnedQuestFlag(string flag) { lock (QuestFlagsLock) return QuestFlags.Contains(flag) && !UnearnedQuestFlags.Contains(flag); }
     // One quest-flag change at a time per connection (SetQuestFlags, the quest item sync): each reads, changes and sends the whole
     // set, so two at once could send an older set last.
     public readonly SemaphoreSlim QuestGate = new(1, 1);
@@ -111,6 +120,10 @@ public sealed partial class Character
     /// <summary>The character's league quest flags (client ids, Quests.League): loaded at login from the account's
     /// league stash (AccountStash.LeagueQuestFlags, Game.SetLeagueQuestFlags) plus dynamic account/guild state.</summary>
     public HashSet<int> LeagueQuestFlags = [];
+    public bool HasLeagueQuestFlag(int flag) { lock (LeagueQuestFlags) return LeagueQuestFlags.Contains(flag); }
+    public HashSet<int> LeagueQuestFlagsSnapshot() { lock (LeagueQuestFlags) return [.. LeagueQuestFlags]; }
+    public bool AddLeagueQuestFlag(int flag) { lock (LeagueQuestFlags) return LeagueQuestFlags.Add(flag); }
+    public void AddLeagueQuestFlags(IEnumerable<int> flags) { lock (LeagueQuestFlags) LeagueQuestFlags.UnionWith(flags); }
     // The character's activated waypoints (WorldAreas Ids, kept in its save) and whether this connection was reached
     // by waypoint travel (the player then appears next to the area's waypoint).
     public readonly HashSet<string> Waypoints = [];

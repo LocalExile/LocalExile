@@ -35,6 +35,11 @@ public static class InstanceStash
     /// (0x141d65c80) files every row but this one under the row, so any number of tabs can share it.</summary>
     public const byte TabRow = 26, TabKind = 0x11;
 
+    /// <summary>The InventoryType kinds of hidden sub-stash page inventories (not the 0x11 ordinary stash kind): the
+    /// client's placement check (0x1424819e0 → 0x142481510) only validates a subTabKey for these kinds (0x17 Map,
+    /// 0x18 Unique, 0x42 Breach); any other kind rejects manual drops although Ctrl+click still reaches the server.</summary>
+    public const byte MapSubStashKind = 0x17, UniqueSubStashKind = 0x18, BreachSubStashKind = 0x42;
+
     public static InstanceInventories.Slot TabSlot(byte width, byte height) => new(TabRow, TabKind, width, height);
 
     /// <summary>Tab record +0x3d flag bits (read by 0x141d50880; meaning from the panel 0x140a88d70 and the tab settings

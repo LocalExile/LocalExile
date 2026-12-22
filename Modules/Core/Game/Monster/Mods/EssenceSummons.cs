@@ -32,14 +32,16 @@ public static partial class Game
     // our activation policy is one cast when an awake carrier aggroes, then its cooldown, with no catch-up burst.
     public static IReadOnlyList<EssenceSummonCast> EssenceSummonsDueLocked(Player player, double now)
     {
-        List<EssenceSummonCast> due = [];
+        List<EssenceSummonCast>? due = null;
         if (player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)
-            || EssenceKaruiModHash is not ushort mod) return due;
+            || EssenceKaruiModHash is not ushort mod) return [];
+        var casters = Roster(player.Area).EssenceCasters;
+        if (casters.Count == 0) return [];
         var catalog = SkillsFor(player);
-        foreach (var (id, source) in player.Area.Monsters)
+        foreach (var (id, source) in casters)
         {
             if (!source.Hostile || source.Dead || source.Life == 0 || source.WorldHidden
-                || source.Mods.Mods.Count == 0 || !source.Mods.Mods.Any(m => m.Hash == mod)) continue;
+                || !HasMod(source.Mods, mod)) continue;
             var cycle = EssenceSummonCycles.GetValue(source, s =>
                 new(catalog.MonsterSummon(catalog.EffectRow("EssenceDaemonSummonMovingKaruiSpirit"), s.Level)));
             if (!source.Aggro || source.Asleep || source.EntranceGrace)
@@ -51,14 +53,14 @@ public static partial class Game
                 cycle.Contact = double.NaN;
                 if (Monsters.Find(summon.Variety.ToString()) is not { } variety
                     || !EssenceSummonCanSpawnLocked(player, id, variety)) continue;
-                due.Add(new(id, source, summon));
+                (due ??= []).Add(new(id, source, summon));
                 continue;
             }
             if (now < cycle.Ready) continue;
             cycle.Contact = now + summon.CastSeconds;
             cycle.Ready = now + Math.Max(summon.CastSeconds, summon.CooldownSeconds);
         }
-        return due;
+        return due is null ? [] : due;
     }
 
     public static async Task TickEssenceSummons(Player player, double now)

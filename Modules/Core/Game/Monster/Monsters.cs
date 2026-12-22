@@ -14,6 +14,145 @@ using DamagePacket = GameServer.Core.World.DamagePacket;
 
 public static partial class Game
 {
+    // All of these subsets share one roster checkpoint. Ordinary admissions extend it in place.
+    // Rebuild once on a reload or an unobserved mutation (buried actors, transfers, replacements).
+    static readonly Store<GameArea, MonsterRoster> Rosters = new();
+
+    internal sealed class MonsterRoster
+    {
+        public readonly SortedDictionary<uint, SpawnedMonster> Atlas = [], Summons = [], EssenceCasters = [], Degen = [];
+        readonly List<(uint Id, SpawnedMonster Monster, MonsterModSet Mods, bool Counted)> members = [];
+        readonly HashSet<uint> retired = [];
+        public List<(uint Id, SpawnedMonster Monster, MonsterModSet Mods, bool Counted)> Members
+        {
+            get
+            {
+                if (retired.Count > 0) Compact();
+                return members;
+            }
+        }
+
+        void Compact()
+        {
+            members.RemoveAll(entry => retired.Contains(entry.Id));
+            retired.Clear();
+        }
+
+        public readonly HashSet<uint> Counted = [], Changed = [];
+        int version = -1, dormant;
+        public readonly HashSet<uint> DormantLiving = [];
+        public int HeldCount = -1, HeldLiving;
+        public double NextExpiry = double.PositiveInfinity;
+
+        public void Sync(GameArea area)
+        {
+            if (version != area.MonstersVersion) RetireDeaths(area);
+            if (version == area.MonstersVersion && members.Count - retired.Count == area.Monsters.Count)
+            {
+                if (dormant != area.DormantMonsters.Version) SyncDormant(area);
+                return;
+            }
+            Atlas.Clear();
+            Summons.Clear();
+            EssenceCasters.Clear();
+            Degen.Clear();
+            members.Clear();
+            retired.Clear();
+            Counted.Clear();
+            Changed.Clear();
+            NextExpiry = double.PositiveInfinity;
+            foreach (var (id, m) in area.Monsters) Add(id, m);
+            version = area.MonstersVersion;
+            SyncDormant(area);
+        }
+
+        // Shatter removes the actor in the death commit. A version delta equal to the
+        // population drop can only contain removals. Consume known deaths by id and
+        // compact the ordered list once when movement next needs it. Any unmatched
+        // mutation (replacement, transfer, etc.) falls through to the normal rebuild.
+        void RetireDeaths(GameArea area)
+        {
+            int removed = area.MonstersVersion - version;
+            if (removed <= 0 || removed != members.Count - retired.Count - area.Monsters.Count
+                || Changed.Count < removed) return;
+            foreach (uint id in Changed)
+            {
+                if (!Counted.Contains(id) || area.Monsters.ContainsKey(id)) continue;
+                Changed.Remove(id);
+                Counted.Remove(id);
+                Atlas.Remove(id);
+                Summons.Remove(id);
+                EssenceCasters.Remove(id);
+                Degen.Remove(id);
+                retired.Add(id);
+                version++;
+                if (version == area.MonstersVersion) break;
+            }
+        }
+
+        void SyncDormant(GameArea area)
+        {
+            dormant = area.DormantMonsters.Version;
+            DormantLiving.Clear();
+            foreach (var (id, m) in area.DormantMonsters)
+            {
+                Player.TrackMonsterLife(id, m, Changed);
+                if (MonsterLiving(m)) DormantLiving.Add(id);
+            }
+        }
+
+        public void Admit(GameArea area, uint id, SpawnedMonster m)
+        {
+            if (version + 1 == area.MonstersVersion && members.Count - retired.Count + 1 == area.Monsters.Count
+                && ReferenceEquals(area.Monsters.GetValueOrDefault(id), m))
+            {
+                Add(id, m);
+                version++;
+            }
+            else if (version == area.MonstersVersion && dormant + 1 == area.DormantMonsters.Version
+                && ReferenceEquals(area.DormantMonsters.GetValueOrDefault(id), m))
+            {
+                dormant++;
+                Player.TrackMonsterLife(id, m, Changed);
+                if (MonsterLiving(m)) DormantLiving.Add(id); else DormantLiving.Remove(id);
+            }
+        }
+
+        void Add(uint id, SpawnedMonster m)
+        {
+            if (retired.Contains(id)) Compact();
+            bool counted = MonsterLiving(m);
+            if (members.Count == 0 || members[^1].Id < id) members.Add((id, m, m.Mods, counted));
+            else
+            {
+                int at = members.Count;
+                while (at > 0 && members[at - 1].Id > id) at--;
+                members.Insert(at, (id, m, m.Mods, counted));
+            }
+            Player.TrackMonsterLife(id, m, Changed);
+            if (counted) Counted.Add(id);
+            if (AtlasBosses.IsBoss(m.Variety)) Atlas[id] = m;
+            if (MonsterSummonParents.TryGetValue(m, out _)) Summons[id] = m;
+            if (!m.Dead) NextExpiry = Math.Min(NextExpiry, m.ExpiresAt);
+            IndexMods(id, m);
+        }
+
+        public void IndexMods(uint id, SpawnedMonster m)
+        {
+            if (EssenceKaruiModHash is ushort hash && HasMod(m.Mods, hash)) EssenceCasters[id] = m;
+            else EssenceCasters.Remove(id);
+            if (m.Mods.Effects[Stat.BaseChaosDamagePctOfMaximumLifeTakenPerMinute] > 0) Degen[id] = m;
+            else Degen.Remove(id);
+        }
+    }
+
+    internal static MonsterRoster Roster(GameArea area)
+    {
+        var roster = Rosters.GetOrCreateValue(area);
+        roster.Sync(area);
+        return roster;
+    }
+
     // Camp guards held in EntranceGrace while the Act 2 bandit leader waits for the kill/help decision.
     static readonly RuleTable<GameArea, HashSet<SpawnedMonster>> HeldBanditGuards = new();
 
@@ -807,10 +946,10 @@ public static partial class Game
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
-        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null)
+        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null, bool bulk = false)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
-        return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false,
+        return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false, bulk: bulk,
             mods: affixes, extraMods: extraMods, revivedFrom: original,
             ownedAdmission: () => corpse is null || corpse is { Dead: true, CorpseConsumed: false }
                 && !corpse.Ailments.Shattered && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse),
@@ -890,6 +1029,45 @@ public static partial class Game
         SpawnPackMonster(0, player, variety, level, rarity, cell.X, cell.Y, alone: false, instanceOwned: true,
             bulk: bulk, log: false, ownedAdmission: current, onAdmission: admitted);
 
+    // Hidden creates stay in the client roster, but cannot contact a flight until reveal.
+    // Only consecutive hidden admissions at the same instant share the advance. A new command,
+    // flight, relocation or unrelated admission reopens it, including at the same quantum.
+    public sealed class HiddenMonsterBatch(Player player)
+    {
+        ProjectileRuntime? runtime;
+        (long Flight, long Command) activity;
+        long at, grid, motion;
+        int version;
+
+        internal bool NeedsAdvance()
+        {
+            if (player.Paused || player.ProjectileRuntime is not { Active: true } session) return true;
+            var area = player.Area;
+            return runtime != session.Runtime || at != Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player)))
+                || activity != session.Runtime.Activity || version != area.MonstersVersion
+                || grid != area.Grid.Revision || motion != area.MonsterMotionRevision;
+        }
+
+        internal void BeforeAdmission()
+        {
+            runtime = !player.Paused && player.ProjectileRuntime is { Active: true } session ? session.Runtime : null;
+            if (runtime is null) return;
+            at = runtime.Now;
+            activity = runtime.Activity;
+            version = player.Area.MonstersVersion + 1;
+            grid = player.Area.Grid.Revision + 1;
+            motion = player.Area.MonsterMotionRevision;
+        }
+
+        public Task<uint> Spawn(MonsterCatalog.Variety variety, byte level, MonsterRarity rarity, int x, int y,
+            ActorAction currentAction, float rotation, IReadOnlyList<(uint Key, int Value)>? extraStats,
+            Func<MonsterObject, MonsterObject>? shape) =>
+            SpawnPackMonster(0, player, variety, level, rarity, x, y, currentAction: currentAction,
+                noBodyUntilReleased: true, unrisen: false, alone: false, scripted: true, instanceOwned: true,
+                bulk: true, log: false, placement: MonsterPlacement.Established, rotation: rotation,
+                extraStats: extraStats, shape: shape, hidden: this);
+    }
+
     internal static async Task<uint> SpawnPackMonster(int packId, Player player, MonsterCatalog.Variety variety,
         byte level, MonsterRarity rarity, int x, int y, string? name = null, bool friendly = false, bool log = true, uint? damagedLife = null,
         MonsterModSet? mods = null, bool alone = true, bool? unrisen = null, float rotation = 0,
@@ -916,7 +1094,8 @@ public static partial class Game
         bool noBodyUntilReleased = false,
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
-        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false)
+        Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null,
+        HiddenMonsterBatch? hidden = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1414,7 +1593,9 @@ public static partial class Game
                 {
                     if (!CurrentGameWork || player.Closed || player.LeavingArea || ownedCurrent is not null && !ownedCurrent()) return null;
                     if (ownedAdmission is not null && !ownedAdmission()) return null;
-                    AddMonsterLocked(); admitted = true;
+                    if (admit is null) AddMonsterLocked();
+                    else if (!admit(AddMonsterLocked)) return null;
+                    admitted = true;
                     return create;
                 }
             }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,
@@ -1451,9 +1632,10 @@ public static partial class Game
         if (log && attack.Projectile is { } shot)
             Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ranged attack projectile {shot.Metadata} ({shot.Speed} units/s{(shot.Lobbed ? ", mortar" : "")})");
         if (!admitAtCreate)
-            using (ProjectileMutation(player))
+            using (ProjectileMutation(player, advance: hidden?.NeedsAdvance() ?? true))
             {
                 if (!CurrentGameWork || player.Closed || player.LeavingArea || ownedAdmission is not null && !ownedAdmission()) return 0;
+                hidden?.BeforeAdmission();
                 AddMonsterLocked();
             }
         if (mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0)
@@ -1505,8 +1687,12 @@ public static partial class Game
             if (owned is null && (MapFinalGasp.Applies(player, rarity, friendly, scripted) || MapFinalGasp.Carries(mods, friendly))) MapFinalGasp.Arm(player, id, made);
             if (friendly && !instanceOwned) made.RememberOriginOwner(player);
             // Set revival rules before the monster enters either the active or the buried roster.
+            if (hidden is not null) made.ProjectileUntargetable = made.EntranceGrace = true;
             onAdmission?.Invoke(id, made);
             MonsterEmerge.AddLocked(player, id, made, emerge, waits);
+            if (made.Binding is not null) player.MonsterAdmitted(id, made);
+            if (Rosters.TryGetValue(player.Area, out var roster)) roster.Admit(player.Area, id, made);
+            TrackMapBossSpawn(player, id, made);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety);
             SpawnedMonster? addedMonster = null;
@@ -1524,7 +1710,7 @@ public static partial class Game
                         MapLabyrinthTotems.Register(player.Area, id, added, variety, MapLabyrinthTotems.BaseRow(variety.Row) == MapLabyrinthTotems.EndlessHazard
                             ? NativeMonsterSkillStats(SkillsFor(player), MapLabyrinthTotems.MovementEffect, level) : null);
                 }
-                if (added.Hostile)
+                if (added.Hostile && hidden is null)
                     RegisterForScheduler(player.Area, id, added, AreaTime(player));
                 if (mapStorm) Sirus.RegisterMapStorm(player, id, added);
                 if (owned is not null) owned(id, added);
@@ -1536,6 +1722,16 @@ public static partial class Game
             }
             else if (!friendly && player.Area.DormantMonsters.TryGetValue(id, out var dormantMonster))
                 GameHooks.RunMonsterSpawned(player, id, dormantMonster);
+            // Owned callbacks and league hooks can change allegiance, expiry, exclusions and mods.
+            if (Rosters.TryGetValue(player.Area, out var current))
+            {
+                current.Changed.Add(id);
+                if (addedMonster is not null)
+                {
+                    current.IndexMods(id, addedMonster);
+                    current.NextExpiry = Math.Min(current.NextExpiry, addedMonster.ExpiresAt);
+                }
+            }
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
             // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
@@ -1575,50 +1771,88 @@ public static partial class Game
             MonsterModSet? revivedFrom, bool freshMods, out long pilferedStolen, int auraEffect = -1)
     {
         pilferedStolen = 0;
+        // Accumulate effect additions into a single mutable dictionary and build MonsterModEffects once on flush,
+        // eliminating 4–12 intermediate Dictionary<uint, int> clones per monster spawn.
+        Dictionary<uint, int>? pendingEffects = null;
+        void AddStat(uint stat, int delta)
+        {
+            if (delta == 0) return;
+            pendingEffects ??= new Dictionary<uint, int>(mods.Effects.Ids);
+            pendingEffects[stat] = pendingEffects.GetValueOrDefault(stat) + delta;
+        }
+        void AddDict(IReadOnlyDictionary<uint, int> extra)
+        {
+            if (extra.Count == 0) return;
+            foreach (var (id, value) in extra)
+                if (value != 0)
+                {
+                    pendingEffects ??= new Dictionary<uint, int>(mods.Effects.Ids);
+                    pendingEffects[id] = pendingEffects.GetValueOrDefault(id) + value;
+                }
+        }
+        void FlushEffects()
+        {
+            if (pendingEffects is null) return;
+            mods = mods with { Effects = new MonsterModEffects(pendingEffects) };
+            pendingEffects = null;
+        }
+        int CurrentStat(uint stat) => pendingEffects is not null ? pendingEffects.GetValueOrDefault(stat) : mods.Effects[stat];
+
         if (MonsterSpeciesModsEnabled && !mods.SpeciesApplied)
         {
             bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
             int tier = Monsters.AreaTier(player.Layout.Id, player.Layout.Hash, isMap);
             var speciesRows = DaressoKaomEncounters.SelectGladiatorMods(player.Layout.Id, variety,
                 MonsterCatalog.SpeciesModsForArea(variety, tier));
-            var nextEffects = mods.Effects;
             if (speciesRows.Count > 0)
             {
                 var speciesEffects = MonsterModRolls.SpeciesEffects(speciesRows, AreaRng(player));
-                if (speciesEffects.Ids.Count > 0)
-                    nextEffects = nextEffects.Plus(speciesEffects);
+                AddDict(speciesEffects.Ids);
             }
-            mods = mods with { Effects = nextEffects, SpeciesApplied = true };
+            mods = mods with { SpeciesApplied = true };
         }
+        var mapMods = MapModsOf(player);
         int? wisps = extraMods?.SpawnAreaStats?.TryGetValue(MapWisps.CountStat, out int count) == true ? count : null;
-        mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, wisps);
-        mods = MapInfluence.MonsterMods(variety, mods, MapModsOf(player));
-        if (freshMods && revivedFrom is null)
-            mods = MapInfluence.OriginatorMonsterMods(player, mods, MapModsOf(player), packId);
-        if (rarity == MonsterRarity.Rare && MapModsOf(player)?.Get(Stat.MapRareMonstersShaperTouched) > 0)
-            mods = MapAmbushes.ShaperTouched(mods);
+        if (MapWisps.MayApplyForSpawn(player, revivedFrom, wisps))
+        {
+            FlushEffects();
+            mods = MapWisps.ApplyForSpawn(player, variety, mods, packId, x, y, revivedFrom, wisps);
+        }
+        if (mapMods is not null)
+        {
+            FlushEffects();
+            mods = MapInfluence.MonsterMods(variety, mods, mapMods);
+            if (freshMods && revivedFrom is null)
+                mods = MapInfluence.OriginatorMonsterMods(player, mods, mapMods, packId);
+            if (rarity == MonsterRarity.Rare && mapMods.Get(Stat.MapRareMonstersShaperTouched) > 0)
+                mods = MapAmbushes.ShaperTouched(mods);
+        }
         const string titanicTreasures = "TitanicTreasures";
         if (freshMods && rarity == MonsterRarity.Unique && !mods.AppliedSources.Contains(titanicTreasures)
-            && MapModsOf(player)?.Get(Stat.MapUniqueMonsterDifficultyTankinessPlusPct) is int toughnessBonus and > 0)
-            mods = mods with
-            {
-                Effects = mods.Effects.Plus(MonsterToughness, toughnessBonus),
-                AppliedSources = [.. mods.AppliedSources, titanicTreasures],
-            };
+            && mapMods?.Get(Stat.MapUniqueMonsterDifficultyTankinessPlusPct) is int toughnessBonus and > 0)
+        {
+            AddStat(MonsterToughness, toughnessBonus);
+            mods = mods with { AppliedSources = [.. mods.AppliedSources, titanicTreasures] };
+        }
         // Kept bodies already contain both the encounter and the map rolls. For a new body (or an in-place activation
         // that only received encounter shrines at friendly spawn), install encounter shrines first so the map chooses
         // only from the remaining templates and never re-rolls on RestoreMonster.
         bool rollShrines = mods.ShrineBuffRows is null;
         if (extraMods?.ShrineBuffRows is { Count: > 0 } granted)
         {
-            if (rollShrines) mods = mods with { ShrineBuffRows = granted, Effects = mods.Effects.Plus(extraMods.Effects) };
+            if (rollShrines)
+            {
+                AddDict(extraMods.Effects.Ids);
+                mods = mods with { ShrineBuffRows = granted };
+            }
             extraMods = null;
         }
         IReadOnlyList<ushort>? newShrineRows = null;
         if (rarity == MonsterRarity.Unique && (rollShrines || freshMods) && !HasAppliedSource(mods.AppliedSources, "MapUniqueShrines"))
         {
-            if (MapModsOf(player)?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
+            if (mapMods?.Get(Stat.MapUniqueMonstersHaveXShrineEffects) is int shrineCount and > 0)
             {
+                FlushEffects();
                 int beforeCount = mods.ShrineBuffRows?.Count ?? 0;
                 mods = RollMonsterShrineBuffs(mods, shrineCount, AreaRng(player));
                 if (mods.ShrineBuffRows is { Count: > 0 } rolledShrines && rolledShrines.Count > beforeCount)
@@ -1631,24 +1865,23 @@ public static partial class Game
         var auras = rarity == MonsterRarity.Unique ? MonsterSkills.Auras(SkillsFor(player), variety, level, auraEffect) : default;
         if (freshMods && !HasAppliedSource(mods.AppliedSources, "HostileSpawnGrants"))
         {
-            var grantedEffects = mods.Effects;
             bool changed = false;
-            if (auras.Stats is { Count: > 0 }) { grantedEffects = grantedEffects.Combine(auras.Stats); changed = true; }
+            if (auras.Stats is { Count: > 0 }) { AddDict(auras.Stats); changed = true; }
             if (GameEvents.SpawnStatsOf(player, variety.Id, rarity) is { } spawnStats)
             {
-                grantedEffects = grantedEffects.Combine(spawnStats);
+                AddDict(spawnStats);
                 changed = true;
             }
             if (changed)
-                mods = mods with { Effects = grantedEffects, AppliedSources = [.. mods.AppliedSources, "HostileSpawnGrants"] };
+                mods = mods with { AppliedSources = [.. mods.AppliedSources, "HostileSpawnGrants"] };
         }
         // Additional encounter scaling composes with rolled rarity and map effects.
         if (extraMods is not null)
         {
-            mods = mods with { Effects = mods.Effects.Plus(extraMods.Effects) };
+            AddDict(extraMods.Effects.Ids);
             extraMods = null;
         }
-        if (MapModsOf(player) is { } mapMods)
+        if (mapMods is not null)
         {
             const string titanicScarab = "ScarabUniqueMonsters1";
             if (rarity == MonsterRarity.Unique && mapMods.PackSize is > 0 and var packSize
@@ -1659,32 +1892,30 @@ public static partial class Game
                 int itemRarity = mapMods.Get(Stat.MapUniqueMonsterItemRarityPlusPctPermyriadPerPackSize);
                 int itemQuantity = mapMods.Get(Stat.MapUniqueMonsterItemQuantityPlusPctPermyriadPerPackSize);
                 if (damage != 0 || toughness != 0 || itemRarity != 0 || itemQuantity != 0)
-                    mods = mods with
-                    {
-                        Effects = mods.Effects
-                            .Plus(Stat.DamagePlusPct, ActorScale.Saturate((long)packSize * damage))
-                            .Plus(MonsterToughness, ActorScale.Saturate((long)packSize * toughness))
-                            .Plus(Stat.FromLeagueItemRarityPlusPctPermyriad, ActorScale.Saturate((long)packSize * itemRarity))
-                            .Plus(Stat.FromLeagueItemQuantityPlusPctPermyriad, ActorScale.Saturate((long)packSize * itemQuantity)),
-                        AppliedSources = [.. mods.AppliedSources, titanicScarab],
-                    };
+                {
+                    AddStat(Stat.DamagePlusPct, ActorScale.Saturate((long)packSize * damage));
+                    AddStat(MonsterToughness, ActorScale.Saturate((long)packSize * toughness));
+                    AddStat(Stat.FromLeagueItemRarityPlusPctPermyriad, ActorScale.Saturate((long)packSize * itemRarity));
+                    AddStat(Stat.FromLeagueItemQuantityPlusPctPermyriad, ActorScale.Saturate((long)packSize * itemQuantity));
+                    mods = mods with { AppliedSources = [.. mods.AppliedSources, titanicScarab] };
+                }
             }
             const string titanicLegend = "ScarabUniqueMonsters3";
             if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapUniqueMonsterXAdditionalMods) is > 0 and var legendAffixes
                 && !mods.AppliedSources.Contains(titanicLegend))
             {
+                FlushEffects();
                 mods = MonsterModRolls.AddRareAffixes(mods, variety, level, legendAffixes, AreaRng(player), packId == 0);
                 mods = mods with { AppliedSources = [.. mods.AppliedSources, titanicLegend] };
             }
             var mapLeague = LeagueFor(player);
             if (!HasAppliedSource(mods.AppliedSources, "MapMods"))
             {
-                var mapEffects = mods.Effects;
                 // A workshop applies its explicit boss bonus to the area's own Omnitect.
                 // Temple runs don't qualify for the separate Atlas map-tier multipliers below.
                 if (rarity == MonsterRarity.Unique && mapMods.Get(Stat.MapPacksAreMechanicalTotems) > 0
                     && !MapDevices.IsMapArea(player.Layout.Hash) && Packs.For(player.Layout.Id)?.Bosses.Contains(variety.Row) == true)
-                    mapEffects = mapEffects.Combine(MapBossEffects(mapMods));
+                    AddDict(MapBossEffects(mapMods));
                 int regen = rarity switch
                 {
                     MonsterRarity.Normal => mapMods.Get(Stat.MapNormalMonsterLifeRegenerationRatePerMinutePct),
@@ -1692,16 +1923,22 @@ public static partial class Game
                     MonsterRarity.Rare => mapMods.Get(Stat.MapRareMonsterLifeRegenerationRatePerMinutePct),
                     _ => 0,
                 };
-                if (regen != 0) mapEffects = mapEffects.Plus(Stat.LifeRegenerationRatePerMinutePct, regen);
+                if (regen != 0) AddStat(Stat.LifeRegenerationRatePerMinutePct, regen);
                 if (MapMonsterEffects(mapMods, mapLeague) is { Count: > 0 } mapStats)
-                    mapEffects = mapEffects.Combine(mapStats);
+                    AddDict(mapStats);
                 if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash))
-                    mapEffects = global::VaalSideAreas.MonsterEffects(mapEffects, mapMods, rarity == MonsterRarity.Unique
-                        && global::VaalSideAreas.IsBoss(player.Layout.Id, variety, mapMods));
+                {
+                    FlushEffects();
+                    mods = mods with
+                    {
+                        Effects = global::VaalSideAreas.MonsterEffects(mods.Effects, mapMods, rarity == MonsterRarity.Unique
+                            && global::VaalSideAreas.IsBoss(player.Layout.Id, variety, mapMods)),
+                    };
+                }
                 // "Monsters are Immune to a random Status Ailment or Stun" (Maelstrom of Chaos): one each, picked at its spawn.
                 if (mapMods.Get(Stat.MapMonstersImmuneToARandomStatusAilmentOrStun) > 0)
-                    mapEffects = mapEffects.Combine(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
-                mods = mods with { Effects = mapEffects, AppliedSources = [.. mods.AppliedSources, "MapMods"] };
+                    AddDict(RandomImmunityEffects[Random.Shared.Next(RandomImmunityEffects.Length)]);
+                mods = mods with { AppliedSources = [.. mods.AppliedSources, "MapMods"] };
             }
             RegisterAreaMapMods(player.Area, mapMods, mapLeague);
         }
@@ -1715,40 +1952,44 @@ public static partial class Game
                 || MapRunOf(player) is { DirectEntry: true, Area.TierStats: true, ReturnTo: { } parent }
                     && MapDevices.IsMapArea(parent.Area))
             && IsMapBossVariety(player, variety);
-        if (mapBoss) mods = MapAstralTouched(player, variety, mods);
+        if (mapBoss)
+        {
+            FlushEffects();
+            mods = MapAstralTouched(player, variety, mods);
+        }
         if (mapBoss && !HasAppliedSource(mods.AppliedSources, "MapBossDifficulty"))
         {
-            var bossEffects = mods.Effects;
-            if (MapModsOf(player) is { } shaped && shaped.Get(Stat.MapAstrolabeBossRewardAndDifficulty) > 0
-                && shaped.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion) is > 0 and var completed
+            if (mapMods is not null && mapMods.Get(Stat.MapAstrolabeBossRewardAndDifficulty) > 0
+                && mapMods.Get(Stat.MapAtlasMissionNumCompletedMapsInRegion) is > 0 and var completed
                 && CompletionBosses(player.Layout.Id).Contains(variety.Row))
-                bossEffects = bossEffects
-                    .Plus(MonsterModCatalog.EncounterLifeStat, completed * 30)
-                    .Plus(Stat.DamagePlusPct, completed * 20)
-                    .Plus(Stat.BaseItemFoundQuantityPlusPct, completed * 25)
-                    .Plus(Stat.BaseItemFoundRarityPlusPct, completed * 25);
-            if (MapModsOf(player) is { } bossMap)
-                bossEffects = bossEffects.Combine(MapBossEffects(bossMap));
+            {
+                AddStat(MonsterModCatalog.EncounterLifeStat, completed * 30);
+                AddStat(Stat.DamagePlusPct, completed * 20);
+                AddStat(Stat.BaseItemFoundQuantityPlusPct, completed * 25);
+                AddStat(Stat.BaseItemFoundRarityPlusPct, completed * 25);
+            }
+            if (mapMods is not null)
+                AddDict(MapBossEffects(mapMods));
             var (bossLifePct, bossDamagePct, mapLifePct, mapDamagePct) = Monsters.MapBossDifficultyPct(level);
-            bool hasMapTier = bossEffects[MonsterModCatalog.MapHiddenLifeStat] != 0
-                || bossEffects[MonsterModCatalog.MapHiddenDamageStat] != 0;
+            bool hasMapTier = CurrentStat(MonsterModCatalog.MapHiddenLifeStat) != 0
+                || CurrentStat(MonsterModCatalog.MapHiddenDamageStat) != 0;
             int addLife = bossLifePct + (hasMapTier ? 0 : mapLifePct);
             int addDamage = bossDamagePct + (hasMapTier ? 0 : mapDamagePct);
-            if (addLife != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenLifeStat, addLife);
-            if (addDamage != 0) bossEffects = bossEffects.Plus(MonsterModCatalog.MapHiddenDamageStat, addDamage);
-            mods = mods with { Effects = bossEffects, AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
+            if (addLife != 0) AddStat(MonsterModCatalog.MapHiddenLifeStat, addLife);
+            if (addDamage != 0) AddStat(MonsterModCatalog.MapHiddenDamageStat, addDamage);
+            mods = mods with { AppliedSources = [.. mods.AppliedSources, "MapBossDifficulty"] };
         }
         if (mapBoss)
         {
             if (HasAppliedSource(mods.AppliedSources, MapPilfering.AppliedSource))
                 pilferedStolen = -1;
             else if (MapPilfering.SpawnEffects(player, variety, out pilferedStolen) is { Count: > 0 } pilferEffects)
-                mods = mods with
-                {
-                    Effects = mods.Effects.Combine(pilferEffects),
-                    AppliedSources = [.. mods.AppliedSources, MapPilfering.AppliedSource],
-                };
+            {
+                AddDict(pilferEffects);
+                mods = mods with { AppliedSources = [.. mods.AppliedSources, MapPilfering.AppliedSource] };
+            }
         }
+        FlushEffects();
         return (mods, auras, newShrineRows);
     }
 
@@ -1815,6 +2056,11 @@ public static partial class Game
             body.SetCombatMode(hostile: true, isScripted: false, nextKit: nextKit, ownedEffects: ownedEffects);
             ClearMonsterKitState(body);
             GameHooks.RunMonsterSpawned(player, id, body);
+            if (Rosters.TryGetValue(player.Area, out var roster))
+            {
+                roster.Changed.Add(id);
+                roster.IndexMods(id, body);
+            }
             if (maxEs > 0) InitMonsterEnergyShield(player.Area, body, maxEs);
             InitMonsterAegisLocked(player, id, body);
             RegisterMonsterAuraCarrier(player.Area, body);
@@ -2109,7 +2355,8 @@ public static partial class Game
                 if (AreaRunsGame(player) || now < next) return;
                 await StepMonsterAi(player, cadence);
                 next = now + cadence.DelayMilliseconds(updates.Schedule.Now(player)) / 1000.0;
-            });
+            },
+            needsWork: () => !AreaRunsGame(player) && updates.Schedule.Now(player) >= next);
     }
 
     /// <summary>Pack-wide aggro propagation: when one pack member aggros or takes a hit, nearby living hostile
@@ -2733,9 +2980,19 @@ public static partial class Game
                         checkedAtGate = true;
                         double gateAt = player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
                             ? frame.Start : AreaTime(player);
+                        AreaWalkState? sendWalks = player.Area.Driven && player.Instance is { } sendInstance
+                            && AreaWalks.TryGetValue(sendInstance.World, out var foundWalks) ? foundWalks : null;
+                        double steppedBefore = sendWalks?.SteppedTo ?? double.NaN;
                         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is not null)
                             StepWalkers(player, gateAt);
-                        using var blockers = player.BeginMonsterBlockerFrame(gateAt);
+                        bool walked = sendWalks is not null
+                            && (double.IsNaN(steppedBefore) ? !double.IsNaN(sendWalks.SteppedTo) : sendWalks.SteppedTo != steppedBefore);
+                        var sendSample = sendWalks is not null && !walked
+                            && sendWalks.Sample.Frame == player.Area.Frame
+                            && sendWalks.Sample.Version == player.Area.MonstersVersion
+                            && sendWalks.Sample.MotionRevision == player.Area.MonsterMotionRevision
+                            && sendWalks.Sample.DeadRevision == player.Area.DeadMonstersRevision ? sendWalks.Sample : null;
+                        using var blockers = player.BeginPlanningBlockers(gateAt, sendSample?.Revision, sendSample?.Changing);
                         List<OutputRecord>? records = null;
                         for (int i = 0; i < ready.Count; i++)
                         {
@@ -6817,6 +7074,7 @@ public static partial class Game
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.
             if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             player.LockstepActionBackswingUntil = 0;
+            player.LockstepActionBackswingSnapped = false;
             player.LockstepActionScheduledAt = 0;
             if (!player.Connection.LockstepClient)
             {

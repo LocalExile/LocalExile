@@ -214,7 +214,7 @@ public static partial class Game
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, source, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, spellPacket, mods, penetration, rng, out int damage, out bool critical, out _, out _, out _) is not { } accepted)
                         continue;
-                    if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts && ignite.Max > 0)
+                    if (damage > 0 && !accepted.StageStarts && ignite.Max > 0)
                         foreach (var packet in IgniteOnHitLocked(player, id, monster, ignite, critical, now) ?? [])
                             player.Minions.OutputQueue.Add(new(packet, "Death Wish ignite", id, monster));
                     if (accepted.StageStarts)

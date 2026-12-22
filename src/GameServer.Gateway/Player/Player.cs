@@ -565,6 +565,19 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    /// <summary>Kept in the area (a broken-out Legion stasis shell waiting for release) but not a valid target: the client
+    /// draws its model without a life bar or hover, and server target selectors skip it.</summary>
+    public bool NonTargetable;
+    public bool ProjectileUntargetable
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Optional fixed world-Z elevation (<c>null</c> follows terrain; negative is above ground in PoE coordinates).
     /// The setter ignores non-finite values; <c>Game.SetMonsterElevationAsync</c> rejects them.</summary>
     public float? FixedElevationZ
@@ -623,6 +636,19 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
+    /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
+    /// <see cref="TemporarilyAllied"/> changes.</summary>
+    public void SetTemporaryAllyUntil(double until)
+    {
+        bool wasAllied = TemporarilyAllied;
+        TemporaryAllyUntil = until;
+        if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
+    }
+
     bool scripted;
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
     public bool Scripted { get => scripted; init => scripted = value; }
@@ -642,14 +668,29 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void SetCombatMode(bool hostile, bool isScripted, IReadOnlyList<MonsterKitSkill>? nextKit = null,
         MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
     {
+        bool teamChanged = originallyHostile != hostile;
         originallyHostile = hostile;
         scripted = isScripted;
         if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
         else if (attack is not null) Attack = attack;
+        if (teamChanged && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
-    public bool NonBlocking { get; set; }
+    public bool NonBlocking
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Player-allied minion carrying Positioned +0x1e0 bit 15 (0x8000): players pass through it while hostile
     /// monsters and other minions still collide with it (0x141e65ae0, 0x141e36100).</summary>
     public bool AlliedMinion { get; init; }
@@ -874,7 +915,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
     }
-    internal volatile AreaBinding? binding;
+    volatile AreaBinding? binding;
+    internal void Bind(AreaBinding? next)
+    {
+        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
+        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        binding = next;
+        if (next is not null && Walk.HasPath) TrackPath();
+    }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
     public event Action<GameArea, uint>? LeftArea;
@@ -1199,7 +1247,41 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool Fleeing;
     public (int X, int Y)? FleeTo;
     public string Label => label;
-    public PlayerWalk Walk { get; set; } = walk;
+    public PlayerWalk Walk
+    {
+        get;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            if (binding is { } current)
+            {
+                field.Placed -= Placed;
+                field.PathChanged -= TrackPath;
+                value.Placed += Placed;
+                value.PathChanged += TrackPath;
+                current.Area.MonsterMotionRevision++;
+                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
+                Placed(value.Position(current.Area.Time));
+            }
+            field = value;
+        }
+    } = walk;
+
+    void TrackPath()
+    {
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        current.Area.Grid.TrackPath(new(current.Id), Walk);
+    }
+
+    // A projectile or aura can query the new position before the next movement pass.
+    void Placed((int X, int Y) at)
+    {
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        if (life > 0)
+            current.Area.Grid.Relocate(new(current.Id), at, StopRange);
+    }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
@@ -1219,6 +1301,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             value = ClampToUnreservedLife(value);
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
+            // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0 && binding is { } current)
+            {
+                current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
+                if (Walk.HasPath) TrackPath();
+            }
             life = value;
             LifeChanged?.Invoke();
         }
@@ -1298,7 +1386,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The Unhinged hit-kill decision captured at the lethal Life mutation, bound to the client that accepted the hit.
     // Kept on this exact monster instance until the kill publication consumes it.
     public UnhingedHitKillReceipt? UnhingedHitKill;
-    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse);
+    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse)
+    {
+        /// <summary>The corpse is destroyed if the kill turns out to be an ignited enemy's: the killing hit's own ignite
+        /// lands after this decision.</summary>
+        public bool DestroyIfIgnited { get; init; }
+    }
 
     // A warcry's Howl of the Wolf already rerolled this corpse's loot: one reroll per corpse, like another use of it.
     // Owned by the area's frame.
@@ -1528,7 +1621,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The hand-over for a change of what the player's stats are built from: the game sets it and marks what reads
     /// the input. An input the framework holds marks itself when it changes (its setter).</summary>
     public static Action<Player, StatInput>? StatsChanged;
-    public void MarkStatsDirty(StatInput input) => StatsChanged?.Invoke(this, input);
+    public int PassiveRevision { get; private set; }
+    public void MarkStatsDirty(StatInput input)
+    {
+        if (input == StatInput.Passives) PassiveRevision++;
+        StatsChanged?.Invoke(this, input);
+    }
 
     public readonly CharacterBuildImports.Session BuildImport = new();
     public bool BuildFinalized;
@@ -1745,9 +1843,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // hostile monsters where the server's estimate has them now (MonsterVarieties ObjectSize − 1).
     public const int NpcBlockerSize = 4, StashBlockerSize = 2, MapDeviceBlockerSize = 3;
     readonly Dictionary<uint, ClientPathfinder.Blocker> _blockers = [];
+    readonly List<uint> blockerIds = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _blockerList = [];
     readonly HashSet<uint> nonPlayerBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _playerStationaryBlockers = [];
+    // Blockers that stand only while their condition holds, and those a phasing walk passes.
+    // Conditions are evaluated outside lock (_blockers) and cached in hiddenBlockers to avoid lock inversion.
+    readonly Dictionary<uint, Func<bool>> blockerConditions = [];
+    readonly HashSet<uint> hiddenBlockers = [];
+    long blockerRefreshGeneration;
+    long blockerRefreshApplied;
+    int blockerRefreshOwnerThreadId;
+    bool blockerRefreshDirty;
+    readonly HashSet<uint> phasedBlockers = [];
+    volatile IReadOnlyList<ClientPathfinder.Blocker> _phasingBlockers = [];
     // Cached player blocker snapshot (Blockers): reused while stationary, monster and peer bodies stay on the same cells.
     // Never mutated after publication so concurrent readers stay race-free.
     readonly Lock _playerBlockersGate = new();
@@ -1757,9 +1866,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public IReadOnlyList<ClientPathfinder.Blocker> BlockersAt(double now)
     {
+        if (IsPhasing) return _phasingBlockers;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
         if (Instance?.World.AreaBodies is { } area) return area(Id);
         var fixedOnes = _playerStationaryBlockers;
-        if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
         lock (_playerBlockersGate)
         {
             var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
@@ -1815,6 +1924,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>Stationary blockers that also block player walkers (excludes player-allied totems, which carry
     /// Positioned +0x1e0 bit 15 so players walk through them while hostile monsters stay blocked).</summary>
     public IReadOnlyList<ClientPathfinder.Blocker> PlayerStationaryBlockers => _playerStationaryBlockers;
+    /// <summary>The stationary blockers that also stop a player's phasing walk.</summary>
+    public IReadOnlyList<ClientPathfinder.Blocker> PhasingBlockers => _phasingBlockers;
 
     public (int X, int Y)? StationaryPosition(uint id)
     {
@@ -1824,7 +1935,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public int StationaryInteractionSize(uint id)
     {
         lock (_blockers) return _blockers.TryGetValue(id, out var b)
-            ? Math.Max(b.Size, (int)Math.Ceiling(b.CollisionRadius ?? 0)) : 0;
+            ? Math.Max(Math.Max(0, b.Size), b.Hull?.StampedExtent ?? (int)Math.Ceiling(b.CollisionRadius ?? 0)) : 0;
     }
 
     readonly HashSet<uint> actorOrChestBlockers = [];
@@ -1834,13 +1945,28 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         get
         {
-            lock (_blockers) return sceneryBlockers ??= actorOrChestBlockers.Count == 0 ? _blockerList
-                : new GameServer.Core.World.BlockerSet(_blockers.Where(b => !actorOrChestBlockers.Contains(b.Key)).Select(b => b.Value));
+            lock (_blockers)
+            {
+                if (sceneryBlockers is not null) return sceneryBlockers;
+                if (actorOrChestBlockers.Count == 0) return sceneryBlockers = _blockerList;
+                var set = new GameServer.Core.World.BlockerSet();
+                for (int i = 0; i < blockerIds.Count; i++)
+                {
+                    uint id = blockerIds[i];
+                    if (!actorOrChestBlockers.Contains(id) && IsStandingLocked(id)) set.Add(_blockers[id]);
+                }
+                return sceneryBlockers = set;
+            }
         }
     }
 
     public void SetBlocker(uint id, int x, int y, int size, double? collisionRadius = null) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, null, blocksPlayer: true);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest: null, blocksPlayer: null,
+            updateCondition: false, blocks: null, phased: null, hull: null);
+
+    public void SetBlocker(uint id, int x, int y, int size, double? collisionRadius, GameServer.Core.World.HullMask? hull) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest: null, blocksPlayer: null,
+            updateCondition: false, blocks: null, phased: null, hull: hull);
 
     public void SetRingBlocker(uint id, int x, int y, double ringRadius)
     {
@@ -1848,6 +1974,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         {
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
+            blockerConditions.Remove(id);
+            hiddenBlockers.Remove(id);
+            phasedBlockers.Remove(id);
+            if (!_blockers.ContainsKey(id)) AddBlockerIdLocked(id);
             _blockers[id] = new(x, y, 0) { RingRadius = ringRadius };
             RefreshBlockerListsLocked();
         }
@@ -1855,31 +1985,190 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     }
 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius = null) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: null, phased: false, hull: null);
 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius, bool blocksPlayer) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer,
+            updateCondition: true, blocks: null, phased: false, hull: null);
 
-    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool blocksPlayer)
+    /// <summary>A blocker that stands only while <paramref name="blocks"/> holds (read again by <see cref="RefreshBlockers"/>)
+    /// and, with <paramref name="phased"/>, stops no phasing walk.</summary>
+    public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
+        Func<bool>? blocks, bool phased) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: blocks, phased: phased, hull: null);
+
+    /// <summary>A blocker with an exact client-parity static <paramref name="hull"/> mask, optional standing condition,
+    /// and optional phasing pass-through.</summary>
+    public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
+        Func<bool>? blocks, bool phased, GameServer.Core.World.HullMask? hull) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: blocks, phased: phased, hull: hull);
+
+    void AddBlockerIdLocked(uint id)
     {
+        int idx = blockerIds.BinarySearch(id);
+        if (idx < 0) blockerIds.Insert(~idx, id);
+    }
+
+    void RemoveBlockerIdLocked(uint id)
+    {
+        int idx = blockerIds.BinarySearch(id);
+        if (idx >= 0) blockerIds.RemoveAt(idx);
+    }
+
+    /// <summary>What the blockers' conditions read has changed.</summary>
+    public void RefreshBlockers()
+    {
+        int tid = Environment.CurrentManagedThreadId;
+        long targetGen;
         lock (_blockers)
         {
+            targetGen = ++blockerRefreshGeneration;
+            blockerRefreshDirty = true;
+            if (blockerRefreshOwnerThreadId == tid) return;
+            while (blockerRefreshOwnerThreadId != 0)
+            {
+                Monitor.Wait(_blockers);
+                if (blockerRefreshApplied >= targetGen) return;
+            }
+            if (blockerRefreshApplied >= targetGen) return;
+            blockerRefreshOwnerThreadId = tid;
+        }
+        bool changed = false;
+        bool faulted = true;
+        try
+        {
+            while (true)
+            {
+                KeyValuePair<uint, Func<bool>>[] snapshot;
+                long passGen;
+                lock (_blockers)
+                {
+                    if (!blockerRefreshDirty) break;
+                    blockerRefreshDirty = false;
+                    passGen = blockerRefreshGeneration;
+                    if (blockerConditions.Count == 0)
+                    {
+                        blockerRefreshApplied = passGen;
+                        break;
+                    }
+                    snapshot = [.. blockerConditions];
+                }
+                // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
+                var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
+                bool completed = false;
+                try
+                {
+                    for (int i = 0; i < snapshot.Length; i++)
+                        results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+                    completed = true;
+                }
+                finally
+                {
+                    if (!completed)
+                        lock (_blockers) blockerRefreshDirty = true;
+                }
+                bool passChanged = false;
+                lock (_blockers)
+                {
+                    foreach (var (id, pred, standing) in results)
+                    {
+                        if (!blockerConditions.TryGetValue(id, out var cur) || !ReferenceEquals(cur, pred)) continue;
+                        passChanged |= standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
+                    }
+                    if (passChanged) RefreshBlockerListsLocked();
+                    blockerRefreshApplied = passGen;
+                }
+                changed |= passChanged;
+            }
+            faulted = false;
+        }
+        finally
+        {
+            lock (_blockers)
+            {
+                blockerRefreshOwnerThreadId = 0;
+                Monitor.PulseAll(_blockers);
+            }
+            if (changed)
+            {
+                if (!faulted)
+                    BlockersChanged?.Invoke();
+                else
+                {
+                    try { BlockersChanged?.Invoke(); }
+                    catch (Exception ex) { Console.WriteLine($"[gateway] BlockersChanged listener error after refresh fault: {ex.Message}"); }
+                }
+            }
+        }
+    }
+
+    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool? blocksPlayer,
+        bool updateCondition, Func<bool>? blocks, bool? phased, GameServer.Core.World.HullMask? hull)
+    {
+        long preGen = 0;
+        if (updateCondition && blocks is not null)
+            lock (_blockers) preGen = blockerRefreshGeneration;
+        bool initialStanding = !updateCondition || blocks is null || blocks();
+        bool notify, needsRefresh = false;
+        lock (_blockers)
+        {
+            bool existed = _blockers.ContainsKey(id);
+            bool wasStanding = existed && IsStandingLocked(id);
+            if (!existed) AddBlockerIdLocked(id);
+            if (updateCondition)
+            {
+                if (blocks is null)
+                {
+                    blockerConditions.Remove(id);
+                    hiddenBlockers.Remove(id);
+                }
+                else
+                {
+                    blockerConditions[id] = blocks;
+                    if (initialStanding) hiddenBlockers.Remove(id);
+                    else hiddenBlockers.Add(id);
+                    needsRefresh = blockerRefreshGeneration != preGen;
+                }
+            }
+            if (phased == true) phasedBlockers.Add(id);
+            else if (phased == false) phasedBlockers.Remove(id);
             if (actorOrChest == true) actorOrChestBlockers.Add(id);
             else if (actorOrChest == false) actorOrChestBlockers.Remove(id);
-            if (blocksPlayer) nonPlayerBlockers.Remove(id);
-            else nonPlayerBlockers.Add(id);
-            _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius };
+            if (blocksPlayer == true) nonPlayerBlockers.Remove(id);
+            else if (blocksPlayer == false) nonPlayerBlockers.Add(id);
+            _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius, Hull = hull };
+            bool nowStanding = IsStandingLocked(id);
+            notify = !nonPlayerBlockers.Contains(id) && (wasStanding || nowStanding);
             RefreshBlockerListsLocked();
         }
-        if (blocksPlayer) BlockersChanged?.Invoke();
+        if (notify) BlockersChanged?.Invoke();
+        if (needsRefresh) RefreshBlockers();
     }
+
+    bool IsStandingLocked(uint id) => hiddenBlockers.Count == 0 || !hiddenBlockers.Contains(id);
 
     void RefreshBlockerListsLocked()
     {
-        _blockerList = new GameServer.Core.World.BlockerSet(_blockers.Values);
-        _playerStationaryBlockers = nonPlayerBlockers.Count == 0
-            ? _blockerList
-            : new GameServer.Core.World.BlockerSet(_blockers.Where(b => !nonPlayerBlockers.Contains(b.Key)).Select(b => b.Value));
+        var all = new GameServer.Core.World.BlockerSet();
+        var forPlayers = nonPlayerBlockers.Count == 0 ? all : new GameServer.Core.World.BlockerSet();
+        var forPhasing = phasedBlockers.Count == 0 ? forPlayers : new GameServer.Core.World.BlockerSet();
+        for (int i = 0; i < blockerIds.Count; i++)
+        {
+            uint id = blockerIds[i];
+            if (!IsStandingLocked(id)) continue;
+            var b = _blockers[id];
+            all.Add(b);
+            if (!ReferenceEquals(forPlayers, all) && !nonPlayerBlockers.Contains(id))
+                forPlayers.Add(b);
+            if (!ReferenceEquals(forPhasing, forPlayers) && !nonPlayerBlockers.Contains(id) && !phasedBlockers.Contains(id))
+                forPhasing.Add(b);
+        }
+        _blockerList = all;
+        _playerStationaryBlockers = forPlayers;
+        _phasingBlockers = forPhasing;
         sceneryBlockers = null;
     }
 
@@ -1891,8 +2180,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         lock (_blockers)
         {
             if (!_blockers.Remove(id)) return;
+            RemoveBlockerIdLocked(id);
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
+            blockerConditions.Remove(id);
+            hiddenBlockers.Remove(id);
+            phasedBlockers.Remove(id);
             RefreshBlockerListsLocked();
         }
     }
@@ -1976,8 +2269,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // QuestRoomObjects' and DoorBarriers' cells.
     public volatile IReadOnlySet<(int X, int Y)> Barrier = new HashSet<(int X, int Y)>();
 
-    sealed class DoorLayers(IEnumerable<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)> sight)
-        : HashSet<(int X, int Y)>(walk)
+    sealed class DoorLayers(int capacity, IReadOnlySet<(int X, int Y)> sight)
+        : HashSet<(int X, int Y)>(capacity)
     {
         public IReadOnlySet<(int X, int Y)> Sight { get; } = sight;
     }
@@ -1986,17 +2279,34 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public void UpdateBarrier()
     {
-        var quest = QuestRoomObjects.Values.SelectMany(o => o.Cells);
-        var walk = quest.Concat(DoorBarriers.Values.SelectMany(c => c));
+        int questCount = 0;
+        foreach (var o in QuestRoomObjects.Values) questCount += o.Cells.Count;
+        int walkTotal = questCount;
+        foreach (var c in DoorBarriers.Values) walkTotal += c.Count;
         if (SightDoorBarriers.Count == 0)
         {
-            Barrier = walk.ToHashSet();
+            var walk = new HashSet<(int X, int Y)>(walkTotal);
+            foreach (var o in QuestRoomObjects.Values) walk.UnionWith(o.Cells);
+            foreach (var c in DoorBarriers.Values) walk.UnionWith(c);
+            Barrier = walk;
             return;
         }
-        var sight = quest.ToHashSet();
+        int sightTotal = questCount;
         foreach (var (id, cells) in DoorBarriers)
+            sightTotal += SightDoorBarriers.TryGetValue(id, out var custom) ? custom.Count : cells.Count;
+        var sight = new HashSet<(int X, int Y)>(sightTotal);
+        var layers = new DoorLayers(walkTotal, sight);
+        foreach (var o in QuestRoomObjects.Values)
+        {
+            layers.UnionWith(o.Cells);
+            sight.UnionWith(o.Cells);
+        }
+        foreach (var (id, cells) in DoorBarriers)
+        {
+            layers.UnionWith(cells);
             sight.UnionWith(SightDoorBarriers.TryGetValue(id, out var custom) ? custom : cells);
-        Barrier = new DoorLayers(walk, sight);
+        }
+        Barrier = layers;
     }
     // The player's attacks: the next time one may start (Clock seconds). The client repeats 0x24 while the button is held.
     public double NextAttackAt;
@@ -2048,6 +2358,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>The stance the next Flesh and Stone activation starts in ("Blood" or "Sand"): the skill alternates on each
     /// use, and the stance flips when the aura starts (Game.ToggleAura), not when it ends.</summary>
     public string Stance = "Blood";
+    // A new stance owner can select the same stance as its predecessor.
+    public int StanceRevision { get; private set; }
+    public void SelectStance(string stance)
+    {
+        Stance = stance;
+        StanceRevision++;
+    }
     // When each skill with a cooldown (GrantedEffects row) may be used again, in Clock seconds. Owned by the area's frame.
     public readonly Dictionary<int, double> SkillReadyAt = [];
     // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.
@@ -2160,8 +2477,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>When the Elemental Overload indicator's window ends (last crit + 8 s); the player tick removes the buff
     /// then, as the client does not expire this invisible buff itself.</summary>
     public double ElementalOverloadBuffUntil;
-    /// <summary>The lowest of the buff instances NextBuff never hands out: the rules keep these for buffs that always
-    /// use the same instance on their object (MonsterElementalAilments.Instance is the top three).</summary>
+    /// <summary>The lowest of the buff instances NextBuff never hands out: kept free for buffs that always use the
+    /// same instance on their object (the top three are MonsterElementalAilments.Instance's marks, on no wire).</summary>
     public const ushort FixedBuffInstances = ushort.MaxValue - 7;
     public uint PlayerMaxLife => Pools.Life;
     /// <summary>The shared Life reservation owner's latest usable cap. Full maximum Life is unchanged.</summary>
@@ -2395,7 +2712,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LastChannelUpdateAt;
     /// <summary>Whether the next lockstep frame owes a moving channel a cursor update.</summary>
     public bool LockstepChannelAimPending;
-    /// <summary>The cursor and frame time last applied to the current moving channel.</summary>
+    /// <summary>The cursor last applied to the current channel, and when: for a moving one, the 100 ms mark it was due at.</summary>
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
     /// <summary>The last cursor sent to a lockstep moving channel with 0x01ad (dedupe for responsive retargets).</summary>
     public (int X, int Y)? LastLockstepChannelSentAim;
@@ -2468,6 +2785,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LockstepActionStartedAt;
     public double LockstepActionScheduledAt;
     public double LockstepActionBackswingUntil;
+    public bool LockstepActionBackswingSnapped;
     public GameServer.Core.World.LockstepCastWindow? LockstepCastWindow;
     /// <summary>Where a totem placement's hold ends, 0 for any other hold: until then the client's own Move is not refused.</summary>
     public double LockstepTotemHoldUntil;

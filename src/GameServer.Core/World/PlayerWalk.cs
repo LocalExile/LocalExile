@@ -15,20 +15,41 @@ namespace GameServer.Core.World;
 public sealed class PlayerWalk
 {
     private readonly Func<int, int, bool> _walkable;
+    private byte[]? _walkCells;
+    private byte _walkMinValue;
+    private Func<IReadOnlySet<(int X, int Y)>?>? _barrierProvider;
     private readonly Func<int, int, int>? _sight, _ground;
     private readonly Func<IReadOnlyList<ClientPathfinder.Blocker>> _blockers;
     private readonly int _w, _h, _size;
     private readonly ClientPathfinder.SearchLimit _limit;
     private double _speed;
     private double _orderSpeedScale = 1.0;
+    private Func<IReadOnlyList<ClientPathfinder.Blocker>>? _orderBodies;
     private double _movementBlockedUntil = double.NegativeInfinity;
     private static readonly List<Segment> EmptySegments = [];
     private List<Segment> _segments_ = EmptySegments;
     // Every new walk or change of one goes through here: Changed tells the owner (whether it moves can change).
-    private List<Segment> _segments { get => _segments_; set { _segments_ = value; Changed?.Invoke(); } }
+    private List<Segment> _segments
+    {
+        get => _segments_;
+        set
+        {
+            bool pathChanged = _segments_.Count != 0 || value.Count != 0;
+            _segments_ = value;
+            if (pathChanged) PathChanged?.Invoke();
+            Changed?.Invoke();
+        }
+    }
+
+    public event Action? PathChanged;
+    public bool HasPath => _segments_.Count != 0;
+    public bool SettledSince(double at) => !HasPath || Frame(at) >= ArrivesAt;
 
     /// <summary>The walk changed (a new path, a stop, a hold, a teleport, a speed).</summary>
     public Action? Changed;
+
+    /// <summary>A placement or teleport has committed its new cell, outside ordinary path stepping.</summary>
+    public event Action<(int X, int Y)>? Placed;
 
     /// <summary>Seconds until <see cref="Moving"/> next changes by itself (the walk starting or arriving); null when it will not.</summary>
     public double? MovingChangesIn(double now)
@@ -64,8 +85,8 @@ public sealed class PlayerWalk
     public bool TrackDistance { get; init; }
 
     // Joined: the next segment goes on along the same piece of the path (steps already due, split off by InFrame), so
-    // this one's last cell is no waypoint (EndsPiece).
-    private sealed record Segment((int X, int Y) From, (int X, int Y)[] Cells, double T0, double Step, bool Joined = false,
+    // this one's last cell is no waypoint (EndsPiece). Value type avoids per-segment heap allocations on every walk order.
+    private readonly record struct Segment((int X, int Y) From, (int X, int Y)[] Cells, double T0, double Step, bool Joined = false,
         (int X, int Y)? Displacement = null)
     {
         public double End => T0 + Cells.Length * (double)Step;
@@ -124,11 +145,32 @@ public sealed class PlayerWalk
 
     private double Frame(double now) => FrameOf?.Invoke(now)?.Start ?? now;
 
+    /// <summary>Attaches direct byte-grid walkability so pathfinding and step checks avoid delegate indirection and can
+    /// reuse coarse-edge connectivity across searches on the same immutable terrain grid.</summary>
+    public void SetFastWalkGrid(byte[] cells, byte minValue, Func<IReadOnlySet<(int X, int Y)>?>? barrierProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(cells);
+        if (cells.Length < (long)_w * _h)
+            throw new ArgumentException($"Walk grid length {cells.Length} is smaller than {_w}x{_h}.", nameof(cells));
+        _walkCells = cells;
+        _walkMinValue = minValue;
+        _barrierProvider = barrierProvider;
+    }
+
     /// <summary>The mover's Positioned size.</summary>
     public int Size => _size;
 
     /// <summary>Whether a cell's walk value lets this mover stand on it.</summary>
-    public bool Floor(int x, int y) => _walkable(x, y);
+    public bool Floor(int x, int y)
+    {
+        if (_walkCells is { } cells)
+        {
+            if ((uint)x >= (uint)_w || (uint)y >= (uint)_h || cells[y * _w + x] < _walkMinValue) return false;
+            var barrier = _barrierProvider?.Invoke();
+            return barrier is not { Count: > 0 } || !barrier.Contains((x, y));
+        }
+        return _walkable(x, y);
+    }
 
     /// <summary>Whether the current path ends in the order's range. A path the search cut short is walked to its end, and
     /// then the client paths again from there (<see cref="Repath"/>; 0x141e825b0 → 0x141e82010).</summary>
@@ -147,6 +189,10 @@ public sealed class PlayerWalk
     /// <summary>A monster's charge is running: the client's run passes other bodies, so the step pass lets it; terrain
     /// still stops it. Set and cleared by the charge.</summary>
     public bool ChargesThrough { get; set; }
+
+    /// <summary>What stands in the current order's way when that is not what stops the walker otherwise: its searches use
+    /// it, and the step pass checks its steps against it. Null: the walker's own bodies.</summary>
+    public Func<IReadOnlyList<ClientPathfinder.Blocker>>? OrderBodies => _orderBodies;
 
     /// <summary>A <see cref="Slide"/> is under way: its steps cross gaps and bodies, so the step pass checks none of them.
     /// Any other order or a teleport ends it.</summary>
@@ -201,6 +247,7 @@ public sealed class PlayerWalk
         _restSince = at;
         _segments = kept;
         _kept = default;
+        _orderBodies = null;
         Reached = true;
         _goalReached = false;
         WalksThrough = false;
@@ -254,6 +301,8 @@ public sealed class PlayerWalk
         bool displacement = _segments.Count > 0 && _segments[0].Displacement is not null;
         _segments = kept;
         _kept = beyond && !atWaypoint && !displacement ? (Math.Max(0, until - last), until) : default;
+        // 0x141e38420 clears +0x2c2 bit 4 (the per-order pass-through flag) before the stop frame's tick runs.
+        _orderBodies = null;
         Reached = true;
         _goalReached = true;
         WalksThrough = false;
@@ -289,6 +338,7 @@ public sealed class PlayerWalk
             // A walker already standing has no step time for the stop to act on (0x141e38420 does nothing then): the
             // time an earlier stop left it stays for its next walk.
             if (Moving(frame.Start)) StopAfter(frame.End, frame.Start);
+            else _orderBodies = null;
         }
         else
         {
@@ -303,7 +353,7 @@ public sealed class PlayerWalk
     public bool OnFrames(double now) => FrameOf?.Invoke(now) is not null;
 
     /// <summary>Paths again to the current order's target from where the walk ended, at <paramref name="at"/>.</summary>
-    public (int X, int Y) Repath(double at) => Walk(_target, _maxRange, _tolerance, at, _precision, _onGround, speedScale: _orderSpeedScale);
+    public (int X, int Y) Repath(double at) => Walk(_target, _maxRange, _tolerance, at, _precision, _onGround, speedScale: _orderSpeedScale, orderBodies: _orderBodies);
 
     /// <summary>Whether a cell meets the current order's goal for a target (0x141e81950, what the client's action tests
     /// before it swings): within <paramref name="reach"/> of it, the target's size (<paramref name="tolerance"/>, −1 for
@@ -463,6 +513,7 @@ public sealed class PlayerWalk
         readonly (double At, double Cells) _distance;
         readonly double _skillTravelCells;
         readonly double _orderSpeedScale;
+        readonly Func<IReadOnlyList<ClientPathfinder.Blocker>>? _orderBodies;
         readonly (double, double) _kept;
         readonly int _maxRange, _tolerance, _precision;
         readonly bool _explicitFacing, _reached, _goalReached, _walksThrough, _chargesThrough, _slides, _onGround;
@@ -473,6 +524,7 @@ public sealed class PlayerWalk
             _distance = w._distance;
             _skillTravelCells = w._skillTravelCells;
             _orderSpeedScale = w._orderSpeedScale;
+            _orderBodies = w._orderBodies;
             _facing = w._facing;
             _explicitFacing = w._explicitFacing;
             _onGround = w._onGround;
@@ -482,6 +534,7 @@ public sealed class PlayerWalk
 
         internal void Into(PlayerWalk w)
         {
+            bool movedRest = w._rest != _rest;
             w._onGround = _onGround;
             (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
                 (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
@@ -490,8 +543,10 @@ public sealed class PlayerWalk
             w._distance = _distance;
             w._skillTravelCells = _skillTravelCells;
             w._orderSpeedScale = _orderSpeedScale;
+            w._orderBodies = _orderBodies;
             w._facing = _facing;
             w._explicitFacing = _explicitFacing;
+            if (movedRest && !w.HasPath) w.Placed?.Invoke(_rest);
         }
     }
 
@@ -533,12 +588,18 @@ public sealed class PlayerWalk
 
     /// <summary>A walk order whose segments advance at <paramref name="speedScale"/> times the walker's speed. An
     /// ordinary <see cref="Order(int,int,double)"/> or <see cref="Cancel"/> resets the scale to 1.</summary>
-    public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale)
+    public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale) =>
+        Order(targetX, targetY, now, speedScale, null);
+
+    /// <summary>A scaled walk order that only <paramref name="bodies"/> stand in the way of (<see cref="OrderBodies"/>);
+    /// null: the walker's own.</summary>
+    public (int X, int Y) Order(int targetX, int targetY, double now, double speedScale,
+        Func<IReadOnlyList<ClientPathfinder.Blocker>>? bodies)
     {
         if (!double.IsFinite(speedScale) || speedScale <= 0 || speedScale > MaxOrderSpeedScale)
             throw new ArgumentOutOfRangeException(nameof(speedScale), speedScale,
                 $"Speed scale must be finite, positive, and at most {MaxOrderSpeedScale}.");
-        return Walk((targetX, targetY), 0, -1, now, speedScale: speedScale);
+        return Walk((targetX, targetY), 0, -1, now, speedScale: speedScale, orderBodies: bodies);
     }
 
     public (int X, int Y) Order(int targetX, int targetY, double now, IReadOnlyList<ClientPathfinder.Blocker> bodies) =>
@@ -580,6 +641,8 @@ public sealed class PlayerWalk
         else SettleDistance(now);
         Slides = false;
         _orderSpeedScale = 1.0;
+        _orderBodies = null;
+        bool relocated = HasPath || _rest != (x, y);
         _segments = EmptySegments;
         _rest = (x, y);
         _restSince = now;
@@ -587,6 +650,7 @@ public sealed class PlayerWalk
         _goalReached = true;
         WalksThrough = false;
         ChargesThrough = false;
+        if (relocated) Placed?.Invoke(_rest);
     }
 
     /// <summary>Holds the walker where it is for <paramref name="seconds"/>; then the walk goes on, as the client's does
@@ -748,6 +812,7 @@ public sealed class PlayerWalk
     public (int X, int Y) Charge(int targetX, int targetY, int range, double now, int extraDistance, int minDistance, out bool charged)
     {
         _orderSpeedScale = 1.0;
+        _orderBodies = null;
         now = Frame(now);
         var here = At(now, out double fraction);
         if (MovementBlocked(now))
@@ -780,7 +845,7 @@ public sealed class PlayerWalk
             var last = here;
             foreach (var cell in ClientPathfinder.Line(here, end).Skip(1))
             {
-                if (cell.X < 0 || cell.Y < 0 || cell.X >= _w || cell.Y >= _h || !_walkable(cell.X, cell.Y)) break;
+                if (cell.X < 0 || cell.Y < 0 || cell.X >= _w || cell.Y >= _h || !Floor(cell.X, cell.Y)) break;
                 last = cell;
             }
             end = last;
@@ -803,17 +868,19 @@ public sealed class PlayerWalk
     }
 
     private (int X, int Y) Walk((int X, int Y) target, int maxRange, int tolerance, double now, int precision = 1,
-        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null, double speedScale = 1.0)
+        bool walkGrid = false, IReadOnlyList<ClientPathfinder.Blocker>? snapshot = null, double speedScale = 1.0,
+        Func<IReadOnlyList<ClientPathfinder.Blocker>>? orderBodies = null)
     {
         now = Frame(now);
         _orderSpeedScale = speedScale;
+        _orderBodies = orderBodies;
         var here = At(now, out double fraction);
         if (MovementBlocked(now))
         {
             Teleport(here.X, here.Y, now);
             return here;
         }
-        var bodies = snapshot ?? _blockers();
+        var bodies = snapshot ?? (orderBodies ?? _blockers)();
         _precision = precision;
         _onGround = walkGrid;
         var grid = Grid;
@@ -821,22 +888,43 @@ public sealed class PlayerWalk
         // there is nothing to walk.
         bool reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, precision);
         List<(int X, int Y)> path = [];
-        if (!reached)
+        bool startWalkable;
+        if (_walkCells is { } walkCells)
         {
-            path = ClientPathfinder.FindPath(here, target, _walkable, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+            var barrier = _barrierProvider?.Invoke();
+            if (barrier is { Count: > 0 })
+            {
+                var fastGrid = new ClientPathfinder.BarrierByteWalkGrid(walkCells, _w, _h, _walkMinValue, barrier);
+                if (!reached)
+                    path = ClientPathfinder.FindPath(here, target, fastGrid, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+                startWalkable = fastGrid.Walkable(here.X, here.Y);
+            }
+            else
+            {
+                var fastGrid = new ClientPathfinder.ByteWalkGrid(walkCells, _w, _h, _walkMinValue);
+                if (!reached)
+                    path = ClientPathfinder.FindPath(here, target, fastGrid, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+                startWalkable = fastGrid.Walkable(here.X, here.Y);
+            }
+        }
+        else
+        {
+            if (!reached)
+                path = ClientPathfinder.FindPath(here, target, _walkable, _w, _h, bodies, _size, 0, maxRange, tolerance, _limit, grid, precision, out reached);
+            startWalkable = _walkable(here.X, here.Y);
+        }
+        if (!reached && path.Count == 0 && precision > 1)
+        {
             // Nothing found at a precision above 1: the goal is tried where the walker stands at 1, which the order then
             // keeps (0x141e82010); the client shoots from here when that holds.
-            if (!reached && path.Count == 0 && precision > 1)
-            {
-                _precision = 1;
-                reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, 1);
-            }
+            _precision = 1;
+            reached = ClientPathfinder.InReach(here, target, 0, maxRange, tolerance, grid, 1);
         }
         (_target, _maxRange, _tolerance) = (target, maxRange, tolerance);
         // No step to take: the client ends the action instead of pathing again (0x141e82010 with nothing found).
         Reached = reached || path.Count < 2;
         _goalReached = reached;
-        WalksThrough = !_walkable(here.X, here.Y) || ClientPathfinder.ObjectBlocks(bodies, here.X, here.Y, _size + 1, _size + 4);
+        WalksThrough = !startWalkable || ClientPathfinder.ObjectBlocks(bodies, here.X, here.Y, _size + 1, _size + 4);
         // A stop takes effect after the frame's steps (0x141e38420). The caller reports here, where the client is now; the
         // walker stands where the client will, or the next start puts the client back up to two cells, and keeps the time
         // since its last step for the next walk (_kept).
@@ -923,6 +1011,7 @@ public sealed class PlayerWalk
     {
         _explicitFacing = false;
         _orderSpeedScale = 1.0;
+        _orderBodies = null;
         (_target, _maxRange, _tolerance) = (to, 0, -1);
         _kept = default;
         _rest = here;

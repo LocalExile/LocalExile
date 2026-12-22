@@ -185,10 +185,8 @@ public sealed partial class Connection(Player player)
     public double LockstepNextProbeAt;
     // The frame now being sent, on Clock (PlayerWalk.FrameOf).
     public (double Start, double End)? LockstepFrame;
-    // Completed and replaced at every frame end (Program.EndWorldFrame): what waits for this connection's next frame.
-    TaskCompletionSource frameTurn = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    public void TurnFrame() =>
-        Interlocked.Exchange(ref frameTurn, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+    // Kept as a no-op for binary compatibility with compiled mods; no callers await frame turns.
+    public void TurnFrame() { }
     /// <summary>Sends to this connection's client, for another connection (Program.Social).</summary>
     public Func<byte[], string?, Task>? Outbox;
 }

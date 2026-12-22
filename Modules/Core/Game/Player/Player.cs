@@ -157,8 +157,14 @@ public static partial class Game
         if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
-        if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
-            await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
+        if (player.Layout.Hash == StashCatalog.MenagerieHub)
+        {
+            bool visited;
+            lock (player.Character.LeagueQuestFlags)
+                visited = player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie);
+            if (!visited)
+                await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
+        }
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
     }
 
@@ -345,6 +351,7 @@ public static partial class Game
         ProtectLinkedPlayersOnDeath(player);
         ResolveMercenaryPestilentPlayerDeath(player, AreaTime(player));
         RecoverAlliesOnPlayerDeath(player);
+        if (player.PlayerUpdatesState is PlayerUpdatesState updates) updates.InsanityDue = 0;
         player.PlayerDeaths++;
         int nearbyFrenzyCharges = PlayerStat(player, Stat.GrantXFrenzyChargesToNearbyAlliesOnDeath);
         if (nearbyFrenzyCharges > 0)
@@ -364,6 +371,7 @@ public static partial class Game
         {
             ClearRavenousLocked(player);
             RemovePlayerCursesLocked(player, allOwned: true);
+            player.Area.Zones.Invalidate();
         }
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);
         if (player.ProjectileRuntime is ProjectileSession projectiles)
@@ -801,7 +809,7 @@ public static partial class Game
             && playerStats.GetValueOrDefault(Stat.BaseSkillsCostEsInsteadOfManaLife) != 0)
             Console.WriteLine($"[gateway] {CharacterName(player)}: skill 0x{skillId:x4} cost paid as Energy Shield (Whispers): es={es} left={player.EnergyShield.Current}");
         uint lifePaid = lifeCost;
-        if (upfront && useSpell && lifeCost > 0)
+        if (upfront && useSpell && lifeCost > 0 && CastingSpell(player, supported.Effect))
             RecordBloodPhylacterySpellLifeSpent(player, (int)Math.Min(int.MaxValue, lifeCost), playerStats);
         if (useSpell) lifeCost += SacrificeItemLifeLocked(player, supported.Effect, playerStats, triggered);
         if (lifePaid > 0) CorruptingFeverOnLifeSpentLocked(player, lifePaid, skillId, AreaTime(player));
@@ -1432,6 +1440,16 @@ public static partial class Game
                     InstanceEntities.RemoveBuff(player.Id, overloadBuff), "0x01c2 elemental overload window ended");
                 if (!PlayerUpdatesCurrent(player, state)) return;
             }
+            if (state.InsanityDue > 0 && !player.Paused && !player.LeavingArea && AreaTime(player) >= state.InsanityDue)
+            {
+                state.InsanityDue = 0;
+                if (player.PlayerLife > 0 && HasInsanityStat(player))
+                {
+                    state.InsanityDue = AreaTime(player) + NextInsanityDelay(AreaRng(player));
+                    await FireInsanityEffect(player);
+                    if (!PlayerUpdatesCurrent(player, state)) return;
+                }
+            }
             await SendTemporaryAuraExpiry(player);
         });
         if (VerifyPresentations)
@@ -1441,6 +1459,7 @@ public static partial class Game
                     await VerifyStatPresentations(player);
                     return PlayerUpdatesCurrent(player, state);
                 }));
+        ReconcileInsanityEffects(player, CharacterPlayerStats(player));
     }
 
     // The recovery's rates are read from the stats again (a stats update marks them).
@@ -1810,6 +1829,7 @@ public static partial class Game
                 double selfBurn = rf is null ? 0 : RighteousFireBaseDps(player, rf, fireSkill!.Stats, self: true);
                 if (rates.Stale || rf != cachedRf || cachedSelfBurn != selfBurn)
                 {
+                    using var statScope = new PlayerStatScope(player);
                     rates.Stale = false; ratesRead = true;
                     recoveryStats = CachedPlayerStats(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));
@@ -2725,8 +2745,8 @@ public static partial class Game
     public static int ResistancePenalty(Player player)
     {
         bool act5, act10;
-        act5 = ResistancePenaltyAct5.Any(player.Character.QuestFlags.Contains);
-        act10 = ResistancePenaltyAct10.Any(f => player.Character.QuestFlags.Contains(f) && !player.Character.UnearnedQuestFlags.Contains(f));
+        act5 = ResistancePenaltyAct5.Any(player.Character.HasQuestFlag);
+        act10 = ResistancePenaltyAct10.Any(player.Character.EarnedQuestFlag);
         return (act5 ? -30 : 0) + (act10 ? -30 : 0);
     }
 
@@ -3115,6 +3135,8 @@ public static partial class Game
         player.AuraDeathHandled = false;
         player.BossRecoveryHandled = false;
         player.PlayerMana = (uint)UnreservedMana(player);
+        using (ProjectileMutation(player, advance: false))
+            player.Area.Zones.Invalidate();
     }
 
     /// <summary>Safe fallback destination when an Atlas map parent instance has expired (never creates a free map).</summary>
@@ -3177,14 +3199,17 @@ public static partial class Game
         bool washedUp = player.ArriveAt is null && player.CameFrom is null && !player.ArriveAtWaypoint
             && TutorialObjects.ShouldStartWashedUp(layout.Id, ItemsOf(player).StartWeapon is not null,
                 () => CharacterSaves.Load(CharacterName(player))?.Tutorial);
+        int[] leagueBits;
+        lock (player.Character.LeagueQuestFlags)
+            leagueBits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
         var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
             Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: manaWire.Flat,
             LifeReserved: lifeWire.Flat,
             Experience: player.Character.Experience,
             AnimatedObject: WornMorph(player)?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject,
-            Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!)], Stats: [.. weaponStats, .. statList],
+            Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!), .. GameEvents.ExtraSkills(player)], Stats: [.. weaponStats, .. statList],
             Equipped: Looks(player, PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player))),
-            QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
+            QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: leagueBits,
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
             LifeReservedBp = lifeWire.PercentBp,
@@ -3248,13 +3273,20 @@ public static partial class Game
             messages.Add(($"0x0018 You have entered {player.Layout.Id} (WorldAreas row {enteredArea.Index})",
                 InstanceProtocol.EnteredAreaMessage(enteredArea.Index)));
         messages.Add((creationLabel, []));
+        // Enumerating the Atlas restore updates the Map Device slot flags. Build it before the
+        // inventory restrictions, but keep the presets and progress after inventories on the wire.
+        var atlasMessages = AtlasPresetMessages(player, "player").ToList();
+        if (ExtraPlayerMessages is { } extra)
+            atlasMessages.AddRange(extra(player));
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
-        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked =
-            player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
-            : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
-            : (2u, 0u, 3u, 2u);
+        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked;
+        lock (player.Character.LeagueQuestFlags)
+            mapDeviceBlocked =
+                player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
+                : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
+                : (2u, 0u, 3u, 2u);
         foreach (var row in InstanceInventories.PlayerDefaults)
         {
             var slot = GameEvents.ResolveInventorySlot(player, row);
@@ -3280,10 +3312,7 @@ public static partial class Game
                 messages.Add(($"0x00bf inventory {invId} row {slot.Row} blocked rect ({bl},{bt},{br},{bb})",
                     InstanceItems.InventoryChange(invId, items.NextRevision(slot.Row), [], [], 0, mapDeviceBlocked)));
         }
-        messages.AddRange(AtlasPresetMessages(player, "player"));
-        if (ExtraPlayerMessages is { } extra)
-            foreach (var (log, message) in extra(player))
-                messages.Add((log, message));
+        messages.AddRange(atlasMessages);
         messages.AddRange(GameEvents.RunBeforeEnterMessages(player));
         foreach (var (owner, run) in GameEvents.BeforeEnterObject.Subscribers(player))
             GameEventOwners.Guard(owner, nameof(GameEvents.BeforeEnterObject), () =>

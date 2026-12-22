@@ -197,6 +197,10 @@ public sealed class RitualEncounter
         public uint DirectionBeam;
         public double DirectionBeamUntil;
         public double ScanAt;
+        internal int AnchorVersion = -1;
+        internal GameArea? AnchorArea;
+        internal readonly List<(uint Id, SpawnedMonster Monster)> Candidates = [];
+        internal readonly List<uint> PendingDeaths = [];
         public double RevealAt;
         public Run? Run;
         public List<Revived> Revived = [];
@@ -697,6 +701,7 @@ public sealed class RitualEncounter
         foreach (var (id, (k, _, _)) in state.Tie.Where(t => !MonsterShown(player, t.Key)).ToList())
         {
             state.Tie.Remove(id);
+            state.PendingDeaths.Remove(id);
             state.Altars[k].Tied.Remove(id);
             state.Altars[k].Dead.Remove(id);
         }
@@ -905,6 +910,7 @@ public sealed class RitualEncounter
                 if (id == 0) continue;
                 state.Tie[id] = (k, Monsters.All[row].Id, rarity);
                 altar.Tied.Add(id);
+                state.PendingDeaths.Add(id);
             }
         }
         for (int i = 0; i < altar.CorpseRewards.Count; i++)
@@ -922,6 +928,7 @@ public sealed class RitualEncounter
                 });
             if (id == 0) continue;
             state.Tie[id] = (k, variety.Id, MonsterRarity.Rare);
+            state.PendingDeaths.Add(id);
             altar.Tied.Add(id);
         }
     }
@@ -932,10 +939,26 @@ public sealed class RitualEncounter
         if (state.Now >= state.ScanAt && HasShownInactiveAltar(state.Altars))
         {
             state.ScanAt = state.Now + ScanSeconds;
-            // Bind by spawn anchor even if the monster has already walked outside the altar.
-            foreach (var (id, m) in player.Area.SyncLivingMonsters())
+            // Movement is irrelevant: only the original anchor can bind a monster. Include
+            // unrevealed altars and recheck hostility, revival and forgotten anchors on each scan.
+            var area = player.Area;
+            if (state.AnchorArea != area || state.AnchorVersion != area.MonstersVersion)
             {
-                if (state.Tie.ContainsKey(id) || state.Mine.Contains(id) || m.Life == 0) continue;
+                state.Candidates.Clear();
+                foreach (var (id, monster) in area.Monsters)
+                    foreach (var altar in state.Altars)
+                    {
+                        if (Math.Abs(monster.SpawnAnchor.X - altar.Cell.X) > radius
+                            || Math.Abs(monster.SpawnAnchor.Y - altar.Cell.Y) > radius) continue;
+                        state.Candidates.Add((id, monster));
+                        break;
+                    }
+                state.AnchorArea = area;
+                state.AnchorVersion = area.MonstersVersion;
+            }
+            foreach (var (id, m) in state.Candidates)
+            {
+                if (state.Tie.ContainsKey(id) || state.Mine.Contains(id) || m.Dead || m.Life == 0) continue;
                 if (!m.Hostile || m.OwnerId is not null || m.SummonerId is not null || m.Variety is null) continue;
                 if (HarbingerCatalog.IsManagedVariety(m.Variety.Id)) continue;
                 int best = -1;
@@ -951,19 +974,25 @@ public sealed class RitualEncounter
                 if (best < 0) continue;
                 state.Tie[id] = (best, m.Variety.Id, m.Rarity);
                 state.Altars[best].Tied.Add(id);
+                state.PendingDeaths.Add(id);
             }
         }
         List<(int Altar, string Path, MonsterRarity Rarity)>? died = null;
-        foreach (var (id, (k, path, rarity)) in state.Tie)
+        var pending = state.PendingDeaths;
+        int remaining = 0;
+        for (int i = 0; i < pending.Count; i++)
         {
+            uint id = pending[i];
+            if (Alive(player, id)) { pending[remaining++] = id; continue; }
+            var (k, path, rarity) = state.Tie[id];
             var altar = state.Altars[k];
-            if (altar.Dead.Contains(id) || Alive(player, id)) continue;
             altar.Dead.Add(id);
             if (player.Area.Monsters.TryGetValue(id, out var monster)
                 && Distance(monster.Walk.Position(AreaTime(player)), altar.Cell) > radius)
                 continue;
             (died ??= []).Add((k, path, rarity));
         }
+        if (remaining < pending.Count) pending.RemoveRange(remaining, pending.Count - remaining);
         if (died is not null)
             foreach (var (k, path, rarity) in died) await Credit(player, state, k, path, rarity);
 
@@ -1177,15 +1206,18 @@ public sealed class RitualEncounter
     // Consuming the last vessel frees its cell. Check space after consumption, in the same save as the
     // replacement. A null placement retains the ground-drop fallback for a full inventory.
     static (PlayerInventories.Consumption Consumed, PlayerInventories.Stacking? Placed)? ExchangeVessel(
-        PlayerInventories items, byte row, InventoryItem stack, byte depositRow, Item vessel) =>
-        Saves.Atomically<(PlayerInventories.Consumption, PlayerInventories.Stacking?)?>(() =>
+        PlayerInventories items, byte row, InventoryItem stack, byte depositRow, Item vessel)
+    {
+        var vesselLimits = PlayerInventories.ResolveStackLimits(vessel, ShapeOf);
+        return Saves.Atomically<(PlayerInventories.Consumption, PlayerInventories.Stacking?)?>(() =>
         {
             if (!items.Items(row).Contains(stack) || items.ConsumeOne(row, stack.Id) is not { } consumed) return null;
-            if (!items.Fits(depositRow, vessel, ShapeOf)) return (consumed, null);
-            var placed = items.AddStacked(depositRow, vessel, ShapeOf);
+            if (!items.Fits(depositRow, vessel, ShapeOf, vesselLimits)) return (consumed, null);
+            var placed = items.AddStacked(depositRow, vessel, ShapeOf, vesselLimits);
             if (placed.Left != 0) throw new InvalidOperationException("Blood-filled Vessel no longer fits");
             return (consumed, placed);
         });
+    }
 
     static Item? BuildBloodFilledVessel(Player player, State state, Altar altar)
     {
