@@ -232,6 +232,7 @@ public static partial class Game
             bool HardMode, PlayerInventories Items,
             long ItemChanges, long ItemMutations, long GemContent, long GrantedPassivesRev,
             int TattooRevision, int GameDataRevision, long ModsRevision, long ExtraModsRevision,
+            long SourceRevision,
             HashSet<uint>? Inactive, int ClassRow, AscendancyIdentity? MainAscSelection,
             int PassivesCount, int AscCount, int DescCount, int ClusterCount,
             ulong Hash1, ulong Hash2);
@@ -888,9 +889,9 @@ public static partial class Game
         var items = ItemsOf(player);
         long itemChanges = items.Changes, itemMutations = items.Mutations, gemContent = items.GemContent,
             grantedRev = GameEvents.GrantedPassives.Revision, modsRev = ItemsFor(player).Mods.Revision,
-            extraModsRev = GameEvents.ItemExtraMods.Revision;
+            extraModsRev = GameEvents.ItemExtraMods.Revision, sourceRev = SourceRevisionClock.Value;
         int tattooRev = c.TattooRevision, dataRev = GameData.Current.Revision;
-        var inactive = player.StatSourcesCache?.Inactive;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var (h1, h2) = ComputePassivesHash(player);
         var cached = Volatile.Read(ref steps.CachedAura);
         if (cached is not null
@@ -904,6 +905,7 @@ public static partial class Game
             && cached.GameDataRevision == dataRev
             && cached.ModsRevision == modsRev
             && cached.ExtraModsRevision == extraModsRev
+            && cached.SourceRevision == sourceRev
             && ReferenceEquals(cached.Inactive, inactive)
             && cached.ClassRow == c.ClassRow
             && cached.MainAscSelection == c.MainAscendancy.Selection
@@ -923,6 +925,7 @@ public static partial class Game
             nodes, auras, hardMode, items,
             itemChanges, itemMutations, gemContent, grantedRev,
             tattooRev, dataRev, modsRev, extraModsRev,
+            sourceRev,
             inactive, c.ClassRow, c.MainAscendancy.Selection,
             c.Passives.Count, c.MainAscendancy.Allocated.Count, c.DescendancyNodes.Count, c.ClusterPassives.Count,
             h1, h2));

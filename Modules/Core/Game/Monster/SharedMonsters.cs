@@ -581,12 +581,23 @@ public static partial class Game
             area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 
+    /// <summary>Updates <see cref="SpawnedMonster.WorldHidden"/> and notifies the monster's area so cached
+    /// blocker/walker frames re-sample without converting the public field into a property.</summary>
+    internal static void SetWorldHiddenField(SpawnedMonster m, bool hidden)
+    {
+        if (m.WorldHidden == hidden) return;
+        m.WorldHidden = hidden;
+        m.ActiveArea?.NoteMonsterMotion();
+    }
+
     /// <summary>A monster hidden from the world (SpawnedMonster.WorldHidden) leaves every client, and comes back to all of
     /// them where it is when it shows itself again.</summary>
     public static async Task SetWorldHidden(Player player, uint id, SpawnedMonster m, bool hidden)
     {
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
+        player.Area.NoteMonsterMotion();
+        if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area)) active.NoteMonsterMotion();
         if (hidden) await SendWorldRemoval(player, id, $"monster 0x{id:x} hidden from the world");
         else if (player.Area.Owned) AddMonsterCreate(player, id, m, AreaTime(player));
     }

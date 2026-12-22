@@ -1011,7 +1011,11 @@ public static partial class Game
             var area = Player.Area;
             // The area grid covers the current frame only, never use it to replay older walks.
             long now = ProjectileRuntime.Time(area.Time);
-            if (!area.Driven || area.Monsters.Count < 48 || radius > 256
+            if (!area.Driven || area.Monsters.Count < 48
+                || !double.IsFinite(centre.X) || !double.IsFinite(centre.Y)
+                || Math.Abs(centre.X) > 1_000_000 || Math.Abs(centre.Y) > 1_000_000
+                || !double.IsFinite(radius) || radius > 256 || radius < 0
+                || !double.IsFinite(sizeFactor) || sizeFactor < 0
                 || from < now - ProjectileRuntime.TickQuanta || until > now + 1
                 || from / (double)ProjectileRuntime.QuantaPerSecond < area.Grid.HistoryStart) return false;
             // Near adds the body's StopRange. Allow for rounding the centre and the corners of
@@ -1117,6 +1121,9 @@ public static partial class Game
         {
             long now = ProjectileRuntime.Time(Player.Area.Time);
             if (!Player.Area.Driven || Player.Area.Monsters.Count < 48
+                || !double.IsFinite(centre.X) || !double.IsFinite(centre.Y)
+                || Math.Abs(centre.X) > 1_000_000 || Math.Abs(centre.Y) > 1_000_000
+                || !double.IsFinite(radius) || radius > 256 || radius < 0
                 || at < now - ProjectileRuntime.TickQuanta || at > now + 1
                 || at / (double)ProjectileRuntime.QuantaPerSecond < Player.Area.Grid.HistoryStart)
             {
