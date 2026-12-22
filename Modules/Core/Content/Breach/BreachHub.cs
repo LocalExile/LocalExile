@@ -265,10 +265,10 @@ public static class BreachHub
         var areaState = HubAreas.GetOrCreateValue(player.Area);
 
         // Spawn Monastery world objects once per GameArea instance so concurrent co-op entry never duplicates objects
-        // or races BackDoorBlockers. Snapshot volatile object records so partial init never exposes torn fields.
-        HubObject? treeObjState = areaState.Tree;
-        HubObject? lockerObjState = areaState.Locker;
-        (uint Id, int X, int Y)[] backDoorBlockers = areaState.BackDoorBlockers;
+        // or races BackDoorBlockers. Check volatile Initialized BEFORE reading payload fields (acquire ordering).
+        HubObject? treeObjState;
+        HubObject? lockerObjState;
+        (uint Id, int X, int Y)[] backDoorBlockers;
         if (!areaState.Initialized)
         {
             await areaState.InitGate.WaitAsync();
@@ -294,8 +294,8 @@ public static class BreachHub
                     }
                     else if (areaState.Tree is { WakeDone: false } pendingTree)
                     {
-                        await SendWorldRecord(PlayerOf(player), pendingTree.Id, InstanceProtocol.EnterWakeZone(pendingTree.Id));
-                        areaState.Tree = pendingTree with { WakeDone = true };
+                        if (await SendWorldRecord(player, pendingTree.Id, () => InstanceProtocol.EnterWakeZone(pendingTree.Id)))
+                            areaState.Tree = pendingTree with { WakeDone = true };
                     }
 
                     // 2. Wombgift Locker (GraftLocker) at (345, 257).
@@ -314,8 +314,8 @@ public static class BreachHub
                     }
                     else if (areaState.Locker is { WakeDone: false } pendingLocker)
                     {
-                        await SendWorldRecord(PlayerOf(player), pendingLocker.Id, InstanceProtocol.EnterWakeZone(pendingLocker.Id));
-                        areaState.Locker = pendingLocker with { WakeDone = true };
+                        if (await SendWorldRecord(player, pendingLocker.Id, () => InstanceProtocol.EnterWakeZone(pendingLocker.Id)))
+                            areaState.Locker = pendingLocker with { WakeDone = true };
                     }
 
                     // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
@@ -338,6 +338,12 @@ public static class BreachHub
                 backDoorBlockers = areaState.BackDoorBlockers;
             }
             finally { areaState.InitGate.Release(); }
+        }
+        else
+        {
+            treeObjState = areaState.Tree;
+            lockerObjState = areaState.Locker;
+            backDoorBlockers = areaState.BackDoorBlockers;
         }
 
         if (treeObjState is { Blocking: true } tb)
@@ -395,8 +401,18 @@ public static class BreachHub
         }.Blob();
         var hubObj = new HubObject(id, (x, y), info.Size + 4, info.Blocking, Math.Max(1, info.Size),
             info.ActorOrChest, !StationaryCollision.StopsPhasing(type), WakeDone: false);
-        bool sent = await SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
-            $"0x02bb {type.Split('/')[^1]} 0x{id:x} at ({x}, {y}), {stateName}={stateValue}");
+        bool sent;
+        try
+        {
+            sent = await SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
+                $"0x02bb {type.Split('/')[^1]} 0x{id:x} at ({x}, {y}), {stateName}={stateValue}");
+        }
+        catch
+        {
+            // If SendWorldCreate threw after admitting into Area.Objects, record the object so retries never duplicate it.
+            if (player.Area.Objects.Has(id)) onCreated?.Invoke(hubObj);
+            throw;
+        }
         // If SendWorldBatch admitted the object into Area.Objects before AwaitBirths returned false, treat it as created
         // so subsequent entrants finish wake/blockers instead of spawning a duplicate.
         if (!sent && !player.Area.Objects.Has(id))
@@ -406,7 +422,8 @@ public static class BreachHub
             player.SetObjectBlocker(id, x, y, hubObj.Size, hubObj.ActorOrChest,
                 collisionRadius: null, blocks: null, phased: hubObj.Phased);
         if (!sent) return SpawnOutcome.TransientFailure;
-        await SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
+        if (!await SendWorldRecord(player, id, () => InstanceProtocol.EnterWakeZone(id)))
+            return SpawnOutcome.TransientFailure;
         onWoke?.Invoke();
         return SpawnOutcome.Created;
     }
