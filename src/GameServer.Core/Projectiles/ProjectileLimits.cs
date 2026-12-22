@@ -16,20 +16,24 @@ public static class ProjectileLimits
     /// gives the flight, is not the profile's to set: slowing down, return rolls and the angle of each projectile.</summary>
     public static bool Allows(ProjectileProfile p, ProjectileProfile own)
     {
-        if (!ProjectileRuntime.IsValid(p) || !Settled(p, own) || !Within(p, Math.Max(Forks, own.Fork), Math.Min(MinimumSpeed, own.Speed * .001), 0)) return false;
+        // The depth first: everything else follows the emissions all the way down.
+        if (!Nests(p, 0) || !ProjectileRuntime.IsValid(p) || !Settled(p, own)
+            || !Within(p, Math.Max(Forks, own.Fork), Math.Min(MinimumSpeed, own.Speed * .001))) return false;
         var (flights, areas) = CostOf(p);
         if (flights <= Flights && areas <= Areas) return true;
         var stock = CostOf(own);
         return flights <= Math.Max(Flights, stock.Flights) && areas <= Math.Max(Areas, stock.Areas);
     }
 
+    static bool Nests(ProjectileProfile? p, int depth) => p is null || depth <= Nesting
+        && Nests(p.EndEmission?.Child, depth + 1) && Nests(p.TravelEmission?.Child, depth + 1);
+
     static bool Settled(ProjectileProfile? p, ProjectileProfile? own) => p is null || p.Acceleration >= 0
         && (p.ReturnRolls is null || ReferenceEquals(p.ReturnRolls, own?.ReturnRolls))
         && (p.NativeVolley?.Angles is null || ReferenceEquals(p.NativeVolley.Angles, own?.NativeVolley?.Angles))
         && Settled(p.EndEmission?.Child, own?.EndEmission?.Child) && Settled(p.TravelEmission?.Child, own?.TravelEmission?.Child);
 
-    static bool Within(ProjectileProfile p, int forks, double slowest, int depth) => depth <= Nesting
-        && p.Id is not null && p.HitRule is not null && Rule(p.HitRule) && Rule(p.ReturnHitRule)
+    static bool Within(ProjectileProfile p, int forks, double slowest) => p.Id is not null && p.HitRule is not null && Rule(p.HitRule) && Rule(p.ReturnHitRule)
         && Speed(p.Speed, slowest) && Speed(p.Speed * p.ReturnSpeedMultiplier, slowest) && Size(p.Acceleration)
         && Far(p.Range) && Far(p.Radius) && Far(p.ChainRange) && Far(p.SplitRange) && Far(p.ReturnOvershoot) && Far(p.LegLeash)
         && Far(p.ForkAfterDistance) && Far(p.PierceAllNearbyDistance) && Far(p.GroundBounceDistance) && Far(p.AimSpreadDistance)
@@ -45,12 +49,12 @@ public static class ProjectileLimits
         && (p.ContactTargets is not { } targets || targets.Stage is not null && targets.Count is >= 0 and <= Count && Far(targets.Radius))
         && (p.Pulse is not { } pulse || pulse.Stage is not null && Repeats(pulse.Interval) && Far(pulse.Radius) && Rule(pulse.HitRule))
         && (p.Steering is not { } steering || steering.Direction is not null && Repeats(steering.TurnInterval) && steering.TargetInterval <= Duration)
-        && Emission(p.EndEmission, forks, slowest, depth) && Emission(p.TravelEmission, forks, slowest, depth);
+        && Emission(p.EndEmission, forks, slowest) && Emission(p.TravelEmission, forks, slowest);
 
-    static bool Emission(ProjectileEmissionRecipe? e, int forks, double slowest, int depth) => e is null
+    static bool Emission(ProjectileEmissionRecipe? e, int forks, double slowest) => e is null
         || (e.Interval <= 0 || Repeats(e.Interval)) && e.Delay is >= 0 and <= Duration && e.LaunchWindow is >= 0 and <= Duration
             && e.Waves?.All(w => w.Delay is >= 0 and <= Duration && w.Count is > 0 and <= Count
-                && ProjectileRuntime.IsValid(e.Child with { Count = w.Count })) != false && Within(e.Child, forks, slowest, depth + 1);
+                && ProjectileRuntime.IsValid(e.Child with { Count = w.Count })) != false && Within(e.Child, forks, slowest);
 
     static bool Area(ProjectileAreaRecipe? a) => a is null || a.Stage is not null && Far(a.Radius) && a.Count is >= 0 and <= Count && a.Delay <= Duration
         && a.Interval <= Duration && a.PlacementAttempts <= Count && Far(a.Offset) && Far(a.MinimumOffset) && Size(a.Multiplier);

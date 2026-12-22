@@ -646,6 +646,8 @@ public sealed class MonsterIgnites
         if (active.Count == 0)
         {
             if (now < corpseIgnitedUntil) return true;
+            // Copies that spread on end with the ignite they come from, which only a spread that is on follows.
+            if (!ProliferatedCopiesSpread) return false;
             foreach (var ignite in corpse) // no lambda: every hit asks this
                 if (ignite.Proliferated && now < ignite.Until) return true;
             return false;
