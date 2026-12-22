@@ -5720,8 +5720,9 @@ public static partial class Game
             if (left * 100 <= (long)m.MaxLife * threshold.LifePct) { m.ThresholdReached = true; m.PresentationChanged?.Invoke(); }
             return ((uint)left, false);
         }
-        // A one-shot lethal hook (Final Gasp): the first lethal hit leaves 1 life and hands the death to its owner.
-        if (m.OnFirstLethal is { } firstLethal && m.Life > 0 && damage >= m.Life)
+        // A one-shot lethal hook (Final Gasp): the first lethal hit leaves 1 life and hands the death to its owner. A
+        // CannotDie monster's hit is not lethal (it stays at 1 below), so the hook stays armed for a later real one.
+        if (m.OnFirstLethal is { } firstLethal && m.Life > 0 && damage >= m.Life && !m.CannotDie)
         {
             m.OnFirstLethal = null;
             m.Life = 1;
@@ -5730,7 +5731,7 @@ public static partial class Game
         }
         // Encounter-owned non-lethal life floor: damage lowers life normally, stops at 1 instead of killing, and notifies
         // the controller once in the area's frame.
-        if (m.OnNonLethalZero is { } onNonLethalZero)
+        if (m.OnNonLethalZero is { } onNonLethalZero && !m.CannotDie)
         {
             long left = (long)m.Life - damage;
             if (left > 0) return ((uint)left, false);
