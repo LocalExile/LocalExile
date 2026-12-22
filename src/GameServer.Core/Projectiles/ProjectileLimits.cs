@@ -1,7 +1,8 @@
 namespace GameServer.Core.Projectiles;
 
 /// <summary>The bounds for a projectile profile that comes from outside the game's own rules (a mod's): far above every
-/// skill's, and low enough that no time overflows the clock and no release floods its area.</summary>
+/// skill's, and low enough that no time overflows the clock and no release floods its area with projectiles. What the profile's own
+/// functions and leg paths do is up to who wrote them.</summary>
 public static class ProjectileLimits
 {
     public const int Count = 256, Forks = 8, Flights = 10_000, Nesting = 4;
@@ -24,7 +25,7 @@ public static class ProjectileLimits
         && p.Fork <= forks && p.Split <= Count && p.Chain <= Count && p.TerrainBounces <= Count && p.GroundChains <= Count
         && p.ZigZags <= Count
         && (p.NativeVolley is not { } volley || Size(volley.Width) && volley.Angles?.All(Size) != false)
-        && (p.ParallelOrigins is not { } origins || Size(origins.Lateral) && Size(origins.Forward))
+        && (p.ParallelOrigins is not { } origins || Size(origins.Lateral) && Size(origins.Forward) && origins.ChainFourth <= Count)
         && Area(p.LaunchArea) && Area(p.ContactArea) && Area(p.EndArea)
         && (p.SplitForm is not { } split || Area(split.EndArea) && Speed(p.Speed * split.SpeedMultiplier))
         && (p.FormChange is not { } form || Far(form.Distance) && Speed(p.Speed * form.SpeedMultiplier) && Size(form.DamageMultiplier))
@@ -51,14 +52,33 @@ public static class ProjectileLimits
 
     static bool Size(double value) => Math.Abs(value) <= MaximumSpeed;
 
-    // The flights one release can become when every projectile forks and splits all it can and emits its children: at its
-    // end, and also at every contact it goes on from, or at each interval of its lifetime.
-    static double FlightsOf(ProjectileProfile p) => p.Count * Math.Pow(2, Math.Max(0, p.Fork)) * (1 + Math.Max(0, p.Split))
-        * (1 + Children(p.EndEmission) * (p.EndEmission?.EmitOnContinueContact == true ? 1 + Contacts(p) : 1)
+    // The flights one release can become when every projectile forks and splits all it can, those that forked included, and
+    // emits its children: at its end, at every landing it bounces on from, and also at every contact it goes on from, or at
+    // each interval of its lifetime.
+    static double FlightsOf(ProjectileProfile p) => p.Count * Forked(p) * (1 + Math.Max(0, p.Split))
+        * (1 + Children(p.EndEmission) * (1 + Landings(p) + (p.EndEmission?.EmitOnContinueContact == true ? Contacts(p) : 0))
             + Children(p.TravelEmission) * Groups(p));
 
-    static double Contacts(ProjectileProfile p) => (p.Pierce < 0 || p.PierceAllAfterFork || p.PierceAllAfterChain || p.PierceAllOnReturn
-        || p.PierceAllNearbyDistance > 0 ? Count : p.Pierce) + (double)Math.Max(0, p.Chain) + Math.Max(0, p.TerrainBounces);
+    // One projectile and all it forks into: two each time, or three with a chance for one more.
+    static double Forked(ProjectileProfile p)
+    {
+        int forks = Math.Max(p.Fork, p.ParallelOrigins?.ForkSecond == true ? 1 : 0), children = p.ForkExtraProjectileChancePercent > 0 ? 3 : 2;
+        return forks <= 0 ? 1 : (Math.Pow(children, forks + 1) - 1) / (children - 1);
+    }
+
+    static double Landings(ProjectileProfile p) =>
+        p.EndEmission?.EndReasons?.Contains(ProjectileEndReason.Landing) == false ? 0 : Math.Max(0, p.GroundChains);
+
+    // The contacts a flight goes on from. One that nothing limits meets Count enemies on its way out, and again on its way back.
+    static double Contacts(ProjectileProfile p)
+    {
+        double pierce = Math.Max(p.Pierce, Math.Max(p.FormChange?.Pierce ?? 0, p.SplitForm?.Pierce ?? 0));
+        bool all = p.Pierce < 0 || p.FormChange?.Pierce < 0 || p.SplitForm?.Pierce < 0 || p.PierceAllAfterFork || p.PierceAllAfterChain
+            || p.PierceAllNearbyDistance > 0 || p.ParallelOrigins?.PierceFirst == true;
+        bool returns = p.Returns || p.ReturnChancePercent > 0 || p.ParallelOrigins?.ReturnThird == true;
+        return (all ? Count : pierce + Math.Min(Count, p.OutboundHitLimit ?? 0)) + (returns && (all || p.PierceAllOnReturn) ? Count : 0)
+            + Math.Max(0, p.Chain) + (double)Math.Max(0, p.ParallelOrigins?.ChainFourth ?? 0) + (Forked(p) > 1 || p.Split > 0 ? 1 : 0);
+    }
 
     static double Groups(ProjectileProfile p) => p.TravelEmission is { Interval: > 0 } e
         ? Math.Min(Math.Max(1, e.TravelGroups ?? int.MaxValue), p.Lifetime / e.Interval) : 0;
