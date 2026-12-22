@@ -708,18 +708,7 @@ public static class BreachTables
 
     static readonly LootConstant WombgiftFortress = new("breach.wombgift.base_chance.fortress", 0.35),
         WombgiftLarge = new("breach.wombgift.base_chance.large", 0.40), WombgiftSmall = new("breach.wombgift.base_chance.small", 0.14),
-        WombgiftMax = new("breach.wombgift.max_chance", 0.95),
-        LegacyBreachstoneChance = new("breach.legacy_breachstone.chance", 0.25);
-
-    /// <summary>Rolls the shared legacy Breachstone chance and drops the result of the
-    /// <c>breach_hive_legacy_breachstones</c> reward pool (legacy Charged/Enriched/Pure Breachstones by area level) at
-    /// <paramref name="near"/>. Drops nothing when the roll fails or the pool has no eligible row.</summary>
-    public static async Task DropLegacyBreachstone(Player player, (int X, int Y) near, Random rng, string log)
-    {
-        if (rng.NextDouble() >= LegacyBreachstoneChance.Value) return;
-        if (DropsFor(player).RewardPoolDrop("breach_hive_legacy_breachstones", AreaLevel(player), rng) is not { } drop) return;
-        await DropGroundItem(player, near, drop.Item, log);
-    }
+        WombgiftMax = new("breach.wombgift.max_chance", 0.95);
 
     /// <summary>Commits Hiveblood and ground loot for a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>)
     /// synchronously into the instance so deferred wire presentation cannot lose rewards.

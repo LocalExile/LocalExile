@@ -45,19 +45,8 @@ public static partial class BreachGenesisTree
     const string FoulbornRegalId = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
     const string FoulbornExaltId = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
     static readonly string[] FoulbornCurrencyIds = [FoulbornAugId, FoulbornRegalId, FoulbornExaltId];
-    static readonly string[] GraftCurrencyIds =
-    [
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueFire",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueCold",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueLightning",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniquePhysical",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueChaos",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral",
-        "Metadata/Items/Currency/CurrencyGraftAddModToMagic",
-        "Metadata/Items/Currency/CurrencyGraftUpgradeMagicToRare",
-        "Metadata/Items/Currency/CurrencyGraftAddModToRare",
-        "Metadata/Items/Currency/CurrencyGraftCorrupt",
-    ];
+    /// <summary>Flesh of Xesht, the only Breach currency left in 3.29: the Blessings and the Graft implants went in 3.28.</summary>
+    const string FleshOfXeshtId = "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral";
     static readonly string[] BreachSpecialUniqueNames =
     [
         "Xoph's Heart", "Xoph's Blood", "Xoph's Inception", "Xoph's Nurture", "The Formless Flame", "The Formless Inferno",
@@ -75,7 +64,6 @@ public static partial class BreachGenesisTree
         "Metadata/Items/Currency/CurrencyRerollRareShard",
         "Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard",
         "Metadata/Items/Currency/CurrencyRemoveModShard",
-        "Metadata/Items/Currency/CurrencyRerollUniqueShard",
         "Metadata/Items/Currency/CurrencyAddModToRareShard",
         "Metadata/Items/Currency/CurrencyFractureRareShard",
         "Metadata/Items/Currency/CurrencyDuplicateShard",
@@ -1479,10 +1467,8 @@ public static partial class BreachGenesisTree
             // Chance to roll Breach / Graft currency (Grasping Flesh).
             if (canGraft && rng.NextDouble() < Math.Clamp(0.10 * (100 + graftPct) / 100.0, 0.01, 0.65))
             {
-                var eligible = GraftCurrencyIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
-                if (eligible.Length > 0)
+                if (catalog.ById(FleshOfXeshtId) is { Supported: true } gt)
                 {
-                    var gt = eligible[rng.Next(eligible.Length)];
                     ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? gt.MaxStack : (ushort)1;
                     rawDrops.Add(new(ItemCatalog.Create(gt) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, gt));
                     continue;

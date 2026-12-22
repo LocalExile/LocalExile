@@ -661,7 +661,6 @@ public sealed class BreachBosses
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY + 6), bodyPart, "Hive Colony quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
             }
-            await DropLegacyBreachstone(member, (state.ArenaX, state.ArenaY), rng, "Hive Colony legacy breachstone");
             await PlayerOf(member).Tell("It That Was Tul and It That Was Esh have been defeated! The Breachlord Altar and Exit Portal have appeared.");
         }
 
