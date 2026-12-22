@@ -488,21 +488,25 @@ public static partial class Game
             var channelAimAtRelease = player.LockstepSkill.Aim;
             if (player.LockstepSkill.ChannelReleased() is { } channel)
             {
-                endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
-                // The client's last tick before the 0x1ae may have laid a path, which the stop's own tick still walks.
-                if (endedMovingChannel) RepathLockstepCyclone(player, frameStart);
-                if (player.LockstepChannelAimPending)
-                {
-                    AimChargedDash(player, channelAimAtRelease, at);
-                    AimBladeFlurry(player, channelAimAtRelease);
-                    AimDivineIre(player, channelAimAtRelease);
-                    AimStormbind(player, channelAimAtRelease);
-                    AimPulseChannel(player, channelAimAtRelease);
-                }
                 ended = channel;
-                player.LockstepChannelAimPending = false;
-                channelLanding = EndChannel(player, at);
-                if (endedMovingChannel) HoldForChannelEndClip(player, frameStart);
+                // A delayed release must not end a replacement channel or hold its owner.
+                if (player.ChannelSkill == 0 || player.ChannelSkillSequence == channel)
+                {
+                    endedMovingChannel = player.ChannelMovement.Skill != 0 && player.ChannelMovement.Skill == player.ChannelSkill;
+                    // The client's last tick before the 0x1ae may have laid a path, which the stop's own tick still walks.
+                    if (endedMovingChannel) RepathLockstepCyclone(player, frameStart);
+                    if (player.LockstepChannelAimPending)
+                    {
+                        AimChargedDash(player, channelAimAtRelease, at);
+                        AimBladeFlurry(player, channelAimAtRelease);
+                        AimDivineIre(player, channelAimAtRelease);
+                        AimStormbind(player, channelAimAtRelease);
+                        AimPulseChannel(player, channelAimAtRelease);
+                    }
+                    player.LockstepChannelAimPending = false;
+                    channelLanding = EndChannel(player, at);
+                    if (endedMovingChannel) HoldForChannelEndClip(player, frameStart);
+                }
             }
             else if (HeldLockstepAimedChannel(player) && !PlayerActionBlocked(player, at, at))
             {

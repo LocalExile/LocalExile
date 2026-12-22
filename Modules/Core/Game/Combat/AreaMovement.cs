@@ -473,9 +473,11 @@ public static partial class Game
         readonly Dictionary<uint, int> index = [], playerIndex = [];
         readonly List<IReadOnlyList<ClientPathfinder.Blocker>?> currentViews = [], playerViews = [];
         readonly HashSet<uint> passThrough = [], playerIds = [];
-        IReadOnlyList<ClientPathfinder.Blocker>? lastStationary, lastPlayerStationary;
-        int lastStationaryCount = -1, lastPlayerStationaryCount = -1;
+        IReadOnlyList<ClientPathfinder.Blocker>? lastStationary, lastPlayerStationary, lastPhasing;
+        int lastStationaryCount = -1, lastPlayerStationaryCount = -1, lastPhasingCount = -1;
         bool separatePlayerView;
+        // Per-player views for co-op players whose stationary blockers differ from first's (e.g., different quest/league flags).
+        readonly Dictionary<uint, (BlockerSet Set, Dictionary<uint, int> Index)> peerPlayerViews = [];
         // When respawns, co-op or a changed collision policy make a snapshot
         // ambiguous, use the complete construction below. Otherwise update only displaced slots.
         readonly List<(uint Id, bool Blocks, bool Phases, bool Allied, int Size, int Slot, int PlayerSlot)> slots = [];
@@ -497,6 +499,7 @@ public static partial class Game
                 || first.StationaryBlockers.Count != lastStationaryCount
                 || !ReferenceEquals(first.PlayerStationaryBlockers, separatePlayerView ? lastPlayerStationary : lastStationary)
                 || (separatePlayerView && first.PlayerStationaryBlockers.Count != lastPlayerStationaryCount)
+                || (first.IsPhasing && (!ReferenceEquals(first.PhasingBlockers, lastPhasing) || first.PhasingBlockers.Count != lastPhasingCount))
                 || first.IsPhasing != passThrough.Contains(first.Id)) return false;
             for (int i = 0; i < slots.Count; i++)
             {
@@ -596,6 +599,9 @@ public static partial class Game
             playerIds.Clear();
             passThrough.Clear();
             phasing.Clear();
+            if (peerPlayerViews.Count > 0) peerPlayerViews.Clear();
+            lastPhasing = first.PhasingBlockers;
+            lastPhasingCount = lastPhasing.Count;
 
             void PromoteToSeparatePlayerView()
             {
@@ -752,6 +758,61 @@ public static partial class Game
                 }
                 revision = sample.Revision;
             }
+            if (players.Length > 1)
+            {
+                for (int i = 0; i < players.Length; i++)
+                {
+                    var p = players[i];
+                    if (!p.Connection.PlayerSent || p.PlayerLife == 0 || p.IsPhasing) continue;
+                    if (ReferenceEquals(p.PlayerStationaryBlockers, playerStationary)
+                        && p.PlayerStationaryBlockers.Count == playerStationary.Count) continue;
+                    var peerSet = new BlockerSet(p.PlayerStationaryBlockers);
+                    var peerIdx = new Dictionary<uint, int>();
+                    for (int j = 0; j < players.Length; j++)
+                    {
+                        var other = players[j];
+                        if (other.Id == p.Id || !other.Connection.PlayerSent || other.PlayerLife == 0 || other.IsPhasing) continue;
+                        var at = other.Walk.Position(now);
+                        peerIdx[other.Id] = peerSet.Add(new(at.X, at.Y, LivingCollision.PlayerSize));
+                    }
+                    for (int j = 0; j < living.Count; j++)
+                    {
+                        var (mid, m) = living[j];
+                        if (!LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)) continue;
+                        var at = m.Walk.Position(now);
+                        peerIdx[mid] = peerSet.Add(new(at.X, at.Y, LivingCollision.Size(m)));
+                    }
+                    if (anyCorpses)
+                    {
+                        for (int pi = 0; pi < players.Length; pi++)
+                        {
+                            var cp = players[pi];
+                            if (!cp.HasCorpses) continue;
+                            foreach (uint cid in cp.KeptCorpseIds)
+                            {
+                                if (peerIdx.ContainsKey(cid) || !first.Area.Monsters.TryGetValue(cid, out var cm)
+                                    || LivingCollision.PlayerPassesThrough(cm)) continue;
+                                if (cp.MonsterBody(cid, cm, now) is { } found)
+                                    peerIdx[cid] = peerSet.Add(found);
+                            }
+                        }
+                    }
+                    if (first.Area.DormantMonsters.Count > 0)
+                    {
+                        foreach (var (did, dm) in first.Area.DormantMonsters)
+                        {
+                            if (peerIdx.ContainsKey(did) || LivingCollision.PlayerPassesThrough(dm)) continue;
+                            for (int pi = 0; pi < players.Length; pi++)
+                                if (players[pi].MonsterBody(did, dm, now) is { } found)
+                                {
+                                    peerIdx[did] = peerSet.Add(found);
+                                    break;
+                                }
+                        }
+                    }
+                    peerPlayerViews[p.Id] = (peerSet, peerIdx);
+                }
+            }
         }
 
         static IReadOnlyList<ClientPathfinder.Blocker> ViewFor(BlockerSet set, List<IReadOnlyList<ClientPathfinder.Blocker>?> cache, int slot)
@@ -763,6 +824,7 @@ public static partial class Game
         public IReadOnlyList<ClientPathfinder.Blocker> For(uint self)
         {
             if (phasing.TryGetValue(self, out var phased)) return phased;
+            if (peerPlayerViews.TryGetValue(self, out var peer)) return peer.Set;
             if (separatePlayerView && playerIds.Contains(self))
             {
                 if (passThrough.Contains(self)) return playerFixedSet;
@@ -780,6 +842,9 @@ public static partial class Game
                 current.Replace(i, new(x, y, current[i].Size));
             if (separatePlayerView && playerIndex.TryGetValue(id, out int pi))
                 playerCurrent.Replace(pi, new(x, y, playerCurrent[pi].Size));
+            if (peerPlayerViews.Count > 0)
+                foreach (var (set, idx) in peerPlayerViews.Values)
+                    if (idx.TryGetValue(id, out int slot)) set.Replace(slot, new(x, y, set[slot].Size));
         }
 
         public void Remove(uint id)
@@ -787,6 +852,9 @@ public static partial class Game
             revision = null;
             if (index.Remove(id, out int i)) current.Remove(i);
             if (separatePlayerView && playerIndex.Remove(id, out int pi)) playerCurrent.Remove(pi);
+            if (peerPlayerViews.Count > 0)
+                foreach (var (set, idx) in peerPlayerViews.Values)
+                    if (idx.Remove(id, out int slot)) set.Remove(slot);
         }
     }
 }

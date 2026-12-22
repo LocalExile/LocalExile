@@ -247,6 +247,7 @@ public sealed class PlayerWalk
         _restSince = at;
         _segments = kept;
         _kept = default;
+        _orderBodies = null;
         Reached = true;
         _goalReached = false;
         WalksThrough = false;
@@ -335,6 +336,7 @@ public sealed class PlayerWalk
             // A walker already standing has no step time for the stop to act on (0x141e38420 does nothing then): the
             // time an earlier stop left it stays for its next walk.
             if (Moving(frame.Start)) StopAfter(frame.End, frame.Start);
+            else _orderBodies = null;
         }
         else
         {
