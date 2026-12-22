@@ -22,9 +22,13 @@ using static Program;
 /// </summary>
 public static partial class MapStrongboxes
 {
-    /// <summary>A ground effect around a point until a UTC time: its damage per second to players inside, and the ailment
+    /// <summary>A ground effect around a point until an area time: its damage per second to players inside, and the ailment
     /// it inflicts on them (chill, shock or none).</summary>
-    public sealed record Zone((int X, int Y) At, int Radius, double Until, DamageType Type, double Dps, string? Ailment, uint Art);
+    public sealed record Zone((int X, int Y) At, int Radius, double Until, DamageType Type, double Dps, string? Ailment, uint Art)
+    {
+        /// <summary>The area its art stands in, for the module's unload.</summary>
+        public GameArea? World { get; init; }
+    }
 
     /// <summary>The radius (cells) of a daemon whose skill gives none: OUR choice, the reach of an Ice Nova (26).</summary>
     const int DefaultRadius = 26;
@@ -77,8 +81,6 @@ public static partial class MapStrongboxes
         }
         return result;
     }
-
-    static double Now => DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
     static void CastDaemons(Player player, Area area, StrongboxCatalog.Definition type, Box box, Random random,
@@ -153,6 +155,7 @@ public static partial class MapStrongboxes
             return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
         }
         bool Current() => shown != 0 && daemon is not null && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
+        var stopping = CombatLifetime?.Stopping ?? default;
         try
         {
             var catalog = SkillsFor(player);
@@ -170,14 +173,15 @@ public static partial class MapStrongboxes
             if (shown == 0) return;
             daemon = area.Monsters.GetValueOrDefault(shown);
             if (daemon is null) return;
-            await AreaDelay(player, cast);
+            await AreaDelay(player, cast, stopping);
             if (Runner() is not { } runner || !Current()) return;
             await EndAction(runner, shown);
             int hit = PlayersNear(runner, at, radius).Count();
             await HitPlayers(runner, at, radius, DamageType.Physical, packet);
             Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {AreaLevel(player)}, radius {radius}, players hit {hit}");
-            if (Runner() is { } waiter) await AreaDelay(waiter, 1);
+            if (Runner() is { } waiter) await AreaDelay(waiter, 1, stopping);
         }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Console.WriteLine($"[map-content] elder nova failed: {ex.GetType().Name}: {ex.Message}");
@@ -206,7 +210,7 @@ public static partial class MapStrongboxes
         // A standalone reward trap has no tracked strongbox to retire its cast. Keep its
         // area and body for cleanup even if the opener travels or the Game module stops.
         var world = box.Index < 0 ? player.Area : null;
-        var stopping = world is null ? default : CombatLifetime?.Stopping ?? default;
+        var stopping = CombatLifetime?.Stopping ?? default;
         uint shown = 0;
         SpawnedMonster? body = null;
         bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
@@ -218,8 +222,8 @@ public static partial class MapStrongboxes
             return InOriginalInstance(player) ? player
                 : shared ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
         }
-        Task Delay(Player current, double seconds) => world is not null || shared
-            ? AreaDelay(current, seconds, stopping) : Task.Delay(TimeSpan.FromSeconds(seconds));
+        // Every wait runs on the area clock: a pause holds the whole cast.
+        Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
         try
         {
             var catalog = SkillsFor(player);
@@ -279,14 +283,14 @@ public static partial class MapStrongboxes
                         if (Runner() is not { } member) break;
                         await HitPlayers(member, spot, storm.ImpactRadius, type, hit);
                         if (ground > 0 && Runner() is { } groundRunner)
-                            AddZone(groundRunner, area, new(spot, impact, Now + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
+                            AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
                     }
                     break;
                 }
                 case "ChestCausticCloud":
                     await HitPlayers(runner, at, radius, DamageType.Chaos, Hit("spell"));
-                    AddZone(runner, area, new(at, radius, Now + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
+                    AddZone(runner, area, new(at, radius, AreaTime(runner) + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
                         $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
                     break;
                 case "ChestFreeze":
@@ -312,7 +316,7 @@ public static partial class MapStrongboxes
                     await Revive(runner, area, box, radius);
                     break;
                 case "ChestSummonSandstormDaemon":
-                    await Sandstorms(runner, area, box, catalog, row, random);
+                    await Sandstorms(runner, area, box, catalog, row, random, stopping);
                     break;
                 default:
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
@@ -330,7 +334,7 @@ public static partial class MapStrongboxes
         finally
         {
             // The exact tracked body retires from the area the cast started in, on every path:
-            // normal end, a stop condition, a fault.
+            // normal end, a stop condition, a fault, a module reload.
             if (shown != 0 && body is not null)
                 DropDaemon(originalArea, instance, shown, body,
                     box.Index < 0 ? "reward chest daemon ends" : "strongbox daemon ends");
@@ -572,7 +576,7 @@ public static partial class MapStrongboxes
 
     /// <summary>Deshret's sandstorms: its summon skill's waves of sandstorms, each physical ground around a spot near the
     /// box for the sandstorm's own skill duration; the damage is the sandstorm monster's skill's per-minute damage.</summary>
-    static async Task Sandstorms(Player player, Area area, Box box, SkillCatalog catalog, int row, Random random)
+    static async Task Sandstorms(Player player, Area area, Box box, SkillCatalog catalog, int row, Random random, CancellationToken stopping)
     {
         int level = AreaLevel(player);
         if (catalog.MonsterSummon(row, level) is not { } summon || Monsters.Find(summon.Variety.ToString()) is not { } storm) return;
@@ -592,10 +596,10 @@ public static partial class MapStrongboxes
             {
                 double angle = random.NextDouble() * Math.Tau, d = 6 + random.NextDouble() * 14;
                 var spot = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * d), box.Y + (int)Math.Round(Math.Sin(angle) * d)));
-                AddZone(player, area, new(spot, radius, Now + seconds, DamageType.Physical, dps, null, 0),
+                AddZone(player, area, new(spot, radius, AreaTime(player) + seconds, DamageType.Physical, dps, null, 0),
                     "Metadata/Effects/Spells/ground_effects/sandstorm/ground_rig.ao");
             }
-            await Task.Delay(TimeSpan.FromSeconds(interval));
+            await AreaDelay(player, interval, stopping);
         }
     }
 
@@ -613,7 +617,13 @@ public static partial class MapStrongboxes
             afterCreation: () => playClip
                 ? [InstanceProtocol.EnterWakeZone(id), InstanceProtocol.AnimationUpdate(id, 0, 0, 1)]
                 : [InstanceProtocol.EnterWakeZone(id)]);
-        await AreaDelay(player, seconds);
+        // Ends on a module reload too: the wait is the one that used to hang, leaving the body in the area.
+        CancellationToken stopping = CombatLifetime?.Stopping ?? default;
+        try
+        {
+            await AreaDelay(player, seconds, stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { ArenaHazards.RetireObjects(area, [id]); return; }
         if (shownIn is not null && Survivor(shownIn, player) is { } viewer) await SendWorldRemoval(viewer, id, null);
         else ArenaHazards.RetireObjects(area, [id]);
     }
@@ -644,14 +654,14 @@ public static partial class MapStrongboxes
         _ = SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(zone.At.X, zone.At.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = Math.Max(1f, zone.Radius / 5f) }.Blob()), null,
             afterCreation: () => [InstanceProtocol.EnterWakeZone(id)]);
-        lock (area.Zones) area.Zones.Add(zone with { Art = id });
+        lock (area.Zones) area.Zones.Add(zone with { Art = id, World = player.Area });
     }
 
     /// <summary>Called from <see cref="Tick"/>: each player's share of the zones' damage over time (an ailment-free degen,
     /// after resistance, through <c>TrapDegenPerSecond</c>), the zones' ailments, and the expired zones' art removed.</summary>
     static void TickZones(Player player, Area area)
     {
-        double now = Now;
+        double now = AreaTime(player);
         Zone[] zones;
         lock (area.Zones)
         {
@@ -704,6 +714,21 @@ public static partial class MapStrongboxes
 
     sealed class Exposure { public double Dps; }
     static readonly RuleTable<Player, Exposure> ZoneShare = new();
+
+    /// <summary>The zones end with the module, whose next load knows none of them: their share of each player's degen,
+    /// their ground contact and their art go now.</summary>
+    static void RetireZones()
+    {
+        foreach (var (player, _) in ZoneShare)
+            if (!player.Closed) LeaveZones(player);
+        foreach (var (_, area) in Areas)
+        {
+            Zone[] zones;
+            lock (area.Zones) { zones = [.. area.Zones]; area.Zones.Clear(); }
+            foreach (var world in zones.GroupBy(z => z.World))
+                if (world.Key is { } held) ArenaHazards.RetireObjects(held, [.. world.Select(z => z.Art)]);
+        }
+    }
 
     /// <summary>The zones' share of a leaving player's degen goes with them.</summary>
     static void LeaveZones(Player player)

@@ -161,6 +161,7 @@ public static partial class MapStrongboxes
             lock (area) area.Spawning?.Dispose();
         flushWaves?.Dispose();
         flushWaves = null;
+        RetireZones();
     }
 
     internal static void LoadGameData()
