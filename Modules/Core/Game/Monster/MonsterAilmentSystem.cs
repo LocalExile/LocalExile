@@ -16,9 +16,11 @@ public static partial class Game
         public readonly HashSet<uint> ElementalRecipients = [], IgniteRecipients = [];
         public readonly Dictionary<(uint Id, MonsterElementalAilments.Kind Kind), SpreadChoice> Effects = [];
         public readonly Dictionary<uint, (uint From, MonsterIgnites.SpreadingIgnite Ignite, int Conversion, bool Copy)> Ignites = [];
-        // What copies spread on this tick (ProliferatedCopiesSpread): the ailments and ignites that are no copies.
-        public readonly Dictionary<long, (SpawnedMonster? Holder, MonsterElementalAilments.Effect Effect)> FirstEffects = [];
-        public readonly Dictionary<(MonsterIgnites Holder, long Id), (MonsterIgnites.SpreadingIgnite Ignite, int Conversion)> FirstIgnites = [];
+        // What copies spread on this tick (ProliferatedCopiesSpread): the ailments and ignites that are no copies, and
+        // where those of each holder start and how many they are.
+        public readonly List<MonsterElementalAilments.Effect> FirstEffects = [];
+        public readonly List<(MonsterIgnites.SpreadingIgnite Ignite, int Conversion)> FirstIgnites = [];
+        public readonly Dictionary<object, (int Start, int Count)> Holders = new(ReferenceEqualityComparer.Instance);
         public readonly List<uint> Order = [];
         public long Frame = -1;
         public int Version = -1;

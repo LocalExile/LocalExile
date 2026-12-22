@@ -520,7 +520,7 @@ public static partial class Game
             }
         }
         // The campaign has no map stats, only what a mod gives its areas (GameHooks.AreaQuantityRarity).
-        else chanceFactor *= effectiveAreaIiqFactor;
+        else if (GameHooks.AreaQuantityRarity.Any) chanceFactor *= effectiveAreaIiqFactor;
         int voidstones = tier > 0 ? System.Numerics.BitOperations.PopCount((uint)SocketedVoidstoneMask(player)) : 0;
         // Completed bonus objectives give map item quantity instead (AtlasProgress.ApplyCompletionQuantity), not tiers.
         int upgrade = mods?.Get(Stat.MapTierBonusPermillage) ?? 0;

@@ -176,8 +176,8 @@ public static class GameHooks
 
     /// <summary>The increased item quantity and rarity (percent) of the area the player loots in, campaign and maps: receives
     /// the area's own (map mods, Atlas, Eldritch altars; 0 in the campaign) and returns the ones its monsters, chests,
-    /// strongboxes, gold and map drops use (not Hiveblood, a Beyond boss's tainted currency or Expedition's artifacts, which
-    /// read the area's own), each from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
+    /// strongboxes, gold and map drops use (not Hiveblood, a Beyond boss's tainted currency, Expedition's artifacts, sulphite,
+    /// Crescent Splinters, Abyss chests or how many chests a blighted map gives, which read the area's own), each from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
     public static readonly GameEvent<Func<Player, (int Iiq, int Iir), (int Iiq, int Iir)>> AreaQuantityRarity = new();
 
     /// <summary>The most increased quantity or rarity <see cref="AreaQuantityRarity"/> may give (10,000 times), so the

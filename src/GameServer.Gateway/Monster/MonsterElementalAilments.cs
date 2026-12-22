@@ -19,10 +19,9 @@ public sealed class MonsterElementalAilments
         uint _source;
         ulong? _auraSource;
         internal object? Attachment { get; init; }
-        static long s_lastId;
-        internal static long NextId() => Interlocked.Increment(ref s_lastId);
-        /// <summary>Which ailment it is: a changed one and its proliferated copies keep it.</summary>
-        public long Id { get; init; } = NextId();
+        /// <summary>For a proliferated copy that may spread on: whose ailment it is, the first monster's or player's, over
+        /// every monster it passed.</summary>
+        public object? Holder { get; init; }
 
         public Effect(Kind Kind, double From, double Until, double Magnitude)
         {
@@ -510,11 +509,11 @@ public sealed class MonsterElementalAilments
     public IEnumerable<Effect> Spreading(double now) =>
         effects.Count == 0 ? [] : effects.Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now));
 
-    /// <summary>The <see cref="Effect.Id"/> of the first ailment of the kind's copy that spreads on from here, alive or a
-    /// corpse (<see cref="ProliferatedCopiesSpread"/>); 0 when none does. The caller spreads it only while that ailment
-    /// lasts: copies next to each other would keep themselves alive otherwise.</summary>
-    public long SpreadingCopy(Kind kind, double now) => ProliferatedCopiesSpread && spread.TryGetValue(kind, out var copy)
-        && copy.Spread > 0 && copy.From <= now ? copy.Id : 0;
+    /// <summary>The copy of the kind that spreads on from here, alive or a corpse
+    /// (<see cref="ProliferatedCopiesSpread"/>); null when none does. The caller spreads the ailment of its
+    /// <see cref="Effect.Holder"/>, not the copy: copies next to each other would keep themselves alive otherwise.</summary>
+    public Effect? SpreadingCopy(Kind kind, double now) => ProliferatedCopiesSpread && spread.TryGetValue(kind, out var copy)
+        && copy is { Spread: > 0, Holder: not null } && copy.From <= now ? copy : null;
 
     /// <summary>When true, a proliferated chill, freeze or shock keeps its source's radius and spreads on in turn (enemy 1
     /// to 2, then 2 to 3...); it still ends with the first one. False is the game's: a copy does not spread again.</summary>
@@ -526,10 +525,14 @@ public sealed class MonsterElementalAilments
     public void Proliferated(Kind kind, Effect? source, Func<uint, int> target) =>
         Proliferated(kind, source, target, source is { ColdTaken: true } ? source : null);
 
-    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken)
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken) =>
+        Proliferated(kind, source, target, coldTaken, holder: null);
+
+    /// <param name="holder">Whose ailment <paramref name="source"/> is (<see cref="Effect.Holder"/>).</param>
+    public void Proliferated(Kind kind, Effect? source, Func<uint, int> target, Effect? coldTaken, object? holder)
     {
         bool applies = source is not null && !Immune(kind, target);
-        if (applies) spread[kind] = source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0 };
+        if (applies) spread[kind] = source! with { Spread = ProliferatedCopiesSpread ? source.Spread : 0, OnKill = false, ShockStackLimit = 0, Holder = holder };
         else spread.Remove(kind);
         if (kind == Kind.Chill) coldTakenSpread = applies ? coldTaken : null;
     }
