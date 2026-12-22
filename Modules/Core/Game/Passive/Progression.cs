@@ -2743,7 +2743,7 @@ public static partial class Game
                 // qualification while it still holds what the last full match gave it.
                 if (cached.HasElusiveStat && (!alive || !activeOwner || cached.Elusive is not { } qualified
                     || player.ResourceEffectsState is not ResourceEffectsState resources || !ResourceEffectsCurrent(player, resources)
-                    || ElusiveQualificationOf(player) != qualified))
+                    || !ElusiveStillQualified(player, qualified)))
                     return -2;
                 if (alive && activeOwner)
                 {

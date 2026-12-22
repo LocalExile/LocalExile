@@ -69,10 +69,10 @@ public static partial class Game
     }
 
     readonly record struct VaalSourceInputs(PlayerInventories Items, long ItemChanges, long GemContent, LeagueRuntime League, int Class,
-        (int Level, int Strength, int Dexterity, int Intelligence) Attributes,
+        GemRequirementInputs Requirements,
         bool Alive, bool God, List<ushort> Passives, int PassivesCount,
         AscendancyProgress Ascendancy, int DescendancyCount, int ClusterCount, int TattooRevision,
-        IReadOnlyDictionary<ushort, ushort> Masteries, long ExecutableRevision, long ExemptionsRevision, long HooksRevision);
+        IReadOnlyDictionary<ushort, ushort> Masteries, long ExecutableRevision, long HooksRevision);
 
     sealed class VaalRefreshCache
     {
@@ -101,12 +101,11 @@ public static partial class Game
         var stats = FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame ? frame.Graph?.Values : null;
         // Gem experience beneath a level boundary is unsaved and does not change its soul source.
         // The gem level-up path refreshes immediately when an unsaved change crosses that boundary.
-        var pools = player.Pools;
         var inputs = new VaalSourceInputs(items, items.Changes, items.GemContent, league, character.ClassRow,
-            (pools.Level, pools.Strength, pools.Dexterity, pools.Intelligence), player.PlayerLife > 0, player.God,
+            GemRequirementInputs.Of(player), player.PlayerLife > 0, player.God,
             character.Passives, character.Passives.Count, character.MainAscendancy,
             character.DescendancyNodes.Count, character.ClusterPassives.Count, character.TattooRevision,
-            character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision, GameEvents.RequirementExemptions.Revision,
+            character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision,
             GameHooks.SkillHooksRevision);
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var blade = CurrentEnergyBlade(player); // Hides the skills its weapon grants.

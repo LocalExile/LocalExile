@@ -101,11 +101,13 @@ public static partial class Game
         return WithFlags(flags, ("_while_affected_by_elusive", running), ("_while_elusive", running), ("_while_you_have_elusive", running));
     }
 
-    /// <summary>What RequalifyElusive derives from the worn items, passives and stats, without the running effect.</summary>
-    internal readonly record struct ElusiveQualification(string Source, ElusiveGrant Grant, int? LowLifeThreshold);
+    /// <summary>What RequalifyElusive derives from the worn items, passives and stats, without the running effect.
+    /// A class: it is published on the shared stat source cache, where a reader sees it whole or not at all.</summary>
+    internal sealed record ElusiveQualification(string Source, ElusiveGrant Grant, int? LowLifeThreshold);
 
-    static ElusiveQualification? ElusiveQualificationOf(Player player) =>
-        Elusives.TryGetValue(player, out var state) ? new(state.Source, state.Grant, state.LowLifeThreshold) : null;
+    static bool ElusiveStillQualified(Player player, ElusiveQualification qualified) =>
+        Elusives.TryGetValue(player, out var state) && state.Source == qualified.Source && state.Grant == qualified.Grant
+        && state.LowLifeThreshold == qualified.LowLifeThreshold;
 
     static ElusiveGrant ElusiveGrantFrom(IReadOnlyDictionary<uint, int> raw)
     {

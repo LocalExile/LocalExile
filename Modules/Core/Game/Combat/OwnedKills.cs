@@ -63,7 +63,7 @@ public static partial class Game
         if (EquippedLocalKillFlagsByPlayer.TryGetValue(player, out var cached)
             && ReferenceEquals(cached.Items, items)
             && cached.Changes == changes && cached.GemContent == layout
-            && ReferenceEquals(cached.Inactive, inactive)
+            && SameInactiveItems(cached.Inactive, inactive)
             && cached.ModsRevision == revision)
             return cached;
 

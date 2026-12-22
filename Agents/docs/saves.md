@@ -106,9 +106,10 @@ move carries them along). Experience is also saved at a level-up (at once, befor
 that only flushes the session (`Saves.FlushSession`) writes what is already in the character's save, not these. When an
 inventory save fails, the dropped copy takes its unsaved charges with it: flasks go back to their last saved charges.
 
-An item change goes into the character's save at once. While the character is in an area that save is itself kept in
-memory (`Saves.PinSession`) and written to the database at the same checkpoint or exit, or by a feature's flush. A crash
-or a power cut loses at most what came after the last of these.
+An item change goes into the character's save at once (except the Legion crystal's charge, saved like the flask
+charges). While the character is in an area that save is itself kept in memory (`Saves.PinSession`) and written to the
+database at the same checkpoint or exit, or by a feature's flush. A crash or a power cut loses at most what came after
+the last of these.
 
 The experience total in memory is the character's, shared by its connections, not a connection's copy: kills from
 projectiles or Righteous Fire and an older connection still finishing during an area change all add to it, and none
