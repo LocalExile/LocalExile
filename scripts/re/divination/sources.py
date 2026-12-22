@@ -149,7 +149,7 @@ SOURCE_RESTRICTED = {
     'Divine Inferno',
     "Doedre's Malevolence",
     "Doomfletch's Prism",
-    'Doppelg盲nger Guise',
+    'Doppelgänger Guise',
     "Doryani's Catalyst",
     "Doryani's Delusion",
     "Doryani's Invitation",
@@ -1059,4 +1059,116 @@ RING_IMPLICITS = {
     'SynthesisImplicitWeaponElementalDamage3',
     'SynthesisImplicitWeaponElementalDamage4',
     'SynthesisImplicitWeaponElementalDamage5',
+}
+
+# Client rows 3.29 cannot give: retired Quivers, Wands, Belt and Talismans, and cards out of the game.
+RETIRED_MEMBERS = {
+    'Metadata/Items/Amulets/Talismans/TalismanBlackMaw', 'Metadata/Items/Amulets/Talismans/TalismanGreatwolf',
+    'Metadata/Items/Belts/BeltE2', 'Metadata/Items/DivinationCards/DivinationCardBirthOfTheThree',
+    'Metadata/Items/DivinationCards/DivinationCardBlessingOfGod',
+    'Metadata/Items/DivinationCards/DivinationCardLuckOfTheVaal',
+    'Metadata/Items/DivinationCards/DivinationCardTheDevastator',
+    'Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal', 'Metadata/Items/Quivers/Quiver1',
+    'Metadata/Items/Quivers/Quiver10', 'Metadata/Items/Quivers/Quiver11', 'Metadata/Items/Quivers/Quiver12',
+    'Metadata/Items/Quivers/Quiver13', 'Metadata/Items/Quivers/Quiver2', 'Metadata/Items/Quivers/Quiver3',
+    'Metadata/Items/Quivers/Quiver4', 'Metadata/Items/Quivers/Quiver5', 'Metadata/Items/Quivers/Quiver6',
+    'Metadata/Items/Quivers/Quiver7', 'Metadata/Items/Quivers/Quiver8', 'Metadata/Items/Quivers/Quiver9',
+    'Metadata/Items/Weapons/OneHandWeapons/Wands/Wand13', 'Metadata/Items/Weapons/OneHandWeapons/Wands/Wand3',
+    'Metadata/Items/Weapons/OneHandWeapons/Wands/Wand8',
+}
+
+# Members the label rules would add and the card page (poewiki "Usage in recipes") does not list.
+NOT_ON_CARD = {
+    'Auspicious Ambitions': {
+        'Metadata/Items/Armours/Shields/ShieldDexE1', 'Metadata/Items/Armours/Shields/ShieldIntE1',
+        'Metadata/Items/Armours/Shields/ShieldStrE1', 'Metadata/Items/Weapons/OneHandWeapons/Claws/ClawE1',
+        'Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerE1',
+        'Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerE1',
+        'Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeE1',
+        'Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceE1',
+        'Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordE1',
+        'Metadata/Items/Weapons/OneHandWeapons/Wands/WandE1', 'Metadata/Items/Weapons/TwoHandWeapons/Bows/BowE1',
+        'Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffE1',
+        'Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffE1',
+        'Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeE1',
+        'Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceE1',
+        'Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordE1',
+    },
+    "Azyran's Reward": {
+        'Bound By Destiny', 'Dissolution of the Flesh', "Emperor's Mastery", 'Sublime Vision', 'The Light of Meaning',
+        'The Perandus Pact',
+    },
+    "Doedre's Madness": {
+        "Doedre's Malevolence",
+    },
+    "Emperor's Luck": {
+        'Metadata/Items/Currency/CurrencyAddModToRareShard', 'Metadata/Items/Currency/CurrencyBreachChaosShard',
+        'Metadata/Items/Currency/CurrencyBreachColdShard', 'Metadata/Items/Currency/CurrencyBreachFireShard',
+        'Metadata/Items/Currency/CurrencyBreachLightningShard', 'Metadata/Items/Currency/CurrencyBreachPhysicalShard',
+        'Metadata/Items/Currency/CurrencyLegionEternalEmpireShard',
+        'Metadata/Items/Currency/CurrencyLegionKaruiShard', 'Metadata/Items/Currency/CurrencyLegionMarakethShard',
+        'Metadata/Items/Currency/CurrencyLegionTemplarShard', 'Metadata/Items/Currency/CurrencyLegionVaalShard',
+        'Metadata/Items/Currency/CurrencyRemoveModShard', 'Metadata/Items/Currency/CurrencyRerollMapType',
+        'Metadata/Items/Currency/CurrencyRerollMapTypeShard', 'Metadata/Items/Currency/CurrencyRerollRareShard',
+        'Metadata/Items/Currency/CurrencyRerollUniqueShard', 'Metadata/Items/Currency/CurrencyStrongboxQualityShard',
+        'Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard',
+        'Metadata/Items/Currency/CurrencyUpgradeMapTierShard',
+        'Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSocketsShard',
+    },
+    'Glimmer of Hope': {
+        "Ixchel's Temptation", "The Bandit Lord's Band",
+    },
+    'Heterochromia': {
+        "Precursor's Emblem",
+    },
+    'Hope': {
+        'Circle of Ambition', 'Pearl of Tsoatha', "Precursor's Emblem", 'The Taming', "Zana's Ingenuity",
+    },
+    "Lysah's Respite": {
+        'Eternal Damnation',
+    },
+    'The Admirer': {
+        "Atziri's Mirror", "Atziri's Reign", "Doryani's Catalyst", "Doryani's Invitation",
+    },
+    'The Aesthete': {
+        "Shavronne's Gambit",
+    },
+    'The Breach': {
+        'The Hidden Blade',
+    },
+    'The Calling': {
+        'The Dark Seer',
+    },
+    'The Encroaching Darkness': {
+        'Altered Distant Memory', 'Augmented Distant Memory', 'Cortex', "Doryani's Machinarium", 'Infused Beachhead',
+        'Rewritten Distant Memory', 'The Beachhead', 'The Perandus Manor', 'The Tower of Ordeals',
+        'The Vinktar Square', 'Twisted Distant Memory', 'Untainted Paradise',
+    },
+    'The Forgotten Treasure': {
+        "Bear's Girdle", 'Cyclopean Coil', 'Hyperboreus', 'Screams of the Desiccated',
+    },
+    'The Forward Gaze': {
+        'Replica Blood Sacrifice', 'Replica Cheap Construction', "Replica Conqueror's Efficiency",
+        'Replica Forbidden Shako', 'Replica Fragile Bloom', 'Replica Hotheaded', 'Replica Pure Talent',
+        'Replica Soul Taker', 'Replica Unstable Payload',
+    },
+    'The Journey': {
+        'Metadata/Items/Currency/AncestralTattooSpecialUnique6',
+    },
+    'The Leviathan': {
+        'Grace of the Goddess',
+    },
+    'The Master Artisan': {
+        'Metadata/Items/Currency/CurrencyMapQuality',
+    },
+    'The Penitent': {
+        "Angler's Plait", 'Brinerot Mark', 'Mutewind Seal', 'Redblade Band', 'Rotblood Promise', 'The Pariah',
+        'Triumvirate Authority', 'Vivinsect',
+    },
+    'The Standoff': {
+        'The Retch',
+    },
+    'Three Voices': {
+        'Metadata/Items/Currency/CurrencyCorruptMonolith', 'Metadata/Items/Currency/CurrencyEssenceFaridun1',
+    },
 }

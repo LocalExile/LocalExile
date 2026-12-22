@@ -38,7 +38,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Gold: per account and league, level/rarity-scaled monster drops picked up automatically in one saved transaction.
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
-- Loot: stock retail currency weights (34 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
+- Loot: stock retail currency weights (33 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
   gems, flasks, equipment, uniques, campaign and map divination cards by area tag, scarabs, stacked drops, and
   class/ilvl-bounded socket counts and one-socket implicits; owner-directed legacy drop policies (legacy boss/shipping
   assignments, Delve/Mirage substitutes, Rotting Legion on Blighted chests, half-weight quality currency) live in the
@@ -47,7 +47,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
   Nook's Crown pool row; Delirium mirror/Simulacrum rewards roll weighted from drop tables/pools (retired orbs off);
-  Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
+  Deepwater Captainsbane and Filthscrabble roll their uniques. No drop, reward or card pool gives items 3.29 retired
+  (Chisels, Breach and Harbinger currency, old Talismans, Quivers and Wands, Necropolis embers; not checked live).
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, and Shift + right-click or Ctrl + Shift + right-click drops one on the ground outside no-drop areas and
@@ -106,8 +107,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   maximum Endurance Charges instead of their own, higher or lower. Eternal Damnation's 0 stays 0, and two wearers
   each keep their own. Hired mercenaries and minions get nothing; a wearer whose own maximum is 0 shares 0.
 
-- NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
-  cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
+- NPC divination card exchange supports all 451 active 3.29.3d card definitions and keeps the 14 client-disabled
+  and five retired cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
   The reward is taken out of the slot by click or drag. Docs: [17](../docs/protocol/17-npcs.md).
 - Heist enchantment magnitudes and implicit-modifier magnitudes apply through Core Game, including the doubled and
   tripled implicits of The Grey Spire and String of Servitude (live check pending).
