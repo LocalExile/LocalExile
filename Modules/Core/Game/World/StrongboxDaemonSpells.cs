@@ -82,9 +82,14 @@ public static partial class MapStrongboxes
         return result;
     }
 
+    /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
+    static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode";
+
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
+    /// <param name="openerLeft">The player given is a party member standing in for an opener who has left: only the shared
+    /// daemons are cast.</param>
     static void CastDaemons(Player player, Area area, StrongboxCatalog.Definition type, Box box, Random random,
-        bool? warningOnly = null)
+        bool? warningOnly = null, bool openerLeft = false)
     {
         foreach (var (mod, daemon, skills, warning) in Daemons(player, type, box))
         {
@@ -92,7 +97,7 @@ public static partial class MapStrongboxes
             var curses = skills.Where(CurseSkills.ContainsKey).ToArray();
             var cast = curses.Length > 0 ? [curses[random.Next(curses.Length)]] : skills;
             foreach (string skill in cast)
-                if (curses.Length > 0 || IsSpell(skill))
+                if ((curses.Length > 0 || IsSpell(skill)) && (!openerLeft || SharedDaemon(skill)))
                     _ = Run(player, area, box, mod, daemon, skill, random.Next());
         }
     }
@@ -202,7 +207,12 @@ public static partial class MapStrongboxes
 
     static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed)
     {
-        bool shared = skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode";
+        // A box opened by a skill (a projectile, a warcry) starts this with that skill's output guard and actor, which end
+        // when the opener leaves. The daemon is the area's: it runs without them, as StagedAttack.After's work does.
+        Program.ProjectileOutputGuard.Value = null;
+        AreaUpdateContext.Value = null;
+        Program.ActingPlayer.Value = null;
+        bool shared = SharedDaemon(skill);
         var instance = player.Instance;
         var frames = player.Frames;
         // The cast retires its body from the area the cast started in, not the opener's current area.
@@ -215,12 +225,23 @@ public static partial class MapStrongboxes
         SpawnedMonster? body = null;
         bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
             && ReferenceEquals(member.Instance, instance);
+        // A dead or departed opener no longer qualifies: a non-shared cast stops, a shared one goes on with the
+        // instance's other living members. A corpse explosion does not ask for a living player: it is registered for
+        // the box's fight, also when nobody is alive at the end of its cast.
+        bool needsLife = skill != "StrongboxCorpseExplode";
         Player? Runner()
         {
             if (world is not null)
-                return stopping.IsCancellationRequested ? null : Survivor(instance, player);
-            return InOriginalInstance(player) ? player
-                : shared ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
+                return stopping.IsCancellationRequested ? null
+                    : instance.PlayersExcept(player.Id).Prepend(player)
+                        .Where(p => (shared || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
+                            && p.PlayerLife > 0 && p.Connection.PlayerSent)
+                        .FirstOrDefault();
+            if (InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
+            return shared
+                ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && (!needsLife || p.PlayerLife > 0)
+                    && p.Connection.PlayerSent)
+                : null;
         }
         // Every wait runs on the area clock: a pause holds the whole cast.
         Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
@@ -316,7 +337,7 @@ public static partial class MapStrongboxes
                     await Revive(runner, area, box, radius);
                     break;
                 case "ChestSummonSandstormDaemon":
-                    await Sandstorms(runner, area, box, catalog, row, random, stopping);
+                    await Sandstorms(Runner, area, box, catalog, row, random, stopping);
                     break;
                 default:
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
@@ -576,9 +597,10 @@ public static partial class MapStrongboxes
 
     /// <summary>Deshret's sandstorms: its summon skill's waves of sandstorms, each physical ground around a spot near the
     /// box for the sandstorm's own skill duration; the damage is the sandstorm monster's skill's per-minute damage.</summary>
-    static async Task Sandstorms(Player player, Area area, Box box, SkillCatalog catalog, int row, Random random, CancellationToken stopping)
+    static async Task Sandstorms(Func<Player?> runner, Area area, Box box, SkillCatalog catalog, int row, Random random, CancellationToken stopping)
     {
-        int level = AreaLevel(player);
+        if (runner() is not { } first) return;
+        int level = AreaLevel(first);
         if (catalog.MonsterSummon(row, level) is not { } summon || Monsters.Find(summon.Variety.ToString()) is not { } storm) return;
         var stats = catalog.EffectStats(row, level).ToDictionary(s => s.Item1, s => s.Item2);
         int repeats = stats.GetValueOrDefault(Stat.SkillRepeatCount);
@@ -590,7 +612,8 @@ public static partial class MapStrongboxes
         int radius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is int r and > 0 ? r : 12;
         int speed = stats.GetValueOrDefault(Stat.ActiveSkillCastSpeedPlusPctFinal);
         double interval = Math.Max(0.25, catalog.CastMs(row) / 1000.0 / Math.Max(0.05, 1 + speed / 100.0));
-        for (int wave = 0; wave <= repeats && !player.Closed && !player.LeavingArea; wave++)
+        // Each wave asks again: the opener's death or departure ends the cast.
+        for (int wave = 0; wave <= repeats && runner() is { } player; wave++)
         {
             for (int i = 0; i < summon.Count; i++)
             {
