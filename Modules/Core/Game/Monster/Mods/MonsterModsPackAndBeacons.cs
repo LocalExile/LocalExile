@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -358,18 +359,22 @@ public static partial class Game
         foreach (var blast in due)
         {
             if (!CurrentGameWork) break;
-            if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, blast.Instance))
-                await ArenaHazards.Hit(player, blast.SourceId, blast.Source, blast.Attack,
-                    at => Dist(at, blast.At) <= blast.Radius,
-                    () => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, blast.Instance));
-            for (int pi = 0; pi < peers.Length; pi++)
+            // The runner first, then every other player; a failure for one is logged and the rest are still hit.
+            for (int pi = -1; pi < peers.Length; pi++)
             {
                 if (!CurrentGameWork) break;
-                var peer = peers[pi];
+                var peer = pi < 0 ? player : peers[pi];
                 if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, blast.Instance)) continue;
-                await ArenaHazards.Hit(peer, blast.SourceId, blast.Source, blast.Attack,
-                    at => Dist(at, blast.At) <= blast.Radius,
-                    () => CurrentGameWork && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, blast.Instance));
+                try
+                {
+                    await ArenaHazards.Hit(peer, blast.SourceId, blast.Source, blast.Attack,
+                        at => Dist(at, blast.At) <= blast.Radius,
+                        () => CurrentGameWork && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, blast.Instance));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[monsters] beacon death blast 0x{blast.SourceId:x} on {Program.CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
+                }
             }
         }
     }

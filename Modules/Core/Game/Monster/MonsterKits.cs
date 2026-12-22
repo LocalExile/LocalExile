@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -1079,12 +1080,19 @@ public static class MonsterKits
             {
                 double curseRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
                 var curseStats = MonsterSkills.CursePlayerStats(curse.Stats);
-                double now = AreaTime(player);
                 foreach (var peer in player.Frames.Players())
                 {
+                    // A reload while an earlier application was awaited retires these rules.
+                    if (!CurrentGameRules) break;
                     if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
-                    if (Dist(at, peer.Walk.Position(now)) <= curseRadius)
-                        await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds);
+                    // Where the peer is now, not where it was when the first application of this curse began: an
+                    // awaited application earlier in the loop lets it walk out of the radius.
+                    if (Dist(at, peer.Walk.Position(AreaTime(peer))) > curseRadius) continue;
+                    try { await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"[monsters] on-death curse 0x{id:x} on {CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
+                    }
                 }
                 continue;
             }
@@ -1114,7 +1122,13 @@ public static class MonsterKits
                 {
                     foreach (var peer in player.Frames.Players())
                         if (Still() && ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
-                            await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at);
+                        {
+                            try { await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at); }
+                            catch (Exception ex)
+                            {
+                                Console.WriteLine($"[monsters] on-death cloud 0x{id:x} for {CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
+                            }
+                        }
                     continue;
                 }
                 await MonsterDetachedAreaHit(player, id, m, attack, at, scaledRadius, seq, Still);

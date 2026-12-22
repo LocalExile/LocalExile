@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -832,8 +833,17 @@ public static class DeliriumVolatiles
             var instance = player.Instance;
             var (attack, radius) = BuildVolatileAttack(player, variety, cm.Level);
             foreach (var member in AliveClients(player).ToArray())
-                await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
-                    () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
+            {
+                try
+                {
+                    await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
+                        () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[delirium] volatile 0x{core.Id:x} blast on {Program.CharacterName(member)} failed: {ServerLog.Describe(ex)}");
+                }
+            }
         }
 
         RemoveEntity(player, core.Id);
