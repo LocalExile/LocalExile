@@ -182,20 +182,68 @@ public static class ClusterJewelLayout
             Put(index, Kind.Small);
 
         var children = new Dictionary<int, int>();
-        foreach (int child in Program.Passives.ClusterSlots(cell))
+        if (size < cellSize && sockets > 0 && template.Socket.Length > 0)
         {
-            int index = Program.Passives.ClusterIndex(child);
-            // Large jewels open the two outer sockets before the middle one. Pane indexes run left/middle/right,
-            // while PassiveTreeExpansionJewels.SocketIndices is ordered left/right/middle (4,8,6).
-            int order = size == 2 ? index switch { 1 => 2, 2 => 1, _ => index } : index;
-            if (middleOnly)
+            // A smaller cluster jewel in a larger socket (medium in an outer large tree socket): the client
+            // (0x141f16a00) attaches its socket to the middle child's grandchild cell (ClusterIndex 1 -> 0,
+            // e.g. 17 -> 46 -> 49) so the opened socket carries the jewel's own smaller size.
+            foreach (int child in Program.Passives.ClusterSlots(cell))
             {
-                if (index == 1) children[child] = Offset(template.Socket[2]);
+                if (Program.Passives.ClusterIndex(child) != 1) continue;
+                foreach (int grandchild in Program.Passives.ClusterSlots(child))
+                    if (Program.Passives.ClusterIndex(grandchild) == 0)
+                    {
+                        children[grandchild] = Offset(template.Socket[0]);
+                        break;
+                    }
+                break;
             }
-            else if (order >= 0 && order < sockets && order < template.Socket.Length)
-                children[child] = Offset(template.Socket[order]);
+        }
+        else
+        {
+            foreach (int child in Program.Passives.ClusterSlots(cell))
+            {
+                int index = Program.Passives.ClusterIndex(child);
+                // Large jewels open the two outer sockets before the middle one. Pane indexes run left/middle/right,
+                // while PassiveTreeExpansionJewels.SocketIndices is ordered left/right/middle (4,8,6).
+                int order = size == 2 ? index switch { 1 => 2, 2 => 1, _ => index } : index;
+                if (middleOnly)
+                {
+                    if (index == 1) children[child] = Offset(template.Socket[2]);
+                }
+                else if (order >= 0 && order < sockets && order < template.Socket.Length)
+                    children[child] = Offset(template.Socket[order]);
+            }
         }
         return new Layout(block, compressed ? total / 2 : total, kinds, orders)
             { EntryOffset = Offset(0), ChildSockets = children };
+    }
+
+    /// <summary>Finds the parent layout whose <see cref="Layout.ChildSockets"/> opens <paramref name="cell"/>,
+    /// checking the direct <see cref="PassiveTree.ClusterParent"/> first and then the grandparent for a medium cluster
+    /// jewel placed directly in an outer large tree socket.</summary>
+    internal static bool TryFindParent(PassiveTree tree, IReadOnlyDictionary<int, Layout> layouts, int cell,
+        out Layout parentLayout, out int parentOffset)
+    {
+        if (tree.ClusterParent(cell) is int parent)
+        {
+            if (layouts.TryGetValue(parent, out var direct))
+            {
+                if (direct.ChildSockets.TryGetValue(cell, out parentOffset))
+                {
+                    parentLayout = direct;
+                    return true;
+                }
+            }
+            else if (tree.ClusterParent(parent) is int grandparent
+                && layouts.TryGetValue(grandparent, out var skipped) && skipped.ChildSockets.TryGetValue(cell, out parentOffset))
+            {
+                parentLayout = skipped;
+                return true;
+            }
+        }
+        parentLayout = null!;
+        parentOffset = 0;
+        return false;
     }
 }

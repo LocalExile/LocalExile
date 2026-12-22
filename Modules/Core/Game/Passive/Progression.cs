@@ -4611,9 +4611,7 @@ public static partial class Game
                 if (ordinaryNodes.Contains(treeSocket) && candidateClusters.Contains(entryNode) && visited.Add(entryNode))
                     queue.Enqueue(entryNode);
             }
-            else if (Passives.ClusterParent(cell) is int parentCell
-                && layouts.TryGetValue(parentCell, out var parentLayout)
-                && parentLayout.ChildSockets.TryGetValue(cell, out int parentOffset))
+            else if (ClusterJewelLayout.TryFindParent(Passives, layouts, cell, out var parentLayout, out int parentOffset))
             {
                 Edge((ushort)(parentLayout.Base + parentOffset), entryNode);
             }

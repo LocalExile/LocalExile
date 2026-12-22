@@ -188,7 +188,8 @@ yet confirmed on screen).
 ### Passive tree jewel sockets
 
 The ordinary tree's 21 large jewel sockets are the client's `PassiveJewels1` inventory (Inventories.dat row 23,
-inventory id 24, 60x1). Pane cell `x` is the `PassiveJewelSlots.dat` row; that row's first column (`Slot`) is the
+inventory id 24; stock 60x1, widened up to 255 when a mod appends `PassiveJewelSlots` rows). Pane cell `x` is the
+`PassiveJewelSlots.dat` row; that row's first column (`Slot`) is the
 `PassiveSkills.dat` row of the socket node. Rows 21-56 are cluster-jewel expansion slots and rows 57-59 are
 ascendancy charm sockets, so only slots 0-20 are ordinary jewel sockets. `PassiveTree.JewelNodeForSlot` and
 `JewelSlotForNode` expose this mapping from `PassiveJewelSlots` and `PassiveSkills`.
