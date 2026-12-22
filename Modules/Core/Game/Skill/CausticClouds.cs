@@ -753,7 +753,10 @@ public static partial class Game
 
         // One tick can sum several grounds (a plain ground, flame walls, siphoning, desecrated ground), each placed by its own
         // skill: it is reported once per (type, placing skill), the parts summing to the tick, the tick's life and shield loss
-        // shared out by damage and the killing blow on the last part.
+        // shared out by damage and the killing blow on the last part. Every ground tick is kind "dot" (a burning ground's fire
+        // is not an ignite). Where one type's damage was accrued from several grounds at once (several cold grounds of
+        // different kinds), AddShared splits it by each ground's rate, so each placing skill keeps its own share instead of
+        // the strongest ground taking it all.
         static void ReportGroundDotsLocked(Player player, uint id, SpawnedMonster monster, GroundExposure exposure,
             int physical, int fire, int cold, int chaos, int desecrated, int wallPrimary, int wallSecondary, int siphoning,
             uint lifeBefore, uint shieldBefore, double at)
@@ -771,9 +774,34 @@ public static partial class Game
                     }
                 parts.Add((type, skill, amount));
             }
+            // One type's accrued damage from several grounds: shared by rate (largest remainders), each to its own skill.
+            void AddShared(DamageType type, ReadOnlySpan<DamageGround?> grounds, int amount)
+            {
+                if (amount <= 0) return;
+                double total = 0;
+                foreach (var g in grounds) if (g is { Dps: > 0 }) total += g.Dps;
+                if (!(total > 0) || !double.IsFinite(total)) { Add(type, grounds.Length == 1 ? grounds[0] : null, amount); return; }
+                Span<int> shares = stackalloc int[grounds.Length];
+                int given = 0;
+                for (int i = 0; i < grounds.Length; i++)
+                {
+                    shares[i] = grounds[i] is { Dps: > 0 } g ? (int)Math.Floor(amount * (g.Dps / total)) : 0;
+                    given += shares[i];
+                }
+                for (; given < amount; given++)
+                {
+                    int best = -1;
+                    double bestLeft = -1;
+                    for (int i = 0; i < grounds.Length; i++)
+                        if (grounds[i] is { Dps: > 0 } g && amount * (g.Dps / total) - shares[i] is var left && left > bestLeft)
+                            (best, bestLeft) = (i, left);
+                    shares[best]++;
+                }
+                for (int i = 0; i < grounds.Length; i++) Add(type, grounds[i], shares[i]);
+            }
             Add(DamageType.Physical, exposure.Physical, physical);
             Add(DamageType.Fire, exposure.Fire, fire);
-            Add(DamageType.Cold, exposure.Cold, cold);
+            AddShared(DamageType.Cold, [exposure.Cold], cold);
             Add(DamageType.Chaos, exposure.Chaos, chaos);
             Add(DamageType.Chaos, exposure.Desecrated, desecrated);
             Add(exposure.WallPrimary?.Type ?? DamageType.Fire, exposure.WallPrimary, wallPrimary);

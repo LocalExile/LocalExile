@@ -253,14 +253,27 @@ public sealed class MonsterPoisons
     {
         get => trackSkills;
         // Turning it off forgets what was recorded, so a later observed tick never reports a stale share.
-        set { if (!value) shares.Clear(); trackSkills = value; }
+        set { if (!value) shares?.Clear(); trackSkills = value; }
     }
     bool trackSkills;
-    readonly DamageShares shares = new();
+    // Allocated the first time an observed tick records a share: a monster nobody watches never pays for it.
+    DamageShares? shares;
 
     /// <summary>Splits <paramref name="total"/>, the damage the advances since the last take returned, among the skills
     /// whose live stacks dealt it.</summary>
-    public void TakeShares(int total, List<(string? Skill, int Damage)> parts) => shares.Take(total, parts);
+    public void TakeShares(int total, List<(string? Skill, int Damage)> parts)
+    {
+        if (shares is null) { parts.Clear(); if (total > 0) parts.Add((null, total)); return; }
+        shares.Take(total, parts);
+    }
+
+    /// <summary>The same split, each part keeping the player whose stacks dealt it (null for a stack with no player owner):
+    /// two players' stacks of a skill with the same name stay apart.</summary>
+    public void TakeShares(int total, List<(Player? Owner, string? Skill, int Damage)> parts)
+    {
+        if (shares is null) { parts.Clear(); if (total > 0) parts.Add((null, null, total)); return; }
+        shares.Take(total, parts);
+    }
     List<(double From, double Until)>? lifeRegenerationBlocks;
     double last, carry;
 
@@ -284,7 +297,7 @@ public sealed class MonsterPoisons
         target.DiedPoisoned = DiedPoisoned;
         target.BuffSource = BuffSource;
         target.Buff = null;
-        shares.MoveTo(target.shares);
+        if (shares is not null) shares.MoveTo(target.shares ??= new());
 
         active.Clear();
         last = 0;
@@ -374,7 +387,7 @@ public sealed class MonsterPoisons
             until = Quantities.OfDouble("poison_effective_until", until, EffectiveUntilInputs, [now, seconds, expiryRate]);
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; DiedPoisoned = false;
-        if (active.Count == 0) { last = now; carry = 0; }
+        if (active.Count == 0) { last = now; carry = 0; shares?.DiscardFraction(); }
         active.Add(new(now, until, perSecond, loot, owner, sourceIsPlayer, DamageSourceScope.Current?.Skill));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
@@ -442,7 +455,8 @@ public sealed class MonsterPoisons
                 lastDamageAt = cuts[k];
                 if (TrackSkills)
                     foreach (var poison in active)
-                        if (poison.From <= mid && mid < poison.Until) shares.Add(poison.Skill, poison.DamagePerSecond * segFactor * seconds);
+                        if (poison.From <= mid && mid < poison.Until)
+                            (shares ??= new()).Add(poison.Owner, poison.Skill, poison.DamagePerSecond * segFactor * seconds);
             }
 
             double stepDamage = mitigated * seconds;
@@ -464,12 +478,18 @@ public sealed class MonsterPoisons
         }
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         carry = active.Count == 0 ? 0 : damage - whole;
+        if (shares is not null)
+        {
+            shares.Owe(whole);
+            // The last stack ended: its fraction is dropped with the carry, and so are the weights only it described.
+            if (active.Count == 0) shares.DiscardFraction();
+        }
         return whole;
     }
 
     public void Clear()
     {
-        active.Clear(); lifeRegenerationBlocks = null; carry = 0; shares.Clear();
+        active.Clear(); lifeRegenerationBlocks = null; carry = 0; shares?.Clear();
         cleared = advancedDeath = null; DiedPoisoned = false;
     }
 
@@ -477,7 +497,7 @@ public sealed class MonsterPoisons
     {
         cleared = (poisonDeath ? advancedDeath : null) ?? cleared
             ?? CaptureDeath(now, now);
-        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0; shares.Clear();
+        DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; carry = 0; shares?.Clear();
     }
 
     /// <summary>Freeze the poison on an accepted death before asynchronous kill presentation can outlive it.</summary>

@@ -650,7 +650,7 @@ public static partial class Game
             "burnt to death by ignite", DamageType.Fire, beforeAdvance: SettleBleedingBeforeIgniteExpiry,
             chaosFactor: (m, now) => MonsterDotTaken(m, DamageType.Chaos, now), kind: "ignite");
 
-    static readonly List<(string? Skill, int Damage)> NoDotParts = [];
+    static readonly List<(Player? Owner, string? Skill, int Damage)> NoDotParts = [];
 
     // One tick of a strongest-only set (ignites, bleeds: <paramref name="of"/>), <paramref name="factor"/> the monster's
     // mitigation of it, <paramref name="aggravated"/> the strongest aggravated bleed's extra share (MonsterIgnites.Advance).
@@ -665,7 +665,7 @@ public static partial class Game
         if (activeSet.Count == 0) return;
         bool observed = GameEvents.MonsterDamageOverTime.Any;
         bool perInstance = kind is "ignite" or "bleed";
-        List<(string? Skill, int Damage)>? parts = observed ? [] : null;
+        List<(Player? Owner, string? Skill, int Damage)>? parts = observed ? [] : null;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
         using (ProjectileMutation(player))
         {
@@ -689,6 +689,7 @@ public static partial class Game
                     continue;
                 }
                 int damage = 0, chaosDamage = 0;
+                bool chaosBypassesShield = true;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
                 {
@@ -708,7 +709,7 @@ public static partial class Game
                         sample = Math.BitDecrement(now);
                     }
                     beforeAdvance?.Invoke(m, now);
-                    bool chaosBypassesShield = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
+                    chaosBypassesShield = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] == 0
                         && m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] == 0;
                     double shield = MonsterEnergyShieldOf(m).Current;
                     if (chaosFactor is not null)
@@ -728,7 +729,7 @@ public static partial class Game
                 if (parts is not null && damage > 0)
                 {
                     if (perInstance) set.TakeShares(damage, parts);
-                    else { parts.Clear(); parts.Add((skill, damage)); }
+                    else { parts.Clear(); parts.Add((null, skill, damage)); }
                 }
                 if (!set.Burning) EndDotBuffLocked(player, id, set);
                 if (set.Idle) (done ??= []).Add(id);
@@ -756,8 +757,8 @@ public static partial class Game
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
-                ReportMonsterDotPartsLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now,
-                    kind, parts ?? NoDotParts);
+                ReportMonsterDotPartsLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now,
+                    kind, parts ?? NoDotParts, chaosDamage, chaosBypassesShield);
                 hits.Add((id, m, m.Life, damage, owner is null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

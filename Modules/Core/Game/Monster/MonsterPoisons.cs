@@ -414,7 +414,7 @@ public static partial class Game
         if (active.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, Player? PoisonOwner)>();
         bool observed = GameEvents.MonsterDamageOverTime.Any;
-        List<(string? Skill, int Damage)>? parts = observed ? [] : null;
+        List<(Player? Owner, string? Skill, int Damage)>? parts = observed ? [] : null;
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || active.Count == 0) return;

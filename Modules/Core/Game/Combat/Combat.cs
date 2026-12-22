@@ -4976,10 +4976,16 @@ public static partial class Game
         });
     }
 
-    // One tick dealt by several skills' applications (strongest ignite, every poison stack): one report per skill, the
-    // tick's life and shield loss shared out in proportion to each part's damage so the reports sum to the actual change.
+    // One tick dealt by several applications (strongest ignite, every poison stack): one report per damage type and per
+    // owner and skill, so the reports sum to the tick and to its actual life and shield change. A tick that is partly taken
+    // as chaos (an ignite's "taken as chaos" share, chaosDamage) is reported per type: chaos that bypasses energy shield
+    // (chaosBypassesShield) is charged to life and the rest of the tick to the shield first, as the damage was applied.
+    // Each part goes to its own owner while that player is still in the runner's instance (DotOwner), else to the player
+    // credited with the tick (the lethal owner, else the runner); the killing blow is on exactly one report, the credited
+    // player's last when it has one.
     static void ReportMonsterDotPartsLocked(Player player, uint targetId, SpawnedMonster m, DamageType type,
-        int damage, uint lifeBefore, uint shieldBefore, double now, string kind, List<(string? Skill, int Damage)> parts)
+        int damage, uint lifeBefore, uint shieldBefore, double now, string kind,
+        List<(Player? Owner, string? Skill, int Damage)> parts, int chaosDamage = 0, bool chaosBypassesShield = true)
     {
         StoreBrineRotLocked(m, damage);
         if (!GameEvents.MonsterDamageOverTime.Any) return;
@@ -4989,28 +4995,64 @@ public static partial class Game
             : 0;
         if (damage <= 0 && lifeLost == 0 && shieldLost == 0) return;
         bool killed = lifeBefore > 0 && m.Life == 0;
+        // The tick's types: the set's own and, when a share of it was taken as chaos, chaos apart.
+        chaosDamage = type == DamageType.Chaos ? 0 : Math.Clamp(chaosDamage, 0, Math.Max(0, damage));
+        Span<(DamageType Type, int Damage, int Life, int Shield)> groups = stackalloc (DamageType, int, int, int)[2];
+        int groupCount;
+        if (chaosDamage > 0 && chaosDamage < damage)
+        {
+            int other = damage - chaosDamage;
+            int chaosLife, chaosShield;
+            if (chaosBypassesShield) { chaosLife = Math.Min(chaosDamage, lifeLost); chaosShield = 0; }
+            else
+            {
+                chaosLife = (int)Math.Round(lifeLost * ((double)chaosDamage / damage));
+                chaosShield = (int)Math.Round(shieldLost * ((double)chaosDamage / damage));
+            }
+            groups[0] = (type, other, lifeLost - chaosLife, shieldLost - chaosShield);
+            groups[1] = (DamageType.Chaos, chaosDamage, chaosLife, chaosShield);
+            groupCount = 2;
+        }
+        else
+        {
+            groups[0] = (chaosDamage > 0 ? DamageType.Chaos : type, damage, lifeLost, shieldLost);
+            groupCount = 1;
+        }
         long sum = 0;
-        foreach (var part in parts) sum += part.Damage;
-        if (parts.Count == 0 || sum <= 0)
+        foreach (var part in parts) if (part.Damage > 0) sum += part.Damage;
+        var events = new List<MonsterDamageOverTime>(Math.Max(1, parts.Count) * groupCount);
+        int lethal = -1;
+        for (int g = 0; g < groupCount; g++)
         {
-            GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(player, targetId, m, type, damage, lifeLost, shieldLost, killed, now)
-            { Source = new DamageSource(kind) });
-            return;
+            var (groupType, groupDamage, groupLife, groupShield) = groups[g];
+            if (parts.Count == 0 || sum <= 0)
+            {
+                if (killed) lethal = events.Count;
+                events.Add(new MonsterDamageOverTime(player, targetId, m, groupType, groupDamage, groupLife, groupShield, false, now)
+                    { Source = new DamageSource(kind) });
+                continue;
+            }
+            long acc = 0;
+            int prevDamage = 0, prevLife = 0, prevShield = 0;
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (parts[i].Damage <= 0) continue;
+                acc += parts[i].Damage;
+                bool last = acc >= sum;
+                double through = (double)acc / sum;
+                int nextDamage = last ? groupDamage : (int)Math.Round(groupDamage * through);
+                int nextLife = last ? groupLife : (int)Math.Round(groupLife * through);
+                int nextShield = last ? groupShield : (int)Math.Round(groupShield * through);
+                var owner = parts[i].Owner is { } own ? DotOwner(player, own) ?? player : player;
+                if (killed && (lethal < 0 || ReferenceEquals(owner, player))) lethal = events.Count;
+                events.Add(new MonsterDamageOverTime(owner, targetId, m, groupType, nextDamage - prevDamage,
+                    nextLife - prevLife, nextShield - prevShield, false, now)
+                    { Source = new DamageSource(kind, parts[i].Skill) });
+                (prevDamage, prevLife, prevShield) = (nextDamage, nextLife, nextShield);
+            }
         }
-        long acc = 0;
-        int prevLife = 0, prevShield = 0;
-        for (int i = 0; i < parts.Count; i++)
-        {
-            acc += parts[i].Damage;
-            bool last = i == parts.Count - 1;
-            int nextLife = last ? lifeLost : (int)Math.Round(lifeLost * ((double)acc / sum));
-            int nextShield = last ? shieldLost : (int)Math.Round(shieldLost * ((double)acc / sum));
-            GameEvents.RunMonsterDamageOverTime(new MonsterDamageOverTime(player, targetId, m, type, parts[i].Damage,
-                nextLife - prevLife, nextShield - prevShield, killed && last, now)
-            { Source = new DamageSource(kind, parts[i].Skill) });
-            prevLife = nextLife;
-            prevShield = nextShield;
-        }
+        if (lethal >= 0) events[lethal] = events[lethal] with { KillingBlow = true };
+        foreach (var e in events) GameEvents.RunMonsterDamageOverTime(e);
     }
 
     static readonly RuleTable<GameArea, List<uint>> BindingRelics = new();
