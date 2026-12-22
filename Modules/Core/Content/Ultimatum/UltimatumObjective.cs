@@ -66,7 +66,8 @@ public sealed class UltimatumObjective
             for (int j = 0; j < present.Count; j++)
             {
                 var (x, y) = present[j];
-                if ((x - c.X) * (x - c.X) + (double)(y - c.Y) * (y - c.Y) <= state.CircleRadius * state.CircleRadius)
+                double dx = x - (double)c.X, dy = y - (double)c.Y;
+                if (dx * dx + dy * dy <= state.CircleRadius * state.CircleRadius)
                 { inside = true; break; }
             }
             if (!inside) continue;
