@@ -275,7 +275,7 @@ public static partial class Game
                 else
                 {
                     changes = items.StackAcross([PlayerInventories.MapDevice, PlayerInventories.MainInventory],
-                        soulItem, ShapeOf);
+                        soulItem, ShapeOf, (0, 0));
                 }
                 if (changes.Values.All(c => !c.Any)) remaining.Add(id);
                 foreach (var (row, change) in changes)
