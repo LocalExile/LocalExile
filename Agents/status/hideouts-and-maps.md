@@ -600,6 +600,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   chests, Cassia anointing, and Oil Extractor; HUD live check pending).
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
+  Once the defence ends, foundations and towers offer no more build or upgrade menu.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.

@@ -27,7 +27,7 @@ All u32 are big-endian, and items are `BaseItemTypes` hashes. Counts are under 1
 | 0x2f2 | 0xf4 | u32 item, compact count, u32 items **little-endian** (copied from memory) |
 | 0x2f4 | 0xf6 | u32 low, u32 high, levels of those selling low, levels of those selling high |
 | 0x2f5 | 0xf7 | u8: the order slots again |
-| 0x2f7 | 0xf8 | u32 item, u32 fee, bool: gold is want count × fee, or with the bool the count ÷ fee rounded up |
+| 0x2f7 | 0xf8 | u32 item, u32 fee, bool: gold is want count × fee, or with the bool the count ÷ fee rounded up (in 32 bits; a fee of 0 is "not known yet", so a free order is sent as 1e9 items per gold) |
 | 0x2f9 | 0xfa | u16 BE `BackendErrors` row: 604 `InvalidRequest`, 608 `MarketDisabled`, 612 `TooManyOrders`, 615 `GenericOrderFailure`, 616 `CouldNotFindSellItems` |
 | 0x2ef | 0xf3 | `u32 BE queryId`, `u16 BE status`, `u32 BE bought`, `u32 BE sold` (read `0x1421b80e0`, logs `"CX query order returned …"`) |
 
