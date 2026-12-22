@@ -286,7 +286,7 @@ public static class DeepwaterBottles
         var fallback = new List<UniqueCatalog.Definition>();
         foreach (var def in uniques.All)
         {
-            if (def.EncounterOnly) continue;
+            if (def.EncounterOnly || def.Corrupted) continue;
             if (catalog.Find(def.BaseTypeId) is not { Supported: true } baseType || !matchesClass(baseType.Class)) continue;
             fallback.Add(def);
             double weight = uniqueWeight(def.Name);
