@@ -1843,6 +1843,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     readonly Dictionary<uint, Func<bool>> blockerConditions = [];
     readonly HashSet<uint> hiddenBlockers = [];
     long blockerRefreshGeneration;
+    long blockerRefreshApplied;
+    bool blockerRefreshRunning;
+    bool blockerRefreshDirty;
     readonly HashSet<uint> phasedBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _phasingBlockers = [];
     // Cached player blocker snapshot (Blockers): reused while stationary, monster and peer bodies stay on the same cells.
@@ -1993,42 +1996,63 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>What the blockers' conditions read has changed.</summary>
     public void RefreshBlockers()
     {
-        bool changed = false;
-        // Re-read if another thread bumped blockerRefreshGeneration while predicates ran outside lock (_blockers),
-        // so a stale snapshot never overwrites a newer flag mutation or silently drops a pending refresh.
-        for (int attempt = 0; ; attempt++)
+        long targetGen;
+        lock (_blockers)
         {
-            if (attempt >= 4) Thread.Yield();
-            KeyValuePair<uint, Func<bool>>[] snapshot;
-            long gen;
-            lock (_blockers)
+            targetGen = ++blockerRefreshGeneration;
+            blockerRefreshDirty = true;
+            while (blockerRefreshRunning)
             {
-                gen = ++blockerRefreshGeneration;
-                if (blockerConditions.Count == 0) break;
-                snapshot = [.. blockerConditions];
+                Monitor.Wait(_blockers);
+                if (blockerRefreshApplied >= targetGen) return;
             }
-            // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
-            var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
-            for (int i = 0; i < snapshot.Length; i++)
-                results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
-            bool retry = false;
-            lock (_blockers)
+            if (blockerRefreshApplied >= targetGen) return;
+            blockerRefreshRunning = true;
+        }
+        bool changed = false;
+        try
+        {
+            while (true)
             {
-                if (blockerRefreshGeneration != gen)
+                KeyValuePair<uint, Func<bool>>[] snapshot;
+                long passGen;
+                lock (_blockers)
                 {
-                    retry = true;
+                    if (!blockerRefreshDirty) break;
+                    blockerRefreshDirty = false;
+                    passGen = blockerRefreshGeneration;
+                    if (blockerConditions.Count == 0)
+                    {
+                        blockerRefreshApplied = passGen;
+                        break;
+                    }
+                    snapshot = [.. blockerConditions];
                 }
-                else
+                // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
+                var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
+                for (int i = 0; i < snapshot.Length; i++)
+                    results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+                bool passChanged = false;
+                lock (_blockers)
                 {
                     foreach (var (id, pred, standing) in results)
                     {
                         if (!blockerConditions.TryGetValue(id, out var cur) || !ReferenceEquals(cur, pred)) continue;
-                        changed |= standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
+                        passChanged |= standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
                     }
-                    if (changed) RefreshBlockerListsLocked();
+                    if (passChanged) RefreshBlockerListsLocked();
+                    blockerRefreshApplied = passGen;
                 }
+                changed |= passChanged;
             }
-            if (!retry) break;
+        }
+        finally
+        {
+            lock (_blockers)
+            {
+                blockerRefreshRunning = false;
+                Monitor.PulseAll(_blockers);
+            }
         }
         if (changed) BlockersChanged?.Invoke();
     }
@@ -2036,7 +2060,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool? blocksPlayer,
         bool updateCondition, Func<bool>? blocks, bool? phased, bool updateHull, GameServer.Core.World.HullMask? hull)
     {
-        long preGen = updateCondition && blocks is not null ? Volatile.Read(ref blockerRefreshGeneration) : 0;
+        long preGen = 0;
+        if (updateCondition && blocks is not null)
+            lock (_blockers) preGen = blockerRefreshGeneration;
         bool initialStanding = !updateCondition || blocks is null || blocks();
         bool notify, needsRefresh = false;
         lock (_blockers)
@@ -2044,8 +2070,6 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             bool wasStanding = _blockers.ContainsKey(id) && IsStandingLocked(id);
             if (updateCondition)
             {
-                long seenGen = blockerRefreshGeneration;
-                blockerRefreshGeneration++;
                 if (blocks is null)
                 {
                     blockerConditions.Remove(id);
@@ -2056,7 +2080,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                     blockerConditions[id] = blocks;
                     if (initialStanding) hiddenBlockers.Remove(id);
                     else hiddenBlockers.Add(id);
-                    needsRefresh = seenGen != preGen;
+                    needsRefresh = blockerRefreshGeneration != preGen;
                 }
             }
             if (phased == true) phasedBlockers.Add(id);

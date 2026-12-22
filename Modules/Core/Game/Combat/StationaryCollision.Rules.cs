@@ -118,7 +118,14 @@ public static partial class Game
         foreach (var (id, register) in collisions)
         {
             if (player.Area.Objects.Has(id)) await register(player);
-            else lock (fixtures) { fixtures.Collisions.Remove(id); fixtures.Shapes.Remove(id); }
+            else lock (fixtures)
+            {
+                if (fixtures.Collisions.TryGetValue(id, out var current) && ReferenceEquals(current, register))
+                {
+                    fixtures.Collisions.Remove(id);
+                    fixtures.Shapes.Remove(id);
+                }
+            }
         }
     }
 
