@@ -301,6 +301,8 @@ public sealed class PlayerWalk
         bool displacement = _segments.Count > 0 && _segments[0].Displacement is not null;
         _segments = kept;
         _kept = beyond && !atWaypoint && !displacement ? (Math.Max(0, until - last), until) : default;
+        // 0x141e38420 clears +0x2c2 bit 4 (the per-order pass-through flag) before the stop frame's tick runs.
+        _orderBodies = null;
         Reached = true;
         _goalReached = true;
         WalksThrough = false;
