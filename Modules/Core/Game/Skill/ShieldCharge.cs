@@ -173,10 +173,13 @@ public static partial class Game
         PlayerActionCurrent(player, run.ActionToken)
         || (run.MoveCancelActionToken != 0 && PlayerActionCurrent(player, run.MoveCancelActionToken));
 
-    internal static void ClearShieldChargeMoveCancel(Player player)
+    internal static void ClearShieldChargeFollowUp(Player player)
     {
         if (ShieldChargeRuns.TryGetValue(player, out var run))
+        {
             run.MoveCancelActionToken = 0;
+            run.FollowUp = null;
+        }
     }
 
     internal static void MarkShieldChargeMoveCancel(Player player, int actionToken)

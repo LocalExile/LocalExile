@@ -204,6 +204,7 @@ public static partial class Game
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
         bool invalid;
+        CancellationTokenSource? outputYieldCts = new();
         readonly IDisposable? lifetime;
         public ProjectileRuntime Runtime { get; }
         public Task OutputCompleted { get; }
@@ -532,7 +533,7 @@ public static partial class Game
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
-            Interlocked.Exchange(ref pendingYield, null)?.TrySetResult(false);
+            Interlocked.Exchange(ref outputYieldCts, null)?.Cancel();
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -1039,46 +1040,13 @@ public static partial class Game
             }
         }
 
-        TaskCompletionSource<bool>? pendingYield;
-
         Task<bool> YieldOutputFrameAsync()
         {
             if (!Active || Player.Closed || Player.LeavingArea) return Task.FromResult(false);
             if (!Player.Frames.Running) return Task.FromResult(true);
-            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            Volatile.Write(ref pendingYield, done);
-            if (!Active || Player.Closed || Player.LeavingArea)
-            {
-                Interlocked.CompareExchange(ref pendingYield, null, done);
-                done.TrySetResult(false);
-                return done.Task;
-            }
-            void Complete(bool value)
-            {
-                Interlocked.CompareExchange(ref pendingYield, null, done);
-                done.TrySetResult(value);
-            }
-            void Schedule(GameArea area)
-            {
-                if (!Active || Player.Closed || Player.LeavingArea || !area.Driven) { Complete(false); return; }
-                area.Timers.Add(new AreaTimer
-                {
-                    EndFrame = area.Frame + 1,
-                    OnEnd = _ => Complete(true),
-                    OnCancel = () => Complete(false),
-                    Owner = new EntityId(Player.Id),
-                    Source = CombatLifetime,
-                }, area.Frame);
-            }
-            if (Player.Frames.Area is { Owned: true } owned) Schedule(owned);
-            else if (Player.Frames.Area is { Driven: true } area) area.Defer(Schedule);
-            else if (Player.Frames.Area is not null) Complete(false);
-            else _ = Player.Frames.AreaReady.ContinueWith(t =>
-            {
-                if (t.IsCompletedSuccessfully && t.Result.Driven) t.Result.Defer(Schedule);
-                else Complete(false);
-            }, TaskContinuationOptions.ExecuteSynchronously);
-            return done.Task;
+            var cts = Volatile.Read(ref outputYieldCts);
+            if (cts is null) return Task.FromResult(false);
+            return Player.Frames.WaitNextFrameAsync(cts.Token);
         }
 
         async Task RunOutput()

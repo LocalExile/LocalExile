@@ -118,8 +118,16 @@ public sealed class AreaFrames
         public double TotalMs => StepMs + SettleMs + WriteMs + InputMs;
     }
 
+    sealed class FrameYield(long targetFrame, TaskCompletionSource<bool> signal)
+    {
+        public readonly long TargetFrame = targetFrame;
+        public readonly TaskCompletionSource<bool> Signal = signal;
+        public CancellationTokenRegistration Cancel;
+    }
+
     readonly Lock gate = new();
     readonly List<Waiter> waiting = [];
+    readonly List<FrameYield> frameYields = [];
     readonly List<Member> members = [];
     int membersVersion;
     Member[] cachedSnapshot = [];
@@ -566,6 +574,57 @@ public sealed class AreaFrames
         return waiter.Task;
     }
 
+    /// <summary>Waits until <see cref="Frame"/> advances past its current value. Returns <c>true</c> when the next frame
+    /// begins, or <c>false</c> if no driver is running, the driver stops or prunes empty, or <paramref name="ct"/> cancels.</summary>
+    public Task<bool> WaitNextFrameAsync(CancellationToken ct = default)
+    {
+        if (ct.IsCancellationRequested) return Task.FromResult(false);
+        FrameYield yield;
+        lock (gate)
+        {
+            if (!Running) return Task.FromResult(false);
+            yield = new(Frame + 1, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            frameYields.Add(yield);
+        }
+        if (ct.CanBeCanceled)
+        {
+            var reg = ct.Register(static o =>
+            {
+                var (frames, y) = ((AreaFrames, FrameYield))o!;
+                bool removed;
+                lock (frames.gate) removed = frames.frameYields.Remove(y);
+                if (removed) y.Signal.TrySetResult(false);
+            }, (this, yield));
+            bool completed;
+            lock (gate)
+            {
+                completed = !frameYields.Contains(yield);
+                if (!completed) yield.Cancel = reg;
+            }
+            if (completed) reg.Dispose();
+        }
+        return yield.Signal.Task;
+    }
+
+    // Under gate.
+    List<FrameYield>? DrainFrameYieldsLocked()
+    {
+        if (frameYields.Count == 0) return null;
+        var drained = new List<FrameYield>(frameYields);
+        frameYields.Clear();
+        return drained;
+    }
+
+    static void ResolveFrameYields(List<FrameYield>? yields, bool result)
+    {
+        if (yields is null) return;
+        foreach (var y in yields)
+        {
+            y.Cancel.Dispose();
+            y.Signal.TrySetResult(result);
+        }
+    }
+
     // A role's loop that waits again has finished its step.
     void Settled(PlayerUpdateRole role)
     {
@@ -962,12 +1021,16 @@ public sealed class AreaFrames
             }
             if (gone.Length == 0)
             {
+                List<FrameYield>? emptyYields = null;
                 if (members.Count == 0)
                 {
                     Area?.Delta.DiscardPending();
                     running = false;
                     if (Area is { } area) area.Driven = false;
+                    emptyYields = DrainFrameYieldsLocked();
                 }
+                if (emptyYields is not null)
+                    _ = Task.Run(() => ResolveFrameYields(emptyYields, false));
                 return members.Count;
             }
         }
@@ -985,6 +1048,7 @@ public sealed class AreaFrames
                     owned.Life.RemovePlayer(m.Player);
                 }
             });
+        List<FrameYield>? prunedYields = null;
         lock (gate)
         {
             if (members.Count == 0)
@@ -994,6 +1058,7 @@ public sealed class AreaFrames
                 Area?.Delta.DiscardPending();
                 running = false;
                 if (Area is { } area) area.Driven = false;
+                prunedYields = DrainFrameYieldsLocked();
             }
             else if (gone.Any(m => m.Framed) && members.All(m => !m.Framed))
             {
@@ -1002,6 +1067,7 @@ public sealed class AreaFrames
             }
             count = members.Count;
         }
+        ResolveFrameYields(prunedYields, false);
         return count;
     }
 
@@ -1055,6 +1121,7 @@ public sealed class AreaFrames
     void Stop(long generation)
     {
         Waiter[] all;
+        List<FrameYield>? yields;
         List<(SendOrPostCallback Callback, object? State)>? drained = null;
         lock (gate)
         {
@@ -1063,11 +1130,13 @@ public sealed class AreaFrames
             if (Area is { } area) area.Driven = false;
             all = [.. waiting];
             waiting.Clear();
+            yields = DrainFrameYieldsLocked();
             Array.Clear(active);
             activeTotal = 0;
             while (context.TryTake(out var work)) (drained ??= []).Add(work);
         }
         foreach (var w in all) { w.Cancel.Dispose(); w.TrySetResult(); }
+        ResolveFrameYields(yields, false);
         if (drained is not null)
             foreach (var work in drained)
             {
@@ -1081,6 +1150,7 @@ public sealed class AreaFrames
     List<Waiter> BeginStep(double time, List<Waiter> due)
     {
         due.Clear();
+        List<FrameYield>? dueYields = null;
         lock (gate)
         {
             if (!Running) return due;
@@ -1098,12 +1168,19 @@ public sealed class AreaFrames
             activeTotal = 0;
             for (int i = waiting.Count - 1; i >= 0; i--)
                 if (waiting[i].Due <= Frame) { due.Add(waiting[i]); waiting.RemoveAt(i); }
+            for (int i = frameYields.Count - 1; i >= 0; i--)
+                if (frameYields[i].TargetFrame <= Frame)
+                {
+                    (dueYields ??= []).Add(frameYields[i]);
+                    frameYields.RemoveAt(i);
+                }
             due.Sort(static (a, b) => a.Role != b.Role ? a.Role.CompareTo(b.Role)
                 : a.Member != b.Member ? a.Member.CompareTo(b.Member) : a.Order.CompareTo(b.Order));
             // A monster action's wait ends in the action itself, which need not wait again: it is not waited for.
             foreach (var w in due)
                 if (w.Role != PlayerUpdateRole.MonsterAction) { active[(int)w.Role]++; activeTotal++; }
         }
+        ResolveFrameYields(dueYields, true);
         return due;
     }
 

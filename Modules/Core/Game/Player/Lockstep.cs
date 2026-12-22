@@ -1208,8 +1208,9 @@ public static partial class Game
         try
         {
             await EndGracePeriod(player, action: true);
+            bool predicted = up.Charge && PredictsMovementAction(player, null, sequence, shieldCharge: true);
             await SendWalkUp(player,
-                $"0x01ab ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", () =>
+                $"{(predicted && !player.Connection.LockstepClient ? "0x01ac predicted" : "0x01ab")} ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", () =>
                 {
                     using (ProjectileMutation(player, phase: "send"))
                     {
@@ -1225,7 +1226,7 @@ public static partial class Game
                         return InstanceProtocol.ActionStarted(player.Id, placed.Here.X, placed.Here.Y, aim.X, aim.Y,
                             skill, sequence, flags);
                     }
-                }, predictedCharge: up.Charge && PredictsMovementAction(player, null, sequence, shieldCharge: true));
+                }, predictedCharge: predicted);
             if (!await WalkUpSucceeded(player, attack)) return;
             if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action)) return;
             // The cast as the ground handler runs a use in place (flag 0x0001), from the cell the walk-up stopped at.
@@ -1272,12 +1273,13 @@ public static partial class Game
         try
         {
             await EndGracePeriod(player, action: true);
+            bool predicted = PredictsMovementAction(player, null, use.Sequence, shieldCharge: true);
             await SendWalkUp(player,
-                $"0x01ab Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, walks up to range {up.Reach} + {up.Tolerance}",
+                $"{(predicted && !player.Connection.LockstepClient ? "0x01ac predicted" : "0x01ab")} Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, walks up to range {up.Reach} + {up.Tolerance}",
                 () =>
                 {
                     using (ProjectileMutation(player, phase: "send")) return LockstepAttackAtGate(player, attack, use, requestedAt);
-                }, predictedCharge: PredictsMovementAction(player, null, use.Sequence, shieldCharge: true));
+                }, predictedCharge: predicted);
             if (!await WalkUpSucceeded(player, attack)) return;
             if (player.Closed || player.LeavingArea || !PlayerActionCurrent(player, action) || m.Dead) return;
             await CastOn(player, use with { Flags = (ushort)(use.Flags | 1) }, m,

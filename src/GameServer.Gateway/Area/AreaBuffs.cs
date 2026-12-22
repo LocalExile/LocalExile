@@ -89,9 +89,7 @@ public sealed class AreaBuffs(GameArea area)
     public sealed class RowChanges
     {
         internal long Revision;
-        internal int DetachedFlag;
         public long Version => Volatile.Read(ref Revision);
-        public bool Detached => Volatile.Read(ref DetachedFlag) != 0;
     }
 
     public RowChanges ObserveRows(uint entity)
@@ -456,11 +454,7 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (rowObservers?.Remove(entity, out var changes) == true)
-            {
-                Volatile.Write(ref changes.DetachedFlag, 1);
-                Interlocked.Increment(ref changes.Revision);
-            }
+            if (rowObservers?.Remove(entity, out var changes) == true) Interlocked.Increment(ref changes.Revision);
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
                 foreach (var key in wKeys) RemoveWrittenLocked(key);

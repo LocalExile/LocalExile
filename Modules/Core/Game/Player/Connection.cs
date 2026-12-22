@@ -162,6 +162,7 @@ public static partial class Game
         state.StallPaused = true;
         using (ProjectileMutation(player))
         {
+            ClearPendingActionsOnPause(player);
             foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, true);
             instance.World.Clock.Stop();
             instance.World.PausedBy = player;
@@ -206,6 +207,7 @@ public static partial class Game
         }
         using (ProjectileMutation(player))
         {
+            if (pause) ClearPendingActionsOnPause(player);
             bool changedState = pause ? player.Clock.IsRunning : !player.Clock.IsRunning;
             if (changedState)
                 foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, pause);
@@ -274,6 +276,8 @@ public static partial class Game
             world.SetModulePauseHold(owner, held);
             paused = world.HasModulePause || peers.Any(p => p.PauseHeld)
                 || world.PausedBy is { Closed: false, LeavingArea: false };
+            if (paused)
+                foreach (var peer in peers) ClearPendingActionsOnPause(peer);
             if (paused != !world.Clock.IsRunning)
             {
                 foreach (var peer in peers)
@@ -290,5 +294,11 @@ public static partial class Game
             try { await SendPausedWorldPacket(peer, packet, why); }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
         }
+    }
+
+    static void ClearPendingActionsOnPause(Player player)
+    {
+        ClearHoldGraceDeferral(player);
+        ClearShieldChargeFollowUp(player);
     }
 }

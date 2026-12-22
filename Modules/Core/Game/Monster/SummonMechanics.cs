@@ -116,6 +116,7 @@ public static partial class Game
             () => GolemCurrent(player, relic) && !relic.Monster.Dead && relic.Monster.Life > 0 && player.PlayerLife > 0,
             () =>
             {
+                PublishedMinionSkillSignatures.Remove(relic);
                 player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(relic.Id,
                     GolemNativeSkills(player, relic.Monster.Level, [nova]), []), null, relic.Id, relic.Monster, WorldId: relic.Id));
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.InstantAction(relic.Id, nova.Skill, aim.X, aim.Y),

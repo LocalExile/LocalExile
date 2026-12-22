@@ -1782,8 +1782,10 @@ public static partial class Game
                                 || SpectreRecoverySourceLocked(player, fighter) is { } pendingGem
                                     && SummonLimit(state.Definitions[fighter.Id], MergeSummonStats(pendingGem.Stats, fighter.RetainedSkillStats), playerStats) > 0)
                                 continue;
+                            int beforeDead = state.Fighters.Count;
+                            DecrementPoolCount(fighter);
                             RemoveSummonLocked(player, fighter, now, dies: false);
-                            if (fighter.Definition.Kind == "Spectre" && poolCounts is not null) RebuildPoolCounts();
+                            if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeDead - state.Fighters.Count != 1)) RebuildPoolCounts();
                             loyalFew = null; changed = true; continue;
                         }
                         if (CanReformSpectreLocked(player, fighter, now))
@@ -1792,8 +1794,10 @@ public static partial class Game
                             continue;
                         }
                     }
+                    int beforeDead2 = state.Fighters.Count;
+                    DecrementPoolCount(fighter);
                     RemoveSummonLocked(player, fighter, now, dies: true);
-                    if (fighter.Definition.Kind == "Spectre" && poolCounts is not null) RebuildPoolCounts();
+                    if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeDead2 - state.Fighters.Count != 1)) RebuildPoolCounts();
                     loyalFew = null; changed = true; continue;
                 }
                 if (playerStats is null) { GolemStepLocked(player, fighter, now); continue; }

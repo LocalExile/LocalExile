@@ -1661,6 +1661,7 @@ public static partial class Game
         if (immediateAttack && !ImmediateAttackReady(out double immediateAttackSeconds))
         {
             if (shieldCharge && QueueChargeAfterBash(player, use.SkillId, target: use)) return;
+            if (!shieldCharge) ClearShieldChargeFollowUp(player);
             ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
             return;
