@@ -60,7 +60,8 @@ static partial class LegionMonolith
         bool RuleActivated = false, ushort[]? Environments = null,
         bool AlertMode = false, int AlertGauge = 0, int AlertMax = 1000, bool MultipleBreakout = false,
         int ChestSpreadChancePct = 0, int LifePerRewardPct = 0, int SextantLifePct = 0, int SergeantRarityPct = 0,
-        bool AllReleased = false);
+        bool AllReleased = false, bool SpawnComplete = true, int SpawnCursor = 0, double? SpawnAxis = null,
+        bool ShatterPending = false);
 
     /// <summary>The instance's encounter. Fields change under the object's lock.</summary>
     sealed class Encounter(Saved saved)
@@ -81,6 +82,18 @@ static partial class LegionMonolith
         public Dictionary<uint, int> ArmyIndex = BuildArmyIndex(saved.Army);
         /// <summary>True while BeginArmy still spawns: the early end waits for the whole army (not saved).</summary>
         public bool Spawning;
+        /// <summary>Remaining time-sliced hidden stasis spawns for this monolith during Charging (not saved).</summary>
+        public LegionStasis.StagedArmy? PendingSpawn;
+        public bool SpawnComplete = saved.SpawnComplete;
+        public int SpawnCursor = saved.SpawnCursor;
+        public double? SpawnAxis = saved.SpawnAxis;
+        /// <summary>True once RevealArmy has started revealing the army (not saved); prevents premature Standing reveals during step-1 drain.</summary>
+        public bool RevealStarted;
+        /// <summary>True from Phase.Charging -> Phase.Running until RevealArmy starts or the encounter leaves Phase.Running (kept in the save).</summary>
+        public bool ShatterPending = saved.ShatterPending;
+        /// <summary>True while step 1 (drain + shatter + RevealArmy) is running so concurrent ticks cannot overlap it (not saved).</summary>
+        public bool Shattering;
+        public bool GeneralLinked;
         /// <summary>True while Finish/ReleaseArmy wakes broken members and spawns chests: Frozen waits for it (not saved).</summary>
         public bool Releasing;
         /// <summary>True when hot per-monster updates (reveal/breakout) have not yet been flushed to Instance.ContentState JSON.</summary>
@@ -146,7 +159,7 @@ static partial class LegionMonolith
         public Saved ToSaved() => new(Id, X, Y, Level, (int)Phase, ChargeEnd, EndsAt, Pulse, Rotation, Z, Plan, Army is { } a ? [.. a] : null, Boxes, PulseScale, FrozenDamageTakenPct,
             FlashLight, GeneralId, StageAt, ClearedAt, BattleOutSent, ReleasedIds, RuleStage, RuleStep, RuleActivated, Environments,
             AlertMode, AlertGauge, AlertMax, MultipleBreakout, ChestSpreadChancePct, LifePerRewardPct, SextantLifePct, SergeantRarityPct,
-            AllReleased);
+            AllReleased, SpawnComplete, SpawnCursor, SpawnAxis, ShatterPending);
         public void Commit() { Snapshot = ToSaved(); Dirty = false; }
     }
 
@@ -157,6 +170,7 @@ static partial class LegionMonolith
 
     static readonly ConditionalWeakTable<object, Encounter[]> Encounters = new();
     static readonly JsonSerializerOptions Json = new() { NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+    static volatile bool unloaded;
 
     static QuestObjectTypes.Info? Info, FlashLightInfo, ChestBaseInfo;
     static StateMachineData? Defaults, FlashLightDefaults, ChestBaseStates;
@@ -203,9 +217,32 @@ static partial class LegionMonolith
             module.Log($"the monolith's type {InitiatorType} is not in the client data or cannot be written: no monolith");
             return;
         }
+        unloaded = false;
         LegionStasis.BatchKills();
         module.Lifetime.Own(new Cleanup(() =>
         {
+            unloaded = true;
+            foreach (var (key, all) in Encounters)
+            {
+                if (key is not InstanceState instance) continue;
+                bool flushNeeded = false;
+                foreach (var e in all)
+                {
+                    lock (e)
+                    {
+                        if (e.Dirty || e.Spawning || e.PendingSpawn is not null)
+                        {
+                            e.Commit();
+                            flushNeeded = true;
+                        }
+                    }
+                }
+                if (flushNeeded)
+                {
+                    lock (all)
+                        instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(x => x.Snapshot).ToArray(), Json);
+                }
+            }
             foreach (var (m, _) in Holds) { m.OnNonLethalZero = null; m.EntranceGrace = true; }
             Encounters.Clear(); Holds.Clear(); LegionStasis.ClearFighters();
         }));
@@ -295,8 +332,23 @@ static partial class LegionMonolith
             // The old module's holds were cleared on unload (leaving EntranceGrace true): re-arm holds and non-lethal floors.
             if (e.Army is { } army && e.Phase is Phase.Idle or Phase.Charging or Phase.Running)
                 foreach (var m in army) Arm(module, player, e, m);
+            // A hot-reload mid-charge restores any remaining unspawned army members from the saved cursor.
+            e.RevealStarted = e.Phase == Phase.Running && !e.ShatterPending;
+            if (e.Phase is Phase.Charging or Phase.Running && !e.SpawnComplete && e.Plan is not null)
+            {
+                lock (e)
+                {
+                    if (e.PendingSpawn is null && !e.SpawnComplete)
+                    {
+                        e.Spawning = true;
+                        e.GeneralLinked = e.GeneralId != 0;
+                        e.PendingSpawn = CreateStagedArmy(module, player, e, e.Plan, e.SpawnCursor, e.SpawnAxis, e.Army);
+                        e.SpawnAxis = e.PendingSpawn.Axis;
+                    }
+                }
+            }
             // A reload during the reveal or the spawn after the shatter lost the pending steps: reveal what is still hidden.
-            if (e.Phase == Phase.Running && e.Army is { } standing && standing.Where(m => !m.Revealed).ToList() is { Count: > 0 } hidden)
+            if (e.Phase == Phase.Running && !e.ShatterPending && e.Army is { } standing && standing.Where(m => !m.Revealed).ToList() is { Count: > 0 } hidden)
             {
                 var inst = player.Instance;
                 global::Game.SendAfter(player, 0, () =>
@@ -324,6 +376,7 @@ static partial class LegionMonolith
     /// <c>flush: false</c> so <see cref="Tick"/> coalesces JSON serialization across all monoliths in the area.</summary>
     static void Keep(Player player, Encounter e, bool flush = true)
     {
+        if (unloaded) return;
         if (!flush) { e.Dirty = true; return; }
         e.Commit();
         e.LastFlushAt = global::Game.AreaTime(player);
@@ -334,6 +387,7 @@ static partial class LegionMonolith
 
     static void KeepAll(Player player, Encounter[] all)
     {
+        if (unloaded) return;
         lock (all)
             player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(x => x.Snapshot).ToArray(), Json);
     }
@@ -642,6 +696,12 @@ static partial class LegionMonolith
             double now = global::Game.AreaTime(player);
             double endsAt = e.AlertMode ? double.PositiveInfinity : now + ChargeSeconds + seconds;
             (e.Phase, e.StageAt, e.ChargeEnd, e.EndsAt) = (Phase.Charging, now, now + ChargeSeconds, endsAt);
+            e.SpawnComplete = false;
+            e.SpawnCursor = 0;
+            e.RevealStarted = false;
+            e.ShatterPending = false;
+            e.Shattering = false;
+            e.GeneralLinked = false;
             Keep(player, e);
         }
         if (player.Layout.Id is "1_1_6" or "1_4_2")
@@ -666,6 +726,7 @@ static partial class LegionMonolith
                 "0x02c9 LegionRules mode 0 (sync duration)");
         }
         foreach (var member in Members(player)) member.RemoveBlocker(e.Id);
+        if (!module.Lifetime.IsActive) return true;
         await BeginArmy(module, player, e);
         return true;
     }
@@ -673,15 +734,16 @@ static partial class LegionMonolith
     /// <summary>GameEvents.AreaTick: steps every monolith through Charging -> Running -> Frozen -> Battle -> Ending -> Finished.</summary>
     static async Task Tick(IModuleContext module, Player player)
     {
-        if (player.Closed || player.LeavingArea) return;
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed) return;
         foreach (var e in AllOf(module, player))
         {
             int step = 0;
             uint pulse = 0, flashLight = 0;
-            bool battleOut = false, postOut = false, alertPending = false;
+            bool battleOut = false, postOut = false, alertPending = false, hasPendingSpawn = false;
             lock (e)
             {
                 if (e.AlertGaugeDirty) alertPending = true;
+                hasPendingSpawn = e.PendingSpawn is not null;
                 if (e.Phase is not (Phase.Idle or Phase.Finished))
                 {
                     double now = global::Game.AreaTime(player);
@@ -689,6 +751,8 @@ static partial class LegionMonolith
                     if (e.Phase == Phase.Charging && now >= e.ChargeEnd)
                     {
                         e.Phase = Phase.Running;
+                        e.ShatterPending = true;
+                        e.Shattering = true;
                         e.StageAt = now;
                         e.RuleActivated = true;
                         e.RuleStage = 1;
@@ -702,6 +766,8 @@ static partial class LegionMonolith
                     else if (e.Phase == Phase.Running && now >= e.EndsAt)
                     {
                         e.Phase = Phase.Frozen;
+                        e.RevealStarted = false;
+                        e.ShatterPending = false;
                         e.Releasing = true;
                         e.StageAt = now;
                         e.RuleStage = 1;
@@ -709,6 +775,13 @@ static partial class LegionMonolith
                         pulse = e.Pulse;
                         step = 2;
                         Keep(player, e);
+                    }
+                    else if (e.Phase == Phase.Running && e.ShatterPending && !e.Shattering)
+                    {
+                        e.Shattering = true;
+                        pulse = player.TakeObjectId();
+                        flashLight = e.FlashLight;
+                        step = 1;
                     }
                     else if (e.Phase == Phase.Frozen && !e.Releasing && now - e.StageAt >= BattleAfterFreezeSeconds)
                     {
@@ -763,32 +836,55 @@ static partial class LegionMonolith
                 }
             }
             if (alertPending) await SendAlertGauge(player, e);
+            if (hasPendingSpawn && step == 0)
+                await ContinueArmySpawn(module, player, e);
             if (step == 1)
             {
-                if (LegionData.Current.EnvWorld != 0)
-                    await BroadcastEnvironments(player, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
-                foreach (var member in Members(player))
+                var inst = player.Instance;
+                try
                 {
-                    await SendRules(member, LegionRules.State(e.Id, 1, 1), "0x02c9 LegionRules state (1,1)");
-                    await SendRules(member, LegionRules.Activated(e.Id), "0x02c9 LegionRules mode 1 (activated)");
+                    // Drain any remaining time-sliced stasis spawns before revealing if the clock jumped past ChargeEnd.
+                    await DrainPendingArmy(module, player, e, runEarlyEnd: false);
+                    if (!module.Lifetime.IsActive) return;
+                    var live = ResolveRunner(player, inst);
+                    if (live is null) return;
+                    lock (e)
+                    {
+                        if (e.Phase != Phase.Running || !e.ShatterPending || e.PendingSpawn is not null || !e.SpawnComplete) return;
+                    }
+                    if (LegionData.Current.EnvWorld != 0)
+                        await BroadcastEnvironments(live, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
+                    foreach (var member in Members(live))
+                    {
+                        await TrySendMember(member, m => SendRules(m, LegionRules.State(e.Id, 1, 1), "0x02c9 LegionRules state (1,1)"));
+                        await TrySendMember(member, m => SendRules(m, LegionRules.Activated(e.Id), "0x02c9 LegionRules mode 1 (activated)"));
+                    }
+                    await ToAll(live, e, StatesOf(Phase.Running, e), "obelisk=2, shattered=1");
+                    if (flashLight != 0 && FlashLightAnimatedIndex >= 0 && InArea(live, flashLight))
+                        await LegionOutput.ToArea(live, p => global::Game.SendWorldRecord(PlayerOf(p), flashLight,
+                            InstanceEntities.ComponentUpdate(flashLight, (byte)FlashLightAnimatedIndex, [0]), $"0x02bc LegionFlashLight 0x{flashLight:x} Animated 00"));
+                    if (!e.AlertMode)
+                    {
+                        double left = Math.Max(1, e.EndsAt - global::Game.AreaTime(live));
+                        foreach (var member in Members(live))
+                            await TrySendMember(member, m => PlayerOf(m).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Legion, SecondsShown(left)), $"0x0163 mission timer Legion: {left:0.0} s (at the shatter)"));
+                    }
+                    else await SendAlertGauge(live, e);
+                    await RevealArmy(module, live, e, pulse);   // the pulse and the reveal start at the same instant
+                    foreach (var member in Members(live))
+                        await TrySendMember(member, m => SendRules(m, LegionRules.State(e.Id, 1, 2), "0x02c9 LegionRules state (1,2)"));
+                    await EarlyEnd(module, live, e);   // a break-out during the charge could not end it yet
                 }
-                await ToAll(player, e, StatesOf(Phase.Running, e), "obelisk=2, shattered=1");
-                if (flashLight != 0 && FlashLightAnimatedIndex >= 0 && InArea(player, flashLight))
-                    await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(PlayerOf(p), flashLight,
-                        InstanceEntities.ComponentUpdate(flashLight, (byte)FlashLightAnimatedIndex, [0]), $"0x02bc LegionFlashLight 0x{flashLight:x} Animated 00"));
-                if (!e.AlertMode)
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                finally
                 {
-                    double left = Math.Max(1, e.EndsAt - global::Game.AreaTime(player));
-                    foreach (var member in Members(player))
-                        await PlayerOf(member).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Legion, SecondsShown(left)), $"0x0163 mission timer Legion: {left:0.0} s (at the shatter)");
+                    lock (e) e.Shattering = false;
                 }
-                else await SendAlertGauge(player, e);
-                await RevealArmy(module, player, e, pulse);   // the pulse and the reveal start at the same instant
-                foreach (var member in Members(player))
-                    await SendRules(member, LegionRules.State(e.Id, 1, 2), "0x02c9 LegionRules state (1,2)");
-                await EarlyEnd(module, player, e);   // a break-out during the charge could not end it yet
             }
-            else if (step == 2) await Finish(module, player, e, pulse, "timer");
+            else if (step == 2)
+            {
+                await Finish(module, player, e, pulse, "timer");
+            }
             else if (step == 3)
             {
                 foreach (var member in Members(player))
@@ -820,6 +916,21 @@ static partial class LegionMonolith
     {
         try
         {
+            LegionStasis.StagedArmy? pending;
+            lock (e) pending = e.PendingSpawn;
+            if (pending is not null)
+            {
+                await pending.StopAndWaitAsync();
+                if (!module.Lifetime.IsActive) return;
+                lock (e)
+                {
+                    e.SpawnCursor = pending.Cursor;
+                    e.PendingSpawn = null;
+                    e.Spawning = false;
+                    e.SpawnComplete = true;
+                    Keep(player, e, flush: true);
+                }
+            }
             bool alertMode;
             lock (e) alertMode = e.AlertMode;
             if (alertMode) await SendAlertGauge(player, e);
@@ -914,6 +1025,8 @@ static partial class LegionMonolith
             }
             if (plainBroken * 10 < plain * 9) return;
             e.Phase = Phase.Frozen;
+            e.RevealStarted = false;
+            e.ShatterPending = false;
             e.Releasing = true;
             e.StageAt = global::Game.AreaTime(player);
             e.RuleStage = 1;
@@ -932,63 +1045,261 @@ static partial class LegionMonolith
             InstanceEntities.StateMachineUpdate(e.Id, (byte)StateIndex, states), $"0x02bc Legion monolith 0x{e.Id:x}: {what}"));
     }
 
-    /// <summary>The monolith was used and the timer runs: the two armies stand up frozen around it (LegionStasis.cs).</summary>
-    static async Task BeginArmy(IModuleContext module, Player player, Encounter e)
+    // Hidden stasis spawns per 33 ms frame during the 45-frame charge window (~209 members finish in ~16 frames / 0.53 s).
+    const int StasisSpawnsPerFrame = 14;
+
+    static LegionStasis.StagedArmy CreateStagedArmy(IModuleContext module, Player player, Encounter e, LegionArmy.ArmyPlan plan,
+        int startCursor, double? savedAxis = null, IReadOnlyList<LegionStasis.Member>? existingMembers = null)
     {
-        LegionArmy.ArmyPlan? plan;
         int frozenDamageTakenPct, lifePerRewardPct, sextantLifePct;
         lock (e)
         {
-            if (e.Army is not null || e.Plan is null) return;
-            plan = e.Plan;
             frozenDamageTakenPct = e.FrozenDamageTakenPct;
             lifePerRewardPct = e.LifePerRewardPct;
             sextantLifePct = e.SextantLifePct;
-            e.Army = [];
-            e.ArmyIndex.Clear();
-            e.Spawning = true;
         }
-        // Each member joins e.Army as soon as it stands, so a timer that ends meanwhile (ReleaseArmy) removes it too;
-        // once the encounter leaves Charging/Running a new member is refused and Spawn removes it itself.
-        bool Keeps(LegionStasis.Member m)
+        LegionStasis.StagedArmy? stagedRef = null;
+        // Each member joins e.Army and advances e.SpawnCursor atomically under lock(e), so a timer ending meanwhile
+        // (ReleaseArmy) removes it too and a hot-reload never sees a member with a lagging SpawnCursor.
+        bool Keeps(Player runner, LegionStasis.Member m)
         {
             lock (e)
             {
-                if (e.Phase is not (Phase.Charging or Phase.Running)) return false;
+                if (!module.Lifetime.IsActive || e.Phase is not (Phase.Charging or Phase.Running)) return false;
                 e.AddMember(m);
-                Arm(module, player, e, m);
+                if (stagedRef is { } s) e.SpawnCursor = Math.Max(e.SpawnCursor, s.Cursor + 1);
+                e.Dirty = true;
+                Arm(module, runner, e, m);
                 return true;
             }
         }
-        // A member that stands after the shatter is revealed at once (RevealArmy revealed the ones standing then).
-        async Task Standing(LegionStasis.Member m)
+        void OnCursorAdvanced(int nextCursor)
+        {
+            lock (e)
+            {
+                if (nextCursor > e.SpawnCursor)
+                {
+                    e.SpawnCursor = nextCursor;
+                    e.Dirty = true;
+                }
+            }
+        }
+        // A member that stands after RevealArmy started is revealed at once (members standing before RevealArmy are revealed by the wave).
+        async Task Standing(Player runner, LegionStasis.Member m)
         {
             bool reveal;
-            lock (e) reveal = e.Phase == Phase.Running;
-            if (reveal) await RevealMembers(module, player, e, [m], keep: false);
+            lock (e) reveal = e.RevealStarted && e.Phase == Phase.Running;
+            if (reveal) await RevealMembers(module, runner, e, [m], keep: false);
         }
+        stagedRef = LegionStasis.PrepareSpawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing,
+            frozenDamageTakenPct, e.Rotation, monolithId: e.Id, lifePerRewardPct: lifePerRewardPct, sextantLifePct: sextantLifePct,
+            startCursor: startCursor, savedAxis: savedAxis, existingMembers: existingMembers, onCursorAdvanced: OnCursorAdvanced);
+        return stagedRef;
+    }
+
+    /// <summary>The monolith was used and the timer runs: the two armies stand up frozen around it (LegionStasis.cs).
+    /// On driven areas during Charging, spawns are time-sliced across the 45-frame charge window (~14/frame via <see cref="Tick"/>)
+    /// so activation does not stall a single frame for ~90 ms.</summary>
+    static async Task BeginArmy(IModuleContext module, Player player, Encounter e)
+    {
+        if (!module.Lifetime.IsActive) return;
+        LegionArmy.ArmyPlan? plan;
+        Phase phase;
+        lock (e)
+        {
+            if (e.Army is not null || e.PendingSpawn is not null || e.SpawnComplete || e.Plan is null) return;
+            plan = e.Plan;
+            phase = e.Phase;
+            e.Army = [];
+            e.ArmyIndex.Clear();
+            e.Spawning = true;
+            e.SpawnComplete = false;
+            e.SpawnCursor = 0;
+            if (phase == Phase.Charging) e.RevealStarted = false;
+            e.GeneralLinked = false;
+        }
+        var staged = CreateStagedArmy(module, player, e, plan, startCursor: 0);
+        lock (e)
+        {
+            e.PendingSpawn = staged;
+            e.SpawnAxis = staged.Axis;
+        }
+        bool slice = player.Area.Driven && phase == Phase.Charging;
+        int firstBatch = slice ? StasisSpawnsPerFrame : int.MaxValue;
+        var inst = player.Instance;
+        bool done;
         try
         {
             using (global::Game.HoldMonstersRemaining(player))
-                await LegionStasis.Spawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing,
-                    frozenDamageTakenPct, e.Rotation, monolithId: e.Id, lifePerRewardPct: lifePerRewardPct, sextantLifePct: sextantLifePct);
+                done = await staged.SpawnBatch(() => ResolveRunner(player, inst), firstBatch,
+                    waitForInFlight: true, frame: slice ? player.Area.Frame : -1);
         }
-        finally { lock (e) e.Spawning = false; }
-        await global::Game.SendRemainingMonsters(player);
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            if (!module.Lifetime.IsActive) return;
+            var fallback = ResolveRunner(player, inst);
+            lock (e)
+            {
+                e.SpawnCursor = staged.Cursor;
+                if (fallback is not null) Keep(fallback, e, flush: true);
+            }
+            return;
+        }
+        catch
+        {
+            lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
+            throw;
+        }
+        if (!module.Lifetime.IsActive) return;
+        lock (e) e.SpawnCursor = staged.Cursor;
+        // Link the General (spawned first in Batch 0) and persist the initial army snapshot + cursor immediately.
+        var live = ResolveRunner(player, inst) ?? player;
+        await LinkGeneralIfPresent(live, e);
+        if (!module.Lifetime.IsActive) return;
+        if (done)
+        {
+            await FinishArmySpawn(module, live, e);
+            return;
+        }
+        lock (e) Keep(live, e, flush: true);
+    }
+
+    static async Task ContinueArmySpawn(IModuleContext module, Player player, Encounter e)
+    {
+        if (!module.Lifetime.IsActive) return;
+        LegionStasis.StagedArmy? staged;
         Phase phase;
-        uint generalId = 0;
         lock (e)
         {
+            staged = e.PendingSpawn;
             phase = e.Phase;
-            if (e.Army?.FirstOrDefault(m => m.Tier == 3 && !m.Chest && !m.Broken) is { } gen)
-            {
-                e.GeneralId = gen.Id;
-                generalId = gen.Id;
-            }
-            Keep(player, e);
         }
-        await EarlyEnd(module, player, e);   // a break-out during the spawn could not end it yet
-        // Link the General to the monolith via dynamic property 0xec72e38c so spawn_lightning aims its bolts directly at the General.
+        if (staged is null) return;
+        bool slice = player.Area.Driven && phase == Phase.Charging;
+        var inst = player.Instance;
+        bool done;
+        try
+        {
+            using (global::Game.HoldMonstersRemaining(player))
+                done = await staged.SpawnBatch(() => ResolveRunner(player, inst), slice ? StasisSpawnsPerFrame : int.MaxValue,
+                    waitForInFlight: !slice, frame: slice ? player.Area.Frame : -1);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            if (!module.Lifetime.IsActive) return;
+            var fallback = ResolveRunner(player, inst);
+            lock (e)
+            {
+                e.SpawnCursor = staged.Cursor;
+                if (fallback is not null) Keep(fallback, e, flush: true);
+            }
+            return;
+        }
+        catch
+        {
+            lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
+            throw;
+        }
+        if (!module.Lifetime.IsActive) return;
+        var live = ResolveRunner(player, inst) ?? player;
+        lock (e)
+        {
+            if (e.SpawnCursor != staged.Cursor)
+            {
+                e.SpawnCursor = staged.Cursor;
+                Keep(live, e, flush: false);
+            }
+        }
+        await LinkGeneralIfPresent(live, e);
+        if (!module.Lifetime.IsActive) return;
+        if (done)
+            await FinishArmySpawn(module, live, e);
+    }
+
+    static async Task DrainPendingArmy(IModuleContext module, Player player, Encounter e, bool runEarlyEnd = true)
+    {
+        if (!module.Lifetime.IsActive) return;
+        LegionStasis.StagedArmy? staged;
+        lock (e)
+        {
+            if (e.PendingSpawn is null && !e.SpawnComplete)
+            {
+                if (e.Plan is not null)
+                {
+                    e.Army ??= [];
+                    e.Spawning = true;
+                    e.GeneralLinked = e.GeneralId != 0;
+                    e.PendingSpawn = CreateStagedArmy(module, player, e, e.Plan, e.SpawnCursor, e.SpawnAxis, e.Army);
+                    e.SpawnAxis = e.PendingSpawn.Axis;
+                }
+                else
+                {
+                    e.SpawnComplete = true;
+                    e.Spawning = false;
+                }
+            }
+            staged = e.PendingSpawn;
+        }
+        if (staged is null) return;
+        var inst = player.Instance;
+        var active = ResolveRunner(player, inst) ?? player;
+        bool done = false;
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            try
+            {
+                using (global::Game.HoldMonstersRemaining(active))
+                    done = await staged.SpawnBatch(() => ResolveRunner(active, inst), int.MaxValue,
+                        waitForInFlight: true, frame: -1);
+                break;
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                if (!module.Lifetime.IsActive) return;
+                var next = ResolveRunner(active, inst, exclude: active);
+                if (next is not null && attempt + 1 < 4)
+                {
+                    active = next;
+                    continue;
+                }
+                lock (e)
+                {
+                    e.SpawnCursor = staged.Cursor;
+                    if (next is not null) Keep(next, e, flush: true);
+                }
+                return;
+            }
+            catch
+            {
+                lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
+                throw;
+            }
+        }
+        if (!module.Lifetime.IsActive) return;
+        var live = ResolveRunner(active, inst) ?? active;
+        lock (e) e.SpawnCursor = staged.Cursor;
+        await LinkGeneralIfPresent(live, e);
+        if (!module.Lifetime.IsActive) return;
+        if (done)
+            await FinishArmySpawn(module, live, e, runEarlyEnd);
+        else
+            lock (e) Keep(live, e, flush: true);
+    }
+
+    static async Task LinkGeneralIfPresent(Player player, Encounter e)
+    {
+        if (unloaded) return;
+        uint generalId = 0;
+        Phase phase;
+        lock (e)
+        {
+            if (e.GeneralLinked) return;
+            if (e.Army?.FirstOrDefault(m => m.Tier == 3 && !m.Chest && !m.Broken) is not { } gen) return;
+            e.GeneralId = gen.Id;
+            e.GeneralLinked = true;
+            generalId = gen.Id;
+            phase = e.Phase;
+        }
         if (generalId != 0 && InArea(player, e.Id))
             await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(PlayerOf(p), e.Id,
                 InstanceEntities.BaseDataUpdate(e.Id, [EntityVariable.Entity(GeneralPropertyKey, generalId)]),
@@ -996,6 +1307,22 @@ static partial class LegionMonolith
         lock (e) phase = e.Phase;
         if (phase is Phase.Charging or Phase.Running && generalId != 0)
             await ToAll(player, e, StatesOf(phase, e), "spawn_lightning=1");
+    }
+
+    static async Task FinishArmySpawn(IModuleContext module, Player player, Encounter e, bool runEarlyEnd = true)
+    {
+        if (!module.Lifetime.IsActive || unloaded) return;
+        lock (e)
+        {
+            if (!e.Spawning) return;
+            e.PendingSpawn = null;
+            e.Spawning = false;
+            e.SpawnComplete = true;
+            Keep(player, e, flush: true);
+        }
+        await global::Game.SendRemainingMonsters(player);
+        if (runEarlyEnd)
+            await EarlyEnd(module, player, e);   // a break-out during the spawn could not end it yet
     }
 
     /// <summary>The timer phase ended (timer or EarlyEnd). Broken-out monsters wake and fight (LegionStasis.Wake),

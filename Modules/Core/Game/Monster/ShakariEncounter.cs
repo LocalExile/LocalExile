@@ -191,7 +191,7 @@ internal sealed class ShakariEncounter : IEncounter
             if (p2BossId != 0 && area.Monsters.TryGetValue(p2BossId, out var b2))
             {
                 ClearInvulnerableOnUnload(area, p2BossId, b2, CannotBeDamagedBuff);
-                b2.WorldHidden = false;
+                Game.SetWorldHiddenField(b2, false);
             }
             foreach (var p in groundExposures.Keys.ToArray())
             {

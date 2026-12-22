@@ -302,10 +302,16 @@ public static partial class Game
             foreach (var (key, value) in changes) building[key] = value;
             return building;
         }
+        var recorded = flags as ReadFlags;
         Dictionary<string, bool>? copy = null;
         foreach (var (key, value) in changes)
-            if (copy is not null) copy[key] = value;
-            else if (!flags.TryGetValue(key, out bool had) || had != value) (copy = new(flags))[key] = value;
+        {
+            if (copy is not null) { copy[key] = value; continue; }
+            bool same = recorded is not null
+                ? recorded.TryGetValueUnrecorded(key, out bool had) && had == value
+                : flags.TryGetValue(key, out had) && had == value;
+            if (!same) (copy = recorded is not null ? recorded.CopyUnrecorded() : new(flags))[key] = value;
+        }
         return copy ?? flags;
     }
 
@@ -472,7 +478,7 @@ public static partial class Game
     }
 
     static bool IsConditionalPoolStat(uint id, string name) =>
-        StatConditions.Of(name, default) != StatConditions.State.None
+        StatConditions.Of(id, name, default) != StatConditions.State.None
         || StatConditions.IsActiveNonVaalSkillMinionCoefficient(name)
         || OwnedCountItemStats.IsCoefficient(id)
         || IsFlaggedItemStat(id)

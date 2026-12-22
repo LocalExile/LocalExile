@@ -86,12 +86,16 @@ static partial class LegionMonolith
 
     static string? ModelOf(int key) => LegionData.Current.MiscAnimatedModels.GetValueOrDefault(key);
 
-    static Player? ResolveRunner(Player fallback, InstanceState? instance)
+    static Player? ResolveRunner(Player fallback, InstanceState? instance, Player? exclude = null)
     {
-        if (!fallback.Closed && !fallback.LeavingArea && ReferenceEquals(fallback.Instance, instance)) return fallback;
+        if (!ReferenceEquals(fallback, exclude)
+            && !fallback.Closed && !fallback.LeavingArea && !fallback.Connection.WorldOutput.Closed
+            && ReferenceEquals(fallback.Instance, instance)) return fallback;
         if (instance is null) return null;
         foreach (var p in instance.PlayersExcept(0))
-            if (!p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)) return p;
+            if (!ReferenceEquals(p, exclude)
+                && !p.Closed && !p.LeavingArea && !p.Connection.WorldOutput.Closed
+                && ReferenceEquals(p.Instance, instance)) return p;
         return null;
     }
 

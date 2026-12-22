@@ -744,15 +744,24 @@ public sealed class BreachFortress
         {
             double now = AreaTime(runner);
             var members = Members(runner);
+            var memberPositions = new (int X, int Y)[members.Count];
+            var memberInside = new bool[members.Count];
+            for (int i = 0; i < members.Count; i++)
+            {
+                var pos = members[i].Walk.Position(now);
+                memberPositions[i] = pos;
+                memberInside[i] = InSubArea(state, pos);
+            }
             var atlas = AtlasOf(runner, state);
             bool dirty = false;
 
             if (state.Phase == PhaseIdle)
             {
-                foreach (var m in members)
+                for (int i = 0; i < members.Count; i++)
                 {
+                    var m = members[i];
                     if (m.PlayerLife == 0) continue;
-                    var (mx, my) = m.Walk.Position(now);
+                    var (mx, my) = memberPositions[i];
                     double dist = double.Hypot(state.CoreX - mx, state.CoreY - my);
                     if (dist <= 85 && state.SpottedPlayers.Add(m.Id))
                     {
@@ -767,7 +776,10 @@ public sealed class BreachFortress
             if (state.Phase is PhaseComplete or PhaseFailed)
             {
                 // Embedded Fortresses wait until everyone exits back to the map; standalone WholeArea pays immediately.
-                if (members.Count == 0 || (!state.WholeArea && members.Any(m => InSubArea(state, m.Walk.Position(now))))) return;
+                bool anyInside = false;
+                if (!state.WholeArea)
+                    for (int i = 0; i < memberInside.Length; i++) if (memberInside[i]) { anyInside = true; break; }
+                if (members.Count == 0 || anyInside) return;
                 bool pay = state.RewardsPending;
                 int banked = 0;
                 if (pay)
@@ -793,9 +805,17 @@ public sealed class BreachFortress
             if (state.Phase is PhaseIdle or PhaseDefense)
             {
                 // Auto-burn core walls on player proximity
-                foreach (var wall in state.Walls.Where(w => !w.Destroyed))
+                for (int w = 0; w < state.Walls.Count; w++)
                 {
-                    var breaker = members.FirstOrDefault(m => m.PlayerLife > 0 && double.Hypot(wall.X - m.Walk.Position(now).X, wall.Y - m.Walk.Position(now).Y) <= 8);
+                    var wall = state.Walls[w];
+                    if (wall.Destroyed) continue;
+                    Player? breaker = null;
+                    for (int i = 0; i < members.Count; i++)
+                    {
+                        if (members[i].PlayerLife <= 0) continue;
+                        var (mx, my) = memberPositions[i];
+                        if (double.Hypot(wall.X - mx, wall.Y - my) <= 8) { breaker = members[i]; break; }
+                    }
                     if (breaker is not null)
                     {
                         wall.Destroyed = true;
@@ -811,7 +831,10 @@ public sealed class BreachFortress
             {
                 // Death inside the Fortress fails the defence (party members outside on the map do not fail it), and so
                 // does teleporting out of a Mirage's Fortress.
-                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now))))
+                bool deadInside = false;
+                for (int i = 0; i < members.Count; i++)
+                    if (members[i].PlayerLife == 0 && memberInside[i]) { deadInside = true; break; }
+                if (deadInside)
                 {
                     await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
                     Save(instance, state);
@@ -864,10 +887,11 @@ public sealed class BreachFortress
                     foreach (uint id in state.AuraUntilByPlayer.Keys.Where(id => state.AuraUntilByPlayer[id] <= now).ToArray())
                         state.AuraUntilByPlayer.Remove(id);
                     var burn = BreachHive.FlameBurnHit(AreaLevel(runner), atlas);
-                    foreach (var m in members)
+                    for (int i = 0; i < members.Count; i++)
                     {
+                        var m = members[i];
                         if (m.PlayerLife == 0 || !state.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
-                        var at = m.Walk.Position(now);
+                        var at = memberPositions[i];
                         await BreachHive.DamageMonstersNear(runner, state.Monsters, state.PendingKills, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Fortress walls near its bearer down too.
                         foreach (var wall in state.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - at.X, w.Y - at.Y) <= 28))
@@ -978,11 +1002,14 @@ public sealed class BreachFortress
                 }
                 // Track defenders inside the Fortress and verify at least one genuinely reaches the exit gate or takes the exit transition.
                 bool anyoneInsideFar = false;
-                foreach (var m in members)
+                bool deadInsideEscape = false;
+                for (int i = 0; i < members.Count; i++)
                 {
-                    var pos = m.Walk.Position(now);
-                    if (InSubArea(state, pos))
+                    var m = members[i];
+                    var pos = memberPositions[i];
+                    if (memberInside[i])
                     {
+                        if (m.PlayerLife == 0) deadInsideEscape = true;
                         state.EscapingInside.Add(m.Id);
                         if (double.Hypot(pos.X - state.ExitX, pos.Y - state.ExitY) <= 16)
                         {
@@ -999,7 +1026,7 @@ public sealed class BreachFortress
                     }
                 }
                 // Dying inside the Fortress, or letting the escape timer expire without a genuine escape, fails the Fortress.
-                if (members.Any(m => m.PlayerLife == 0 && InSubArea(state, m.Walk.Position(now)))
+                if (deadInsideEscape
                     || (now >= state.EscapeEndsAt && (!state.EscaperReachedExit || anyoneInsideFar)))
                 {
                     await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),

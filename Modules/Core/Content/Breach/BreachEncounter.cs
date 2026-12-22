@@ -1313,7 +1313,7 @@ public sealed class BreachEncounter
             var at = EnrageRareSpot(layout, reach, breach, angle, used);
             used.Add(at);
             uint id = await SpawnMonster(runner, Marked(variety), level, MonsterRarity.Rare, at.X, at.Y,
-                alone: false, extraMods: extra);
+                alone: false, extraMods: extra, bulk: true);
             if (id == 0) continue;
             breach.Monsters.Add(id);
             breach.Uncredited.Add(id);

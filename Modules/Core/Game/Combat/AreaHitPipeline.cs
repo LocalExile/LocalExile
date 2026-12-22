@@ -871,7 +871,7 @@ public static partial class Game
                     found = [];
                     (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) best = default;
                     bool hasBest = false;
-                    foreach (var entry in player.Area.Monsters)
+                    foreach (var entry in player.Area.MonstersNear(state.From, strikeReach + 4, now))
                     {
                         uint id = entry.Key;
                         var monster = entry.Value;
@@ -919,7 +919,7 @@ public static partial class Game
                         double tLen = Math.Sqrt(tx * tx + ty * ty);
                         return tLen == 0 || aimDx * tx + aimDy * ty >= aimLen * tLen * 0.5;
                     }
-                    foreach (var entry in player.Area.Monsters)
+                    foreach (var entry in player.Area.MonstersNear(state.From, strikeReach + 4, now))
                     {
                         uint id = entry.Key;
                         var monster = entry.Value;

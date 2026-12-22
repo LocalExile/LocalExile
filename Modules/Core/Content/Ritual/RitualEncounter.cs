@@ -1206,15 +1206,18 @@ public sealed class RitualEncounter
     // Consuming the last vessel frees its cell. Check space after consumption, in the same save as the
     // replacement. A null placement retains the ground-drop fallback for a full inventory.
     static (PlayerInventories.Consumption Consumed, PlayerInventories.Stacking? Placed)? ExchangeVessel(
-        PlayerInventories items, byte row, InventoryItem stack, byte depositRow, Item vessel) =>
-        Saves.Atomically<(PlayerInventories.Consumption, PlayerInventories.Stacking?)?>(() =>
+        PlayerInventories items, byte row, InventoryItem stack, byte depositRow, Item vessel)
+    {
+        var vesselLimits = PlayerInventories.ResolveStackLimits(vessel, ShapeOf);
+        return Saves.Atomically<(PlayerInventories.Consumption, PlayerInventories.Stacking?)?>(() =>
         {
             if (!items.Items(row).Contains(stack) || items.ConsumeOne(row, stack.Id) is not { } consumed) return null;
-            if (!items.Fits(depositRow, vessel, ShapeOf)) return (consumed, null);
-            var placed = items.AddStacked(depositRow, vessel, ShapeOf);
+            if (!items.Fits(depositRow, vessel, ShapeOf, vesselLimits)) return (consumed, null);
+            var placed = items.AddStacked(depositRow, vessel, ShapeOf, vesselLimits);
             if (placed.Left != 0) throw new InvalidOperationException("Blood-filled Vessel no longer fits");
             return (consumed, placed);
         });
+    }
 
     static Item? BuildBloodFilledVessel(Player player, State state, Altar altar)
     {

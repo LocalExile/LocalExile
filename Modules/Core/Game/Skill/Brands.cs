@@ -701,7 +701,7 @@ public static partial class Game
             SkillDynamic.MarkChanged(player, SkillDynamicKey.BrandRecentCast);
         }
 
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         var own = supported.Stats;
         int maxTotal = BrandMaxTotal(playerStats, own);
         int count = Math.Clamp(1 + BrandStat(playerStats, "additional_number_of_brands_to_create")
@@ -753,7 +753,7 @@ public static partial class Game
 
             double now = AreaTime(player);
             var recallGem = SupportedSkill(player, skillId);
-            var playerStats = CharacterPlayerStats(player);
+            var playerStats = PlayerStatValues(player);
             var here = origin ?? player.Walk.Position(now);
             int searchBonus = BrandStat(recallGem.Stats, "recall_sigil_target_search_range_+%")
                 + BrandStat(playerStats, "recall_sigil_target_search_range_+%");
@@ -925,7 +925,7 @@ public static partial class Game
         double aoeMore = SkillArea.RadiusMultiplier(BrandStat(surgeGem.Stats, "brand_detonate_detonating_brand_area_of_effect_+%_final"));
 
         var session = ProjectilesFor(player);
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         foreach (var brand in state.Brands.ToArray())
         {
             var at = BrandsurgeTarget(player, brand, now);
@@ -1001,7 +1001,7 @@ public static partial class Game
                 return bytes.Count > 0 ? bytes.Build() : null;
             }
 
-            var playerStats = CharacterPlayerStats(player);
+            var playerStats = PlayerStatValues(player);
 
             for (int i = 0; i < state.TotemCasts.Count;)
             {
@@ -1061,7 +1061,7 @@ public static partial class Game
         // Branded enemy chaos explosion on death (branded_enemy_explode_for_25%_life_as_chaos_on_death_chance_%)
         if (BrandMonsterMarks.TryGetValue(kill.Monster, out var mark) && mark.AttachedCount > 0)
         {
-            var playerStats = CharacterPlayerStats(player);
+            var playerStats = PlayerStatValues(player);
             int chance = BrandStat(playerStats, "branded_enemy_explode_for_25%_life_as_chaos_on_death_chance_%");
             if (state.Brands.Any(b => ReferenceEquals(b.AttachedMonster, kill.Monster) && b.Family is BrandFamily.Immolation or BrandFamily.Trigger))
                 chance += BrandStat(playerStats, "wintertide_and_arcanist_brand_branded_enemy_explode_for_25%_life_as_chaos_on_death_chance_%");
@@ -1069,7 +1069,7 @@ public static partial class Game
             {
                 double chaosDmg = kill.Monster.MaxLife * 0.25;
                 double now = AreaTime(player);
-                foreach (var (id, m) in player.Area.Monsters.ToArray())
+                foreach (var (id, m) in player.Area.MonstersNear(kill.At, 22, now).ToArray())
                 {
                     if (ReferenceEquals(m, kill.Monster) || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, NonTargetable: false })
                         continue;
@@ -1083,6 +1083,8 @@ public static partial class Game
                     if (damage <= 0 || ApplyTypedMonsterHitLocked(player, m, damage, chaos,
                         cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                         { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
+                    if (hit is { Life: 0, StageStarts: false })
+                        KilledByOwnHitLocked(player, id, m, playerStats, null, now, AreaRng(player), sourceEffect: -1);
                     CommitAcceptedHitLocked(player, id, m, hit, damage, now, "branded enemy explosion", playerKill: true);
                 }
             }
@@ -1308,7 +1310,7 @@ public static partial class Game
         uint bestId = 0;
         SpawnedMonster? bestMonster = null;
         double bestDist = double.MaxValue;
-        foreach (var (id, m) in player.Area.Monsters)
+        foreach (var (id, m) in player.Area.MonstersNear(brand.At, range, now))
         {
             if (id == excludeMonster || m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                 || m.OwnerId is not null || MonsterAsleep(player, id)) continue;
@@ -1394,7 +1396,7 @@ public static partial class Game
         var at = oldMonster.Walk.Position(now);
         brand.At = at;
 
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         // Trigger end-of-attachment effects before detaching
         if (brand.PenanceExplodesOnDetach)
             TriggerPenanceExplosionLocked(player, state, brand, oldId, oldMonster, at, playerStats, now, bytes);
@@ -1417,7 +1419,7 @@ public static partial class Game
         ProjectileSession session, BrandState state, ActiveBrand brand, double now, WorldRecordBuilder bytes, bool replaced)
     {
         if (!state.Brands.Contains(brand)) return;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PlayerStatValues(player);
         bool wasAttached = brand.Attached;
         var oldMonster = brand.AttachedMonster;
         uint oldId = brand.AttachedMonsterId;
@@ -1657,7 +1659,7 @@ public static partial class Game
             + BrandStat(playerStats, "sigil_attached_target_fire_penetration_%");
         var multipliers = BrandHitMultipliers(player, playerStats, meteor.Gem);
 
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        foreach (var (id, m) in player.Area.MonstersNear(meteor.At, meteor.Radius, now).ToArray())
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                 || m.OwnerId is not null || MonsterAsleep(player, id)
@@ -1760,7 +1762,7 @@ public static partial class Game
                 now + 0.45, bytes, (float)Math.Clamp(radius / 22.0, 0.5, 3.0));
             var multipliers = BrandHitMultipliers(player, playerStats, brand.Gem);
 
-            foreach (var (id, m) in player.Area.Monsters.ToArray())
+            foreach (var (id, m) in player.Area.MonstersNear(at, radius, now).ToArray())
             {
                 if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                     || m.OwnerId is not null || MonsterAsleep(player, id)
@@ -2011,7 +2013,7 @@ public static partial class Game
         int Get(uint k) => PanelStats.Of(k, Raw);
         bool canChill = !MonsterElementalAilments.CannotInflict("chill", Get);
 
-        foreach (var (id, m) in player.Area.Monsters)
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius, now))
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                 || m.OwnerId is not null || Dist(m.Walk.Position(now), at) > radius) continue;
@@ -2153,11 +2155,17 @@ public static partial class Game
         var origin = brand.At;
         if (!brand.Attached)
         {
-            var near = player.Area.Monsters.Values
-                .Where(m => m is { Hostile: true, Dead: false, Life: > 0, NonTargetable: false }
-                    && Dist(m.Walk.Position(now), origin) <= 60)
-                .OrderBy(m => Dist(m.Walk.Position(now), origin)).FirstOrDefault();
-            aim = near?.Walk.Position(now) ?? (origin.X + 20, origin.Y);
+            SpawnedMonster? nearest = null;
+            (int X, int Y) nearestAt = default;
+            double bestDist = double.MaxValue;
+            foreach (var (_, m) in player.Area.MonstersNear(origin, 60, now))
+            {
+                if (m is not { Hostile: true, Dead: false, Life: > 0, NonTargetable: false }) continue;
+                var mAt = m.Walk.Position(now);
+                double d = Dist(mAt, origin);
+                if (d <= 60 && d < bestDist) { bestDist = d; nearest = m; nearestAt = mAt; }
+            }
+            aim = nearest is not null ? nearestAt : (origin.X + 20, origin.Y);
         }
 
         var triggerState = LinkedTriggersOf(player);
@@ -2264,7 +2272,7 @@ public static partial class Game
             (float)Math.Clamp(radius / 24.0, 0.7, 3.0));
         var multipliers = BrandHitMultipliers(player, playerStats, surgeGem);
 
-        foreach (var (id, m) in player.Area.Monsters.ToArray())
+        foreach (var (id, m) in player.Area.MonstersNear(at, radius, now).ToArray())
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
                 || m.OwnerId is not null || MonsterAsleep(player, id)
@@ -2473,7 +2481,7 @@ public static partial class Game
             player.Minions.OutputQueue.Add(new(eoPacket, "Elemental Overload from brand crit", WorldId: player.Id));
         if (totem is not null && gem.Stats.GetValueOrDefault(Stat.DamageCannotBeReflectedOrLeechIfUsedByOtherObject) == 0)
         {
-            LeechFromTotemHitLocked(player, m, MonsterArcticInt(damage, arctic), now, CharacterPlayerStats(player), critical);
+            LeechFromTotemHitLocked(player, m, MonsterArcticInt(damage, arctic), now, PlayerStatValues(player), critical);
             var taken = MonsterTakenComponents(m, mitigated, spell: true, now, takenRules);
             GrantTotemSelfLeechLocked(player, totem, m, MonsterArcticPacket(taken, arctic), MonsterArcticInt(damage, arctic),
                 lifeBefore, critical, HitLeechSources(caster, attack: false, gem.Stats, null, melee: false), now);
@@ -2494,25 +2502,23 @@ public static partial class Game
         else if (totem is not null) TotemKillLocked(m, applied.Life);
         else OwnedKillLocked(m, applied.Life);
 
-        if (!m.Dead)
+        // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
+        var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
+        if (ailmentMore != 1.0)
+            poison = poison.ScaleDamage(ailmentMore);
+        AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
+            AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
+            blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: playerHit,
+            decay: totem is not null ? new(DecayActor.Totem)
+                : placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
+        var ignite = SupportedIgnite(player, skillId, spell: true, playerStats,
+            additionalIncreased: vsBlinded + contact.AilmentIncrease + igniteIncreased, capturedInputs: inputs);
+        if (ignite.Max > 0)
         {
-            var poison = SupportedPoison(player, skillId, spell: true, playerStats, additionalIncreased: vsBlinded + contact.AilmentIncrease, capturedInputs: inputs);
             if (ailmentMore != 1.0)
-                poison = poison.ScaleDamage(ailmentMore);
-            AilmentsOnHitLocked(player, monsterId, m, mitigated, spell: true, critical, critMult, playerStats, gem.Stats, now,
-                AreaRng(player), sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId,
-                blind: BlindHitInput.Capture(playerStats, gem.Stats), playerHit: playerHit,
-                decay: totem is not null ? new(DecayActor.Totem)
-                    : placement is null ? default : new(placement.Device.Mine ? DecayActor.Mine : DecayActor.Trap));
-            var ignite = SupportedIgnite(player, skillId, spell: true, playerStats,
-                additionalIncreased: vsBlinded + contact.AilmentIncrease + igniteIncreased, capturedInputs: inputs);
-            if (ignite.Max > 0)
-            {
-                if (ailmentMore != 1.0)
-                    ignite = ignite.ScaleDamage(ailmentMore);
-                foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now, playerIgnite: playerHit) ?? [])
-                    player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
-            }
+                ignite = ignite.ScaleDamage(ailmentMore);
+            foreach (var packet in IgniteOnHitLocked(player, monsterId, m, ignite, critical, now, playerIgnite: playerHit) ?? [])
+                player.Minions.OutputQueue.Add(new(packet, $"{label} ignite", monsterId, m));
         }
         if (playerHit && applied.Life == 0)
         {
@@ -2521,8 +2527,6 @@ public static partial class Game
             var leech = LeechOf(player);
             leech.InstantLifeChanged |= previousLife != player.PlayerLife;
             leech.InstantManaChanged |= previousMana != player.PlayerMana;
-            // Lethal brand hits skip the ailment pass, but can still kill an already shocked enemy.
-            GainInnervationLocked(player, m, gem.Stats, playerStats, now, gem.Effect);
             m.KilledWithItemRarityPct = gem.Stats.GetValueOrDefault(Stat.BaseKilledMonsterDroppedItemRarityPlusPct);
             SetAcceptedKillSkill(player, gem.Stats);
         }

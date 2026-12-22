@@ -212,13 +212,17 @@ public sealed partial class UltimatumModule
     static void ReturnStake(Player p)
     {
         var items = ItemsOf(p);
-        if (items.Items(SacrificeSlot).Count == 0) return;
+        var prefStake = items.Items(SacrificeSlot).FirstOrDefault();
+        if (prefStake is null || ShapeOf(prefStake.Item) is null) return;
+        var prefLimits = PlayerInventories.ResolveStackLimits(prefStake.Item, ShapeOf);
         Saves.Atomically(() =>
         {
             if (items.Items(SacrificeSlot) is not [var stake] || stake.Item.StackSize == 0 || ShapeOf(stake.Item) is null
+                || stake.Item.TypeHash != prefStake.Item.TypeHash
+                || stake.Item.Components.Contains("Stack") != prefStake.Item.Components.Contains("Stack")
                 || items.Remove(SacrificeSlot, stake.Id) is not { } removed) return;
             // A split currency stack can fit back into its source even without a free cell.
-            if (items.TryReceive([removed.Item], ShapeOf) is not null) return;
+            if (items.TryReceive([removed.Item], ShapeOf, [prefLimits]) is not null) return;
             if (items.Items(PlayerInventories.Cursor).Count == 0)
                 items.Put(PlayerInventories.Cursor, removed with { X = 0, Y = 0 });
             else items.Put(SacrificeSlot, removed);

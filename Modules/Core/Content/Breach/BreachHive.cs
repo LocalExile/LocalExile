@@ -758,16 +758,20 @@ public sealed class BreachHive
         {
             double now = AreaTime(runner);
             var members = Members(runner);
+            var memberPositions = new (int X, int Y)[members.Count];
+            for (int i = 0; i < members.Count; i++)
+                memberPositions[i] = members[i].Walk.Position(now);
             var atlas = AtlasOf(runner, hive);
             bool dirty = false;
 
             // Track ChayulaTutorial Hive spotting and wild Ailith portal-in while idle
             if (hive.Phase == PhaseIdle)
             {
-                foreach (var m in members)
+                for (int i = 0; i < members.Count; i++)
                 {
+                    var m = members[i];
                     if (m.PlayerLife == 0) continue;
-                    var (mx, my) = m.Walk.Position(now);
+                    var (mx, my) = memberPositions[i];
                     double dist = double.Hypot(hive.CentreX - mx, hive.CentreY - my);
                     if (dist <= 85 && hive.SpottedPlayers.Add(m.Id))
                     {
@@ -790,12 +794,19 @@ public sealed class BreachHive
             // each burn shows the aura's wave at the player, with its sound.
             if (hive.Phase is PhaseIdle)
             {
-                foreach (var m in members)
+                for (int i = 0; i < members.Count; i++)
                 {
+                    var m = members[i];
                     if (m.PlayerLife == 0 || !hive.AuraPlayers.Contains(m.Id)) continue;
-                    var (mx, my) = m.Walk.Position(now);
-                    var burnt = hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - mx, w.Y - my) <= WallBurnRadius).ToList();
-                    if (burnt.Count == 0) continue;
+                    var (mx, my) = memberPositions[i];
+                    List<WallObj>? burnt = null;
+                    for (int w = 0; w < hive.Walls.Count; w++)
+                    {
+                        var wall = hive.Walls[w];
+                        if (!wall.Destroyed && double.Hypot(wall.X - mx, wall.Y - my) <= WallBurnRadius)
+                            (burnt ??= []).Add(wall);
+                    }
+                    if (burnt is null) continue;
                     foreach (var wall in burnt) await DestroyWall(runner, hive, wall, m.Id);
                     if (now >= hive.NextBurnWaveAt.GetValueOrDefault(m.Id))
                     {
@@ -804,10 +815,17 @@ public sealed class BreachHive
                     }
                     dirty = true;
                 }
-                foreach (var sp in hive.Spawners)
+                for (int s = 0; s < hive.Spawners.Count; s++)
                 {
+                    var sp = hive.Spawners[s];
                     if (sp.Broken) continue;
-                    var breaker = members.FirstOrDefault(m => { if (m.PlayerLife == 0) return false; var (mx, my) = m.Walk.Position(now); return double.Hypot(sp.X - mx, sp.Y - my) <= CoverBurnRadius; });
+                    Player? breaker = null;
+                    for (int i = 0; i < members.Count; i++)
+                    {
+                        if (members[i].PlayerLife == 0) continue;
+                        var (mx, my) = memberPositions[i];
+                        if (double.Hypot(sp.X - mx, sp.Y - my) <= CoverBurnRadius) { breaker = members[i]; break; }
+                    }
                     if (breaker is not null)
                     {
                         await BreakSpawner(runner, hive, sp, breaker.Id);
@@ -875,10 +893,11 @@ public sealed class BreachHive
                     foreach (uint id in hive.AuraUntilByPlayer.Keys.Where(id => hive.AuraUntilByPlayer[id] <= now).ToArray())
                         hive.AuraUntilByPlayer.Remove(id);
                     var burn = FlameBurnHit(AreaLevel(runner), atlas);
-                    foreach (var m in members)
+                    for (int i = 0; i < members.Count; i++)
                     {
+                        var m = members[i];
                         if (m.PlayerLife == 0 || !hive.AuraUntilByPlayer.ContainsKey(m.Id)) continue;
-                        var at = m.Walk.Position(now);
+                        var at = memberPositions[i];
                         await DamageHiveMonstersNear(runner, hive, at, 28, burn, AreaRng(runner));
                         // The Enhanced Flame burns the Hive walls near its bearer down too.
                         foreach (var wall in hive.Walls.Where(w => !w.Destroyed && double.Hypot(w.X - at.X, w.Y - at.Y) <= 28).ToList())

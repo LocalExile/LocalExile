@@ -1642,7 +1642,7 @@ public sealed class ExpeditionEncounter : IDisposable
             double r = rng.NextDouble();
             var rarity = elite ? MonsterRarity.Rare : r < rare ? MonsterRarity.Rare : r < rare + magic ? MonsterRarity.Magic : MonsterRarity.Normal;
             uint id = await SpawnMonster(player, found, level, rarity, at.X, at.Y, unrisen: false, alone: false, extraMods: extraMods,
-                lifePercent: spawnLifePct,
+                lifePercent: spawnLifePct, bulk: true,
                 owned: (spawned, body) =>
                 {
                     body.Aggro = true;

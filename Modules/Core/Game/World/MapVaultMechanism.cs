@@ -366,7 +366,7 @@ public static class MapVaultMechanism
                         if (instance.World.Frames.View is { } viewer)
                             _ = SetWorldHidden(viewer, id, boss, false);
                         else
-                            boss.WorldHidden = false;
+                            SetWorldHiddenField(boss, false);
                     }
                 });
             }

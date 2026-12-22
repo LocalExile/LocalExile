@@ -79,6 +79,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal BlightTowers.TowerLayout? Towers;
     internal readonly AreaGrid TowerTargets = new();
     internal readonly List<EntityId> NearbyTargets = [];
+    internal int Stepping;
     public readonly Dictionary<int, double> LaneNext = [];
     public readonly Dictionary<int, int> LaneSpawned = [];
     public readonly Dictionary<int, int> LaneEncounterTypes = [];
@@ -1566,41 +1567,49 @@ public sealed class BlightEncounter
         lock (run.Gate) defences = [.. run.Defences];
         foreach (var d in defences)
         {
-            Phase phase;
-            bool showLegacyMarkers;
-            lock (d)
+            if (Interlocked.CompareExchange(ref d.Stepping, 1, 0) != 0) continue;
+            try
             {
-                phase = d.Phase;
-                showLegacyMarkers = d.ShowLegacyMarkersOnEnter;
-                d.ShowLegacyMarkersOnEnter = false;
-            }
-            if (phase is Phase.Ready) continue;
-            if (showLegacyMarkers) await ShowLaneMarkers(player, d);
-            await Timeline(player, d, now);
-            if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
-            await UpdateLaneRoots(player, d, now);
-            await Settle(player, d, now, pump);
-            await RaiseTowers(player, d, now);
-            if (d.Phase == Phase.Running)
-            {
-                await Spawn(player, d, now);
-                await March(player, d, now);
-                await UpdateLaneMarkers(player, d);
-                await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                await CheckEnd(player, d, now, pump);
-            }
-            else if (d.Phase == Phase.Building)
-            {
-                await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                if (now >= d.StartedAt + Frames(BuildFrames))
+                Phase phase;
+                bool showLegacyMarkers;
+                lock (d)
                 {
-                    bool enteredRunning = false;
-                    lock (d)
-                    {
-                        if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
-                    }
-                    if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                    phase = d.Phase;
+                    showLegacyMarkers = d.ShowLegacyMarkersOnEnter;
+                    d.ShowLegacyMarkersOnEnter = false;
                 }
+                if (phase is Phase.Ready) continue;
+                if (showLegacyMarkers) await ShowLaneMarkers(player, d);
+                await Timeline(player, d, now);
+                if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+                await UpdateLaneRoots(player, d, now);
+                await Settle(player, d, now, pump);
+                await RaiseTowers(player, d, now);
+                if (d.Phase == Phase.Running)
+                {
+                    await Spawn(player, d, now);
+                    await March(player, d, now);
+                    await UpdateLaneMarkers(player, d);
+                    await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
+                    await CheckEnd(player, d, now, pump);
+                }
+                else if (d.Phase == Phase.Building)
+                {
+                    await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
+                    if (now >= d.StartedAt + Frames(BuildFrames))
+                    {
+                        bool enteredRunning = false;
+                        lock (d)
+                        {
+                            if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
+                        }
+                        if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                    }
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref d.Stepping, 0);
             }
         }
         if (now >= run.NextSave)

@@ -69,15 +69,42 @@ public static class SupportedAttackDamage
         Stat.MinimumAddedFireDamageToHitsVsBlindedEnemies, Stat.MaximumAddedFireDamageToHitsVsBlindedEnemies,
     ];
 
-    // These weapon-scoped stats belong to attacks by their source hand; base weapon construction reads the local packet.
-    public static IReadOnlyDictionary<uint, int> WeaponSources(Item item, ModCatalog mods)
+    internal sealed record WeaponSourcesCacheEntry(long ModRevision, long ExtraRevision, int QuantityVersion, long ConditionRevision,
+        LeagueRuntime? League, IReadOnlyDictionary<uint, int> Sources, bool HasConditionalLocal);
+
+    static readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, WeaponSourcesCacheEntry>> WeaponSourcesCache = new();
+
+    internal static WeaponSourcesCacheEntry WeaponSourcesEntry(Item item, ModCatalog mods)
     {
-        var sources = ItemModStats.Local(item, mods);
+        var byItem = WeaponSourcesCache.GetOrCreateValue(mods);
+        long modRev = mods.Revision;
+        long extraRev = GameEvents.ItemExtraMods.Revision;
+        int qtyVer = Quantities.Version;
+        long condRev = StatConditions.TableRevision;
+        LeagueRuntime? league = (GameEvents.ItemExtraMods.Any || Quantities.HasOverrides || StatConditions.HasOverlays)
+            ? ((Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } p ? Program.LeagueFor(p) : GameArea.Current?.League)
+            : null;
+        if (byItem.TryGetValue(item, out var cached)
+            && cached.ModRevision == modRev && cached.ExtraRevision == extraRev
+            && cached.QuantityVersion == qtyVer && cached.ConditionRevision == condRev
+            && ReferenceEquals(cached.League, league))
+            return cached;
+        var local = ItemModStats.LocalReadOnly(item, mods);
+        bool hasConditionalLocal = false;
+        foreach (uint key in local.Keys)
+            if (StatConditions.PlainOf(key, Program.Stats.Name(key)) is not null) { hasConditionalLocal = true; break; }
+        var sources = new Dictionary<uint, int>(local);
         var other = Game.PlainItemSum(item, mods);
         for (int i = 0; i < WeaponScopedStats.Length; i++)
             if (other.TryGetValue(WeaponScopedStats[i], out int value)) sources[WeaponScopedStats[i]] = value;
-        return sources.ToFrozenDictionary();
+        var entry = new WeaponSourcesCacheEntry(modRev, extraRev, qtyVer, condRev, league, sources.ToFrozenDictionary(), hasConditionalLocal);
+        byItem.AddOrUpdate(item, entry);
+        return entry;
     }
+
+    // These weapon-scoped stats belong to attacks by their source hand; base weapon construction reads the local packet.
+    public static IReadOnlyDictionary<uint, int> WeaponSources(Item item, ModCatalog mods) =>
+        WeaponSourcesEntry(item, mods).Sources;
 
     public static Dictionary<uint, int> WeaponSources(Item item, ModCatalog mods,
         StatConditions.Subject subject, Func<string, bool>? statExists = null)

@@ -11,7 +11,12 @@ public sealed class PlayerUpdatesState(IModuleLifetime rules, IPlayerUpdateSched
     public Task Completion = Task.CompletedTask;
     public (uint Id, SpawnedMonster Monster)[] PendingStages = [];
     public readonly HashSet<PlayerMinions.Attack> MinionAttacks = [];
-    public void Clear() => Stop.Cancel();
+    internal Func<bool>? OutputGuard;
+    public void Clear()
+    {
+        OutputGuard = null;
+        Stop.Cancel();
+    }
 }
 
 public static partial class Game

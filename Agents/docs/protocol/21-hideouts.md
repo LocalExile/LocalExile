@@ -164,10 +164,12 @@ instance + 8, so its +0xd068 is +0xd070:
   witnessed).
 
 The Atlas module (`AtlasProgress.cs`) saves completed, bonus-completed, Maven-witnessed, Memory Line, and Shaped Region
-state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, so the HUD is not up and does
-not announce them (live 2026-11-01: a filled 0x1a3 or a 0x1a4 after 0x21 listed every saved map as completed). A kill,
-in an AtlasNode's Area1/Area2, of its WorldAreas `Bosses_MonsterVarietiesKeys` or of any unique monster sends 0x1a4
-(flags 0x02 bonus, 0x04 witnessed) and refreshes 0x1a3. `/atlas_complete <one map>` sends 0x1a4 like a first completion;
+state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, followed by 0x1a4 replays
+for saved completions past the stock masks (`row >= 170`), so the HUD is not up and does not announce them (live
+2026-11-01: a filled 0x1a3 or a 0x1a4 after 0x21 listed every saved map as completed). A kill, in an AtlasNode's
+Area1/Area2, of its WorldAreas `Bosses_MonsterVarietiesKeys` or of any unique monster sends 0x1a4 (flags 0x02 bonus,
+0x04 witnessed) and refreshes 0x1a3 for stock nodes; for a first completion or Maven witness past the stock masks,
+the server refreshes 0x1a3 (with the other past-mask 0x1a4 replays) before sending that node's 0x1a4. `/atlas_complete <one map>` sends 0x1a4 like a first completion;
 `/atlas_complete all` only saves; `/atlas_reset` sends an empty 0x1a3. Method: [re/013](../re/013-atlas-progress.md).
 
 ## 5. The map device: slots, Activate, portals
