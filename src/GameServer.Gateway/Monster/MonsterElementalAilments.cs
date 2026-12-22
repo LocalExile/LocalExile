@@ -741,6 +741,7 @@ public sealed class MonsterElementalAilments
             || attacker(Stat.LightningAilmentEffectPlusPctAgainstChilledEnemies) != 0
             || attacker(Stat.ColdAilmentEffectPlusPctAgainstShockedEnemies) != 0
             || attacker(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies) != 0
+            || attacker(Stat.FreezeDurationAgainstCursedEnemiesPlusPct) != 0
             || attacker(Stat.TinctureApplied) != 0
             || attacker(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently) != 0
             || attacker(Stat.FreezeMinimumDurationXMs) != 0
@@ -749,7 +750,6 @@ public sealed class MonsterElementalAilments
             || attacker(Stat.UniqueFireDamageShocks) != 0
             || attacker(Stat.SpellChanceToShockFrozenEnemiesPct) != 0
             || attacker(Stat.LocalHitsAlwaysInflictElementalAilments) != 0
-            || attacker(Stat.AlwaysShockLowLifeEnemies) != 0
             || attacker(Stat.EnemiesShockedByYouHavePhysicalDamagePctConvertedToLightning) != 0
             || attacker(Stat.EnemiesYouShockCastSpeedPlusPct) != 0
             || attacker(Stat.EnemiesYouShockMovementSpeedPlusPct) != 0)

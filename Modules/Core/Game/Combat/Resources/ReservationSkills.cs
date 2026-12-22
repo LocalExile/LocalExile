@@ -160,10 +160,12 @@ public static partial class Game
         double loneHitMore = aura.IsHerald ? LoneMessengerHeraldHitMore(Get) : 1;
         double loneDotMore = aura.IsHerald ? LoneMessengerHeraldDotMore(Get) : 1;
         double farewellMore = HeraldLifeReservationDamageMore(player, aura, stats);
+        bool cacheBaseline = Get(Stat.BaseAllAilmentDurationPlusPctIfYouHaveNotAppliedThatAilmentRecently) == 0
+            && Get(Stat.PoisonDurationPlusPctPerPoisonAppliedRecently) == 0;
         ReservationDamageProfile? baselineProfile = null;
         return (increased, webs, ignited, bleeding, lowLife, contact) =>
         {
-            bool isBaseline = increased == 0 && webs == 0 && !ignited && !bleeding && !lowLife && contact.Equals(default);
+            bool isBaseline = cacheBaseline && increased == 0 && webs == 0 && !ignited && !bleeding && !lowLife && contact.Equals(default);
             if (isBaseline && baselineProfile is not null) return baselineProfile;
             int TargetStat(uint name) => TypedTargetDamageStat(Get, name, ignited, bleeding, lowLife, attack: false);
             int HitStat(uint name) => TargetHitStat(name, TargetStat(name), contact);
