@@ -105,6 +105,7 @@ public static class ServerLevels
             get
             {
                 if (_walk is { } direct) return direct;
+                if (_walkGrid is { } wg && (wg.Width != Width || wg.Height != Height)) return null!;
                 if (Volatile.Read(ref _walkWeak) is { } weak && weak.TryGetTarget(out var cached)) return cached;
                 var unpacked = _walkGrid?.UnpackWalk() ?? [];
                 Volatile.Write(ref _walkWeak, new(unpacked));
@@ -118,6 +119,7 @@ public static class ServerLevels
             get
             {
                 if (_heights is { } direct) return direct;
+                if (_heightMap is { } hm && (hm.Width != Width || hm.Height != Height)) return null!;
                 if (Volatile.Read(ref _heightsWeak) is { } weak && weak.TryGetTarget(out var cached)) return cached;
                 var materialized = _heightMap?.Materialize() ?? [];
                 Volatile.Write(ref _heightsWeak, new(materialized));
@@ -131,6 +133,7 @@ public static class ServerLevels
             get
             {
                 if (_projectile is { } direct) return direct;
+                if (_walkGrid is { } wg && (wg.Width != Width || wg.Height != Height)) return null!;
                 if (Volatile.Read(ref _projWeak) is { } weak && weak.TryGetTarget(out var cached)) return cached;
                 var unpacked = _walkGrid?.UnpackProjectile() ?? [];
                 Volatile.Write(ref _projWeak, new(unpacked));
@@ -375,6 +378,7 @@ public static class ServerLevels
         PlayedStats.TryRemove(key, out _);
         PlayedCategories.TryRemove(key, out _);
         PlayedPluginStates.TryRemove(key, out _);
+        PlayedHardMode.TryRemove(key, out _);
         PlayedStatsKeys.TryRemove(key, out _);
         PlayedUsedAt.TryRemove(key, out _);
     }
@@ -386,8 +390,8 @@ public static class ServerLevels
     {
         if (PlayedContexts.Count <= MaxPlayed && PlayedLevels.Count <= MaxPlayed
             && PlayedStats.Count <= MaxPlayed && PlayedCategories.Count <= MaxPlayed
-            && PlayedPluginStates.Count <= MaxPlayed && PlayedStatsKeys.Count <= MaxPlayed
-            && PlayedUsedAt.Count <= MaxPlayed)
+            && PlayedPluginStates.Count <= MaxPlayed && PlayedHardMode.Count <= MaxPlayed
+            && PlayedStatsKeys.Count <= MaxPlayed && PlayedUsedAt.Count <= MaxPlayed)
             return false;
 
         var allKeys = new HashSet<(string Area, uint Seed)>(PlayedContexts.Keys);
@@ -395,6 +399,7 @@ public static class ServerLevels
         foreach (var k in PlayedStats.Keys) allKeys.Add(k);
         foreach (var k in PlayedCategories.Keys) allKeys.Add(k);
         foreach (var k in PlayedPluginStates.Keys) allKeys.Add(k);
+        foreach (var k in PlayedHardMode.Keys) allKeys.Add(k);
         foreach (var k in PlayedStatsKeys.Keys) allKeys.Add(k);
         foreach (var k in PlayedUsedAt.Keys) allKeys.Add(k);
         int excess = allKeys.Count - MaxPlayed;

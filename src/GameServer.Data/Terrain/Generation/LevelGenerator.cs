@@ -74,7 +74,6 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
 
     sealed class Catalog
     {
-        readonly Func<string, byte[]?> _read;
         readonly ConcurrentDictionary<string, RawDat> _tables = new(StringComparer.Ordinal);
         readonly RawDat _areas, _topologies, _leagues, _hideouts;
         readonly RawDat? _plugins, _azmeriRooms;
@@ -87,18 +86,16 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
         readonly Func<int, (int Max, bool NeedsChance, bool Skip)> _leagueDelegate;
         readonly Func<string, IReadOnlyList<TopologyInfo>?> _subAreaDelegate;
         readonly Func<int, IReadOnlyList<TopologyInfo>?> _subAreaRowDelegate;
-        readonly Func<string, RawDat> _tableDelegate;
         readonly Func<ushort, string?>? _pluginNameDelegate;
         readonly Func<string, int> _subAreaWorldAreaRowDelegate;
         readonly Func<byte, (string ArmPath, string ExtraTags)?>? _azmeriFeatureRoomDelegate;
 
         public Catalog(Func<string, byte[]?> read)
         {
-            _read = read;
-            _areas = Dat("WorldAreas");
-            _topologies = Dat("Topologies");
-            _leagues = Dat("CoreLeagues");
-            _hideouts = Dat("Hideouts");
+            _areas = Dat(read, "WorldAreas");
+            _topologies = Dat(read, "Topologies");
+            _leagues = Dat(read, "CoreLeagues");
+            _hideouts = Dat(read, "Hideouts");
 
             _areaById = new(_areas.Count, StringComparer.Ordinal);
             for (int r = 0; r < _areas.Count; r++)
@@ -130,15 +127,14 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
             _leagueDelegate = i => (_leagues.I32(i, 0x8a), _leagues.Bool(i, 0x8e), _leagues.Bool(i, 0xa0));
             _subAreaDelegate = id => _areaById.TryGetValue(id, out int r) ? Tops(r) : null;
             _subAreaRowDelegate = r => r < _areas.Count ? Tops(r) : null;
-            _tableDelegate = Dat;
             _pluginNameDelegate = _pluginById is null ? null : id => _pluginById.GetValueOrDefault(id);
             _subAreaWorldAreaRowDelegate = id => _areaById.TryGetValue(id, out int r) ? r : -1;
             _azmeriFeatureRoomDelegate = _azmeriRooms is null ? null
                 : r => r < _azmeriRooms.Count ? (_azmeriRooms.String(r, 8), _azmeriRooms.String(r, 16)) : null;
         }
 
-        RawDat Dat(string name) => _tables.GetOrAdd(name, n =>
-            new RawDat(_read($"Data/{n}.datc64") ?? throw new FileNotFoundException($"Data/{n}.datc64")));
+        RawDat Dat(Func<string, byte[]?> read, string name) => _tables.GetOrAdd(name, n =>
+            new RawDat(read($"Data/{n}.datc64") ?? throw new FileNotFoundException($"Data/{n}.datc64")));
 
         IReadOnlyList<TopologyInfo> Tops(int row) => _topologiesByArea.GetOrAdd(row, r =>
         {
@@ -153,24 +149,24 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
             return list;
         });
 
-        Func<int, int>? ChancesAt(int row, int column)
+        Func<int, int>? ChancesAt(Func<string, byte[]?> read, int row, int column)
         {
             int chancesRow = _areas.Ref(row, column);
             if (chancesRow < 0) return null;
             return _chancesByRow.GetOrAdd(chancesRow, cr =>
             {
-                var table = Dat("WorldAreaLeagueChances");
+                var table = Dat(read, "WorldAreaLeagueChances");
                 return at => table.I32(cr, at);
             });
         }
 
-        public AreaInfo Load(string areaId, int level)
+        public AreaInfo Load(Func<string, byte[]?> read, string areaId, int level)
         {
             if (!_areaById.TryGetValue(areaId, out int row))
                 throw new ArgumentException($"no WorldAreas row {areaId}");
             var tops = Tops(row);
-            var chance = ChancesAt(row, 0x22a);
-            var hardModeChance = ChancesAt(row, 0x23e);
+            var chance = ChancesAt(read, row, 0x22a);
+            var hardModeChance = ChancesAt(read, row, 0x23e);
             int hideout = _hideoutByArea.GetValueOrDefault(row, -1);
             int claim = hideout < 0 ? -1 : _hideouts.Ref(hideout, 0x2a);
             int plugin = _areas.Ref(row, 0x1fc);
@@ -181,7 +177,7 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
                 _leagueDelegate, claim < 0 ? null : _areas.String(claim, 0),
                 _subAreaDelegate, _areas.Bool(row, 0x171), _areas.Bool(row, 0x1bb),
                 tsi.Length > 0 ? tsi : null, _subAreaRowDelegate,
-                CoreLeagues: _leagues, Table: _tableDelegate)
+                CoreLeagues: _leagues, Table: name => Dat(read, name))
             {
                 TerrainPlugin = plugins is null ? (ushort)0 : (ushort)plugins.I32(plugin, 8),
                 TerrainPluginId = plugins?.String(plugin, 0),
@@ -198,9 +194,23 @@ public sealed record AreaInfo(string Id, bool IsTown, IReadOnlyList<TopologyInfo
     public static AreaInfo Load(Func<string, byte[]?> read, string areaId, int level)
     {
         if (read.Target is GamePack pack && read.Method.DeclaringType == typeof(GamePack) && read.Method.Name == nameof(GamePack.TryRead))
-            return PackCatalogs.GetValue(pack, static p => new Catalog(p.TryRead)).Load(areaId, level);
+        {
+            if (!PackCatalogs.TryGetValue(pack, out var catalog))
+            {
+                catalog = new Catalog(read);
+                PackCatalogs.AddOrUpdate(pack, catalog);
+            }
+            return catalog.Load(read, areaId, level);
+        }
         if (read.Target is TerrainCache cache && read.Method.DeclaringType == typeof(TerrainCache) && read.Method.Name == nameof(TerrainCache.Raw))
-            return CacheCatalogs.GetValue(cache, static c => new Catalog(c.Raw)).Load(areaId, level);
+        {
+            if (!CacheCatalogs.TryGetValue(cache, out var catalog))
+            {
+                catalog = new Catalog(read);
+                CacheCatalogs.AddOrUpdate(cache, catalog);
+            }
+            return catalog.Load(read, areaId, level);
+        }
         return LoadUncached(read, areaId, level);
     }
 
