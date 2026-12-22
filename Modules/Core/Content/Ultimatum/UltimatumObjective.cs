@@ -34,7 +34,10 @@ public sealed class UltimatumObjective
     }
 
     public UltimatumObjective(Kind kind, double target, uint altarLife = 0, double circleRadius = 0, Circle[]? circles = null)
-        => State = new(kind, Math.Max(1, target), 0, 0, altarLife, altarLife, circleRadius, circles?.ToArray() ?? []);
+        => State = new(kind, double.IsFinite(target) ? Math.Max(1, target) : 1, 0, 0, altarLife, altarLife,
+            double.IsFinite(circleRadius) ? circleRadius : 0,
+            circles is null ? [] : [.. circles.Where(c => c is not null && double.IsFinite(c.Seconds))
+                .Select(c => c with { Seconds = Math.Clamp(c.Seconds, 0, double.IsFinite(target) ? Math.Max(1, target) : 1) })]);
 
     public void Kill() => State = State with { Kills = State.Kills + 1 };
 
@@ -57,7 +60,8 @@ public sealed class UltimatumObjective
         for (int i = 0; i < state.Circles.Length; i++)
         {
             var c = state.Circles[i];
-            if (c.Seconds >= state.Target) continue;
+            if (!double.IsFinite(c.Seconds) || c.Seconds >= state.Target) continue;
+            if (!double.IsFinite(state.CircleRadius) || state.CircleRadius <= 0) continue;
             bool inside = false;
             for (int j = 0; j < present.Count; j++)
             {

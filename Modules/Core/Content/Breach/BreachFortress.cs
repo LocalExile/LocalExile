@@ -547,6 +547,7 @@ public sealed class BreachFortress
     async Task PresentObjects(Player player, FortressState state)
     {
         state.ObjectsCreated = true;
+        SanitizeTransforms(state);
         // Ailith from the start: at the Fortress core where she is defended, and at the entrance on the map, at the spot
         // brequel_sky_fortress_entrance.arm gives her (beside the stalk, not inside it).
         var members = Members(player);
@@ -554,14 +555,17 @@ public sealed class BreachFortress
         foreach (var member in members)
             await EnsureFortressAiliths(member, state);
         if (state.StalkId != 0)
-            await CreateWorldObjectTransformed(player, state.StalkId, StalkFortressType, state.StalkX, state.StalkY, state.StalkRot,
-                scale: state.StalkScale > 0 ? state.StalkScale : 1f, height: state.StalkHeight, flipped: state.StalkFlipped,
+            await CreateWorldObjectTransformed(player, state.StalkId, StalkFortressType, state.StalkX, state.StalkY,
+                FiniteRotation(state.StalkRot),
+                scale: float.IsFinite(state.StalkScale) && state.StalkScale > 0f ? state.StalkScale : 1f,
+                height: FiniteHeight(state.StalkHeight), flipped: state.StalkFlipped,
                 states: [("fortress_complete", state.Phase is PhaseEscaping or PhaseComplete ? 1 : 0)]);
 
         await CreateWorldObjectTransformed(player, state.StabiliserId, StabiliserFortressType, state.CoreX, state.CoreY,
-            state.CoreRotation, blocked: state.Phase < PhaseEscaping,
+            FiniteRotation(state.CoreRotation), blocked: state.Phase < PhaseEscaping,
             log: $"0x02bb Hive Fortress Core Stabiliser 0x{state.StabiliserId:x} at ({state.CoreX}, {state.CoreY})",
-            scale: state.CoreScale > 0 ? state.CoreScale : 2f, height: state.CoreHeight, flipped: state.CoreFlipped,
+            scale: float.IsFinite(state.CoreScale) && state.CoreScale > 0f ? state.CoreScale : 2f,
+            height: FiniteHeight(state.CoreHeight), flipped: state.CoreFlipped,
             states: [
                 ("interaction_state", state.Phase == PhaseIdle ? 0 : 1),
                 ("bomb_defence", state.Phase switch { PhaseDefense => 1, PhaseEscaping or PhaseComplete => 2, PhaseFailed => 3, _ => 0 }),
