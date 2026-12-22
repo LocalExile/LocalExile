@@ -652,10 +652,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void SetCombatMode(bool hostile, bool isScripted, IReadOnlyList<MonsterKitSkill>? nextKit = null,
         MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
     {
+        bool teamChanged = originallyHostile != hostile;
         originallyHostile = hostile;
         scripted = isScripted;
         if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
         else if (attack is not null) Attack = attack;
+        if (teamChanged && ActiveArea is { } area) area.Zones.Invalidate();
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>

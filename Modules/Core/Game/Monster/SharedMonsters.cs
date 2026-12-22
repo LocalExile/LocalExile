@@ -239,6 +239,7 @@ public static partial class Game
         {
             m.Asleep = true;
             area.NoteMonsterMotion();
+            area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
@@ -256,6 +257,7 @@ public static partial class Game
         {
             m.Asleep = false;
             area.NoteMonsterMotion();
+            area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             MonsterBrains.Wake(m, now);
             // The waking player owns the enter transition's order key (retail: local player id, checkpoint 0).
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id, orderKey),
@@ -587,7 +589,11 @@ public static partial class Game
     {
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
-        m.ActiveArea?.NoteMonsterMotion();
+        if (m.ActiveArea is { } area)
+        {
+            area.NoteMonsterMotion();
+            area.Zones.Invalidate();
+        }
     }
 
     /// <summary>A monster hidden from the world (SpawnedMonster.WorldHidden) leaves every client, and comes back to all of
@@ -597,7 +603,12 @@ public static partial class Game
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
         player.Area.NoteMonsterMotion();
-        if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area)) active.NoteMonsterMotion();
+        player.Area.Zones.Invalidate();
+        if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area))
+        {
+            active.NoteMonsterMotion();
+            active.Zones.Invalidate();
+        }
         if (hidden) await SendWorldRemoval(player, id, $"monster 0x{id:x} hidden from the world");
         else if (player.Area.Owned) AddMonsterCreate(player, id, m, AreaTime(player));
     }

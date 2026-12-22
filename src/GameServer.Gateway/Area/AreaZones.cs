@@ -220,7 +220,7 @@ public sealed class AreaZones(AreaGrid grid)
         long revision = grid.Revision;
         bool hasTrackedDirty = trackedGridRevision == revision;
         bool anyGlobal = added || (!hasTrackedDirty && (moved || revision != gridRevision));
-        bool anyDirty = !anyGlobal && hasTrackedDirty && dirtyBuckets.Count > 0;
+        bool anyDirty = !anyGlobal && dirtyBuckets.Count > 0;
         gridRevision = revision;
         added = false;
         zoneSnapshot.Clear();
