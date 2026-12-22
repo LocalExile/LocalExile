@@ -678,9 +678,10 @@ public static class DeepwaterCursedDucats
             : ChanceSetting(RareDropChanceSetting, 25);
         if (chance <= 0 || (chance < 100 && AreaRng(player).Next(100) >= chance)) return;
 
+        if (HardcoreProgressBlocked(player)) return;
         bool added;
         lock (player.Character.LeagueQuestFlags) added = player.Character.LeagueQuestFlags.Add(info.UnlockLeagueFlag);
-        if (HardcoreProgressBlocked(player) || !added) return;
+        if (!added) return;
 
         PersonalStashOf(player).ChangeLeagueQuestFlags([info.UnlockLeagueFlag], true);
         roll.Items.Add(info.ItemId);
@@ -692,7 +693,9 @@ public static class DeepwaterCursedDucats
             {
                 try
                 {
-                    List<int> all = [.. player.Character.LeagueQuestFlags.Order()];
+                    List<int> all;
+                    lock (player.Character.LeagueQuestFlags)
+                        all = [.. player.Character.LeagueQuestFlags.Order()];
                     if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
                         await global::Game.SendWorldRecord(player, player.Id,
                             InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(all)),

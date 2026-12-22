@@ -43,7 +43,10 @@ public static partial class Game
     public static async Task RegisterStationaryCollision(Player player, uint id, string type, int x, int y,
         float rotation, string? editorKey, string? model, bool mirrored)
     {
-        Task Register(Player p) => RegisterPlayerCollision(p, id, type, x, y, rotation, editorKey, model, mirrored);
+        // Rasterize once and share the immutable HullMask across all current and late-joining viewers
+        // so AreaMovement.SameBlockers matches by reference instead of rebuilding co-op BlockerSets.
+        var sharedHull = StationaryCollision.ResolveHull(type, x, y, rotation, model, mirrored: mirrored);
+        Task Register(Player p) => RegisterPlayerCollisionCore(p, id, type, x, y, rotation, editorKey, model, mirrored, sharedHull);
         // An object of a player's own view blocks only them.
         if (Program.ViewOf.Value is { } viewer) { await Register(viewer); return; }
         var fixtures = FixturesOf(player);
@@ -129,11 +132,15 @@ public static partial class Game
         await RegisterPlayerCollision(player, id, type, x, y, rotation, editorKey, model, mirrored: false);
 
     public static async Task RegisterPlayerCollision(Player player, uint id, string type, int x, int y,
-        float rotation, string? editorKey, string? model, bool mirrored)
+        float rotation, string? editorKey, string? model, bool mirrored) =>
+        await RegisterPlayerCollisionCore(player, id, type, x, y, rotation, editorKey, model, mirrored,
+            StationaryCollision.ResolveHull(type, x, y, rotation, model, mirrored: mirrored));
+
+    static Task RegisterPlayerCollisionCore(Player player, uint id, string type, int x, int y,
+        float rotation, string? editorKey, string? model, bool mirrored, GameServer.Core.World.HullMask? hullMask)
     {
         var (size, hullRadius) = StationaryCollision.Resolve(type, model);
         var profile = StationaryCollision.For(type);
-        var hullMask = StationaryCollision.ResolveHull(type, x, y, rotation, model, mirrored: mirrored);
         // 0x141e65ae0 + 0x141e87180: a type with any block_/unblock_ flag blocks iff all populated flags hold,
         // and blocks phasing walks too. Plain Positioned bodies without flags or static hulls are passed while phasing.
         int? blockLeague = StationaryCollision.BlockingFlag(profile);
@@ -176,5 +183,6 @@ public static partial class Game
             Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}): size {size}, hull none");
             if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, size, null);
         }
+        return Task.CompletedTask;
     }
 }
