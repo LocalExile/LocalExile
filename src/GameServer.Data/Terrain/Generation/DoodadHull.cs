@@ -1,4 +1,5 @@
 using System.Globalization;
+using GameServer.Core.World;
 
 namespace GameServer.Data.Terrain.Generation;
 
@@ -18,10 +19,23 @@ public sealed class HullSection(string name)
 public sealed class DoodadHull
 {
     public List<HullSection> Sections { get; } = [new("")];
+    public bool DisableRotation { get; set; }
 
     public List<float[]> HeightTriangles { get; } = [];
     public List<(float X, float Y, float Z, float Radius)> HeightCircles { get; } = [];
     public bool HasHeight => HeightTriangles.Count != 0 || HeightCircles.Count != 0;
+
+    /// <summary>Rasterizes this hull's default section (<c>Sections[0]</c>, matching <c>FUN_141e06e40</c>) walk and
+    /// projectile shapes at <paramref name="placed"/> into a compact <see cref="HullMask"/> matching the client's
+    /// <c>0x141d8ad70</c> → <c>0x141d8b430</c> distance-field stamp.</summary>
+    public HullMask? ToHullMask(PlacedDoodad placed)
+    {
+        var s = Sections[0];
+        if (s.Triangles[0].Count == 0 && s.Triangles[1].Count == 0
+            && s.Circles[0].Count == 0 && s.Circles[1].Count == 0)
+            return null;
+        return HullMask.FromStampedCells(Walkability.DefaultSectionWalkCells(this, placed), placed.X, placed.Y);
+    }
 
     /// <summary>Empty for walk and sight collision. A height-only platform leaves both grids open.</summary>
     public bool IsEmpty
@@ -72,6 +86,7 @@ public sealed class DoodadHull
             string key = line[..eq].Trim();
             string value = line[(eq + 1)..].Trim().Trim('"');
             if (key == "section") { hull.Sections.Add(new HullSection(value)); continue; }
+            if (key == "disable_rotation") { hull.DisableRotation = value.Equals("true", StringComparison.OrdinalIgnoreCase); continue; }
             // Animated shapes contain bone names instead of fixed coordinates.
             if (key is not ("walk_tri" or "proj_tri" or "walk_circle" or "proj_circle" or "height_tri" or "height_circle")) continue;
             float[] n = value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
@@ -103,7 +118,8 @@ public sealed partial class Walkability
     {
         _walkCache = null;
         _projCache = null;
-        float c = MathF.Cos(d.Angle) * d.Scale, s = MathF.Sin(d.Angle) * d.Scale;
+        float angle = hull.DisableRotation ? 0f : d.Angle;
+        float c = MathF.Cos(angle) * d.Scale, s = MathF.Sin(angle) * d.Scale;
         float xx = d.Mirrored ? -c : c, yx = -s, xy = d.Mirrored ? -s : s, yy = c;
         int swap = d.Mirrored ? 1 : 0;
         var sections = hull.Sections;
@@ -182,23 +198,32 @@ public sealed partial class Walkability
     public static HashSet<(int X, int Y)> WalkCells(DoodadHull hull, PlacedDoodad d) =>
         HullShapeCells(hull, d, includeWalk: true, includeProjectile: true);
 
+    /// <summary>The cells stamped by the hull's default unnamed section (<c>Sections[0]</c>) only, matching
+    /// <c>FUN_141e06e40</c> where named sections start disabled (<c>0</c>).</summary>
+    public static HashSet<(int X, int Y)> DefaultSectionWalkCells(DoodadHull hull, PlacedDoodad d) =>
+        HullShapeCells(hull, d, includeWalk: true, includeProjectile: true, defaultSectionOnly: true);
+
     /// <summary>The cells <see cref="Stamp"/> closes to sight/projectiles (layer 1: projectile shapes only, matching
     /// <c>0x141d8ad70</c>'s <c>(1, 1)</c> stamp). Walk-only doors such as prison grates return an empty set.</summary>
     public static HashSet<(int X, int Y)> SightCells(DoodadHull hull, PlacedDoodad d) =>
         HullShapeCells(hull, d, includeWalk: false, includeProjectile: true);
 
-    static HashSet<(int X, int Y)> HullShapeCells(DoodadHull hull, PlacedDoodad d, bool includeWalk, bool includeProjectile)
+    static HashSet<(int X, int Y)> HullShapeCells(DoodadHull hull, PlacedDoodad d, bool includeWalk, bool includeProjectile,
+        bool defaultSectionOnly = false)
     {
         var cells = new HashSet<(int X, int Y)>();
-        float c = MathF.Cos(d.Angle) * d.Scale, s = MathF.Sin(d.Angle) * d.Scale;
+        float angle = hull.DisableRotation ? 0f : d.Angle;
+        float c = MathF.Cos(angle) * d.Scale, s = MathF.Sin(angle) * d.Scale;
         float xx = d.Mirrored ? -c : c, yx = -s, xy = d.Mirrored ? -s : s, yy = c;
         (float, float) Turn(float x, float y) => (x * xx + y * yx, x * xy + y * yy);
         int swap = d.Mirrored ? 1 : 0;
+        int sectionCount = defaultSectionOnly ? 1 : hull.Sections.Count;
         for (int shapes = 0; shapes <= 1; shapes++)
         {
             if (shapes == 0 && !includeWalk || shapes == 1 && !includeProjectile) continue;
-            foreach (var section in hull.Sections)
+            for (int si = 0; si < sectionCount; si++)
             {
+                var section = hull.Sections[si];
                 foreach (var t in section.Triangles[shapes])
                     Triangle(Turn(t[0], t[1]), Turn(t[2 + 2 * swap], t[3 + 2 * swap]), Turn(t[4 - 2 * swap], t[5 - 2 * swap]),
                         (x, y) => cells.Add((d.X + x, d.Y + y)));

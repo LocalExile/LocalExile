@@ -21,6 +21,8 @@ public static class ClientPathfinder
     public readonly record struct Blocker(int X, int Y, int Size)
     {
         public double? CollisionRadius { get; init; }
+        /// <summary>Exact rasterized static Hull distance field (<c>0x141d8b430</c>); overrides circle approximations.</summary>
+        public HullMask? Hull { get; init; }
         /// <summary>Hollow circular arena wall: blocks cells on the ring perimeter <c>|dist - RingRadius| &lt; threshold + 1.5</c>
         /// while leaving interior and exterior cells walkable.</summary>
         public double? RingRadius { get; init; }
@@ -526,11 +528,17 @@ public static class ClientPathfinder
             double dist = Math.Sqrt(dx * dx + dy * dy);
             return Math.Abs(dist - ring) < threshold + 1.5;
         }
-        if (b.CollisionRadius is double hull)
+        if (b.Hull is { } hullMask)
+        {
+            if (hullMask.Blocks(x, y, threshold)) return true;
+            if (b.Size < 0) return false;
+        }
+        else if (b.CollisionRadius is double hull)
         {
             double dx = b.X - x, dy = b.Y - y, clearance = hull + threshold;
             if (dx * dx + dy * dy < clearance * clearance) return true;
         }
+        if (b.Size < 0) return false;
         int adx = b.X - x; if (adx < 0) adx = -adx;
         int ady = b.Y - y; if (ady < 0) ady = -ady;
         if ((adx > ady ? adx : ady) - b.Size >= threshold) return false;

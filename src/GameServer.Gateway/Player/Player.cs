@@ -1839,7 +1839,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     readonly HashSet<uint> nonPlayerBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _playerStationaryBlockers = [];
     // Blockers that stand only while their condition holds, and those a phasing walk passes.
+    // Conditions are evaluated outside lock (_blockers) and cached in hiddenBlockers to avoid lock inversion.
     readonly Dictionary<uint, Func<bool>> blockerConditions = [];
+    readonly HashSet<uint> hiddenBlockers = [];
     readonly HashSet<uint> phasedBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _phasingBlockers = [];
     // Cached player blocker snapshot (Blockers): reused while stationary, monster and peer bodies stay on the same cells.
@@ -1920,7 +1922,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public int StationaryInteractionSize(uint id)
     {
         lock (_blockers) return _blockers.TryGetValue(id, out var b)
-            ? Math.Max(b.Size, (int)Math.Ceiling(b.CollisionRadius ?? 0)) : 0;
+            ? Math.Max(Math.Max(0, b.Size), b.Hull?.StampedExtent ?? (int)Math.Ceiling(b.CollisionRadius ?? 0)) : 0;
     }
 
     readonly HashSet<uint> actorOrChestBlockers = [];
@@ -1930,13 +1932,25 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         get
         {
-            lock (_blockers) return sceneryBlockers ??= actorOrChestBlockers.Count == 0 ? _blockerList
-                : new GameServer.Core.World.BlockerSet(StandingLocked().Where(b => !actorOrChestBlockers.Contains(b.Key)).Select(b => b.Value));
+            lock (_blockers)
+            {
+                if (sceneryBlockers is not null) return sceneryBlockers;
+                if (actorOrChestBlockers.Count == 0) return sceneryBlockers = _blockerList;
+                var set = new GameServer.Core.World.BlockerSet();
+                foreach (var (id, b) in _blockers)
+                    if (!actorOrChestBlockers.Contains(id) && IsStandingLocked(id)) set.Add(b);
+                return sceneryBlockers = set;
+            }
         }
     }
 
     public void SetBlocker(uint id, int x, int y, int size, double? collisionRadius = null) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, null, blocksPlayer: true);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest: null, blocksPlayer: null,
+            updateCondition: false, blocks: null, phased: null, updateHull: false, hull: null);
+
+    public void SetBlocker(uint id, int x, int y, int size, double? collisionRadius, GameServer.Core.World.HullMask? hull) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest: null, blocksPlayer: null,
+            updateCondition: false, blocks: null, phased: null, updateHull: true, hull: hull);
 
     public void SetRingBlocker(uint id, int x, int y, double ringRadius)
     {
@@ -1945,6 +1959,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
             blockerConditions.Remove(id);
+            hiddenBlockers.Remove(id);
             phasedBlockers.Remove(id);
             _blockers[id] = new(x, y, 0) { RingRadius = ringRadius };
             RefreshBlockerListsLocked();
@@ -1953,61 +1968,109 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     }
 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius = null) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: null, phased: false, updateHull: true, hull: null);
 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius, bool blocksPlayer) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer,
+            updateCondition: true, blocks: null, phased: false, updateHull: true, hull: null);
 
     /// <summary>A blocker that stands only while <paramref name="blocks"/> holds (read again by <see cref="RefreshBlockers"/>)
     /// and, with <paramref name="phased"/>, stops no phasing walk.</summary>
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
         Func<bool>? blocks, bool phased) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true, blocks, phased);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: blocks, phased: phased, updateHull: true, hull: null);
+
+    /// <summary>A blocker with an exact client-parity static <paramref name="hull"/> mask, optional standing condition,
+    /// and optional phasing pass-through.</summary>
+    public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
+        Func<bool>? blocks, bool phased, GameServer.Core.World.HullMask? hull) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: blocks, phased: phased, updateHull: true, hull: hull);
 
     /// <summary>What the blockers' conditions read has changed.</summary>
     public void RefreshBlockers()
     {
+        KeyValuePair<uint, Func<bool>>[] snapshot;
         lock (_blockers)
         {
             if (blockerConditions.Count == 0) return;
-            RefreshBlockerListsLocked();
+            snapshot = [.. blockerConditions];
         }
-        BlockersChanged?.Invoke();
-    }
-
-    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool blocksPlayer,
-        Func<bool>? blocks = null, bool phased = false)
-    {
+        // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
+        var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
+        for (int i = 0; i < snapshot.Length; i++)
+            results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+        bool changed = false;
         lock (_blockers)
         {
-            if (blocks is null) blockerConditions.Remove(id);
-            else blockerConditions[id] = blocks;
-            if (phased) phasedBlockers.Add(id);
-            else phasedBlockers.Remove(id);
-            if (actorOrChest == true) actorOrChestBlockers.Add(id);
-            else if (actorOrChest == false) actorOrChestBlockers.Remove(id);
-            if (blocksPlayer) nonPlayerBlockers.Remove(id);
-            else nonPlayerBlockers.Add(id);
-            _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius };
-            RefreshBlockerListsLocked();
+            foreach (var (id, pred, standing) in results)
+            {
+                if (!blockerConditions.TryGetValue(id, out var cur) || !ReferenceEquals(cur, pred)) continue;
+                bool updated = standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
+                changed |= updated;
+            }
+            if (changed) RefreshBlockerListsLocked();
         }
-        if (blocksPlayer) BlockersChanged?.Invoke();
+        if (changed) BlockersChanged?.Invoke();
     }
 
-    Dictionary<uint, ClientPathfinder.Blocker> StandingLocked() => blockerConditions.Count == 0 ? _blockers
-        : _blockers.Where(b => !blockerConditions.TryGetValue(b.Key, out var blocks) || blocks()).ToDictionary();
+    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool? blocksPlayer,
+        bool updateCondition, Func<bool>? blocks, bool? phased, bool updateHull, GameServer.Core.World.HullMask? hull)
+    {
+        bool initialStanding = !updateCondition || blocks is null || blocks();
+        bool notify;
+        lock (_blockers)
+        {
+            if (updateCondition)
+            {
+                if (blocks is null)
+                {
+                    blockerConditions.Remove(id);
+                    hiddenBlockers.Remove(id);
+                }
+                else
+                {
+                    blockerConditions[id] = blocks;
+                    if (initialStanding) hiddenBlockers.Remove(id);
+                    else hiddenBlockers.Add(id);
+                }
+            }
+            if (phased == true) phasedBlockers.Add(id);
+            else if (phased == false) phasedBlockers.Remove(id);
+            if (actorOrChest == true) actorOrChestBlockers.Add(id);
+            else if (actorOrChest == false) actorOrChestBlockers.Remove(id);
+            if (blocksPlayer == true) nonPlayerBlockers.Remove(id);
+            else if (blocksPlayer == false) nonPlayerBlockers.Add(id);
+            GameServer.Core.World.HullMask? resolvedHull = updateHull ? hull
+                : _blockers.TryGetValue(id, out var existing) ? existing.Hull : null;
+            _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius, Hull = resolvedHull };
+            notify = !nonPlayerBlockers.Contains(id);
+            RefreshBlockerListsLocked();
+        }
+        if (notify) BlockersChanged?.Invoke();
+    }
+
+    bool IsStandingLocked(uint id) => hiddenBlockers.Count == 0 || !hiddenBlockers.Contains(id);
 
     void RefreshBlockerListsLocked()
     {
-        var standing = StandingLocked();
-        _blockerList = new GameServer.Core.World.BlockerSet(standing.Values);
-        _playerStationaryBlockers = nonPlayerBlockers.Count == 0
-            ? _blockerList
-            : new GameServer.Core.World.BlockerSet(standing.Where(b => !nonPlayerBlockers.Contains(b.Key)).Select(b => b.Value));
-        _phasingBlockers = phasedBlockers.Count == 0
-            ? _playerStationaryBlockers
-            : new GameServer.Core.World.BlockerSet(standing
-                .Where(b => !nonPlayerBlockers.Contains(b.Key) && !phasedBlockers.Contains(b.Key)).Select(b => b.Value));
+        var all = new GameServer.Core.World.BlockerSet();
+        var forPlayers = nonPlayerBlockers.Count == 0 ? all : new GameServer.Core.World.BlockerSet();
+        var forPhasing = phasedBlockers.Count == 0 ? forPlayers : new GameServer.Core.World.BlockerSet();
+        foreach (var (id, b) in _blockers)
+        {
+            if (!IsStandingLocked(id)) continue;
+            all.Add(b);
+            if (!ReferenceEquals(forPlayers, all) && !nonPlayerBlockers.Contains(id))
+                forPlayers.Add(b);
+            if (!ReferenceEquals(forPhasing, forPlayers) && !nonPlayerBlockers.Contains(id) && !phasedBlockers.Contains(id))
+                forPhasing.Add(b);
+        }
+        _blockerList = all;
+        _playerStationaryBlockers = forPlayers;
+        _phasingBlockers = forPhasing;
         sceneryBlockers = null;
     }
 
@@ -2022,6 +2085,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
             blockerConditions.Remove(id);
+            hiddenBlockers.Remove(id);
             phasedBlockers.Remove(id);
             RefreshBlockerListsLocked();
         }

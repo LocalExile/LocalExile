@@ -11,6 +11,7 @@ public static partial class Game
         public uint Stash, GuildStash, Bench;
         public (int X, int Y) StashAt, GuildStashAt, BenchAt;
         public readonly Dictionary<uint, Func<Player, Task>> Collisions = [];
+        public readonly Dictionary<uint, (string Type, string? Model, string? EditorKey, bool Mirrored)> Shapes = [];
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, AreaFixtures> Fixtures = new();
     static AreaFixtures FixturesOf(Player player) => Fixtures.GetValue(player.Area, Recover);
@@ -36,17 +37,54 @@ public static partial class Game
 
     /// <summary>An area object's collision: every player in the area now, and each one who enters later.</summary>
     public static async Task RegisterStationaryCollision(Player player, uint id, string type, int x, int y,
-        float rotation, string? editorKey = null, string? model = null)
+        float rotation, string? editorKey = null, string? model = null) =>
+        await RegisterStationaryCollision(player, id, type, x, y, rotation, editorKey, model, mirrored: false);
+
+    public static async Task RegisterStationaryCollision(Player player, uint id, string type, int x, int y,
+        float rotation, string? editorKey, string? model, bool mirrored)
     {
-        Task Register(Player p) => RegisterPlayerCollision(p, id, type, x, y, rotation, editorKey, model);
+        Task Register(Player p) => RegisterPlayerCollision(p, id, type, x, y, rotation, editorKey, model, mirrored);
         // An object of a player's own view blocks only them.
         if (Program.ViewOf.Value is { } viewer) { await Register(viewer); return; }
-        FixturesOf(player).Collisions[id] = Register;
+        var fixtures = FixturesOf(player);
+        fixtures.Collisions[id] = Register;
+        fixtures.Shapes[id] = (type, model, editorKey, mirrored);
         foreach (var p in player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct()) await Register(p);
     }
 
-    internal static void ForgetStationaryCollision(Player player, uint id) =>
-        FixturesOf(player).Collisions.Remove(id);
+    internal static void ForgetStationaryCollision(Player player, uint id)
+    {
+        var fixtures = FixturesOf(player);
+        fixtures.Collisions.Remove(id);
+        fixtures.Shapes.Remove(id);
+    }
+
+    /// <summary>Updates a moved or rotated stationary object's collision (including re-rasterizing its rotated HullMask)
+    /// for every current viewer and for late joiners. Returns true when a stationary profile updated the object.</summary>
+    public static async Task<bool> MoveStationaryCollision(Player player, uint id, int x, int y, float rotation,
+        bool mirrored, string? fallbackType = null, string? fallbackModel = null, string? fallbackEditorKey = null)
+    {
+        var fixtures = FixturesOf(player);
+        if (fixtures.Shapes.TryGetValue(id, out var known))
+        {
+            await RegisterStationaryCollision(player, id, known.Type, x, y, rotation,
+                known.EditorKey ?? fallbackEditorKey, known.Model ?? fallbackModel, mirrored);
+            return true;
+        }
+        if (fallbackType is null) return false;
+        // Per-view object (e.g. a player's private hideout map device): update only viewers whose view owns id,
+        // without adding a private object id to the shared area fixtures.
+        bool any = false;
+        foreach (var member in player.Frames.Players().Where(p => !p.Closed && !p.LeavingArea).Append(player).Distinct())
+        {
+            bool owns;
+            lock (member.HideoutDoodads) owns = member.HideoutDoodads.ContainsKey(id);
+            if (!owns && !member.HideoutEditor.TryGet(id, out _)) continue;
+            await RegisterPlayerCollision(member, id, fallbackType, x, y, rotation, fallbackEditorKey, fallbackModel, mirrored);
+            any = true;
+        }
+        return any;
+    }
 
     /// <summary>A player enters: the area's stash, guild stash and bench are theirs to open, and its objects block them.</summary>
     public static async Task EnterAreaFixtures(Player player)
@@ -67,20 +105,50 @@ public static partial class Game
 
     /// <summary>One player's collision with a stationary object (an NPC of their quest view, or an area object's share).</summary>
     public static async Task RegisterPlayerCollision(Player player, uint id, string type, int x, int y,
-        float rotation, string? editorKey = null, string? model = null)
+        float rotation, string? editorKey = null, string? model = null) =>
+        await RegisterPlayerCollision(player, id, type, x, y, rotation, editorKey, model, mirrored: false);
+
+    public static async Task RegisterPlayerCollision(Player player, uint id, string type, int x, int y,
+        float rotation, string? editorKey, string? model, bool mirrored)
     {
-        var (size, hull) = StationaryCollision.Resolve(type, model);
+        var (size, hullRadius) = StationaryCollision.Resolve(type, model);
         var profile = StationaryCollision.For(type);
-        // A type with a flag is a body to a player who has it, phasing or not; any other plain body stops no phasing walk
-        // (0x141e65ae0). A hull is terrain to the client. An NPC keeps stopping one: many have a quest flag instead
-        // (block_quest_flag), which object_types does not carry.
-        Func<bool>? blocks = StationaryCollision.BlockingFlag(profile) is int flag
-            ? () => player.Character.LeagueQuestFlags.Contains(flag) : null;
-        bool npc = type.StartsWith("Metadata/NPC/", StringComparison.Ordinal);
-        if (size >= 0) player.SetObjectBlocker(id, x, y, size, QuestObjectTypes.Find(type)?.ActorOrChest == true, hull,
-            blocks, phased: profile.BlockingLeagueFlag is null && hull is null && !npc);
-        else player.RemoveBlocker(id);
-        Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}): size {size}, hull {hull?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
-        if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, size, hull);
+        var hullMask = StationaryCollision.ResolveHull(type, x, y, rotation, model, mirrored: mirrored);
+        // 0x141e65ae0 + 0x141e87180: a type with any block_/unblock_ flag blocks iff all populated flags hold,
+        // and blocks phasing walks too. Plain Positioned bodies without flags or static hulls are passed while phasing.
+        int? blockLeague = StationaryCollision.BlockingFlag(profile);
+        int? unblockLeague = StationaryCollision.UnblockingFlag(profile);
+        string? blockQuest = profile.BlockingQuestFlag;
+        string? unblockQuest = profile.UnblockingQuestFlag;
+        bool hasFlag = profile.HasFlagCondition;
+        Func<bool>? blocks = hasFlag
+            ? () => (blockLeague is not int bl || player.Character.LeagueQuestFlags.Contains(bl))
+                && (unblockLeague is not int ul || !player.Character.LeagueQuestFlags.Contains(ul))
+                && (blockQuest is null || ClientHasQuestFlag(player, blockQuest))
+                && (unblockQuest is null || !ClientHasQuestFlag(player, unblockQuest))
+            : null;
+        bool hasStaticHull = hullMask is not null || hullRadius is not null;
+        if (hullMask is not null)
+        {
+            int bodySize = profile.Blocking ? Math.Max(0, profile.Size - 1) : -1;
+            int editorSize = profile.Blocking ? Math.Max(0, profile.Size - 1) : 0;
+            player.SetObjectBlocker(id, x, y, bodySize, QuestObjectTypes.Find(type)?.ActorOrChest == true,
+                collisionRadius: null, blocks, phased: !hasFlag && !hasStaticHull, hull: hullMask);
+            Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}) rot {rotation:0.###}: size {bodySize}, hull mask {hullMask.Width}x{hullMask.Height} (ext {hullMask.MaxExtent})");
+            if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, editorSize, null);
+        }
+        else if (size >= 0)
+        {
+            player.SetObjectBlocker(id, x, y, size, QuestObjectTypes.Find(type)?.ActorOrChest == true, hullRadius,
+                blocks, phased: !hasFlag && !hasStaticHull);
+            Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}): size {size}, hull {hullRadius?.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) ?? "none"}");
+            if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, size, hullRadius);
+        }
+        else
+        {
+            player.RemoveBlocker(id);
+            Console.WriteLine($"[gateway] stationary collision 0x{id:x} {type} at ({x},{y}): size {size}, hull none");
+            if (editorKey is not null) player.HideoutEditor.Register(id, editorKey, x, y, rotation, size, null);
+        }
     }
 }

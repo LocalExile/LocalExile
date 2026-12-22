@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using GameServer.Core;
+using GameServer.Data.Terrain.Generation;
 
 namespace Atlas;
 
@@ -34,11 +35,13 @@ static class HideoutFiles
             int hash = h.Int("HASH16");
             list.Add(new { row, hash16 = hash, area = area.Id, areaHash16 = area.Hash16, name = area.Name, file, doodads = placed ?? [] });
         }
+        var models = StationaryModels(root);
         File.WriteAllText(output, JsonSerializer.Serialize(new
         {
             note = "Hideouts.dat rows with their area and default decoration (HideoutFile): doodads with MtxTypeGameSpecific hash, grid x/y, rotation r (65536 = a turn), variation fv. scripts/re/atlas hideouts.",
             hideouts = list,
-            collisionRadii = StationaryCollisionRadii(files, root),
+            collisionRadii = StationaryCollisionRadii(files, models),
+            collisionHulls = StationaryCollisionHulls(files, models),
             portalSpawns = PortalSpawns(files, root),
             deviceVariations = DeviceVariations(files, root),
         }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
@@ -46,9 +49,8 @@ static class HideoutFiles
         if (files.Missing.Count > 0) Console.WriteLine($"missing: {string.Join(", ", files.Missing.Keys)}");
     }
 
-    static Dictionary<string, double> StationaryCollisionRadii(GameFiles files, string root)
+    static HashSet<string> StationaryModels(string root)
     {
-        var result = new Dictionary<string, double>(StringComparer.Ordinal);
         var models = new HashSet<string>(StringComparer.Ordinal);
         foreach (var row in ClientTable.Load(Path.Combine(root, "data", "client.db"), "HideoutDoodads"))
         {
@@ -65,40 +67,57 @@ static class HideoutFiles
         {
             using var types = JsonDocument.Parse(File.ReadAllBytes(objectTypes));
             foreach (var type in types.RootElement.GetProperty("types").EnumerateArray())
-                if (type.GetProperty("components").EnumerateArray().Any(c => c.GetString() == "NPC")
-                    && type.TryGetProperty("positioned", out var p) && p.TryGetProperty("static", out var isStatic)
+                if (type.TryGetProperty("positioned", out var p) && p.TryGetProperty("static", out var isStatic)
                     && isStatic.GetString() == "true" && type.TryGetProperty("animated_object", out var model)
                     && model.GetString() is { Length: > 0 } path) models.Add(path);
         }
         else
             foreach (var type in ClientTable.Load(Path.Combine(root, "data", "client.db"), "object_types"))
-                if (type.Texts("components").Contains("NPC") && type.TextOrNull("positioned_static") == "true"
+                if (type.TextOrNull("positioned_static") == "true"
                     && type.TextOrNull("animated_object") is { Length: > 0 } path) models.Add(path);
-        double Radius(string path, HashSet<string> chain)
+        return models;
+    }
+
+    static Dictionary<string, List<object>> StationaryCollisionHulls(GameFiles files, HashSet<string> models)
+    {
+        var result = new Dictionary<string, List<object>>(StringComparer.Ordinal);
+        string? ReadModelText(string path) => ModelText(files, path);
+        foreach (string path in models.Order(StringComparer.Ordinal))
         {
-            if (!chain.Add(path) || files.Bytes(path) is not { } bytes) return 0;
-            string text = bytes.AsSpan().StartsWith(Encoding.Unicode.Preamble)
-                ? Encoding.Unicode.GetString(bytes) : Encoding.UTF8.GetString(bytes);
-            double radius = 0;
-            foreach (Match parent in Regex.Matches(text, "extends\\s*\"([^\"]+)\""))
+            if (DoodadHull.Load(ReadModelText, path) is not { IsEmpty: false } hull) continue;
+            // FUN_141e06e40 enables only the default unnamed section (Sections[0]); named sections start disabled.
+            var section = hull.Sections[0];
+            var shapes = new List<object>();
+            for (int layer = 0; layer <= 1; layer++)
             {
-                string name = parent.Groups[1].Value;
-                if (name != "nothing") radius = Math.Max(radius, Radius(name.EndsWith(".ao") ? name : name + ".ao", chain));
+                foreach (var tri in section.Triangles[layer])
+                    shapes.Add(new { layer, kind = "tri", coords = tri });
+                foreach (var (cx, cy, r) in section.Circles[layer])
+                    shapes.Add(new { layer, kind = "circle", coords = new[] { cx, cy, r } });
             }
-            foreach (Match match in Regex.Matches(text, "walk_(tri|circle)\\s*=\\s*\"([^\"]+)\""))
-            {
-                var values = match.Groups[2].Value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
-                int step = match.Groups[1].Value == "circle" ? 3 : 2;
-                for (int i = 0; i + step - 1 < values.Length; i += step)
-                    radius = Math.Max(radius, Math.Sqrt(values[i] * values[i] + values[i + 1] * values[i + 1])
-                        + (step == 3 ? Math.Max(0, values[i + 2]) : 0));
-            }
-            return radius;
+            if (shapes.Count > 0) result[path] = shapes;
         }
+        return result;
+    }
+
+    static Dictionary<string, double> StationaryCollisionRadii(GameFiles files, HashSet<string> models)
+    {
+        var result = new Dictionary<string, double>(StringComparer.Ordinal);
+        string? ReadModelText(string path) => ModelText(files, path);
         foreach (string path in models)
         {
-            double radius = Radius(path, new(StringComparer.Ordinal));
+            if (DoodadHull.Load(ReadModelText, path) is not { IsEmpty: false } hull) continue;
+            // Derive fallback radius from the default unnamed section (Sections[0]) only, matching FUN_141e06e40.
+            var section = hull.Sections[0];
+            double radius = 0;
+            for (int layer = 0; layer <= 1; layer++)
+            {
+                foreach (var tri in section.Triangles[layer])
+                    for (int i = 0; i + 1 < tri.Length; i += 2)
+                        radius = Math.Max(radius, Math.Sqrt(tri[i] * tri[i] + tri[i + 1] * tri[i + 1]));
+                foreach (var (cx, cy, r) in section.Circles[layer])
+                    radius = Math.Max(radius, Math.Sqrt(cx * cx + cy * cy) + Math.Max(0, r));
+            }
             if (radius > 0 && double.IsFinite(radius)) result[path] = radius;
         }
         return result;
