@@ -25,7 +25,10 @@ public static partial class Game
         var golem = GolemTargetLocked(player, id, enemy, here, now, ownerDistance);
         bool golemTaunted = golem.G is not null && golem.G.Taunts.GetValueOrDefault(id) > now;
         double bestOtherDistance = golem.G is not null ? Math.Min(ownerDistance, golem.Distance) : ownerDistance;
-        if (CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
+        // A low-life monster on its blast leaves a companion alone: the companion's hit has no blast branch, so the blast
+        // would land on it as an ordinary hit, again and again, and never explode. It goes for a golem or the player.
+        if (!OnLowLifeSuicideLocked(player, enemy)
+            && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
@@ -126,7 +129,7 @@ public static partial class Game
         ushort sequence = hit.Monster.NextSequence();
         GolemIncomingSequences.AddOrUpdate(hit, new AllyIncomingSequence(sequence));
         hit.ContactAt = now + hit.Attack.Seconds
-            * (hit.Attack.Release?.Fraction ?? (IsChasingSuicideMonster(hit.Monster.Variety?.Id) ? 1 : .5));
+            * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -168,7 +171,9 @@ public static partial class Game
             player.Golems.IncomingHits.Remove(hit);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
             ushort sequence = GolemIncomingSequences.TryGetValue(hit, out var stored) ? stored.Value : MonsterActionSequence;
-            if (IsChasingSuicideMonster(hit.Monster.Variety?.Id))
+            // The blast only when the swing that started is the suicide attack: a low-life monster's own swing that
+            // began before its attack swap lands as that swing, even with the mark set before the contact.
+            if (IsSuicideAttack(player, hit.Monster, hit.Attack))
             {
                 QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation, hit.Target.Id);
                 continue;

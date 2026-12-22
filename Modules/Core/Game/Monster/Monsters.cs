@@ -1476,6 +1476,18 @@ public static partial class Game
         if (skills is not null) skills = MonsterCombos.WithChildSkills(player, variety, level, kit, skills, mods.Effects);
         if (skills is not null) skills = Yugul.AddSkills(player, variety, level, skills);
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
+        // A low-life suicide monster's kit leaves its blast out (the kits drop suicide effects); the actor carries it
+        // too when the client data builds it, so the swapped action names a skill the actor has (MonsterPlanPhases.cs
+        // SwapToLowLifeSuicideLocked).
+        if (skills is not null && !friendly && LowLifeSuicideEffectFor(variety.Id) is { } lowLifeBlast
+            && catalog.EffectRow(lowLifeBlast) is var lowLifeRow && LowLifeSuicideSkillId(catalog, lowLifeRow) is ushort lowLifeId
+            && !skills.Any(s => s.Id == lowLifeId))
+        {
+            var blastAttack = EssenceInsectAttack(player, level, lowLifeId, mods.Effects, lowLifeBlast);
+            if (catalog.FindByRow(lowLifeId, lowLifeRow, level,
+                    MonsterActionSkillStats(player, lowLifeRow, level, blastAttack, mods.Effects)) is { } lowLifeSkill)
+                skills = [.. skills, lowLifeSkill];
+        }
         if (!friendly && mods.Mods.Count > 0) skills = WithTormentGrants(player, mods, skills);
         List<(uint, int)>? stats = skill is null ? null : [.. (kit.Count > 0 ? kit[0].Attack : attack).Stats()];
         // The final maximum too: the client applies no modifier of its own (as for the player's maximum_life), so without it
@@ -3877,7 +3889,9 @@ public static partial class Game
                     startedAt + seconds * Math.Clamp(contactMs / (double)nativeDuration, 0, 1), seq);
             return false;
         }
-        if (IsChasingSuicideMonster(m.Variety?.Id))
+        // The blast only when the action that started is the suicide attack: a low-life monster's own swing that began
+        // before its attack swap lands as that swing, even when the mark came while the swing's action was being sent.
+        if (IsSuicideAttack(player, m, a))
         {
             double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
             var blastTarget = m.Target ?? player;

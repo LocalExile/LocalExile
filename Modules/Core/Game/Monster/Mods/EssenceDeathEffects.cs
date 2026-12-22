@@ -20,6 +20,8 @@ public static partial class Game
     const string BanditKamikazeEffect = "BanditSuicideExplosion";
     const string InsectKamikazeEffect = "InsectSuicideExplosion";
     const string BetrayalZombieSuicideEffect = "BetrayalZombieSuicideExplosion";
+    const string PyroSuicideEffect = "PyroSuicideExplosion";
+    const string PyroBlightBossSuicideEffect = "PyroSuicideExplosionBlightBoss";
     const string BlightZombieSuicideEffect = "BlightZombieSuicideExplosion";
     const string BlightCorpseWheelSuicideEffect = "BlightCorpseWheelSuicideExplosion";
     const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
@@ -86,6 +88,38 @@ public static partial class Game
         friendly && AddedChaserEffectFor(varietyId) is not null ? null : ChasingSuicideEffectFor(varietyId);
     public static bool IsChasingSuicideMonster(string? varietyId) =>
         ChasingSuicideEffectFor(varietyId) is not null || MapVolatileExplosion(varietyId) is not null;
+    // The five the client marks with mod 6591 MonsterExplodesOnItsTargetOnLowLifeText (client.db MonsterVarieties
+    // 1674, 1675, 3749, 7960, 7961): they fight with their own kit at full life, and once they are on low life they
+    // run at their target and detonate once. Hazarat is the Blight boss form, so its own blast skill goes out.
+    public static string? LowLifeSuicideEffectFor(string? varietyId) => varietyId switch
+    {
+        "Metadata/Monsters/Pyromaniac/PyromaniacFire"
+            or "Metadata/Monsters/Pyromaniac/PyromaniacFireHellscape"
+            or "Metadata/Monsters/Pyromaniac/StrIntMissionPyromaniac"
+            or "Metadata/Monsters/LeagueBlight/Fire/BlightFirePyromaniac" => PyroSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Fire/BlightFirePyromaniacBoss" => PyroBlightBossSuicideEffect,
+        _ => null,
+    };
+    // The mark the AI pass writes on the first low-life planning of such a monster, so the readers that run after the
+    // spawn (the action pipeline, the blast commit, the golem ally hits) treat it as a chaser from then on.
+    public sealed class LowLifeSuicideMark
+    {
+        public readonly string Effect;
+        public bool Exploded;
+        public LowLifeSuicideMark(string effect) => Effect = effect;
+    }
+    static readonly RuleTable<SpawnedMonster, LowLifeSuicideMark> LowLifeSuicideMarks = new();
+    public static bool IsChasingSuicideMonster(SpawnedMonster monster) =>
+        LowLifeSuicideMarks.TryGetValue(monster, out _) || IsChasingSuicideMonster(monster.Variety?.Id);
+    // Whether an action that already started with this attack is the suicide blast: always for a monster that only
+    // ever suicides; for a low-life one only when the attack is the mark's own effect. The mark is set on the first
+    // low-life pass, but the attack swap waits for the monster to be free, so a swing of its own attack that started
+    // before the swap lands as that attack even when the mark came before its contact.
+    public static bool IsSuicideAttack(Player player, SpawnedMonster monster, MonsterAttack attack) =>
+        IsChasingSuicideMonster(monster.Variety?.Id)
+        || LowLifeSuicideMarks.TryGetValue(monster, out var mark) && attack.Effect == SkillsFor(player).EffectRow(mark.Effect);
+    public static string EssenceInsectEffectFor(SpawnedMonster monster) =>
+        LowLifeSuicideMarks.TryGetValue(monster, out var mark) ? mark.Effect : EssenceInsectEffectFor(monster.Variety?.Id);
     public static string EssenceInsectEffectFor(string? varietyId) =>
         ChasingSuicideEffectFor(varietyId) ?? EssenceInsectEffect;
     public sealed record EssenceDeathDefinition(int Variety, int Count)
@@ -344,11 +378,11 @@ public static partial class Game
         return (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage, 0, 0);
     }
 
-    // Every blast effect a chaser uses: the action's client stats are built from it
+    // Every blast effect a chaser or a low-life suicide monster uses: the action's client stats are built from it
     // (Monsters.cs ActionSkillStats), with the area and damage the server's blast uses.
     public static bool IsSuicideExplosionEffect(string? effectId) => effectId is EssenceInsectEffect or EssenceCrawlerEffect
         or SpawnKamikazeEffect or BanditKamikazeEffect or InsectKamikazeEffect or BetrayalZombieSuicideEffect
-        or BlightZombieSuicideEffect or BlightCorpseWheelSuicideEffect
+        or PyroSuicideEffect or PyroBlightBossSuicideEffect or BlightZombieSuicideEffect or BlightCorpseWheelSuicideEffect
         or HarvestSpitterSuicideEffect or BlightBanditSuicideEffect or BlightSpawnSuicideEffect;
 
     // The blast's damage before the monster's mods, for its attack and for the kit template an added chaser is rebuilt
@@ -462,7 +496,9 @@ public static partial class Game
     {
         var varietyId = insect.Variety?.Id;
         double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-        if (!IsChasingSuicideMonster(varietyId) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
+        // The low-life detonation fires once: a monster that has already exploded is not exploded again.
+        if (LowLifeSuicideMarks.TryGetValue(insect, out var exploded) && exploded.Exploded) return null;
+        if (!IsChasingSuicideMonster(insect) || player.Paused || !MonsterActionCurrent(player, id, insect, action)
             || MonsterActionFactor(insect, now) <= 0) return null;
         var at = insect.Walk.Position(now);
         insect.Life = 0;
@@ -472,7 +508,7 @@ public static partial class Game
         insect.DeathSkillsTriggered = true;
         // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
         // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
-        int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(varietyId));
+        int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(insect));
         var suicideStats = suicideEffect < 0
             ? new Dictionary<uint, int>()
             : GolemData.Skill(SkillsFor(player), suicideEffect, insect.Level).Stats;
@@ -481,7 +517,8 @@ public static partial class Game
         insect.Walk.Teleport(at.X, at.Y, now);
         int radius = MapVolatileExplosion(varietyId) is not null
             ? SkillArea.Radius(EssenceInsectBaseRadius, key => insect.Effects[key], spell: true)
-            : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(varietyId));
+            : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(insect));
+        if (LowLifeSuicideMarks.TryGetValue(insect, out var mark)) mark.Exploded = true;
         return new(player.Instance, at, radius);
     }
 
