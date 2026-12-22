@@ -54,6 +54,8 @@ UPDATE drop_currency_weights SET enabled = 0 WHERE enabled = 1 AND currency_id I
     'Metadata/Items/Currency/CurrencyMapQuality');
 UPDATE drop_reward_pools SET enabled = 0 WHERE enabled = 1 AND pool_id IN ('ritual_favour_currency', 'ruthless_currency_weights') AND entry_id IN (
     'Metadata/Items/Currency/CurrencyMapQuality');
+UPDATE drop_reward_pools SET enabled = 0 WHERE enabled = 1 AND pool_id = 'mercenary_rucksack' AND entry_id IN (
+    'MapQuality');
 DELETE FROM heist_curio_rewards WHERE name IN ('Cartographer''s Chisel', 'Orb of Horizons');
 -- League and atlas source rows of the same families, and of the ones below.
 -- Harbingers left the core game in 3.28.0, so nothing in that source can drop.
