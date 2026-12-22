@@ -38,12 +38,20 @@ public sealed class DamageShares
     public void Add(Player? owner, string? skill, double weight)
     {
         if (!double.IsFinite(weight) || weight <= 0) return;
-        weight = Math.ScaleB(weight, -exponent);
+        AddScaled(owner, skill, Math.ScaleB(weight, -exponent), 0);
+    }
+
+    // Adds a weight already at this set's scale and a rounding balance to the owner's and skill's entry (made for either).
+    void AddScaled(Player? owner, string? skill, double weight, double balance)
+    {
+        if (!(weight > 0) && balance == 0) return;
         int at = -1;
         for (int i = 0; i < entries.Count; i++)
             if (ReferenceEquals(entries[i].Owner, owner) && entries[i].Skill == skill) { at = i; break; }
         if (at < 0) { entries.Add(new Entry { Owner = owner, Skill = skill }); at = entries.Count - 1; }
         var entry = entries[at];
+        entry.Balance += balance;
+        if (!(weight > 0)) { entries[at] = entry; return; }
         while (!double.IsFinite(entry.Weight + weight))
         {
             for (int i = 0; i < entries.Count; i++)
@@ -87,23 +95,30 @@ public sealed class DamageShares
         exponent = 0;
     }
 
+    /// <summary>Moves every weight, rounding balance and owed point into <paramref name="target"/> and clears this set. Both
+    /// sets are brought to the larger of their scales, so a weight only ever shrinks (it never overflows back to infinity),
+    /// and an entry with only a balance left keeps it.</summary>
     public void MoveTo(DamageShares target)
     {
+        if (ReferenceEquals(target, this)) return;
+        int common = Math.Max(exponent, target.exponent);
+        target.Rescale(common);
         foreach (var e in entries)
-        {
-            target.Add(e.Owner, e.Skill, Math.ScaleB(e.Weight, exponent));
-            if (e.Balance != 0)
-                for (int i = 0; i < target.entries.Count; i++)
-                    if (ReferenceEquals(target.entries[i].Owner, e.Owner) && target.entries[i].Skill == e.Skill)
-                    {
-                        var t = target.entries[i];
-                        t.Balance += e.Balance;
-                        target.entries[i] = t;
-                        break;
-                    }
-        }
+            target.AddScaled(e.Owner, e.Skill, Math.ScaleB(e.Weight, exponent - common), e.Balance);
         target.owed += owed;
         Clear();
+    }
+
+    void Rescale(int to)
+    {
+        if (to == exponent) return;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var e = entries[i];
+            e.Weight = Math.ScaleB(e.Weight, exponent - to);
+            entries[i] = e;
+        }
+        exponent = to;
     }
 
     /// <summary>Splits <paramref name="total"/> among the recorded skills (owners left out).</summary>
