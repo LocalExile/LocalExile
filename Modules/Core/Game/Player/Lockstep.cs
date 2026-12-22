@@ -502,6 +502,7 @@ public static partial class Game
                 ended = channel;
                 player.LockstepChannelAimPending = false;
                 channelLanding = EndChannel(player, at);
+                if (endedMovingChannel) HoldForChannelEndClip(player, frameStart);
             }
             else if (HeldLockstepAimedChannel(player) && !PlayerActionBlocked(player, at, at))
             {
@@ -652,6 +653,11 @@ public static partial class Game
                     // (0x141e947d0 -> 0x141942f00), gating subsequent non-Move actions while allowing Move.
                     if (player.LockstepCastWindow is { } cast && frameStart >= cast.Start + cast.LateFrom)
                         player.LockstepActionBackswingUntil = Math.Max(player.LockstepActionBackswingUntil, cast.Start + cast.Duration);
+                    // Actor's gate reads +0x2a0 before its tick runs it down, so what waits for it starts with the first
+                    // frame that begins after it, where an action queued behind a whole clip starts inside the clip's last.
+                    if (player.LockstepActionBackswingUntil > frameStart)
+                        player.LockstepActionBackswingUntil = frameStart + frameLen
+                            * Math.Ceiling((player.LockstepActionBackswingUntil - frameStart) / frameLen - 1e-6);
                     player.LockstepCastWindow = null;
                     // A Move taken inside a totem placement's hold does not end that hold: the next cast still
                     // waits for the client's own cadence, so the held key cannot repeat on the next frame and stop
@@ -711,6 +717,17 @@ public static partial class Game
                 still: () => PlayerActionCurrent(player, action));
             if (moved) await CloseInteractionsIfMovingAway(player, target, AreaTime(player));
         }
+    }
+
+    // A finished Cyclone goes on as the rig's ChannelEnd clip at its natural pace (0.208 s for the Witch, Duelist and
+    // Templar, 0.166 s for the rest; attack speed does not scale it). Actor's gate (0x141e941a0) lets a Move cut it, and
+    // queues any other action to its end. Live 2026-12-22: the next Cyclone's 0x01ab came a frame after the 0x01ae, the
+    // client started it five frames later, and its walk trailed the server's by up to 18 cells.
+    static void HoldForChannelEndClip(Player player, double frameStart)
+    {
+        string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        if (Animations.ActionClip(ao, AnimationWeaponProfileFor(player), "ChannelEnd", 0) is { } clip)
+            player.LockstepActionBackswingUntil = Math.Max(player.LockstepActionBackswingUntil, frameStart + clip.LengthMs / 1000.0);
     }
 
     // CycloneChannelled::Tick (0x141d47910) counts 0.1 s down from zero, so it paths (0x141d47c60) in the action's first
