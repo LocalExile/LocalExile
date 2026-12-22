@@ -32,7 +32,9 @@ public static partial class Game
         int limit = Math.Max(1, Own(Stat.Of("rage_slash_maximum_vortices")));
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
         double speedFactor = Math.Max(1.0, 1 + Own(Stat.Of("rage_slash_vortex_attack_speed_+%_final")) / 100d);
-        double cadence = Math.Max(TickSeconds, WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor);
+
+        // The storm follows the player's attack speed as it changes, so every hit times the next one.
+        double Cadence() => Math.Max(TickSeconds, WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor);
 
         int baseRadius;
         double duration;
@@ -73,7 +75,7 @@ public static partial class Game
         var attack = CaptureExertedAreaAttack(player, gem.Id, admitted, hand, weapon, offCritical,
             more, more, berserking ? "rage vortex of berserking" : "rage vortex",
             cryExerted == true, otherWarcries, rallyingDamage, critical);
-        ProjectilesFor(player).PlaceRageVortex(gem, attack, at, aim, berserking, limit, radius, sequence, now, cadence,
+        ProjectilesFor(player).PlaceRageVortex(gem, attack, at, aim, berserking, limit, radius, sequence, now, Cadence,
             duration, baseDrainPerSec, accelPctPerSec, ruthless, cryExerted, rallyingDamage, otherWarcries);
         return true;
     }
@@ -133,7 +135,7 @@ public static partial class Game
         internal void PlaceRageVortex(
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack attack,
             (int X, int Y) origin, (int X, int Y) aim, bool followsPlayer, int limit, int radius, ushort sequence,
-            double now, double interval, double duration, double baseDrainPerSec, double accelPctPerSec,
+            double now, Func<double> interval, double duration, double baseDrainPerSec, double accelPctPerSec,
             RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage, int otherWarcries = 0)
         {
             rageVortices ??= [];
@@ -226,10 +228,17 @@ public static partial class Game
             if (expires < long.MaxValue)
                 Runtime.Schedule(expires, () => RemoveRageVortex(storm));
 
-            long cadence = Math.Max(1, ProjectileRuntime.Time(interval));
-            SchedulePulse(start + cadence);
+            double lastInterval = interval();
+            SchedulePulse(start + NextInterval());
 
             bool Current() => Active && !visual.Ended && Player.PlayerLife != 0 && !Player.LeavingArea && !Player.Closed;
+
+            long NextInterval()
+            {
+                // Without a usable weapon there is no attack time; the storm keeps its last rate.
+                if (interval() is var live && double.IsFinite(live)) lastInterval = live;
+                return Math.Max(1, ProjectileRuntime.Time(lastInterval));
+            }
 
             void SchedulePulse(long when)
             {
@@ -284,7 +293,7 @@ public static partial class Game
                         retainedAttack: pulseAttack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Rage Vortex hit must not yield.");
                     hit.GetAwaiter().GetResult();
-                    SchedulePulse(when + cadence);
+                    SchedulePulse(when + NextInterval());
                 });
             }
         }
