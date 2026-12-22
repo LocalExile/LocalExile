@@ -629,7 +629,10 @@ Alive friendly monsters also block; corpses and removed objects do not.
 S→C 0x2b2 tells the client the same about a corpse, as GGG does: it clears Positioned's blocking flag (`+0x1e5` & 8).
 The client also clears that flag itself, from the corpse's death clip (§6 "Corpses"), so the message changes its paths
 only when it comes first.
-Phasing removes living bodies from the local player's path checks.
+Phasing removes living bodies from the local player's path checks, and plain stationary ones (a stash, a Heist locker:
+the body test `0x141e65ae0`, traced 2026-12-22). A type with a `block_league_flag` is a body only for a player who has
+that league quest flag (`0x141e87180`), and then blocks a phasing walk too (`Player.PhasingBlockers`).
+`block_quest_flag` is not extracted, so an NPC without a league flag always blocks here.
 A monster whose object type sets `set_phase_through_objects` in its Stats (Maven's orbs, volatile orbs, daemons: 116
 types, `phases` in data/object-types.json) phases the same way from the type alone: the client's player walks straight
 through it and it through every other body, in path searches and step checks alike (traced 2026-11-10 in the Maven's
@@ -979,7 +982,8 @@ monster and at the ground alike. In Actor's gate (`0x141e941a0`), once past cont
 `Move` (`0x2909`) and `MoveSpecial` (`0xc266`) return true immediately (`0x141e944f6`); every non-Move (object
 interactions `0x0266`, spells, attacks) falls through to `0x141e9479e` (`!IsPastContact` -> false), and cancelling a
 swing with a Move writes the remaining duration into Actor `+0x2a0` (`0x141e947d0 -> 0x141e9482d`), which `0x141e947aa`
-still checks for non-Move actions. Accordingly, `StartLockstepActions` gates both `LockstepUse` and skills on
+still checks for non-Move actions. The gate reads `+0x2a0` before the tick counts it down, so after such a cut the next
+non-Move action starts with the first frame that begins after the remainder. Accordingly, `StartLockstepActions` gates both `LockstepUse` and skills on
 `NextAttackAt`, while still allowing `Move` to cut in after `LockstepBusyUntil`. A held attack's next use, at a monster or at
 the ground, waits for the attack time of the one before (`NextAttackAt`): one sent as soon as the player was free came
 0.4 s into a 0.645 s swing and was queued to its end, with the server's swing and hit ahead of the client's by as much.

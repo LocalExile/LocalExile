@@ -237,6 +237,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - **Predictive desync:** Shield Charge's first step and the map device walk need tracing. Two monsters can
   swap places when racing for one cell ([07](../docs/protocol/07-latency-visibility-movement.md) §5, "Open").
+- **Stationary bodies:** a crafting bench or map device is a circle around its whole hull, wider than what the client
+  blocks. `block_quest_flag` is not extracted, so an NPC gated by one always blocks a player.
 - **Lockstep network mode:** the server decides every action and the client plays it back by server frames, each
   action start putting the client on the server's cell, which ends the parted copies of a crowd.
   It is the default way of playing (a client is served in it until it sends predictive messages); network parity is not verified
