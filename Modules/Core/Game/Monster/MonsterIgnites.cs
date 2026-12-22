@@ -100,12 +100,59 @@ public static partial class Game
 
     // The ignited (or bleeding) buff's timer runs to the monster's last ignite's (bleed's) end: every new one sends it
     // again (the old instance off first). In the area's frame.
-    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now)
+    // A proliferating ignite's buff goes as an aura source with its radius (AddBuff flags bit0): the client then draws
+    // the row's BuffVisuals EPKFiles2, the Elemental Proliferation flames (supports/aurafy/fire, large_fire), in place of
+    // EPKFiles1. The aura and the plain buff are two keys, so the other one is taken off.
+    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now) =>
+        ShowDotBuffLocked(player, id, set, row, now, by: player);
+
+    // by: whose damage over time it is, their id and art, when not of the player whose tick shows it.
+    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now, Player by) =>
+        SendDotBuffLocked(player, id, set, row, by.Id, row == IgnitedBuffRow
+                ? AilmentArtVisual(by, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
+                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(by, "bleed") : null, now);
+
+    /// <summary>The visual a spreading ailment's buff goes with: a variation without aura art would draw nothing, so the
+    /// row's own (the Elemental Proliferation art) stands in for it.</summary>
+    static ushort? AuraVisual(ushort? visual) => visual is ushort row && Art?.HasAuraArt(row) == false ? null : visual;
+
+    static void SendDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, uint source, ushort? visual, double now)
     {
-        ShowDot(player, id, ref set.Buff, ref set.BuffSource, new(row, player.Id, U68: Buff.Seconds(set.RemainingBase(now)),
-            Visual: row == IgnitedBuffRow
-                ? AilmentArtVisual(player, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
-                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(player, "bleed") : null));
+        int aura = row == IgnitedBuffRow ? set.AuraRadius(now) : 0;
+        bool wasAura = set.BuffAura > 0;
+        if (set.Buff is ushort shown && (wasAura != aura > 0 || wasAura && (shown != row || set.BuffSource != source)))
+            player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: wasAura);
+        ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
+            Visual: aura > 0 ? AuraVisual(visual) : visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura),
+                // Only an ignite's timer is corrected when the rate changes (RefreshIgniteAuraLocked).
+                ExpiryRate = row == IgnitedBuffRow ? set.ExpiryRate : 1 });
+        set.BuffAura = aura;
+        (set.BuffUntil, set.BuffRate) = (set.Until, set.ExpiryRate);
+        set.BuffVisual = visual;
+    }
+
+    /// <summary>Sends a burning monster's ignited buff again when its proliferation radius changed (a spreading ignite
+    /// started or ran out under a longer one), so the aura art follows it, and when its timer is off (a copy that burns
+    /// longer came or went while it was showing, or the monster's debuff expiry rate changed). The buff keeps the
+    /// source and art it was shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied:
+    /// their ends count.</summary>
+    static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
+    {
+        var set = m.Ignites;
+        if (set.Buff != IgnitedBuffRow || m.Dead || !set.BurningAt(now)) return;
+        if (set.BuffRate == set.ExpiryRate && !MonsterElementalAilments.TimerOff(set.BuffUntil, set.Until, now)
+            && set.AuraRadius(now) == set.BuffAura) return;
+        SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
+    }
+
+    /// <summary>Takes a damage-over-time set's buff off, the aura key included when it went as a proliferation aura.</summary>
+    internal static void EndDotBuffLocked(Player player, uint id, MonsterIgnites set)
+    {
+        if (set.Buff is ushort shown) player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: set.BuffAura > 0);
+        set.Buff = null;
+        set.BuffAura = 0;
+        set.BuffUntil = 0;
+        set.BuffVisual = null;
     }
 
     // A damage-over-time set's buff on an entity: one row from one source (the set keeps its key), set when it starts or
@@ -661,7 +708,7 @@ public static partial class Game
                         chaosDamage = type == DamageType.Chaos ? damage : 0;
                     }
                 }
-                if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
+                if (!set.Burning) EndDotBuffLocked(player, id, set);
                 if (set.Idle) (done ??= []).Add(id);
                 if (damage == 0) continue;
                 uint lifeBefore = m.Life;
@@ -681,7 +728,7 @@ public static partial class Game
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
-                    EndDot(player, id, ref set.Buff, set.BuffSource);
+                    EndDotBuffLocked(player, id, set);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);

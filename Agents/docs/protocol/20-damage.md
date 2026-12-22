@@ -1704,8 +1704,13 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   strongest one (of equal freezes, the longest) whose own radius (cells) reaches it from the monster it is on, a
   corpse included: each spreading ailment is an aura of its own (wiki Elemental proliferation), so a weaker one with
   a wider radius still reaches the monsters beyond a stronger one's. The copy does not spread again, does not count
-  as inflicting, and goes as soon as the monster is out of range or the source ends. The receiving monster's immunity
-  to the kind counts; its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
+  as inflicting, and goes as soon as the monster is out of range or the source ends. A monster whose chill, freeze,
+  shock or ignite spreads gets that buff as an aura source (0x1c1 flags bit0, radius in cells), which makes the client
+  draw BuffVisuals' EPKFiles2, the `supports/aurafy` proliferation art (live 2026-12-19: drawn on spreading ignites,
+  chills and shocks). A worn art variation without EPKFiles2, or with only `NoEffect.epk` there (`SkillArt.HasAuraArt`,
+  such as sirius_shock and Starforge's shock), would draw nothing, so the row's own goes instead. A corpse's ignite
+  spreads without the buff, which goes at death. The receiving monster's immunity to the kind counts;
+  its own `shocked_effect_on_self_+%` or `chill_effectiveness_on_self_+%` does not change the
   copy (not verified). A spread chill keeps Glacial Wave's effects, as the wiki says effects built into an ailment
   spread with it (not verified for Glacial Wave). A reflected ailment spreading from the player is not modelled.
   Ignite proliferation (`ProliferateIgnitesLocked`, same AI tick): an ignite takes the largest of
@@ -1715,12 +1720,16 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   "largest" follows the shock calculator (not verified). Every living hostile monster that can be ignited, in reach of
   one (corpses included, `MonsterIgnites.Spreads`), burns with the strongest at its damage per second until it ends
   (`MonsterIgnites.Proliferated`); the copy competes with its own ignites, does not spread and is not a new ignite.
-  A monster that starts burning from it gets the ignited buff (0x1c1 row 0). A killing hit's ignite, bleed and poison
-  land on the corpse like its chill, freeze and shock (wiki Ailment), so its ignite spreads from there; a killing hit
-  that shatters leaves no corpse, so it inflicts none, but an ignite it would have inflicted still makes it an ignited
-  kill (`CreditShatteredIgniteLocked`, `DiedBurning`). The corpse destruction of an ignited kill is decided at the
-  hit and taken at the kill, which counts that ignite (`UnhingedHitKillReceipt.DestroyIfIgnited`); only skill and
-  projectile hits take it, kills that go through `CommitAcceptedKillLocked` (item triggers, brands...) keep their corpse.
+  A monster that starts burning from it gets the ignited buff (0x1c1 row 0) from the ignite's owner. A minion's ignite
+  records none: the copy then names the source shown on the monster it spreads from, or else the player driving the
+  tick. The buff is sent again when its radius or the monster's debuff expiry rate changes, and when its timer is off
+  (by over 1 s, or by 0.25 s in the last second).
+  A killing hit's ignite, bleed and poison land on the corpse like its chill, freeze and shock (wiki Ailment), so its
+  ignite spreads from there; a killing hit that shatters leaves no corpse, so it inflicts none, but an ignite it would
+  have inflicted still makes it an ignited kill (`CreditShatteredIgniteLocked`, `DiedBurning`). The corpse destruction
+  of an ignited kill is decided at the hit and taken at the kill, which counts that ignite
+  (`UnhingedHitKillReceipt.DestroyIfIgnited`); only skill and projectile hits take it, kills that go through
+  `CommitAcceptedKillLocked` (item triggers, brands...) keep their corpse.
   Killing-hit ailments cover the player's own hits, their totems, traps, mines, brands, mirages and memory slams
   included; of minions' only Minion Instability and Affliction ignite the corpse. Item and trigger hits poison it the
   same way (`AcceptedHitPoisonLocked`, refreshing the death snapshot).
@@ -1728,18 +1737,24 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the
-effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude changes: S→C
-0x1c2 for the old buff, then 0x1c1 with BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), the
-player as source. Chill and shock have no duration; freeze carries its remaining time (flag 0x02, f32 +0x68), because
-without a duration or a value the client draws no icon under the monster's life bar (live 2026-10-30). Each kind always uses the same instance on its monster, 0xfffd, 0xfffe or 0xffff
-(`MonsterElementalAilments.Instance`). The client keeps buffs per object by instance (`0x141e14d80` looks up a live
-one, `0x141e15610` removes by instance, both skip one already being removed), and the connection's `NextBuff` wraps
-back to 1 below that range, so ailment changes take none of its instances and cannot meet another buff's. 0x1c2
-removes a buff at expiry, so a pause cannot desync it. All three rows have the +0xff bool, so 0x1c1 carries a u16 at
+effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude or its proliferation
+radius (`PresentWithSourceAndSpread`: the widest spreading one's, 0 for none) changes, or when a freeze's timer is
+off as the ignited buff's above; a change of source alone is not sent.
+It goes as BuffDefinitions 1 chilled, 2 frozen or 3 shocked (BuffVisuals 3, 4, 5), with who
+inflicted it as source. `AreaBuffs` keys a buff by entity, row, source and aura source or not, and picks its wire instance:
+- Same key (a new magnitude, or a radius 20 → 10): the clear and the set in one frame become one 0x1c1 on the existing
+  instance, no 0x1c2.
+- Another key (a radius to or from 0, or a new source): 0x1c2 for the old instance, then 0x1c1 on a newly allocated one.
+
+The `Removed`/`Added` ids in the tuples it returns only say the kind was, or is, shown; they are not wire instances.
+Chill and shock have no duration; freeze carries its remaining time (flag 0x02, f32 +0x68), because
+without a duration or a value the client draws no icon under the monster's life bar (live 2026-10-30). The client keeps
+buffs per object by instance (`0x141e14d80` looks up a live one, `0x141e15610` removes by instance, both skip one
+already being removed). 0x1c2 removes a buff at expiry, so a pause cannot desync it. All three rows have the +0xff bool, so 0x1c1 carries a u16 at
 +0x82 ([11](11-skills.md) §12); chilled and shocked are `IsRecovery` and carry their one GrantedStats value
 (`action_speed_-%_from_chill`, `base_damage_taken_+%_from_shock`), the magnitude. The buff shows that value increased
 by +0x82 percent (15 with +0x82 15 showed 17%, live 2026-11-03), so the Gateway sends 0 there. The player's own
-chill, freeze and shock use the same rows and instances on the player
+chill, freeze and shock use the same rows on the player
 (`PlayerAilmentBuffs`, sent by the player tick when its ailments change), so they show in the buff bar. The chill is also sent as 0x1b3 `virtual_action_speed_+%` (−chill), which the native
 walk `0x141e827a0` and the action clips read; network stats run no calculators ([04](04-player-entity.md) §4.1a). A
 freeze is not sent there (−100 would divide the native clip by zero); the server stops the monster instead.

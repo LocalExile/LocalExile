@@ -148,9 +148,15 @@ public sealed class MonsterElementalAilments
     Dictionary<Kind, double>? preventionUntil;
     Effect? spreadChill, spreadFreeze, spreadShock;
     Effect? coldTakenSpread;
-    // What the client was last sent: each kind's magnitude, the action speed stat and the factor its walk speed carries.
-    int shownChill, shownFreeze, shownShock;
+    // What the client was last sent: each kind's magnitude and proliferation radius (its buff's aura art), the action
+    // speed stat and the factor its walk speed carries.
+    readonly record struct Shown(int Magnitude, int Spread, uint Source, double Until, double Rate);
+    Shown shownChill, shownFreeze, shownShock;
     byte shownMask;
+    /// <summary>The BuffVisuals row each shown kind's buff went with (null: the row's own), kept by its sender so a
+    /// change of radius alone keeps the art.</summary>
+    public Dictionary<Kind, (uint Source, ushort? Visual)> ShownVisuals => shownVisuals ??= [];
+    Dictionary<Kind, (uint Source, ushort? Visual)>? shownVisuals;
     public int SentActionSpeed;
     public double WalkFactor = 1;
 
@@ -175,15 +181,15 @@ public sealed class MonsterElementalAilments
 
     void ClearSpread() => spreadChill = spreadFreeze = spreadShock = null;
 
-    bool TryGetShown(Kind kind, out int value)
+    bool TryGetShown(Kind kind, out Shown value)
     {
         byte bit = (byte)(1 << (int)kind);
-        if ((shownMask & bit) == 0) { value = 0; return false; }
+        if ((shownMask & bit) == 0) { value = default; return false; }
         value = kind switch { Kind.Chill => shownChill, Kind.Freeze => shownFreeze, _ => shownShock };
         return true;
     }
 
-    void SetShown(Kind kind, int value)
+    void SetShown(Kind kind, Shown value)
     {
         shownMask |= (byte)(1 << (int)kind);
         switch (kind)
@@ -231,6 +237,7 @@ public sealed class MonsterElementalAilments
         (target.shownFreezeBuildupStacks, target.shownFreezeBuildupUntil) = (0, 0);
         target.Shattered = Shattered;
         target.shownMask = 0;
+        target.shownVisuals?.Clear();
         target.SentActionSpeed = 0;
         target.WalkFactor = 1;
 
@@ -242,6 +249,7 @@ public sealed class MonsterElementalAilments
         (shownFreezeBuildupStacks, shownFreezeBuildupUntil) = (0, 0);
         Shattered = false;
         shownMask = 0;
+        shownVisuals?.Clear();
         SentActionSpeed = 0;
         WalkFactor = 1;
     }
@@ -597,7 +605,9 @@ public sealed class MonsterElementalAilments
     /// radius (wiki Elemental proliferation), so a weaker one with a wider radius still reaches the enemies beyond a
     /// stronger one's.</summary>
     public IEnumerable<Effect> Spreading(double now) => effects is null || effects.Count == 0 ? [] : effects
-        .Where(e => e.Spread > 0 && e.From <= now && !Expired(e, now));
+        .Where(e => Spreads(e, now));
+
+    bool Spreads(Effect effect, double now) => effect.Spread > 0 && effect.From <= now && !Expired(effect, now);
 
     /// <summary>Proliferation (wiki Elemental proliferation): the strongest spreading ailment of a kind whose radius
     /// reaches this monster affects it at the same effect until that one ends, like an aura; the copy does not spread
@@ -1594,36 +1604,71 @@ public sealed class MonsterElementalAilments
         if (stacks >= limit && oldest >= 0) list.RemoveAt(oldest);
     }
 
-    /// <summary>The buff instance each kind always has on its monster: the top of the range, which
-    /// <see cref="Player.NextBuff"/> never hands out, so a monster's frequent ailment changes take nothing from the
-    /// connection's counter and never meet another buff's instance on the same object.</summary>
+    /// <summary>Stands for each kind's buff in what the Present methods return: whether there was one and is one. Not its
+    /// wire instance, which <see cref="AreaBuffs"/> assigns; no buff is given one of these.</summary>
     public static ushort Instance(Kind kind) => (ushort)(FirstInstance + (int)kind);
     public const ushort FirstInstance = ushort.MaxValue - 2;
 
     /// <summary>The buffs to take off and put on so the client shows what applies at <paramref name="now"/>: a kind
-    /// whose strongest magnitude changed is sent again (the old one removed first, on the same instance); expired effects
-    /// are dropped.</summary>
+    /// is sent again as <see cref="PresentWithSourceAndSpread"/> says; expired effects are dropped.</summary>
     public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude)> Present(double now) =>
-        [.. PresentWithSource(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
+        [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude))];
+
+    /// <summary>The widest proliferation radius in cells of the kind's live ailments on this monster that spread (0: none
+    /// does). The client draws a spreading ailment's buff with its BuffVisuals aura art (EPKFiles2,
+    /// <c>Effects/Spells/supports/aurafy</c>) when the buff is sent as an aura source with this radius.</summary>
+    public int SpreadRadius(Kind kind, double now)
+    {
+        int radius = 0;
+        // Asked for every active kind each AI tick: Spreading's test without its iterator.
+        if (effects is not { } list) return radius;
+        foreach (var e in list)
+            if (e.Kind == kind && Spreads(e, now)) radius = Math.Max(radius, e.Spread);
+        return radius;
+    }
 
     /// <summary><see cref="Present"/>, with the source (<see cref="Effect.Source"/>) of each kind's strongest effect.</summary>
-    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source)> PresentWithSource(double now)
+    public List<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source)> PresentWithSource(double now) =>
+        [.. PresentWithSourceAndSpread(now).Select(c => (c.Kind, c.Removed, c.Added, c.Magnitude, c.Source))];
+
+    /// <summary><see cref="PresentWithSource"/>, with the kind's proliferation radius (<see cref="SpreadRadius"/>). A kind
+    /// is sent again when its strongest magnitude or its radius changes, or when a freeze's shown timer is off; a change
+    /// of source alone is not sent. SpreadOnly: neither the magnitude nor the source changed, so the buff keeps its art.</summary>
+    public IReadOnlyList<(Kind Kind, ushort? Removed, ushort? Added, int Magnitude, uint Source, int Spread, bool SpreadOnly)> PresentWithSourceAndSpread(double now)
     {
         ExpireEffects(now);
         if (spreadChill is not null && Expired(spreadChill, now)) spreadChill = null;
         if (spreadFreeze is not null && Expired(spreadFreeze, now)) spreadFreeze = null;
         if (spreadShock is not null && Expired(spreadShock, now)) spreadShock = null;
-        var changes = new List<(Kind, ushort?, ushort?, int, uint)>();
+        List<(Kind, ushort?, ushort?, int, uint, int, bool)>? changes = null;
         for (var kind = Kind.Chill; kind <= Kind.Shock; kind++)
         {
             int magnitude = (int)Magnitude(kind, now);
-            bool had = TryGetShown(kind, out int old);
-            if (had ? old == magnitude : magnitude == 0) continue;
-            if (magnitude > 0) SetShown(kind, magnitude);
-            else ClearShown(kind);
+            int radius = magnitude > 0 ? SpreadRadius(kind, now) : 0;
+            bool had = TryGetShown(kind, out var old);
+            // Only a freeze is sent with a timer (as MonsterIgnites.BuffUntil): a longer one of the same magnitude keeps it on.
+            double until = kind == Kind.Freeze && magnitude > 0 && Remaining(kind, now) is > 0 and var left
+                ? now + left / expiryRate : double.PositiveInfinity;
+            if (had ? old.Magnitude == magnitude && old.Spread == radius
+                    && !(kind == Kind.Freeze && (old.Rate != expiryRate || TimerOff(old.Until, until, now)))
+                : magnitude == 0) continue;
             uint source = magnitude > 0 ? StrongestSource(kind, now) : 0;
-            changes.Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source));
+            if (magnitude > 0) SetShown(kind, new(magnitude, radius, source, until, expiryRate));
+            else
+            {
+                ClearShown(kind);
+                shownVisuals?.Remove(kind);
+            }
+            (changes ??= []).Add((kind, had ? Instance(kind) : null, magnitude > 0 ? Instance(kind) : null, magnitude, source, radius,
+                had && old.Magnitude == magnitude && old.Source == source));
         }
+        if (changes is null) return [];
         return changes;
     }
+
+    /// <summary>Whether a buff whose timer runs out at <paramref name="shown"/> is due another, its effect lasting until
+    /// <paramref name="until"/>: when it is off by over a second either way, or by less near its end. A source hit again
+    /// and again moves the end each time, so not for every change.</summary>
+    public static bool TimerOff(double shown, double until, double now) =>
+        Math.Abs(until - shown) > (Math.Min(shown, until) - now < 1 ? .25 : 1);
 }
