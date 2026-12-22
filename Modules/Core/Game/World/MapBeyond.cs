@@ -294,16 +294,28 @@ public static partial class MapBeyond
         try
         {
             if (area.State is not { Active: true } || player.Closed || player.LeavingArea) return;
+            int versionBefore = area.State.PortalsVersion;
             bool changed = false;
-            if (IsMonsterRunner(player))
-                changed = await Step(player, area, Math.Clamp(seconds, 0, 1));
-            if (changed)
+            bool kept = false;
+            try
             {
-                Keep(player, area);
-                foreach (var member in Members(player)) await Present(member, area);
+                if (IsMonsterRunner(player))
+                    changed = await Step(player, area, Math.Clamp(seconds, 0, 1));
+                if (changed)
+                {
+                    Keep(player, area);
+                    kept = true;
+                    foreach (var member in Members(player)) await Present(member, area);
+                }
+                else
+                    await Present(player, area);
             }
-            else
-                await Present(player, area);
+            finally
+            {
+                // Persist partial mutations if Step incremented PortalsVersion before throwing.
+                if (!kept && area.State.PortalsVersion != versionBefore)
+                    Keep(player, area);
+            }
         }
         finally { area.Gate.Release(); }
     }
