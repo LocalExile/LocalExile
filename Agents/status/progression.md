@@ -33,6 +33,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive tree jewel sockets, percentage attribute mods, The Adorned and Split Personality's allocated paths,
   including nested clusters (tree art check pending).
   Docs: [15](../docs/protocol/15-progression.md) §2a, [unique jewels](../docs/game/unique-jewels.md).
+  Local mod support: the PassiveJewels1 (inventory 23) width follows appended `PassiveJewelSlots` rows (up to 255),
+  and `PassiveTree` reads `PassiveJewelSlots` from `client.db`.
 - Cluster jewels: a new one has its theme, passive count and sockets, its small passives grant the theme and its
   notables roll for it; the seven single-keystone smalls' keystones, nesting (including smaller clusters in larger
   sockets), unidentified/empty-jewel refusal, block bases, refund-point sync, Refund Subtree on removal (a refund
