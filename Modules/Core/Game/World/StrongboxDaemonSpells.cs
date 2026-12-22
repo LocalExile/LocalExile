@@ -453,7 +453,11 @@ public static partial class MapStrongboxes
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
     {
         foreach (var player in PlayersNear(source, at, radius).ToArray())
-            await HitPlayer(source.Instance, player, type, packet);
+        {
+            try { await HitPlayer(source.Instance, player, type, packet); }
+            catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon hit on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+        }
     }
 
     static async Task HitPlayer(InstanceState? instance, Player player, DamageType type, DamagePacket packet)
@@ -478,20 +482,25 @@ public static partial class MapStrongboxes
     {
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
-            double duration, after;
-            using (ProjectileMutation(player, advance: false))
+            try
             {
                 if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
-                var stats = CharacterPlayerStats(player);
-                double now = AreaTime(player);
-                var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
-                duration = seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault);
-                ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
-                after = player.ElementalAilments.Magnitude(kind, now);
+                double duration, after;
+                using (ProjectileMutation(player, advance: false))
+                {
+                    if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
+                    var stats = CharacterPlayerStats(player);
+                    double now = AreaTime(player);
+                    var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+                    duration = seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault);
+                    ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
+                    after = player.ElementalAilments.Magnitude(kind, now);
+                }
+                Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
+                    (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
             }
-            Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
-                (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
+            catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon {kind} on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
 
@@ -502,12 +511,17 @@ public static partial class MapStrongboxes
     {
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
-            if (player.Immune || InGracePeriod(player)) continue;
-            double casterMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-            var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
-                .ToDictionary(p => p.Key, p => p.Value);
-            if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
-            await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds, endsOnDeath: false, casterMore: casterMore);
+            try
+            {
+                if (player.Immune || InGracePeriod(player)) continue;
+                double casterMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+                var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
+                    .ToDictionary(p => p.Key, p => p.Value);
+                if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
+                await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds, endsOnDeath: false, casterMore: casterMore);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon {curse.Name} curse on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
 
