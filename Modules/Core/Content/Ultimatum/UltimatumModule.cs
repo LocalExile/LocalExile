@@ -51,7 +51,8 @@ public sealed partial class UltimatumModule : IModule
     {
         public readonly SemaphoreSlim Gate = new(1);
         public readonly object Checkpoint = new();
-        public readonly InstanceState? Home = home;
+        readonly WeakReference<InstanceState>? homeRef = home is null ? null : new(home);
+        public InstanceState? Home => homeRef is not null && homeRef.TryGetTarget(out var instance) ? instance : null;
         public volatile bool Dirty;
         public bool Retired;
         public readonly UltimatumRun Run = run;
@@ -856,6 +857,7 @@ public sealed partial class UltimatumModule : IModule
         if ((live.Home ?? p.Instance) is not { } instance) return null;
         string owner = CharacterName(p);
         List<Item> rewards = [];
+        string? withdrawalId = null;
         lock (live.Checkpoint)
         {
             if (live.Retired) return null;
@@ -863,16 +865,15 @@ public sealed partial class UltimatumModule : IModule
             if (live.Party.Withdraw(owner) is not { } savedRewards) return null;
             if (!live.Party.Any) live.Run.Claim();
             rewards = [.. savedRewards.Select(saved => CharacterSaves.FromSaved(saved, ItemsFor(p)))];
+            // Persist the withdrawal record atomically with withdrawing the party: a reload between the two would
+            // otherwise restore the party without the rewards record and lose them.
+            if (rewards.Count > 0) withdrawalId = AddPendingWithdrawal(instance, owner, rewards);
+            live.CheckpointVersion++;
+            live.Dirty = true;
         }
-        // Persist the withdrawal and its recoverable ground batch before any hook in Ground.Add can retire/reload
-        // this encounter. Claiming the unique key before placing stops a replacement module from replaying the same
-        // items; if retirement interrupts the loop, only the unplaced suffix is re-persisted under a fresh key.
-        string? withdrawalId = rewards.Count > 0 ? AddPendingWithdrawal(instance, owner, rewards) : null;
-        if (!Keep(p, live))
-        {
-            if (withdrawalId is not null) RemovePendingWithdrawal(instance, withdrawalId);
-            return null;
-        }
+        // Persist the withdrawal before any hook in Ground.Add can retire/reload this encounter. If Keep rejects the
+        // snapshot because the module retired, leave the record for the replacement module to reconcile and place once.
+        if (!Keep(p, live)) return null;
         if (withdrawalId is not null) RemovePendingWithdrawal(instance, withdrawalId);
         var created = new List<(uint Id, WorldItemObject Ground)>();
         int processed = 0;

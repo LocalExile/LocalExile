@@ -98,9 +98,9 @@ public sealed partial class UltimatumModule
     {
         if ((live.Home ?? p.Instance) is not { } instance) return false;
         bool release = false;
-        foreach (string key in instance.ContentState.Keys
-                     .Where(k => k.StartsWith(DeferredDropKeyPrefix, StringComparison.Ordinal)).ToArray())
+        foreach (var (key, _) in instance.ContentState)
         {
+            if (!key.StartsWith(DeferredDropKeyPrefix, StringComparison.Ordinal)) continue;
             if (live.Retired) break;
             if (!instance.ContentState.TryRemove(key, out string? text)) continue;
             DeferredDrop? record;
@@ -131,16 +131,16 @@ public sealed partial class UltimatumModule
 
     static List<(string Key, PendingWithdrawal Record)> ReadPendingWithdrawals(InstanceState instance)
     {
-        var result = new List<(string, PendingWithdrawal)>();
-        foreach (var (key, text) in instance.ContentState.ToArray())
+        List<(string, PendingWithdrawal)>? result = null;
+        foreach (var (key, text) in instance.ContentState)
         {
             if (!key.StartsWith(PendingWithdrawalKeyPrefix, StringComparison.Ordinal)) continue;
             PendingWithdrawal? record;
             try { record = JsonSerializer.Deserialize<PendingWithdrawal>(text); }
             catch (JsonException) { record = null; }
-            if (record is not null) result.Add((key, record));
+            if (record is not null) (result ??= []).Add((key, record));
         }
-        return result;
+        return result ?? [];
     }
 
     static void RemovePendingWithdrawal(InstanceState instance, string id) =>
@@ -169,6 +169,12 @@ public sealed partial class UltimatumModule
         foreach (var (key, record) in ReadPendingWithdrawals(instance))
         {
             if (live.Retired) return;
+            // Leave an absent owner's personal reward record queued until they return instead of assigning their
+            // shared:false ground items to the unrelated tick driver.
+            var target = string.Equals(record.Owner, CharacterName(p), StringComparison.Ordinal) ? p
+                : instance.PlayersSnapshot.FirstOrDefault(peer => string.Equals(CharacterName(peer), record.Owner, StringComparison.Ordinal)
+                    && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, instance));
+            if (target is null) continue;
             // Claim one record at a time. If retirement interrupts it, the unplaced suffix is re-persisted under a fresh
             // key so the replacement module places the rest exactly once.
             if (!instance.ContentState.TryRemove(key, out _)) continue;
@@ -177,8 +183,6 @@ public sealed partial class UltimatumModule
                 RequeuePendingWithdrawal(instance, record, 0);
                 return;
             }
-            var target = string.Equals(record.Owner, CharacterName(p), StringComparison.Ordinal) ? p
-                : instance.PlayersSnapshot.FirstOrDefault(peer => string.Equals(CharacterName(peer), record.Owner, StringComparison.Ordinal)) ?? p;
             int placed = 0;
             try
             {
