@@ -741,6 +741,7 @@ public static partial class Game
         async Task RunLater()
         {
             bool handedOff = false;
+            bool cleared = false;
             try
             {
                 long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -751,7 +752,12 @@ public static partial class Game
                     Func<Task> work;
                     lock (later)
                     {
-                        if (!later.TryPeek(out var next)) return;
+                        if (!later.TryPeek(out var next))
+                        {
+                            laterScheduled = false;
+                            cleared = true;
+                            return;
+                        }
                         if (Volatile.Read(ref queuedOutputIntents) > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
                             break;
                         if (ran > 0 && Player.Frames.Running
@@ -773,14 +779,19 @@ public static partial class Game
                 }
                 lock (later)
                 {
-                    if (later.Count == 0 || !Active) return;
+                    if (later.Count == 0 || !Active)
+                    {
+                        laterScheduled = false;
+                        cleared = true;
+                        return;
+                    }
                     handedOff = true;
                 }
                 Write(RunLater, keepsWorldGroup: true);
             }
             finally
             {
-                if (!handedOff)
+                if (!handedOff && !cleared)
                     lock (later) laterScheduled = false;
             }
         }
