@@ -1383,7 +1383,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The Unhinged hit-kill decision captured at the lethal Life mutation, bound to the client that accepted the hit.
     // Kept on this exact monster instance until the kill publication consumes it.
     public UnhingedHitKillReceipt? UnhingedHitKill;
-    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse);
+    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse)
+    {
+        /// <summary>The corpse is destroyed if the kill turns out to be an ignited enemy's: the killing hit's own ignite
+        /// lands after this decision.</summary>
+        public bool DestroyIfIgnited { get; init; }
+    }
 
     // A warcry's Howl of the Wolf already rerolled this corpse's loot: one reroll per corpse, like another use of it.
     // Owned by the area's frame.

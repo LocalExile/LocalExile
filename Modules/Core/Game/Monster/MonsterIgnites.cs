@@ -345,9 +345,9 @@ public static partial class Game
             player: player, usingOffHand: sourceWeapon.OffHand), playerStats, null, spell: false, "main_hand");
     }
 
-    // Called under the combat lock at an accepted hit that dealt fire damage and left the monster alive: the hit's ignite
-    // (MonsterIgnites.TryApply, its duration less by the target's base_self_ignite_duration_-%), and the packets of the
-    // monster's ignited buff, or null when it did not ignite.
+    // Called under the combat lock at an accepted hit that dealt fire damage, a killing one included (a shattered
+    // monster's is kill credit alone): the hit's ignite (MonsterIgnites.TryApply, its duration less by the target's
+    // base_self_ignite_duration_-%), and the packets of the monster's ignited buff, or null when it did not ignite.
     public static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool playerIgnite = true) =>
         IgniteOnHitLocked(player, id, target, settings, critical, now, default(AttackAilmentGains), playerIgnite);
@@ -391,13 +391,25 @@ public static partial class Game
     static bool CannotBeIgnited(MonsterModEffects e) =>
         PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => e[key]);
 
-    // A lethal hit never puts its ignite on the monster (there is nothing left to burn), but one that would have ignited it
-    // killed an ignited enemy ("Ignited Enemies you Kill Explode"). No on-ignite effect runs for it.
+    // A lethal hit still ignites the monster, as any hit does: the corpse keeps the ignite (the next burn tick moves it to
+    // MonsterIgnites' corpse list and marks DiedBurning), so it proliferates from the corpse, the kill counts as an ignited
+    // enemy's ("Ignited Enemies you Kill Explode") and the on-ignite effects run.
     static void KillIgnitedLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool critical, double now,
         bool playerIgnite = true, IReadOnlyDictionary<uint, int>? playerStats = null,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool? cursedBeforeHit = null)
     {
         if (target.Invulnerable || target.Ignites.DiedBurning) return;
+        IgniteOnHitLocked(player, MonsterIdOf(player, target), target, settings, critical, now, default, out _,
+            playerIgnite, ownIgnite: playerIgnite, playerStats, skillStats, cursedBeforeHit);
+    }
+
+    // A killing hit that shattered its monster leaves no corpse to burn or spread from, but an ignite it would have
+    // inflicted still makes it an ignited kill (MonsterIgnites.DiedBurning: KillRecovery, KillExplosions).
+    static void CreditShatteredIgniteLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings,
+        bool critical, double now, bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
+    {
+        if (target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
@@ -410,10 +422,15 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool ailmentOwned = true)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true, bool spreadsOnKill = true)
     {
         igniteDps = 0;
         if (target.Invulnerable) return null;
+        if (target.Ailments.Shattered)
+        {
+            CreditShatteredIgniteLocked(player, target, settings, critical, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+            return null;
+        }
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
@@ -426,6 +443,8 @@ public static partial class Game
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         bool igniteCrit = critical && !settings.NeverFromCrit;
+        bool killed = target.Dead || target.Life == 0;
+        double burning = killed ? target.Ignites.StrongestDamagePerSecond(now) : 0;
         if (!target.Ignites.TryApply(settings, critical, now,
                 AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
@@ -443,6 +462,10 @@ public static partial class Game
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
+        // The kill already spread what the monster burned with (ShockOnKillLocked): the killing hit's own ignite if stronger.
+        // spreadsOnKill false: a minion's hit, whose kill spreads nothing.
+        if (killed && spreadsOnKill && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
+            IgniteOnKillProliferateLocked(player, target, playerStats ?? StatSourceValues(player), now, ownAilment: ailmentOwned);
         if (playerIgnite && target.Hostile)
         {
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
