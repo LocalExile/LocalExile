@@ -23,6 +23,7 @@ public static partial class Game
         public required IReadOnlyList<InventoryItem> MainRow, OffRow;
         public required bool[] MainInactive, OffInactive;
         public required Dictionary<uint, int> MainLocal, OffLocal;
+        internal IReadOnlyDictionary<uint, int>? MainLocalReadOnly, OffLocalReadOnly;
         public required uint PlayerLife, PlayerMaxLife;
         public int ReservedLife;
         public required bool EnergyShieldRecharging;
@@ -79,7 +80,10 @@ public static partial class Game
 
     /// <summary>Game_STAT_SNAPSHOT_VERIFY=1 (or a test): a reused result is also computed again and compared.</summary>
     public static bool VerifyStatSnapshotTail = Environment.GetEnvironmentVariable("Game_STAT_SNAPSHOT_VERIFY") == "1";
-    // Reads the tail's inputs. Called where the tail starts, after the head; stats is the head's (not copied).
+    static readonly Dictionary<uint, int> EmptyLocalStats = [];
+
+    // Standalone/compatibility helper that reads the tail's inputs after the head (stats is not copied);
+    // the hot frame pipeline uses PlayerTailInputs in PlayerStatSteps.cs.
     public static StatSnapshotTailInputs ReadStatSnapshotTailInputs(Player player, StatMap stats,
         Dictionary<uint, int> mainLocal, Dictionary<uint, int> offLocal,
         double lifeRegenerationToEnergyShield, bool moving)
@@ -100,7 +104,7 @@ public static partial class Game
             Stats = stats, Pools = evasion == pools.Evasion ? pools : pools with { Evasion = evasion },
             Skills = SkillsFor(player), Items = ItemsFor(player), ClassRow = player.Character.ClassRow,
             MainRow = mainRow, OffRow = offRow,
-            MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
+            MainInactive = InactiveFlags(player, mainRow), OffInactive = InactiveFlags(player, offRow),
             MainLocal = mainLocal, OffLocal = offLocal,
             PlayerLife = player.PlayerLife, PlayerMaxLife = player.PlayerMaxLife,
             ReservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
@@ -122,24 +126,50 @@ public static partial class Game
         };
     }
 
+    static bool[] InactiveFlags(Player player, IReadOnlyList<InventoryItem> row)
+    {
+        if (row.Count == 0) return [];
+        var flags = new bool[row.Count];
+        for (int i = 0; i < row.Count; i++) flags[i] = IsInactive(player, row[i].Id);
+        return flags;
+    }
+
     // The tail: reads only inputs (and the game data). Changes inputs.Stats in place and returns it.
     static StatMap ComputeStatSnapshotTail(StatSnapshotTailInputs inputs, StatSnapshotStage stage)
     {
         var stats = inputs.Stats;
         var pools = inputs.Pools;
-        var mainLocal = inputs.MainLocal;
-        var offLocal = inputs.OffLocal;
+        IReadOnlyDictionary<uint, int> mainLocal = inputs.MainLocalReadOnly ?? inputs.MainLocal;
+        IReadOnlyDictionary<uint, int> offLocal = inputs.OffLocalReadOnly ?? inputs.OffLocal;
         int Get(uint k) => stats.GetValueOrDefault(k);
-        (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
-        (Item Item, ItemCatalog.BaseType? Type)? AttackOffHand() =>
-            OffHandForAttack(ActiveMainHand(), ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items), inputs.Items);
-        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true, level: pools.Level)
+        var activeMainHand = ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
+        var attackOffHand = OffHandForAttack(activeMainHand, ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items), inputs.Items);
+        (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => activeMainHand;
+        (Item Item, ItemCatalog.BaseType? Type)? AttackOffHand() => attackOffHand;
+        SkillCatalog.Unarmed? cachedMainWeapon = null;
+        SkillCatalog.Unarmed? cachedOffWeapon = null;
+        bool offWeaponComputed = false;
+        SkillCatalog.Unarmed WeaponFor() => cachedMainWeapon ??= WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, activeMainHand, mainHand: true, level: pools.Level)
             ?? inputs.Skills.UnarmedFor(inputs.ClassRow);
-        SkillCatalog.Unarmed? OffhandWeaponFor() =>
-            ActiveMainHand()?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null
-                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, AttackOffHand(), offHand: true, level: pools.Level) : null;
-        WeaponProfile Profile() => WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
-            () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
+        SkillCatalog.Unarmed? OffhandWeaponFor()
+        {
+            if (offWeaponComputed) return cachedOffWeapon;
+            offWeaponComputed = true;
+            return cachedOffWeapon = activeMainHand?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null
+                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, attackOffHand, offHand: true, level: pools.Level) : null;
+        }
+        bool profileComputed = false;
+        WeaponProfile cachedProfile = default;
+        WeaponProfile Profile()
+        {
+            if (!profileComputed)
+            {
+                profileComputed = true;
+                cachedProfile = WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
+                    () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
+            }
+            return cachedProfile;
+        }
         bool MeleeAttack() => Profile().Melee;
         bool OnLowLife(IReadOnlyDictionary<uint, int> player) => CriticalOnLowLife(inputs.PlayerLife, inputs.PlayerMaxLife, player);
         int AttackMultiplier(IReadOnlyDictionary<uint, int> player) =>

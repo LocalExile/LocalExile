@@ -633,6 +633,19 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
+    /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
+    /// <see cref="TemporarilyAllied"/> changes.</summary>
+    public void SetTemporaryAllyUntil(double until)
+    {
+        bool wasAllied = TemporarilyAllied;
+        TemporaryAllyUntil = until;
+        if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
+    }
+
     bool scripted;
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
     public bool Scripted { get => scripted; init => scripted = value; }
@@ -652,14 +665,29 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void SetCombatMode(bool hostile, bool isScripted, IReadOnlyList<MonsterKitSkill>? nextKit = null,
         MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
     {
+        bool teamChanged = originallyHostile != hostile;
         originallyHostile = hostile;
         scripted = isScripted;
         if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
         else if (attack is not null) Attack = attack;
+        if (teamChanged && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
-    public bool NonBlocking { get; set; }
+    public bool NonBlocking
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Player-allied minion carrying Positioned +0x1e0 bit 15 (0x8000): players pass through it while hostile
     /// monsters and other minions still collide with it (0x141e65ae0, 0x141e36100).</summary>
     public bool AlliedMinion { get; init; }
@@ -1246,7 +1274,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // A projectile or aura can query the new position before the next movement pass.
     void Placed((int X, int Y) at)
     {
-        if (binding is { } current && life > 0)
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        if (life > 0)
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
     }
     public int AggroRange => aggroRange;

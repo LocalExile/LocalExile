@@ -439,6 +439,10 @@ public static partial class Game
             m.Attack?.Range ?? double.PositiveInfinity, !blockedShot && m.Attack?.Ranged == true);
     }
 
+    [ThreadStatic] static HashSet<uint>? t_surroundAsking;
+    [ThreadStatic] static List<(int X, int Y, int Size)>? t_surroundOccupied;
+    [ThreadStatic] static List<MonsterSurround.Asker>? t_surroundAskers;
+
     /// <summary>After the monster loop: decoy chases, surround slots, and the MoveLeg orders for the askers.</summary>
     static void PlanMonsterSurround(Player player, MonsterAiPlan plan, MonsterAiCadence cadence, double now,
         (int X, int Y) playerAt, Player.MonsterBlockerFrame blockers,
@@ -454,12 +458,28 @@ public static partial class Game
             PlanDecoyChasesLocked(player, cadence, plan, now, decoyChasers, blockers.Bodies, (px, py), Standable);
         if (askers is not { Count: > 0 }) return;
         // Every other living body near the player keeps its place: the chasers' cells go around it.
-        var asking = askers.Select(a => a.Asker.Id).ToHashSet();
-        var occupied = blockers.Bodies.Where(b => !asking.Contains(b.Id)
-            && Math.Max(Math.Abs(b.X - px), Math.Abs(b.Y - py)) < 64).Select(b => (b.X, b.Y, b.Size));
+        var asking = t_surroundAsking ??= [];
+        asking.Clear();
+        var askerList = t_surroundAskers ??= [];
+        askerList.Clear();
+        for (int i = 0; i < askers.Count; i++)
+        {
+            var a = askers[i].Asker;
+            asking.Add(a.Id);
+            askerList.Add(a);
+        }
+        var occupied = t_surroundOccupied ??= [];
+        occupied.Clear();
+        var bodies = blockers.Bodies;
+        for (int i = 0; i < bodies.Count; i++)
+        {
+            var b = bodies[i];
+            if (!asking.Contains(b.Id) && Math.Max(Math.Abs(b.X - px), Math.Abs(b.Y - py)) < 64)
+                occupied.Add((b.X, b.Y, b.Size));
+        }
         long surroundAt = System.Diagnostics.Stopwatch.GetTimestamp();
         long allocationAt = GC.GetAllocatedBytesForCurrentThread();
-        var slots = MonsterSurround.Assign(askers.Select(a => a.Asker), (px, py), occupied, Standable);
+        var slots = MonsterSurround.Assign(askerList, (px, py), occupied, Standable);
         player.Connection.Performance.Elapsed(LatencyPhase.Surround, surroundAt);
         player.Connection.Performance.SurroundAllocation(GC.GetAllocatedBytesForCurrentThread() - allocationAt);
         foreach (var (asker, m, d) in askers)

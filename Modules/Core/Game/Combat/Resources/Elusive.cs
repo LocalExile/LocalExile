@@ -14,6 +14,9 @@ public sealed class ElusiveState
     public double Started, CarriedAge, Initial, Rate = 20, Minimum, RisingSeconds;
     public ushort Buff;
     public ElusiveGrant Grant;
+    public bool LastDisplayedActive;
+    public int LastDisplayedPercent = int.MinValue;
+    public GameArea? LastDisplayedArea;
     public readonly HashSet<ushort> Retired = [];
     public double Age(double now) => CarriedAge + Math.Max(0, now - Started);
     public double Effect(double now)
@@ -196,6 +199,7 @@ public static partial class Game
         state.RisingSeconds = Math.Max(0, input.RisingMs) / 1000d;
         state.Minimum = ResolveElusiveMinimum(input.Minimum, input.RemovalChanceThresholdPct,
             state.Initial + state.Rate * state.RisingSeconds, rng);
+        state.LastDisplayedPercent = int.MinValue;
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
@@ -304,6 +308,7 @@ public static partial class Game
         state.RisingSeconds = Math.Max(0, risingMs) / 1000d;
         state.Minimum = ResolveElusiveMinimum(minimum, removalThreshold,
             state.Initial + state.Rate * state.RisingSeconds, AreaRng(player));
+        state.LastDisplayedPercent = int.MinValue;
         player.ElusiveUntil = now + state.Remaining(now);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
@@ -314,7 +319,13 @@ public static partial class Game
     internal static void ClearElusiveLocked(Player player)
     {
         player.ElusiveUntil = 0;
-        if (Elusives.TryGetValue(player, out var state)) state.Clear();
+        if (Elusives.TryGetValue(player, out var state))
+        {
+            state.Clear();
+            state.LastDisplayedActive = false;
+            state.LastDisplayedPercent = int.MinValue;
+            state.LastDisplayedArea = null;
+        }
         player.Area.Buffs.Clear(player.Id, ElusiveBuffRow, player.Id);
         MarkPlayerStats(player, PlayerStatStep.Sources);
         SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
@@ -328,6 +339,7 @@ public static partial class Game
     public static void RestoreElusive(Player player, CarriedElusive value, double at)
     {
         var state = ElusiveOf(player); state.Clear(); state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch;
+        state.LastDisplayedActive = false; state.LastDisplayedPercent = int.MinValue; state.LastDisplayedArea = null;
         state.Source = value.Source; state.Started = at; state.CarriedAge = value.Age;
         state.NightbladeMultiplier = value.NightbladeMultiplier;
         state.FromWitheringStep = value.FromWitheringStep;
@@ -339,7 +351,9 @@ public static partial class Game
     {
         player.ElusiveUntil = 0;
         if (!Elusives.TryGetValue(player, out var state)) return;
-        state.Clear(); foreach (ushort b in state.Retired) player.RetiredResourceBuffs.Add((player.Id, b)); state.Retired.Clear();
+        state.Clear();
+        state.LastDisplayedActive = false; state.LastDisplayedPercent = int.MinValue; state.LastDisplayedArea = null;
+        foreach (ushort b in state.Retired) player.RetiredResourceBuffs.Add((player.Id, b)); state.Retired.Clear();
         SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.ElusiveActive) | (1UL << (int)SkillDynamicKey.NightbladeElusive));
     }
     public static Task SendElusive(Player player) =>
@@ -349,9 +363,28 @@ public static partial class Game
         var state = ElusiveOf(player);
         state.Retired.Clear();
         double now = ResourceEffectsTime(player);
-        if (ElusiveFactor(player) <= 0) player.Area.Buffs.Clear(player.Id, ElusiveBuffRow, player.Id);
-        else player.Area.Buffs.Keep(player.Id, new(ElusiveBuffRow, player.Id, U68: Buff.Seconds(state.Remaining(now)),
-            U82: unchecked((ushort)(ElusiveDisplayPercent(player) - 100))));
+        if (ElusiveFactor(player) <= 0)
+        {
+            if (state.LastDisplayedActive || state.LastDisplayedArea is null || !ReferenceEquals(state.LastDisplayedArea, player.Area))
+            {
+                state.LastDisplayedActive = false;
+                state.LastDisplayedPercent = int.MinValue;
+                state.LastDisplayedArea = player.Area;
+                player.Area.Buffs.Clear(player.Id, ElusiveBuffRow, player.Id);
+            }
+        }
+        else
+        {
+            int pct = ElusiveDisplayPercent(player);
+            if (!state.LastDisplayedActive || state.LastDisplayedPercent != pct || !ReferenceEquals(state.LastDisplayedArea, player.Area))
+            {
+                state.LastDisplayedActive = true;
+                state.LastDisplayedPercent = pct;
+                state.LastDisplayedArea = player.Area;
+                player.Area.Buffs.Keep(player.Id, new(ElusiveBuffRow, player.Id, U68: Buff.Seconds(state.Remaining(now)),
+                    U82: unchecked((ushort)(pct - 100))));
+            }
+        }
         return null;
     }
 }

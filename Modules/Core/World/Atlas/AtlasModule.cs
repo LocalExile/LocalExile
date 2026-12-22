@@ -193,6 +193,7 @@ public sealed class AtlasModule : IModule
         public void Dispose()
         {
             EldritchInfluence.PersistAllActive();
+            MavenWitnessing.ClearTables();
             ValdoMaps.ClearTables();
             VoidbornReliquary.ClearTables();
         }

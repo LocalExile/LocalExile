@@ -161,6 +161,7 @@ public static partial class Game
         Stat.MeleeKnockback, Stat.StrikeSkillsKnockbackOnMeleeHit,
         Stat.CriticalStrikesAlwaysKnockbackShockedEnemies,
         Stat.KeystoneBarbedTips,
+        Stat.UniqueChinSolCloseRangeKnockback,
     ];
 
     static readonly uint[] HitSummonStats =
