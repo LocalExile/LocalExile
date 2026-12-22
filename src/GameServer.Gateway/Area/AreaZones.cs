@@ -225,6 +225,7 @@ public sealed class AreaZones(AreaGrid grid)
         added = false;
         zoneSnapshot.Clear();
         zoneSnapshot.AddRange(zones);
+        bool completed = false;
         try
         {
             for (int zi = 0; zi < zoneSnapshot.Count; zi++)
@@ -273,11 +274,13 @@ public sealed class AreaZones(AreaGrid grid)
                     }
                 }
             }
+            completed = true;
         }
         finally
         {
             zoneSnapshot.Clear();
             ClearDirty();
+            if (!completed) added = true;
         }
     }
 

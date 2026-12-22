@@ -365,6 +365,7 @@ public static partial class Game
         {
             ClearRavenousLocked(player);
             RemovePlayerCursesLocked(player, allOwned: true);
+            player.Area.Zones.Invalidate();
         }
         player.Area.Buffs.Clear(player.Id, LuckyArcBuffRow, player.Id);
         if (player.ProjectileRuntime is ProjectileSession projectiles)
@@ -3128,6 +3129,8 @@ public static partial class Game
         player.AuraDeathHandled = false;
         player.BossRecoveryHandled = false;
         player.PlayerMana = (uint)UnreservedMana(player);
+        using (ProjectileMutation(player, advance: false))
+            player.Area.Zones.Invalidate();
     }
 
     /// <summary>Safe fallback destination when an Atlas map parent instance has expired (never creates a free map).</summary>

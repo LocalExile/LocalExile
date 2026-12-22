@@ -184,6 +184,20 @@ static class LegionStasis
     public static uint[] RebindReleased(Player player, uint[] ids) => !FightersByArea.TryGetValue(player.Area, out var fighters) ? ids
         : [.. ids.Select(id => fighters.FirstOrDefault(p => p.Value.OriginalId == id || p.Key == id).Key is uint found and not 0 ? found : id)];
 
+    static void PublishMaximumLife(Player player, uint id, SpawnedMonster monster)
+    {
+        int life = (int)Math.Min(int.MaxValue, monster.MaxLife);
+        player.Area.Stats.Set(id, Stat.MaximumLife, life);
+        if (player.Instance?.World.MonsterOrigins is { } origins && origins.TryGetValue(id, out var origin))
+            origins[id] = origin with
+            {
+                Object = origin.Object with
+                {
+                    Stats = [.. (origin.Object.Stats ?? []).Where(s => s.Key != Stat.MaximumLife), (Stat.MaximumLife, life)],
+                },
+            };
+    }
+
     public static void ScaleFrozen(Player player, uint id, SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats, bool refill = true)
     {
         var previous = monster.EncounterStats;
@@ -197,11 +211,7 @@ static class LegionStasis
         }
         monster.MaxLife = (uint)Math.Clamp((long)monster.MaxLife * after / Math.Max(1, before), 1, uint.MaxValue);
         monster.Life = refill ? monster.MaxLife : (uint)Math.Min(monster.MaxLife, (long)monster.Life * after / Math.Max(1, before));
-        int life = (int)Math.Min(int.MaxValue, monster.MaxLife);
-        player.Area.Stats.Set(id, Stat.MaximumLife, life);
-        if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-            player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with
-                { Stats = [.. (origin.Object.Stats ?? []).Where(s => s.Key != Stat.MaximumLife), (Stat.MaximumLife, life)] } };
+        PublishMaximumLife(player, id, monster);
     }
 
     public static Fighter? FighterOf(Player player, uint id, bool remove)
@@ -582,6 +592,7 @@ static class LegionStasis
                     {
                         spawned.MaxLife = (uint)Math.Clamp(Math.Round(spawned.MaxLife * mult), 1, uint.MaxValue);
                         spawned.Life = spawned.MaxLife;
+                        PublishMaximumLife(player, id, spawned);
                     }
                 }
                 ushort buff = await Freeze(player, id, variety.Id, TimeLockVisual(plan.Factions[e.Faction].Id), frozenStats);
