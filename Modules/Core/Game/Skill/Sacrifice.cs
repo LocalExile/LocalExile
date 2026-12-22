@@ -89,12 +89,23 @@ static partial class Game
         internal bool Triggered => triggered;
         internal int CapturedAddedChaos => added.GetValueOrDefault();
         internal bool Current => OwnerCurrent
-            && (!needsSources || sources.Length > 0 && sources.All(source =>
-                ItemsOf(caster).SocketedGemPlaces().Any(p => p.ItemId == source.Host && p.Socket == source.Socket
-                    && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), source.Identity))))
+            && SourcesCurrent()
             && SupportsCurrent()
             && GemSkillEffects(caster).Any(g => g.Id == skill && g.Effect == effect && g.Gem == gem)
             && GemSkillInstanceDisabled(caster, effect, skill, triggered: triggered) is null;
+
+        bool SourcesCurrent()
+        {
+            if (!needsSources) return true;
+            if (sources.Length == 0) return false;
+
+            var places = ItemsOf(caster).SocketedGemPlaces();
+            foreach (var source in sources)
+                if (!places.Any(p => p.ItemId == source.Host && p.Socket == source.Socket
+                    && ReferenceEquals(PlayerInventories.GemIdentity(p.Gem), source.Identity)))
+                    return false;
+            return true;
+        }
 
         bool SupportsCurrent()
         {
