@@ -114,12 +114,16 @@ public static partial class Game
                 var cost = FlaskCharges.Of(native, local, GetCharges);
                 if (flask.Item.Charges < cost.ChargesPerUse) continue;
                 bool accepted = false;
-                var paid = inventory.Change(PlayerInventories.Flask, flask.Id, item =>
+                bool decayed = false;
+                var paid = inventory.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item =>
                 {
                     if (Flasks.Spend(item, cost) is not { } next) return item;
                     accepted = true;
-                    return DecayFlaskEnchantment(next, catalog);
+                    var used = DecayFlaskEnchantment(next, catalog);
+                    decayed = !ReferenceEquals(used, next);
+                    return used;
                 });
+                if (decayed) inventory.SaveUnsaved();
                 if (!accepted || paid is null) continue;
                 spent.Add(paid);
                 QueueWrithingWorms(player, worms, now, minion.Monster.Walk.Position(now));

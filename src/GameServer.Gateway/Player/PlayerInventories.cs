@@ -111,6 +111,7 @@ public sealed partial class PlayerInventories
     CharacterSaves.OpeningTutorial? newTutorial;
     private bool _stale;  // dropped after a failed save: the database has the items as they are
     private bool _unsaved;  // ChangeUnsaved changed something the database doesn't have yet
+    private bool _unsavedContent;  // ... and it was more than flask charges or within-level gem experience
     // Items offered to an NPC while the sell window is open (id → its cell in the offer). As in 3.29 an offered item stays
     // in its inventory cell, a greyed imprint that keeps its size and collision, until the sale ends: nothing can take its
     // cell, so a cancel always puts every item back where it was. In memory only: a sale that ends any other way (a
@@ -153,7 +154,8 @@ public sealed partial class PlayerInventories
     long _equipmentSnapshotMutation = -1;
 
     /// <summary>How many saved changes the items had (each Persist): a reader that saw the count sees whether they changed.
-    /// Unsaved gem experience is not counted.</summary>
+    /// Flask charges and within-level gem experience changed by <see cref="ChangeUnsaved"/> are not counted, not even when
+    /// <see cref="SaveUnsaved()"/> writes them: no stat or skill reads them.</summary>
     public long Changes => Interlocked.Read(ref _changes);
 
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
@@ -199,9 +201,9 @@ public sealed partial class PlayerInventories
         Interlocked.Increment(ref _gemLayout);
     }
 
-    void Persist(bool saveWeaponSet = false)
+    void Persist(bool saveWeaponSet = false, bool contentChanged = true)
     {
-        Interlocked.Increment(ref _changes);
+        if (contentChanged) Interlocked.Increment(ref _changes);
         Interlocked.Increment(ref _mutations);
         RefreshGemHosts(saveWeaponSet);
         if (_owner is not { } owner) return;
@@ -222,7 +224,9 @@ public sealed partial class PlayerInventories
             byte weaponSet;
             lock (_lock)
             {
-                _unsaved = false;   // this copy has it (a rollback drops the whole object)
+                // A content change that landed after SaveUnsaved looked is in this copy too: readers must see it.
+                if (_unsavedContent && !contentChanged) Interlocked.Increment(ref _changes);
+                _unsaved = _unsavedContent = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
                     kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
                 weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods);
@@ -929,9 +933,15 @@ public sealed partial class PlayerInventories
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items))
                     foreach (var item in items) snapshot[at++] = (row, item);
-            _equipmentSnapshot = snapshot;
             _equipmentSnapshotMutation = version;
-            return snapshot;
+            // A change in another row (flask charges, the backpack) keeps the array: readers remember their answers by it.
+            if (_equipmentSnapshot is { } known && known.Length == count)
+            {
+                int same = 0;
+                while (same < count && known[same].Row == snapshot[same].Row && ReferenceEquals(known[same].Item, snapshot[same].Item)) same++;
+                if (same == count) return known;
+            }
+            return _equipmentSnapshot = snapshot;
         }
     }
 
@@ -1063,6 +1073,7 @@ public sealed partial class PlayerInventories
                     if (finishHost is not null) updated = finishHost(host, updated);
                     if (layoutChanged) GemContentChanged();
                     _unsaved = true;
+                    if (layoutChanged) _unsavedContent = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
                     // Plain gains replace the host record without changing any socket. Advance the
@@ -1607,16 +1618,19 @@ public sealed partial class PlayerInventories
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
             if (GemExperienceRows.Contains(row)) GemContentChanged();
-            return items[at] = items[at] with { Item = change(items[at].Item) };
+            var before = items[at].Item;
+            var after = change(before);
+            if ((after with { Charges = before.Charges }) != before) _unsavedContent = true;
+            return items[at] = items[at] with { Item = after };
         }
     }
 
     /// <summary>Saves what <see cref="ChangeUnsaved"/> changed, if anything.</summary>
     public void SaveUnsaved()
     {
-        bool unsaved;
-        lock (_lock) unsaved = _unsaved;
-        if (unsaved && !_stale) Persist();
+        bool unsaved, content;
+        lock (_lock) (unsaved, content) = (_unsaved, _unsavedContent);
+        if (unsaved && !_stale) Persist(contentChanged: content);
     }
 
     /// <summary>Saves every loaded character's unsaved changes (the Gateway's timer, its shutdown). One that can't be

@@ -215,15 +215,20 @@ public static partial class Game
                 return null;
             if (IsFlaskSlotBlockedByAffix(slot, key => CharacterPlayerStats(player).GetValueOrDefault(key)))
                 return null;
-            var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
+            bool decayed = false;
+            var done = items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i =>
             {
                 if (i.Charges < charges.ChargesPerUse) return i;
                 enough = true;
                 bool consume = accepted is null || FlaskCharges.ShouldConsumeCharges(key => PlayerStat(player, key), AreaRng(player));
                 var after = Flasks.Spend(i, charges, consume) ?? i;
                 spentCharges = i.Charges - after.Charges;
-                return DecayFlaskEnchantment(after, ItemsFor(player));
+                var used = DecayFlaskEnchantment(after, ItemsFor(player));
+                decayed = !ReferenceEquals(used, after);
+                return used;
             });
+            // Spent charges wait for the next save, as gained ones do; a changed enchantment is a mod change.
+            if (decayed) items.SaveUnsaved();
             if (!enough || done is null) return null;
             spent = done;
             if (accepted is not null)
