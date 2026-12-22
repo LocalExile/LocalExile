@@ -307,23 +307,29 @@ public static partial class Game
         }, still);
     }
 
-    public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null)
+    public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null) =>
+        SendWorldRecordsResult(player, id, records, log, still, sync);
+
+    internal static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
             var viewer = Program.ViewOf.Value;
-            return Send(player, [], log, still, atGate: () =>
+            bool admitted = false;
+            await Send(player, [], log, still, atGate: () =>
             {
                 if (records() is not { } batch) return null;
+                admitted = true;
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
                     foreach (var p in batch)
                         if (p.Length > 0) player.Area.Objects.RecordDirect(id, p, AreaDelta.Kind.World, player, log);
                 return [.. batch.SelectMany(p => p)];
             }, sync: sync);
+            return admitted;
         }
-        if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
+        if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return false;
         var target = player.Connection.WorldOutput.PublishedObject(id);
-        return SendWorldBatch(player, [target], _ => records() is { } batch
+        return await SendWorldBatch(player, [target], _ => records() is { } batch
             ? new(batch.Where(p => p.Length > 0).Select(p => PresentedRecord(target, p, log)).ToArray()) : null,
             still);
     }

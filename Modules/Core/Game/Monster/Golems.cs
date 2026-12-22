@@ -846,8 +846,7 @@ public static partial class Game
             using var planning = player.BeginPlanningBlockers(now);
             GolemIncomingContactsLocked(player, now);
             foreach (var golem in player.Golems.All.Values.ToArray())
-                GolemStepLocked(player, golem, now, canSkipRefresh ? refreshedPlayerStats : null,
-                    refreshed: canSkipRefresh && refreshedGolems!.Contains(golem));
+                GolemStepLocked(player, golem, now);
         }
         if (HeldMinionSaveDue(player, golems: true)) changed = true;
         if (changed) SaveGolems(player);

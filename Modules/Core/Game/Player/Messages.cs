@@ -230,12 +230,29 @@ public static partial class Game
         public int InterruptionGeneration;
         public int Epoch;
         public bool Scheduled;
-        public readonly Queue<(ushort Id, byte[] Bytes, bool WalkedUp)> Pending = new();
+        public readonly List<(ushort Id, byte[] Bytes, bool WalkedUp)> Pending = [];
     }
 
     static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
     const int MaxHoldGraceDefers = 3;
     const int MaxHoldGracePending = 16;
+
+    static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes, bool msgWalkedUp)
+    {
+        if (slot.Pending.Count >= MaxHoldGracePending)
+        {
+            // Prefer evicting the oldest redundant Move before dropping arbitrary orders.
+            int evict = -1;
+            for (int i = 0; i < slot.Pending.Count; i++)
+            {
+                if (slot.Pending[i].Id == InstanceProtocol.UseSkillAtLocationId
+                    && SkillsFor(player).ActionName(InstanceProtocol.ReadUseSkillAtLocation(slot.Pending[i].Bytes).SkillId) == "Move")
+                { evict = i; break; }
+            }
+            slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
+        }
+        slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
+    }
 
     static void ClearHoldGraceDeferral(Player player)
     {
@@ -254,8 +271,9 @@ public static partial class Game
     static async Task OnClientMessagesCore(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
         Player player, long readAt, bool walkedUp, int holdGraceRetries)
     {
-        foreach (var (id, bytes) in messages)
+        for (int msgIndex = 0; msgIndex < messages.Count; msgIndex++)
         {
+            var (id, bytes) = messages[msgIndex];
             if (player.Closed) return;
             using var timing = player.Connection.Performance.Message(id);
             // One character snapshot for this message: its validation, payment and launch read the same stats instead of
@@ -348,9 +366,8 @@ public static partial class Game
                             slot.Epoch = epoch;
                             slot.InterruptionGeneration = interruption;
                         }
-                        if (slot.Pending.Count >= MaxHoldGracePending)
-                            slot.Pending.Dequeue();
-                        slot.Pending.Enqueue((id, bytes, walkedUp));
+                        for (int tail = msgIndex; tail < messages.Count; tail++)
+                            EnqueueHoldGrace(player, slot, messages[tail].Id, messages[tail].Bytes, walkedUp);
                         player.HeldMove = null;
                         if (!slot.Scheduled)
                         {
@@ -383,13 +400,23 @@ public static partial class Game
                                         if (HoldEndsWithin(p, HoldEndGraceSeconds) is > 0 && nextRetry < MaxHoldGraceDefers)
                                         {
                                             foreach (var item in queued)
+                                            {
+                                                if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                                                    || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption)
+                                                    break;
                                                 await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, nextRetry);
+                                            }
                                             return;
                                         }
-                                        var last = queued[^1];
-                                        if (!InstanceProtocol.IsChannelUpdate(last.Id))
-                                            p.HeldMove = last.Id == InstanceProtocol.UseSkillAtLocationId && InstanceProtocol.ReadUseSkillAtLocation(last.Bytes) is var deferredHeld
+                                        // Scan backward to the last non-ChannelUpdate so a trailing aim update doesn't drop a Move.
+                                        for (int k = queued.Length - 1; k >= 0; k--)
+                                        {
+                                            if (InstanceProtocol.IsChannelUpdate(queued[k].Id)) continue;
+                                            p.HeldMove = queued[k].Id == InstanceProtocol.UseSkillAtLocationId
+                                                && InstanceProtocol.ReadUseSkillAtLocation(queued[k].Bytes) is var deferredHeld
                                                 && SkillsFor(p).ActionName(deferredHeld.SkillId) == "Move" ? deferredHeld : null;
+                                            break;
+                                        }
                                         return;
                                     }
                                     foreach (var item in queued)
@@ -403,7 +430,7 @@ public static partial class Game
                                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
                             });
                         }
-                        continue;
+                        break;
                     }
                     ClearHoldGraceDeferral(player);
                 }

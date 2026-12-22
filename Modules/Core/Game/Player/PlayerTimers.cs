@@ -85,7 +85,7 @@ public static partial class Game
         AreaTimer? scheduled = null;
         CancellationTokenRegistration reg = default;
         if (stopping.CanBeCanceled)
-            reg = stopping.Register(() => { Volatile.Read(ref scheduled)?.Cancel(); done.TrySetCanceled(stopping); });
+            reg = stopping.Register(() => { done.TrySetCanceled(stopping); Volatile.Read(ref scheduled)?.Cancel(); });
         InArea(player, a =>
         {
             if (stopping.IsCancellationRequested || (playerOwned && player.Closed)) { reg.Dispose(); return; }
@@ -102,7 +102,7 @@ public static partial class Game
         {
             EndFrame = area.Frame + frames,
             OnEnd = _ => { reg.Dispose(); done.TrySetResult(); },
-            OnCancel = () => { reg.Dispose(); done.TrySetResult(); },
+            OnCancel = reg.Dispose,
             Owner = owner,
             Source = source,
         }, area.Frame);

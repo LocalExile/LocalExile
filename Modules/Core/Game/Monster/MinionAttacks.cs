@@ -200,7 +200,9 @@ public static partial class Game
         bool foundPrey = false;
         if (taunter is not null)
         {
-            foundPrey = TryPickCandidate(taunter.ObjectId, taunter);
+            if (player.Area.Monsters.TryGetValue(taunter.ObjectId, out var taunterBody)
+                && ReferenceEquals(taunterBody, taunter))
+                foundPrey = TryPickCandidate(taunter.ObjectId, taunter);
         }
         else
         {

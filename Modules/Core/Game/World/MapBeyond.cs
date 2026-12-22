@@ -297,6 +297,7 @@ public static partial class MapBeyond
             int versionBefore = state.PortalsVersion;
             bool changed = false;
             bool keepAttempted = false;
+            bool failed = false;
             try
             {
                 if (IsMonsterRunner(player))
@@ -310,11 +311,26 @@ public static partial class MapBeyond
                 else
                     await Present(player, area);
             }
+            catch
+            {
+                failed = true;
+                throw;
+            }
             finally
             {
                 // Persist partial mutations if Step incremented PortalsVersion before throwing.
                 if (!keepAttempted && state.PortalsVersion != versionBefore)
-                    Keep(player, area);
+                {
+                    if (failed)
+                    {
+                        try { Keep(player, area); }
+                        catch (Exception ex) { Console.WriteLine($"[beyond] failed to persist partial state after Step error: {ex}"); }
+                    }
+                    else
+                    {
+                        Keep(player, area);
+                    }
+                }
             }
         }
         finally { area.Gate.Release(); }

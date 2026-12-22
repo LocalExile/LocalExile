@@ -1742,11 +1742,8 @@ public static partial class Game
             }
             (bool Zombie, bool Skeleton, bool Spectre)? loyalFew = null;
             using var planning = player.BeginPlanningBlockers(now);
-            var fighters = state.Fighters.Values.ToArray();
-            int startOffset = fighters.Length > 0 && player.Area is { } rArea ? (int)(rArea.Frame % fighters.Length) : 0;
-            for (int fi = 0; fi < fighters.Length; fi++)
+            foreach (var fighter in state.Fighters.Values.ToArray())
             {
-                var fighter = fighters[(startOffset + fi) % fighters.Length];
                 if (!state.Until.TryGetValue(fighter.Id, out double until)) continue;
                 if (player.PlayerLife == 0)
                 {
@@ -1881,8 +1878,9 @@ public static partial class Game
                 if (farrulModsChanged) SyncFarrulSpectreOriginModsLocked(player, fighter);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
                 int fightersBeforeStep = state.Fighters.Count;
+                bool wasDeadBeforeStep = fighter.Monster.Dead;
                 GolemStepLocked(player, fighter, now, playerStats, refreshed: !farrulModsChanged && fighter.Definition.Kind != "Phantasm");
-                if (poolCounts is not null && state.Fighters.Count != fightersBeforeStep) RebuildPoolCounts();
+                if (poolCounts is not null && (state.Fighters.Count != fightersBeforeStep || fighter.Monster.Dead != wasDeadBeforeStep)) RebuildPoolCounts();
             }
         }
         foreach (var (old, definition) in reforming)

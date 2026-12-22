@@ -71,8 +71,8 @@ public static partial class Game
         if (player.Instance.PlayersSnapshot.Length > 1
             && player.Instance.PlayersExcept(player.Id).Any(p => p.SharedAuras.Count > 0))
             return SendOwnAuraChanges(player);
-        if (player.Auras.Count > 0 && OwnAuraPresentationDirty(player))
-            return SendOwnAuraChanges(player);
+        if (player.Auras.Count > 0)
+            return OwnAuraPresentationDirty(player) ? SendOwnAuraChanges(player) : SendNonAuraBuffPresenters(player);
         return Task.CompletedTask;
     }
 

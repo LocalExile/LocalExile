@@ -776,9 +776,9 @@ public static partial class Game
                         cleared = true;
                         return;
                     }
-                    handedOff = true;
                 }
                 Write(RunLater, keepsWorldGroup: true);
+                handedOff = true;
             }
             finally
             {
@@ -1030,6 +1030,26 @@ public static partial class Game
             }
         }
 
+        Task<bool> YieldOutputFrameAsync()
+        {
+            if (!Active || Player.Closed || Player.LeavingArea) return Task.FromResult(false);
+            if (!Player.Frames.Running) return Task.FromResult(true);
+            var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            InArea(Player, area =>
+            {
+                if (!Active || Player.Closed || Player.LeavingArea) { done.TrySetResult(false); return; }
+                area.Timers.Add(new AreaTimer
+                {
+                    EndFrame = area.Frame + 1,
+                    OnEnd = _ => done.TrySetResult(true),
+                    OnCancel = () => done.TrySetResult(false),
+                    Owner = new EntityId(Player.Id),
+                    Source = CombatLifetime,
+                }, area.Frame);
+            });
+            return done.Task;
+        }
+
         async Task RunOutput()
         {
             try
@@ -1053,13 +1073,13 @@ public static partial class Game
                         else if (Player.Frames.Running && output.Reader.Count > 0
                             && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds >= OutputSliceMs)
                         {
-                            await AreaDelay(Player, 0);
+                            if (!await YieldOutputFrameAsync()) break;
                             sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         }
                     }
                 }
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
             { Player.Closed = true; Invalidate(); }
             catch (Exception ex)
             {

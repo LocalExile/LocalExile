@@ -135,9 +135,10 @@ public static partial class Game
         GolemState.Golem? bestG = null;
         bool bestTaunted = false;
         long bestDistSq = long.MaxValue;
+        if (enemy.AggroRange < 0) return default;
         var attack = enemy.Attack;
-        double aggroRangeSq = enemy.AggroRange * enemy.AggroRange;
-        double ownerDistSq = ownerDistance * ownerDistance;
+        double aggroRangeSq = (double)enemy.AggroRange * enemy.AggroRange;
+        double ownerDistSq = ownerDistance > 0 ? ownerDistance * ownerDistance : 0;
         for (int i = 0; i < list.Count; i++)
         {
             var entry = list[i];
@@ -148,6 +149,7 @@ public static partial class Game
             long distSq = dx * dx + dy * dy;
             if (distSq > aggroRangeSq) continue;
             bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
+            if (ownerDistance <= 0 && !taunted) continue;
             if (distSq >= ownerDistSq && !taunted) continue;
             if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && distSq < bestDistSq))
             {
@@ -620,7 +622,7 @@ public static partial class Game
         if (!reflectedPhysical && !projectileContact && !MonsterAttackCanReach(g.Monster, attack)) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
             || !reflectedPhysical && FriendlyCastShieldBlocksLocked(player, source, g.Monster.Walk.Position(now), now)) return false;
-        using var scope = new PlayerStatScope(player);
+        using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
         var moltenShell = reflectedPhysical ? null : LiveSpectreShell(player, g, now);
         ExpireMinionChargesLocked(player, g, now);

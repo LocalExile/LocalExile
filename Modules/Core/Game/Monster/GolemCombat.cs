@@ -63,6 +63,7 @@ public static partial class Game
     }
     static readonly RuleTable<GameArea, AreaMaxRadiusCache> AreaMaxMonsterRadii = new();
 
+    // Caller holds the area's Monsters lock.
     static int AreaMaxMonsterRadius(GameArea area)
     {
         var cache = AreaMaxMonsterRadii.GetOrCreateValue(area);
@@ -108,7 +109,7 @@ public static partial class Game
         ulong xor = 0, sum = 0;
         for (int i = 0; i < peers.Length; i++)
         {
-            ulong z = MixStatPair(peers[i].Id, 0x517cc1b7);
+            ulong z = MixStatPair(peers[i].Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(peers[i]));
             xor ^= z;
             sum += z;
         }
@@ -326,7 +327,7 @@ public static partial class Game
         var m = g.Monster;
         if (!GolemCurrent(player, g) || m.Dead || player.PlayerLife == 0
             || m.SummonerId is not null && !SpectreChildStillOwned(player, g)) return;
-        using PlayerStatScope? dotScope = playerStats is null && GolemHasDots(g) ? new PlayerStatScope(player) : null;
+        using PlayerStatScope? dotScope = playerStats is null && GolemHasDots(g) ? new PlayerStatScope(player, fresh: true) : null;
         var currentPlayer = playerStats ?? (dotScope is null ? g.Player : CharacterPlayerStats(player));
         // The half-second source cadence is too slow for an exact eight-second window. Re-evaluate only this golem's
         // timed modifier; the input hash leaves an unchanged actor and its ability objects untouched.
@@ -1092,7 +1093,7 @@ public static partial class Game
             bool arrived = now >= m.Walk.ArrivesAt;
             int maxMore = GolemStat(charge.Ability.Stats, Stat.ShieldChargeDamagePlusPctMaximum);
             double more = Math.Max(0, 1 + maxMore * Math.Min(1, Dist(charge.Start, at) / MonsterSkills.ChargeDistance) / 100d);
-            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, length.Length + endRadius))
+            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, length.Length + endRadius, now))
             {
                 if (!target.Hostile || target.Dead || target.Invulnerable) continue;
                 var position = target.Walk.Position(now);
@@ -1397,7 +1398,6 @@ public static partial class Game
             if (InAreaFrame(player))
             {
                 if (!HasMinionMoveBudget(player)) return;
-                ConsumeMinionMoveBudget(player);
                 g.NextMove = now + .5;
                 int generation = ++m.ActionGeneration;
                 player.Minions.OutputQueue.Add(new([], null, g.Id, m, Action: generation, At: to, WorldId: g.Id));
@@ -1414,6 +1414,7 @@ public static partial class Game
         }
         if (m.Walk.Destination == from)
         {
+            m.Walk.Restore(saved);
             g.NextMove = now + .5;
             if (!player.Connection.LockstepClient && m.LastTarget is not null)
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m,
@@ -1448,6 +1449,7 @@ public static partial class Game
         if (m.Hostile && (MonsterImmobile(m) || !MonsterSummonMayAct(player, m, at))) return null;
         var from = m.Walk.Position(at);
         if (player.Connection.LockstepClient && !LockstepTakesMove(from, to)) return null;
+        if (player.Connection.LockstepClient && !HasMinionMoveBudget(player)) return null;
         var saved = m.Walk.Save();
         var start = m.Walk.Order(to.X, to.Y, at);
         if (m.Walk.Destination == from)
@@ -1464,6 +1466,7 @@ public static partial class Game
             m.NextChaseRetryAt = at + MonsterAiCadence.RetrySeconds;
             return null;
         }
+        if (player.Connection.LockstepClient) ConsumeMinionMoveBudget(player);
         m.ClientChase = null;
         m.ClientActionWalkStop = null;
         m.LastTarget = to;
@@ -1684,7 +1687,7 @@ public static partial class Game
             var stats = MergeSkillStats(g.Monster.Effects.Stats, a.Stats);
             int reach = SkillArea.Radius(30 + GolemStat(a.Stats, Stat.ActiveSkillBaseAreaLengthPlus),
                 stats.GetValueOrDefault, spell: true);
-            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, reach))
+            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, reach, now))
                 if (GroundSlamWave.Covers((direction.X, direction.Y), at, target.Walk.Position(now), 25, reach))
                     GolemHitLocked(player, g, a, id, target, now);
             return;
@@ -1693,7 +1696,7 @@ public static partial class Game
         {
             var origin = ProjectileSession.Vector(at);
             var direction = (ProjectileSession.Vector(action.Aim) - origin).Unit;
-            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, a.Attack.Range))
+            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, a.Attack.Range, now))
             {
                 var offset = ProjectileSession.Vector(target.Walk.Position(now)) - origin;
                 var closest = direction * Math.Clamp(offset.Dot(direction), 0, a.Attack.Range);
@@ -1733,7 +1736,7 @@ public static partial class Game
             double inner = a.Radius * ShockNovaRingInner / ShockNovaRadius;
             System.Diagnostics.Debug.Assert(inner <= outer && outer <= a.Radius);
             double ringMore = Math.Max(0, 1 + GolemStat(a.Stats, Stat.NewshocknovaFirstRingDamagePlusPctFinal) / 100d);
-            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, outer))
+            foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, outer, now))
             {
                 int size = LivingCollision.Size(target);
                 double distance = Dist(target.Walk.Position(now), at);
@@ -2121,7 +2124,7 @@ public static partial class Game
             || player.Area.Monsters.GetValueOrDefault(id) != target
             || g.Monster.SummonerId is not null && !SpectreChildStillOwned(player, g)
             || g.Definition.Kind == "HolyArmament" && !IsHolyArmamentTarget(player, g, id, target)) return false;
-        using var scope = new PlayerStatScope(player);
+        using var scope = new PlayerStatScope(player, fresh: true);
         var currentPlayer = CharacterPlayerStats(player);
         var supported = releasedByShattering;
         var current = a;

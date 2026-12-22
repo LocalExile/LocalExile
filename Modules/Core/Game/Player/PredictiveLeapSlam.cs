@@ -14,7 +14,12 @@ public static partial class Game
     internal static byte[] LeapSlamAcknowledgement(Player owner, byte[] peerAction)
     {
         var reply = InstanceProtocol.ActionEnded(owner.Id);
-        if (!InAreaFrame(owner)) return reply;
+        if (!InAreaFrame(owner))
+        {
+            if (owner.Instance?.PlayersSnapshot.Length > 1)
+                Program.ToArea(owner, peerAction, null, except: owner);
+            return reply;
+        }
         Program.ToArea(owner, peerAction, null, except: owner);
         Program.ToArea(owner, reply, null, only: owner);
         return [];

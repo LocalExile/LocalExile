@@ -633,12 +633,21 @@ public static partial class Game
         int auraAreaPct = auraStats?.GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct) ?? 0;
         // Flesh and Stone's own area stat widens its proximity radius (FleshAndStoneRadius), and so its ring.
         int fleshAreaPct = auraStats?.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct) ?? 0;
-        bool hasPendingRenewals = TemporaryAuraStates.TryGetValue(player, out var tempState)
-            && (tempState.PendingRenewals.Count > 0 || tempState.StatsPending || tempState.Active.Count > 0);
+        bool hasTempDue = false;
+        if (TemporaryAuraStates.TryGetValue(player, out var tempState))
+        {
+            if (tempState.PendingRenewals.Count > 0 || tempState.StatsPending) hasTempDue = true;
+            else if (tempState.Active.Count > 0)
+            {
+                double tempNow = AreaTime(player);
+                foreach (var entry in tempState.Active.Values)
+                    if (tempNow >= entry.Until) { hasTempDue = true; break; }
+            }
+        }
         FlushTemporaryAuraRenewalsLocked(player);
         var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
         bool buffsMatch = !mutated && !replay && !player.AuraStatsDirty && receivedRecords.Length == 0
-            && !hasPendingRenewals
+            && !hasTempDue
             && buffPub.Valid
             && ReferenceEquals(buffPub.Area, player.Area)
             && buffPub.AuraAreaPct == auraAreaPct
@@ -652,6 +661,8 @@ public static partial class Game
                 if (aura != buffPub.Auras[i++]) { buffsMatch = false; break; }
             }
         }
+        // Invalidate until all aura replacements, presenters, and off-frame stat updates finish cleanly.
+        buffPub.Valid = false;
         if (!buffsMatch)
         {
             var skills = SkillsFor(player);
@@ -668,14 +679,7 @@ public static partial class Game
             buffPub.AuraAreaPct = auraAreaPct;
             buffPub.FleshAreaPct = fleshAreaPct;
             buffPub.Auras = player.Auras.Count == 0 ? [] : [.. player.Auras.Values];
-            buffPub.Valid = true;
         }
-        buffPub.StatSourcesRef = player.StatSourcesCache;
-        buffPub.Pools = player.Pools;
-        buffPub.Stance = player.Stance;
-        buffPub.ActiveBlood = player.PetrifiedBlood.Active;
-        buffPub.Town = InTown(player);
-        buffPub.CanRestore = !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0;
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
@@ -701,9 +705,47 @@ public static partial class Game
                 ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
         else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
         if (Lifetap.PresentationRecords(player) is { } lifetap) packets.AddRange(lifetap);
+        buffPub.StatSourcesRef = player.StatSourcesCache;
+        buffPub.Pools = player.Pools;
+        buffPub.Stance = player.Stance;
+        buffPub.ActiveBlood = player.PetrifiedBlood.Active;
+        buffPub.Town = InTown(player);
+        buffPub.CanRestore = !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0;
+        buffPub.Valid = true;
         packets.AddRange(snapshot());
         return [.. packets.Where(p => p.Length > 0)];
     }
+
+    // Runs the non-aura presenters that piggyback on WithOwnAuraRecords without forcing full aura reconciliation.
+    internal static Task SendNonAuraBuffPresenters(Player player) => SendWorldRecords(player, player.Id, () =>
+    {
+        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!player.Connection.PlayerObjectCreated && !player.Connection.PlayerSent) return null;
+        PresentAvianPhaseLocked(player);
+        PresentCrabLocked(player);
+        PresentSelfVulnerabilityLocked(player);
+        PresentFragileRegrowth(player);
+        PresentKalisa(player);
+        PresentMadnessLocked(player);
+        PresentCooldownTriggersLocked(player);
+        PresentCraftedAspectsLocked(player);
+        List<byte[]>? packets = null;
+        if (player.AuraStatsDirty)
+        {
+            using var scope = new PlayerStatScope(player, fresh: true);
+            player.AuraStatsDirty = false;
+            packets = [PlayerStatsOffFrames(player), .. PlayerSkillsBatchesIfChanged(player, PlayerSkills(player), forceRestore: true)];
+            player.Frames.Area?.Life.Changed(player);
+        }
+        var petrified = player.PetrifiedBlood;
+        if (petrified.Active)
+            player.Area.Buffs.Keep(player.Id, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
+                ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
+        else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
+        if (Lifetap.PresentationRecords(player) is { } lifetap)
+            (packets ??= []).AddRange(lifetap);
+        return packets is null ? null : [.. packets.Where(p => p.Length > 0)];
+    }, "non-aura buff presentation");
 
     public static Task SendOwnAuraChanges(Player player,
         bool replay = false) => SendWorldRecords(player, player.Id, () =>
