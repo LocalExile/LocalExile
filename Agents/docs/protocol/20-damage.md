@@ -848,7 +848,7 @@ never aggravated nor tripled while moving. Not modelled: the conditional Crimson
 (`gain_crimson_dance_*`), and aggravation by a hit without physical damage, by stun, knockback, exerted attacks or
 bleed age.
 
-**Hit poison on monsters (`MonsterPoisons.cs`).** `PoisonOnHitLocked` rolls the poison chance the panel shows
+**Hit poison on monsters (`MonsterPoisons.cs`).** `TryPoisonOnHitLocked` rolls the poison chance the panel shows
 (`virtual_total_{hand}_chance_to_poison_on_hit_%`: `base_chance_to_poison_on_hit_%`, plus
 `chance_to_poison_on_hit_with_attacks_%` and the attacking weapon's `local_poison_on_hit_%` for an attack or
 `spells_chance_to_poison_on_hit_%` for a spell) and the monster's avoidance on every landed hit with physical or chaos
@@ -1659,7 +1659,8 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   for 4 s through the usual duration modifiers and immunity; the shock spreads like any other the player inflicts.
   Whether the 4 s takes duration modifiers is not verified.
 - **Shock on kill.** `enemy_shock_on_kill` (Within the Tempest) shocks a monster the player kills
-  (`ShockOnKillLocked`: from `AilmentsOnHitLocked` after a killing hit's own ailments, and from Righteous Fire's burn):
+  (`ShockOnKillLocked`: from `AilmentsOnHitLocked` after a killing hit's own ailments, from `KilledByOwnHitLocked` for
+  item, trigger and explosion hits that do not go through it, and from Righteous Fire's burn):
   15% base (wiki Shock: shocks without damage) and 2 s, through the player's shock effect and duration modifiers and
   the monster's own, at most the shock cap. Skill-local shock modifiers of the killing skill are not counted; whether the game
   counts them is not verified. The killing hit's own shock stays on the corpse too; the stronger one applies to it, and
@@ -1672,7 +1673,9 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   m of it, 20 cells that area of effect does not change, gets a new shock with the same effect and remaining duration
   (wiki Berek's Respite). No modifier changes it, only the receiving monster's immunity counts, and so it can chain
   to the next kill. The copy does not spread, as it comes from no skill (not verified for the player's own spread
-  stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`) is not read.
+  stats). Its ignite twin (`ignite_X_nearby_enemies_for_4_s_on_killing_ignited_enemy`, `IgniteOnKillProliferateLocked`)
+  spreads what the monster burned with, then the killing hit's own ignite if that is stronger (`IgniteOnHitLocked`);
+  not on a kill by Minion Instability or Affliction.
 - **Shatter** (wiki Shatter, Freeze): a non-unique monster that a hit kills while frozen, the killing hit's own freeze
   included, leaves no corpse. The server ends its ailments, so it spreads nothing and gets no kill shock. A kill by
   damage over time (Righteous Fire) never shatters. In the kill frame the server removes the monster (`0x02bd`) and
@@ -1721,8 +1724,17 @@ hit that inflicts an elemental ailment counts as killing an affected enemy); it 
   records none: the copy then names the source shown on the monster it spreads from, or else the player driving the
   tick. The buff is sent again when its radius or the monster's debuff expiry rate changes, and when its timer is off
   (by over 1 s, or by 0.25 s in the last second).
-  A killing hit's ignite is not put on the corpse. A shattered or consumed corpse spreads nothing: its retained ignites retire
-  (`MonsterIgnites.RetireCorpse`) and the copies it gave end at the next AI tick; an intact corpse keeps spreading.
+  A killing hit's ignite, bleed and poison land on the corpse like its chill, freeze and shock (wiki Ailment), so its
+  ignite spreads from there; a killing hit that shatters leaves no corpse, so it inflicts none, but an ignite it would
+  have inflicted still makes it an ignited kill (`CreditShatteredIgniteLocked`, `DiedBurning`). The corpse destruction
+  of an ignited kill is decided at the hit and taken at the kill, which counts that ignite
+  (`UnhingedHitKillReceipt.DestroyIfIgnited`); only skill and projectile hits take it, kills that go through
+  `CommitAcceptedKillLocked` (item triggers, brands...) keep their corpse.
+  Killing-hit ailments cover the player's own hits, their totems, traps, mines, brands, mirages and memory slams
+  included; of minions' only Minion Instability and Affliction ignite the corpse. Item and trigger hits poison it the
+  same way (`AcceptedHitPoisonLocked`, refreshing the death snapshot).
+  A shattered or consumed corpse spreads nothing: its retained ignites retire (`MonsterIgnites.RetireCorpse`) and the
+  copies it gave end at the next AI tick; an intact corpse keeps spreading.
 
 Presentation runs on the AI tick (`MonsterAilmentChangesLocked`), so with `/ai off` the server still applies the
 effects but sends nothing, and nothing spreads. A kind is re-sent only when its strongest magnitude or its proliferation

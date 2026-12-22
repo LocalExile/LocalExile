@@ -713,8 +713,8 @@ public sealed class MonsterIgnites
         && (critical && !settings.CriticalNeedsIgniteChance || RandomRolls.Chance(settings.Chance, 100, random))
         && !(avoid > 0 && RandomRolls.Chance(avoid, 100, random));
 
-    /// <summary>The hit that killed it: when it would have ignited, the monster died ignited (<see cref="DiedBurning"/>),
-    /// with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
+    /// <summary>A killing hit that shattered it: when it would have ignited, the monster died ignited
+    /// (<see cref="DiedBurning"/>), with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
     public bool KilledBy(Settings settings, bool critical, int avoid, bool immune, Random random)
     {
         if (settings.NeverFromCrit) critical = false;

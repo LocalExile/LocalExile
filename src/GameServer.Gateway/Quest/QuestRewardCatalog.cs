@@ -182,18 +182,22 @@ public sealed class QuestRewardCatalog
     /// the same transaction.</summary>
     public static PlayerInventories.Stacking? Claim(string character, string? takenFlag, QuestItemFlags? quest, PlayerInventories inventory,
         Item reward, Func<Item, PlayerInventories.Shape?> shapeOf, byte row = PlayerInventories.MainInventory,
-        bool expandedAllowed = false, int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false) => Saves.Atomically(() =>
+        bool expandedAllowed = false, int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false)
     {
-        if (row != PlayerInventories.MainInventory && (row != PlayerInventories.ExpandedInventory || !expandedAllowed)) return null;
-        // Read the durable flags again inside the transaction: a retry or another connection cannot duplicate a reward.
-        var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
-        if (IsOfferTaken(saved, takenFlag, quest, inventory, reward, leagueFlag, leagueFlags, reclaimable)
-            || !inventory.Fits(row, reward, shapeOf)) return null;
-        var added = inventory.AddStacked(row, reward, shapeOf);
-        if (added.Left != 0) throw new InvalidOperationException("A quest reward did not fit after its capacity check");
-        RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, leagueFlags);
-        return added;
-    });
+        var rewardLimits = PlayerInventories.ResolveStackLimits(reward, shapeOf);
+        return Saves.Atomically(() =>
+        {
+            if (row != PlayerInventories.MainInventory && (row != PlayerInventories.ExpandedInventory || !expandedAllowed)) return null;
+            // Read the durable flags again inside the transaction: a retry or another connection cannot duplicate a reward.
+            var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
+            if (IsOfferTaken(saved, takenFlag, quest, inventory, reward, leagueFlag, leagueFlags, reclaimable)
+                || !inventory.Fits(row, reward, shapeOf, rewardLimits)) return null;
+            var added = inventory.AddStacked(row, reward, shapeOf, rewardLimits);
+            if (added.Left != 0) throw new InvalidOperationException("A quest reward did not fit after its capacity check");
+            RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, leagueFlags);
+            return added;
+        });
+    }
 
     /// <summary>Claims a Gold quest reward directly into the account's league gold balance (<c>S→C 0x02aa</c>)
     /// and records the offer as taken in one save transaction, instead of placing a GoldCoin item into inventory.</summary>
@@ -214,28 +218,32 @@ public sealed class QuestRewardCatalog
     /// recording the offer as taken in the same transaction.</summary>
     public static PlayerInventories.Placement? ClaimAt(string character, string? takenFlag, QuestItemFlags? quest,
         PlayerInventories inventory, Item reward, Func<Item, PlayerInventories.Shape?> shapeOf, byte row, byte x, byte y,
-        bool expandedAllowed = false, int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false) => Saves.Atomically(() =>
+        bool expandedAllowed = false, int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false)
     {
-        bool equipment = row is >= 1 and <= 11 or 14 or 15 or 102;
-        if (row != PlayerInventories.MainInventory && row != PlayerInventories.Cursor && !equipment
-            && (row != PlayerInventories.ExpandedInventory || !expandedAllowed)) return null;
-        var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
-        if (IsOfferTaken(saved, takenFlag, quest, inventory, reward, leagueFlag, leagueFlags, reclaimable)) return null;
-        PlayerInventories.Placement? placement;
-        if (row == PlayerInventories.Cursor)
+        var rewardLimits = PlayerInventories.ResolveStackLimits(reward, shapeOf);
+        return Saves.Atomically(() =>
         {
-            if (inventory.Items(PlayerInventories.Cursor).Count != 0) return null;
-            var placed = inventory.Add(PlayerInventories.Cursor, 0, 0, reward);
-            placement = new(PlayerInventories.Cursor, placed, placed, null);
-        }
-        else
-        {
-            placement = inventory.PlaceIncoming(row, x, y, reward, shapeOf, out _, expandedAllowed, allowDisplace: equipment);
-            if (placement is null) return null;
-        }
-        RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, leagueFlags);
-        return placement;
-    });
+            bool equipment = row is >= 1 and <= 11 or 14 or 15 or 102;
+            if (row != PlayerInventories.MainInventory && row != PlayerInventories.Cursor && !equipment
+                && (row != PlayerInventories.ExpandedInventory || !expandedAllowed)) return null;
+            var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
+            if (IsOfferTaken(saved, takenFlag, quest, inventory, reward, leagueFlag, leagueFlags, reclaimable)) return null;
+            PlayerInventories.Placement? placement;
+            if (row == PlayerInventories.Cursor)
+            {
+                if (inventory.Items(PlayerInventories.Cursor).Count != 0) return null;
+                var placed = inventory.Add(PlayerInventories.Cursor, 0, 0, reward);
+                placement = new(PlayerInventories.Cursor, placed, placed, null);
+            }
+            else
+            {
+                placement = inventory.PlaceIncoming(row, x, y, reward, shapeOf, out _, rewardLimits, expandedAllowed, allowDisplace: equipment);
+                if (placement is null) return null;
+            }
+            RecordOfferTaken(character, saved, takenFlag, quest, leagueFlag, leagueFlags);
+            return placement;
+        });
+    }
 
     /// <summary>Claims a quest reward gem directly into a target item's socket (<c>C→S 0x0089</c>), moving any displaced
     /// gem onto the empty cursor and recording the offer as taken in the same transaction.</summary>
@@ -277,8 +285,13 @@ public sealed class QuestRewardCatalog
     public static ClaimAllResult? ClaimAll(string character, string? takenFlag, PlayerInventories inventory,
         IReadOnlyList<(uint OfferItemId, Item Reward, QuestItemFlags? Quest)> rewards,
         Func<Item, PlayerInventories.Shape?> shapeOf, bool expandedAllowed = false,
-        int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false) => Saves.Atomically(() =>
+        int? leagueFlag = null, AccountStash? leagueFlags = null, bool reclaimable = false)
     {
+        var rewardLimits = GameEvents.ItemStackLimit.Any
+            ? rewards.Select(r => PlayerInventories.ResolveStackLimits(r.Reward, shapeOf)).ToArray()
+            : null;
+        return Saves.Atomically(() =>
+        {
         if (rewards.Count == 0) return null;
         var saved = (CharacterSaves.Load(character)?.QuestFlags ?? []).ToHashSet();
         bool league = leagueFlag is int lf && leagueFlags is not null;
@@ -296,8 +309,9 @@ public sealed class QuestRewardCatalog
             : null;
         int eligible = 0;
 
-        foreach (var (offerItemId, reward, quest) in rewards)
+        for (int rewardIndex = 0; rewardIndex < rewards.Count; rewardIndex++)
         {
+            var (offerItemId, reward, quest) = rewards[rewardIndex];
             if (reclaimable)
             {
                 if (carriedTypes!.Contains(reward.TypeHash)) continue;
@@ -306,14 +320,15 @@ public sealed class QuestRewardCatalog
             eligible++;
 
             byte dest;
-            if (inventory.Fits(PlayerInventories.MainInventory, reward, shapeOf))
+            var limits = rewardLimits is null ? (0, 0) : rewardLimits[rewardIndex];
+            if (inventory.Fits(PlayerInventories.MainInventory, reward, shapeOf, limits))
                 dest = PlayerInventories.MainInventory;
-            else if (expandedAllowed && inventory.Fits(PlayerInventories.ExpandedInventory, reward, shapeOf))
+            else if (expandedAllowed && inventory.Fits(PlayerInventories.ExpandedInventory, reward, shapeOf, limits))
                 dest = PlayerInventories.ExpandedInventory;
             else
                 continue;
 
-            var placed = inventory.AddStacked(dest, reward, shapeOf);
+            var placed = inventory.AddStacked(dest, reward, shapeOf, limits);
             if (placed.Left != 0) throw new InvalidOperationException("A quest reward did not fit after its capacity check");
             if (dest == PlayerInventories.MainInventory)
             {
@@ -338,5 +353,6 @@ public sealed class QuestRewardCatalog
         if (takenFlag is not null && (reclaimable || allClaimed) && saved.Add(takenFlag)) granted.Add(takenFlag);
         if (granted.Count > 0) CharacterSaves.ChangeQuestFlags(character, granted, true);
         return new ClaimAllResult(removedMain, addedMain, removedExpanded, addedExpanded, claimedIds, granted, league && (reclaimable || allClaimed));
-    });
+        });
+    }
 }

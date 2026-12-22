@@ -1577,7 +1577,7 @@ public static partial class Game
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
             double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
-            if (!m.Dead && damage > 0)
+            if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
@@ -1600,7 +1600,7 @@ public static partial class Game
                         session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
-                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
+                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
             }
@@ -1616,12 +1616,6 @@ public static partial class Game
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
-            if (accepted.Life == 0 && m.Rarity != MonsterRarity.Unique
-                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
-            {
-                m.Ailments.Shatter();
-                m.RuleAilments.Clear();
-            }
             TotemKillLocked(m, accepted.Life);
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
