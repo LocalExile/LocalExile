@@ -74,7 +74,7 @@ public sealed partial class BetrayalEncounter
         body.DamageImmune = waiting;
         if (waiting) body.BusyUntil = double.PositiveInfinity;
         else if (body.TemporarilyAllied && double.IsPositiveInfinity(body.BusyUntil)) body.BusyUntil = AreaTime(player);
-        body.TemporaryAllyUntil = waiting ? double.PositiveInfinity : 0;
+        body.SetTemporaryAllyUntil(waiting ? double.PositiveInfinity : 0);
     }
 
     // QuestStates 449–454. Reconstruct the tracker on re-entry without starting either fight again.
@@ -210,7 +210,7 @@ public sealed partial class BetrayalEncounter
             body.Aggro = false;
             body.ActionGeneration++;
             body.Walk.StopAt(AreaTime(player));
-            body.TemporaryAllyUntil = double.PositiveInfinity;
+            body.SetTemporaryAllyUntil(double.PositiveInfinity);
             await ActorStance(player, run.Member, KneelStance, "Catarina");
             run.ChoiceCell = cell;
             run.Choice = player.Instance.World.TakeObjectId();
@@ -315,7 +315,7 @@ public sealed partial class BetrayalEncounter
         {
             if (body.Dead || !player.Area.Monsters.TryGetValue(run.Member, out var current) || current != body
                 || !run.Advance(Stage.Defeated)) return;
-            body.TemporaryAllyUntil = 0;
+            body.SetTemporaryAllyUntil(0);
             body.ScriptHeld = false;
             body.LifePhases = null;
             CaptureLethalStateLocked(player, body);

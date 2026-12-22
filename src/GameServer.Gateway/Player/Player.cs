@@ -633,6 +633,19 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
+    /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
+    /// <see cref="TemporarilyAllied"/> changes.</summary>
+    public void SetTemporaryAllyUntil(double until)
+    {
+        bool wasAllied = TemporarilyAllied;
+        TemporaryAllyUntil = until;
+        if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
+    }
+
     bool scripted;
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
     public bool Scripted { get => scripted; init => scripted = value; }
@@ -657,7 +670,11 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
         scripted = isScripted;
         if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
         else if (attack is not null) Attack = attack;
-        if (teamChanged && ActiveArea is { } area) area.Zones.Invalidate();
+        if (teamChanged && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            area.NoteMonsterMotion();
+        }
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
