@@ -869,8 +869,9 @@ public static class AtlasFeature
         var completed = AtlasProgress.Completed(data);
         int completedCount = completed.Count;
         int bonusCount = AtlasProgress.BonusCompleted(data).Count;
-        // Snapshot stash flags before locking LeagueQuestFlags so stash I/O never runs under the character lock.
+        // Snapshot stash flags and active preset before locking LeagueQuestFlags so stash I/O never runs under the character lock.
         var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
+        int active = AtlasActivePreset(player);
         lock (player.Character.LeagueQuestFlags)
         {
             changed |= completedCount > 0
@@ -889,7 +890,6 @@ public static class AtlasFeature
             changed |= slot6
                 ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
                 : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
-            int active = AtlasActivePreset(player);
             for (int tree = 1; tree < TreeFlags.Length; tree++)
             {
                 bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
