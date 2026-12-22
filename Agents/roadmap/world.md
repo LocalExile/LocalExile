@@ -177,7 +177,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (`ChestDaemonVaal*`: Spark, Flameblast, Firestorm, Caustic Arrow, Blade Vortex, Thrown Weapon, Volcanic Fissure).
 - **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed, and their Vaal side-area boss is
   summoned ([status](../status/hideouts-and-maps.md)).
-- **Start:** each Vaalsmithed daemon, as the strongbox spell daemons are (`StrongboxDaemonSpells.cs`).
+- **Done:** the Vaalsmithed Firestorm daemon acts
+  ([status](../status/world.md), "Strongboxes").
+- **Start:** the six left -- Spark, Flameblast, Caustic Arrow, Blade Vortex, Thrown Weapon, Volcanic Fissure
+  -- as the strongbox spell daemons are (`StrongboxDaemonSpells.cs`).
 - **Done when:** the Vaalsmithed prefixes act.
 
 ### The Labyrinth

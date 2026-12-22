@@ -17,6 +17,9 @@ using static Program;
 /// <item>ChestReviveAllWithOnslaught: the monsters that died near the box rise again with Onslaught, as its guards.</item>
 /// <item>The random-curse daemon: one of its curses on the players near the box for the curse's duration.</item>
 /// <item>ChestSummonSandstormDaemon (Deshret's Storm): sandstorms (physical ground) around the box, in its waves.</item>
+/// <item>ChestVaalFirestorm (the Exquisite Vaal Vessel's Vaalsmithed Firestorm): the client draws its own storm from the
+/// cast, and the server lands a fire hit and a burning ground on each cell of it at its time
+/// (<see cref="VaalFirestormFalls"/>).</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
@@ -40,6 +43,9 @@ public static partial class MapStrongboxes
 
     /// <summary>Base duration of Arctic strongbox freeze (ChestFreeze has no duration stat in client.db; PoE's max base freeze is 3 s).</summary>
     const double ChestFreezeSeconds = 3;
+
+    /// <summary>The most meteors one daemon Vaal Firestorm lays out (MonsterVolleyCount's bound).</summary>
+    const int MaxVaalFirestormMeteors = 256;
 
     /// <summary>The official art of a strongbox's corpse explosion (MiscAnimated <c>StrongboxExplosion</c>): its one-shot
     /// "animate" clip (1000 ms) carries Audio/…/Chests/Strongbox/NewStrongBoxExplode.ogg.</summary>
@@ -83,7 +89,8 @@ public static partial class MapStrongboxes
     }
 
     /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
-    static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode";
+    static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
+        or "ChestVaalFirestorm";
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
     /// <param name="openerLeft">The player given is a party member standing in for an opener who has left: only the shared
@@ -134,7 +141,7 @@ public static partial class MapStrongboxes
 
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
-        or "ChestSummonSandstormDaemon";
+        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -243,6 +250,10 @@ public static partial class MapStrongboxes
                     && p.Connection.PlayerSent)
                 : null;
         }
+        // The daemon body must still be the live one before a delayed step acts (the meteors):
+        // it may have been retired by the finally, by an area unload, or by a replacement id.
+        bool SourceLive() => shown != 0 && body is { Dead: false }
+            && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
         // Every wait runs on the area clock: a pause holds the whole cast.
         Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
         try
@@ -257,6 +268,7 @@ public static partial class MapStrongboxes
             var stats = native.Stats;
             DamagePacket Hit(string prefix) => Packet(stats, prefix).Scale(native.Multiplier);
             int Get(string name) => Stats.Key(name) is uint key ? stats.GetValueOrDefault(key) : 0;
+            int GetKey(uint key) => stats.GetValueOrDefault(key);
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
             double seconds = Get("base_skill_effect_duration") / 1000.0;
             int radius = DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"));
@@ -264,6 +276,8 @@ public static partial class MapStrongboxes
             var random = new Random(seed);
             var at = (box.X, box.Y);
             shown = await Show(player, daemon, row, at);
+            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
+            double sent = AreaTime(player);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), radius {radius}, " +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
@@ -306,6 +320,60 @@ public static partial class MapStrongboxes
                         if (ground > 0 && Runner() is { } groundRunner)
                             AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
+                    }
+                    break;
+                }
+                case "ChestVaalFirestorm":
+                {
+                    // The client draws the whole storm from the cast, so the server draws no meteor: it lands each fire
+                    // hit and burning ground on that storm's cell at that storm's time. The damage is the daemon
+                    // skill's own hit.
+                    int count = Math.Clamp(Get("vaal_firestorm_number_of_meteors"), 0, MaxVaalFirestormMeteors);
+                    int delayMs = Get("fire_storm_fireball_delay_ms");
+                    if (count <= 0 || delayMs <= 0) break;
+                    int baseRadius = SkillArea.BaseRadius("VaalFirestorm", GetKey);
+                    int mradius = SkillArea.Radius(baseRadius, GetKey, spell: true,
+                        Math.Max(0, 1 + Get("vaal_firestorm_gem_explosion_area_of_effect_+%_final") / 100.0));
+                    double duration = Get("firestorm_drop_burning_ground_duration_ms") / 1000.0;
+                    double burning = Get("base_fire_damage_to_deal_per_minute") / 60.0;
+                    var hit = Hit("spell");
+                    if (body is null) break;
+                    if (catalog.ActionHash(row) is not ushort hash) break;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    var attack = new MonsterAttack(skillId, delayMs / 1000.0, mradius, hit) { Spell = true, Effect = row };
+                    // The percentage Show sent the client, and the sequence of its ActionStarted.
+                    var terrain = ProjectilesFor(runner);
+                    var falls = VaalFirestormFalls(count, delayMs, SkillArea.RadiusPercent(GetKey, true), at, shown, 0xffff,
+                        cell => terrain.TraceTerrain(new(at.X, at.Y), new(cell.X, cell.Y)) is not null);
+                    if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                    {
+                        foreach (var (time, cell) in falls)
+                            Console.WriteLine($"[map-content] vaal firestorm fall t={time:0.000} at ({cell.X},{cell.Y})");
+                        Console.WriteLine($"[map-content] vaal firestorm falls={falls.Length}/{count} span={falls[^1].At:0.000}");
+                    }
+                    foreach (var (time, spot) in falls)
+                    {
+                        if (Runner() is not { } waiting) break;
+                        double due = sent + VaalFirestormStartSeconds + time + VaalFirestormImpactSeconds;
+                        double remaining = due - AreaTime(waiting);
+                        if (remaining > 0) await Delay(waiting, remaining);
+                        if (!SourceLive()) break;
+                        if (Runner() is not { } member) break;
+                        // A meteor more than one delay late was missed (the area's clock ran on without its frames): it
+                        // is dropped, so the overdue ones do not all land at once.
+                        if (AreaTime(member) - due > delayMs / 1000.0) continue;
+                        var inst = member.Instance;
+                        foreach (var p in Members(member).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, spot) <= mradius,
+                                () => Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                        if (duration > 0 && burning > 0 && Runner() is { } groundRunner && SourceLive())
+                            AddZone(groundRunner, area, new(spot, mradius, AreaTime(groundRunner) + duration, DamageType.Fire, burning, null, 0),
+                                "Metadata/Effects/Spells/ground_effects/fire/fire1.ao");
                     }
                     break;
                 }
@@ -360,6 +428,52 @@ public static partial class MapStrongboxes
                 DropDaemon(originalArea, instance, shown, body,
                     box.Index < 0 ? "reward chest daemon ends" : "strongbox daemon ends");
         }
+    }
+
+    /// <summary>The client starts its Vaal Firestorm this long after the daemon's ActionStarted is sent, before the cast's
+    /// ActionEnded (measured 0.21 to 0.31 s in seven casts).</summary>
+    const double VaalFirestormStartSeconds = 0.26;
+
+    /// <summary>A meteor lands this long after its time in the client's storm (measured 0.40 to 0.52 s in the same casts:
+    /// its rock appears up to 0.1 s before that time and falls for 0.50 s).</summary>
+    const double VaalFirestormImpactSeconds = 0.46;
+
+    /// <summary>The client's Vaal Firestorm, which it builds from the cast alone: three arms 120 degrees apart, each
+    /// turning 120 degrees while its radius falls from 65 cells by 29 a radian (both scaled by the skill's radius
+    /// percentage). The arms share count - 1 meteors, each falling at its fraction of the arm times (count - 1) / 3
+    /// delays plus up to 0.3 s; the last meteor falls on the aim at that full time. Gives the seconds from the storm's
+    /// start and the cell, in time order. The random key is the one the client used in seven casts: the action's sequence,
+    /// its derived byte (2 each time, the first one the client's allocator hands out), the daemon's id and zeros. A meteor
+    /// <paramref name="cut"/> drops has drawn its jitter all the same.</summary>
+    static (float At, (int X, int Y) Cell)[] VaalFirestormFalls(int count, int delayMs, int radiusPercent,
+        (int X, int Y) aim, uint owner, ushort sequence, Func<(int X, int Y), bool> cut)
+    {
+        // Single precision throughout, in the client's order of operations.
+        const float Circle = 6.2831855f, ArmSweep = 2.0943952f;
+        var random = new AnimationVariantSelector.NativeRandom([sequence, 2, owner, 0, 0, 0, 0, 0]);
+        float facing = random.Range(0, Circle);
+        int reach = Math.Max(0, 100 + radiusPercent);
+        float outer = reach * 65 / 100f, inward = reach * -29 / 100f;
+        int perArm = (count - 1) / 3, extra = (count - 1) % 3;
+        float total = delayMs / 1000f * perArm;
+        var falls = new List<(float At, (int X, int Y) Cell)>();
+        for (int arm = 0; arm < 3; arm++)
+        {
+            float armAngle = arm * Circle / 3 + facing;
+            int meteors = perArm + (arm < extra ? 1 : 0);
+            for (int i = 0; i < meteors; i++)
+            {
+                float progress = (float)i / meteors, turned = progress * ArmSweep;
+                var (sin, cos) = MathF.SinCos(armAngle + turned);
+                float radius = turned * inward + outer;
+                (int X, int Y) cell = (aim.X + (int)MathF.Floor(radius * sin + 0.5f),
+                    aim.Y + (int)MathF.Floor(-radius * cos + 0.5f));
+                float time = progress * total + random.Range(0, 0.3f);
+                if (!cut(cell)) falls.Add((time, cell));
+            }
+        }
+        falls.Add((total, aim));
+        return [.. falls.OrderBy(fall => fall.At)];
     }
 
     /// <summary>The daemon at the box, sending its skill's action so the client plays it; 0 when it cannot be created.</summary>

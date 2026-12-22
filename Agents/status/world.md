@@ -188,7 +188,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
-  Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
+  Rogue Exiles spawn on ambush.
+  The Vaalsmithed Firestorm daemon acts (`StrongboxDaemonSpells.cs`);
+  the other Vaalsmithed daemons remain open (roadmap, "Vaal Vessels").
+  Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
