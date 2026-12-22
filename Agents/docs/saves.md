@@ -100,9 +100,11 @@ A transaction holds the database's lock from its first change to its commit, so 
 
 Kills come by the hundred per second, and a committed write per kill would queue the Gateway behind the disk. So
 experience and flask charges (gained and spent) are kept in memory and saved at the next save checkpoint
-(`Program.SaveCheckpointInterval`: 45 s, `Game_SAVE_CHECKPOINT_SECONDS` sets it and 0 turns it off), at a level-up (at once, before the account hears of it), when the connection ends (a logout, an area change, a client
-crash), when the Gateway stops, and with any other write of the character's save (an item move carries them along). A
-crash or a power cut loses at most what came after the last checkpoint; items are never kept this way.
+(`Program.SaveCheckpointInterval`: 45 s, `Game_SAVE_CHECKPOINT_SECONDS` sets it and 0 turns it off), when the
+connection ends (a logout, an area change, a client crash), when the Gateway stops, and with any
+other write of the character's save (an item move carries them along). Experience is also saved at a level-up (at once,
+before the account hears of it). A crash or a power cut loses at most what came after the last checkpoint; items are
+never kept this way.
 
 The experience total in memory is the character's, shared by its connections, not a connection's copy: kills from
 projectiles or Righteous Fire and an older connection still finishing during an area change all add to it, and none

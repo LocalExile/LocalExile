@@ -80,7 +80,8 @@ public static partial class Game
     }
 
     sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, long GemContent,
-        GemEligibility Eligibility, IReadOnlySet<uint>? Inactive, long HooksRevision, HashSet<uint> Watched, HashSet<uint> Stats);
+        GemEligibility Eligibility, int Ascendancy, int Descendancy, IReadOnlySet<uint>? Inactive, long HooksRevision,
+        EnergyBladeState? Blade, HashSet<uint> Watched, HashSet<uint> Stats);
     static readonly RuleTable<Player, SkillChanceStatsCache> SkillChanceStatsByPlayer = new();
 
     internal static Func<uint, bool>? SkillHasChanceStatFor(Player player)
@@ -91,10 +92,14 @@ public static partial class Game
         long changes = items.Changes, gemContent = items.GemContent, hooks = GameHooks.SkillHooksRevision;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var eligibility = GemEligibility.Of(player);
+        int ascendancy = player.Character.MainAscendancy.Allocated.Count, descendancy = player.Character.DescendancyNodes.Count;
+        var blade = CurrentEnergyBlade(player); // Hides the skills its weapon grants.
         if (SkillChanceStatsByPlayer.TryGetValue(player, out var cached)
             && ReferenceEquals(cached.Items, items) && cached.Changes == changes
             && cached.GemContent == gemContent && cached.Eligibility == eligibility
-            && cached.HooksRevision == hooks && SameInactiveItems(cached.Inactive, inactive) && ReferenceEquals(cached.Watched, watched))
+            && cached.Ascendancy == ascendancy && cached.Descendancy == descendancy
+            && cached.HooksRevision == hooks && SameInactiveItems(cached.Inactive, inactive)
+            && ReferenceEquals(cached.Blade, blade) && ReferenceEquals(cached.Watched, watched))
             return cached.Stats.Count == 0 ? null : cached.Stats.Contains;
         HashSet<uint>? found = null;
         foreach (var source in PlayerSkillSourcesNow(player))
@@ -106,7 +111,8 @@ public static partial class Game
                     (found ??= []).Add(key);
         }
         var stats = found ?? [];
-        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, gemContent, eligibility, inactive, hooks, watched, stats));
+        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, gemContent, eligibility, ascendancy, descendancy,
+            inactive, hooks, blade, watched, stats));
         return stats.Count == 0 ? null : stats.Contains;
     }
 }

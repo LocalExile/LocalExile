@@ -549,8 +549,8 @@ public static class CharacterSaves
     public static readonly TimeSpan ExperienceSaveInterval = TimeSpan.FromSeconds(5);
 
     // The character's experience total gained since it was last saved. Kills come by the hundred per second, and a
-    // committed write per kill would queue the Gateway behind the disk; a crash or a power cut loses at most the last few
-    // seconds of it. Shared by every connection of the character, so an older connection's gains still count.
+    // committed write per kill would queue the Gateway behind the disk; a crash or a power cut loses at most what
+    // came after the last save checkpoint. Shared by every connection of the character, so an older connection's gains still count.
     static readonly ConcurrentDictionary<string, uint> UnsavedExperience = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>

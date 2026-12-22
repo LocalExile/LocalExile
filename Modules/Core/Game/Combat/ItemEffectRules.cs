@@ -479,7 +479,7 @@ public static partial class Game
 {
     sealed record ItemMarkSource(ushort Skill, WornGrantedSkills.Grant Grant, ItemEffectRules.MarkRule Rule);
     sealed record ItemMarks(PlayerInventories Items, long Changes, IReadOnlySet<uint>? Inactive, long HooksRevision,
-        LeagueRuntime League, ItemEffectRules Rules, ItemMarkSource[] Sources);
+        EnergyBladeState? Blade, LeagueRuntime League, ItemEffectRules Rules, ItemMarkSource[] Sources);
     static readonly RuleTable<Player, ItemMarks> ItemMarksByPlayer = new();
     static readonly RuleTable<Player, ItemEffectRules.ActorActiveRules> PlayerActiveEffectRules = new();
 
@@ -502,9 +502,10 @@ public static partial class Game
         // Read before the build: a change that lands during it is seen by the next hit.
         long changes = items.Changes, hooks = GameHooks.SkillHooksRevision;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        var blade = CurrentEnergyBlade(player); // Hides the skills its weapon grants.
         if (ItemMarksByPlayer.TryGetValue(player, out var known) && ReferenceEquals(items, known.Items)
             && changes == known.Changes && hooks == known.HooksRevision && SameInactiveItems(known.Inactive, inactive)
-            && ReferenceEquals(league, known.League) && rules == known.Rules)
+            && ReferenceEquals(blade, known.Blade) && ReferenceEquals(league, known.League) && rules == known.Rules)
             return known.Sources;
         var skills = SkillsFor(player);
         ItemMarkSource[] sources = [];
@@ -517,7 +518,7 @@ public static partial class Game
                         equipped.Add(new(source.Id, grant, rule));
             sources = [.. equipped];
         }
-        ItemMarksByPlayer.AddOrUpdate(player, new(items, changes, inactive, hooks, league, rules, sources));
+        ItemMarksByPlayer.AddOrUpdate(player, new(items, changes, inactive, hooks, blade, league, rules, sources));
         return sources;
     }
 

@@ -1691,8 +1691,8 @@ restarting an existing recovery effect, or playing the drinking sound; the refus
 The refusal result was captured from the official 3.29.3b client; the native UI suppresses its failure sound for `0x4e2`.
 Otherwise:
 
-1. The charges are spent (saved with the character's next save), and the flask goes to the client again (S→C 0xbf: the item removed and added with
-   its new Charges, same id). S→C `0x263` then confirms successful use and triggers the native drinking
+1. The charges are spent (saved with the character's next save), and the flask goes to the client again (S→C 0xbf: the
+   item removed and added with its new Charges, same id). S→C `0x263` then confirms successful use and triggers the native drinking
    sound (details below).
 2. Its recovery (`FlaskRecovery.For`, as the pinned Path of Building `Item.lua` and `CalcPerform` do) starts with
    base amount times quality, local amount modifiers, the matching character amount modifiers and flask effect.

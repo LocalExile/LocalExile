@@ -1848,7 +1848,8 @@ public static partial class EffectRules
     internal static void RunAfterKillRecovery(Player player, ChargeEvent.Kill kill)
     {
         if (!Enabled) return;
-        // A projectile can land between an equipment swap and the next stat frame.
+        // A projectile can land between an equipment swap and the next stat frame. Buffs, a flask's too, reach these rules
+        // with that frame.
         var items = Game.ItemsOf(player);
         if (ConfiguredEquipment.TryGetValue(player, out var equipped)
             && (!ReferenceEquals(equipped.Items, items) || equipped.Changes != items.Changes))
