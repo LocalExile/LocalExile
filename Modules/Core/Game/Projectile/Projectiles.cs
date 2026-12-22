@@ -1976,7 +1976,7 @@ public static partial class Game
             var projStun = OwnerStun(Player, shot.Effect, target, MonsterArcticInt(damage, arctic), mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
                 localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             var cull = critical ? contactCache.CullCrit : contactCache.CullNormal;
-            if ((ownHit || shot.FromTotem || shot.FromTrapOrMine) && !immune)
+            if ((ownHit || shot.FromTotem || shot.FromTrapOrMine || shot.MirageAttacker.HasValue) && !immune)
                 cull = StunCullsLocked(ref projStun, cull, target, player, shot.SkillStats, at, contact.Projectile.ReactionRandomSource);
             var hit = ApplyMonsterHitCoreLocked(Player, target, damage, rampageSource: null, playerStats: player,
                 allyAt: shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.Mirage ? null : ((int)contact.Projectile.Use.Origin.X, (int)contact.Projectile.Use.Origin.Y),

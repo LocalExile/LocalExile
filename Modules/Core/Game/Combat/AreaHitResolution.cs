@@ -1206,7 +1206,9 @@ public static partial class Game
             if (state.ShatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
             if (state.CleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.PreventsKill(m, at))
                 cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
-            if (state.OwnerContact)
+            // A mirage's area hit stuns with the owner's stats too. The stunning-hit ignite bonus stays off it.
+            if (state.MirageProxy) stun = stun with { StunningMeleeIgniteMorePct = 0 };
+            if (state.OwnerContact || state.MirageProxy)
                 cull = StunCullsLocked(ref stun, cull, m, playerStats, skillStats, at, AreaRng(player));
             var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: state.ProxyActor?.At,
                 cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
