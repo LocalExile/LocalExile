@@ -1554,6 +1554,14 @@ public static partial class Game
                     BifurcatedCriticalMultiplier(sourceMultiplier + ImpaleCriticalBonus(m, caster, skill.Stats, now, player), twiceCritical), settings).Damage;
             }
             double flameSurgeGroundDps = flameSurgeExistingIgnite > 0 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
+            // Before the hit is applied: its stun can give it Culling Strike.
+            StunHit stun = OwnerStun(player, skill.Effect, m, StunDamage(player, m, shockwave ? directDamage : damage), mitigated,
+                melee: attack && SkillsFor(player).HasType(skill.Effect, "Melee"), spell: shockwave || !attack, crit, caster,
+                skill.Stats,
+                localStunReduction: weaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0)
+                // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
+                with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
+            cull = StunCullsLocked(ref stun, cull, m, caster, skill.Stats, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull,
                 critical: crit, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
@@ -1617,8 +1625,6 @@ public static partial class Game
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
             TotemKillLocked(m, accepted.Life);
-            StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
-                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
                 stun: stun, skill: skill.Stats, killerId: totem.Id);
             if (accepted.Life == 0)

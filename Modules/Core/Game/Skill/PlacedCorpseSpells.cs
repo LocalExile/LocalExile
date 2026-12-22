@@ -251,8 +251,13 @@ public static partial class Game
                 uint lifeBefore = monster.Life;
                 void LeechFromHit() => LeechOnHitTargetLocked(Player, monster,
                     MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id, critical: critical);
+                // Before the hit is applied: its stun can give it Culling Strike.
+                StunHit stun = OwnerStun(Player, supported.Effect, monster, StunDamage(Player, monster, damage), resisted, melee: false,
+                    spell: !scavenging, critical, caster, own, localStunReduction: 0) with
+                    { Owner = scavenging && playerHit ? Player : null };
+                var stunCull = StunCullsLocked(ref stun, cull, monster, caster, own, now, rng);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
-                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
+                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: stunCull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;
                 if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
                     QueueFlaskTrigger(Player, FlaskEnchantments.Trigger.RareHit);
@@ -285,9 +290,6 @@ public static partial class Game
                 }
                 if (!playerHit) OwnedKillLocked(monster, accepted.Life);
                 else if (accepted.Life == 0) DevourOnKill(Player, monster, own);
-                StunHit? stun = scavenging ? OwnerStun(Player, supported.Effect, monster, damage, resisted, melee: false,
-                    spell: false, critical, caster, own, lifeBefore, localStunReduction: 0) with
-                    { Owner = playerHit ? Player : null } : null;
                 CommitAcceptedHitLocked(Player, id, monster, accepted, damage, now,
                     minionExplosion ? "Bodyswap minion explosion" : "corpse explosion", playerKill: playerHit, skill: own, stun: stun);
                 if (playerHit && accepted.Life == 0 && ConsumeDevouredCorpseLocked(Player, id, monster, now))

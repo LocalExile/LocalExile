@@ -5,7 +5,7 @@ using GameServer.Core.World;
 /// threshold reduction and stun duration increases, whether it is melee (the duration), the player whose "when you
 /// stun" gains it feeds, the melee hit's raw fortification damage plus whether that same hit already fortified, and
 /// whether a qualifying hit guarantees a stun, and the stunning skill's own stats (its "on stun" charge gains).
-/// Minions, explosions and /kill pass their plain damage and no owner.</summary>
+/// Minions, /kill and some explosions pass their plain damage and no owner.</summary>
 public readonly record struct StunHit(double Damage, int ThresholdReductionPct = 0, int DurationPct = 0, bool Melee = false,
     Player? Owner = null, decimal FortificationDamage = 0m, bool Fortified = false, bool Guaranteed = false,
     double BaseSeconds = 0, IReadOnlyDictionary<uint, int>? Skill = null)
@@ -256,8 +256,14 @@ public static partial class Game
     public static Cull StunCullsLocked(ref StunHit stun, Cull cull, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? own, double now, Random random)
     {
-        bool culls = playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) > 0
-            && !cull.PreventsKill(m, now);
+        int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
+        // Not every caller's cull carries "cannot kill", so the stats are read here as well.
+        var kills = cull with
+        {
+            CannotKill = cull.CannotKill || Get(Stat.HitsCannotKillEnemies) != 0,
+            OnlyKillsFrozen = cull.OnlyKillsFrozen || Get(Stat.HitsCanOnlyKillFrozenEnemies) > 0,
+        };
+        bool culls = Get(Stat.StunsHaveCullingStrike) > 0 && !kills.PreventsKill(m, now);
         if ((!culls && stun.StunningMeleeIgniteMorePct == 0) || stun.Damage <= 0 || stun.Failed || stun.Blocked)
             return cull;
         bool hasEnergyShield = (stun.HasEnergyShield ?? MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))

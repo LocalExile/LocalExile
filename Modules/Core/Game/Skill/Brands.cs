@@ -2470,7 +2470,7 @@ public static partial class Game
 
         var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: false, spell: true, critical,
             playerStats, gem.Stats);
-        if (playerHit) cull = StunCullsLocked(ref stun, cull, m, playerStats, gem.Stats, now, AreaRng(player));
+        cull = StunCullsLocked(ref stun, cull, m, playerStats, gem.Stats, now, AreaRng(player));
         int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell: true, now, damage, takenRules);
         uint lifeBefore = m.Life;
         if (ApplyMonsterHitCoreLocked(player, m, damage, null, null, allyAt: totem?.At ?? placement?.Device.At,
