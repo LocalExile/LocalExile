@@ -593,6 +593,10 @@ public sealed class MonsterIgnites
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0 && accruedChaos == 0;
 
+    /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
+    /// while the monster is out of target selection.</summary>
+    public void ExpireWithoutDamage(double until) => Advance(until, 0);
+
     /// <summary>When the last of its ignites ends.</summary>
     public double Until
     {

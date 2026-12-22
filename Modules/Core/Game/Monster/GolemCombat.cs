@@ -1452,7 +1452,7 @@ public static partial class Game
             double spread = 24 * a.Radius / 10;
             var enemyList = new List<ProjectileVector>();
             foreach (var (_, monster) in player.Area.MonstersNear(action.Aim, spread + 2, now))
-                if (monster.Hostile && !monster.Dead && monster.Life > 0)
+                if (monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable)
                     enemyList.Add(ProjectileSession.Vector(monster.Walk.Position(now)));
             var landings = RainLandings("RainOfArrows", ProjectileSession.Vector(action.Aim), count, spread, enemyList, AreaRng(player));
             for (int i = 0; i < landings.Count; i++)
@@ -1578,7 +1578,7 @@ public static partial class Game
         List<(uint Id, (int X, int Y) At)>? sunderHits = a.Effect == 5634 && g.Definition.Kind == "Spectre" ? [] : null;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (!m.Hostile || m.Dead || m.Life == 0) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
             var hitAt = m.Walk.Position(now);
@@ -3138,7 +3138,7 @@ public static partial class Game
             var centre = hazard.Follows ? g.Monster.Walk.Position(now) : hazard.At;
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
-                if (!m.Hostile || m.Dead || m.Invulnerable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
+                if (!m.Hostile || m.Dead || m.Invulnerable || m.NonTargetable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
                 if (hazard.Effect == 5908)
                 {
                     if (now < hazard.Until && now >= hazard.NextDischarge

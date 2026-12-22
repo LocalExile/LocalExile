@@ -34,6 +34,9 @@ public static class BlightChests
     const int MaxReopensPerChest = 5;
     const string CordBeltId = "Metadata/Items/Belts/BeltFaridun";
 
+    /// <summary>3.27.0: "Opening a Blight chest now opens other Blight chests within 1.5 metres" (10 cells per metre).</summary>
+    public const int ClusterOpenRadius = 15;
+
     static readonly string[] BlightUniqueNames =
     [
         "Sporeguard",
@@ -412,7 +415,9 @@ public static class BlightChests
                 lock (d)
                     if (d.Chests.TryGetValue(use.TargetId, out var c)) { owner = d; chest = c; break; }
         if (owner is null || chest is null) return false;
-        if (chest.Opened || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)) return true;
+        // The durable Opened check runs under ChestOpenGate after the walk-up: another click may be committing a cluster
+        // (before its save settles) and must not observe pre-save state as final.
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)) return true;
 
         var info = ResolveChestInfo(chest.ChestType);
         int reach = Math.Max(2, info?.Size ?? 2);
@@ -428,53 +433,100 @@ public static class BlightChests
             if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
                 || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), reach)) return true;
 
-            var rng = AreaRng(player);
-            var areaStats = BlightEncounter.AreaStats(player);
-            int reopenChance = Math.Clamp(areaStats.GetValueOrDefault(Stat.MapBlightChestCloseAfterOpeningChancePct), 0, 80);
+            await owner.ChestOpenGate.WaitAsync();
+            try
+            {
+                if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+                    return true;
+                var rng = AreaRng(player);
+                var areaStats = BlightEncounter.AreaStats(player);
+                int reopenChance = Math.Clamp(areaStats.GetValueOrDefault(Stat.MapBlightChestCloseAfterOpeningChancePct), 0, 80);
 
-            uint oldId = chest.Id;
-            BlightChestState nextState;
-            bool reopened;
-            lock (owner)
-            {
-                if (!owner.Chests.TryGetValue(oldId, out var live) || live.Opened) return true;
-                reopened = reopenChance > 0 && live.ReopenCount < MaxReopensPerChest && rng.Next(100) < reopenChance;
-                nextState = new BlightChestState
+                uint oldId = use.TargetId;
+                List<(BlightChestState Live, BlightChestState Next, bool Reopened)> batch = [];
+                lock (owner)
                 {
-                    Id = oldId,
-                    Lane = live.Lane,
-                    X = live.X,
-                    Y = live.Y,
-                    ChestType = live.ChestType,
-                    RewardId = live.RewardId,
-                    Opened = !reopened,
-                    IsLucky = live.IsLucky,
-                    IsGiga = live.IsGiga,
-                    IsSalvagedTower = live.IsSalvagedTower,
-                    SalvagedRank = live.SalvagedRank,
-                    ReopenCount = reopened ? live.ReopenCount + 1 : live.ReopenCount,
-                };
-                owner.Chests[oldId] = nextState;
+                    if (!owner.Chests.TryGetValue(oldId, out var live) || live.Opened) return true;
+                    var candidates = new List<BlightChestState> { live };
+                    foreach (var other in owner.Chests.Values)
+                    {
+                        if (other.Opened || other.Id == oldId) continue;
+                        long dx = other.X - live.X, dy = other.Y - live.Y;
+                        if (dx * dx + dy * dy > ClusterOpenRadius * ClusterOpenRadius) continue;
+                        candidates.Add(other);
+                    }
+                    foreach (var other in candidates)
+                    {
+                        bool reopen = reopenChance > 0 && other.ReopenCount < MaxReopensPerChest && rng.Next(100) < reopenChance;
+                        var next = new BlightChestState
+                        {
+                            Id = other.Id,
+                            Lane = other.Lane,
+                            X = other.X,
+                            Y = other.Y,
+                            ChestType = other.ChestType,
+                            RewardId = other.RewardId,
+                            Opened = !reopen,
+                            IsLucky = other.IsLucky,
+                            IsGiga = other.IsGiga,
+                            IsSalvagedTower = other.IsSalvagedTower,
+                            SalvagedRank = other.SalvagedRank,
+                            ReopenCount = reopen ? other.ReopenCount + 1 : other.ReopenCount,
+                        };
+                        batch.Add((other, next, reopen));
+                    }
+                }
+                // Roll every chest's loot before mutating state or awaiting: a roll failure leaves the batch untouched.
+                var rolled = new List<(BlightChestState Live, BlightChestState Next, bool Reopened, List<Item> Items)>(batch.Count);
+                foreach (var (live, nextState, reopened) in batch)
+                    rolled.Add((live, nextState, reopened, RollChestLoot(player, owner, nextState)));
+                // Commit all chest states atomically and persist them before any ground item, animation or notification.
+                // A failed save restores the previous states and leaves no loot on the ground to duplicate.
+                lock (owner)
+                {
+                    foreach (var (live, nextState, _, _) in rolled) owner.Chests[live.Id] = nextState;
+                }
+                try { save(player, run); }
+                catch
+                {
+                    lock (owner)
+                    {
+                        foreach (var (live, _, _, _) in rolled) owner.Chests[live.Id] = live;
+                    }
+                    throw;
+                }
+                var placed = new List<(uint Id, WorldItemObject Ground, string Log)>();
+                bool anyOpened = false;
+                foreach (var (live, _, _, items) in rolled)
+                {
+                    if (items.Count > 0)
+                        placed.AddRange(PlaceItemsAround(player, live.X, live.Y, items,
+                            $"Blight chest 0x{live.Id:x} ({live.RewardId})", rng));
+                }
+                foreach (var (live, nextState, reopened, _) in rolled)
+                {
+                    var entryInfo = ResolveChestInfo(nextState.ChestType);
+                    if (!reopened)
+                    {
+                        anyOpened = true;
+                        foreach (var member in membersOf(player)) member.RemoveBlocker(live.Id);
+                        if (entryInfo?.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                            await shared(player, member => SendWorldRecord(member, live.Id, InstanceEntities.HideMinimapIcon(live.Id, (byte)miIdx), null));
+                        await shared(player, member => ChestAnimations.Open(member, live.Id, openerId: player.Id));
+                    }
+                    else if (!live.IsSalvagedTower && entryInfo?.Components.Contains("Animated") == true)
+                    {
+                        // Reopened by Bounty/Epidemiology: keep the chest closed and clickable while playing the open clip.
+                        await shared(player, member => ChestAnimations.PlayOpen(member, live.Id, 1));
+                    }
+                }
+                if (placed.Count > 0)
+                    await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
+                        viewer => PresentPlacedLoot(viewer, placed));
+                if (anyOpened && onChestOpened is not null)
+                    await onChestOpened(player, owner);
             }
-            if (!reopened)
-            {
-                foreach (var member in membersOf(player)) member.RemoveBlocker(oldId);
-                if (info?.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                    await shared(player, member => SendWorldRecord(member, oldId, InstanceEntities.HideMinimapIcon(oldId, (byte)miIdx), null));
-                await shared(player, member => ChestAnimations.Open(member, oldId, openerId: player.Id));
-            }
-            else if (!chest.IsSalvagedTower && info?.Components.Contains("Animated") == true)
-            {
-                // Reopened by Bounty/Epidemiology: keep the chest closed and clickable while playing the open clip.
-                await shared(player, member => ChestAnimations.PlayOpen(member, oldId, 1));
-            }
-            var placed = PlaceChestLoot(player, owner, nextState);
-            if (placed.Count > 0)
-                await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
-                    viewer => PresentPlacedLoot(viewer, placed));
-            if (!reopened && onChestOpened is not null)
-                await onChestOpened(player, owner);
-            save(player, run);
+            finally { owner.ChestOpenGate.Release(); }
         }
         finally
         {
@@ -947,27 +999,29 @@ public static class BlightChests
             if (u is not null && uniques.Create(u, rng) is { } uItem)
                 return uItem with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false };
         }
+        // Legacy/retired uniques such as Rotting Legion are not returned to a stock Blight chest roll; the optional
+        // LocalExile-Mods `legacydrops` mod adds its own Blighted/Blight-ravaged rule through GameEvents.ChestDrops.
         return null;
     }
 
-    static List<(uint Id, WorldItemObject Ground, string Log)> PlaceChestLoot(Player player, Defence d, BlightChestState chest)
+    static List<Item> RollChestLoot(Player player, Defence d, BlightChestState chest)
     {
         if (!GameEvents.AllowsLoot(player) || Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var rng = AreaRng(player);
         int level = Math.Clamp((int)d.Level, 1, 100);
         int kills;
         bool uber;
-        lock (d) { kills = d.KilledCount; uber = d.UberBlighted; }
+        bool blighted;
+        lock (d) { kills = d.KilledCount; uber = d.UberBlighted; blighted = d.Blighted; }
         var items = RollChestItems(player, chest.RewardId, level, rng,
             lucky: chest.IsLucky, uberBlighted: uber, giga: chest.IsGiga, gigaKills: kills, salvagedRank: chest.SalvagedRank,
-            blighted: d.Blighted);
+            blighted: blighted);
         // A reward chest is a chest to GameEvents.ChestDrops, as other containers are: subscribers change its loot.
         var catalog = ItemsFor(player);
         var drops = items.Select(item => catalog.ByHash(item.TypeHash) is { } type ? new ItemDrops.Drop(item, type) : null)
             .OfType<ItemDrops.Drop>().ToList();
         GameEvents.RunChestDrops(player, "chest", chest.ChestType, drops);
-        return PlaceItemsAround(player, chest.X, chest.Y, [.. drops.Select(drop => drop.Item)],
-            $"Blight chest 0x{chest.Id:x} ({chest.RewardId})", rng);
+        return [.. drops.Select(drop => drop.Item)];
     }
 
     static List<(uint Id, WorldItemObject Ground, string Log)> PlaceItemsAround(Player player, int x, int y,

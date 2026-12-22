@@ -165,8 +165,8 @@ public sealed class BreachHive
         /// longer add to it (the successful defence pays <see cref="BreachAtlas.DefenceHiveblood"/> instead), but an old
         /// save's value is still paid on success and forfeited on failure. Kept public for save/mod compatibility.</summary>
         public int PendingHiveblood { get; set; }
-        /// <summary>Wombgifts the run has earned: paid only when Ailith survives every wave (3.29: a failed Hive keeps
-        /// its monsters' loot but grants no Hiveblood or Wombgifts).</summary>
+        /// <summary>Legacy banked Wombgifts from saves made when kills rolled Wombgifts; new runs roll Wombgifts only
+        /// from completion, and a failed Hive still forfeits any legacy banked ones.</summary>
         public List<string> PendingWombgifts { get; set; } = [];
         public int HitsTaken { get; set; }
         public int MaxHits { get; set; } = MaxAilithHits;
@@ -1021,13 +1021,7 @@ public sealed class BreachHive
             ScheduleCorpseRemoval(actor, kill.Monster.ObjectId);
             hive.Kills++;
             if (hive.Phase == PhaseRunning) hive.WaveKills++;
-            var atlas = AtlasOf(actor, hive);
-            bool enraged = hive.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
-            var rng = AreaRng(actor);
-            double giftChance = (kill.Monster.Rarity == MonsterRarity.Rare ? 0.16 : kill.Monster.Rarity == MonsterRarity.Magic ? 0.03 : 0.004)
-                * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: enraged);
-            if (rng.NextDouble() < Math.Min(0.95, giftChance))
-                hive.PendingWombgifts.Add(atlas.RollWombgiftBaseId(actor, rng));
+            hive.EnragedMonsterIds.Remove(kill.Monster.ObjectId);
             var counts = (hive.Kills, hive.WaveKills, hive.IndirectKills, hive.PendingHiveblood);
             var credited = new HashSet<uint>(hive.CreditedDeaths);
             var enragedIds = new HashSet<uint>(hive.EnragedMonsterIds);
@@ -1790,8 +1784,8 @@ public sealed class BreachHive
             int gifts = rng.NextDouble() < 0.5 * atlas.WombgiftChanceFactor(hive.BrokenSpawners, enragedBonus: hive.EnrageActive) ? 2 : 1;
             for (int g = 0; g < gifts; g++)
             {
-                string giftId = atlas.RollWombgiftBaseId(m, rng);
-                if (MakeWombgift(m, giftId, level, rng) is { } gift)
+                string? giftId = atlas.RollWombgiftBaseId(m, level, rng);
+                if (giftId is not null && MakeWombgift(m, giftId, level, rng) is { } gift)
                     await DropGroundItem(m, (hive.CentreX, hive.CentreY), gift, "Breach Hive completion Wombgift");
             }
             if (BreachHub.TryRollBodyPart(m, level, rng, BreachHub.BodyPartSource.Hive) is { } bodyPart)
@@ -1806,8 +1800,8 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive succeeded in {runner.Layout.Id} (kills={hive.Kills}, brokenSpawners={hive.BrokenSpawners}) indirect={hive.IndirectKills}");
     }
 
-    /// <summary>Pays legacy banked Hiveblood (if any, from an older save) to every member and the Wombgifts banked by
-    /// kills once on the ground at <paramref name="at"/>. Clears them, so a second completion pays nothing.</summary>
+    /// <summary>Pays legacy banked Hiveblood and Wombgifts (if any, from an older save) to every member once on the
+    /// ground at <paramref name="at"/>. Clears them, so a second completion pays nothing.</summary>
     internal static async Task PayBankedRewards(Player runner, List<Player> members, HiveState hive, (int X, int Y) at, Random rng, byte level)
     {
         int legacyBlood = hive.PendingHiveblood;
@@ -1861,6 +1855,27 @@ public sealed class BreachHive
         Console.WriteLine($"[breach] Hive defense failed in {runner.Layout.Id} at wave {hive.Wave}/{hive.TotalWaves}");
     }
 
+    /// <summary>Keeps a Wombgift rolled by a Hive chest opened during the defence with the Hive's held loot, so it falls
+    /// only when the defence ends; false when the chest is opened outside an active defence.</summary>
+    bool TryHoldWombgift(Player player, HiveState hive, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        lock (hive.HeldLoot)
+        {
+            if (_unloaded || hive.LootReleased || hive.Phase != PhaseRunning) return false;
+            hive.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+            ItemDrops.Drop[] held = [.. hive.HeldLoot];
+            Item[] prior = [.. hive.SavedLoot ?? []];
+            if (!hive.Checkpoint.Publish(0,
+                copy => copy.SavedLoot = [.. prior, .. ItemDrops.Stacked(held).Select(d => d.Item)], items: true))
+            {
+                hive.HeldLoot.RemoveAt(hive.HeldLoot.Count - 1);
+                return false;
+            }
+        }
+        return true;
+    }
+
     async Task OpenHiveChest(Player player, HiveState hive, HiveChest chest)
     {
         if (chest.Opened) return;
@@ -1870,7 +1885,8 @@ public sealed class BreachHive
         int dropLevel = AreaLevel(player);
         int brokenSpawners = hive.BrokenSpawners;
         var placed = await PlaceBreachChestRewards(player, (chest.X, chest.Y), dropLevel, atlas, AreaRng(player),
-            brokenSpawners: brokenSpawners, isLarge: true);
+            brokenSpawners: brokenSpawners, isLarge: true, isFortress: false,
+            holdWombgift: gift => TryHoldWombgift(player, hive, gift));
         if (placed.Count > 0)
             await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                 viewer => PresentBreachChestRewards(viewer, placed));

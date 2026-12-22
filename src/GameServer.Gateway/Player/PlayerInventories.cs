@@ -1946,6 +1946,40 @@ public sealed partial class PlayerInventories
         return result;
     }
 
+    /// <summary>Takes an item out of an inventory only when the live item still matches <paramref name="match"/>;
+    /// null without mutating otherwise.</summary>
+    public InventoryItem? RemoveMatching(byte row, uint itemId, Func<InventoryItem, bool> match)
+    {
+        InventoryItem candidate;
+        lock (_lock)
+        {
+            if (_offered.ContainsKey(itemId)) return null;
+            if (!_items.TryGetValue(row, out var list)) return null;
+            int at = list.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            candidate = list[at];
+            if (candidate.Item.Reservation is not null) return null;
+        }
+        if (!match(candidate)) return null;
+        InventoryItem? result;
+        lock (_lock)
+        {
+            // The public predicate may re-enter this inventory and move/remove other (or this) items. Re-find by
+            // identity and revalidate the exact item, location and reservation before mutating.
+            if (_offered.ContainsKey(itemId)) return null;
+            if (!_items.TryGetValue(row, out var list)) return null;
+            int at = list.FindIndex(i => i.Id == itemId);
+            if (at < 0) return null;
+            var current = list[at];
+            if (!Equals(current, candidate) || current.Item.Reservation is not null) return null;
+            list.RemoveAt(at);
+            if (row == Cursor) _heldFrom = null;
+            result = current;
+        }
+        Persist();
+        return result;
+    }
+
     /// <summary>As Remove for each id, with one inventory save. Returns only items actually taken.</summary>
     public IReadOnlyList<(byte Row, InventoryItem Item)> RemoveMany(ReadOnlySpan<(byte Row, uint Id)> ids) =>
         RemoveMany(ids, includeReserved: false);

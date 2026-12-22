@@ -267,10 +267,13 @@ public sealed partial class UltimatumModule
 
         // Commit the state before sending anything. No choice, withdrawal or reconnect can pay
         // again. The bank is inaccessible during combat and is discarded on a failed challenge.
-        live.Run.BeginInscription(trial.Modifiers);
-        live.Party.Join(live.Owner, live.Preview, wager.Prizes);
-        foreach (var peer in Clients(p).Where(peer => peer != p && peer.PlayerLife > 0))
-            live.Party.Join(CharacterName(peer), live.Preview);
+        lock (live.Checkpoint)
+        {
+            live.Run.BeginInscription(trial.Modifiers);
+            live.Party.Join(live.Owner, live.Preview, wager.Prizes);
+            foreach (var peer in Clients(p).Where(peer => peer != p && peer.PlayerLife > 0))
+                live.Party.Join(CharacterName(peer), live.Preview);
+        }
         Keep(p, live);
         await CloseMapEntrances(p);
         try

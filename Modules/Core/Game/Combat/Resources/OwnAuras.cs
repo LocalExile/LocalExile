@@ -366,7 +366,7 @@ public static partial class Game
                     CharacterSaves.SetAuraActive(CharacterName(player), aura.EffectId, false);
                 changed = true; continue;
             }
-            var reservation = SupportedReservationCost(player, aura.SkillId);
+            var reservation = SupportedReservationCost(player, aura.SkillId, gem, input.Raw);
             if (reservation is null)
             {
                 // A support/source that no longer supplies the reservation cannot remain active.
@@ -376,8 +376,8 @@ public static partial class Game
                 changed = true;
                 continue;
             }
-            var support = AuraSupport(player, aura.SkillId);
-            var context = ReservationContext(player, aura.SkillId, input.Raw);
+            var support = AuraSupport(gem);
+            var context = ReservationContext(player, aura.SkillId, gem, input.Raw);
             string? stance = StanceCatalog.IsStance(aura.EffectId)
                 ? StanceCatalog.SelectionOf(aura, player.Stance) : null;
             var repriced = aura with

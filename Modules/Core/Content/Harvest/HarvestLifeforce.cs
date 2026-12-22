@@ -117,7 +117,8 @@ public static class HarvestLifeforce
                 HarvestBlossomDropChanceInputs, [chance, stats.Quantity, divisor], LeagueFor(drop.Player));
         if (AreaRng(drop.Player).NextDouble() >= scaledChance * stats.AstrolabeRewardFactor) return;
         drop.Items.Add(BlossomId);
-        Console.WriteLine($"[harvest] {drop.Monster.VarietyId} dropped a Sacred Blossom");
+        if (GameServer.Core.Diagnostics.ServerTrace.Drops)
+            Console.WriteLine($"[harvest] {drop.Monster.VarietyId} rolled a Sacred Blossom");
     }
 
     /// <summary>GameEvents.Experience: map_harvest_monster_granted_experience_+% on a grove monster's kill.</summary>
