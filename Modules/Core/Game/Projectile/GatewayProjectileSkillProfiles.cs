@@ -415,7 +415,9 @@ public static class GatewayProjectileSkillProfiles
     /// the profile and the skill's stats, and returns the profile to fire (its count, hit rules, what its areas do...). A
     /// player's release then scales the radii and placement of its areas from the skill's stats, and Kinetic Blast's and
     /// Caustic Arrow's end area is their contact area, so those are not changed here. A profile that cannot be fired or
-    /// is outside <see cref="ProjectileLimits"/> gives way to the game's. Null is the game's.</summary>
+    /// is outside <see cref="ProjectileLimits"/> gives way to the game's. Skills that launch by rules of
+    /// their own (the arrow and kinetic rains, Scourge Arrow, Winter Orb, Kinetic Fusillade...) do not ask. Null is
+    /// the game's.</summary>
     public static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? ResolvedHook
     {
         get => Volatile.Read(ref s_resolvedHook);

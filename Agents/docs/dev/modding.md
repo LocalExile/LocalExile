@@ -309,7 +309,7 @@ unloads, sets null if the property still holds it:
 | `MutatedUniqueCatalog.AllowRetiredHook` | whether a retired Foulborn modifier can be given again |
 | `SkillCatalog.CooldownHook` | a skill's cooldown in ms (trigger supports read theirs here), from 1 to 86,400,000 (a day) |
 | `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives); weights that leave too few options to draw are not used |
-| `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's projectile profile (count, speed, hit rules, what its areas do); a player's release scales the areas' radii and placement from the skill's stats after it, and one that cannot be fired or is outside `ProjectileLimits` (256 projectiles, 10,000 cells, an hour...) gives way to the game's |
+| `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's projectile profile (count, speed, hit rules, what its areas do); a player's release scales the areas' radii and placement from the skill's stats after it, and one that cannot be fired or is outside `ProjectileLimits` (256 projectiles, 10,000 cells, an hour...) gives way to the game's; not the skills that launch by rules of their own (arrow and kinetic rains, Scourge Arrow, Winter Orb, Kinetic Fusillade...) |
 | `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn. A plain switch: set it back to `false` when the mod unloads |
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
