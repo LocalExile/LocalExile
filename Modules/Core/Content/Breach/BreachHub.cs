@@ -274,30 +274,47 @@ public static class BreachHub
                 if (!areaState.Initialized)
                 {
                     var roomObjects = player.Layout.Level?.RoomObjects ?? [];
+                    bool treeDone = areaState.TreeId != 0;
+                    bool lockerDone = areaState.LockerId != 0;
 
                     // 1. Genesis Tree (TreeTree) at (402, 221).
-                    var treeObj = roomObjects.FirstOrDefault(o => o.Type == TreeTreeType);
-                    var (tx, ty, trot, tz, tmodel) = treeObj is not null
-                        ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
-                        : TreePlacement;
-                    if (await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel, TreeStates, "door_open", backDoorOpen ? 1 : 0) is { } tree)
-                        (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) = (tree.Id, (tx, ty), tree.Reach);
+                    if (!treeDone)
+                    {
+                        var treeObj = roomObjects.FirstOrDefault(o => o.Type == TreeTreeType);
+                        var (tx, ty, trot, tz, tmodel) = treeObj is not null
+                            ? (treeObj.X, treeObj.Y, treeObj.Rotation, treeObj.Z, treeObj.Model)
+                            : TreePlacement;
+                        var treeResult = await SpawnObjectAsync(module, player, TreeTreeType, tx, ty, trot, tz, tmodel,
+                            TreeStates, "door_open", backDoorOpen ? 1 : 0,
+                            onCreated: (id, reach) => (areaState.TreeId, areaState.TreeAt, areaState.TreeReach) = (id, (tx, ty), reach));
+                        treeDone = treeResult != SpawnOutcome.TransientFailure;
+                    }
 
                     // 2. Wombgift Locker (GraftLocker) at (345, 257).
-                    var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
-                    var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
-                        ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
-                        : LockerPlacement;
-                    if (await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel, LockerStates, "open", 0) is { } locker)
-                        (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (locker.Id, (lx, ly), locker.Reach);
+                    if (!lockerDone)
+                    {
+                        var lockerObj = roomObjects.FirstOrDefault(o => o.Type == BreachLocker.GraftLockerType);
+                        var (lx, ly, lrot, lz, lmodel) = lockerObj is not null
+                            ? (lockerObj.X, lockerObj.Y, lockerObj.Rotation, lockerObj.Z, lockerObj.Model)
+                            : LockerPlacement;
+                        var lockerResult = await SpawnObjectAsync(module, player, BreachLocker.GraftLockerType, lx, ly, lrot, lz, lmodel,
+                            LockerStates, "open", 0,
+                            onCreated: (id, reach) => (areaState.LockerId, areaState.LockerAt, areaState.LockerReach) = (id, (lx, ly), reach));
+                        lockerDone = lockerResult != SpawnOutcome.TransientFailure;
+                    }
 
                     // 3. HubBackDoorBlocker (6 cells along y=279): client instantiates no_serialise=true from hub.arm and unblocks
                     //    with TurnInChayulaBodyPart9 (LQF 1609); record cell IDs once per area as an immutable array so every
                     //    co-op player gets their own per-player blockers matching their own LQF 1609 state.
-                    var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
-                    if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
-                    areaState.BackDoorBlockers = [.. blockerCells.Select(c => (player.TakeObjectId(), c.X, c.Y))];
-                    areaState.Initialized = true;
+                    if (areaState.BackDoorBlockers.Length == 0)
+                    {
+                        var blockerCells = roomObjects.Where(o => o.Type == HubBackDoorBlockerType).Select(o => (o.X, o.Y)).ToArray();
+                        if (blockerCells.Length == 0) blockerCells = BackDoorBlockerCells;
+                        areaState.BackDoorBlockers = [.. blockerCells.Select(c => (player.TakeObjectId(), c.X, c.Y))];
+                    }
+
+                    if (treeDone && lockerDone && areaState.BackDoorBlockers.Length > 0)
+                        areaState.Initialized = true;
                 }
             }
             finally { areaState.InitGate.Release(); }
@@ -331,15 +348,17 @@ public static class BreachHub
         await BreachGenesisTree.SyncStateAsync(player, "entered Monastery");
     }
 
-    static async Task<(uint Id, int Reach)?> SpawnObjectAsync(
+    enum SpawnOutcome { Created, PermanentFailure, TransientFailure }
+
+    static async Task<SpawnOutcome> SpawnObjectAsync(
         IModuleContext module, Player player, string type, int x, int y, float rotation, float? z, string? model,
-        StateMachineData? states, string stateName, int stateValue)
+        StateMachineData? states, string stateName, int stateValue, Action<uint, int>? onCreated = null)
     {
         var modPlayer = PlayerOf(player);
         if (QuestObjectTypes.Find(type) is not { } info || states is null || !QuestObject.CanSerialize(info.Components, true))
         {
             module.Log($"{modPlayer.Character}: {type} cannot be serialized ({string.Join(", ", QuestObjectTypes.Find(type)?.Components ?? [])})");
-            return null;
+            return SpawnOutcome.PermanentFailure;
         }
         uint id = player.TakeObjectId();
         string? overrideModel = string.IsNullOrEmpty(model) || model == info.AnimatedModel ? null : model;
@@ -349,11 +368,13 @@ public static class BreachHub
         }.Blob();
         if (!await SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
                 $"0x02bb {type.Split('/')[^1]} 0x{id:x} at ({x}, {y}), {stateName}={stateValue}"))
-            return null;
+            return SpawnOutcome.TransientFailure;
+        // Record before EnterWakeZone so a send fault after creation cannot trigger a duplicate spawn on retry.
+        onCreated?.Invoke(id, info.Size + 4);
         await SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
         if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest,
             collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(type));
-        return (id, info.Size + 4);
+        return SpawnOutcome.Created;
     }
 
     static async Task SetStateAsync(Player player, uint id, string type, StateMachineData? states, string name, int value)

@@ -869,6 +869,8 @@ public static class AtlasFeature
         var completed = AtlasProgress.Completed(data);
         int completedCount = completed.Count;
         int bonusCount = AtlasProgress.BonusCompleted(data).Count;
+        // Snapshot stash flags before locking LeagueQuestFlags so stash I/O never runs under the character lock.
+        var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
         lock (player.Character.LeagueQuestFlags)
         {
             changed |= completedCount > 0
@@ -879,7 +881,6 @@ public static class AtlasFeature
             bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
             bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
             int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
-            var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
             bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
             bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
             changed |= slot5
