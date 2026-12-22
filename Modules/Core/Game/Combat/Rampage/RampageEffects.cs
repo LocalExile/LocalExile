@@ -223,6 +223,7 @@ public static partial class Game
         if (hit.Value.Life == 0)
         {
             await MonsterKilledBy(player, id, target, playerKill: false, killerId: actor);
+            await SendRemainingMonsters(player);
             if (own?.Get(Stat.ExplodeOnKillPctFireDamageToDeal) is int percent and > 0)
                 await RampageKillExplosion(player, epoch, actor, id, target, percent);
         }
