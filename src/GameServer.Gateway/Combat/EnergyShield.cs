@@ -154,19 +154,29 @@ public sealed class EnergyShield
     // Leech/gain does not start recharge or reset its interruption timer.
     public void Gain(double amount) => Gain(amount, Maximum);
 
-    public void Gain(double amount, uint ceiling)
+    public void Gain(double amount, uint ceiling) => Gain([(RecoverySourceScope.Current, amount)], ceiling);
+
+    /// <summary>One gain made of several recovery sources (leech, regeneration, a flask's recovery copied to the shield) applied
+    /// together, each reported to mods as its own source (<see cref="RecoveryReport.Split"/>).</summary>
+    public void Gain(ReadOnlySpan<(string Source, double Amount)> parts, uint ceiling)
     {
+        double amount = 0;
+        foreach (var (_, part) in parts)
+            if (double.IsFinite(part) && part > 0) amount += part;
         if (!double.IsFinite(amount) || amount <= 0) return;
         bool wasFull = Full;
         uint cap = Math.Min(Maximum, Math.Max(Current, ceiling));
         if (Quantities.HasOverrides)
             cap = (uint)Math.Clamp(Quantities.Of("es_gain_cap", cap, GainCapInputs, [Current, ceiling, Maximum]), 0, Math.Max(Current, Maximum));
         uint before = Current;
+        double fractionBefore = fraction;
         Current = RecoveryPool.Advance(Current, cap, amount, ref fraction);
         uint after = Current;
         if (Current >= cap) StopRecharge();
         if (!wasFull && Full) RecoveryReachedFull?.Invoke();
-        if (Owner is not null) RecoveryReport.Pool(Owner, "energyShield", RecoverySourceScope.Current, before, after, amount, cap);
+        if (Owner is null) return;
+        if (parts.Length == 1) RecoveryReport.Pool(Owner, "energyShield", parts[0].Source, before, after, amount, cap);
+        else RecoveryReport.Split(Owner, "energyShield", before, after, cap, 0, parts, fractionBefore, fraction);
     }
     /// <summary>Loss of a pool, independent of incoming damage and its recharge interruption.</summary>
     public void Lose(double amount, ref double carry)

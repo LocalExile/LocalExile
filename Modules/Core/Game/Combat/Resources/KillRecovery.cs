@@ -173,6 +173,8 @@ public static partial class Game
     static int? RecoverOnKill(Player player, SpawnedMonster m, TinctureKillBonus? tincture)
     {
         using var recoverySource = RecoverySourceScope.Enter("onKill");
+        // Raised once every pool is written, so a listener's spend (of any pool) is kept.
+        using var reports = RecoveryReport.Defer();
         var session = LeechOf(player);
         if (player.PlayerLife == 0) return null;
         double now = ProjectileWorldTime(player);

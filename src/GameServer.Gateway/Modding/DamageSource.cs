@@ -16,56 +16,40 @@ public readonly record struct DamageSource(string Kind, string? Skill = null)
 }
 
 /// <summary>The ambient damage source of the work running now. <see cref="Enter"/> sets it until the returned scope is
-/// disposed (restoring the previous one). While a mod listens, it is an <see cref="AsyncLocal{T}"/>, so it follows awaits and
-/// tasks started inside. While none does, it is kept in a per-thread slot instead (no allocation), which a subscriber that
-/// arrives mid-scope still reads for the rest of that synchronous work; scopes must be disposed on the thread that entered them.</summary>
+/// disposed (restoring the previous one). It is an <see cref="AsyncLocal{T}"/>, so it follows awaits and tasks started inside,
+/// and a scope held across an await never shows on the thread the work left. While no mod listens nothing is recorded (no
+/// allocation): work whose scope was entered before the first subscriber arrived reads unknown, never another skill's
+/// source. A scope entered while unobserved inside an observed one still records itself, so the outer source never stands in
+/// for the inner one.</summary>
 public static class DamageSourceScope
 {
     static readonly AsyncLocal<DamageSource?> current = new();
-    [ThreadStatic] static DamageSource? light;
-    [ThreadStatic] static DamageSource?[]? lightStack;
-    [ThreadStatic] static int lightDepth;
 
     /// <summary>The damage source in effect, or null outside any scope.</summary>
-    public static DamageSource? Current => light ?? current.Value;
+    public static DamageSource? Current => current.Value;
 
     /// <summary>Whether any mod listens to an event that carries a <see cref="DamageSource"/>. When none does, callers should
     /// not build a source (name lookups) for <see cref="Enter"/>.</summary>
     public static bool Observed => GameEvents.MonsterHitDealt.Any || GameEvents.MonsterDamageOverTime.Any;
 
     /// <summary>Makes <paramref name="source"/> the ambient one until the scope is disposed. Allocation-free while nothing is
-    /// <see cref="Observed"/>.</summary>
+    /// <see cref="Observed"/> and no observed scope is open.</summary>
     public static IDisposable Enter(DamageSource source)
     {
-        if (!Observed)
-        {
-            var stack = lightStack ??= new DamageSource?[8];
-            if (lightDepth == stack.Length) Array.Resize(ref stack, lightDepth * 2);
-            lightStack = stack;
-            stack[lightDepth++] = light;
-            light = source;
-            return LightScope.Instance;
-        }
         var previous = current.Value;
-        var previousLight = light;
-        light = null;
+        if (previous is null && !Observed) return NoScope.Instance;
         current.Value = source;
-        return new Restore(previous, previousLight);
+        return new Restore(previous);
     }
 
-    sealed class Restore(DamageSource? previous, DamageSource? previousLight) : IDisposable
+    sealed class Restore(DamageSource? previous) : IDisposable
     {
-        public void Dispose() { current.Value = previous; light = previousLight; }
+        public void Dispose() => current.Value = previous;
     }
 
-    sealed class LightScope : IDisposable
+    sealed class NoScope : IDisposable
     {
-        public static readonly LightScope Instance = new();
-        public void Dispose()
-        {
-            if (lightDepth == 0) { light = null; return; }
-            light = lightStack![--lightDepth];
-            lightStack[lightDepth] = null;
-        }
+        public static readonly NoScope Instance = new();
+        public void Dispose() { }
     }
 }

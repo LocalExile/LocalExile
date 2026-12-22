@@ -315,6 +315,11 @@ public static class PetrifiedBlood
     /// there: their own cap is maximum unreserved Life, but the recovery they apply here is capped like regeneration.
     /// </summary>
     public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum = 0, int ceilingPct = 0)
+        => RecoverLife(player, current, amount, ref carry, minimum, ceilingPct, report: RecoverySourceScope.Current != RecoverySourceScope.Suppressed);
+
+    /// <summary>The same recovery; <paramref name="report"/> false leaves the report to the caller (a tick that reports several
+    /// sources of one change together, <see cref="RecoveryReport.Split"/>).</summary>
+    public static uint RecoverLife(Player player, uint current, double amount, ref double carry, uint minimum, int ceilingPct, bool report)
     {
         uint maximum = amount > 0 ? RecoveryMaximum(player, current, ceilingPct) : player.PlayerUnreservedLife;
         uint after = RecoveryPool.Advance(current, maximum, amount, ref carry, minimum);
@@ -322,10 +327,9 @@ public static class PetrifiedBlood
         // Commit before publishing (callers assign the same value right after), so a listener that spends Life changes the
         // new value and the caller keeps it: the returned value is the pool as the listeners left it. A waste-only report
         // (nothing gained) leaves the pool alone, and a listener's change to it is kept the same way.
-        bool observed = GameEvents.PlayerRecovered.Any && player.PlayerLife == current
-            && RecoverySourceScope.Current != RecoverySourceScope.Suppressed;
+        bool observed = report && GameEvents.PlayerRecovered.Any && player.PlayerLife == current;
         if (observed && after != current) player.PlayerLife = after;
-        RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount, maximum);
+        if (report) RecoveryReport.Pool(player, "life", RecoverySourceScope.Current, current, after, amount, maximum);
         return observed ? player.PlayerLife : after;
     }
 

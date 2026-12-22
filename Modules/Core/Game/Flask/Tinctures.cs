@@ -75,6 +75,9 @@ public static partial class Game
         string remote = player.Connection.Remote;
         await player.FlaskBarGate.WaitAsync();
         bool changed = false;
+        // The activation's recovery is reported once the gate is released: a listener may change the flask bar. The body
+        // below runs without an await, so the scope stays on this thread.
+        var reports = RecoveryReport.Defer();
         try
         {
             if (!CurrentGameWork || HardcoreProgressBlocked(player) || player.Closed || player.LeavingArea || player.RageRetired
@@ -194,7 +197,9 @@ public static partial class Game
         }
         finally
         {
+            var recovered = reports.Detach();
             player.FlaskBarGate.Release();
+            recovered.Publish();
             if (changed) await PublishFlaskChanges(player);
         }
     }

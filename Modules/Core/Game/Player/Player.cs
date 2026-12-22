@@ -1790,6 +1790,9 @@ public static partial class Game
             List<uint>? deactivatedTinctures = null;
             using (ProjectileMutation(player))
             {
+                // The step's recovery reports are raised when its pool writes are done (the end of this block): a listener's
+                // change to a pool is then kept, never overwritten by a later write from an earlier snapshot.
+                using var recoveryReports = RecoveryReport.Defer();
                 // Commit earlier projectile hits before advancing leech/recovery to this resource boundary.
                 now = updates.Schedule.ResourceNow(player);
                 if (!PlayerUpdatesCurrent(player, updates)) return;
@@ -2212,32 +2215,34 @@ public static partial class Game
                     }
                     double defenceRegenLife = defenceRegenBase * defenceRegenLifeFactor;
                     if (defenceRegenBase > 0 && defenceRegenEsFactor > 0)
-                        player.EnergyShield.Gain(defenceRegenBase * defenceRegenEsFactor, esCeiling);
+                        player.EnergyShield.Gain([("regen", defenceRegenBase * defenceRegenEsFactor)], esCeiling);
                     double itemEsRegen = convertLifeRegen
                         ? player.Pools.EnergyShield * (double)itemAuras.LifePerMinutePct / 6000
                             * EnergyShield.RegenerationMultiplier(RecoveryStat) * seconds
                         : piousEsActive ? itemLifeRegen * piousScaledFactor : 0;
                     var (zerphiLife, coruscatingEs) = AdvanceUniqueFlaskOverTimeRecovery(player, recoveryFrom, now, RecoveryStat);
-                    player.EnergyShield.Gain(leeched.EnergyShield + shieldRecovery + periodicEs + periodicShield
-                        + divineShieldEs + itemEsRegen + coruscatingEs, esCeiling);
+                    // One gain, reported per source: leech, regeneration, and a flask's recovery over time.
+                    player.EnergyShield.Gain([("leech", leeched.EnergyShield),
+                        ("regen", shieldRecovery + periodicEs + periodicShield + divineShieldEs + itemEsRegen),
+                        ("flask", coruscatingEs)], esCeiling);
                     double fortificationLife = fortification.TakeRecovery(fortificationTime, now);
                     int expiredFortification = SettleFortificationLossLocked(player, fortification, fortificationTime, RecoveryStat);
-                    if (convertLifeRegen) player.EnergyShield.Gain(fortificationLife, esCeiling);
+                    if (convertLifeRegen) player.EnergyShield.Gain([("regen", fortificationLife)], esCeiling);
                     var (wardBreakLifeRaw, stunEnergyShield) = player.WardBreak.TakeLifeAndEnergyShieldRecovery(now);
                     if (stunEnergyShield > 0)
-                        player.EnergyShield.Gain(stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat), esCeiling);
+                        player.EnergyShield.Gain([("regen", stunEnergyShield * EnergyShield.RegenerationMultiplier(RecoveryStat))], esCeiling);
                     if (convertLifeRegen)
-                        player.EnergyShield.Gain(wardBreakLifeRaw * EnergyShield.RegenerationMultiplier(RecoveryStat), esCeiling);
+                        player.EnergyShield.Gain([("regen", wardBreakLifeRaw * EnergyShield.RegenerationMultiplier(RecoveryStat))], esCeiling);
                     double timedRegenLife = player.Unhinged.HitRecovery.Take(now) + player.HitRegenRecovery.Take(now)
                         + (player.CastRegenRecovery?.Take(now) ?? 0) + (player.BlockRegenRecovery?.Take(now) ?? 0)
                         + (player.SavageRegenRecovery?.Take(now) ?? 0);
                     if (noRegeneration) timedRegenLife = 0;
                     double preventedLife = PreventedDamageOf(player).Take(recoveryFrom, now, preventedPerSecond);
-                    if (convertLifeRegen) player.EnergyShield.Gain(preventedLife, esCeiling);
-                    if (convertLifeRegen) player.EnergyShield.Gain(timedRegenLife, esCeiling);
+                    if (convertLifeRegen) player.EnergyShield.Gain([("regen", preventedLife)], esCeiling);
+                    if (convertLifeRegen) player.EnergyShield.Gain([("regen", timedRegenLife)], esCeiling);
                     if (piousEsActive)
-                        player.EnergyShield.Gain((fortificationLife + preventedLife + timedRegenLife) * piousScaledFactor
-                            + wardBreakLifeRaw * piousWardBreakFactor, esCeiling);
+                        player.EnergyShield.Gain([("regen", (fortificationLife + preventedLife + timedRegenLife) * piousScaledFactor
+                            + wardBreakLifeRaw * piousWardBreakFactor)], esCeiling);
                     double wardBreakLife = wardBreakLifeRaw * PanelStats.LifeRegenerationMultiplier(RecoveryStat);
                     double recoupLife = player.LifeRecoup.Take(now) * mapRecovery
                         * PanelStats.FinalRecoverySpeedMultiplier(RecoveryStat, Stat.LifeRecoverySpeedPlusPctFinalFromMap);
@@ -2261,7 +2266,7 @@ public static partial class Game
                     // conversions under Zealot's Oath above still apply (the stats are not removed).
                     bool continuousLife = !suppressLifeRegen;
                     if (continuousLife) nonFlaskLife += siphon.Life;
-                    if (flaskRecovered > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain(flaskRecovered, esCeiling);
+                    if (flaskRecovered > 0 && RecoveryFlasksRestoreEnergyShield(RecoveryStat)) player.EnergyShield.Gain([("flask", flaskRecovered)], esCeiling);
                     if (RecoveryStat(Stat.CannotRecoverLife) != 0) { nonFlaskLife = 0; life = 0; }
                     else if (vaalPact) { nonFlaskLife = leeched.Life; life = 0; }
                     nonFlaskLife += zerphiLife;
@@ -2325,8 +2330,8 @@ public static partial class Game
                     if (leech.ManaInstantCarry != 0) { manaCarry += leech.ManaInstantCarry; leech.ManaInstantCarry = 0; }
                     uint afterNonFlask;
                     double lifeCarryBefore = lifeCarry, lifeCarryAfter;
-                    using (RecoverySourceScope.Suppress())
-                        afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, minimum: 1, ceilingPct: recoveryCeilingPct);
+                    // Reported below with its sources apart (Split), not on its own.
+                    afterNonFlask = PetrifiedBlood.RecoverLife(player, lifeBefore, nonFlaskLife, ref lifeCarry, 1, recoveryCeilingPct, report: false);
                     lifeCarryAfter = lifeCarry;
                     double oneShotLife = fortificationExpiryLife + corpseRecovery + masteryRecovery + wholeHealing + wholeChaosHealing + agnosticLife;
                     // Damage over time that unspent recovery at the life ceiling covers keeps the player on Full Life.
@@ -2356,7 +2361,7 @@ public static partial class Game
                             [("regen", lifeRegen), ("leech", lifeLeech), ("recoup", lifeRecoupPart), ("other", nonFlaskLife - lifeRegen - lifeLeech - lifeRecoupPart)],
                             lifeCarryBefore, lifeCarryAfter);
                     }
-                    RecoveryReport.Pool(player, "life", "flask", afterBurn, lifeAfter, life);
+                    RecoveryReport.Pool(player, "life", "flask", afterBurn, lifeAfter, life, flaskCap);
                     uint bladefallPayment = 0;
                     if (player.BladefallTrarthus is { PaysLife: true, Ended: false, OutOfLife: false } blades)
                     {
@@ -2497,6 +2502,8 @@ public static partial class Game
                     }
                 }
             }
+            // A recovery listener ran at the end of the step and may have changed the pools: what is sent follows them.
+            if (!dead) (lifeAfter, manaAfter) = (player.PlayerLife, player.PlayerMana);
             if (pulseCleanseCurses && !dead)
             {
                 await CleanseTimeOfNeedCursesAsync(player);
