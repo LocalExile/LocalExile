@@ -653,7 +653,8 @@ A flask use saved its spent charges at once, which raised `PlayerInventories.Cha
 that count: the active skills, the supported skills and the frame stats. Flasks that use themselves did that several
 times a second in a fight. Charges are now spent through `ChangeUnsaved`, like the ones kills refill, and
 `EquipmentSnapshot` returns the same array while no worn item changed. No kept answer may read a flask's current
-charges. Same character, 300 flask uses, one in-process run per build:
+charges. Same character, 300 flask uses, one in-process run per build (Before `9f34a82777`, After `2244e6dc39`), so
+treat the numbers as rough:
 
 | Per flask use | Before | After |
 |---|---:|---:|
