@@ -232,8 +232,8 @@ public static partial class Game
         bool marked = m.HasCurses && m.Curses.HasMark(player.Id, now);
         return (m.Life == 0 && m.FrozenAtDeath == true || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.BurningAt(now), marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            AfterCorrosion(m, m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0), 5000) == 0,
-            AfterCorrosion(m, m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0), 1000) <= 0);
+            HasNoArmour(m, now),
+            HasNoEvasion(m, now));
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the

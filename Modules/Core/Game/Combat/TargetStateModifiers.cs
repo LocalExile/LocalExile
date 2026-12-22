@@ -96,8 +96,7 @@ public readonly record struct TargetStateSnapshot(
         bool hasEs = Game.MonsterEnergyShieldOf(target).Current > 0;
         bool lowLife = Game.MonsterOnLowLife(target);
         bool fullLife = Game.MonsterOnFullLife(target);
-        int baseEvasion = Game.Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0;
-        bool noEvasion = Game.AfterCorrosion(target, target.Effects.Evasion(baseEvasion), 1000) <= 0;
+        bool noEvasion = Game.HasNoEvasion(target, now);
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
         return new(
