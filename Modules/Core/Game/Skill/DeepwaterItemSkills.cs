@@ -334,7 +334,7 @@ public static partial class Game
             var hitMonsters = new List<(uint Id, SpawnedMonster Monster)>();
             foreach (var (id, monster) in player.Area.MonstersNear(barnacle.At, barnacle.Radius, now))
             {
-                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable) continue;
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.Invulnerable || monster.NonTargetable) continue;
                 if (Dist(barnacle.At, monster.Walk.Position(now)) <= barnacle.Radius)
                     hitMonsters.Add((id, monster));
             }
@@ -370,8 +370,8 @@ public static partial class Game
                     critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out _, out _, blockedPct: blockedPct) is not { } accepted)
                     continue;
-                if (damage > 0 && accepted.Life > 0 && !accepted.StageStarts)
-                    PoisonOnHitLocked(player, monster, resisted, false, critical, playerStats, own, poison, now, rng);
+                if (damage > 0 && !accepted.StageStarts)
+                    AcceptedHitPoisonLocked(player, id, monster, accepted, resisted, false, critical, playerStats, own, poison, now, rng);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);

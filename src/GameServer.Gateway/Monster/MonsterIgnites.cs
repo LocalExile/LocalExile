@@ -469,6 +469,18 @@ public sealed class MonsterIgnites
     /// <summary>The attacking object shown as the buff source (0 for generic self-created ailments).</summary>
     public uint BuffSource;
 
+    /// <summary>The proliferation radius the shown buff went with (0: an ordinary buff, not an aura source).</summary>
+    public int BuffAura;
+
+    /// <summary>When the shown buff's timer runs out, on the area's clock.</summary>
+    public double BuffUntil;
+
+    /// <summary>The <see cref="ExpiryRate"/> the shown buff went with (the client counts at the current one).</summary>
+    public double BuffRate = 1;
+
+    /// <summary>The BuffVisuals row the shown buff went with, kept so a radius-only refresh keeps its art.</summary>
+    public ushort? BuffVisual;
+
     /// <summary>Moves the active instances and integration state to a fresh owner without restarting either.</summary>
     public void MoveTo(MonsterIgnites target)
     {
@@ -491,6 +503,9 @@ public sealed class MonsterIgnites
         target.DiedBurning = DiedBurning;
         target.BuffSource = BuffSource;
         target.Buff = null;
+        target.BuffAura = 0;
+        target.BuffUntil = 0;
+        target.BuffVisual = null;
 
         active.Clear();
         last = 0;
@@ -509,6 +524,9 @@ public sealed class MonsterIgnites
         DiedBurning = false;
         BuffSource = 0;
         Buff = null;
+        BuffAura = 0;
+        BuffUntil = 0;
+        BuffVisual = null;
     }
 
     public bool Burning => active.Count > 0;
@@ -565,8 +583,20 @@ public sealed class MonsterIgnites
     /// <summary>Nothing burns and no buff is shown.</summary>
     public bool Idle => active.Count == 0 && Buff is null && accrued == 0 && accruedChaos == 0;
 
+    /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
+    /// while the monster is out of target selection.</summary>
+    public void ExpireWithoutDamage(double until) => Advance(until, 0);
+
     /// <summary>When the last of its ignites ends.</summary>
-    public double Until => active.Count == 0 ? 0 : active.Max(i => i.Until);
+    public double Until
+    {
+        get
+        {
+            double until = active.Count == 0 ? 0 : double.MinValue;
+            foreach (var ignite in active) until = Math.Max(until, ignite.Until);
+            return until;
+        }
+    }
 
     /// <summary>The strongest damage-taken modifier retained by a currently live ignite.</summary>
     public int DamageTaken(double now)
@@ -687,8 +717,8 @@ public sealed class MonsterIgnites
         && (critical && !settings.CriticalNeedsIgniteChance || RandomRolls.Chance(settings.Chance, 100, random))
         && !(avoid > 0 && RandomRolls.Chance(avoid, 100, random));
 
-    /// <summary>The hit that killed it: when it would have ignited, the monster died ignited (<see cref="DiedBurning"/>),
-    /// with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
+    /// <summary>A killing hit that shattered it: when it would have ignited, the monster died ignited
+    /// (<see cref="DiedBurning"/>), with nothing left to burn. <paramref name="settings"/> as <see cref="TryApply(Settings, bool, double, int, bool, Random)"/> takes them.</summary>
     public bool KilledBy(Settings settings, bool critical, int avoid, bool immune, Random random)
     {
         if (settings.NeverFromCrit) critical = false;
@@ -947,6 +977,16 @@ public sealed class MonsterIgnites
     /// <summary>Its own live ignites that spread (a corpse's included): each an aura of its own radius in cells.</summary>
     public IEnumerable<(double DamagePerSecond, double Until, int Radius)> Spreads(double now) =>
         LootSpreads(now).Select(i => (i.DamagePerSecond, i.Until, i.Radius));
+
+    /// <summary>The widest radius in cells of its live ignites that spread now (0: none does; a corpse's not counted):
+    /// the ignited buff's aura radius, which draws the Elemental Proliferation art.</summary>
+    public int AuraRadius(double now)
+    {
+        int radius = 0;
+        foreach (var i in active)
+            if (CanSpread(i, now)) radius = Math.Max(radius, i.Spread);
+        return radius;
+    }
 
     /// <summary>The widest radius of its own ignites (0: none spreads), for the log.</summary>
     public int SpreadRadius => active.Where(i => !i.Proliferated).Select(i => i.Spread).DefaultIfEmpty().Max();

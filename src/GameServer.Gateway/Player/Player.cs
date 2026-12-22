@@ -565,6 +565,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    /// <summary>Kept in the area (a broken-out Legion stasis shell waiting for release) but not a valid target: the client
+    /// draws its model without a life bar or hover, and server target selectors skip it.</summary>
+    public bool NonTargetable;
     public bool ProjectileUntargetable
     {
         get;
@@ -1383,7 +1386,12 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The Unhinged hit-kill decision captured at the lethal Life mutation, bound to the client that accepted the hit.
     // Kept on this exact monster instance until the kill publication consumes it.
     public UnhingedHitKillReceipt? UnhingedHitKill;
-    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse);
+    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse)
+    {
+        /// <summary>The corpse is destroyed if the kill turns out to be an ignited enemy's: the killing hit's own ignite
+        /// lands after this decision.</summary>
+        public bool DestroyIfIgnited { get; init; }
+    }
 
     // A warcry's Howl of the Wolf already rerolled this corpse's loot: one reroll per corpse, like another use of it.
     // Owned by the area's frame.
@@ -2436,8 +2444,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>When the Elemental Overload indicator's window ends (last crit + 8 s); the player tick removes the buff
     /// then, as the client does not expire this invisible buff itself.</summary>
     public double ElementalOverloadBuffUntil;
-    /// <summary>The lowest of the buff instances NextBuff never hands out: the rules keep these for buffs that always
-    /// use the same instance on their object (MonsterElementalAilments.Instance is the top three).</summary>
+    /// <summary>The lowest of the buff instances NextBuff never hands out: kept free for buffs that always use the
+    /// same instance on their object (the top three are MonsterElementalAilments.Instance's marks, on no wire).</summary>
     public const ushort FixedBuffInstances = ushort.MaxValue - 7;
     public uint PlayerMaxLife => Pools.Life;
     /// <summary>The shared Life reservation owner's latest usable cap. Full maximum Life is unchanged.</summary>

@@ -308,6 +308,50 @@ lines behind `Game_TRACE=hits` (skill summaries and kill lines stay on; see [deb
 `Game_TRACE=hits` log multiset matched after timestamp/clock normalization (2,563 lines). `statflips` keeps 0 cache
 misses in both stages; `skills` life ticks rebuild ~0.002 % of calls (228 µs / 129 KB per call).
 
+## PR #2524 review measurements (2026-12-22, final rebased tree)
+
+### Live client CPU pair (earlier round, kept separate)
+
+The matched live-client pair from round 1 (`0d4099c5d` vs `f51508729`, `artifacts/perf-review-2026-12-20/`) remains
+separate from the final-tree measurements below: 65 s fights reported 4.50 -> 4.40 `stat-builds`/s and 0.15% -> 0.12%
+CPU. It predates the later follow-up commits and is not presented as final-tree evidence.
+
+### In-process Release benchmark pair (six alternating runs per side)
+
+Release builds of `upstream/main` `36df93568` (before) and the final PR code tree `2b1ce2eb6` (after; the following
+commit is documentation only) on the same host. `fight` and `juiced` are six alternating runs per side; `stats`,
+`statflips` and `sweep` are one run per side (`artifacts/perf-review-2026-12-22/`). Run-to-run noise is visible in both
+sides; the `juiced` CPU median is lower on the head, while the six-run `fight` Stats median is within the run spread.
+
+| Measure | Before (`36df93568`) | After (`2b1ce2eb6`) |
+|---|---:|---:|
+| `juiced` 37-module T16 combat: stat builds (240 frames, ~7.91 s, six runs) | 131 / 130 / 132 / 130 / 128 / 135, median 130.5 | 129 / 130 / 128 / 128 / 125 / 129, median 128.5 |
+| `juiced`: stat-builds CPU (six runs) | 3.018% / 3.170% / 3.014% / 3.131% / 2.993% / 3.399%, median 3.075% | 2.509% / 2.478% / 2.467% / 2.721% / 2.548% / 2.556%, median 2.529% |
+| `juiced`: allocated MB (six runs, range; median) | 314.9–347.1 MB, median 321.9 MB | 289.1–325.9 MB, median 296.2 MB |
+| `juiced`: frames > 33 ms (six runs) | 6 / 8 / 7 / 7 / 6 / 11, median 7 | 5 / 6 / 7 / 7 / 5 / 8, median 6.5 |
+| `stats`: `CharacterPlayerStats` | 224.7 µs, 110.828 KB | 226.9 µs, 110.825 KB |
+| `statflips`: poison / moving (cache misses 0 both) | 262.5 / 216.6 µs | 300.3 / 226.4 µs |
+| `sweep` median 100 / 300 / 500 monsters | 5.52 / 14.30 / 21.41 ms | 5.91 / 13.78 / 34.88 ms |
+| `sweep` allocated MB 100 / 300 / 500 | 0.450 / 0.682 / 0.910 MB | 0.448 / 0.726 / 0.912 MB |
+| `fight`: Stats phase per frame (six runs) | 1386.0 / 1487.6 / 1379.7 / 1457.9 / 1313.6 / 1327.7 µs, median 1382.9 µs; 219.946 KB | 1470.4 / 1423.0 / 1392.5 / 1505.2 / 1339.3 / 1316.5 µs, median 1407.8 µs; 219.211 KB |
+| `fight`: full skill-list builds / skill updates | 1 / 3960 | 1 / 3960 |
+
+### Legion shell final-code DoT and re-arm evidence
+
+The temporary harness on the final code (`artifacts/pr2524-review6-harness-2026-12-22.log`) seeds a pre-existing DoT
+on both a production-marked broken shell and a 1,000,000,000-life control, runs `Game.BurnIgnited`, and checks the
+shell remains at life 1 / not dead while the control loses life, then clears/re-marks the shell twice
+(`PASS round6 Legion broken shell DoT guard with high-life control and re-arm on final code`). The historical live
+16/16 probe (`artifacts/legion-stasis-broken-target-live-2026-12-18.log`) predates the final DoT guards and is kept as
+earlier-round evidence only.
+
+Dense-crit output batching: a temporary in-process `ProjectileSession` probe scheduled 4000 critical contacts (12001
+output intents, including the coalesced charge presentation) in one `AdvanceTo` step. Before batching (8192-slot
+channel of per-intent entries) this volume closed the connection; with one ordered batch per step the step took
+6.7 ms, the connection stayed open, `queuedOutputIntents` held 11997 while the consumer processed the batch (the
+channel itself held one batch), and it drained to 0 with the connection still open. The original live failure log is
+in `artifacts/projectile-output-backlog-2026-12-18.log`.
+
 ## Lockstep responsiveness (2026-12-17)
 
 `dotnet run -c Release --project scripts/perf/PerfBench -- lockstep` (default 8 s / 2 s warm-up per phase, 4 x 60-frame

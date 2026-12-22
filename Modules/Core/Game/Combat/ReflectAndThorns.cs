@@ -44,7 +44,7 @@ public static partial class Game
     static void ApplyMeleeThornsToMonsterLocked(Player player, uint id, SpawnedMonster m,
         IReadOnlyDictionary<uint, int> stats, double now, bool byMinion = false, int reflectedPhysical = 0)
     {
-        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable
+        if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable || m.NonTargetable
             || m.Effects[Stat.BaseCannotBeDamaged] > 0 || m.Effects[Stat.ImmuneToReflectedDamage] != 0)
             return;
         var raw = BuildMeleeThornsPacket(stats, panelResolved: !byMinion, player, null);

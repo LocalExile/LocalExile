@@ -1017,13 +1017,16 @@ public static partial class Game
             {
                 if (player.Closed || player.LeavingArea || player.PlayerLife == 0) continue;
                 // Shift held: the request's trailing source inventory and cell name the stack the client picked up.
-                // Prefer that validated cell; only a packet with no source cell falls back to the type-first search
-                // (same tab, then MainInventory / ExpandedInventory, then open non-public stash tabs).
+                // Alt-click with a held currency swaps it for its alternative (e.g. Orb of Alchemy on a rare item
+                // asks for an Orb of Scouring) and sends the type with no source cell (0xffff, 0xffff). Prefer a
+                // validated cell; otherwise search by type (same tab, then MainInventory / ExpandedInventory, then
+                // open non-public stash tabs).
                 var again = InstanceItems.ReadUseItemTypeOn(bytes);
                 var items = ItemsOf(player);
                 var stash = StashOf(player);
                 bool stashUsable = StashItemsUsable(player);
                 bool sourceSpecified = again.SourceInventoryId != 0;
+                bool altSwap = again.SourceCellX == ushort.MaxValue && again.SourceCellY == ushort.MaxValue;
                 uint sourceInventory = again.SourceInventoryId;
                 uint sourceItemId = 0;
                 if (sourceSpecified)
@@ -1034,7 +1037,7 @@ public static partial class Game
                         sourceItemId = located.ItemId;
                     }
                 }
-                else
+                if (sourceItemId == 0 && (!sourceSpecified || altSwap))
                 {
                     (int Tab, InventoryItem Item)? inStash = null;
                     if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab
@@ -1650,17 +1653,19 @@ public static partial class Game
 
     // Resolves C→S 0x72's trailing source inventory and cell (x, y) to a matching usable stack. Validated for type,
     // ownership, accessibility, reservation and target: never the target itself, never offered/reserved/stolen, and a
-    // stash tab only while its panel is usable, shown and non-public.
+    // stash tab only while its panel is usable, shown and non-public. Alt-click swaps send no cell (0xffff, 0xffff):
+    // then the named source inventory is searched by type.
     static (uint InventoryId, uint ItemId)? LocateCurrencyCell(Player player, PlayerInventories items, AccountStash stash,
         bool stashUsable, InstanceItems.UseItemTypeOn use)
     {
         if (use.SourceInventoryId == 0) return null;
+        bool altSwap = use.SourceCellX == ushort.MaxValue && use.SourceCellY == ushort.MaxValue;
         if (stash.TabOf(use.SourceInventoryId) is int tab)
         {
             if (!stashUsable || !stash.IsShownTab(tab) || !HasTabSent(player, stash, tab) || stash.IsPublic(tab)
                 || stash.TabType(tab) is StashRules.Trade or StashRules.Folder) return null;
             foreach (var item in stash.Inventory(tab).Items)
-                if (item.X == use.SourceCellX && item.Y == use.SourceCellY
+                if ((altSwap || item.X == use.SourceCellX && item.Y == use.SourceCellY)
                     && item.Item.TypeHash == use.TypeHash && !item.Item.Stolen && item.Item.Reservation is null
                     && (stash.InventoryOf(tab) != use.TargetInventoryId || item.Id != use.TargetId))
                     return (use.SourceInventoryId, item.Id);
@@ -1670,7 +1675,7 @@ public static partial class Game
             && (row == PlayerInventories.MainInventory
                 || row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player)))
             foreach (var item in items.Items(row))
-                if (item.X == use.SourceCellX && item.Y == use.SourceCellY
+                if ((altSwap || item.X == use.SourceCellX && item.Y == use.SourceCellY)
                     && item.Item.TypeHash == use.TypeHash && !item.Item.Stolen && item.Item.Reservation is null
                     && !items.IsOffered(item.Id)
                     && (PlayerInventories.InventoryId(row) != use.TargetInventoryId || item.Id != use.TargetId))

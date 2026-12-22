@@ -805,8 +805,8 @@ public static class EldritchAltars
         {
             if (!ctx.Altars.TryGetValue(req.AltarEntityId, out altar!) || altar.Activated)
                 return true;
-            if (global::Game.Dist(player.Walk.Position(global::Game.AreaTime(player)), (altar.X, altar.Y))
-                > global::Game.InteractionCloseRange(0)) return true;
+            // The client opens the altar choice UI on click from any distance and sends 0x028e only when
+            // an option is picked, so no interaction range check belongs here.
             altar.Activated = true;
             ctx.AltarsActivated++;
             chosen = req.Choice == 1 ? altar.Choice1 : altar.Choice2;

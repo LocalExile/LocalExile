@@ -74,6 +74,9 @@ public sealed class HeistCacheEncounter
     public bool AllOpened(Player player) =>
         Existing(player) is { Boxes: { Count: > 0 } boxes } && boxes.All(box => box.Stage == "open");
 
+    /// <summary>Whether this instance has any Smuggler's Cache (placed now or restored from its kept state).</summary>
+    public bool Present(Player player) => Existing(player) is { Boxes.Count: > 0 };
+
     void Save(Player player, State state) =>
         player.Instance.ContentState[StateKey] = string.Join(";", state.Boxes.Select(
             b => $"{b.Id},{b.Cell.X},{b.Cell.Y},{b.Level},{b.Stage},{b.GuardPack}"));

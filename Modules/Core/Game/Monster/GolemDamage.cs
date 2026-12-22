@@ -1462,7 +1462,7 @@ public static partial class Game
         ExpireMinionChargesLocked(player, g, double.PositiveInfinity);
         PublishEnergyShieldLocked(player, g);
         foreach (var hazard in g.Hazards) if (hazard.Object is uint obj) player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(obj), null, WorldId: obj, RemovesObject: true));
-        EndDot(player, g.Id, ref g.Monster.Ignites.Buff, g.Monster.Ignites.BuffSource);
+        EndDotBuffLocked(player, g.Id, g.Monster.Ignites);
         EndDot(player, g.Id, ref g.Monster.Bleeds.Buff, g.Monster.Bleeds.BuffSource);
         EndDot(player, g.Id, ref g.Monster.Poisons.Buff, g.Monster.Poisons.BuffSource);
         if (g.SpectreBuff != 0)

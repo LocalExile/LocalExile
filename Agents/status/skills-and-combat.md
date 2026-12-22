@@ -9,6 +9,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
+  and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
+  Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
+  Conditional item-pool rebuilds clamp mana from the pools' own total inside stat steps, skip it when pools are
+  unchanged, and own-aura repricing resolves each aura's supported gem once using the already-built raw sources.
+
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
   `0x01c1` bit-6 replace, live aura metadata and retail `List[]` values on Pride (`[min, max]`) and Molten Shell
   (`[remaining, initial, absorbPct, 0, 0]` + `Stacks`), `0x01af`/`0x01b0`/`0x0261` hit/block/stun/kill feedback,
@@ -529,6 +535,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
+- Enemies whose ignite, chill, freeze or shock proliferates show the client's proliferation art (aura-source buffs).
+  Docs: [20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters).
+- A player's killing hit inflicts its ignite, bleed and poison on the corpse too; the corpse's ignite proliferates.
 - A mine skill grants the built-in Detonate Mines (the D button, kept off the skill bar), sharing the gem's
   cooldown, and each mine is thrown as its own skill's object; a held D survives the detonation flag updates.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.

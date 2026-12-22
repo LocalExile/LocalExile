@@ -201,7 +201,7 @@ public static partial class Game
     }
 
     static bool ValidBurnTarget(SpawnedMonster enemy) => enemy.Hostile && !enemy.Dead && enemy.Life > 0
-        && !enemy.Invulnerable && !enemy.EntranceGrace;
+        && !enemy.Invulnerable && !enemy.EntranceGrace && !enemy.NonTargetable;
 
     static void AdvanceUniqueHitEffectsLocked(Player player, double from, double now, IReadOnlyDictionary<uint, int> stats)
     {

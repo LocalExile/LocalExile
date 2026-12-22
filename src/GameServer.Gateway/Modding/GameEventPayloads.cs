@@ -58,6 +58,8 @@ public readonly record struct MonsterDamageOverTime(
 public sealed record MonsterKill(Player Player, MonsterInfo Monster)
 {
     public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>When Gravebind credits a party member, the player whose kill/loot chain produced this death.</summary>
+    public Player? Producer { get; init; }
 }
 
 /// <summary>An option picked in an NPC's dialogue (an <c>NPCTalk</c> row).</summary>
@@ -295,6 +297,23 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public List<(string Content, string Message)> ContentWarnings { get; } = [];
     public IEnumerable<string> UnhandledContent => ContentWarnings
         .Where(w => !HandledContent.Contains(w.Content)).Select(w => w.Message);
+}
+
+/// <summary>A module's special reward pool added items for a player. Subscribers may add or change
+/// <see cref="Rewards"/>; <see cref="PoolId"/> and <see cref="Details"/> identify the pool and its source context.</summary>
+public sealed class RewardPoolRoll(
+    Player player,
+    string poolId,
+    List<GameServer.Core.Protocol.Instance.Item> rewards,
+    IReadOnlyDictionary<string, string>? details = null)
+{
+    static readonly IReadOnlyDictionary<string, string> NoDetails = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public string PoolId { get; } = poolId;
+    public IReadOnlyDictionary<string, string> Details { get; } = details ?? NoDetails;
+    public List<GameServer.Core.Protocol.Instance.Item> Rewards { get; } = rewards;
 }
 
 /// <summary>A killed monster's drops, before they are rolled. The multipliers of several subscribers multiply.</summary>
