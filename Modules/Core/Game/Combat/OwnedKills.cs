@@ -46,7 +46,7 @@ public static partial class Game
 
     readonly record struct EquipmentKillSource(uint Host, int Chance);
     sealed record EquippedLocalKillFlags(PlayerInventories Items, long Changes, long GemContent, HashSet<uint>? Inactive, long ModsRevision,
-        bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
+        object? EnergyBlade, bool HasGravebind, bool HasCreateFungalGroundOnKill, EquipmentKillSource[] SocketedSpells,
         EquipmentKillSource[] ShockedKillSpells, EquipmentKillSource[] BloodRage, EquipmentKillSource? AnimateWeapon,
         bool HasTentacleSmash, bool HasStalkingPustule);
     static readonly RuleTable<Player, EquippedLocalKillFlags> EquippedLocalKillFlagsByPlayer = new();
@@ -60,18 +60,20 @@ public static partial class Game
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
         var mods = ItemsFor(player).Mods;
         long revision = mods.Revision;
+        // Energy Blade replaces the weapons: their kill mods do not apply while it lasts.
+        var blade = CurrentEnergyBlade(player);
         if (EquippedLocalKillFlagsByPlayer.TryGetValue(player, out var cached)
             && ReferenceEquals(cached.Items, items)
             && cached.Changes == changes && cached.GemContent == layout
             && SameInactiveItems(cached.Inactive, inactive)
-            && cached.ModsRevision == revision)
+            && cached.ModsRevision == revision && ReferenceEquals(cached.EnergyBlade, blade))
             return cached;
 
         bool gravebind = false;
         bool fungalOnKill = false;
         EquipmentKillSource? animateWeapon = null;
         List<EquipmentKillSource>? socketedSpells = null, shockedKillSpells = null, bloodRage = null;
-        foreach (var (row, equipped) in items.EquipmentSnapshot())
+        foreach (var (row, equipped) in EnergyBladeEquipment(player, items.EquipmentSnapshot()))
         {
             if (inactive?.Contains(equipped.Id) == true) continue;
             if (!gravebind && ItemModStats.LocalValue(equipped.Item, mods, Stat.LocalDisplayEnemiesKilledNearbyCountAsBeingKilledByYou) != 0)
@@ -104,7 +106,7 @@ public static partial class Game
             if (grant.EffectId == TentacleSmashEffect) hasTentacleSmash = true;
             else if (grant.EffectId == StalkingPustuleEffect) hasStalkingPustule = true;
         }
-        var computed = new EquippedLocalKillFlags(items, changes, layout, inactive, revision, gravebind, fungalOnKill,
+        var computed = new EquippedLocalKillFlags(items, changes, layout, inactive, revision, blade, gravebind, fungalOnKill,
             socketedSpells?.ToArray() ?? [], shockedKillSpells?.ToArray() ?? [], bloodRage?.ToArray() ?? [], animateWeapon,
             hasTentacleSmash, hasStalkingPustule);
         if (items.Changes == changes && items.GemContent == layout)

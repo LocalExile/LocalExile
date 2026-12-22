@@ -18,10 +18,11 @@ public static partial class Game
         public volatile BladeEquipment? Equipment;
     }
 
+    // The helmet's Storm Blade enchantments are read through the mod catalog: a mod's overlay can change it.
     sealed record BladeEquipment(IReadOnlyList<(byte Row, InventoryItem Item)> Original, uint Shield, Item? Helmet,
-        IReadOnlyList<(byte Row, InventoryItem Item)> Projected);
+        ModCatalog Mods, long ModsRevision, IReadOnlyList<(byte Row, InventoryItem Item)> Projected);
 
-    sealed record BladeProjection(Item Original, uint Shield, Item? Helmet, InventoryItem Item)
+    sealed record BladeProjection(Item Original, uint Shield, Item? Helmet, ModCatalog Mods, long ModsRevision, InventoryItem Item)
     {
         public readonly IReadOnlyList<InventoryItem> Row = [Item];
     }
@@ -194,8 +195,11 @@ public static partial class Game
             || !hand.Matches(original)) return null;
         uint shield = player.Pools.EnergyShield;
         var helmet = EnergyBladeHelmet(player);
+        var catalog = ItemsFor(player).Mods;
+        long modsRevision = catalog.Revision;
         if (hand.Projection is { } cached && cached.Shield == shield && ReferenceEquals(cached.Helmet, helmet)
-            && ReferenceEquals(cached.Original, original.Item)) return cached;
+            && ReferenceEquals(cached.Original, original.Item) && ReferenceEquals(cached.Mods, catalog)
+            && cached.ModsRevision == modsRevision) return cached;
         long more = hand.Type.Class == "Two Hand Sword" ? 100L + state.TwoHandMore : 100L;
         int Damage(int percent, int flat) =>
             (int)Math.Clamp(((long)shield * percent / 100 + flat) * more / 100, 0, int.MaxValue);
@@ -203,7 +207,6 @@ public static partial class Game
             [Damage(state.MinimumPercent, state.MinimumFlat), Damage(state.MaximumPercent, state.MaximumFlat)])];
         if (helmet is not null)
         {
-            var catalog = ItemsFor(player).Mods;
             void Enchant(uint key, string id)
             {
                 int value = ItemModStats.ModifierStatValue(helmet, catalog, key);
@@ -220,7 +223,7 @@ public static partial class Game
             Links = original.Item.Links,
             Mods = mods,
         };
-        return hand.Projection = new(original.Item, shield, helmet, original with { Item = blade });
+        return hand.Projection = new(original.Item, shield, helmet, catalog, modsRevision, original with { Item = blade });
     }
 
     static IReadOnlyList<(byte Row, InventoryItem Item)> EnergyBladeEquipment(Player player,
@@ -229,8 +232,11 @@ public static partial class Game
         if (CurrentEnergyBlade(player) is not { } state) return equipment;
         uint shield = player.Pools.EnergyShield;
         var helmet = EnergyBladeHelmet(player);
+        var catalog = ItemsFor(player).Mods;
+        long modsRevision = catalog.Revision;
         if (state.Equipment is { } cache && cache.Shield == shield && ReferenceEquals(cache.Helmet, helmet)
-            && ReferenceEquals(cache.Original, equipment))
+            && ReferenceEquals(cache.Original, equipment) && ReferenceEquals(cache.Mods, catalog)
+            && cache.ModsRevision == modsRevision)
             return cache.Projected;
         // These are effective items for item stats and item-granted skills. The original inventory remains the gem host.
         var projected = new (byte Row, InventoryItem Item)[equipment.Count];
@@ -239,7 +245,7 @@ public static partial class Game
             var (row, item) = equipment[i];
             projected[i] = (row, EnergyBladeItem(player, row, item));
         }
-        state.Equipment = new(equipment, shield, helmet, projected);
+        state.Equipment = new(equipment, shield, helmet, catalog, modsRevision, projected);
         return projected;
     }
 
