@@ -41,6 +41,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
   A jewel nested in another cluster jewel keeps its passives on relog.
+  A medium cluster jewel in an outer large socket opens its small socket for ordinary and small cluster jewels.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
   Divine Orbs reroll Brutal Restraint's seed and conqueror while retaining the Maraketh tree.

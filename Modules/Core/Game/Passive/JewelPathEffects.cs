@@ -193,8 +193,8 @@ public static class JewelPathEffects
             for (int i = 0; i < ring.Length; i++)
                 if (ring.Length > 1) Edge(Expansion + layout.Base + ring[i], Expansion + layout.Base + ring[(i + 1) % ring.Length]);
             int? parent = tree.JewelNodeForSlot(cell) is ushort root ? root
-                : tree.ClusterParent(cell) is int up && layouts.TryGetValue(up, out var parentLayout)
-                    && parentLayout.ChildSockets.TryGetValue(cell, out int offset) ? Expansion + parentLayout.Base + offset : null;
+                : ClusterJewelLayout.TryFindParent(tree, layouts, cell, out var parentLayout, out int offset)
+                    ? Expansion + parentLayout.Base + offset : null;
             if (parent is int from) Edge(from, Expansion + layout.Base + layout.EntryOffset);
         }
         var distance = new Dictionary<int, int> { [start] = 0 };
@@ -205,8 +205,8 @@ public static class JewelPathEffects
         foreach (var jewel in jewels)
         {
             int? socket = tree.JewelNodeForSlot(jewel.X) is ushort root ? root
-                : tree.ClusterParent(jewel.X) is int up && layouts.TryGetValue(up, out var layout)
-                    && layout.ChildSockets.TryGetValue(jewel.X, out int offset) ? Expansion + layout.Base + offset : null;
+                : ClusterJewelLayout.TryFindParent(tree, layouts, jewel.X, out var layout, out int offset)
+                    ? Expansion + layout.Base + offset : null;
             // The class start and the socket containing this jewel are not passives between the two endpoints.
             if (socket is int node && distance.TryGetValue(node, out int length)) result[jewel.X] = Math.Max(0, length - 1);
         }
