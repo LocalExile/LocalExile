@@ -276,7 +276,8 @@ public static partial class Game
     {
         if (!ShieldChargeRuns.TryGetValue(player, out var run)) return;
         bool wasTraveling = run.Traveling;
-        if (!run.Arrived && !run.EndCompleted) run.Interrupted = true;
+        bool stationaryBashMoveCancel = isMove && !player.Connection.LockstepClient && !wasTraveling && run.LengthSq == 0;
+        if (!run.Arrived && !run.EndCompleted && !stationaryBashMoveCancel) run.Interrupted = true;
         if (run.Traveling || run.Percent != 0 || player.Walk.ChargesThrough)
             EndShieldChargeMovement(player, run);
         if (!isMove || player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || wasTraveling)
