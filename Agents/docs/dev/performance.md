@@ -634,10 +634,12 @@ What changed:
 Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`52c6abe682`, single
 baseline run) against `fix/summoner-perf-predictive-movement-latency` (`069b594a53`, after Round 5 review fixes and
 removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `stats`/`statflips` retained from
-`667bdc4e04` as unchanged). Subsequent hardening commits in Round 6 (`82623c04ad`) and Round 7 (`9e74c65af8`) updated
-`Messages.cs`, `Projectiles.cs`, `AreaFrames.cs`, `GolemCombat.cs`, `MinionOutcomes.cs`, `PlayerMinions.cs`,
-`GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without re-running
-`PerfBench`. All `PerfBench` `MB`/`KB` figures below are decimal (`10^6` / `10^3` B):
+`667bdc4e04` as unchanged). Subsequent hardening commits in Round 6 (`82623c04ad`), Round 7 (`9e74c65af8`), and Round 8
+(`b2d6b8d48c`) updated `Messages.cs`, `Projectiles.cs`, `AreaFrames.cs`, `GolemCombat.cs`, `MinionOutcomes.cs`,
+`PlayerMinions.cs`, `GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without
+re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
+while `PerfBench` `KB` figures (`stats`, `statflips`, `fight`, `lockstep`) are binary `1024`-based KiB (printed as `KB`
+by `PerfBench`):
 
 | Scenario / metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
 |---|---:|---:|
