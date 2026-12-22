@@ -193,6 +193,7 @@ public sealed partial class DelveModule
                     await SetQuestFlags(ready, ["DelveOwner"]);
                 }
                 await SpawnCrawler(module, modPlayer);
+                if (!module.Lifetime.IsActive) return;
             }
             if (modPlayer.AreaId != "Delve_Main") return;
             if (_states.TryGetValue(modPlayer, out var areaState))
@@ -242,7 +243,7 @@ public sealed partial class DelveModule
             if (_states.TryGetValue(modPlayer, out var deadState) && player.PlayerLife == 0
                 && (deadState.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer))))
                 deadState.ResetNeeded = true;
-            if (_states.TryGetValue(modPlayer, out var state) && state.ResetNeeded && player.PlayerLife > 0)
+            if (_states.TryGetValue(modPlayer, out var state) && state.ResetNeeded && state.Crawler != 0 && player.PlayerLife > 0)
             {
                 await ResetScene(module, modPlayer, state); state.ResetNeeded = false;
             }

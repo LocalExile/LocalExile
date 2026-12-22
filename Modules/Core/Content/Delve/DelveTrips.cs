@@ -64,8 +64,9 @@ public sealed partial class DelveModule
                 currentState.CompletionEffect = 0;
             }
             var startAt = inPlaceRail.Points[0];
-            await CreateCrawlerBody(modPlayer, currentState, startAt.X, startAt.Y,
+            await CreateCrawlerBody(module, modPlayer, currentState, startAt.X, startAt.Y,
                 new DelveJourney(inPlaceRail.Points, 0).Heading(0), robot: true);
+            if (!module.Lifetime.IsActive) return;
             try { await StartTrip(module, modPlayer, inPlaceAttempt, inPlaceRail, inPlace: true); }
             catch { await AbortTrip(module, modPlayer, inPlaceAttempt, "in-place route could not start"); throw; }
             return;
@@ -510,7 +511,7 @@ public sealed partial class DelveModule
             await SpawnAzuriteShards(modPlayer, state, at, totalAzurite, valid);
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
 
-        await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
+        await CreateCrawlerBody(module, modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
         if (attempt.Plan.Reward && state.MineNodes.Where(n => n.Value.IsNode)
             .OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y)))

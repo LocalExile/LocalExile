@@ -76,7 +76,17 @@ public sealed partial class DelveModule
         foreach (var (modPlayer, state) in _states)
         {
             var player = PlayerOf(modPlayer);
-            if (player.Layout.Id is not (HubId or MineId) || !Current(player) || state.Crawler == 0) continue;
+            if (player.Layout.Id is not (HubId or MineId) || !Current(player)) continue;
+            // Mine nodes and the rest of the scene outlive a Crawler swap. Only a fully
+            // published body transfers its light and attachments to the next generation.
+            uint crawler, light;
+            uint[] parts;
+            lock (state.Attachments)
+            {
+                crawler = state.Crawler;
+                light = crawler == 0 ? 0 : state.CrawlerLight;
+                parts = crawler == 0 ? [] : [.. state.Attachments];
+            }
             (uint, int, int, uint, bool)[] shards;
             lock (state.AzuriteShards) shards = [.. state.AzuriteShards];
             // The trip itself is cancelled on unload. The next area tick owns the world mutations.
@@ -87,8 +97,8 @@ public sealed partial class DelveModule
                 lock (trip.EncounterMonsters) monsters = [.. trip.EncounterMonsters];
                 objects = [.. state.Trail, state.StartTrigger, state.Vault?.Id ?? 0];
             }
-            var scene = new Scene(state.Crawler, state.CrawlerMinimapIndex, state.CrawlerLight, state.CrawlerCell,
-                [.. state.Attachments], [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
+            var scene = new Scene(crawler, state.CrawlerMinimapIndex, light, state.CrawlerCell,
+                parts, [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
                 state.HubViewerCell, state.Exclamation, state.MinerHubNpc, state.MinerMineNpc, state.MineNodes,
                 state.AzuriteController, state.AzuriteControllerCell, state.AzuriteState, state.AzuriteNode,
                 [.. state.AzuriteSpawners], [.. state.AzuriteVeins], shards,
