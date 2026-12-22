@@ -19,6 +19,12 @@ public static partial class Game
     const string SpawnKamikazeEffect = "SpawnSuicideExplosion";
     const string BanditKamikazeEffect = "BanditSuicideExplosion";
     const string InsectKamikazeEffect = "InsectSuicideExplosion";
+    const string BetrayalZombieSuicideEffect = "BetrayalZombieSuicideExplosion";
+    const string BlightZombieSuicideEffect = "BlightZombieSuicideExplosion";
+    const string BlightCorpseWheelSuicideEffect = "BlightCorpseWheelSuicideExplosion";
+    const string HarvestSpitterSuicideEffect = "HarvestSpitterSuicideExplosion";
+    const string BlightBanditSuicideEffect = "BlightBanditSuicideExplosion";
+    const string BlightSpawnSuicideEffect = "BlightSpawnSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     const int UberVolatileExplosion = 2709;
@@ -34,6 +40,11 @@ public static partial class Game
     const int EssenceInsectBaseRadius = 15;
     public static bool IsEssenceExplosiveInsect(string? varietyId) =>
         varietyId is EssenceExplosiveInsect or EssenceExplosiveCrawler;
+    // The monsters that run at their target and explode. Of the ones added here, the Blight bandits and spawn carry the
+    // client's MonsterExplodesOnItsTargetText; the Betrayal and Blight zombies, the Blight corpse wheel and the Harvest
+    // spitter do not, and are listed because their skill lists have the bandits' shape: the blast, at most a basic
+    // melee, which a chaser never uses, and the Betrayal zombies' emerge walk. Freidrich's slaves, whose list also
+    // holds a Boiling Blood skill, stay out.
     public static string? ChasingSuicideEffectFor(string? varietyId) => varietyId switch
     {
         EssenceExplosiveInsect => EssenceInsectEffect,
@@ -50,8 +61,29 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
+        _ => AddedChaserEffectFor(varietyId),
+    };
+    // The chasers that fought with their ordinary attack selection before they joined the list. An ally spawn of one
+    // keeps that attack (Monsters.cs SpawnMonster): an ally's swing has no blast branch, so it would never explode.
+    static string? AddedChaserEffectFor(string? varietyId) => varietyId switch
+    {
+        "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikaze_"
+            or "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikazeFast" => BanditKamikazeEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/BanditMeleeKamikazeBoss" => BlightBanditSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/SpawnKamikaze"
+            or "Metadata/Monsters/LeagueBlight/Generic/SpawnKamikazeHunter" => BlightSpawnSuicideEffect,
+        "Metadata/Monsters/LeagueBetrayal/BetrayalZombie"
+            or "Metadata/Monsters/LeagueBetrayal/BetrayalZombieSpawned"
+            or "Metadata/Monsters/LeagueBetrayal/BetrayalZombieSiegeGuard"
+            or "Metadata/Monsters/LeagueNecropolis/BetrayalZombieNecropolis" => BetrayalZombieSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Generic/BlightGenericZombieBossMinions" => BlightZombieSuicideEffect,
+        "Metadata/Monsters/LeagueBlight/Lightning/BlightLightningVolatileCorpseWheel" => BlightCorpseWheelSuicideEffect,
+        "Metadata/Monsters/LeagueHarvest/Blue/HarvestShieldcrabT2VolatileSpitter" => HarvestSpitterSuicideEffect,
         _ => null,
     };
+    // The chaser effect a spawn fights with: none for an ally of an added chaser.
+    static string? SpawnChaserEffectFor(string? varietyId, bool friendly) =>
+        friendly && AddedChaserEffectFor(varietyId) is not null ? null : ChasingSuicideEffectFor(varietyId);
     public static bool IsChasingSuicideMonster(string? varietyId) =>
         ChasingSuicideEffectFor(varietyId) is not null || MapVolatileExplosion(varietyId) is not null;
     public static string EssenceInsectEffectFor(string? varietyId) =>
@@ -284,17 +316,68 @@ public static partial class Game
         return (effect, GolemData.Skill(SkillsFor(player), effect, level).Stats);
     }
 
+    // Some blasts (the insects' and the bandits' among them) carry their explosion damage under the secondary fire pair,
+    // others under spell_minimum/maximum_base_{fire,cold,lightning} (client.db Stats rows 1476-1481). Pick the pair the
+    // effect actually has, at its own type, so the blast hurts.
+    static (DamageType Type, int Min, int Max) SuicideDamage(Dictionary<uint, int> stats)
+    {
+        var (type, _, _, min, max) = SuicideDamagePair(stats);
+        return (type, min, max);
+    }
+
+    // The pair itself, so the client's stats of the blast carry the damage under the keys the effect has.
+    static (DamageType Type, uint MinKey, uint MaxKey, int Min, int Max) SuicideDamagePair(Dictionary<uint, int> stats)
+    {
+        (DamageType Type, uint Min, uint Max)[] pairs =
+        [
+            (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage),
+            (DamageType.Fire, Stat.SpellMinimumBaseFireDamage, Stat.SpellMaximumBaseFireDamage),
+            (DamageType.Cold, Stat.SpellMinimumBaseColdDamage, Stat.SpellMaximumBaseColdDamage),
+            (DamageType.Lightning, Stat.SpellMinimumBaseLightningDamage, Stat.SpellMaximumBaseLightningDamage),
+            (DamageType.Physical, Stat.SecondaryMinimumBasePhysicalDamage, Stat.SecondaryMaximumBasePhysicalDamage),
+        ];
+        foreach (var (type, minKey, maxKey) in pairs)
+        {
+            int min = stats.GetValueOrDefault(minKey), max = stats.GetValueOrDefault(maxKey);
+            if (max > 0) return (type, minKey, maxKey, min, max);
+        }
+        return (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage, 0, 0);
+    }
+
+    // Every blast effect a chaser uses: the action's client stats are built from it
+    // (Monsters.cs ActionSkillStats), with the area and damage the server's blast uses.
+    public static bool IsSuicideExplosionEffect(string? effectId) => effectId is EssenceInsectEffect or EssenceCrawlerEffect
+        or SpawnKamikazeEffect or BanditKamikazeEffect or InsectKamikazeEffect or BetrayalZombieSuicideEffect
+        or BlightZombieSuicideEffect or BlightCorpseWheelSuicideEffect
+        or HarvestSpitterSuicideEffect or BlightBanditSuicideEffect or BlightSpawnSuicideEffect;
+
+    // The blast's damage before the monster's mods, for its attack and for the kit template an added chaser is rebuilt
+    // from (Monsters.cs KitSource, TormentKits).
+    static DamagePacket SuicideBlastDamage(Dictionary<uint, int> stats)
+    {
+        var (type, min, max) = SuicideDamage(stats);
+        var damage = DamagePacket.Of(type, min, max);
+        int more = stats.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal);
+        return more == 0 ? damage : damage.Scale(Math.Max(0, 1 + more / 100d));
+    }
+
     public static MonsterAttack EssenceInsectAttack(Player player, byte level, ushort skillId, MonsterModEffects mods,
         string effectId = EssenceInsectEffect)
     {
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
-        var damage = DamagePacket.Of(DamageType.Fire, Get(Stat.SecondaryMinimumBaseFireDamage), Get(Stat.SecondaryMaximumBaseFireDamage));
-        int more = Get(Stat.ActiveSkillDamagePlusPctFinal);
-        if (more != 0) damage = damage.Scale(Math.Max(0, 1 + more / 100d));
+        var damage = SuicideBlastDamage(stats);
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
         double reach = 6 * Math.Max(0, 1 + Get(Stat.SpellMaximumActionDistancePlusPct) / 100d);
-        return new(skillId, seconds, reach, mods.Hit(damage)) { Effect = effect, Spell = true, Secondary = true };
+        // The skill's own ailments ride on the blast, as on a kit attack (BossKits): Stenly's ignites.
+        // A blast that carries its damage under spell_* keys is an ordinary spell hit (spell block, suppression and dodge
+        // apply, as they did on main for the wheel and the spitter); only the secondary-damage pair makes it Secondary.
+        uint pairKey = SuicideDamagePair(stats).MinKey;
+        bool secondaryPair = pairKey == Stat.SecondaryMinimumBaseFireDamage || pairKey == Stat.SecondaryMinimumBasePhysicalDamage;
+        return new(skillId, seconds, reach, mods.Hit(damage))
+        {
+            Effect = effect, Spell = true, Secondary = secondaryPair, Ailments = IncomingAilmentSettings(Get),
+        };
     }
 
     public static IReadOnlyList<(uint, int)> EssenceInsectSkillStats(Player player, MonsterAttack attack,
@@ -304,8 +387,9 @@ public static partial class Game
         var stats = new Dictionary<uint, int>(raw);
         int Get(uint k) => stats.GetValueOrDefault(k) + (effects?[k] ?? 0);
         stats[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(Get, spell: true);
-        stats[Stat.SecondaryMinimumBaseFireDamage] = (int)Math.Floor(attack.Damage[DamageType.Fire].Min);
-        stats[Stat.SecondaryMaximumBaseFireDamage] = (int)Math.Floor(attack.Damage[DamageType.Fire].Max);
+        var (type, minKey, maxKey, _, _) = SuicideDamagePair(raw);
+        stats[minKey] = (int)Math.Floor(attack.Damage[type].Min);
+        stats[maxKey] = (int)Math.Floor(attack.Damage[type].Max);
         foreach (var (key, value) in own) stats[key] = value;
         return [.. stats.Select(s => (s.Key, s.Value))];
     }
@@ -334,14 +418,18 @@ public static partial class Game
     }
 
     public sealed record EssenceInsectBlast(InstanceState Instance, (int X, int Y) At, int Radius);
-    sealed record EssenceInsectContact(uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Action);
+    sealed record EssenceInsectContact(uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Action,
+        Player Recipient, InstanceState RecipientInstance, uint KillerMinion);
     sealed class EssenceInsectContacts { public readonly List<EssenceInsectContact> Pending = []; }
     static readonly RuleTable<InstanceState, EssenceInsectContacts> InsectContacts = new();
 
-    static void QueueEssenceInsectContactLocked(Player player, uint id, SpawnedMonster insect, MonsterAttack attack, int action)
+    // killerMinion: the golem the monster ran at (its owner is the player), or 0 for the player itself.
+    static void QueueEssenceInsectContactLocked(Player player, uint id, SpawnedMonster insect, MonsterAttack attack, int action,
+        uint killerMinion = 0)
     {
         insect.BusyUntil = double.PositiveInfinity;
-        InsectContacts.GetOrCreateValue(player.Instance).Pending.Add(new(id, insect, attack, action));
+        InsectContacts.GetOrCreateValue(player.Instance).Pending.Add(
+            new(id, insect, attack, action, player, player.Instance, killerMinion));
     }
 
     public static async Task TickEssenceInsectContacts(Player player)
@@ -352,7 +440,17 @@ public static partial class Game
         EssenceInsectContact[] pending = [.. contacts.Pending];
         contacts.Pending.Clear();
         foreach (var contact in pending)
-            try { await ExplodeEssenceInsect(player, contact.Id, contact.Monster, contact.Attack, contact.Action); }
+            try
+            {
+                await ExplodeEssenceInsect(player, contact.Id, contact.Monster, contact.Attack, contact.Action,
+                    contact.Recipient, contact.RecipientInstance, contact.KillerMinion);
+            }
+            // The contacts were all taken off the queue above: one failed blast must not strand the ones after it.
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} suicide blast 0x{contact.Id:x} failed: "
+                    + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
+            }
             finally
             {
                 if (!contact.Monster.Dead && contact.Monster.ActionGeneration == contact.Action
@@ -372,7 +470,13 @@ public static partial class Game
         if (SpreadContagionLocked(player, id, insect, now) is { } contagion && player.Connection.PlayerSent)
             player.KillShares.Enqueue(_ => ShowContagionSpread(player, contagion.At, contagion.Radius, contagion.Ao));
         insect.DeathSkillsTriggered = true;
-        insect.NoRewards = true; // self-destruction has no killer and earns no kill rewards
+        // grant_kill_to_target_when_exploding_self on the suicide skill: the player the monster exploded on gets the
+        // kill's rewards as on an ordinary hit kill; without the stat, self-destruction earns none.
+        int suicideEffect = SkillsFor(player).EffectRow(EssenceInsectEffectFor(varietyId));
+        var suicideStats = suicideEffect < 0
+            ? new Dictionary<uint, int>()
+            : GolemData.Skill(SkillsFor(player), suicideEffect, insect.Level).Stats;
+        insect.NoRewards |= suicideEffect < 0 || suicideStats.GetValueOrDefault(Stat.GrantKillToTargetWhenExplodingSelf) <= 0;
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, now);
         int radius = MapVolatileExplosion(varietyId) is not null
@@ -385,7 +489,8 @@ public static partial class Game
         Math.Pow((double)at.X - blast.At.X, 2) + Math.Pow((double)at.Y - blast.At.Y, 2) <= (double)blast.Radius * blast.Radius;
 
     static async Task ExplodeEssenceInsect(Player player,
-        uint id, SpawnedMonster insect, MonsterAttack attack, int action)
+        uint id, SpawnedMonster insect, MonsterAttack attack, int action,
+        Player recipient, InstanceState instance, uint killerMinion = 0)
     {
         EssenceInsectBlast? blast = null;
         if (!await SendMonsterAction(player, id, insect, action, () =>
@@ -395,10 +500,68 @@ public static partial class Game
                 .. InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]), .. InstanceProtocol.LifeUpdate(id, 0)];
         }, "Chasing monster detonates")) return;
         var accepted = blast!;
-        var members = player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
+        // The blast's own area, not player.Instance: player may have left it while the action above was being sent.
+        var members = accepted.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
+        // One member's failed hit does not stop the others' hits or the kill credit after them.
         foreach (var member in members)
-            await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
-                () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
+            try
+            {
+                await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
+                    () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
+            }
+            catch (Exception ex)
+            {
+                if (!member.Closed)
+                    Console.WriteLine($"[gateway] {member.Connection.Remote} suicide blast 0x{id:x} hit failed: "
+                        + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
+            }
+        // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
+        bool credited = !insect.NoRewards && !recipient.Closed && !recipient.LeavingArea && ReferenceEquals(recipient.Instance, instance);
+        // A peer credited with the kill collects the soul on its own connection (below); player collects its own here.
+        bool peerCredited = credited && !ReferenceEquals(recipient, player);
+        // The death cleanup of a hit kill (Combat.cs), after the hits, which read the monster's buffs. The Vaal soul comes
+        // only with the kill: a blast that grants none gives none, as before.
+        // Only while player (the blast runs on it) is still in that area: after a change, player.Area is another one.
+        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, accepted.Instance))
+            using (ProjectileMutation(player, advance: false))
+            {
+                insect.Aggro = false;
+                CleanupDeadMonsterLocked(player.Area, id, insect, null);
+                if (credited && !peerCredited)
+                {
+                    // A golem's kill is a kill by what its owner owns: marked before the kill is committed, as a golem's hit
+                    // kill is (CommitMinionHitLocked), so the rules that count such a kill as the owner's see it.
+                    if (killerMinion != 0) OwnedKillLocked(insect, 0);
+                    CollectVaalSoulAtDeathLocked(player, insect);
+                }
+                // A blast that gives no kill never reaches MonsterKilledBy: the corpse is still dealt with as a hit kill's.
+                if (!credited)
+                {
+                    SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
+                    ClearCorpseRarityLook(player, id, insect);
+                    StopCorpseBlocking(player, id, insect);
+                }
+            }
+        // The credited player gets the kill through MonsterKilledBy (experience, flask charges, on-kill effects, drops), once.
+        // A blast on a golem is its owner's minion kill (the golem as the killer, as CommitAcceptedKillLocked credits
+        // the golem's own kills), not the owner's personal kill.
+        bool playerKill = killerMinion == 0;
+        if (credited && ReferenceEquals(recipient, player))
+            await MonsterKilledBy(recipient, id, insect, playerKill: playerKill, byHit: false, killerId: killerMinion);
+        else if (credited)
+            // Queued on the recipient's own connection; checked again when the queue drains, as the party shares are.
+            recipient.KillShares.Enqueue(async _ =>
+            {
+                if (recipient.Closed || recipient.LeavingArea || !ReferenceEquals(recipient.Instance, instance))
+                    return;
+                using (ProjectileMutation(recipient, advance: false))
+                {
+                    if (killerMinion != 0) OwnedKillLocked(insect, 0);
+                    CollectVaalSoulAtDeathLocked(recipient, insect);
+                }
+                await MonsterKilledBy(recipient, id, insect, playerKill: playerKill, byHit: false, killerId: killerMinion);
+                await SendRemainingMonsters(recipient);
+            });
         await SendRemainingMonsters(player);
     }
 }

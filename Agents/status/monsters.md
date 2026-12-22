@@ -405,6 +405,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
 - `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
+- Suicide chasers, now also Betrayal zombies and some Blight and Harvest monsters, run at their target and explode
+  ([14](../docs/protocol/14-monster-packs.md)).
 - `mortar_with_ground_effects` and `decelerating_projectile` skills take their projectile from the tables in the
   client's code (by `monster_projectile_variation` and `skill_art_variation`). Only the Slavers' were seen live.
 - Spell-form mortars (`monster_mortar`: Tide Striders) draw their own MonsterMortar row, not `MortarMolten`.

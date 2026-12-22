@@ -170,7 +170,7 @@ public static partial class Game
             ushort sequence = GolemIncomingSequences.TryGetValue(hit, out var stored) ? stored.Value : MonsterActionSequence;
             if (IsChasingSuicideMonster(hit.Monster.Variety?.Id))
             {
-                QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation);
+                QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation, hit.Target.Id);
                 continue;
             }
             var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, sequence, now);

@@ -366,9 +366,7 @@ public static partial class Game
             int spears = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, (byte)level), Stat.BloodSpearsBaseNumberOfSpears);
             return [.. own, (Stat.VirtualBloodSpearsTotalNumberOfSpears, spears)];
         }
-        if (catalog.EffectId(effect) is { } suicideId
-            && suicideId is "InsectSuicideExplosionHuge" or "InsectSuicideExplosionLarge"
-                or "SpawnSuicideExplosion" or "BanditSuicideExplosion" or "InsectSuicideExplosion")
+        if (catalog.EffectId(effect) is { } suicideId && IsSuicideExplosionEffect(suicideId))
             return EssenceInsectSkillStats(player, attack, own, effects, suicideId);
         // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
@@ -1205,8 +1203,9 @@ public static partial class Game
         // An owned kit is the whole of what the monster plays: its first entry is the default attack too, never the variety's own.
         bool hasOwnedKit = ownedKit is { Count: > 0 } && !scripted && !kingActor && !brine && !atlas;
         int? mapCoreEffect = MapVolatileExplosion(variety.Id);
-        int kamikazeEffect = mapCoreEffect is null && !hasOwnedKit && ChasingSuicideEffectFor(variety.Id) is { } suicideEffectId
-            ? catalog.EffectRow(suicideEffectId) : -1;
+        string? chaserEffect = SpawnChaserEffectFor(variety.Id, friendly);
+        int kamikazeEffect = mapCoreEffect is null && !hasOwnedKit && chaserEffect is not null
+            ? catalog.EffectRow(chaserEffect) : -1;
         int effect = mapCoreEffect is int explosion ? explosion
             : kamikazeEffect >= 0 ? kamikazeEffect
             : hasOwnedKit ? ownedKit![0].Effect
@@ -1360,8 +1359,14 @@ public static partial class Game
                     Get(Stat.ProjectileGroundCausticCloudRadius), Get(Stat.BaseProjectileGroundEffectDuration) / 1000d)
             };
         }
-        else if (ChasingSuicideEffectFor(variety.Id) is { } chasingSuicideId)
-            attack = EssenceInsectAttack(player, level, skillId, mods.Effects, chasingSuicideId);
+        else if (chaserEffect is not null)
+        {
+            attack = EssenceInsectAttack(player, level, skillId, mods.Effects, chaserEffect);
+            // A Tormented Spirit's touch rebuilds the attack from KitSource.Damage, which must then be the blast's own,
+            // not the physical fallback of a blast without a spell pair. The chasers main already had keep theirs.
+            if (AddedChaserEffectFor(variety.Id) is not null)
+                baseDamage = SuicideBlastDamage(EssenceInsectStats(player, level, chaserEffect).Stats);
+        }
         else if (effect == TempleScholarIncinerate && BossKits.Shaped(player, variety, level, effect, attack) is { } incinerate)
             attack = incinerate with { Seconds = attack.Seconds * TempleIncinerateStageCount };
         else if (friendly && !baseDamage.IsZero)
@@ -3875,8 +3880,9 @@ public static partial class Game
         if (IsChasingSuicideMonster(m.Variety?.Id))
         {
             double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
+            var blastTarget = m.Target ?? player;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
-                await ExplodeEssenceInsect(player, id, m, a, action);
+                await ExplodeEssenceInsect(player, id, m, a, action, blastTarget, player.Instance);
             return false;
         }
         if (BossKits.EffectOf(m, a) == BossKits.PietyBeamEffect)
