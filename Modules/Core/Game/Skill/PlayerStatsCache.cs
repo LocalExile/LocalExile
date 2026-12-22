@@ -51,7 +51,8 @@ public static partial class Game
         if (SourceRevisionClock.Value != snapshot.Clock) return null;
         var items = ItemsOfUnread(player);
         return ReferenceEquals(items, snapshot.Items) && items.Changes == snapshot.ItemChanges
-            && items.GemContent == snapshot.GemContent ? snapshot.Sources : null;
+            && items.GemContent == snapshot.GemContent && Volatile.Read(ref outputs.FlaskUses) == snapshot.FlaskUses
+            ? snapshot.Sources : null;
     }
 
     // Stat rules and off-frame reads always build from current inputs.
@@ -833,6 +834,20 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame)) return;
         frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
         frame.ByFrame = false;
+    }
+
+    /// <summary>A flask was used by the player or a minion of theirs. Reads before the next Stats phase see its effect and
+    /// the use itself (the "during flask effect" and "used a flask recently" conditions): the raw sources and the
+    /// after-kill rules are worked out again. The skills stay; spent charges are not in
+    /// <see cref="PlayerInventories.Changes"/>.</summary>
+    internal static void FlaskUsed(Player player)
+    {
+        if (FrameStatsOf.TryGetValue(player, out var frame))
+        {
+            Interlocked.Increment(ref frame.Outputs.FlaskUses);
+            frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
+        }
+        EffectRules.FlaskUsed(player);
     }
 
     static void ReservedLifeLimitsChanged(Player player)

@@ -126,7 +126,7 @@ public static partial class Game
                 if (decayed) inventory.SaveUnsaved();
                 if (!accepted || paid is null) continue;
                 spent.Add(paid);
-                EffectRules.FlaskUsed(player);
+                FlaskUsed(player);
                 QueueWrithingWorms(player, worms, now, minion.Monster.Walk.Position(now));
                 if (utility is not null)
                     ApplyMinionUtilityFlaskLocked(player, minion, paid, type, utility, local, GetOwner, now);
