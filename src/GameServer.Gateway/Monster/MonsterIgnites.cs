@@ -617,7 +617,13 @@ public sealed class MonsterIgnites
     /// <summary>Whether this monster or its intact corpse still has an unexpired ignite.</summary>
     public bool IgnitedAt(double now)
     {
-        if (active.Count == 0) return now < corpseIgnitedUntil || corpse.Exists(i => i.Proliferated && now < i.Until);
+        if (active.Count == 0)
+        {
+            if (now < corpseIgnitedUntil) return true;
+            foreach (var ignite in corpse) // no lambda: every hit asks this
+                if (ignite.Proliferated && now < ignite.Until) return true;
+            return false;
+        }
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until) return true;
         return false;
