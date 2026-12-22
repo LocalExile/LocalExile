@@ -129,7 +129,7 @@ public sealed partial class UltimatumModule
         return id;
     }
 
-    static List<(string Key, PendingWithdrawal Record)> ReadPendingWithdrawals(InstanceState instance)
+    static IReadOnlyList<(string Key, PendingWithdrawal Record)> ReadPendingWithdrawals(InstanceState instance)
     {
         List<(string, PendingWithdrawal)>? result = null;
         foreach (var (key, text) in instance.ContentState)
@@ -140,7 +140,7 @@ public sealed partial class UltimatumModule
             catch (JsonException) { record = null; }
             if (record is not null) (result ??= []).Add((key, record));
         }
-        return result ?? [];
+        return result is null ? Array.Empty<(string, PendingWithdrawal)>() : result;
     }
 
     static void RemovePendingWithdrawal(InstanceState instance, string id) =>
