@@ -166,42 +166,90 @@ public static partial class Game
         foreach (var (player, _) in ItemShockedGrounds) ClearItemShockedGrounds(player);
     }
 
-    internal static bool ItemElementalOnHitPossible(Player player) => HasWornItemElementalOnHit(player);
+    [Flags]
+    enum WornElementalTriggerMask : byte
+    {
+        None = 0,
+        OnHitAny = 1,
+        OnHitAttack = 2,
+        OnHitFrozen = 4,
+        OnHitCrit = 8,
+        OnHitMeleeCrit = 16,
+        WhenHit = 32,
+        OnKill = 64,
+    }
+
+    sealed record WornElementalTriggerCache(IReadOnlyList<WornGrantedSkills.Grant> Grants, long ModRevision, WornElementalTriggerMask Mask);
+
+    static readonly RuleTable<Player, WornElementalTriggerCache> WornElementalTriggerCaches = new();
+
+    static WornElementalTriggerMask WornElementalMaskOf(Player player)
+    {
+        var worn = AllWornGrantedSkillsOf(player);
+        long modRev = ItemsFor(player).Mods.Revision;
+        if (WornElementalTriggerCaches.TryGetValue(player, out var cache)
+            && ReferenceEquals(cache.Grants, worn) && cache.ModRevision == modRev)
+            return cache.Mask;
+        WornElementalTriggerMask mask = WornElementalTriggerMask.None;
+        for (int i = 0; i < worn.Count; i++)
+        {
+            switch (worn[i].EffectId)
+            {
+                case FireBurstOnHitEffect:
+                case TriggeredShockedGroundOnHitEffect:
+                    mask |= WornElementalTriggerMask.OnHitAny;
+                    break;
+                case BoneNovaEffect:
+                case ResentmentCindersEffect:
+                case AnimosityTearsEffect:
+                    mask |= WornElementalTriggerMask.OnHitAttack;
+                    break;
+                case IcicleBurstEffect:
+                    mask |= WornElementalTriggerMask.OnHitFrozen;
+                    break;
+                case LightningBoltEffect:
+                    mask |= WornElementalTriggerMask.OnHitCrit;
+                    break;
+                case TriggeredStarfallEffect:
+                    mask |= WornElementalTriggerMask.OnHitMeleeCrit;
+                    break;
+                case TriggeredShockedGroundEffect:
+                case SolartwineBlindingNovaEffect:
+                case BitingBraidNovaEffect:
+                    mask |= WornElementalTriggerMask.WhenHit;
+                    break;
+                case TriggeredExplosionEffect:
+                case IgnitionBlastEffect:
+                    mask |= WornElementalTriggerMask.OnKill;
+                    break;
+            }
+        }
+        WornElementalTriggerCaches.AddOrUpdate(player, new WornElementalTriggerCache(worn, modRev, mask));
+        return mask;
+    }
+
+    internal static bool ItemElementalOnHitPossible(Player player) =>
+        (WornElementalMaskOf(player) & (WornElementalTriggerMask.OnHitAny | WornElementalTriggerMask.OnHitAttack
+            | WornElementalTriggerMask.OnHitFrozen | WornElementalTriggerMask.OnHitCrit | WornElementalTriggerMask.OnHitMeleeCrit)) != 0;
 
     static bool HasWornItemElementalOnHit(Player player, bool attack = true, bool critical = true,
         bool frozen = true, bool melee = true)
     {
-        var worn = AllWornGrantedSkillsOf(player);
-        for (int i = 0; i < worn.Count; i++)
-            if (worn[i].EffectId switch
-            {
-                FireBurstOnHitEffect or TriggeredShockedGroundOnHitEffect => true,
-                BoneNovaEffect or ResentmentCindersEffect or AnimosityTearsEffect => attack,
-                IcicleBurstEffect => frozen,
-                LightningBoltEffect => critical,
-                TriggeredStarfallEffect => attack && melee && critical,
-                _ => false,
-            }) return true;
+        var mask = WornElementalMaskOf(player);
+        if (mask == WornElementalTriggerMask.None) return false;
+        if ((mask & WornElementalTriggerMask.OnHitAny) != 0) return true;
+        if (attack && (mask & WornElementalTriggerMask.OnHitAttack) != 0) return true;
+        if (frozen && (mask & WornElementalTriggerMask.OnHitFrozen) != 0) return true;
+        if (critical && (mask & WornElementalTriggerMask.OnHitCrit) != 0) return true;
+        if (attack && melee && critical && (mask & WornElementalTriggerMask.OnHitMeleeCrit) != 0) return true;
         return false;
     }
 
-    static bool HasWornItemElementalWhenHit(Player player)
-    {
-        var worn = AllWornGrantedSkillsOf(player);
-        for (int i = 0; i < worn.Count; i++)
-            if (worn[i].EffectId is TriggeredShockedGroundEffect or SolartwineBlindingNovaEffect or BitingBraidNovaEffect)
-                return true;
-        return false;
-    }
+    static bool HasWornItemElementalWhenHit(Player player) =>
+        (WornElementalMaskOf(player) & WornElementalTriggerMask.WhenHit) != 0;
 
-    static bool HasWornItemElementalOnKill(Player player)
-    {
-        var worn = AllWornGrantedSkillsOf(player);
-        for (int i = 0; i < worn.Count; i++)
-            if (worn[i].EffectId is TriggeredExplosionEffect or IgnitionBlastEffect)
-                return true;
-        return false;
-    }
+    static bool HasWornItemElementalOnKill(Player player) =>
+        (WornElementalMaskOf(player) & WornElementalTriggerMask.OnKill) != 0;
 
     // Filter the actual skill list once, preserving its order (including duplicate item grants).
     // Its array belongs to either the published skill set or this stat scope.

@@ -1079,8 +1079,7 @@ public static partial class Game
         {
             if (ClusterSize(item) is not int clusterSize) return "that cluster jewel size is not supported yet";
             if (ClusterNodeBudget(item) <= 0) return "this cluster jewel has no passive skills to expand";
-            if (expansion && Passives.ClusterParent(x) is int parentCell
-                && ItemsOf(player).Items(PlayerInventories.PassiveJewels).FirstOrDefault(i => i.X == parentCell) is { } parentHolder
+            if (expansion && TryClusterHost(Passives, ItemsOf(player).Items(PlayerInventories.PassiveJewels), x, out var parentHolder, out _)
                 && ClusterSize(parentHolder.Item) is int parentSize && clusterSize >= parentSize)
                 return $"{type.Name} does not fit inside this cluster socket";
         }
@@ -1146,30 +1145,72 @@ public static partial class Game
         return enchanted > 0 ? Math.Min(enchanted, sizeSockets) : sizeSockets;
     }
 
-    /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose parent cell holds a
-    /// cluster jewel one size larger (a large one opens its medium cells, a medium one its small cell) and the cell is
-    /// one of the sockets that jewel has. The tree socket must be allocated for the jewel to be there at all, which the
-    /// socketing path already checks.</summary>
+    /// <summary>Finds the socketed cluster jewel that opens expansion <paramref name="cell"/>. Normally it sits in
+    /// <see cref="PassiveTree.ClusterParent"/>, except when a medium cluster jewel is socketed directly in an outer
+    /// large tree socket: the client (0x141f16a00) opens the middle child's grandchild cell (11-&gt;25, 12-&gt;31,
+    /// 13-&gt;37, 15-&gt;43, 17-&gt;49, 20-&gt;55) while the intermediate medium cell stays empty.</summary>
+    internal static bool TryClusterHost(PassiveTree tree, IReadOnlyList<InventoryItem> jewels, int cell,
+        out InventoryItem host, out ClusterJewelLayout.Layout? layout)
+    {
+        if (tree.ClusterParent(cell) is not int parent)
+        {
+            host = null!;
+            layout = null;
+            return false;
+        }
+        for (int i = 0; i < jewels.Count; i++)
+        {
+            var candidate = jewels[i];
+            if (candidate.X != parent) continue;
+            host = candidate;
+            layout = ClusterJewelLayout.For(parent, candidate.Item);
+            return true;
+        }
+        if (tree.ClusterParent(parent) is int grandparent)
+        {
+            for (int i = 0; i < jewels.Count; i++)
+            {
+                var candidate = jewels[i];
+                if (candidate.X != grandparent) continue;
+                if (ClusterJewelLayout.For(grandparent, candidate.Item) is { } grandLayout
+                    && grandLayout.ChildSockets.ContainsKey(cell))
+                {
+                    host = candidate;
+                    layout = grandLayout;
+                    return true;
+                }
+                break;
+            }
+        }
+        host = null!;
+        layout = null;
+        return false;
+    }
+
+    /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose host cell holds a
+    /// cluster jewel one size larger (a large one opens its medium cells, a medium one its small cell — including a
+    /// medium placed directly in an outer large tree socket) and the cell is one of the sockets that jewel has. The
+    /// tree socket must be allocated for the jewel to be there at all, which the socketing path already checks.</summary>
     public static bool ClusterSlotOpen(Player player, int cell)
     {
         if (Passives.ClusterNodeForSlot(cell) is null) return false;
-        if (Passives.ClusterParent(cell) is not int parent) return false;
-        if (Passives.JewelNodeForSlot(parent) is ushort treeNode)
+        var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        if (!TryClusterHost(Passives, jewels, cell, out var holder, out var layout)) return false;
+        int hostCell = holder.X;
+        if (Passives.JewelNodeForSlot(hostCell) is ushort treeNode)
         {
             if (!player.Character.Passives.Contains(treeNode)) return false;
         }
-        else if (!ClusterSlotOpen(player, parent))
+        else if (!ClusterSlotOpen(player, hostCell))
         {
             return false;
         }
-        var items = ItemsOf(player);
-        var holder = items.Items(PlayerInventories.PassiveJewels).FirstOrDefault(i => i.X == parent);
-        if (holder is null || ClusterSize(holder.Item) is not int size || size <= 0) return false;
-        if (ClusterSocketCount(holder.Item) <= 0 || !Passives.ClusterSlots(parent).Contains(cell)) return false;
-        if (ClusterJewelLayout.For(parent, holder.Item) is { } layout)
+        if (ClusterSize(holder.Item) is not int size || size <= 0) return false;
+        if (ClusterSocketCount(holder.Item) <= 0) return false;
+        if (layout is not null)
             return layout.ChildSockets.TryGetValue(cell, out int offset)
                 && player.Character.ClusterPassives.Contains((ushort)(layout.Base + offset));
-        return size > Passives.ClusterCellSize(cell);
+        return Passives.ClusterSlots(hostCell).Contains(cell) && size > Passives.ClusterCellSize(cell);
     }
 
     /// <summary>Whether a cluster jewel is socketed: in a tree socket (any size the socket takes, so a medium cluster

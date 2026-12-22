@@ -1523,7 +1523,7 @@ public static partial class Game
         bool ownMeleeHit = !spell && !projectileDamage && (ownHit ?? playerHit)
             && (meleeAttack || sourceEffect >= 0 && SkillsFor(player).IsMelee(sourceEffect));
         bool knockedBack = false;
-        if (context?.KnockbackPossible != false)
+        if (context?.KnockbackPossible != false || closeRangeBowKnockback || kineticismKnockback)
         {
             bool criticalProjectileKnockback = critical && projectileDamage
                 && (playerStats.GetValueOrDefault(Stat.KnockbackOnCritWithProjectileDamage) != 0
@@ -1664,7 +1664,7 @@ public static partial class Game
                 || attacker(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
         double freezeDamageMultiplier = Math.Max(0, 1 + glacialFreezeMore / 100.0);
         uint ailmentThreshold = AilmentThresholdOf(m);
-        if (context is { PlainElementalAilments: true } && maceChillDamage is null)
+        if (context is { PlainElementalAilments: true } && maceChillDamage is null && projectileFreezeChance == 0)
             m.Ailments.InflictPlain(added, taken, critical, ailmentThreshold, now, random,
                 freezeDamageMultiplier, context.HitRules, m.Effects, coldTakenFromChill,
                 context.ChillSpread, context.FreezeSpread, context.ShockSpread,

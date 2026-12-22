@@ -75,7 +75,7 @@ sealed class DungeonMap(int width, int height, int unit, int overlap)
         {
             if (room.Unit != Unit) throw new InvalidOperationException($"Cannot place room '{room.Path}': it has the wrong unit size");
             // 0x141d790e0 with the table at 0x142fc83e0 maps a turned exit to the room's own.
-            var turned = DungeonRoomSet.TurnExits(room.Exits, room.Width, room.Height, orientation, Directional);
+            var turned = room.TurnedExits(orientation, Directional);
             for (int i = 0; i < p.Exits.Length; i++)
                 p.Exits[i] = new DungeonDoor { Type = turned[i].Type, Height = turned[i].Height, Chirality = turned[i].Chirality };
         }
@@ -147,7 +147,7 @@ sealed class DungeonLayout(TerrainCache files, LevelRandom rng, List<string> not
 
     EdgeType Edge(string path) => files.Edge(path) ?? throw new FileNotFoundException(path);
 
-    bool Directional(string? type) => type is not null && EdgeSplitting.IsDirectional(Edge(type), Edge);
+    bool Directional(string? type) => type is not null && files.IsDirectional(type);
 
     (int X, int Y) Cell(int x, int y) => (map.Width * x / graph.CellWidth, map.Height * y / graph.CellHeight);
 

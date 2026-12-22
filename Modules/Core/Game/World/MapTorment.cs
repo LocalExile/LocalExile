@@ -574,6 +574,7 @@ public static partial class MapTorment
         var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
         var before = m.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
+        InvalidateRemnantAuraRoster(player.Area);
         Show(player, area, id, m, mark =>
         {
             // The buff is the shown touch's: a possession shows its possessor's, a touch the Deserter's once it touched.

@@ -280,6 +280,9 @@ sealed class LegionFormation
         return false;
     }
 
+    /// <summary>Seeds spatial occupancy from an already-spawned member after a hot-reload mid-charge.</summary>
+    public void SeedOccupied(int x, int y, int body) => Remember(x, y, Body(body));
+
     void Remember(int x, int y, int body)
     {
         var (gx, gy) = CellOf(x, y);

@@ -113,8 +113,10 @@ Mods/Binaries/<id>/
 
 ## Scripts
 
-Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
-reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a second or two for the first compile).
+Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn and cached on disk by
+content and reference fingerprint (falling back to a private temporary disk copy when the cache directory is unwritable), so unchanged
+scripts load without recompiling and saving one reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a
+second or two on a cache miss).
 
 ```csharp
 // Mods/Binaries/ping/Server/ping.cs
@@ -414,9 +416,10 @@ Gateway's log does with `[mods]`.
 - The assemblies and symbols load from a private disk copy under the system temporary directory, so a build can
   overwrite the originals while the mod runs. Each version loads into a load context that is never unloaded: the runtime
   ignores precompiled code in a collectible one, so an unloaded version stays in memory, inert, until the Gateway
-  restarts (its copy is removed at a later start). Before its entries' `Load` runs, every method of a version is compiled
-  (`[mods] <id>: n methods compiled in x ms`), so nothing of it compiles on a first call in game; a mod built in
-  `Mods/Source/` is precompiled at build time as the modules are (`Directory.Build.targets`). No client files are involved.
+  restarts (its copy is removed at a later start). Before its entries' `Load` runs, non-ReadyToRun assemblies have every
+  method compiled (`[mods] <id>: n methods compiled in x ms`), while matching ReadyToRun assemblies skip precompilation
+  because their native code is already in the image; a mod built in `Mods/Source/` is precompiled at build time as the
+  modules are (`Directory.Build.targets`). No client files are involved.
 - `/mod` lists the loaded mods first, with their version, kind and hook count, then why the others did not load.
   `/mod_reload [id]` reloads one (with its dependents) or all.
 - `/mod_disable <id>` unloads a mod and its dependents; `/mod_enable <id>` loads it and them again. The choice lasts across

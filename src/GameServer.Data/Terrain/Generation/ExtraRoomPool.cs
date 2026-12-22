@@ -41,7 +41,7 @@ sealed class ExtraRoomPool
         TileStore = new TileStore(files);
     }
 
-    RawDat Table => _table ??= new RawDat(_files.Raw("Data/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64"));
+    RawDat Table => _table ??= _files.Table("Data/ExtraTerrainFeatures.datc64") ?? throw new FileNotFoundException("Data/ExtraTerrainFeatures.datc64");
 
     /// <summary><c>0x142050dc0</c>'s adds (<c>0x141f2f390</c>: by id): every rolled feature that is a row, in roll order.
     /// The features without a row (the Vaal side area flag, the discoverable hideout, the shrine count) stay out.</summary>
@@ -87,7 +87,7 @@ sealed class ExtraRoomPool
             }
             else if (path.EndsWith(".tst", StringComparison.OrdinalIgnoreCase))
             {
-                TileStore.Add(_files.TileList(path));
+                TileStore.Add(_files.TileListCached(path));
                 HasTiles = true;
             }
         }

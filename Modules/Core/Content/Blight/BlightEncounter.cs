@@ -79,6 +79,7 @@ public sealed class Defence(uint pump, (int X, int Y) cell, float rotation, byte
     internal BlightTowers.TowerLayout? Towers;
     internal readonly AreaGrid TowerTargets = new();
     internal readonly List<EntityId> NearbyTargets = [];
+    internal int Stepping;
     public readonly Dictionary<int, double> LaneNext = [];
     public readonly Dictionary<int, int> LaneSpawned = [];
     public readonly Dictionary<int, int> LaneEncounterTypes = [];
@@ -1222,32 +1223,40 @@ public sealed class BlightEncounter
         lock (run.Gate) defences = [.. run.Defences];
         foreach (var d in defences)
         {
-            Phase phase;
-            lock (d) phase = d.Phase;
-            if (phase is Phase.Ready) continue;
-            await Timeline(player, d, now);
-            if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
-            await Settle(player, d, now, pump);
-            await RaiseTowers(player, d, now);
-            if (d.Phase == Phase.Running)
+            if (Interlocked.CompareExchange(ref d.Stepping, 1, 0) != 0) continue;
+            try
             {
-                await Spawn(player, d, now);
-                await March(player, d, now);
-                await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                await CheckEnd(player, d, now, pump);
-            }
-            else if (d.Phase == Phase.Building)
-            {
-                await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
-                if (now >= d.StartedAt + Frames(BuildFrames))
+                Phase phase;
+                lock (d) phase = d.Phase;
+                if (phase is Phase.Ready) continue;
+                await Timeline(player, d, now);
+                if (phase is Phase.Won or Phase.Lost) { await RemoveFoundations(player, d, now); continue; }
+                await Settle(player, d, now, pump);
+                await RaiseTowers(player, d, now);
+                if (d.Phase == Phase.Running)
                 {
-                    bool enteredRunning = false;
-                    lock (d)
-                    {
-                        if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
-                    }
-                    if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                    await Spawn(player, d, now);
+                    await March(player, d, now);
+                    await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
+                    await CheckEnd(player, d, now, pump);
                 }
+                else if (d.Phase == Phase.Building)
+                {
+                    await BlightTowers.StepTowers(player, d, now, Members, VarietyOf, Update);
+                    if (now >= d.StartedAt + Frames(BuildFrames))
+                    {
+                        bool enteredRunning = false;
+                        lock (d)
+                        {
+                            if (d.Phase == Phase.Building) { d.Phase = Phase.Running; enteredRunning = true; }
+                        }
+                        if (enteredRunning) await BroadcastHudSnapshot(player, d, now);
+                    }
+                }
+            }
+            finally
+            {
+                Volatile.Write(ref d.Stepping, 0);
             }
         }
         if (now >= run.NextSave)

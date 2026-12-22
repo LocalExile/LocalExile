@@ -131,32 +131,40 @@ public sealed class AreaGrid
         return false;
     }
 
+    static bool WithinReach((int X, int Y) at, (int X, int Y) center, int radius, int body)
+    {
+        long r = (long)radius + body;
+        if (r < 0) return false;
+        long dx = (long)at.X - center.X, dy = (long)at.Y - center.Y;
+        long ax = Math.Abs(dx), ay = Math.Abs(dy);
+        if (ax > r || ay > r) return false;
+        if (r <= int.MaxValue) return dx * dx + dy * dy <= r * r;
+        return (UInt128)(ulong)ax * (ulong)ax + (UInt128)(ulong)ay * (ulong)ay <= (UInt128)(ulong)r * (ulong)r;
+    }
+
     /// <summary>Adds to <paramref name="into"/> every entity whose body reaches within <paramref name="radius"/> of
     /// <paramref name="center"/> (centre distance at most radius plus its body).</summary>
     public void Near((int X, int Y) center, int radius, List<EntityId> into)
     {
         if (entries.Count == 0) return;
-        int reach = radius + MaxBody;
-        int x0 = (center.X - reach) >> Shift, x1 = (center.X + reach) >> Shift;
-        int y0 = (center.Y - reach) >> Shift, y1 = (center.Y + reach) >> Shift;
-        if ((long)(x1 - x0 + 1) * (y1 - y0 + 1) > entries.Count)
+        long reach = Math.Max(0L, radius) + MaxBody;
+        long x0 = ((long)center.X - reach) >> Shift, x1 = ((long)center.X + reach) >> Shift;
+        long y0 = ((long)center.Y - reach) >> Shift, y1 = ((long)center.Y + reach) >> Shift;
+        long spanX = x1 - x0 + 1, spanY = y1 - y0 + 1;
+        if (spanX > entries.Count || spanY > entries.Count || spanX * spanY > entries.Count)
         {
             foreach (var (id, entry) in entries)
-            {
-                long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = (long)radius + entry.Body;
-                if (dx * dx + dy * dy <= r * r) into.Add(id);
-            }
+                if (WithinReach(entry.At, center, radius, entry.Body)) into.Add(id);
             return;
         }
-        for (int x = x0; x <= x1; x++)
-            for (int y = y0; y <= y1; y++)
+        for (long x = x0; x <= x1; x++)
+            for (long y = y0; y <= y1; y++)
             {
-                if (!buckets.TryGetValue((long)x << 32 | (uint)y, out var list)) continue;
+                if (!buckets.TryGetValue((long)(int)x << 32 | (uint)(int)y, out var list)) continue;
                 foreach (var id in list)
                 {
                     var entry = entries[id];
-                    long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = (long)radius + entry.Body;
-                    if (dx * dx + dy * dy <= r * r) into.Add(id);
+                    if (WithinReach(entry.At, center, radius, entry.Body)) into.Add(id);
                 }
             }
     }
@@ -171,8 +179,7 @@ public sealed class AreaGrid
         foreach (var id in paths.Keys)
         {
             if (!entries.TryGetValue(id, out var entry)) continue;
-            long dx = entry.At.X - center.X, dy = entry.At.Y - center.Y, r = (long)radius + entry.Body;
-            if (dx * dx + dy * dy > r * r) into.Add(id);
+            if (!WithinReach(entry.At, center, radius, entry.Body)) into.Add(id);
         }
     }
 

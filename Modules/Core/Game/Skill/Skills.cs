@@ -90,12 +90,18 @@ public static partial class Game
         List<GrantedSkill>? defaults = null;
         int defaultIndex = 0;
         PanelSourceSnapshot? panelSources = null;
-        var finalList = finalStats.Select(kv => (kv.Key, kv.Value)).ToList();
+        var finalPairs = new (uint Key, int Value)[finalStats.Count];
+        int fi = 0;
+        foreach (var (fk, fv) in finalStats) finalPairs[fi++] = (fk, fv);
+        IReadOnlyList<(uint, int)> finalList = finalPairs;
+        uint[] finalChangedKeys = finalChanged.Count == 0 ? [] : [.. finalChanged];
+        var baseSnapshot = new SkillBaseStats(finalStats, finalPairs, state.FinalStats, finalChangedKeys);
         bool rawSourcesSame = rawSources is not null && ReferenceEquals(rawSources, state.RawSources);
         try
         {
-            build.Final = finalList;
+            build.FinalReadOnly = finalList;
             build.FinalDictionary = finalStats;
+            build.BaseStats = baseSnapshot;
             build.GemInfos = state.Gems;
             foreach (var entry in state.Entries)
             {
@@ -103,7 +109,7 @@ public static partial class Game
                 {
                     case SkillListEntryKind.Default:
                     {
-                        defaults ??= PlayerDefaultSkills(player, finalList, character).ToList();
+                        defaults ??= PlayerDefaultSkills(player, finalList, character, baseSnapshot).ToList();
                         if (defaultIndex >= defaults.Count) { failed = true; break; }
                         var record = defaults[defaultIndex++];
                         if (!ReferenceEquals(record, entry.Record)) recordsChanged = true;
@@ -120,15 +126,17 @@ public static partial class Game
                                 state.Inputs.RecoveryWaivesManaCost, state.Inputs.Cosmetics, state.Gems, build);
                             if (result is null) { failed = true; break; }
                             entries.Add(new SkillListEntry(result.Info, result.Record, result.Deps, result.Log,
-                                result.LocalKeys, result.Supported));
+                                result.LocalKeys, result.Overlay, result.Supported));
                             recordsChanged = true;
                         }
                         else if (ChangedTouchesBase(entry, changed))
                         {
-                            var record = sameBaseShape
-                                ? UpdateRecordStats(entry.Record, changed, entry.LocalKeys!, finalStats)
-                                : entry.Record with { Stats = SkillStatMap.Replay(finalStats, entry.Log!) };
-                            entries.Add(new SkillListEntry(entry.Gem, record, entry.Deps!, entry.Log!, entry.LocalKeys!, entry.Supported));
+                            var record = entry.Overlay is { } overlay
+                                ? entry.Record with { Stats = new OverlaySkillStats(baseSnapshot, overlay) }
+                                : sameBaseShape
+                                    ? UpdateRecordStats(entry.Record, changed, entry.LocalKeys!, finalStats)
+                                    : entry.Record with { Stats = SkillStatMap.Replay(finalStats, entry.Log!) };
+                            entries.Add(new SkillListEntry(entry.Gem, record, entry.Deps!, entry.Log!, entry.LocalKeys!, entry.Overlay, entry.Supported));
                             recordsChanged = true;
                         }
                         else entries.Add(entry);
@@ -180,7 +188,7 @@ public static partial class Game
             if (entry.Deps is { } deps) dynamicMask |= deps.DynamicMask;
         var nextDynamic = SkillDynamicSnapshot.Merge(state.Inputs.Dynamic, player, dynamicMask,
             build.DynamicDraftMask, build.DynamicDraft, build.DynamicDraftConflict);
-        var nextInputs = state.Inputs with { Stats = new Dictionary<uint, int>(currentStats), Pools = player.Pools, Dynamic = nextDynamic };
+        var nextInputs = state.Inputs with { Stats = character, Pools = player.Pools, Dynamic = nextDynamic };
         long nextDynamicRevision = Math.Max(dynamicRevision, Volatile.Read(ref state.DynamicRevision));
         PlayerSkillsStates.AddOrUpdate(player, new PlayerSkillsState
         {
@@ -239,6 +247,7 @@ public static partial class Game
         if (!ReferenceEquals(items, frame.Items) || itemChanges != frame.ItemChanges || gemContent != frame.GemContent
             || state.Inputs.SkillHooksRevision != GameHooks.SkillHooksRevision) return;
         var validity = DynamicValidityOf(player, dynamic);
+        int ownAuraRestriction = OwnAuraRestrictionValue(player, frame.Outputs.Sources ?? state.RawSources);
         // CanUpdateSkills validated the equipment. A new inventory revision can leave that equipment identical,
         // e.g. swapping twice before Stats. Recreate the use caches under the validated revision in that case.
         if (!ActiveSkillSets.TryGetValue(player, out var set) || !set.MatchesInputs(player, items)
@@ -249,7 +258,7 @@ public static partial class Game
                 if (entry is { Kind: SkillListEntryKind.Gem, Gem.Id: var id, Supported: { } gem }) supported[id] = gem;
             var gems = state.Gems.Select(g => (g.Id, g.Effect, g.Name, g.Level, g.Quality, g.Gem)).ToArray();
             ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, itemChanges, gemContent,
-                state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity));
+                state.Inputs.SkillHooksRevision, gems, supported, final, dynamic, dynamicRevision, validity, ownAuraRestriction));
             return;
         }
         Dictionary<ushort, SupportedGem>? changed = null;
@@ -264,9 +273,9 @@ public static partial class Game
         }
         if (ReferenceEquals(set.Values, graph.Values) && changed is null
             && ReferenceEquals(set.Dynamic, dynamic) && set.DynamicRevision == dynamicRevision
-            && set.DynamicValidity == validity) return;
+            && set.DynamicValidity == validity && set.OwnAuraRestrictionVal == ownAuraRestriction) return;
         ActiveSkillSets.AddOrUpdate(player, set.WithValues(graph.Values, final, finalMap, finalChanged,
-            changed, preserveCaches, dynamic, dynamicRevision, validity));
+            changed, preserveCaches, dynamic, dynamicRevision, validity, ownAuraRestriction));
     }
 
     // The stat phase's cache-hit path: the ActiveSkillSet keeps current for server uses, even before its first build in
@@ -291,7 +300,7 @@ public static partial class Game
         try
         {
             var record = BuildGemSkill(player, info, trackedPlayer, baseStats, trackedCharacter, panelSources,
-                freeManaFromRecovery, cosmetics, gems, build, tracker, out var stats);
+                freeManaFromRecovery, cosmetics, gems, build, tracker, out var stats, out var overlay);
             if (record is null) return null;
             tracker.Read(OwnAuraRestriction.BaseDisabled);
             tracker.Read(OwnAuraRestriction.HeraldOfDoom);
@@ -299,7 +308,7 @@ public static partial class Game
             tracker.Read(Stat.CurrentMomentum);
             tracker.Read(Stat.BaseCurrentMomentum);
             build.Supported.TryGetValue(info.Id, out var supported);
-            return new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, supported);
+            return new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, overlay, supported);
         }
         finally
         {
@@ -327,10 +336,18 @@ public static partial class Game
         {
             var playerStats = FinalPlayerStatsFrom(player, new(character)).ToList();
             var finalStats = new Dictionary<uint, int>(playerStats.Count);
-            foreach (var (key, value) in playerStats) finalStats[key] = value;
+            var finalPairs = new (uint Key, int Value)[playerStats.Count];
+            for (int i = 0; i < playerStats.Count; i++)
+            {
+                var (key, value) = playerStats[i];
+                finalStats[key] = value;
+                finalPairs[i] = (key, value);
+            }
+            var baseSnapshot = new SkillBaseStats(finalStats, finalPairs, null, null);
             build.Final = playerStats;
             build.FinalDictionary = finalStats;
-            var defaultSkills = PlayerDefaultSkills(player, playerStats, character).ToList();
+            build.BaseStats = baseSnapshot;
+            var defaultSkills = PlayerDefaultSkills(player, playerStats, character, baseSnapshot).ToList();
             var gemSkills = GemSkills(player, playerStats, character, panelSources!).ToList();
             var dynamicSnapshot = build.DynamicSnapshot();
             // A full build already recomputed every gem as it read it. Keep a fresh conflict for one validation pass,
@@ -349,7 +366,7 @@ public static partial class Game
             var entries = new List<SkillListEntry>(skills.Count);
             foreach (var skill in defaultSkills) entries.Add(new(SkillListEntryKind.Default, skill));
             foreach (var result in gemResults)
-                entries.Add(new SkillListEntry(result.Info, result.Record, result.Deps, result.Log, result.LocalKeys, result.Supported));
+                entries.Add(new SkillListEntry(result.Info, result.Record, result.Deps, result.Log, result.LocalKeys, result.Overlay, result.Supported));
             foreach (var skill in extraSkills) entries.Add(new SkillListEntry(SkillListEntryKind.Extra, skill));
             foreach (var skill in sentinel) entries.Add(new SkillListEntry(SkillListEntryKind.Sentinel, skill));
             var container = new SkillListSnapshot();
@@ -414,11 +431,18 @@ public static partial class Game
         internal IReadOnlyDictionary<uint, int>? CharacterOverride;
         internal SkillStatTracker? CurrentTracker;
         internal IReadOnlyDictionary<uint, int>? FinalDictionary;
+        internal SkillBaseStats? BaseStats;
+        internal (ushort SkillId, SkillStatTracker? Tracker, IReadOnlyDictionary<uint, int>? Stats) CachedSupportedStats;
         public IReadOnlyDictionary<uint, int> Stats => CharacterOverride ?? (character ??= PlayerStatValues(player));
         internal IReadOnlyDictionary<uint, int>? CharacterSnapshot => CharacterOverride ?? character;
         internal void SetCharacterOverride(IReadOnlyDictionary<uint, int>? next) => CharacterOverride = next;
-        internal void SetTracker(SkillStatTracker? next) => CurrentTracker = next;
+        internal void SetTracker(SkillStatTracker? next)
+        {
+            CurrentTracker = next;
+            CachedSupportedStats = default;
+        }
         public List<(uint, int)>? Final;
+        internal IReadOnlyList<(uint, int)>? FinalReadOnly;
         public readonly Dictionary<ushort, SupportedGem> Supported = [];
         internal readonly Dictionary<(ushort Id, SkillStatTracker? Tracker), SupportedGem> BuildSupported = [];
         /// <summary>The PlayerSkills build itself (not a message's scope): it works every skill out anew.</summary>
@@ -573,6 +597,7 @@ public static partial class Game
         if (buildScope is not { Building: true } && CurrentActiveSkills(player) is { } current)
             return current.Final ??= [.. FinalPlayerStatsCore(player)];
         if (buildScope is not { } scope) return FinalPlayerStatsCore(player);
+        if (scope.FinalReadOnly is { } ro) return ro;
         return [.. scope.Final ??= [.. FinalPlayerStatsCore(player)]];
     }
 
@@ -931,10 +956,11 @@ public static partial class Game
             var outerScope = SkillDynamic.Scope;
             SkillDynamic.Tracker = tracker;
             SkillDynamic.Scope = build;
+            SkillStatOverlay? overlay = null;
             try
             {
                 record = BuildGemSkill(player, info, trackedPlayer, playerStats, trackedCharacter, panelSources,
-                    freeManaFromRecovery, skillCosmetics, infos, build, tracker, out stats);
+                    freeManaFromRecovery, skillCosmetics, infos, build, tracker, out stats, out overlay);
             }
             finally
             {
@@ -953,7 +979,7 @@ public static partial class Game
                 tracker.Read(Stat.BaseCurrentMomentum);
                 SupportedGem? supported = null;
                 build!.Supported.TryGetValue(info.Id, out supported);
-                capture.Add(new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, supported));
+                capture.Add(new GemSkillResult(info, record, tracker, stats!.Log, stats.LocalKeys, overlay, supported));
             }
             yield return record;
         }
@@ -962,13 +988,14 @@ public static partial class Game
     // One gem's skill record and the work it read: the player stat ids it depends on and the ordered writes over the
     // player's final stats that make its record's stat list.
     internal sealed class GemSkillResult(GemSkillInfo info, GrantedSkill record, SkillStatTracker deps, SkillStatOp[] log,
-        HashSet<uint> localKeys, SupportedGem? supported)
+        HashSet<uint> localKeys, SkillStatOverlay? overlay, SupportedGem? supported)
     {
         public readonly GemSkillInfo Info = info;
         public readonly GrantedSkill Record = record;
         public readonly SkillStatTracker Deps = deps;
         public readonly SkillStatOp[] Log = log;
         public readonly HashSet<uint> LocalKeys = localKeys;
+        public readonly SkillStatOverlay? Overlay = overlay;
         public readonly SupportedGem? Supported = supported;
     }
 
@@ -976,9 +1003,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> basePlayerStats,
         IReadOnlyDictionary<uint, int> characterInputs, PanelSourceSnapshot panelSources, bool freeManaFromRecovery,
         IReadOnlyDictionary<string, CharacterSaves.SavedCosmetic> skillCosmetics, GemSkillInfo[] gems, SkillBuildScope? build,
-        SkillStatTracker tracker, out SkillStatMap? statsOut)
+        SkillStatTracker tracker, out SkillStatMap? statsOut, out SkillStatOverlay? overlayOut)
     {
         statsOut = null;
+        overlayOut = null;
         var (id, effect, name, _, quality, gem) = gemInfo;
         var resolvedGem = BaseSupportedSkill(player, id);
         if (build is { Building: true }) build.Supported[id] = resolvedGem;
@@ -1707,7 +1735,8 @@ public static partial class Game
             if (!own.ContainsKey(Stat.PhysicalDamageReductionRating)) stats.Remove(Stat.PhysicalDamageReductionRating);
             if (!own.ContainsKey(Stat.PhysicalDamageReductionRatingPlusPct)) stats.Remove(Stat.PhysicalDamageReductionRatingPlusPct);
         }
-        if (SkillsFor(player).FindByRow(id, effect, supported.Level, stats.PairsUntracked()) is { } skill)
+        var skillStatsList = stats.StatsListUntracked(build?.BaseStats, out overlayOut);
+        if (SkillsFor(player).FindByRow(id, effect, supported.Level, skillStatsList) is { } skill)
         {
             if (appliedSkillCosmetic && Stat.SkillArtVariation is var extraArtKey
                 && stats.TryGetValue(extraArtKey, out int extraArt) && extraArt != 0 && skill.ExtraStatSets.Count > 0)
@@ -2169,7 +2198,7 @@ public static partial class Game
             if (gem.Effect != effect || !OwnAuraRestriction.IsAura(gem.Stats)) return false;
         }
         var sources = StatSourceValues(player);
-        if (OwnAuraRestrictionValue(player, new(sources)) == 0 && !SublimeDisables(player, effect, sources)) return false;
+        if (OwnAuraRestrictionValue(player, sources) == 0 && !SublimeDisables(player, effect, sources)) return false;
         return true;
     }
 

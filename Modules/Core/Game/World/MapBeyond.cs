@@ -70,9 +70,16 @@ public static partial class MapBeyond
         public int PacksSpawned { get; set; }
         public bool BossSpawned { get; set; }
         public List<Portal> Portals { get; set; } = [];
+        [System.Text.Json.Serialization.JsonIgnore] internal int PortalsVersion;
         // Only idle orbs participate. Preserve insertion order for eviction and equal-distance ties.
         internal List<Portal>? Idle;
         internal readonly Portal[] Nearest = new Portal[MergeThreshold];
+    }
+
+    sealed class PresentedPortals
+    {
+        public int Version = -1;
+        public readonly Dictionary<uint, byte> Shown = [];
     }
 
     sealed record KillEvent(Player Killer, MonsterRarity Rarity, (int X, int Y) At, int ChanceFinal);
@@ -85,7 +92,7 @@ public static partial class MapBeyond
     }
 
     static readonly Store<InstanceState, Area> Areas = new();
-    static readonly Store<Player, Dictionary<uint, byte>> Presented = new();
+    static readonly Store<Player, PresentedPortals> Presented = new();
 
     // Non-core / supporter / Mirage stats not acted on; reported once on map opening if present.
     static readonly uint[] Unsupported =
@@ -201,6 +208,7 @@ public static partial class MapBeyond
         if (area.State is not null) return;
         area.State = JsonSerializer.Deserialize<State>(saved) ?? new();
         foreach (var p in area.State.Portals) p.Published = true;
+        area.State.PortalsVersion = 1;
     }
 
     static void Keep(Player player, Area area) =>
@@ -304,86 +312,92 @@ public static partial class MapBeyond
     {
         var state = area.State!;
         bool changed = false;
-
-        // 1. Drain queued non-Beyond kills -> spawn blood orbs & merge clusters of 4.
-        if (!state.BossSpawned && !area.Kills.IsEmpty)
+        try
         {
-            double radius = MergeRadius(player);
-            double chance = state.InvasionOnly ? 0
-                : PortalChance(AreaStat(player, Stat.MapBeyondPortalChancePlusPct) + AreaStat(player, Stat.MapMonsterBeyondPortalChancePlusPct));
-
-            int rareInvasion = AreaStat(player, Stat.MapRareMonstersSpawnXBeyondPortals);
-            int uniqueInvasion = AreaStat(player, Stat.MapUniqueMonstersSpawnXBeyondPortals);
-            var rng = Random.Shared;
-
-            while (!state.BossSpawned && area.Kills.TryDequeue(out var kill))
+            // 1. Drain queued non-Beyond kills -> spawn blood orbs & merge clusters of 4.
+            if (!state.BossSpawned && !area.Kills.IsEmpty)
             {
-                double own = chance * Math.Max(0, 100 + kill.ChanceFinal) / 100.0;
-                if (own > 0 && (own >= 100 || rng.NextDouble() * 100.0 < own))
+                double radius = MergeRadius(player);
+                double chance = state.InvasionOnly ? 0
+                    : PortalChance(AreaStat(player, Stat.MapBeyondPortalChancePlusPct) + AreaStat(player, Stat.MapMonsterBeyondPortalChancePlusPct));
+
+                int rareInvasion = AreaStat(player, Stat.MapRareMonstersSpawnXBeyondPortals);
+                int uniqueInvasion = AreaStat(player, Stat.MapUniqueMonstersSpawnXBeyondPortals);
+                var rng = Random.Shared;
+
+                while (!state.BossSpawned && area.Kills.TryDequeue(out var kill))
                 {
-                    AddOrbAndMerge(player, state, kill.At, radius, rng);
-                    changed = true;
+                    double own = chance * Math.Max(0, 100 + kill.ChanceFinal) / 100.0;
+                    if (own > 0 && (own >= 100 || rng.NextDouble() * 100.0 < own))
+                    {
+                        AddOrbAndMerge(player, state, kill.At, radius, rng);
+                        changed = true;
+                    }
+                    int extra = kill.Rarity switch
+                    {
+                        MonsterRarity.Rare => rareInvasion,
+                        MonsterRarity.Unique => uniqueInvasion,
+                        _ => 0,
+                    };
+                    for (int i = 0; i < extra && !state.BossSpawned; i++)
+                    {
+                        var scatter = (kill.At.X + rng.Next(-InvasionScatter, InvasionScatter + 1),
+                            kill.At.Y + rng.Next(-InvasionScatter, InvasionScatter + 1));
+                        AddOrbAndMerge(player, state, scatter, radius, rng);
+                        changed = true;
+                    }
                 }
-                int extra = kill.Rarity switch
-                {
-                    MonsterRarity.Rare => rareInvasion,
-                    MonsterRarity.Unique => uniqueInvasion,
-                    _ => 0,
-                };
-                for (int i = 0; i < extra && !state.BossSpawned; i++)
-                {
-                    var scatter = (kill.At.X + rng.Next(-InvasionScatter, InvasionScatter + 1),
-                        kill.At.Y + rng.Next(-InvasionScatter, InvasionScatter + 1));
-                    AddOrbAndMerge(player, state, scatter, radius, rng);
-                    changed = true;
-                }
+                // Discard any kills left in the queue once a boss has spawned.
+                if (state.BossSpawned)
+                    while (area.Kills.TryDequeue(out _)) { }
             }
-            // Discard any kills left in the queue once a boss has spawned.
-            if (state.BossSpawned)
+            else if (state.BossSpawned)
                 while (area.Kills.TryDequeue(out _)) { }
-        }
-        else if (state.BossSpawned)
-            while (area.Kills.TryDequeue(out _)) { }
 
-        // 2. Advance active portals: open -> spawn monsters -> close -> remove.
-        for (int i = state.Portals.Count - 1; i >= 0; i--)
-        {
-            var p = state.Portals[i];
-            if (p.Kind == PortalKind.Small)
+            // 2. Advance active portals: open -> spawn monsters -> close -> remove.
+            for (int i = state.Portals.Count - 1; i >= 0; i--)
             {
-                if (!p.Consumed) continue;
-                if (!p.Published) { state.Portals.RemoveAt(i); changed = true; continue; }
+                var p = state.Portals[i];
+                if (p.Kind == PortalKind.Small)
+                {
+                    if (!p.Consumed) continue;
+                    if (!p.Published) { state.Portals.RemoveAt(i); changed = true; continue; }
+                    p.Age += seconds;
+                    if (p.Age >= OrbExitSeconds) { state.Portals.RemoveAt(i); changed = true; }
+                    continue;
+                }
+
                 p.Age += seconds;
-                if (p.Age >= OrbExitSeconds) { state.Portals.RemoveAt(i); changed = true; }
-                continue;
-            }
+                double openAt = p.Kind == PortalKind.Boss ? BossPortalOpenSeconds : PackPortalOpenSeconds;
+                double closeAt = p.Kind == PortalKind.Boss ? BossPortalCloseSeconds : PackPortalCloseSeconds;
+                double removeAt = p.Kind == PortalKind.Boss ? BossPortalRemoveSeconds : PackPortalRemoveSeconds;
 
-            p.Age += seconds;
-            double openAt = p.Kind == PortalKind.Boss ? BossPortalOpenSeconds : PackPortalOpenSeconds;
-            double closeAt = p.Kind == PortalKind.Boss ? BossPortalCloseSeconds : PackPortalCloseSeconds;
-            double removeAt = p.Kind == PortalKind.Boss ? BossPortalRemoveSeconds : PackPortalRemoveSeconds;
-
-            if (!p.Spawned && p.Age >= openAt)
-            {
-                p.Stage = 2;
-                p.Spawned = true;
-                changed = true;
-                if (p.Kind == PortalKind.Boss) await SpawnBosses(player, state, p);
-                else await SpawnPack(player, state, p);
+                if (!p.Spawned && p.Age >= openAt)
+                {
+                    p.Stage = 2;
+                    p.Spawned = true;
+                    changed = true;
+                    if (p.Kind == PortalKind.Boss) await SpawnBosses(player, state, p);
+                    else await SpawnPack(player, state, p);
+                }
+                if (p.Stage < 3 && p.Age >= closeAt)
+                {
+                    p.Stage = 3;
+                    p.Consumed = true;
+                    changed = true;
+                }
+                if (p.Age >= removeAt)
+                {
+                    state.Portals.RemoveAt(i);
+                    changed = true;
+                }
             }
-            if (p.Stage < 3 && p.Age >= closeAt)
-            {
-                p.Stage = 3;
-                p.Consumed = true;
-                changed = true;
-            }
-            if (p.Age >= removeAt)
-            {
-                state.Portals.RemoveAt(i);
-                changed = true;
-            }
+            return changed;
         }
-        return changed;
+        finally
+        {
+            if (changed) state.PortalsVersion++;
+        }
     }
 
     static void Consume(Portal p)
@@ -570,7 +584,7 @@ public static partial class MapBeyond
     {
         var area = player.Area;
         uint id = await SpawnMonster(player, variety, level, rarity, cell.X, cell.Y,
-            extraMods: extraMods, unrisen: false);
+            extraMods: extraMods, unrisen: false, bulk: true);
         int dps = AreaStat(player, Stat.MapBeyondDemonDesecrateOnSpawnDamagePerSecond);
         if (id != 0 && dps > 0 && ReferenceEquals(area, player.Area) && area.Monsters.TryGetValue(id, out var demon)
             && GroundKindOf("Desecration", variation: 1) is { ArtCells: > 0 } ground)
@@ -599,15 +613,34 @@ public static partial class MapBeyond
     static async Task Present(Player player, Area area)
     {
         if (player.Closed || player.LeavingArea || area.State is not { } state) return;
-        var shown = Presented.GetValue(player, _ => []);
-        if (state.Portals.Count == 0 && shown.Count == 0) return;
+        var presented = Presented.GetValue(player, static _ => new());
+        int version = state.PortalsVersion;
+        if (presented.Version == version) return;
+        var shown = presented.Shown;
+        if (state.Portals.Count == 0 && shown.Count == 0)
+        {
+            presented.Version = version;
+            return;
+        }
 
         // Remove portals that are no longer in state.Portals.
-        var live = new HashSet<uint>(state.Portals.Select(p => p.Id));
-        foreach (uint old in shown.Keys.Where(id => !live.Contains(id)).ToArray())
+        if (shown.Count > 0)
         {
-            shown.Remove(old);
-            await SendWorldRemoval(player, old, $"[beyond] portal 0x{old:x} removed");
+            HashSet<uint>? live = null;
+            if (state.Portals.Count > 0)
+            {
+                live = new HashSet<uint>(state.Portals.Count);
+                for (int i = 0; i < state.Portals.Count; i++) live.Add(state.Portals[i].Id);
+            }
+            List<uint>? stale = null;
+            foreach (uint id in shown.Keys)
+                if (live is null || !live.Contains(id)) (stale ??= []).Add(id);
+            if (stale is not null)
+                foreach (uint old in stale)
+                {
+                    shown.Remove(old);
+                    await SendWorldRemoval(player, old, $"[beyond] portal 0x{old:x} removed");
+                }
         }
 
         // Create new portals and transition any whose stage changed.
@@ -632,6 +665,7 @@ public static partial class MapBeyond
                 shown[p.Id] = p.Stage;
             }
         }
+        presented.Version = version;
     }
 
     public static void Describe(Player player, JsonObject state)

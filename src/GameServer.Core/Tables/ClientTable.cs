@@ -27,11 +27,13 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
 
     internal sealed class Column(string name, Kind kind, int rows)
     {
+        readonly int rowCount = rows;
         public readonly string Name = name;
         public readonly Kind Kind = kind;
-        public readonly BitArray Nulls = new(rows);
-        /// <summary>Integer and Boolean values; <see cref="Longs"/> instead when one needs 64 bits.</summary>
-        public int[]? Ints = kind is Kind.Integer or Kind.Boolean ? new int[rows] : null;
+        public BitArray? Nulls;
+        public BitArray? Bools = kind == Kind.Boolean ? new BitArray(rows) : null;
+        /// <summary>Integer values; <see cref="Longs"/> instead when one needs 64 bits.</summary>
+        public int[]? Ints = kind == Kind.Integer ? new int[rows] : null;
         public long[]? Longs;
         public readonly double[]? Reals = kind == Kind.Real ? new double[rows] : null;
         /// <summary>Text values; a <see cref="Items.Json"/> list column's raw text.</summary>
@@ -40,14 +42,22 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
         /// <summary>List columns: row i's items are [Starts[i], Starts[i + 1]) of the item array of <see cref="ItemKind"/>.</summary>
         public int[]? Starts;
         public Items ItemKind;
+        public int[]? ItemInts;
         public long[]? ItemLongs;
         public double[]? ItemReals;
         public string[]? ItemTexts;
 
-        public long Integer(int row) => Ints is { } i ? i[row] : Longs![row];
+        public bool IsNull(int row) => Nulls is not null && Nulls[row];
+
+        public void SetNull(int row) => (Nulls ??= new BitArray(rowCount))[row] = true;
+
+        public long Integer(int row) => Bools is { } b ? (b[row] ? 1 : 0) : Ints is { } i ? i[row] : Longs![row];
+
+        public void SetBoolean(int row, bool value) => Bools![row] = value;
 
         public void SetInteger(int row, long value)
         {
+            if (Bools is { } b) { b[row] = value != 0; return; }
             if (Ints is { } ints)
             {
                 if (value is >= int.MinValue and <= int.MaxValue) { ints[row] = (int)value; return; }
@@ -119,7 +129,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             var col = t.Get(c);
             if (col.Kind != Kind.Text) throw new InvalidCastException($"{t.Name}.{c} is not a text column");
             for (int i = 0; i < t.Count; i++)
-                if (!col.Nulls[i] && col.Texts![i] is { } s) index.TryAdd(s, i);
+                if (!col.IsNull(i) && col.Texts![i] is { } s) index.TryAdd(s, i);
             return index;
         }, this).TryGetValue(value, out int row) ? new ClientRow(this, row) : null;
 
@@ -130,11 +140,16 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     /// <summary>Reads the table's rows (<c>SELECT * ... ORDER BY _row</c>) on an open connection, straight from SQLite's
     /// statement API (no per-value boxing); strings go through <paramref name="strings"/>, so each distinct one is kept
     /// once.</summary>
-    internal static ClientTable Read(SqliteConnection db, string name, StringPool strings)
+    internal static ClientTable Read(SqliteConnection db, string name, StringPool strings, int? knownCount = null)
     {
         int count;
-        using (var c = db.CreateCommand())
+        if (knownCount.HasValue)
         {
+            count = knownCount.Value;
+        }
+        else
+        {
+            using var c = db.CreateCommand();
             c.CommandText = $"SELECT count(*) FROM {Quote(name)}";
             count = Convert.ToInt32(c.ExecuteScalar());
         }
@@ -191,13 +206,14 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                         || (name == "QuestStaticRewards" && column.Name == "ClientStringsKey"
                             && (column.Kind != Kind.Integer || storage != raw.SQLITE_INTEGER)))
                     {
-                        column.Nulls[row] = true;
+                        column.SetNull(row);
                         lists[k]?.Add(row, default, strings, sqlNull: true);
                         continue;
                     }
                     switch (column.Kind)
                     {
-                        case Kind.Integer or Kind.Boolean: column.SetInteger(row, raw.sqlite3_column_int64(stmt, i)); break;
+                        case Kind.Integer: column.SetInteger(row, raw.sqlite3_column_int64(stmt, i)); break;
+                        case Kind.Boolean: column.SetBoolean(row, raw.sqlite3_column_int64(stmt, i) != 0); break;
                         case Kind.Real: column.Reals![row] = raw.sqlite3_column_double(stmt, i); break;
                         case Kind.Text: column.Texts![row] = strings.Get(raw.sqlite3_column_blob(stmt, i)); break;
                         default:
@@ -230,14 +246,47 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     sealed class ListBuilder(int rows, bool deferInvalidJson = false, bool artNames = false, bool signed = false)
     {
         readonly int[] starts = new int[rows + 1];
-        readonly List<long> longs = [];
+        readonly List<int> ints = [];
+        List<long>? longs;
         List<double>? reals;
         readonly List<string> texts = [];
         readonly BitArray present = new(rows);
         string?[]? raws;
         bool numbers, strings;
 
-        int Count => strings ? texts.Count : reals?.Count ?? longs.Count;
+        int Count => strings ? texts.Count : reals?.Count ?? longs?.Count ?? ints.Count;
+
+        void PromoteIntsToLongs()
+        {
+            if (longs is not null) return;
+            longs = new List<long>(ints.Count + 4);
+            for (int i = 0; i < ints.Count; i++) longs.Add(ints[i]);
+            ints.Clear();
+        }
+
+        void PromoteNumbersToReals()
+        {
+            if (reals is not null) return;
+            if (longs is not null)
+            {
+                reals = new List<double>(longs.Count + 4);
+                for (int i = 0; i < longs.Count; i++) reals.Add(longs[i]);
+                longs = null;
+            }
+            else
+            {
+                reals = new List<double>(ints.Count + 4);
+                for (int i = 0; i < ints.Count; i++) reals.Add(ints[i]);
+                ints.Clear();
+            }
+        }
+
+        void SwitchToRaw(int row, string? rowRaw)
+        {
+            raws = new string?[starts.Length - 1];
+            for (int r = 0; r < row; r++) raws[r] = present[r] ? Write(r) : null;
+            raws[row] = rowRaw;
+        }
 
         public void Add(int row, ReadOnlySpan<byte> json, StringPool pool, bool sqlNull = false)
         {
@@ -248,13 +297,140 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             if (!missing && !TryParse(json, pool))
             {
                 Truncate(mark, wasNumbers, wasStrings);
-                raws = new string?[starts.Length - 1];
-                for (int r = 0; r < row; r++) raws[r] = present[r] ? Write(r) : null;
-                raws[row] = pool.Get(json);
+                SwitchToRaw(row, pool.Get(json));
                 return;
             }
             present[row] = !missing;
             starts[row + 1] = Count;
+        }
+
+        public void AddFromStock(int row, Column stockCol, int stockRow, StringPool pool)
+        {
+            if (stockCol.IsNull(stockRow))
+            {
+                Add(row, default, pool, sqlNull: true);
+                return;
+            }
+            if (stockCol.ItemKind == Items.Json)
+            {
+                string? raw = stockCol.Texts![stockRow];
+                if (raw is null) { Add(row, default, pool, sqlNull: true); return; }
+                Add(row, Encoding.UTF8.GetBytes(raw), pool);
+                return;
+            }
+            if (raws is not null)
+            {
+                raws[row] = SerializeStockSlice(stockCol, stockRow);
+                return;
+            }
+            int from = stockCol.Starts is { } s ? s[stockRow] : 0;
+            int to = stockCol.Starts is { } s2 ? s2[stockRow + 1] : 0;
+            if (from == to)
+            {
+                present[row] = true;
+                starts[row + 1] = Count;
+                return;
+            }
+            switch (stockCol.ItemKind)
+            {
+                case Items.Integers:
+                    if (strings || (deferInvalidJson && artNames))
+                    {
+                        SwitchToRaw(row, SerializeStockSlice(stockCol, stockRow));
+                        return;
+                    }
+                    if (deferInvalidJson && !signed)
+                    {
+                        if (stockCol.ItemInts is { } checkInts)
+                        {
+                            for (int i = from; i < to; i++)
+                                if (checkInts[i] < 0) { SwitchToRaw(row, SerializeStockSlice(stockCol, stockRow)); return; }
+                        }
+                        else
+                        {
+                            for (int i = from; i < to; i++)
+                                if (stockCol.ItemLongs![i] is < 0 or > int.MaxValue) { SwitchToRaw(row, SerializeStockSlice(stockCol, stockRow)); return; }
+                        }
+                    }
+                    else if (deferInvalidJson && stockCol.ItemLongs is { } checkLongs)
+                    {
+                        for (int i = from; i < to; i++)
+                            if (checkLongs[i] is < int.MinValue or > int.MaxValue) { SwitchToRaw(row, SerializeStockSlice(stockCol, stockRow)); return; }
+                    }
+                    numbers = true;
+                    if (stockCol.ItemInts is { } srcInts)
+                    {
+                        if (reals is not null) for (int i = from; i < to; i++) reals.Add(srcInts[i]);
+                        else if (longs is not null) for (int i = from; i < to; i++) longs.Add(srcInts[i]);
+                        else for (int i = from; i < to; i++) ints.Add(srcInts[i]);
+                    }
+                    else
+                    {
+                        var srcLongs = stockCol.ItemLongs!;
+                        if (reals is not null) for (int i = from; i < to; i++) reals.Add(srcLongs[i]);
+                        else
+                        {
+                            for (int i = from; i < to; i++)
+                            {
+                                long v = srcLongs[i];
+                                if (longs is null && v is >= int.MinValue and <= int.MaxValue) ints.Add((int)v);
+                                else { PromoteIntsToLongs(); longs!.Add(v); }
+                            }
+                        }
+                    }
+                    present[row] = true;
+                    starts[row + 1] = Count;
+                    return;
+
+                case Items.Reals:
+                    if (strings || deferInvalidJson)
+                    {
+                        SwitchToRaw(row, SerializeStockSlice(stockCol, stockRow));
+                        return;
+                    }
+                    numbers = true;
+                    PromoteNumbersToReals();
+                    var srcReals = stockCol.ItemReals!;
+                    for (int i = from; i < to; i++) reals!.Add(srcReals[i]);
+                    present[row] = true;
+                    starts[row + 1] = Count;
+                    return;
+
+                case Items.Texts:
+                    if (numbers)
+                    {
+                        SwitchToRaw(row, SerializeStockSlice(stockCol, stockRow));
+                        return;
+                    }
+                    strings = true;
+                    var srcTexts = stockCol.ItemTexts!;
+                    for (int i = from; i < to; i++) texts.Add(srcTexts[i]);
+                    present[row] = true;
+                    starts[row + 1] = Count;
+                    return;
+
+                default:
+                    present[row] = true;
+                    starts[row + 1] = Count;
+                    return;
+            }
+        }
+
+        static string SerializeStockSlice(Column stockCol, int stockRow)
+        {
+            int from = stockCol.Starts is { } s ? s[stockRow] : 0;
+            int to = stockCol.Starts is { } s2 ? s2[stockRow + 1] : 0;
+            int len = to - from;
+            if (len <= 0) return "[]";
+            return stockCol.ItemKind switch
+            {
+                Items.Texts => JsonSerializer.Serialize(stockCol.ItemTexts.AsSpan(from, len).ToArray()),
+                Items.Reals => JsonSerializer.Serialize(stockCol.ItemReals.AsSpan(from, len).ToArray()),
+                Items.Integers => stockCol.ItemInts is { } ii
+                    ? JsonSerializer.Serialize(ii.AsSpan(from, len).ToArray())
+                    : JsonSerializer.Serialize(stockCol.ItemLongs.AsSpan(from, len).ToArray()),
+                _ => "[]",
+            };
         }
 
         // Keep invalid optional art cells for the catalog field reader to diagnose.
@@ -277,11 +453,16 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
                 {
                     if (deferInvalidJson && (artNames || !reader.TryGetInt32(out int id) || (!signed && id < 0))) return false;
                     numbers = true;
-                    if (reals is null && reader.TryGetInt64(out long l)) longs.Add(l);
+                    if (reals is null && longs is null && reader.TryGetInt32(out int i32)) ints.Add(i32);
+                    else if (reals is null && reader.TryGetInt64(out long l))
+                    {
+                        PromoteIntsToLongs();
+                        longs!.Add(l);
+                    }
                     else
                     {
-                        reals ??= longs.Select(v => (double)v).ToList();
-                        reals.Add(reader.GetDouble());
+                        PromoteNumbersToReals();
+                        reals!.Add(reader.GetDouble());
                     }
                 }
                 else if (reader.TokenType == JsonTokenType.String && !numbers)
@@ -302,9 +483,10 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             if (numbers && wasNumbers)
             {
                 if (reals is not null) reals.RemoveRange(count, reals.Count - count);
-                longs.RemoveRange(Math.Min(count, longs.Count), longs.Count - Math.Min(count, longs.Count));
+                if (longs is not null) longs.RemoveRange(Math.Min(count, longs.Count), longs.Count - Math.Min(count, longs.Count));
+                ints.RemoveRange(Math.Min(count, ints.Count), ints.Count - Math.Min(count, ints.Count));
             }
-            else if (numbers) { longs.Clear(); reals = null; numbers = false; }
+            else if (numbers) { ints.Clear(); longs = null; reals = null; numbers = false; }
         }
 
         // A parsed row as JSON again (items of one kind: the value round-trips).
@@ -313,7 +495,8 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             int from = starts[row], to = starts[row + 1];
             object[] items = strings ? [.. texts.GetRange(from, to - from)]
                 : reals is not null ? [.. reals.GetRange(from, to - from).Cast<object>()]
-                : [.. longs.GetRange(from, to - from).Cast<object>()];
+                : longs is not null ? [.. longs.GetRange(from, to - from).Cast<object>()]
+                : [.. ints.GetRange(from, to - from).Cast<object>()];
             return JsonSerializer.Serialize(items);
         }
 
@@ -323,7 +506,8 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             column.Starts = starts;
             if (strings) { column.ItemKind = Items.Texts; column.ItemTexts = [.. texts]; }
             else if (reals is not null) { column.ItemKind = Items.Reals; column.ItemReals = [.. reals]; }
-            else if (numbers) { column.ItemKind = Items.Integers; column.ItemLongs = [.. longs]; }
+            else if (longs is not null) { column.ItemKind = Items.Integers; column.ItemLongs = [.. longs]; }
+            else if (numbers) { column.ItemKind = Items.Integers; column.ItemInts = [.. ints]; }
             else column.ItemKind = Items.None;
         }
     }
@@ -333,7 +517,7 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     public static ClientTable Load(string dbPath, string name)
     {
         using var db = ClientTables.OpenReadOnly(dbPath);
-        return Read(db, name, new StringPool());
+        return Read(db, name, new StringPool(1));
     }
 
     /// <summary>A table made in memory, for a test: <paramref name="rows"/> hold each row's values by column name
@@ -362,6 +546,8 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
         Func<int, string, object?> decoded, ClientTable? stock, IReadOnlyDictionary<int, IReadOnlySet<string>>? modifiedColumns)
     {
         var fields = columns.ToHashSet(StringComparer.Ordinal);
+        string[] allNames = [.. columns.Union(stock?.Columns ?? [])];
+
         bool TakeDecoded(int i, string key)
         {
             if (stock is null || i >= stock.Count) return true;
@@ -370,16 +556,165 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
             if (!modifiedColumns.TryGetValue(i, out var cols)) return false;
             return cols.Count == 0 || cols.Contains(key);
         }
+
         object? Value(int i, string key)
         {
             if (TakeDecoded(i, key))
                 return fields.Contains(key) ? decoded(i, key) : null;
             if (!stock!.HasColumn(key)) return decoded(i, key);
-            if (stock.Get(key) is { ItemKind: Items.Json } c && !c.Nulls[i] && c.Texts![i] is { } raw)
+            if (stock.Get(key) is { ItemKind: Items.Json } c && !c.IsNull(i) && c.Texts![i] is { } raw)
                 return ValidateArtList(name, key) ? new RawArtList(raw) : JsonSerializer.Deserialize<JsonElement>(raw);
             return stock[i].Get(key);
         }
-        return Build(name, [.. columns.Union(stock?.Columns ?? [])], count, Value, exported: true);
+
+        if (stock is null)
+            return Build(name, allNames, count, Value, exported: true);
+
+        var resultColumns = new Column[allNames.Length];
+        var pool = new StringPool(1);
+        object?[]? scratch = null;
+        int stockLimit = Math.Min(count, stock.Count);
+
+        for (int k = 0; k < allNames.Length; k++)
+        {
+            string colName = allNames[k];
+            if (stock.Find(colName) is { } stockCol)
+            {
+                bool inFields = fields.Contains(colName);
+                // Matches TakeDecoded: stock-only columns (!inFields) keep stock values for all i < stock.Count
+                // regardless of modifiedColumns, and are null only for appended rows (i >= stock.Count).
+                bool anyModifiedInStock = false;
+                if (inFields)
+                {
+                    if (modifiedColumns is null)
+                    {
+                        anyModifiedInStock = stockLimit > 0;
+                    }
+                    else
+                    {
+                        foreach (var (rowIdx, cols) in modifiedColumns)
+                        {
+                            if (rowIdx >= 0 && rowIdx < stockLimit && (cols.Count == 0 || cols.Contains(colName)))
+                            {
+                                anyModifiedInStock = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                // Fast path 1: completely untouched stock column with matching row count -> reuse immutable Column directly.
+                if (!anyModifiedInStock && count == stock.Count)
+                {
+                    resultColumns[k] = stockCol;
+                    continue;
+                }
+
+                // Fast path 2: partial column merge (e.g. appended rows or sparse cell patches) -> copy typed stock
+                // values directly without boxing to object[]/JSON and re-parsing.
+                if (modifiedColumns is not null || !inFields)
+                {
+                    if (TryMergeWithStockColumn(name, colName, count, stock.Count, stockCol, inFields, modifiedColumns, decoded, pool) is { } merged)
+                    {
+                        resultColumns[k] = merged;
+                        continue;
+                    }
+                }
+            }
+
+            scratch ??= new object?[count];
+            resultColumns[k] = BuildColumn(name, colName, count, Value, exported: true, pool, scratch);
+        }
+
+        return new ClientTable(name, count, resultColumns);
+    }
+
+    static bool MatchesExportedKind(Kind kind, object value) => kind switch
+    {
+        Kind.Boolean => value is bool,
+        Kind.Integer => value is sbyte or byte or short or ushort or int or uint or long or ulong
+            || (value is double d && d == Math.Truncate(d) && Math.Abs(d) < 9e15),
+        Kind.Real => value is sbyte or byte or short or ushort or int or uint or long or ulong or float or double or decimal,
+        Kind.Text => value is string,
+        Kind.List => value is not string and (IEnumerable or JsonElement or RawArtList),
+        _ => false,
+    };
+
+    static Column? TryMergeWithStockColumn(string tableName, string colName, int count, int stockRowCount, Column stockCol,
+        bool inFields, IReadOnlyDictionary<int, IReadOnlySet<string>>? modifiedColumns,
+        Func<int, string, object?> decoded, StringPool pool)
+    {
+        int stockCount = Math.Min(count, stockRowCount);
+
+        Dictionary<int, object?>? overrides = null;
+        if (inFields && modifiedColumns is not null)
+        {
+            foreach (var (rowIdx, cols) in modifiedColumns)
+            {
+                if (rowIdx < 0 || rowIdx >= stockCount) continue;
+                if (cols.Count != 0 && !cols.Contains(colName)) continue;
+                object? v = decoded(rowIdx, colName);
+                if (v is not null && !MatchesExportedKind(stockCol.Kind, v)) return null;
+                (overrides ??= [])[rowIdx] = v;
+            }
+        }
+        if (inFields && count > stockCount)
+        {
+            for (int i = stockCount; i < count; i++)
+            {
+                object? v = decoded(i, colName);
+                if (v is not null && !MatchesExportedKind(stockCol.Kind, v)) return null;
+                (overrides ??= [])[i] = v;
+            }
+        }
+
+        var column = new Column(colName, stockCol.Kind, count);
+        var list = stockCol.Kind == Kind.List
+            ? new ListBuilder(count, ValidateArtList(tableName, colName), colName == "Variants", colName == "__col7") : null;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (overrides is not null && overrides.TryGetValue(i, out object? v))
+            {
+                WriteExportedCell(column, list, i, v, pool);
+                continue;
+            }
+            if (i >= stockCount)
+            {
+                column.SetNull(i);
+                list?.Add(i, default, pool, sqlNull: true);
+                continue;
+            }
+            if (stockCol.IsNull(i))
+            {
+                column.SetNull(i);
+                list?.Add(i, default, pool, sqlNull: true);
+                continue;
+            }
+            switch (stockCol.Kind)
+            {
+                case Kind.Boolean: column.SetBoolean(i, stockCol.Bools![i]); break;
+                case Kind.Integer: column.SetInteger(i, stockCol.Integer(i)); break;
+                case Kind.Real: column.Reals![i] = stockCol.Reals![i]; break;
+                case Kind.Text: column.Texts![i] = stockCol.Texts![i]; break;
+                default: list!.AddFromStock(i, stockCol, i, pool); break;
+            }
+        }
+        list?.Finish(column);
+        return column;
+    }
+
+    static void WriteExportedCell(Column column, ListBuilder? list, int row, object? v, StringPool pool)
+    {
+        if (v is null) { column.SetNull(row); list?.Add(row, default, pool, sqlNull: true); return; }
+        switch (column.Kind)
+        {
+            case Kind.Boolean: column.SetBoolean(row, v is bool b ? b : Convert.ToInt64(v) != 0); break;
+            case Kind.Integer: column.SetInteger(row, Convert.ToInt64(v)); break;
+            case Kind.Real: column.Reals![row] = Convert.ToDouble(v); break;
+            case Kind.Text: column.Texts![row] = pool.Intern((string)v); break;
+            default: list!.Add(row, v is RawArtList raw ? Encoding.UTF8.GetBytes(raw.Json) : JsonSerializer.SerializeToUtf8Bytes(v), pool); break;
+        }
     }
 
     readonly record struct RawArtList(string Json);
@@ -387,79 +722,136 @@ public sealed class ClientTable : IReadOnlyList<ClientRow>
     static ClientTable Build(string name, string[] names, int count, Func<int, string, object?> read, bool exported)
     {
         var columns = new Column[names.Length];
-        var pool = new StringPool();
+        var pool = new StringPool(1);
         var values = new object?[count];
         for (int k = 0; k < names.Length; k++)
-        {
-            Kind? inferred = null;
-            for (int i = 0; i < count; i++)
-            {
-                object? value = values[i] = read(i, names[k]);
-                if (value is null || (!exported && inferred.HasValue)) continue;
-                // The extractor writes integral doubles as JSON integers. A fractional value promotes the column.
-                Kind kind = value switch
-                {
-                    bool => Kind.Boolean,
-                    double d when exported && d == Math.Truncate(d) && Math.Abs(d) < 9e15 => Kind.Integer,
-                    double or float or decimal => Kind.Real,
-                    string => Kind.Text,
-                    IEnumerable or JsonElement or RawArtList => Kind.List,
-                    _ => Kind.Integer,
-                };
-                if (inferred is null || kind == Kind.Real) inferred = kind;
-            }
-            var column = columns[k] = new Column(names[k], inferred ?? (exported ? Kind.List : Kind.Integer), count);
-            var list = column.Kind == Kind.List
-                ? new ListBuilder(count, exported && ValidateArtList(name, column.Name), column.Name == "Variants", column.Name == "__col7") : null;
-            for (int i = 0; i < count; i++)
-            {
-                object? v = values[i];
-                if (v is null) { column.Nulls[i] = true; list?.Add(i, default, pool, sqlNull: true); continue; }
-                switch (column.Kind)
-                {
-                    case Kind.Boolean: column.SetInteger(i, (v is bool b ? b : Convert.ToInt64(v) != 0) ? 1 : 0); break;
-                    case Kind.Integer: column.SetInteger(i, Convert.ToInt64(v)); break;
-                    case Kind.Real: column.Reals![i] = Convert.ToDouble(v); break;
-                    case Kind.Text: column.Texts![i] = pool.Intern((string)v); break;
-                    default: list!.Add(i, v is RawArtList raw ? Encoding.UTF8.GetBytes(raw.Json) : JsonSerializer.SerializeToUtf8Bytes(v), pool); break;
-                }
-            }
-            list?.Finish(column);
-        }
+            columns[k] = BuildColumn(name, names[k], count, read, exported, pool, values);
         return new ClientTable(name, count, columns);
+    }
+
+    static Column BuildColumn(string tableName, string columnName, int count, Func<int, string, object?> read, bool exported, StringPool pool, object?[] values)
+    {
+        Kind? inferred = null;
+        for (int i = 0; i < count; i++)
+        {
+            object? value = values[i] = read(i, columnName);
+            if (value is null || (!exported && inferred.HasValue)) continue;
+            // The extractor writes integral doubles as JSON integers. A fractional value promotes the column.
+            Kind kind = value switch
+            {
+                bool => Kind.Boolean,
+                double d when exported && d == Math.Truncate(d) && Math.Abs(d) < 9e15 => Kind.Integer,
+                double or float or decimal => Kind.Real,
+                string => Kind.Text,
+                IEnumerable or JsonElement or RawArtList => Kind.List,
+                _ => Kind.Integer,
+            };
+            if (inferred is null || kind == Kind.Real) inferred = kind;
+        }
+        var column = new Column(columnName, inferred ?? (exported ? Kind.List : Kind.Integer), count);
+        var list = column.Kind == Kind.List
+            ? new ListBuilder(count, exported && ValidateArtList(tableName, column.Name), column.Name == "Variants", column.Name == "__col7") : null;
+        for (int i = 0; i < count; i++)
+            WriteExportedCell(column, list, i, values[i], pool);
+        list?.Finish(column);
+        return column;
     }
 }
 
-/// <summary>Strings read from client.db, each distinct value kept once: 2.25 million text cells of the tables the
-/// servers read hold 382 thousand distinct strings. Looked up by the UTF-8 bytes' characters, so a repeat allocates
-/// nothing. Not thread-safe: one per loading thread.</summary>
+/// <summary>Strings read from client.db, each distinct value kept once across all loading threads: 2.25 million text
+/// cells of the tables the servers read hold 382 thousand distinct strings. Sharded into 64 lock-striped tables and
+/// looked up by UTF-8 decoded characters in a thread-local buffer, so a repeat allocates nothing.</summary>
 internal sealed class StringPool
 {
-    readonly Dictionary<string, string> strings = new(StringComparer.Ordinal);
-    readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> lookup;
-    char[] buffer = new char[256];
+    public const int DefaultShardCount = 64;
+    const int MaxCachedBufferChars = 65536;
 
-    public StringPool() => lookup = strings.GetAlternateLookup<ReadOnlySpan<char>>();
+    sealed class Shard
+    {
+        public readonly Lock Gate = new();
+        public readonly Dictionary<string, string> Strings = new(StringComparer.Ordinal);
+        public readonly Dictionary<string, string>.AlternateLookup<ReadOnlySpan<char>> Lookup;
+        public Shard() => Lookup = Strings.GetAlternateLookup<ReadOnlySpan<char>>();
+    }
 
-    public int Count => strings.Count;
+    readonly Shard[] shards;
+    readonly int shardMask;
+    [ThreadStatic] static char[]? t_buffer;
+
+    internal int ShardCount => shards.Length;
+
+    public StringPool(int shardCount = DefaultShardCount)
+    {
+        if (shardCount < 1 || (shardCount & (shardCount - 1)) != 0)
+            throw new ArgumentOutOfRangeException(nameof(shardCount), shardCount, "Shard count must be a positive power of two.");
+        shards = new Shard[shardCount];
+        shardMask = shardCount - 1;
+        for (int i = 0; i < shardCount; i++) shards[i] = new Shard();
+    }
+
+    public int Count
+    {
+        get
+        {
+            int total = 0;
+            for (int i = 0; i < shards.Length; i++)
+                lock (shards[i].Gate) total += shards[i].Strings.Count;
+            return total;
+        }
+    }
+
+    public void Clear()
+    {
+        for (int i = 0; i < shards.Length; i++)
+            lock (shards[i].Gate) shards[i].Strings.Clear();
+    }
 
     public string Get(ReadOnlySpan<byte> utf8, string? decoded = null)
     {
         if (decoded is not null) return Intern(decoded);
+        if (utf8.IsEmpty) return "";
         int max = Encoding.UTF8.GetMaxCharCount(utf8.Length);
-        if (buffer.Length < max) buffer = new char[Math.Max(max, buffer.Length * 2)];
-        var chars = buffer.AsSpan(0, Encoding.UTF8.GetChars(utf8, buffer));
-        if (lookup.TryGetValue(chars, out var known)) return known;
-        string s = new(chars);
-        strings[s] = s;
-        return s;
+        char[]? rented = null;
+        char[] buf;
+        if (max <= MaxCachedBufferChars)
+        {
+            buf = t_buffer!;
+            if (buf is null || buf.Length < max)
+                t_buffer = buf = new char[Math.Min(MaxCachedBufferChars, Math.Max(max, buf is null ? 256 : buf.Length * 2))];
+        }
+        else
+        {
+            rented = System.Buffers.ArrayPool<char>.Shared.Rent(max);
+            buf = rented;
+        }
+        try
+        {
+            var chars = buf.AsSpan(0, Encoding.UTF8.GetChars(utf8, buf));
+            var shard = shards.Length == 1 ? shards[0] : shards[string.GetHashCode(chars) & shardMask];
+            lock (shard.Gate)
+            {
+                if (shard.Lookup.TryGetValue(chars, out var known)) return known;
+                string s = new(chars);
+                shard.Strings[s] = s;
+                return s;
+            }
+        }
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
     public string Intern(string s)
     {
-        if (strings.TryGetValue(s, out var known)) return known;
-        strings[s] = s;
-        return s;
+        if (s.Length == 0) return "";
+        var shard = shards.Length == 1 ? shards[0] : shards[string.GetHashCode(s.AsSpan()) & shardMask];
+        lock (shard.Gate)
+        {
+            if (shard.Strings.TryGetValue(s, out var known)) return known;
+            shard.Strings[s] = s;
+            return s;
+        }
     }
 }
 
@@ -476,16 +868,16 @@ public readonly struct ClientRow(ClientTable table, int index)
     public bool Has(string column) => Table.HasColumn(column);
 
     /// <summary>Whether the column is missing or null in this row.</summary>
-    public bool IsNull(string column) => Table.Find(column) is not { } c || c.Nulls[Index];
+    public bool IsNull(string column) => Table.Find(column) is not { } c || c.IsNull(Index);
 
     ClientTable.Column Value(string column)
     {
         var c = Table.Get(column);
-        if (c.Nulls[Index]) throw new InvalidOperationException($"{Table.Name}[{Index}].{column} is null");
+        if (c.IsNull(Index)) throw new InvalidOperationException($"{Table.Name}[{Index}].{column} is null");
         return c;
     }
 
-    public string? Text(string column) => Table.Get(column) is var c && c.Nulls[Index] ? null
+    public string? Text(string column) => Table.Get(column) is var c && c.IsNull(Index) ? null
         : c.Kind == ClientTable.Kind.Text ? c.Texts![Index] : throw Mismatch(column, "text");
 
     /// <summary>The text, or null when the column is missing or null.</summary>
@@ -539,7 +931,10 @@ public readonly struct ClientRow(ClientTable table, int index)
         var result = new int[to - from];
         switch (c.ItemKind)
         {
-            case ClientTable.Items.Integers: for (int i = from; i < to; i++) result[i - from] = checked((int)c.ItemLongs![i]); break;
+            case ClientTable.Items.Integers:
+                if (c.ItemInts is { } ii) ii.AsSpan(from, to - from).CopyTo(result);
+                else for (int i = from; i < to; i++) result[i - from] = checked((int)c.ItemLongs![i]);
+                break;
             case ClientTable.Items.Reals: for (int i = from; i < to; i++) result[i - from] = checked((int)c.ItemReals![i]); break;
             case ClientTable.Items.Texts when to > from: throw Mismatch(column, "a list of numbers");
         }
@@ -555,7 +950,10 @@ public readonly struct ClientRow(ClientTable table, int index)
         var result = new long[to - from];
         switch (c.ItemKind)
         {
-            case ClientTable.Items.Integers: c.ItemLongs.AsSpan(from, to - from).CopyTo(result); break;
+            case ClientTable.Items.Integers:
+                if (c.ItemInts is { } ii) for (int i = from; i < to; i++) result[i - from] = ii[i];
+                else c.ItemLongs.AsSpan(from, to - from).CopyTo(result);
+                break;
             case ClientTable.Items.Reals: for (int i = from; i < to; i++) result[i - from] = (long)c.ItemReals![i]; break;
             case ClientTable.Items.Texts when to > from: throw Mismatch(column, "a list of numbers");
         }
@@ -587,7 +985,10 @@ public readonly struct ClientRow(ClientTable table, int index)
         switch (c.ItemKind)
         {
             case ClientTable.Items.Reals: c.ItemReals.AsSpan(from, to - from).CopyTo(result); break;
-            case ClientTable.Items.Integers: for (int i = from; i < to; i++) result[i - from] = c.ItemLongs![i]; break;
+            case ClientTable.Items.Integers:
+                if (c.ItemInts is { } ii) for (int i = from; i < to; i++) result[i - from] = ii[i];
+                else for (int i = from; i < to; i++) result[i - from] = c.ItemLongs![i];
+                break;
             case ClientTable.Items.Texts when to > from: throw Mismatch(column, "a list of numbers");
         }
         return associations ? result.Where(id => id is >= 0 and <= int.MaxValue && id == Math.Truncate(id)).ToArray() : result;
@@ -613,7 +1014,7 @@ public readonly struct ClientRow(ClientTable table, int index)
     /// <summary>The list column, or null when it is missing or null in this row.</summary>
     ClientTable.Column? List(string column)
     {
-        if (Table.Find(column) is not { } c || c.Nulls[Index]) return null;
+        if (Table.Find(column) is not { } c || c.IsNull(Index)) return null;
         return c.Kind == ClientTable.Kind.List ? c : throw Mismatch(column, "a list");
     }
 
