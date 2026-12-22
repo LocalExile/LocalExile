@@ -1168,14 +1168,13 @@ public static partial class Game
                 {
                     if (!state.Holders.TryGetValue(copy.Holder, out var range))
                     {
-                        if (source.Dead) source.Ignites.RetimeCorpseCopy(now, now);
+                        source.Ignites.EndSpreadingCopy();
                         continue;
                     }
                     var own = first[range.Start];
                     for (int i = range.Start + 1; i < range.Start + range.Count; i++)
                         if (CloserToCopy((first[i].Ignite.DamagePerSecond, first[i].Ignite.Radius, first[i].Ignite.Until),
                             (own.Ignite.DamagePerSecond, own.Ignite.Radius, own.Ignite.Until), (copy.DamagePerSecond, copy.Radius))) own = first[i];
-                    if (source.Dead) source.Ignites.RetimeCorpseCopy(now, own.Ignite.Until);
                     Spread(sourceId, source, own.From, own.Ignite, own.Conversion);
                 }
         area.HasProliferatedIgnites = choices.Count != 0;

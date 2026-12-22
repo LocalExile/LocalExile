@@ -237,6 +237,10 @@ public sealed class MonsterIgnites
     // The spreading ignites it had when it died: a corpse goes on spreading them until they end (wiki Ignite
     // Proliferation Support: the aura continues through death on intact corpses). They deal no damage.
     List<Ignite> corpse = [];
+
+    // The copy that spreads on from here, while it is alive (ProliferatedCopiesSpread). Kept when that ignite runs out, until
+    // the next proliferation has asked its holder for another one.
+    Ignite? carried;
     double corpseIgnitedUntil = double.NegativeInfinity;
 
     /// <summary>When an ignite was last applied (Controlled Blaze's "Enemy Ignited Recently" window).</summary>
@@ -490,6 +494,8 @@ public sealed class MonsterIgnites
     {
         if (ReferenceEquals(this, target)) return;
         target.active.AddRange(active);
+        target.carried = carried;
+        carried = null;
         target.nextId = Math.Max(target.nextId, nextId);
         target.last = last;
         target.carry = carry;
@@ -646,10 +652,11 @@ public sealed class MonsterIgnites
         if (active.Count == 0)
         {
             if (now < corpseIgnitedUntil) return true;
-            // Copies that spread on end with the ignite they come from, which only a spread that is on follows.
+            // A copy that spreads on lasts while the monster it comes from has an ignite that spreads, and only while they
+            // do spread on.
             if (!ProliferatedCopiesSpread) return false;
             foreach (var ignite in corpse) // no lambda: every hit asks this
-                if (ignite.Proliferated && now < ignite.Until) return true;
+                if (ignite.Proliferated && ignite.Holder is { } holder && holder.SpreadsAt(now)) return true;
             return false;
         }
         foreach (var ignite in active)
@@ -744,7 +751,7 @@ public sealed class MonsterIgnites
     public static bool AnySpreadAdded => Volatile.Read(ref spreadsAdded) > 0;
 
     /// <summary>True when this monster has any active or corpse-retained ignite that might spread.</summary>
-    public bool MaySpread => active.Count > 0 || corpse.Count > 0;
+    public bool MaySpread => active.Count > 0 || corpse.Count > 0 || carried is not null && ProliferatedCopiesSpread;
 
     public bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct) =>
         Add(now, perSecond, seconds, aggravated, spread, damageTakenPct, malediction: false);
@@ -961,15 +968,16 @@ public sealed class MonsterIgnites
     public void Clear(bool burnt = false)
     {
         DiedBurning |= burnt || Burning;
-        if (active.Count > 0)
+        if (active.Count > 0 || carried is not null)
         {
-            // Copies too: only those that may spread on have a radius (ProliferatedCopiesSpread), asked again as they spread.
-            // Those end with the ignite they come from (RetimeCorpseCopy), not at a time known now.
+            // A copy that spreads on (it alone has a radius) lasts with the monster it comes from, not to a time known now.
             foreach (var i in active)
                 if (!i.Proliferated || i.Spread <= 0) corpseIgnitedUntil = Math.Max(corpseIgnitedUntil, i.Until);
-            corpse = active.Where(i => i.Spread > 0).ToList();
+            corpse = active.Where(i => i.Spread > 0 && !i.Proliferated).ToList();
+            if (carried is { } copy) corpse.Add(copy);
         }
         active.Clear();
+        carried = null;
         carry = 0;
         chaosCarry = 0;
         accrued = 0;
@@ -1011,30 +1019,39 @@ public sealed class MonsterIgnites
                 yield return (spreads.Current, ignite.PhysicalConversion);
     }
 
+    bool SpreadsAt(double now)
+    {
+        foreach (var i in active.Count > 0 ? active : corpse)
+            if (CanSpread(i, now)) return true;
+        return false;
+    }
+
     static bool CanSpread(Ignite ignite, double now) =>
         ignite.Spread > 0 && !ignite.Proliferated && ignite.From <= now && now < ignite.Until;
 
     /// <summary>When true, a proliferated copy keeps its source's radius and spreads on in turn (enemy 1 to 2, then 2 to
-    /// 3...); it still ends with the first ignite. False is the game's: a copy does not spread again.</summary>
+    /// 3...); it still ends with the first monster's ignites. False is the game's: a copy does not spread again.</summary>
     public static bool ProliferatedCopiesSpread { get; set; }
 
     /// <summary>Whose ignite the copy that spreads on from here, alive or a corpse, comes from, how strong it is
     /// and its radius (<see cref="ProliferatedCopiesSpread"/>); null when none does. The caller spreads that monster's
-    /// ignite, not the copy: copies next to each other would keep themselves alive otherwise.</summary>
+    /// own ignites, not the copy: copies next to each other would keep themselves alive otherwise. When the ignite it
+    /// copied has ended, that is another one still burning there, or none (<see cref="EndSpreadingCopy"/>).</summary>
     public (MonsterIgnites Holder, double DamagePerSecond, int Radius)? SpreadingCopy(double now)
     {
         if (!ProliferatedCopiesSpread) return null;
-        foreach (var i in active.Count > 0 ? active : corpse)
-            if (i.Proliferated && i.Spread > 0 && i.Holder is { } holder && i.From <= now && now < i.Until)
-                return (holder, i.DamagePerSecond, i.Spread);
+        if (carried is { Holder: { } from } copy && copy.From <= now) return (from, copy.DamagePerSecond, copy.Spread);
+        if (active.Count > 0) return null;
+        foreach (var i in corpse)
+            if (i.Proliferated && i.Holder is { } holder) return (holder, i.DamagePerSecond, i.Spread);
         return null;
     }
 
-    /// <summary>A corpse's copy ends with the ignite it comes from, as a living monster's does on every tick.</summary>
-    public void RetimeCorpseCopy(double now, double until)
+    /// <summary>Stops the copy spreading on from here: the monster it comes from has no ignite left that spreads.</summary>
+    public void EndSpreadingCopy()
     {
-        for (int i = 0; i < corpse.Count; i++)
-            if (corpse[i].Proliferated && now < corpse[i].Until) corpse[i] = corpse[i] with { Until = until };
+        carried = null;
+        corpse.RemoveAll(i => i.Proliferated);
     }
 
     public IEnumerable<(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot)> LootSpreads(double now) =>
@@ -1076,12 +1093,14 @@ public sealed class MonsterIgnites
                 return false;
             active[at] = current with { Until = now };
         }
+        carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
         if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
         active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
                 PreventsWitherExpiry = s.PreventsWitherExpiry });
+        if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;
         return true;
     }
