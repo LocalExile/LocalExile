@@ -49,6 +49,9 @@ public sealed class ItemCatalog
         Dictionary<int, UtilityFlasks.Utility> UtilityFlasks,
         Dictionary<int, Tinctures.Definition> Tinctures,
         HashSet<int> NativeTinctureRows,
+        Dictionary<string, BaseType> ByShortId,
+        Dictionary<string, BaseType> ByName,
+        Dictionary<string, BaseType> ByParenAlias,
         long LocalRevision,
         long SharedRevision);
 
@@ -225,6 +228,8 @@ public sealed class ItemCatalog
         var visualHashes = visualsById.Values.Where(h => h != 0).ToHashSet();
         var words = LoadWords(folder);
         _currencyUses = LoadCurrencyUses(folder);
+        var nativeTinctureRows = new HashSet<int>(_tinctures.NativeRows);
+        var (byShortId, byName, byParenAlias) = BuildFindIndexes(_rows.Rows, nativeTinctureRows);
         _stockSnapshot = new CatalogSnapshot(
             _rows.Rows,
             byRow,
@@ -243,7 +248,10 @@ public sealed class ItemCatalog
             flasks,
             utilityFlasks,
             new Dictionary<int, Tinctures.Definition>(_tinctures.ByRow),
-            new HashSet<int>(_tinctures.NativeRows),
+            nativeTinctureRows,
+            byShortId,
+            byName,
+            byParenAlias,
             0,
             0);
         _snapshot = _stockSnapshot;
@@ -419,10 +427,11 @@ public sealed class ItemCatalog
             ApplyBases(sharedBases);
             ApplyBases(localBases);
 
+            var (byShortId, byName, byParenAlias) = BuildFindIndexes(rows, nativeTinctures);
             var built = new CatalogSnapshot(
                 rows, byRow, byHash, byId, questTypes, visualsById, visualHashes, words,
                 currencyActions, gems, requirements, defences, weaponCrits, shieldBlocks,
-                flasks, utilityFlasks, tinctures, nativeTinctures, localRev, sharedRev);
+                flasks, utilityFlasks, tinctures, nativeTinctures, byShortId, byName, byParenAlias, localRev, sharedRev);
             Volatile.Write(ref _snapshot, built);
             return built;
         }
@@ -617,34 +626,127 @@ public sealed class ItemCatalog
     public IEnumerable<string> GemNames() =>
         All.Select(Gem).OfType<GemType>().SelectMany(g => g.Variants.Where(v => v.Creatable).Select(v => v.Name)).Distinct();
 
+    static int FindPriority(BaseType t, HashSet<int> nativeTinctures) =>
+        t.Supported ? (t.Class != "Tincture" || nativeTinctures.Contains(t.Row) ? 2 : 1) : 0;
+
+    static (Dictionary<string, BaseType> ByShortId, Dictionary<string, BaseType> ByName, Dictionary<string, BaseType> ByParenAlias)
+        BuildFindIndexes(List<BaseType> rows, HashSet<int> nativeTinctures)
+    {
+        var byShortId = new Dictionary<string, BaseType>(rows.Count, StringComparer.OrdinalIgnoreCase);
+        var byName = new Dictionary<string, BaseType>(rows.Count, StringComparer.OrdinalIgnoreCase);
+        var byParenAlias = new Dictionary<string, BaseType>(StringComparer.OrdinalIgnoreCase);
+
+        static void PutBest(Dictionary<string, BaseType> map, string key, BaseType candidate, int candidatePriority, HashSet<int> nativeTinctures)
+        {
+            if (key.Length == 0) return;
+            if (!map.TryGetValue(key, out var existing) || candidatePriority > FindPriority(existing, nativeTinctures))
+                map[key] = candidate;
+        }
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var t = rows[i];
+            int priority = FindPriority(t, nativeTinctures);
+            int slash = t.Id.LastIndexOf('/');
+            if (slash >= 0 && slash + 1 < t.Id.Length)
+                PutBest(byShortId, t.Id[(slash + 1)..], t, priority, nativeTinctures);
+            if (t.Name.Length > 0)
+            {
+                PutBest(byName, t.Name, t, priority, nativeTinctures);
+                if (t.Name[^1] == ')')
+                {
+                    for (int open = t.Name.IndexOf('('); open >= 0 && open < t.Name.Length - 1; open = t.Name.IndexOf('(', open + 1))
+                        PutBest(byParenAlias, t.Name[(open + 1)..^1], t, priority, nativeTinctures);
+                }
+            }
+        }
+        return (byShortId, byName, byParenAlias);
+    }
+
+    static BaseType? PickBestMatch(List<BaseType> rows, HashSet<int> nativeTinctures, Func<BaseType, bool> match)
+    {
+        BaseType? best = null;
+        int bestPriority = -1;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var t = rows[i];
+            if (!match(t)) continue;
+            int p = FindPriority(t, nativeTinctures);
+            if (p > bestPriority)
+            {
+                best = t;
+                bestPriority = p;
+                if (p == 2) break;
+            }
+        }
+        return best;
+    }
+
     public BaseType? Find(string query)
     {
         var snap = CurrentSnapshot();
         var rows = snap.Rows;
+        if (query.Length == 0)
+        {
+            var emptyHit = snap.ById.GetValueOrDefault("")
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Id.EndsWith('/'))
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.Length == 0)
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static t => t.Name.EndsWith("()", StringComparison.Ordinal))
+                ?? PickBestMatch(rows, snap.NativeTinctureRows, static _ => true);
+            return emptyHit is not null ? EmptyResonatorType(emptyHit) : null;
+        }
         if (int.TryParse(query, out int row)) return snap.ByRow.GetValueOrDefault(row) is { } numbered ? EmptyResonatorType(numbered) : null;
         if (snap.ById.TryGetValue(query, out var byId)) return EmptyResonatorType(byId);
-        foreach (Func<BaseType, bool> match in new Func<BaseType, bool>[]
+        if (!query.Contains('/'))
         {
-            t => t.Id.Equals(query, StringComparison.OrdinalIgnoreCase),
-            t => t.Id.EndsWith("/" + query, StringComparison.OrdinalIgnoreCase),
-            t => t.Name.Equals(query, StringComparison.OrdinalIgnoreCase),
-            t => t.Name.EndsWith("(" + query + ")", StringComparison.OrdinalIgnoreCase),
-            t => t.Id.Contains(query, StringComparison.OrdinalIgnoreCase),
-        })
-        {
-            var hits = rows.Where(match).ToList();
-            if (hits.Count > 0) return EmptyResonatorType(
-                hits.FirstOrDefault(t => t.Supported && (t.Class != "Tincture" || snap.NativeTinctureRows.Contains(t.Row)))
-                ?? hits.FirstOrDefault(t => t.Supported) ?? hits[0]);
+            if (snap.ByShortId.TryGetValue(query, out var shortHit)) return EmptyResonatorType(shortHit);
         }
-        return null;
+        else
+        {
+            string suffix = "/" + query;
+            BaseType? best = null;
+            int bestPriority = -1;
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var t = rows[i];
+                if (!t.Id.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
+                int p = FindPriority(t, snap.NativeTinctureRows);
+                if (p > bestPriority)
+                {
+                    best = t;
+                    bestPriority = p;
+                    if (p == 2) break;
+                }
+            }
+            if (best is not null) return EmptyResonatorType(best);
+        }
+        if (snap.ByName.TryGetValue(query, out var nameHit)) return EmptyResonatorType(nameHit);
+        if (snap.ByParenAlias.TryGetValue(query, out var aliasHit)) return EmptyResonatorType(aliasHit);
+
+        BaseType? fallback = null;
+        int fallbackPriority = -1;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var t = rows[i];
+            if (!t.Id.Contains(query, StringComparison.OrdinalIgnoreCase)) continue;
+            int p = FindPriority(t, snap.NativeTinctureRows);
+            if (p > fallbackPriority)
+            {
+                fallback = t;
+                fallbackPriority = p;
+                if (p == 2) break;
+            }
+        }
+        return fallback is not null ? EmptyResonatorType(fallback) : null;
     }
 
     // Empty legacy resonators have no Stack component. Filled ones retain their original type.
-    public BaseType EmptyResonatorType(BaseType type) =>
-        ResonatorSockets(type) > 0 && !type.Components.Contains("Stack")
-            ? CurrentSnapshot().Rows.FirstOrDefault(t => t.Id == type.Id.Replace("/DelveSocketable", "/DelveStackableSocketable")) ?? type
-            : type;
+    public BaseType EmptyResonatorType(BaseType type)
+    {
+        if (ResonatorSockets(type) <= 0 || type.Components.Contains("Stack")) return type;
+        string stackableId = type.Id.Replace("/DelveSocketable", "/DelveStackableSocketable");
+        return CurrentSnapshot().ById.TryGetValue(stackableId, out var stackable) && stackable.Id == stackableId ? stackable : type;
+    }
 
     /// <summary>The ordinary base an orphan Transformed type (an Energy Blade saved without its original item) loads as:
     /// the lowest-level droppable base of its item class that fits in its cells, or null when the type isn't Transformed

@@ -315,6 +315,7 @@ public sealed partial class AccountStash
             var added = save is null ? [] : starter.Where(s => s.Type is not (0 or 1 or 2 or 7) ? headers.All(h => h.Type != s.Type)
                 : s.Type == 0 && headers.All(h => h.Type != 0 || h.Name != s.Name)).ToList();
             if (added.Count > 0) headers = [.. headers, .. added];
+            using (save is not null && Saves.IsOpen ? SaveRows.PrefetchStashTabs(Saves.Db, name, headers.Count) : null)
             for (int i = 0; i < headers.Count; i++)
             {
                 // A merchant tab is always Public (retail); one saved before that rule gets the flag here.
