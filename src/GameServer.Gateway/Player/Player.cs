@@ -1995,9 +1995,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         bool changed = false;
         // Re-read if another thread bumped blockerRefreshGeneration while predicates ran outside lock (_blockers),
-        // so a stale snapshot never overwrites a newer flag mutation.
-        for (int attempt = 0; attempt < 32; attempt++)
+        // so a stale snapshot never overwrites a newer flag mutation or silently drops a pending refresh.
+        for (int attempt = 0; ; attempt++)
         {
+            if (attempt >= 4) Thread.Yield();
             KeyValuePair<uint, Func<bool>>[] snapshot;
             long gen;
             lock (_blockers)
@@ -2035,13 +2036,15 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool? blocksPlayer,
         bool updateCondition, Func<bool>? blocks, bool? phased, bool updateHull, GameServer.Core.World.HullMask? hull)
     {
+        long preGen = updateCondition && blocks is not null ? Volatile.Read(ref blockerRefreshGeneration) : 0;
         bool initialStanding = !updateCondition || blocks is null || blocks();
-        bool notify;
+        bool notify, needsRefresh = false;
         lock (_blockers)
         {
             bool wasStanding = _blockers.ContainsKey(id) && IsStandingLocked(id);
             if (updateCondition)
             {
+                long seenGen = blockerRefreshGeneration;
                 blockerRefreshGeneration++;
                 if (blocks is null)
                 {
@@ -2053,6 +2056,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                     blockerConditions[id] = blocks;
                     if (initialStanding) hiddenBlockers.Remove(id);
                     else hiddenBlockers.Add(id);
+                    needsRefresh = seenGen != preGen;
                 }
             }
             if (phased == true) phasedBlockers.Add(id);
@@ -2069,6 +2073,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             RefreshBlockerListsLocked();
         }
         if (notify) BlockersChanged?.Invoke();
+        if (needsRefresh) RefreshBlockers();
     }
 
     bool IsStandingLocked(uint id) => hiddenBlockers.Count == 0 || !hiddenBlockers.Contains(id);

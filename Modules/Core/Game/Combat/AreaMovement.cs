@@ -766,12 +766,12 @@ public static partial class Game
                 {
                     var p = players[i];
                     if (!p.Connection.PlayerSent || p.PlayerLife == 0 || p.IsPhasing) continue;
-                    if (ReferenceEquals(p.PlayerStationaryBlockers, playerStationary)
-                        && p.PlayerStationaryBlockers.Count == playerStationary.Count) continue;
+                    var peerStationary = p.PlayerStationaryBlockers;
+                    if (SameBlockers(peerStationary, playerStationary)) continue;
                     if (!peerPlayerViewPool.TryGetValue(p.Id, out var pooled))
                         peerPlayerViewPool[p.Id] = pooled = (new BlockerSet(), []);
                     var (peerSet, peerIdx) = pooled;
-                    peerSet.Reset(p.PlayerStationaryBlockers);
+                    peerSet.Reset(peerStationary);
                     peerIdx.Clear();
                     for (int j = 0; j < players.Length; j++)
                     {
@@ -818,6 +818,15 @@ public static partial class Game
                     peerPlayerViews[p.Id] = (peerSet, peerIdx);
                 }
             }
+        }
+
+        static bool SameBlockers(IReadOnlyList<ClientPathfinder.Blocker> a, IReadOnlyList<ClientPathfinder.Blocker> b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a.Count != b.Count) return false;
+            for (int k = 0; k < a.Count; k++)
+                if (a[k] != b[k]) return false;
+            return true;
         }
 
         static IReadOnlyList<ClientPathfinder.Blocker> ViewFor(BlockerSet set, List<IReadOnlyList<ClientPathfinder.Blocker>?> cache, int slot)

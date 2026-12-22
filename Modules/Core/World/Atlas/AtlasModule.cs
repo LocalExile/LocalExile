@@ -894,23 +894,37 @@ public static class AtlasFeature
     /// S→C 0x01d5 award toasts when Atlas trees II or III unlock.</summary>
     internal static async Task SyncTreeFlags(Player player)
     {
-        bool hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
-        bool hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
-        bool hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
-        bool hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        bool hadSlot5, hadSlot6, hadTree2, hadTree3;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
+            hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        }
         if (!ApplyTreeFlags(player) || !player.Connection.PlayerSent) return;
+        int[] bits;
+        bool hasSlot5, hasSlot6, hasTree2, hasTree3;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+            hasSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            hasSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            hasTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
+            hasTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        }
         await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)), "0x02bc Atlas tree flags");
-        if (!hadSlot5 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot))
+            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
+        if (!hadSlot5 && hasSlot5)
             await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.LegionMapDeviceAward),
                 "0x01d5 award display: 5th Map Device slot unlocked");
-        if (!hadSlot6 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot))
+        if (!hadSlot6 && hasSlot6)
             await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.SixthMapDeviceSlotUnlocked),
                 "0x01d5 award display: 6th Map Device slot unlocked");
-        if (!hadTree2 && player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked))
+        if (!hadTree2 && hasTree2)
             await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock1),
                 "0x01d5 award display: Atlas tree II unlocked");
-        if (!hadTree3 && player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked))
+        if (!hadTree3 && hasTree3)
             await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock2),
                 "0x01d5 award display: Atlas tree III unlocked");
     }

@@ -44,7 +44,8 @@ public sealed class HullMask
     {
         long lx = (long)x - MinX, ly = (long)y - MinY;
         if ((ulong)lx >= (ulong)Width || (ulong)ly >= (ulong)Height) return false;
-        return Values[(int)ly * Width + (int)lx] < threshold;
+        byte v = Values[(int)ly * Width + (int)lx];
+        return v < Unblocked && v < threshold;
     }
 
     /// <summary>Stamps each cell to 0 and its Chebyshev neighborhood [-4..+4] to <c>min(existing, max(|dx|, |dy|))</c>,

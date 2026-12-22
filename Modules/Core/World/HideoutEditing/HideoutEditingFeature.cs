@@ -813,7 +813,14 @@ static partial class HideoutEditingFeature
         }
         if (!updatedCollision && entry.BlockerSize >= 0)
             foreach (var member in AreaPlayers(player))
-                member.SetBlocker(move.ObjectId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+            {
+                bool ownsDoodad;
+                lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(move.ObjectId);
+                bool ownsNpc;
+                lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(move.ObjectId);
+                if (ReferenceEquals(member, player) || isSharedMove || ownsDoodad || ownsNpc)
+                    member.SetBlocker(move.ObjectId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+            }
         HideoutCatalog.Doodad? device;
         lock (player.HideoutDoodads)
             device = player.HideoutDoodads.GetValueOrDefault(move.ObjectId) is { } moved && HideoutCatalog.IsPlaced(moved) ? moved : null;
@@ -1003,7 +1010,14 @@ static partial class HideoutEditingFeature
             }
             if (!updatedCollision && entry.BlockerSize >= 0)
                 foreach (var member in AreaPlayers(player))
-                    member.SetBlocker(objId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+                {
+                    bool ownsDoodad;
+                    lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(objId);
+                    bool ownsNpc;
+                    lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(objId);
+                    if (ReferenceEquals(member, player) || isSharedImport || ownsDoodad || ownsNpc)
+                        member.SetBlocker(objId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+                }
             await global::Game.SendWorldRecord(player, objId, InstanceProtocol.Teleport(objId, p.X, p.Y, InstanceProtocol.FollowTerrain, InstanceProtocol.FollowTerrainZ),
                 $"hideout import move {entry.Key} 0x{objId:x} to ({p.X},{p.Y})");
             await global::Game.SendWorldRecord(player, objId, InstanceHideoutEditing.Rotation(objId, p.Rotation),
