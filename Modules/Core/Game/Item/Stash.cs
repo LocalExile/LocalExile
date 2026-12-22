@@ -290,6 +290,9 @@ public static partial class Game
         int placed = 0;
         IReadOnlyList<PlayerInventories.Stacking> stacks = [];
         IReadOnlyList<InstanceAsyncTrade.EarningBalance> after = [];
+        // Stack-limit subscribers run before the transaction; the same resolved limit applies to every chunk.
+        var currencyItem = ItemCatalog.Create(currencyType);
+        var currencyLimits = PlayerInventories.ResolveStackLimits(currencyItem, ShapeOf);
         // Compute available balance, stack into inventory, and debit earnings inside one atomic DB transaction so
         // concurrent 0x02b0 packets serialize cleanly without TOCTOU overdraw or partial mutation.
         Saves.Atomically(() =>
@@ -300,8 +303,8 @@ public static partial class Game
             {
                 hadBalance = true;
                 int capped = (int)Math.Min(take, int.MaxValue);
-                (placed, stacks) = ItemMoves.ReceiveCurrency(items, ItemCatalog.Create(currencyType), capped, ShapeOf,
-                    amount => amount > 0 && trade.TryDebitTradeEarnings(req.CurrencyTypeHash, (uint)amount, out _));
+                (placed, stacks) = ItemMoves.ReceiveCurrency(items, currencyItem, capped, ShapeOf,
+                    amount => amount > 0 && trade.TryDebitTradeEarnings(req.CurrencyTypeHash, (uint)amount, out _), currencyLimits);
             }
             after = trade.TradeEarnings();
         });
@@ -493,11 +496,14 @@ public static partial class Game
         }
         var items = ItemsOf(player);
         if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is { } source
-            && ShapeOf(source.Item) is { } shape && source.Item.StackSize > Math.Max(1, (int)shape.MaxStack))
+            && ShapeOf(source.Item) is { } shape)
         {
-            await SplitStack(player,
-                new(stash.InventoryOf(tab), itemId, (uint)Math.Max(1, (int)shape.MaxStack), 0), "");
-            return;
+            int stackLimit = stash.StackLimit(tab, source.Item, shape);
+            if (source.Item.StackSize > stackLimit)
+            {
+                await SplitStack(player, new(stash.InventoryOf(tab), itemId, (uint)stackLimit, 0), "");
+                return;
+            }
         }
         if (ItemMoves.StashToCursor(stash, items, tab, itemId) is not { } held)
         {
@@ -533,6 +539,7 @@ public static partial class Game
         var items = ItemsOf(player);
         string why = "";
         uint[] consumed = [];
+        var prefetch = ItemMoves.PrefetchHeldToStash(stash, items, tab, ShapeOf);
         var done = Saves.Atomically(() =>
         {
             if (items.Items(PlayerInventories.Cursor) is [var held]
@@ -542,7 +549,7 @@ public static partial class Game
                 why = "invalid fragment placement";
                 return null;
             }
-            var move = ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out why);
+            var move = ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out why, prefetch);
             if (move is null || move.Merged || move.One) return move;
             var added = AssembleFragments(player, items, move.InTab, out consumed, stash: stash, tab: move.Tab);
             return ReferenceEquals(added, move.InTab) ? move : move with { InTab = added };
