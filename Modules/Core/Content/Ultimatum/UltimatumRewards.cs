@@ -10,29 +10,11 @@ public sealed partial class UltimatumModule
 {
     sealed record DeferredDrop(uint MonsterId, Item[] Items);
     sealed record PendingWithdrawal(string Id, string Owner, Item[] Items);
-    const string DeferredDropsKey = "Ultimatum/DeferredDrops";
-    const string PendingWithdrawalsKey = "Ultimatum/PendingWithdrawals";
-    static readonly object DeferredGate = new();
-    static readonly object WithdrawalGate = new();
-    static readonly object ActiveLiveGate = new();
-    static readonly ConditionalWeakTable<InstanceState, Live> ActiveLives = new();
-
-    static void RegisterActiveLive(InstanceState? instance, Live live)
-    {
-        if (instance is null) return;
-        lock (ActiveLiveGate)
-        {
-            if (ActiveLives.TryGetValue(instance, out var known) && ReferenceEquals(known, live)) return;
-            ActiveLives.Remove(instance);
-            ActiveLives.Add(instance, live);
-        }
-    }
-
-    static Live? CurrentLiveFor(InstanceState instance)
-    {
-        lock (ActiveLiveGate)
-            return ActiveLives.TryGetValue(instance, out var live) && !live.Retired ? live : null;
-    }
+    // One ContentState key per record: ConcurrentDictionary key writes/removes are atomic across a module reload.
+    const string DeferredDropKeyPrefix = "Ultimatum/DeferredDrop/";
+    const string PendingWithdrawalKeyPrefix = "Ultimatum/PendingWithdrawal/";
+    static string DeferredDropKey(string id) => DeferredDropKeyPrefix + id;
+    static string PendingWithdrawalKey(string id) => PendingWithdrawalKeyPrefix + id;
 
     static void AddCapturedDrop(Live live, uint id)
     {
@@ -62,30 +44,8 @@ public sealed partial class UltimatumModule
     static void QueueDeferredDrop(InstanceState instance, uint monsterId, IEnumerable<Item> items)
     {
         var record = new DeferredDrop(monsterId, [.. items]);
-        lock (DeferredGate)
-        {
-            List<DeferredDrop> list = ReadDeferredDropsLocked(instance);
-            list.Add(record);
-            instance.ContentState[DeferredDropsKey] = JsonSerializer.Serialize(list);
-        }
-    }
-
-    static List<DeferredDrop> ReadDeferredDropsLocked(InstanceState instance)
-    {
-        if (!instance.ContentState.TryGetValue(DeferredDropsKey, out string? text)) return [];
-        try { return JsonSerializer.Deserialize<List<DeferredDrop>>(text) ?? []; }
-        catch (JsonException) { return []; }
-    }
-
-    static List<DeferredDrop> TakeDeferredDrops(InstanceState instance)
-    {
-        lock (DeferredGate)
-        {
-            if (!instance.ContentState.TryGetValue(DeferredDropsKey, out string? text)) return [];
-            instance.ContentState.TryRemove(DeferredDropsKey, out _);
-            try { return JsonSerializer.Deserialize<List<DeferredDrop>>(text) ?? []; }
-            catch (JsonException) { return []; }
-        }
+        string key = DeferredDropKey(Guid.NewGuid().ToString("N"));
+        instance.ContentState[key] = JsonSerializer.Serialize(record);
     }
 
     static bool ApplyDeferredDrop(Live live, uint dropId, Item[] items, Player p, out bool releaseLate)
@@ -129,58 +89,66 @@ public sealed partial class UltimatumModule
                     changed = true;
                 }
             }
+            if (changed) Keep(p, live, defer: true);
         }
-        if (changed) Keep(p, live, defer: true);
         return changed;
     }
 
     static bool ApplyQueuedDeferredDrops(Player p, Live live)
     {
         if ((live.Home ?? p.Instance) is not { } instance) return false;
-        var queued = TakeDeferredDrops(instance);
         bool release = false;
-        foreach (var record in queued)
+        foreach (string key in instance.ContentState.Keys
+                     .Where(k => k.StartsWith(DeferredDropKeyPrefix, StringComparison.Ordinal)).ToArray())
         {
-            if (ApplyDeferredDrop(live, record.MonsterId, record.Items ?? [], p, out bool late) && late) release = true;
+            if (live.Retired) break;
+            if (!instance.ContentState.TryRemove(key, out string? text)) continue;
+            DeferredDrop? record;
+            try { record = JsonSerializer.Deserialize<DeferredDrop>(text); }
+            catch (JsonException) { record = null; }
+            if (record is null) continue;
+            if (live.Retired) { QueueDeferredDrop(instance, record.MonsterId, record.Items ?? []); break; }
+            bool applied = ApplyDeferredDrop(live, record.MonsterId, record.Items ?? [], p, out bool late);
+            if (applied)
+            {
+                if (late) release = true;
+            }
+            else if (live.Retired)
+            {
+                QueueDeferredDrop(instance, record.MonsterId, record.Items ?? []);
+                break;
+            }
         }
         return release;
     }
 
-    static string AddPendingWithdrawal(InstanceState instance, string owner, List<Item> items)
+    static string AddPendingWithdrawal(InstanceState instance, string owner, IEnumerable<Item> items)
     {
         string id = Guid.NewGuid().ToString("N");
-        lock (WithdrawalGate)
-        {
-            var list = ReadPendingWithdrawalsLocked(instance);
-            list.Add(new PendingWithdrawal(id, owner, [.. items]));
-            instance.ContentState[PendingWithdrawalsKey] = JsonSerializer.Serialize(list);
-        }
+        instance.ContentState[PendingWithdrawalKey(id)] = JsonSerializer.Serialize(new PendingWithdrawal(id, owner, [.. items]));
         return id;
     }
 
-    static List<PendingWithdrawal> ReadPendingWithdrawalsLocked(InstanceState instance)
+    static List<(string Key, PendingWithdrawal Record)> ReadPendingWithdrawals(InstanceState instance)
     {
-        if (!instance.ContentState.TryGetValue(PendingWithdrawalsKey, out string? text)) return [];
-        try { return JsonSerializer.Deserialize<List<PendingWithdrawal>>(text) ?? []; }
-        catch (JsonException) { return []; }
+        var result = new List<(string, PendingWithdrawal)>();
+        foreach (var (key, text) in instance.ContentState.ToArray())
+        {
+            if (!key.StartsWith(PendingWithdrawalKeyPrefix, StringComparison.Ordinal)) continue;
+            PendingWithdrawal? record;
+            try { record = JsonSerializer.Deserialize<PendingWithdrawal>(text); }
+            catch (JsonException) { record = null; }
+            if (record is not null) result.Add((key, record));
+        }
+        return result;
     }
 
-    static void RemovePendingWithdrawal(InstanceState instance, string id)
-    {
-        lock (WithdrawalGate)
-        {
-            var list = ReadPendingWithdrawalsLocked(instance);
-            if (list.RemoveAll(item => item.Id == id) == 0) return;
-            if (list.Count == 0) instance.ContentState.TryRemove(PendingWithdrawalsKey, out _);
-            else instance.ContentState[PendingWithdrawalsKey] = JsonSerializer.Serialize(list);
-        }
-    }
+    static void RemovePendingWithdrawal(InstanceState instance, string id) =>
+        instance.ContentState.TryRemove(PendingWithdrawalKey(id), out _);
 
     static void RestorePendingWithdrawalParties(InstanceState instance, Live live)
     {
-        List<PendingWithdrawal> list;
-        lock (WithdrawalGate) list = ReadPendingWithdrawalsLocked(instance);
-        foreach (var record in list)
+        foreach (var (_, record) in ReadPendingWithdrawals(instance))
         {
             if (live.Party.Find(record.Owner) is not { Status: UltimatumParty.Status.Active }) continue;
             live.Party.Withdraw(record.Owner);
@@ -189,30 +157,51 @@ public sealed partial class UltimatumModule
         }
     }
 
+    static void RequeuePendingWithdrawal(InstanceState instance, PendingWithdrawal record, int fromIndex)
+    {
+        if (fromIndex < record.Items.Length)
+            AddPendingWithdrawal(instance, record.Owner, record.Items[fromIndex..]);
+    }
+
     async Task ReconcilePendingWithdrawals(Player p, Live live)
     {
         if ((live.Home ?? p.Instance) is not { } instance) return;
-        List<PendingWithdrawal> records;
-        lock (WithdrawalGate)
-        {
-            records = ReadPendingWithdrawalsLocked(instance);
-            if (records.Count == 0) return;
-            // Claim the durable batch before invoking Ground.Add hooks: the old task or a later module places it once.
-            instance.ContentState.TryRemove(PendingWithdrawalsKey, out _);
-        }
-        foreach (var record in records)
+        foreach (var (key, record) in ReadPendingWithdrawals(instance))
         {
             if (live.Retired) return;
-            var target = ReferenceEquals(record.Owner, CharacterName(p)) ? p
-                : instance.PlayersSnapshot.FirstOrDefault(peer => CharacterName(peer) == record.Owner) ?? p;
-            foreach (var item in record.Items)
+            // Claim one record at a time. If retirement interrupts it, the unplaced suffix is re-persisted under a fresh
+            // key so the replacement module places the rest exactly once.
+            if (!instance.ContentState.TryRemove(key, out _)) continue;
+            if (live.Retired)
             {
-                var ground = new WorldItemObject(live.X, live.Y, item);
-                uint id = instance.Ground.Add(ground, target, shared: false);
-                if (id == 0 || target.Closed || target.LeavingArea || !ReferenceEquals(target.Instance, instance)
-                    || !GameEvents.AllowsLoot(target)) continue;
-                try { await SendGroundItem(target, id, ground, "Ultimatum earned reward", justDropped: true); }
-                catch (Exception e) { Console.WriteLine($"[ultimatum] reconciled reward notification failed: {e.Message}"); }
+                RequeuePendingWithdrawal(instance, record, 0);
+                return;
+            }
+            var target = string.Equals(record.Owner, CharacterName(p), StringComparison.Ordinal) ? p
+                : instance.PlayersSnapshot.FirstOrDefault(peer => string.Equals(CharacterName(peer), record.Owner, StringComparison.Ordinal)) ?? p;
+            int placed = 0;
+            try
+            {
+                for (; placed < record.Items.Length; placed++)
+                {
+                    if (live.Retired)
+                    {
+                        RequeuePendingWithdrawal(instance, record, placed);
+                        return;
+                    }
+                    var item = record.Items[placed];
+                    var ground = new WorldItemObject(live.X, live.Y, item);
+                    uint id = instance.Ground.Add(ground, target, shared: false);
+                    if (id == 0 || target.Closed || target.LeavingArea || !ReferenceEquals(target.Instance, instance)
+                        || !GameEvents.AllowsLoot(target)) continue;
+                    try { await SendGroundItem(target, id, ground, "Ultimatum earned reward", justDropped: true); }
+                    catch (Exception e) { Console.WriteLine($"[ultimatum] reconciled reward notification failed: {e.Message}"); }
+                }
+            }
+            catch
+            {
+                RequeuePendingWithdrawal(instance, record, placed);
+                throw;
             }
         }
     }
@@ -280,28 +269,27 @@ public sealed partial class UltimatumModule
         {
             drop.AddPlacing(drops =>
             {
-                if (stopped || live.Retired)
+                bool Handoff()
                 {
-                    // The registered callback outlived its module/live state: hand its items to the current live for
-                    // this instance or persist them for restore, and never leave them as a corpse duplicate.
+                    // The registered callback outlived its module/live state: persist its items under a unique key for
+                    // this instance's next module to apply, and never leave them as a corpse duplicate.
                     var pendingItems = drops.Count > 0 ? drops.Select(d => d.Item).ToArray() : [];
                     if ((live.Home ?? p.Instance) is { } ownerInstance)
-                    {
-                        var current = CurrentLiveFor(ownerInstance);
-                        if (current is not null && !ReferenceEquals(current, live))
-                        {
-                            if (ApplyDeferredDrop(current, dropId, pendingItems, p, out bool releaseLate) && releaseLate)
-                                _ = ReleaseLateFinalLootAsync(p, current);
-                        }
-                        else QueueDeferredDrop(ownerInstance, dropId, pendingItems);
-                    }
+                        QueueDeferredDrop(ownerInstance, dropId, pendingItems);
                     drops.Clear();
-                    return;
+                    return true;
                 }
-                bool accepted = false, finalHit = false, lateHit = false, forfeited = false, scheduleLate = false;
+                if (stopped || live.Retired) { Handoff(); return; }
+                bool accepted = false, finalHit = false, lateHit = false, forfeited = false, scheduleLate = false, retiredHere = false;
                 int added = 0;
                 lock (live.Checkpoint)
                 {
+                    if (stopped || live.Retired)
+                    {
+                        retiredHere = true;
+                    }
+                    else
+                    {
                     lock (live.HeldLoot)
                     {
                         if (live.FinalLootSettled.Contains(dropId))
@@ -362,7 +350,7 @@ public sealed partial class UltimatumModule
                     }
                     else
                     {
-                        // Snapshot rejected (retired): undo the held copy and leave the ordinary drops where they are.
+                        // Snapshot rejected (retired): undo the held copy and route the drops to the durable handoff.
                         lock (live.HeldLoot)
                         {
                             if (lateHit) live.PendingPayout.RemoveRange(live.PendingPayout.Count - added, added);
@@ -380,8 +368,11 @@ public sealed partial class UltimatumModule
                             SetFinalLootProducer(live, p);
                             live.FinalLootDeadline = AreaTime(p) + FinalLootGraceSeconds;
                         }
+                        retiredHere = true;
+                    }
                     }
                 }
+                if (retiredHere) { Handoff(); return; }
                 if (scheduleLate) _ = ReleaseLateFinalLootAsync(p, live);
             });
         }

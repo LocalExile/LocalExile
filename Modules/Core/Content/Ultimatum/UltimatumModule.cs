@@ -306,7 +306,6 @@ public sealed partial class UltimatumModule : IModule
             if (saved.Run.SettledFinalLoot is { Length: > 0 } settled)
                 foreach (uint id in settled) live.FinalLootSettled.Add(id);
             RestorePendingWithdrawalParties(instance, live);
-            RegisterActiveLive(instance, live);
             return live;
         });
     }
@@ -457,7 +456,6 @@ public sealed partial class UltimatumModule : IModule
         var saved = new Kept(owner, at.X, at.Y, area.Level, encounter.Row, 0,
             CharacterSaves.ToSaved(preview), run.Save());
         var live = runs.GetValue(p.Instance, _ => new(saved, run, p.Instance));
-        if (ReferenceEquals(live.Run, run)) RegisterActiveLive(p.Instance, live);
         Keep(p, live);
         module.Log($"Ultimatum placed at ({live.X}, {live.Y}) in {p.Layout.Id}, owner={live.Owner}");
         await Task.CompletedTask;
@@ -867,26 +865,36 @@ public sealed partial class UltimatumModule : IModule
             rewards = [.. savedRewards.Select(saved => CharacterSaves.FromSaved(saved, ItemsFor(p)))];
         }
         // Persist the withdrawal and its recoverable ground batch before any hook in Ground.Add can retire/reload
-        // this encounter. The old task still completes placement; a later restore reconciles an orphaned record.
+        // this encounter. Claiming the unique key before placing stops a replacement module from replaying the same
+        // items; if retirement interrupts the loop, only the unplaced suffix is re-persisted under a fresh key.
         string? withdrawalId = rewards.Count > 0 ? AddPendingWithdrawal(instance, owner, rewards) : null;
         if (!Keep(p, live))
         {
             if (withdrawalId is not null) RemovePendingWithdrawal(instance, withdrawalId);
             return null;
         }
+        if (withdrawalId is not null) RemovePendingWithdrawal(instance, withdrawalId);
         var created = new List<(uint Id, WorldItemObject Ground)>();
+        int processed = 0;
         try
         {
-            foreach (var item in rewards)
+            for (; processed < rewards.Count; processed++)
             {
+                if (live.Retired)
+                {
+                    if (processed < rewards.Count) AddPendingWithdrawal(instance, owner, rewards.GetRange(processed, rewards.Count - processed));
+                    return created;
+                }
+                var item = rewards[processed];
                 var ground = new WorldItemObject(live.X, live.Y, item);
                 uint id = instance.Ground.Add(ground, p, shared: false);
                 if (id != 0) created.Add((id, ground));
             }
         }
-        finally
+        catch
         {
-            if (withdrawalId is not null) RemovePendingWithdrawal(instance, withdrawalId);
+            if (processed < rewards.Count) AddPendingWithdrawal(instance, owner, rewards.GetRange(processed, rewards.Count - processed));
+            throw;
         }
         return created;
     }
