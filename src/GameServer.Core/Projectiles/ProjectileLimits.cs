@@ -9,17 +9,19 @@ public static class ProjectileLimits
     public const long Duration = 3600 * ProjectileRuntime.QuantaPerSecond;
 
     /// <summary>Whether the profile can be released (<see cref="ProjectileRuntime.IsValid"/>) and it and the projectiles it
-    /// emits stay within the limits.</summary>
-    public static bool Allows(ProjectileProfile p) => ProjectileRuntime.IsValid(p) && Within(p, 0) && FlightsOf(p) <= Flights;
+    /// emits stay within the limits. Forks and flights may be as many as <paramref name="own"/>'s, the game's profile it was
+    /// made from: a build can stack more of them.</summary>
+    public static bool Allows(ProjectileProfile p, ProjectileProfile own) => ProjectileRuntime.IsValid(p)
+        && Within(p, Math.Max(Forks, own.Fork), 0) && FlightsOf(p) <= Math.Max(Flights, FlightsOf(own));
 
-    static bool Within(ProjectileProfile p, int depth) => depth <= Nesting
+    static bool Within(ProjectileProfile p, int forks, int depth) => depth <= Nesting
         && p.Id is not null && Rule(p.HitRule) && Rule(p.ReturnHitRule)
         && Speed(p.Speed) && Speed(p.Speed * p.ReturnSpeedMultiplier) && Size(p.Acceleration)
         && Far(p.Range) && Far(p.Radius) && Far(p.ChainRange) && Far(p.SplitRange) && Far(p.ReturnOvershoot) && Far(p.LegLeash)
         && Far(p.ForkAfterDistance) && Far(p.PierceAllNearbyDistance) && Far(p.GroundBounceDistance) && Far(p.AimSpreadDistance)
         && Size(p.SpreadRadians) && Size(p.ForkAngleRadians) && Size(p.ArcHeight) && p.ContactCells is null or <= (int)Distance
         && p.Lifetime <= Duration && p.SequentialDelay <= Duration && (p.WanderInterval <= 0 || Repeats(p.WanderInterval))
-        && p.Fork <= Forks && p.Split <= Count && p.Chain <= Count && p.TerrainBounces <= Count && p.GroundChains <= Count
+        && p.Fork <= forks && p.Split <= Count && p.Chain <= Count && p.TerrainBounces <= Count && p.GroundChains <= Count
         && p.ZigZags <= Count
         && (p.NativeVolley is not { } volley || Size(volley.Width) && volley.Angles?.All(Size) != false)
         && (p.ParallelOrigins is not { } origins || Size(origins.Lateral) && Size(origins.Forward))
@@ -29,11 +31,11 @@ public static class ProjectileLimits
         && (p.ContactTargets is not { } targets || targets.Count <= Count && Far(targets.Radius))
         && (p.Pulse is not { } pulse || Repeats(pulse.Interval) && Far(pulse.Radius) && Rule(pulse.HitRule))
         && (p.Steering is not { } steering || Repeats(steering.TurnInterval) && steering.TargetInterval <= Duration)
-        && Emission(p.EndEmission, depth) && Emission(p.TravelEmission, depth);
+        && Emission(p.EndEmission, forks, depth) && Emission(p.TravelEmission, forks, depth);
 
-    static bool Emission(ProjectileEmissionRecipe? e, int depth) => e is null
+    static bool Emission(ProjectileEmissionRecipe? e, int forks, int depth) => e is null
         || (e.Interval <= 0 || Repeats(e.Interval)) && e.Delay is >= 0 and <= Duration && e.LaunchWindow is >= 0 and <= Duration
-            && e.Waves?.All(w => w.Delay is >= 0 and <= Duration && w.Count is > 0 and <= Count) != false && Within(e.Child, depth + 1);
+            && e.Waves?.All(w => w.Delay is >= 0 and <= Duration && w.Count is > 0 and <= Count) != false && Within(e.Child, forks, depth + 1);
 
     static bool Area(ProjectileAreaRecipe? a) => a is null || Far(a.Radius) && a.Count is >= 0 and <= Count && a.Delay <= Duration
         && a.Interval <= Duration && a.PlacementAttempts <= Count && Far(a.Offset) && Far(a.MinimumOffset) && Size(a.Multiplier);
@@ -49,9 +51,17 @@ public static class ProjectileLimits
 
     static bool Size(double value) => Math.Abs(value) <= MaximumSpeed;
 
-    // The flights one release can become when every projectile forks and splits all it can and emits its children.
+    // The flights one release can become when every projectile forks and splits all it can and emits its children: at its
+    // end, and also at every contact it goes on from, or at each interval of its lifetime.
     static double FlightsOf(ProjectileProfile p) => p.Count * Math.Pow(2, Math.Max(0, p.Fork)) * (1 + Math.Max(0, p.Split))
-        * (1 + Children(p.EndEmission) + Children(p.TravelEmission));
+        * (1 + Children(p.EndEmission) * (p.EndEmission?.EmitOnContinueContact == true ? 1 + Contacts(p) : 1)
+            + Children(p.TravelEmission) * Groups(p));
+
+    static double Contacts(ProjectileProfile p) => (p.Pierce < 0 || p.PierceAllAfterFork || p.PierceAllAfterChain || p.PierceAllOnReturn
+        || p.PierceAllNearbyDistance > 0 ? Count : p.Pierce) + (double)Math.Max(0, p.Chain) + Math.Max(0, p.TerrainBounces);
+
+    static double Groups(ProjectileProfile p) => p.TravelEmission is { Interval: > 0 } e
+        ? Math.Min(Math.Max(1, e.TravelGroups ?? int.MaxValue), p.Lifetime / e.Interval) : 0;
 
     static double Children(ProjectileEmissionRecipe? e) => e is null ? 0
         : e.Waves is { } waves ? waves.Sum(w => FlightsOf(e.Child with { Count = w.Count })) : FlightsOf(e.Child);

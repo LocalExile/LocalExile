@@ -402,7 +402,7 @@ public static class GatewayProjectileSkillProfiles
         {
             if (hook(effect, p, get) is { } changed)
             {
-                if (ReferenceEquals(changed, p) || ProjectileLimits.Allows(changed)) return changed;
+                if (ReferenceEquals(changed, p) || ProjectileLimits.Allows(changed, p)) return changed;
                 error = $"it returned a profile outside ProjectileLimits (count {changed.Count}, speed {changed.Speed}, range {changed.Range})";
             }
         }
