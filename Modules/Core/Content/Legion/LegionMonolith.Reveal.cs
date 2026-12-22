@@ -26,7 +26,9 @@ static partial class LegionMonolith
         LegionStasis.Member[] army;
         lock (e)
         {
+            if (e.Phase != Phase.Running) return;
             e.RevealStarted = true;
+            e.ShatterPending = false;
             army = e.Army is { Count: > 0 } a ? [.. a] : [];
         }
         double now = global::Game.AreaTime(player);
@@ -49,7 +51,8 @@ static partial class LegionMonolith
         var instance = player.Instance;
         if (InArea(player, e.Id))
         {
-            await ShowPulse(player, e, pulse);
+            try { await ShowPulse(player, e, pulse); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
             // Remove the shatter pulse once its clip finishes so late joiners mid-encounter do not replay the shatter wave.
             global::Game.SendAfter(player, PulseSeconds + 0.5, async () =>
             {
@@ -74,7 +77,11 @@ static partial class LegionMonolith
                 await RevealMembers(module, runner, e, members);
                 module.Log($"reveal step {k} at +{(global::Game.AreaTime(runner) - now):0.00}s: {members.Count} members");
             }
-            if (delay <= 0) await Run();
+            if (delay <= 0)
+            {
+                try { await Run(); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+            }
             else global::Game.SendAfter(player, delay, Run);   // seconds of the area's time, rounded up to whole 33 ms frames
         }
         module.Log($"army reveal: {distances.Count} members in {steps.Count} steps over {PulseSeconds} s, pulse scale {scale:0.00} (farthest {farthest:0.0} cells)");
@@ -153,6 +160,12 @@ static partial class LegionMonolith
 
     static Task SendRules(Player to, byte[]? message, string what) => message is null ? Task.CompletedTask : PlayerOf(to).Send(message, what);
 
+    static async Task TrySendMember(Player member, Func<Player, Task> send)
+    {
+        try { await send(member); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+    }
+
     /// <summary>Sends the Timeless Conflict alert gauge (0x0164 kind 6) once when the integer gauge changed.
     /// Breakouts only mark the encounter dirty; Tick and phase boundaries call this to coalesce frame updates.</summary>
     static async Task SendAlertGauge(Player player, Encounter e)
@@ -169,7 +182,7 @@ static partial class LegionMonolith
         }
         float ratio = max > 0 ? Math.Clamp((float)gauge / max, 0f, 1f) : 0f;
         foreach (var member in Members(player))
-            await PlayerOf(member).Send(InstanceLegion.AlertGauge(ratio), $"0x0164 Legion alert gauge {gauge}/{max}");
+            await TrySendMember(member, m => PlayerOf(m).Send(InstanceLegion.AlertGauge(ratio), $"0x0164 Legion alert gauge {gauge}/{max}"));
     }
 
     /// <summary>A player who enters while the encounter has not finished: the ruleset (0x1f), mode 0, activated (mode 1),

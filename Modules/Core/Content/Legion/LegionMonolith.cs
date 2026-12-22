@@ -88,6 +88,10 @@ static partial class LegionMonolith
         public double? SpawnAxis = saved.SpawnAxis;
         /// <summary>True once RevealArmy has started revealing the army (not saved); prevents premature Standing reveals during step-1 drain.</summary>
         public bool RevealStarted;
+        /// <summary>True from Phase.Charging -> Phase.Running until RevealArmy starts or the encounter leaves Phase.Running (not saved).</summary>
+        public bool ShatterPending;
+        /// <summary>True while step 1 (drain + shatter + RevealArmy) is running so concurrent ticks cannot overlap it (not saved).</summary>
+        public bool Shattering;
         public bool GeneralLinked;
         /// <summary>True while Finish/ReleaseArmy wakes broken members and spawns chests: Frozen waits for it (not saved).</summary>
         public bool Releasing;
@@ -694,6 +698,8 @@ static partial class LegionMonolith
             e.SpawnComplete = false;
             e.SpawnCursor = 0;
             e.RevealStarted = false;
+            e.ShatterPending = false;
+            e.Shattering = false;
             e.GeneralLinked = false;
             Keep(player, e);
         }
@@ -744,6 +750,8 @@ static partial class LegionMonolith
                     if (e.Phase == Phase.Charging && now >= e.ChargeEnd)
                     {
                         e.Phase = Phase.Running;
+                        e.ShatterPending = true;
+                        e.Shattering = true;
                         e.StageAt = now;
                         e.RuleActivated = true;
                         e.RuleStage = 1;
@@ -758,6 +766,7 @@ static partial class LegionMonolith
                     {
                         e.Phase = Phase.Frozen;
                         e.RevealStarted = false;
+                        e.ShatterPending = false;
                         e.Releasing = true;
                         e.StageAt = now;
                         e.RuleStage = 1;
@@ -765,6 +774,13 @@ static partial class LegionMonolith
                         pulse = e.Pulse;
                         step = 2;
                         Keep(player, e);
+                    }
+                    else if (e.Phase == Phase.Running && e.ShatterPending && !e.Shattering)
+                    {
+                        e.Shattering = true;
+                        pulse = player.TakeObjectId();
+                        flashLight = e.FlashLight;
+                        step = 1;
                     }
                     else if (e.Phase == Phase.Frozen && !e.Releasing && now - e.StageAt >= BattleAfterFreezeSeconds)
                     {
@@ -824,33 +840,45 @@ static partial class LegionMonolith
             if (step == 1)
             {
                 var inst = player.Instance;
-                // Drain any remaining time-sliced stasis spawns before revealing if the clock jumped past ChargeEnd.
-                await DrainPendingArmy(module, player, e, runEarlyEnd: false);
-                if (!module.Lifetime.IsActive) return;
-                var live = ResolveRunner(player, inst);
-                if (live is null) return;
-                if (LegionData.Current.EnvWorld != 0)
-                    await BroadcastEnvironments(live, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
-                foreach (var member in Members(live))
+                try
                 {
-                    await SendRules(member, LegionRules.State(e.Id, 1, 1), "0x02c9 LegionRules state (1,1)");
-                    await SendRules(member, LegionRules.Activated(e.Id), "0x02c9 LegionRules mode 1 (activated)");
-                }
-                await ToAll(live, e, StatesOf(Phase.Running, e), "obelisk=2, shattered=1");
-                if (flashLight != 0 && FlashLightAnimatedIndex >= 0 && InArea(live, flashLight))
-                    await LegionOutput.ToArea(live, p => global::Game.SendWorldRecord(PlayerOf(p), flashLight,
-                        InstanceEntities.ComponentUpdate(flashLight, (byte)FlashLightAnimatedIndex, [0]), $"0x02bc LegionFlashLight 0x{flashLight:x} Animated 00"));
-                if (!e.AlertMode)
-                {
-                    double left = Math.Max(1, e.EndsAt - global::Game.AreaTime(live));
+                    // Drain any remaining time-sliced stasis spawns before revealing if the clock jumped past ChargeEnd.
+                    await DrainPendingArmy(module, player, e, runEarlyEnd: false);
+                    if (!module.Lifetime.IsActive) return;
+                    var live = ResolveRunner(player, inst);
+                    if (live is null) return;
+                    lock (e)
+                    {
+                        if (e.Phase != Phase.Running || !e.ShatterPending) return;
+                    }
+                    if (LegionData.Current.EnvWorld != 0)
+                        await BroadcastEnvironments(live, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
                     foreach (var member in Members(live))
-                        await PlayerOf(member).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Legion, SecondsShown(left)), $"0x0163 mission timer Legion: {left:0.0} s (at the shatter)");
+                    {
+                        await TrySendMember(member, m => SendRules(m, LegionRules.State(e.Id, 1, 1), "0x02c9 LegionRules state (1,1)"));
+                        await TrySendMember(member, m => SendRules(m, LegionRules.Activated(e.Id), "0x02c9 LegionRules mode 1 (activated)"));
+                    }
+                    await ToAll(live, e, StatesOf(Phase.Running, e), "obelisk=2, shattered=1");
+                    if (flashLight != 0 && FlashLightAnimatedIndex >= 0 && InArea(live, flashLight))
+                        await LegionOutput.ToArea(live, p => global::Game.SendWorldRecord(PlayerOf(p), flashLight,
+                            InstanceEntities.ComponentUpdate(flashLight, (byte)FlashLightAnimatedIndex, [0]), $"0x02bc LegionFlashLight 0x{flashLight:x} Animated 00"));
+                    if (!e.AlertMode)
+                    {
+                        double left = Math.Max(1, e.EndsAt - global::Game.AreaTime(live));
+                        foreach (var member in Members(live))
+                            await TrySendMember(member, m => PlayerOf(m).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Legion, SecondsShown(left)), $"0x0163 mission timer Legion: {left:0.0} s (at the shatter)"));
+                    }
+                    else await SendAlertGauge(live, e);
+                    await RevealArmy(module, live, e, pulse);   // the pulse and the reveal start at the same instant
+                    foreach (var member in Members(live))
+                        await TrySendMember(member, m => SendRules(m, LegionRules.State(e.Id, 1, 2), "0x02c9 LegionRules state (1,2)"));
+                    await EarlyEnd(module, live, e);   // a break-out during the charge could not end it yet
                 }
-                else await SendAlertGauge(live, e);
-                await RevealArmy(module, live, e, pulse);   // the pulse and the reveal start at the same instant
-                foreach (var member in Members(live))
-                    await SendRules(member, LegionRules.State(e.Id, 1, 2), "0x02c9 LegionRules state (1,2)");
-                await EarlyEnd(module, live, e);   // a break-out during the charge could not end it yet
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                finally
+                {
+                    lock (e) e.Shattering = false;
+                }
             }
             else if (step == 2)
             {
@@ -997,6 +1025,7 @@ static partial class LegionMonolith
             if (plainBroken * 10 < plain * 9) return;
             e.Phase = Phase.Frozen;
             e.RevealStarted = false;
+            e.ShatterPending = false;
             e.Releasing = true;
             e.StageAt = global::Game.AreaTime(player);
             e.RuleStage = 1;
