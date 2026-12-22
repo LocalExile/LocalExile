@@ -86,6 +86,7 @@ static partial class LegionMonolith
     static async Task RevealMembers(IModuleContext module, Player player, Encounter e, IReadOnlyList<LegionStasis.Member> members, bool keep = true)
     {
         if (player.Instance is null) return;
+        lock (e) { if (e.Phase != Phase.Running) return; }
         var done = new List<(LegionStasis.Member Member, StateMachineData? States, int StateComponent)>(members.Count);
         List<string?>? intros = null;
         foreach (var m in members)

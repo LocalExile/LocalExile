@@ -429,6 +429,7 @@ static class LegionStasis
                 if (active is null || active.Closed || active.LeavingArea || active.Connection.WorldOutput.Closed) return false;
                 var hidden = new global::Game.HiddenMonsterBatch(active);
                 int target = maxCount == int.MaxValue ? queue.Count : Math.Min(queue.Count, cursor + maxCount);
+                int failovers = 0;
                 while (cursor < target && !Volatile.Read(ref stopped))
                 {
                     if (!module.Lifetime.IsActive) return false;
@@ -440,8 +441,36 @@ static class LegionStasis
                         hidden = new global::Game.HiddenMonsterBatch(active);
                     }
                     var entry = queue[cursor];
-                    bool advanced = await SpawnOne(active, hidden, entry, cursor);
-                    if (!advanced) return Volatile.Read(ref stopped) && Volatile.Read(ref completed);
+                    bool advanced;
+                    try
+                    {
+                        advanced = await SpawnOne(active, hidden, entry, cursor);
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                    {
+                        if (!Volatile.Read(ref stopped) && module.Lifetime.IsActive && global::Game.CurrentGameWork
+                            && failovers++ < 16
+                            && ResolvePeer(resolveRunner, active) is { } next)
+                        {
+                            active = next;
+                            hidden = new global::Game.HiddenMonsterBatch(active);
+                            continue;
+                        }
+                        throw;
+                    }
+                    if (!advanced)
+                    {
+                        if (!Volatile.Read(ref stopped) && module.Lifetime.IsActive && global::Game.CurrentGameWork
+                            && (active.Closed || active.LeavingArea || active.Connection.WorldOutput.Closed)
+                            && failovers++ < 16
+                            && ResolvePeer(resolveRunner, active) is { } next)
+                        {
+                            active = next;
+                            hidden = new global::Game.HiddenMonsterBatch(active);
+                            continue;
+                        }
+                        return Volatile.Read(ref stopped) && Volatile.Read(ref completed);
+                    }
                 }
                 if (Volatile.Read(ref stopped) || cursor >= queue.Count)
                 {
@@ -459,6 +488,21 @@ static class LegionStasis
             {
                 gate.Release();
             }
+        }
+
+        static Player? ResolvePeer(Func<Player?> resolveRunner, Player failed)
+        {
+            var next = resolveRunner();
+            if (next is not null && !ReferenceEquals(next, failed)
+                && !next.Closed && !next.LeavingArea && !next.Connection.WorldOutput.Closed)
+                return next;
+            if (failed.Instance is { } inst)
+                foreach (var p in inst.PlayersExcept(0))
+                    if (!ReferenceEquals(p, failed)
+                        && !p.Closed && !p.LeavingArea && !p.Connection.WorldOutput.Closed
+                        && ReferenceEquals(p.Instance, inst))
+                        return p;
+            return null;
         }
 
         void AdvanceCursor(int next)

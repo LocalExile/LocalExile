@@ -757,6 +757,7 @@ static partial class LegionMonolith
                     else if (e.Phase == Phase.Running && now >= e.EndsAt)
                     {
                         e.Phase = Phase.Frozen;
+                        e.RevealStarted = false;
                         e.Releasing = true;
                         e.StageAt = now;
                         e.RuleStage = 1;
@@ -822,30 +823,34 @@ static partial class LegionMonolith
                 await ContinueArmySpawn(module, player, e);
             if (step == 1)
             {
+                var inst = player.Instance;
                 // Drain any remaining time-sliced stasis spawns before revealing if the clock jumped past ChargeEnd.
                 await DrainPendingArmy(module, player, e, runEarlyEnd: false);
+                if (!module.Lifetime.IsActive) return;
+                var live = ResolveRunner(player, inst);
+                if (live is null) return;
                 if (LegionData.Current.EnvWorld != 0)
-                    await BroadcastEnvironments(player, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
-                foreach (var member in Members(player))
+                    await BroadcastEnvironments(live, "world", [(LegionData.Current.EnvWorld, 0.5f)]);
+                foreach (var member in Members(live))
                 {
                     await SendRules(member, LegionRules.State(e.Id, 1, 1), "0x02c9 LegionRules state (1,1)");
                     await SendRules(member, LegionRules.Activated(e.Id), "0x02c9 LegionRules mode 1 (activated)");
                 }
-                await ToAll(player, e, StatesOf(Phase.Running, e), "obelisk=2, shattered=1");
-                if (flashLight != 0 && FlashLightAnimatedIndex >= 0 && InArea(player, flashLight))
-                    await LegionOutput.ToArea(player, p => global::Game.SendWorldRecord(PlayerOf(p), flashLight,
+                await ToAll(live, e, StatesOf(Phase.Running, e), "obelisk=2, shattered=1");
+                if (flashLight != 0 && FlashLightAnimatedIndex >= 0 && InArea(live, flashLight))
+                    await LegionOutput.ToArea(live, p => global::Game.SendWorldRecord(PlayerOf(p), flashLight,
                         InstanceEntities.ComponentUpdate(flashLight, (byte)FlashLightAnimatedIndex, [0]), $"0x02bc LegionFlashLight 0x{flashLight:x} Animated 00"));
                 if (!e.AlertMode)
                 {
-                    double left = Math.Max(1, e.EndsAt - global::Game.AreaTime(player));
-                    foreach (var member in Members(player))
+                    double left = Math.Max(1, e.EndsAt - global::Game.AreaTime(live));
+                    foreach (var member in Members(live))
                         await PlayerOf(member).Send(InstanceTimers.MissionTimer(InstanceTimers.MissionTimerType.Legion, SecondsShown(left)), $"0x0163 mission timer Legion: {left:0.0} s (at the shatter)");
                 }
-                else await SendAlertGauge(player, e);
-                await RevealArmy(module, player, e, pulse);   // the pulse and the reveal start at the same instant
-                foreach (var member in Members(player))
+                else await SendAlertGauge(live, e);
+                await RevealArmy(module, live, e, pulse);   // the pulse and the reveal start at the same instant
+                foreach (var member in Members(live))
                     await SendRules(member, LegionRules.State(e.Id, 1, 2), "0x02c9 LegionRules state (1,2)");
-                await EarlyEnd(module, player, e);   // a break-out during the charge could not end it yet
+                await EarlyEnd(module, live, e);   // a break-out during the charge could not end it yet
             }
             else if (step == 2)
             {
@@ -991,6 +996,7 @@ static partial class LegionMonolith
             }
             if (plainBroken * 10 < plain * 9) return;
             e.Phase = Phase.Frozen;
+            e.RevealStarted = false;
             e.Releasing = true;
             e.StageAt = global::Game.AreaTime(player);
             e.RuleStage = 1;
@@ -1052,7 +1058,7 @@ static partial class LegionMonolith
         async Task Standing(Player runner, LegionStasis.Member m)
         {
             bool reveal;
-            lock (e) reveal = e.RevealStarted;
+            lock (e) reveal = e.RevealStarted && e.Phase == Phase.Running;
             if (reveal) await RevealMembers(module, runner, e, [m], keep: false);
         }
         stagedRef = LegionStasis.PrepareSpawn(module, player, plan, e.X, e.Y, e.Level, Keeps, Standing,
@@ -1187,31 +1193,41 @@ static partial class LegionMonolith
         lock (e) staged = e.PendingSpawn;
         if (staged is null) return;
         var inst = player.Instance;
-        bool done;
-        try
+        var active = ResolveRunner(player, inst) ?? player;
+        bool done = false;
+        for (int attempt = 0; attempt < 4; attempt++)
         {
-            using (global::Game.HoldMonstersRemaining(player))
-                done = await staged.SpawnBatch(() => ResolveRunner(player, inst), int.MaxValue,
-                    waitForInFlight: true, frame: -1);
-        }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
-        {
-            if (!module.Lifetime.IsActive) return;
-            var fallback = ResolveRunner(player, inst);
-            lock (e)
+            try
             {
-                e.SpawnCursor = staged.Cursor;
-                if (fallback is not null) Keep(fallback, e, flush: true);
+                using (global::Game.HoldMonstersRemaining(active))
+                    done = await staged.SpawnBatch(() => ResolveRunner(active, inst), int.MaxValue,
+                        waitForInFlight: true, frame: -1);
+                break;
             }
-            return;
-        }
-        catch
-        {
-            lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
-            throw;
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                if (!module.Lifetime.IsActive) return;
+                var next = ResolveRunner(active, inst, exclude: active);
+                if (next is not null && attempt + 1 < 4)
+                {
+                    active = next;
+                    continue;
+                }
+                lock (e)
+                {
+                    e.SpawnCursor = staged.Cursor;
+                    if (next is not null) Keep(next, e, flush: true);
+                }
+                return;
+            }
+            catch
+            {
+                lock (e) { e.PendingSpawn = null; e.Spawning = false; e.SpawnComplete = true; }
+                throw;
+            }
         }
         if (!module.Lifetime.IsActive) return;
-        var live = ResolveRunner(player, inst) ?? player;
+        var live = ResolveRunner(active, inst) ?? active;
         lock (e) e.SpawnCursor = staged.Cursor;
         await LinkGeneralIfPresent(live, e);
         if (!module.Lifetime.IsActive) return;
