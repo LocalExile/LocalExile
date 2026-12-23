@@ -1740,7 +1740,6 @@ public sealed class BreachHive
 
     async Task SucceedDefense(Player runner, List<Player> members, HiveState hive, BreachAtlas atlas)
     {
-        uint capturedAilithId = hive.AilithId;
         await RemoveAilithNpc(members, hive);
         // Ensure wild Ailith exists BEFORE FortExplodeSuccess so 0x01c7 targets a live non-zero entity ID on every client.
         var wildIds = new Dictionary<uint, uint>(members.Count);
@@ -1791,7 +1790,7 @@ public sealed class BreachHive
             "Breach Hive portal close_01");
         await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombSucceedSound), "0x01c9 BreachBombSucceed");
         await EmitAilithVoiceAsync(members, wildIds,
-            AilithExplodeSuccessVoices, "FortExplodeSuccess", fallbackObjectId: capturedAilithId);
+            AilithExplodeSuccessVoices, "FortExplodeSuccess", fallbackObjectId: hive.StabiliserId);
         await SendHiveRulesetUpdate(members, hive);
 
         // Unlock Monastery flags BEFORE spawning MonasteryPortal so the portal is usable immediately.

@@ -158,7 +158,7 @@ public static class BreachHiveblood
     {
         if (rawAmount <= 0) return 0;
         int incPct = AreaLeagueStats(player).GetValueOrDefault(Stat.BrequelResourceGainedPlusPct);
-        int scaled = Math.Max(1, (int)Math.Round(rawAmount * Math.Max(0.1, (100 + incPct) / 100.0)));
+        long scaled = Math.Max(1L, (long)Math.Round(rawAmount * Math.Max(0.1, (100L + incPct) / 100.0)));
         int cap = Capacity(player);
         int added = 0;
         bool hitCap = false;
@@ -166,10 +166,11 @@ public static class BreachHiveblood
 
         Mutate(player, state =>
         {
-            int before = Math.Max(0, state.Balance);
-            int next = Math.Min(cap, before + scaled);
-            added = next - before;
-            hitCap = before < cap && before + scaled >= cap;   // once, when this award reaches the cap
+            long before = Math.Max(0, state.Balance);
+            long total = before + scaled;
+            int next = (int)Math.Min(cap, total);
+            added = next - (int)before;
+            hitCap = before < cap && total >= cap;   // once, when this award reaches the cap
             int warnThreshold = (int)(cap * 0.9);
             int resetThreshold = (int)(cap * 0.8);
             bool stateDirty = false;

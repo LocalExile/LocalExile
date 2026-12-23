@@ -538,41 +538,57 @@ public sealed partial class DelveModule
             var pObj = new QuestObject(at.X, at.Y, pInfo.Components, rotation, Model: pInfo.AnimatedModel) { TransitionState = 1 };
             var pBlob = pObj.Blob();
             uint portalTypeHash = InstanceEntities.ObjectTypeHash(DelveMinerPortalType);
-            await global::Game.SendToAreaMembers(
-                InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
-                m => global::Game.SendWorldCreate(PlayerOf(m), portalId,
-                    InstanceEntities.CreateObject(portalId, portalTypeHash, pBlob),
-                    $"0x02bb DelveMinerPortal 0x{portalId:x} at ({at.X}, {at.Y})"));
+            var createdFor = new HashSet<Player>();
+            foreach (var m in InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).ToList())
+            {
+                var prevView = Program.ViewOf.Value;
+                Program.ViewOf.Value = m;
+                try
+                {
+                    if (await global::Game.SendWorldCreate(PlayerOf(m), portalId,
+                            InstanceEntities.CreateObject(portalId, portalTypeHash, pBlob),
+                            $"0x02bb DelveMinerPortal 0x{portalId:x} at ({at.X}, {at.Y})"))
+                        createdFor.Add(m);
+                }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                finally { Program.ViewOf.Value = prevView; }
+            }
             int transIdx = -1;
             for (int i = 0; i < pInfo.Components.Count; i++)
                 if (pInfo.Components[i] == "Transitionable") { transIdx = i; break; }
-            if (transIdx >= 0)
+            if (transIdx >= 0 && createdFor.Count > 0)
             {
                 var capturedInstance = instance;
-                Player? LivePeer() =>
-                    InGame.Keys.FirstOrDefault(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed);
+                IEnumerable<Player> LivePortalPeers() =>
+                    createdFor.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed);
+                Player? LivePortalPeer() => LivePortalPeers().FirstOrDefault();
+                async Task SendPortalToCreatedPeers(Func<Player, Task> send)
+                {
+                    foreach (var m in LivePortalPeers().ToList())
+                    {
+                        var prevView = Program.ViewOf.Value;
+                        Program.ViewOf.Value = m;
+                        try { await send(m); }
+                        catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                        finally { Program.ViewOf.Value = prevView; }
+                    }
+                }
                 SendAfter(player, 0.25, async () =>
                 {
-                    if (LivePeer() is not { } live) return;
-                    await global::Game.SendToAreaMembers(
-                        InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
-                        m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
-                            InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 2),
-                            $"DelveMinerPortal 0x{portalId:x} state 2"));
+                    if (LivePortalPeer() is not { } live) return;
+                    await SendPortalToCreatedPeers(m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
+                        InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 2),
+                        $"DelveMinerPortal 0x{portalId:x} state 2"));
                     SendAfter(live, 2.5, async () =>
                     {
-                        if (LivePeer() is not { } liveClose) return;
-                        await global::Game.SendToAreaMembers(
-                            InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
-                            m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
-                                InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 3),
-                                $"DelveMinerPortal 0x{portalId:x} state 3"));
+                        if (LivePortalPeer() is not { } liveClose) return;
+                        await SendPortalToCreatedPeers(m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
+                            InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 3),
+                            $"DelveMinerPortal 0x{portalId:x} state 3"));
                         SendAfter(liveClose, 0.8, async () =>
                         {
-                            if (LivePeer() is null) return;
-                            await global::Game.SendToAreaMembers(
-                                InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
-                                m => global::Game.SendWorldRemoval(PlayerOf(m), portalId, null));
+                            if (LivePortalPeer() is null) return;
+                            await SendPortalToCreatedPeers(m => global::Game.SendWorldRemoval(PlayerOf(m), portalId, null));
                         });
                     });
                 });

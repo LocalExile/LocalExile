@@ -847,6 +847,12 @@ public static partial class BreachGenesisTree
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, int[]> LastEarnedPoints = new();
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> MilestoneGates = new();
 
+    internal static void Clear()
+    {
+        LastEarnedPoints.Clear();
+        MilestoneGates.Clear();
+    }
+
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {

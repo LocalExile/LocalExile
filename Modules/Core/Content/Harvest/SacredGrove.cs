@@ -39,8 +39,14 @@ public static class SacredGrove
         InGardenFlag = "InMyHarvestGarden";
     internal const string OshabiTutorialNpcType = "Metadata/NPC/League/Harvest/HarvestNPCGardenTutorial";
     const int HarvestTutorialCompleteLqf = 1027;
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, Dictionary<uint, uint>> GroveOshabiIds = new();
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, SemaphoreSlim> OshabiGates = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<uint, uint>> GroveOshabiIds = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> OshabiGates = new();
+
+    internal static void Clear()
+    {
+        GroveOshabiIds.Clear();
+        OshabiGates.Clear();
+    }
     public enum Phase { Idle, Running, Done, Withered }
 
     /// <summary>One grove object as it is created: type, place, model, the states set on top of the type's defaults and
@@ -475,7 +481,7 @@ public static class SacredGrove
         if (!player.Character.HasLeagueQuestFlag(HarvestTutorialCompleteLqf)
             && Npcs.Find(OshabiTutorialNpcType) is { Supported: true } oshabiNpc)
         {
-            var gate = OshabiGates.GetValue(player.Area, _ => new SemaphoreSlim(1, 1));
+            var gate = OshabiGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync();
             try
             {
@@ -496,14 +502,7 @@ public static class SacredGrove
         }
         else if (GroveOshabiIds.TryGetValue(player.Area, out var ids))
         {
-            var gate = OshabiGates.GetValue(player.Area, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync();
-            try
-            {
-                if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-                ids.TryGetValue(player.Id, out oshabiId);
-            }
-            finally { gate.Release(); }
+            ids.TryGetValue(player.Id, out oshabiId);
         }
         if (firstEntry && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
             && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))

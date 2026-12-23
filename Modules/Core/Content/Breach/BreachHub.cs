@@ -135,7 +135,6 @@ public static class BreachHub
     sealed class CoastIntroState
     {
         public readonly Lock Gate = new();
-        public readonly SemaphoreSlim NpcGate = new(1, 1);
         public readonly Dictionary<uint, uint> NpcByPlayer = [];
         public (int X, int Y) NpcAt;
         public (int X, int Y) BarrierAt;
@@ -149,6 +148,7 @@ public static class BreachHub
     static readonly ConditionalWeakTable<GameArea, HideoutState> HideoutLockers = new();
     static readonly ConditionalWeakTable<InstanceState, PortalState> MonasteryPortals = new();
     static readonly ConditionalWeakTable<GameArea, CoastIntroState> CoastIntros = new();
+    static readonly ConditionalWeakTable<Player, SemaphoreSlim> CoastNpcGates = new();
 
     static StateMachineData? TreeStates, LockerStates, HideoutLockerStates, MudFlatsBlockerStates;
 
@@ -226,6 +226,7 @@ public static class BreachHub
         HideoutLockers.Clear();
         MonasteryPortals.Clear();
         CoastIntros.Clear();
+        CoastNpcGates.Clear();
     }
 
     static StateMachineData? LoadStateMachine(string type) =>
@@ -415,8 +416,9 @@ public static class BreachHub
         var npcLocator = roomObjects.FirstOrDefault(o => o.Type == BreachTables.ChayulaFarmerFirstEncounterType);
         if (npcLocator is null) return;
 
-        // Spawn ChayulaFarmerWildFirstEncounter (NPC #773) privately per player (co-op & re-entry safe, serialized by NpcGate).
-        await areaState.NpcGate.WaitAsync();
+        // Spawn ChayulaFarmerWildFirstEncounter (NPC #773) privately per player (co-op & re-entry safe, serialized per player).
+        var npcGate = CoastNpcGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await npcGate.WaitAsync();
         try
         {
             if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
@@ -440,7 +442,7 @@ public static class BreachHub
                 }
             }
         }
-        finally { areaState.NpcGate.Release(); }
+        finally { npcGate.Release(); }
 
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
 

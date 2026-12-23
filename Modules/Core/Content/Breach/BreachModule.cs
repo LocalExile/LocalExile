@@ -44,6 +44,7 @@ public sealed class BreachModule : IModule
         module.Lifetime.Own(new Cleanup(() =>
         {
             BreachHub.Clear();
+            BreachGenesisTree.Clear();
             BreachGenesisTree.AttachFruitComponent = null;
             BreachGenesisTree.ReadFruitLevel = null;
             BreachGenesisTree.MarkFoulbornItem = null;

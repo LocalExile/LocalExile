@@ -768,7 +768,7 @@ public sealed class ExpeditionEncounter : IDisposable
                 "0x015f clear Expedition tutorial tracker");
         int tagged = Covered(plan, state.Explosives).Count;
         return MissionTrackers.SendMasterTracker(player, npcRow, SeenNpcFlag,
-            "ExpeditionRemnantModifiersAffectedRemnantCount", tagged, plan.Remnants.Count, showProgress: true,
+            "ExpeditionRemnantModifiersAffectedRemnantCount", tagged, plan.Remnants.Count, showProgress: plan.Remnants.Count > 0,
             $"0x015f Expedition tutorial charges/remnants ({state.Explosives.Count}/{plan.Explosives}, remnants {tagged}/{plan.Remnants.Count})");
     }
 

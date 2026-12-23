@@ -37,6 +37,7 @@ public sealed class HarvestModule : IModule, IDisposable
     {
         _states.Clear();
         _recipes.Clear();
+        SacredGrove.Clear();
     }
 
     sealed record SlotOutcome(uint RemovedId, InventoryItem? Changed, IReadOnlyList<ItemMoves.Price> Payments);
