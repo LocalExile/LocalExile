@@ -439,7 +439,10 @@ static class BenchFeature
                 {
                     bool persisted = false;
                     try { persisted = PersonalStashOf(player).LeagueQuestFlags.Contains(plaque.RecipeId); }
-                    catch { }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} crafting recipe plaque 0x{plaque.Id:x} rollback check failed: {ex.Message}");
+                    }
                     if (!persisted)
                         lock (plaque) plaque.Unlocked = false;
                 }
