@@ -38,8 +38,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   dedicated fragment, Delirium and divination cells also stack items whose inventory limit is one (including
   Simulacrum, offerings, Maven's Writ, emblems, Divine Vessels, Sacred Blossoms, breachstones and one-card sets);
   withdrawals respect inventory limits. Their native inventory kinds also show the stack counters for these items,
-  and the divination tab shows each held card with its count over the set. Fragment layout rows use both
-  FirstSlotIndex and Subtab, including all eight current Allflame embers.
+  and the divination tab shows each held card with its count over the set. Card slots with `IsInGame` or `IsEnabled`
+  clear are not drawn and are excluded from `StashRules`; load-time repair moves such stacks into a normal tab
+  (live 2026-12-23: `Luck of the Vaal` row 154 was invisible in the tab and recovered to tab 1). Fragment layout rows
+  use both FirstSlotIndex and Subtab, including all eight current Allflame embers.
   Ctrl + click on currency goes to its affinity tab's slot (C→S 0xe1, live 2026-10-20) and a plain click on a currency
   slot picks up the stack; direct Ctrl + click (`C→S 0x00e0`) on non-quest items into a special tab with a crafting
   slot (Currency, Essence, Blight, Delve, Ultimatum) routes them into the first free crafting slot; the tab settings'

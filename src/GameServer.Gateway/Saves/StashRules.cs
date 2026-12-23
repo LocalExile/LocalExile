@@ -400,10 +400,13 @@ public sealed class StashRules
         foreach (string extraCatalyst in (string[])["Metadata/Items/Currency/CurrencyJewelleryQualityPrefix", "Metadata/Items/Currency/CurrencyJewelleryQualitySuffix"])
             if (byId.TryGetValue(extraCatalyst, out uint catHash)) Give(catHash, UltimatumItems);
         Layout("DeliriumStashTabLayout", Delirium, DeliriumItems);
-        // Divination cards: the table lists the cards in order, without slot numbers; a card's slot is its row (our guess).
+        // Divination cards: the table lists the cards in order, without slot numbers; a card's slot is its row.
+        // Only rows the client actually draws take a card. A row with IsInGame or IsEnabled clear is a hidden slot:
+        // putting an item there stores it invisibly (Luck of the Vaal is row 154, IsInGame=0 in 3.29.3c).
         var cards = rules._slots[Divination] = [];
         foreach (var r in ClientTables.Table("DivinationCardStashTabLayout"))
-            if (r.IntOrNull("StoredItem") is int c && HashOfRow(c) is uint card)
+            if (r.BoolOrNull("IsInGame") == true && r.BoolOrNull("IsEnabled") == true
+                && r.IntOrNull("StoredItem") is int c && HashOfRow(c) is uint card)
             {
                 cards.TryAdd(card, r.Index);
                 Give(card, DivinationCards);
