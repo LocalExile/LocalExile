@@ -3895,8 +3895,9 @@ public static partial class Game
         {
             double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
             var blastTarget = m.Target ?? player;
+            var blastInstance = player.Instance;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
-                await ExplodeEssenceInsect(player, id, m, a, action, blastTarget, player.Instance);
+                await ExplodeEssenceInsect(player, id, m, a, action, blastTarget, blastInstance);
             return false;
         }
         if (BossKits.EffectOf(m, a) == BossKits.PietyBeamEffect)

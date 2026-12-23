@@ -474,6 +474,13 @@ public static partial class Game
         EssenceInsectContact[] pending = [.. contacts.Pending];
         contacts.Pending.Clear();
         foreach (var contact in pending)
+        {
+            // player may have left during an earlier blast's awaits: the rest waits for whoever runs the area next.
+            if (!IsStillIn(player, instance))
+            {
+                contacts.Pending.Add(contact);
+                continue;
+            }
             try
             {
                 await ExplodeEssenceInsect(player, contact.Id, contact.Monster, contact.Attack, contact.Action,
@@ -488,8 +495,34 @@ public static partial class Game
             finally
             {
                 if (!contact.Monster.Dead && contact.Monster.ActionGeneration == contact.Action
-                    && double.IsPositiveInfinity(contact.Monster.BusyUntil)) contact.Monster.BusyUntil = AreaTime(player);
+                    && double.IsPositiveInfinity(contact.Monster.BusyUntil))
+                {
+                    // AreaTime(player) is this area's time only while player is in it.
+                    if (IsStillIn(player, instance)) contact.Monster.BusyUntil = AreaTime(player);
+                    else contacts.Pending.Add(contact);
+                }
             }
+        }
+    }
+
+    static bool IsStillIn(Player player, InstanceState instance) =>
+        !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+
+    // For the work left in an area after an await: if player left it or disconnected meanwhile, another player of that
+    // area takes it over, with their clock and output guard. False when nobody there can.
+    static bool StayInArea(ref Player player, InstanceState instance)
+    {
+        if (IsStillIn(player, instance)) return true;
+        foreach (var peer in instance?.PlayersExcept(player.Id) ?? [])
+            if (IsStillIn(peer, instance!) && ContinueMonsterAction(ref player, peer)) return true;
+        return false;
+    }
+
+    // The count after a death, when player may have left the area during the awaits before it. Its own method, so that a
+    // peer's view taken over here ends with it.
+    static async Task SendRemainingMonstersIn(Player player, InstanceState instance)
+    {
+        if (StayInArea(ref player, instance)) await SendRemainingMonsters(player);
     }
 
     public static EssenceInsectBlast? CommitEssenceInsectExplosionLocked(Player player, uint id, SpawnedMonster insect, int action)
@@ -530,6 +563,8 @@ public static partial class Game
         Player recipient, InstanceState instance, uint killerMinion = 0)
     {
         EssenceInsectBlast? blast = null;
+        // StayInArea below can change player: the credit is decided against the one the blast was sent through.
+        var sender = player;
         if (!await SendMonsterAction(player, id, insect, action, () =>
         {
             blast = CommitEssenceInsectExplosionLocked(player, id, insect, action);
@@ -543,6 +578,7 @@ public static partial class Game
         foreach (var member in members)
             try
             {
+                StayInArea(ref player, accepted.Instance);
                 await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
                     () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
             }
@@ -554,12 +590,12 @@ public static partial class Game
             }
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
         bool credited = !insect.NoRewards && !recipient.Closed && !recipient.LeavingArea && ReferenceEquals(recipient.Instance, instance);
-        // A peer credited with the kill collects the soul on its own connection (below); player collects its own here.
-        bool peerCredited = credited && !ReferenceEquals(recipient, player);
+        // A peer credited with the kill collects the soul on its own connection (below); sender collects its own here.
+        bool peerCredited = credited && !ReferenceEquals(recipient, sender);
         // The death cleanup of a hit kill (Combat.cs), after the hits, which read the monster's buffs. The Vaal soul comes
         // only with the kill: a blast that grants none gives none, as before.
-        // Only while player (the blast runs on it) is still in that area: after a change, player.Area is another one.
-        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, accepted.Instance))
+        // Through a player still in that area: a departed player's Area is another one.
+        if (StayInArea(ref player, accepted.Instance))
             using (ProjectileMutation(player, advance: false))
             {
                 insect.Aggro = false;
@@ -579,6 +615,16 @@ public static partial class Game
                     StopCorpseBlocking(player, id, insect);
                 }
             }
+        else
+            // Nobody left to run it now: the area cleans up the body in its next frame.
+            accepted.Instance?.World.Area.Defer(area =>
+            {
+                insect.Aggro = false;
+                CleanupDeadMonsterLocked(area, id, insect, null);
+                area.Stats.Set(id, Stat.HideMiniLifeBar, 1);
+                area.Stats.Set(id, Stat.IsDead, 1);
+                if (MonsterRarityBuffs.Row(insect.Rarity) is ushort glow) area.Buffs.ClearRow(id, glow);
+            });
         // The credited player gets the kill through MonsterKilledBy (experience, flask charges, on-kill effects, drops), once.
         // A blast on a golem is its owner's minion kill (the golem as the killer, as CommitAcceptedKillLocked credits
         // the golem's own kills), not the owner's personal kill.
@@ -597,8 +643,8 @@ public static partial class Game
                     CollectVaalSoulAtDeathLocked(recipient, insect);
                 }
                 await MonsterKilledBy(recipient, id, insect, playerKill: playerKill, byHit: false, killerId: killerMinion);
-                await SendRemainingMonsters(recipient);
+                await SendRemainingMonstersIn(recipient, instance);
             });
-        await SendRemainingMonsters(player);
+        await SendRemainingMonstersIn(player, accepted.Instance!);
     }
 }

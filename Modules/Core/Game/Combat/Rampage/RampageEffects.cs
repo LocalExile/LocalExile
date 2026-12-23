@@ -222,8 +222,9 @@ public static partial class Game
         if (!CurrentRampageWork) return hit.Value.Life == 0;
         if (hit.Value.Life == 0)
         {
+            var killInstance = player.Instance;
             await MonsterKilledBy(player, id, target, playerKill: false, killerId: actor);
-            await SendRemainingMonsters(player);
+            await SendRemainingMonstersIn(player, killInstance);
             if (own?.Get(Stat.ExplodeOnKillPctFireDamageToDeal) is int percent and > 0)
                 await RampageKillExplosion(player, epoch, actor, id, target, percent);
         }
