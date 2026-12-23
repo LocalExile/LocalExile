@@ -32,8 +32,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MonsterCascades.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
-- Monsters whose mods give Burning or Caustic Ground on death leave it (`ExecuteDeathSkills`); those that give no
-  rewards or experience (three summoned minions among the Caustic ones) do not yet.
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
 - The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the
   Mutated Winterclaw sand spitters, as many as their skills say (`MonsterMinions.cs`).
@@ -252,6 +250,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Monsters whose mods give Burning or Caustic Ground on death leave it (`ExecuteDeathSkills`), Caustic Ground also when
+  the killing blow destroys or consumes the corpse. Burning Ground does not then, and monsters that give no rewards or
+  experience leave neither. The `BeyondDemon1-1` rows share one duration with their Tar mod, so theirs lasts 9 s; no
+  source gives the real game's value.
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
