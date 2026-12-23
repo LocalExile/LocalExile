@@ -21,6 +21,6 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   the Pantheon have not had one yet (check the Pantheon panel highlight, Divine Vessel soul capture and Sin's "Unlock
   Power": [pantheon](../docs/game/campaign/pantheon.md) §1). Wire campaign league introductions and
   encounters (Vaal Side Areas, Bestiary/Einhar, Blight/Cassia, Delirium Mirrors) once their league modules land.
-  Check the Strand gate and tutorial walls with party members at different quest stages.
+  Check the Strand gate when a party member who already killed Hillock joins one who has yet to kill him.
   The a1q4 waterfall animation (§4) is low priority.
 - **Done when:** the campaign's quests can be played through, with their world changes, logs and rewards.

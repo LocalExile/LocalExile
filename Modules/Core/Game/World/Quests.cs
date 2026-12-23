@@ -203,9 +203,14 @@ public static partial class Game
                 await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null, still: Gone);
             if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
             {
-                await SendWorldRecords(player, id, () => Gone() ?
-                    [InstanceEntities.TransitionableUpdate(id, (byte)tr, 2), InstanceEntities.BlockageUpdate(id, false)] : null,
-                    $"0x02bc/0x01c6 open room object 0x{id:x} {type.Split('/')[^1]}");
+                bool blockage = info.Components.Contains("TriggerableBlockage");
+                string opcodes = blockage ? "0x02bc/0x01c6" : "0x02bc";
+                await SendWorldRecords(player, id, () =>
+                {
+                    if (!Gone()) return null;
+                    var dissolve = InstanceEntities.TransitionableUpdate(id, (byte)tr, 2);
+                    return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
+                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}");
                 return;
             }
         }
