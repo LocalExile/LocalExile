@@ -126,7 +126,12 @@ internal static class DeepwaterAltars
     /// new login, starts without Blessings.</summary>
     public static void Arrive(Player player)
     {
-        if (!player.LoggedIn && Of(player) is { } held) Array.Clear(held.Icon);
+        if (!player.LoggedIn && Of(player) is { } held)
+        {
+            Array.Clear(held.Icon);
+            // An unload before Show still refreshes this connection's stats.
+            held.Wearer = new(player);
+        }
         else Holdings[CharacterName(player)] = new(player.Instance);
         // Its stats may have been summed from what a login has just dropped.
         if (player.LoggedIn) Changed(player);
@@ -141,7 +146,6 @@ internal static class DeepwaterAltars
         {
             if (held.Wearer is not { } wearer || !wearer.TryGetTarget(out var player) || player.Closed) continue;
             var icons = held.Icon.Where(icon => icon != 0).ToList();
-            if (icons.Count == 0) continue;
             // The unload runs off the area's thread.
             var area = player.Instance.World.Area;
             void Run(GameArea world) => _ = EndUnloaded(module, player, icons);
@@ -189,14 +193,17 @@ internal static class DeepwaterAltars
         members.RemoveAll(m => !raised.Contains(CharacterName(m)));
         foreach (var member in members) Changed(member);
         foreach (var member in members)
+        {
+            if (Of(member) is not { } held) continue;
             try
             {
-                if (Of(member) is not { } held) continue;
                 await Wear(member, held, i);
                 module.Log($"{CharacterName(member)}: {Offerings[i].Buff}{(held.Level[i] == 2 ? " empowered" : "")}");
-                await DeepwaterBuffs.SendStats(member, "Blessing of the Deep");
             }
             catch (Exception e) { module.Log($"{CharacterName(member)}: {Offerings[i].Buff} not sent: {e.Message}"); }
+            try { await DeepwaterBuffs.SendStats(member, "Blessing of the Deep"); }
+            catch (Exception e) { module.Log($"{CharacterName(member)}: Blessing of the Deep stats not sent: {e.Message}"); }
+        }
     }
 
     /// <summary>One Blessing's icon on this connection, in place of the one it shows.</summary>
