@@ -34,7 +34,7 @@ public static partial class Game
         MonsterAttack attack, (int X, int Y) at, double now)
     {
         if (!MonsterStormOrb(attack.Effect)) return false;
-        ProjectilesFor(player).ReleaseHostileStormOrb(id, monster, attack, at);
+        EncounterProjectiles(player).ReleaseHostileStormOrb(id, monster, attack, at);
         // An order against an ally repeats the attack last chosen, and a new orb would take this one away.
         // Cooldown was consumed at swing start in GolemIncomingPresentation / CompanionIncomingPresentation.
         if (monster.Kit.Count > 0)

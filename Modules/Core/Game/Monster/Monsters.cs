@@ -4579,7 +4579,7 @@ public static partial class Game
             using (ProjectileMutation(player))
             {
                 if (MonsterActionCurrent(player, id, m, action))
-                    ProjectilesFor(player).ReleaseHostileStormOrb(id, m, a, areaAim);
+                    EncounterProjectiles(player).ReleaseHostileStormOrb(id, m, a, areaAim);
             }
             return false;
         }
@@ -5484,7 +5484,7 @@ public static partial class Game
                     if (acts is not null) summoned.Attack = acts;
                     if (stormDaemon)
                     {
-                        // No target of hits, curses or minions, and not one of the area's monsters left.
+                        // Left out of MonstersNear (NonTargetable: orbs, curses, minions), takes no damage, not counted as left.
                         summoned.NonTargetable = summoned.ProjectileUntargetable = true;
                         summoned.DamageImmune = summoned.ExcludedFromRemaining = true;
                         summoned.Attack = null;
