@@ -91,7 +91,10 @@ public sealed class SpectralThrowLegs(double speed, double deceleration, bool re
     /// <summary>The rest leg's speed times this is the return's speed.</summary>
     public const double ReturnSpeedMultiplier = ReturnSpeed / RestSpeed;
 
-    public double Lifetime => outbound + RestSeconds + 2;
+    const double LifetimeMargin = 2;
+    /// <summary>The <see cref="Lifetime"/> of an undecelerated throw: the speed does not change it.</summary>
+    public const double UndeceleratedLifetime = OutboundSeconds + RestSeconds + LifetimeMargin;
+    public double Lifetime => outbound + RestSeconds + LifetimeMargin;
 
     public ProjectileLeg First(ProjectileVector from, ProjectileVector aim)
     {

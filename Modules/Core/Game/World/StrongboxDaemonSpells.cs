@@ -30,6 +30,10 @@ using static Program;
 /// <item>ChestVaalFlameblast (Exquisite Vaal Vessel, Vaalsmithed daemon): charges stages 3, 6, 9, 12 and 15 on the
 /// box (<c>vaal_flameblast_radius_+_per_stage</c>, <c>charged_blast_spell_damage_+%_final_per_stack</c>), shows the
 /// marker for 3 casts before each blast and hits the players in the stage radius with fire damage scaled by the stack.</item>
+/// <item>ChestVaalThrownWeapon (Exquisite Vaal Vessel, Vaalsmithed daemon): Vaal Spectral Throw's two mirrored spirals
+/// of spectral weapons (<c>base_number_of_projectiles_in_spiral_nova</c> + <c>number_of_additional_projectiles</c> in
+/// each) from the box, centred on the opener, as the daemon's projectiles: they pierce and return to the box, and one
+/// cast hits a target at most once every <c>spectral_throw_forget_hit_list_time_override</c>.</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
@@ -57,6 +61,10 @@ public static partial class MapStrongboxes
     /// <summary>The most arrows one Vaal Caustic Arrow nova may carry: the bound of BlightTowers.cs's cascade count
     /// (1..64). A chest's own stat cannot exceed it, but an override can (a negative one makes a negative array).</summary>
     const int MaxVaalCausticArrows = 64;
+
+    /// <summary>The most additional weapons one daemon Vaal Spectral Throw adds to its spiral (the skill gives 5; a
+    /// stat override must not stretch the cast without end).</summary>
+    const int MaxVaalThrownWeaponExtras = 56;
 
     /// <summary>The most meteors one daemon Vaal Firestorm lays out (MonsterVolleyCount's bound).</summary>
     const int MaxVaalFirestormMeteors = 256;
@@ -111,7 +119,7 @@ public static partial class MapStrongboxes
 
     /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
     static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
-        or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow";
+        or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow" or "ChestVaalThrownWeapon";
 
     /// <summary>The opener's character back on a new connection. It does not take over the casts it left, so a player alone
     /// who leaves gets nothing more; the other members do, and it is a target like any of them.</summary>
@@ -168,7 +176,7 @@ public static partial class MapStrongboxes
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
         or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex"
-        or "ChestVaalFlameblast";
+        or "ChestVaalFlameblast" or "ChestVaalThrownWeapon";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -312,20 +320,30 @@ public static partial class MapStrongboxes
                     * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
-            shown = await Show(player, daemon, row, at, shared, Runner);
+            // The thrown weapon's action is aimed at the opener: the client starts its spiral from that heading, and the
+            // server's weapons must start from the same one.
+            bool thrown = skill == "ChestVaalThrownWeapon";
+            var thrownAim = thrown ? player.Walk.Position(AreaTime(player)) : at;
+            // An opener on the box's own cell gives no heading: aim some walkable way, so both sides start the same.
+            if (thrown && thrownAim == at)
+                thrownAim = SnakingFissureFallback(player, at, SkillArea.Radius(14, GetKey, spell: false));
+            shown = await Show(player, daemon, row, at, shared, Runner, thrownAim);
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = AreaTime(player);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
-            string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" ? "" : $"radius {radius}, ";
+            string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
+                ? "" : $"radius {radius}, ";
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
             // spell appear the moment the box opened (live 2026-11-23). The end comes with the effect, so the client's
             // release animation and the server's hit land together.
-            await Delay(player, cast);
+            // The thrown weapons leave at the action's contact, half way through the cast, and their action ends with the
+            // cast (beside the loop below).
+            await Delay(player, thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
-            await EndAction(runner, shown);
+            if (!thrown) await EndAction(runner, shown);
             // Every step below asks again after an await: the opener can die or leave during it.
             if (Runner() is not { } ready) return;
             runner = ready;
@@ -460,6 +478,92 @@ public static partial class MapStrongboxes
                             / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
                         break;
                     }
+                case "ChestVaalThrownWeapon":
+                {
+                    // The Exquisite Vaal Vessel's thrown weapon daemon (Vaal Spectral Throw). The client's action draws the
+                    // weapons itself once its record carries the projectile count; a
+                    // server ThrownWeapon object has no weapon mesh, so these projectiles are not shown. The client draws two
+                    // mirrored spirals of the record's count: each pair leaves the box at its time in the spiral, the first at
+                    // the action's contact, flies out as far as an unscaled Spectral Throw (the skill's +60% speed does not
+                    // lengthen the drawn flight) and comes back. The hit is the daemon's attack. The weapons of one cast share
+                    // one hit window on each target: Spectral Throw's interval is per attack, not per projectile (poewiki).
+                    if (body is null || catalog.ActionHash(row) is not ushort hash
+                        || catalog.Projectile("Metadata/Projectiles/ThrownWeapon") is not { } weapon
+                        || Monsters.Find(daemon) is not { } variety) return;
+                    var spiral = Game.VaalSpectralThrowMirrored(stats,
+                        Math.Clamp(Get("number_of_additional_projectiles"), 0, MaxVaalThrownWeaponExtras));
+                    if (spiral.Length == 0) return;
+                    var shot = new SkillCatalog.MonsterProjectileInfo(weapon.Id, weapon.Speed, false,
+                        catalog.ProjectileContactCells(weapon.Id) ?? 2) { Count = 1 };
+                    var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                    if (own.Damage.IsZero) return;
+                    var attack = own with { Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row };
+                    int repeatMs = GetKey(Stat.SpectralThrowForgetHitListTimeOverride);
+                    var window = repeatMs > 0 ? new HostileHitWindow(ProjectileRuntime.Time(repeatMs / 1000d)) : null;
+                    var toward = new ProjectileVector(thrownAim.X - box.X, thrownAim.Y - box.Y);
+                    toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                    double start = AreaTime(runner);
+                    // The delay above was the half of the cast that leads to the contact.
+                    double castEnds = start + cast / 2;
+                    // The action ends at its own time, beside the releases: a send that fails or waits there does not
+                    // hold back the weapons the client is drawing.
+                    async Task End()
+                    {
+                        try
+                        {
+                            if (Runner() is not { } closer) return;
+                            double left = castEnds - AreaTime(closer);
+                            if (left > 0) await Delay(closer, left);
+                            if (SourceLive() && Runner() is { } current) await EndAction(current, shown);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                        { Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: {ex.GetType().Name}: {ex.Message}"); }
+                    }
+                    var ending = End();
+                    int released = 0;
+                    foreach (var (turn, after) in spiral)
+                    {
+                        if (Runner() is not { } waiting) break;
+                        double remaining = start + after - AreaTime(waiting);
+                        if (remaining > 0) await Delay(waiting, remaining);
+                        if (!SourceLive() || Runner() is not { } member) break;
+                        foreach (var side in (ReadOnlySpan<double>)[turn, -turn])
+                        {
+                            var direction = toward.Rotate(side);
+                            released++;
+                            ReleaseMercenaryProjectiles(member, [.. Members(member)], shown, body, attack, shot, null, at,
+                                direction, MonsterActionSequence, use =>
+                                {
+                                    return use with
+                                    {
+                                        Payload = ((HostileProjectileOffense)use.Payload!) with { Window = window },
+                                        Aim = use.Origin + direction * use.Profile.Range,
+                                        ReturnPoint = use.Origin,
+                                        Profile = use.Profile with
+                                        {
+                                            Legs = _ => new SpectralThrowLegs(SpectralThrowLegs.BaseSpeed, 1, returnAtWall: true),
+                                            LegLeash = SpectralThrowLegs.Leash(SpectralThrowLegs.BaseSpeed),
+                                            Pierce = -1,
+                                            HideVisual = true,
+                                            Returns = true,
+                                            ReturnSpeedMultiplier = SpectralThrowLegs.ReturnSpeedMultiplier,
+                                            ReturnOvershoot = 0,
+                                            HitRule = repeatMs > 0
+                                                ? new(ProjectileHitScope.Projectile, ProjectileRepeat.Window,
+                                                    ProjectileRuntime.Time(repeatMs / 1000d))
+                                                : new(ProjectileHitScope.Projectile),
+                                        },
+                                    };
+                                }, logRelease: false);
+                        }
+                    }
+                    await ending;
+                    // One line for the whole spiral: a release line per weapon and player would bury the log.
+                    Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: released {released} of {2 * spiral.Length} {weapon.Id} from {at}");
+                    // The daemon stays while its weapons fly: their hits name it.
+                    if (Runner() is { } last) await Delay(last, SpectralThrowLegs.UndeceleratedLifetime);
+                    break;
+                }
                 case "ChestVaalBladeVortex":
                 {
                     int vortexRateMs = Get("base_blade_vortex_hit_rate_ms");
@@ -711,7 +815,7 @@ public static partial class MapStrongboxes
     /// its cast takes it away (<see cref="DropDaemon"/>). <paramref name="current"/> gives the player the cast goes
     /// through at this moment: the one given can leave during the spawn.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
-        Func<Player?>? current = null)
+        Func<Player?>? current = null, (int X, int Y)? aim = null)
     {
         var catalog = SkillsFor(player);
         if (Monsters.Find(daemon) is not { Supported: true } variety || catalog.ActionHash(effect) is not ushort hash) return 0;
@@ -745,6 +849,7 @@ public static partial class MapStrongboxes
         // takes its data row from it (ChestExplode's is 30: its geometry; without it the box's Explodes drew nothing).
         Set("skill_behaviour_variation", catalog.BehaviourVariation(effect));
         if (catalog.ArtVariation(effect) is > 0 and var art) stats[Stat.SkillArtVariation] = art;
+        if (SkillCatalog.ActionTypeId(effect) == "ThrownWeaponProjectile") AddThrownWeaponCount(stats);
         if (catalog.FindByRow(skillId, effect, level, [.. stats.Select(p => (p.Key, p.Value))]) is not { } skill) return 0;
         Task<uint> Spawn(Player by) => SpawnMonster(by, variety, (byte)AreaLevel(by), MonsterRarity.Normal, at.X, at.Y,
             friendly: true, log: false, alone: false, scripted: true, ownedSkills: [skill], placement: MonsterPlacement.Established,
@@ -766,12 +871,23 @@ public static partial class MapStrongboxes
         try
         {
             await SendWorldRecord(sender, id,
-                InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skillId, 0xffff, sender.MonsterOrderFlags),
+                InstanceProtocol.ActionStarted(id, at.X, at.Y, (aim ?? at).X, (aim ?? at).Y, skillId, 0xffff, sender.MonsterOrderFlags),
                 $"strongbox daemon {daemon}");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
         return id;
+    }
+
+    /// <summary>The daemon's thrown weapon record: a monster's action draws no projectile without a count on the record
+    /// (as with mortars, Monsters.cs), so it carries the number of weapons of one
+    /// spiral; the client draws its mirror by itself.</summary>
+    static void AddThrownWeaponCount(Dictionary<uint, int> stats)
+    {
+        int extras = stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles);
+        int count = Game.VaalSpectralThrowMirrored(stats, Math.Clamp(extras, 0, MaxVaalThrownWeaponExtras)).Length;
+        stats[Stat.TotalNumberOfProjectilesToFire] = count;
+        stats[Stat.VirtualTotalNumberOfProjectiles] = count;
     }
 
     /// <summary>Ends the daemon's cast (see <see cref="Run"/>): the client plays the wind-up for the action's length,

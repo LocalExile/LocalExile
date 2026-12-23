@@ -369,3 +369,8 @@ storms 900 ms, Explode 1000 ms) and ended together with the effect: ending it at
 moment the box opened (live 2026-11-23). Not solved (issue "Strongbox daemon spells"): Firestorm's and Lightning
 Storm's falling projectiles (the client draws only the first) and Putrifying's corpse detonation (one delayed cast,
 21 cells).
+
+The client draws the Vaalsmithed Thrown Weapon's spectral weapons itself from the daemon's action:
+the action's skill record carries one spiral's projectile count, and the client mirrors the spiral.
+The server releases the same pairs from the action's contact and does not show its projectiles.
+One hit window on each target for all weapons of a cast is our reading of the skill's override stat.

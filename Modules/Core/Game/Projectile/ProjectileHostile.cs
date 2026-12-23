@@ -69,20 +69,31 @@ public static partial class Game
             : (int)Math.Clamp((long)prepared + monster.Effects.AdditionalProjectiles
                 - monster.Mods.Effects.AdditionalProjectiles, 1, 256);
 
+    /// <summary>The signature without logRelease, kept for mods built against it; the release is logged.</summary>
+    public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
+        SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor,
+        (int X, int Y)? orderedAim, ushort sequence, (int X, int Y)? releasedFrom,
+        bool turn, bool hideVisual, (double Angle, double Speed)? sharedRoll,
+        int? lancingSteelSpent, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits) =>
+        MonsterProjectileUse(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom,
+            turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits, logRelease: true);
+
     /// <summary>The use for a monster's ranged attack released now: straight mortars and weapon shots keep their
     /// ordered aim independently of which side draws them. A
     /// mortar lands there and damages the area; a straight shot flies on past it. Team 2, so only the player (and friendly
     /// actors) are in its way, never the other monsters. A monster's action releases a projectile of the client's own only
     /// with a count on its skill record (the mortar attack's release, 0x141ba7c30): a <c>monster_mortar_attack</c>
     /// record carries one and the client draws it (MonsterProjectileProfile); any other shot's, a spell mortar's included,
-    /// carries none, and the server's object is the projectile the player sees.</summary>
+    /// carries none, and the server's object is the projectile the player sees.
+    /// <paramref name="logRelease"/> false leaves out the release's log line.</summary>
     public static ProjectileUse MonsterProjectileUse(ProjectileSession session, uint id, SpawnedMonster m, MonsterAttack a,
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor = null,
         (int X, int Y)? orderedAim = null, ushort sequence = MonsterActionSequence, (int X, int Y)? releasedFrom = null,
         bool turn = false, bool hideVisual = false, (double Angle, double Speed)? sharedRoll = null,
-        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null,
+        bool logRelease = true)
     {
-        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits);
+        var use = BuildMonsterProjectile(session, id, m, a, projectile, action, aimedActor, orderedAim, sequence, releasedFrom, turn, hideVisual, sharedRoll, lancingSteelSpent, lancingSteelHits, logRelease);
         if ((a.Effect ?? a.ReleaseEffect) is not (MercenaryStationaryShield or MercenaryLancingSteel)) return use;
         int effect = (a.Effect ?? a.ReleaseEffect)!.Value;
         var stats = NativeMonsterSkillStats(SkillsFor(session.Player), effect, m.Level);
@@ -106,7 +117,8 @@ public static partial class Game
         SkillCatalog.MonsterProjectileInfo projectile, int action, uint? aimedActor,
         (int X, int Y)? orderedAim, ushort sequence, (int X, int Y)? releasedFrom,
         bool turn, bool hideVisual, (double Angle, double Speed)? sharedRoll,
-        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null)
+        int? lancingSteelSpent = null, ProjectileOffense.LancingSteelHitSeries? lancingSteelHits = null,
+        bool logRelease = true)
     {
         var player = session.Player;
         if (a.Effect == 4548)
@@ -846,7 +858,7 @@ public static partial class Game
                 EffectAnimatedFlags = 8,
                 EffectLifetime = ProjectileRuntime.Time(1.4),
             };
-        Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
+        if (logRelease) Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
             + $" aim={aim}{(projectile.Lobbed ? $" lands at {target} ({landing:0.0} cells)" : "")}");
@@ -1295,8 +1307,14 @@ public static partial class Game
     // Called under the XP -> Monsters lock by the runtime. Only the player takes a monster's projectile; a friendly monster in
     // its way is passed through. The monster's damage pipeline (CommitMonsterHitLocked) owns evasion, block, armour,
     // ailments, recovery and the hit packet; the presentation follows through the session's ordered outbox.
-    public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
+    public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot) =>
+        HostileHit(session, contact, shot, out _);
+
+    // passed: the contact was with a body whose hits this session does not commit (another member's minion).
+    static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot,
+        out bool passed)
     {
+        passed = false;
         if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         var player = session.Player;
         if (contact.Stage == SoulrendPulseStage)
@@ -1360,6 +1378,7 @@ public static partial class Game
                     if (landed) HostileLightningArrowContact(session, contact, shot);
                     return Accepted(landed);
                 }
+            passed = true;
             return ProjectileHitResult.Miss;
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
@@ -1473,7 +1492,8 @@ public static partial class Game
 
     internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
         MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
-        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null)
+        ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null,
+        bool logRelease = true)
     {
         var area = player.Area;
         int action = source.ActionGeneration;
@@ -1504,7 +1524,8 @@ public static partial class Game
                     || !source.CanFight(peer) || peer.Paused) return Task.CompletedTask;
                 var use = MonsterProjectileUse(peerSession, id, source, shot, projectile, action,
                     orderedAim: aim, sequence: sequence, releasedFrom: at,
-                    lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier));
+                    lancingSteelSpent: steelSpent, lancingSteelHits: steelHits is null ? null : new(steelHits.RepeatMultiplier),
+                    logRelease: logRelease);
                 use = use with
                 {
                     Origin = origin, Aim = origin + direction,
@@ -1586,6 +1607,16 @@ public static partial class Game
     }
 }
 
+/// <summary>One hit window for every shot that carries it: a target meets at most one of their contacts per period (in
+/// projectile runtime quanta), a dodged or avoided one included.</summary>
+internal sealed class HostileHitWindow(long period)
+{
+    readonly Dictionary<ProjectileActorKey, long> last = [];
+    public bool Closed(ProjectileActorKey target, long at) =>
+        last.TryGetValue(target, out long hit) && Math.Abs(at - hit) < period;
+    public void Take(ProjectileActorKey target, long at) => last[target] = at;
+}
+
 /// <summary>A monster's projectile attack in flight: the monster that released it, its attack and the AI action it belongs
 /// to. The player is its only target (<c>Game.HostileHit</c>); the monster's own damage pipeline commits the hit when
 /// the flight reaches the player, or, for a mortar, when it lands on them.</summary>
@@ -1596,6 +1627,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public DamagePacket? AreaDamage { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }
+    /// <summary>A hit window the shots of one cast share. Null: each shot hits by its own rule.</summary>
+    internal HostileHitWindow? Window { get; init; }
     internal ProjectileOffense.LancingSteelHitSeries? LancingSteelHits { get; init; }
     public double MinionDamageFactor { get; init; } = 1;
     public int CloseRangePenaltyPct { get; init; }
