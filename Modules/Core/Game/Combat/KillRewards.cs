@@ -182,16 +182,18 @@ public static partial class Game
     /// or <c>On.Drops</c> for a needed quest item like Hailrake's Medicine Chest / Weaver's Maligaro's Spike).</summary>
     public static bool HasUnsetKillQuestFlag(Player player, string varietyId)
     {
+        // An instance flag (Quests.InstanceFlag: the Brine King's or Avarius's per-instance ending) is never saved on the
+        // character, so it says nothing about a first kill.
         var flags = QuestFlagsOnKill(player, varietyId);
         for (int i = 0; i < flags.Count; i++)
-            if (!player.Character.HasQuestFlag(flags[i])) return true;
+            if (!Quests.IsInstanceFlag(flags[i]) && !player.Character.HasQuestFlag(flags[i])) return true;
 
         // Multi-boss fights (Solaris & Lunaris, Gemling Legion, Vastiri Desert, etc.): grant on the final boss kill.
         foreach (var rule in QuestsOf(player).KilledAllOf(player.Layout.Id, varietyId))
         {
             bool anyUnset = false;
             foreach (string flag in rule.Flags)
-                if (!player.Character.HasQuestFlag(flag)) { anyUnset = true; break; }
+                if (!Quests.IsInstanceFlag(flag) && !player.Character.HasQuestFlag(flag)) { anyUnset = true; break; }
             if (!anyUnset) continue;
             bool anyOtherAlive = false;
             foreach (var other in player.Area.Monsters.Values)

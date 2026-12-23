@@ -45,6 +45,9 @@ static class Act6Objects
     public const string BeaconPayload = "Metadata/QuestObjects/Act6/BeaconPayload",
         BeaconShip = "Metadata/QuestObjects/Act6/BlackCrest_Beacon";
     public static readonly string BeaconIgnited = Quests.InstanceFlag("BeaconIgnited");
+    // The Reef's fight replays on every entry: Weylam's throne, the Black Crest and the way to the Bridge Encampment wait
+    // for the king's death in this instance, whatever the character's flags.
+    public static readonly string BrineKingSlain = Quests.InstanceFlag("BrineKingSlain");
     public const string LillyShip = "Metadata/QuestObjects/Act6/LillyShip";
 }
 
@@ -83,8 +86,9 @@ sealed class Act6 : Act
             // player escorts both fuel carts (Rules.Beacon), pulls the ignition lever, then burns the flag. That
             // brings Weylam ashore (WeylamBeacon is hidden until a6q1-DeliveredFlag) and his 1006 sails to the Reef (its
             // EndQuestFlags a6q1-DeliveredFlag). Tsoagoth's death sets KilledBoss (the Brine King's Pantheon unlock); Weylam
-            // takes his throne (WeylamReef2 state 2) and Sin appears where the king fell (1003: the Pantheon). WeylamReef2's
-            // 1010 sails to the Bridge Encampment (EndQuestFlags a6q1-KilledBoss).
+            // takes his throne (WeylamReef2 state 2), the arena's way to the Bridge Encampment (entrance 2) opens, and Sin
+            // appears where the king fell (1003: the Pantheon). WeylamReef2's 1010 sails to the Bridge Encampment
+            // (EndQuestFlags a6q1-KilledBoss).
             new Quest("a6q1")
             {
                 On.Npc(MudFlatsAct6, Act6Npcs.NessaMudFlats, null, transitionedBy: "a6q1-SeenNessa1"),
@@ -104,10 +108,11 @@ sealed class Act6 : Act
                 On.Object(Beacon, Act6Objects.BeaconShip, "a6q1-DeliveredFlag"),
                 On.Npc(Beacon, Act6Npcs.WeylamBeacon, null, transitionedBy: "a6q1-DeliveredFlag"),
                 On.Npc(BrineKingsReef, Act6Npcs.WeylamReef1, null),
-                On.Npc(BrineKingsReef, Act6Npcs.WeylamReef2, null, transitionedBy: "a6q1-KilledBoss"),
-                On.Object(BrineKingsReef, Act6Objects.ReefCrest, "a6q1-KilledBoss"),
+                On.Npc(BrineKingsReef, Act6Npcs.WeylamReef2, null, transitionedBy: Act6Objects.BrineKingSlain),
+                On.Object(BrineKingsReef, Act6Objects.ReefCrest, Act6Objects.BrineKingSlain),
                 On.Seen(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-SeenBoss"),
-                On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss"),
+                On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss", Act6Objects.BrineKingSlain),
+                On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.BrineKingSlain, entrance: 2),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.NessaBrineKing, "a6q1-Congratulated", stayAfterReward: true),
             },
