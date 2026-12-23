@@ -815,27 +815,33 @@ public static partial class Game
         string area = player.Layout.Id;
         var quests = QuestsOf(player);
         bool Has(string f) => ClientHasQuestFlag(player, f);
-        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> objects;
-        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> vanished;
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> snapshot;
         lock (player.QuestObjects)
+            snapshot = [.. player.QuestObjects.Select(o => (o.Key, o.Value.Rule, o.Value.At, o.Value.Info))];
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> objects = [];
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> vanished = [];
+        foreach (var entry in snapshot)
         {
-            vanished = [.. player.QuestObjects.Where(o => !quests.Exists(area, o.Value.Rule.ObjectType, Has))
-                .Select(o => (o.Key, o.Value.Rule, o.Value.At, o.Value.Info))];
-            objects = [.. player.QuestObjects.Where(o => (o.Value.Rule.TransitionedBy is { } f && effective.Contains(f)
-                || o.Value.Rule.UntransitionedBy is { } u && effective.Contains(u))
-                && quests.Exists(area, o.Value.Rule.ObjectType, Has))
-                .Select(o => (o.Key, o.Value.Rule, o.Value.At, o.Value.Info))];
+            if (!quests.Exists(area, entry.Rule.ObjectType, Has))
+                vanished.Add(entry);
+            else if (entry.Rule.TransitionedBy is { } f && effective.Contains(f)
+                || entry.Rule.UntransitionedBy is { } u && effective.Contains(u))
+                objects.Add(entry);
         }
         foreach (var (id, rule, at, info) in vanished)
+        {
+            bool removed;
+            lock (player.QuestObjects) removed = player.QuestObjects.Remove(id);
+            if (!removed) continue;
             await Private(player, async () =>
             {
                 if (info.Blocking) player.RemoveBlocker(id);
                 ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
-                lock (player.QuestObjects) player.QuestObjects.Remove(id);
                 await HideQuestObjectMinimapIcon(player, id, rule.ObjectType);
                 await Game.SendWorldRemoval(player, id,
                     $"0x02bd quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} removed (ExistsRule false)");
             });
+        }
         foreach (var (id, rule, at, info) in objects)
             // The objects are the player's own view: what is written about them is theirs alone (Private).
             await Private(player, async () =>

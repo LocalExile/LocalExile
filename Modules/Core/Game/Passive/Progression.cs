@@ -333,7 +333,8 @@ public static partial class Game
                 EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
             }
 
-            if (player.Character.HasQuestFlag("UnlockedLillyGemShop") || player.Character.HasQuestFlag("a6q4-QuestRewardTaken"))
+            if ((!LeagueFor(player).HardMode && player.Character.HasQuestFlag(GemVendorStock.LillyUnlock))
+                || player.Character.HasQuestFlag("a6q4-QuestRewardTaken"))
                 EnsureLqf(Quests.League.LillyHideoutUnlocked);
 
             if (player.Character.HasQuestFlag(Quests.EndGameAvailable)

@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static CampaignBossHelpers;
@@ -14,10 +15,16 @@ public static partial class InnocenceEncounter
     public const string DormantStatue = "Metadata/Monsters/AvariusCasticus/AvariusCasticusStatue";
     const string PrayerGuard = "Metadata/Monsters/HolyFireElemental/HolyFireElementalAvarius1";
     public const string LightborneApostle = "Metadata/Monsters/AvariusMinion/EnlightenedDuelist_";
+    const string LightborneApostleRanged = "Metadata/Monsters/AvariusMinion/EnlightenedDuelistRanged";
 
     const int SummonTemplars = 6320, SummonTemplars2 = 6322, SummonTemplars3 = 6324;
     const int DivineBeam = 6563;
     const ushort DivineBeamRow = 42;
+    const int WaveMarkerSets = 5, BossMarkerSets = 2;
+    const string IntroAudioFlag = "instance:innocence-intro-audio";
+    const string TransitionAudioFlag = "instance:innocence-transition-audio";
+    const string DeathAudioFlag = "instance:innocence-death-audio";
+    const string WaveIndexKey = "innocence:wave-index";
     const double SummonSeconds = 24, WaveSeconds = 8; // base_skill_effect_duration on all three summon effects
     static readonly int[] AvariusPhases = [50], InnocencePhases = [66, 33];
     static readonly IReadOnlyDictionary<uint, int> BeamStats = new Dictionary<uint, int> { [Stat.FireDamageTakenPlusPct] = 10 };
@@ -134,9 +141,9 @@ public static partial class InnocenceEncounter
         readonly List<TimedEffect> effects = [];
         readonly uint[] dormantStatueIds = new uint[4];
         readonly (int X, int Y)?[] statuePlacements = new (int X, int Y)?[4];
-        readonly List<(int X, int Y)>[] meleeMarkers = new List<(int X, int Y)>[5];
-        readonly List<(int X, int Y)>[] rangedMarkers = new List<(int X, int Y)>[5];
-        readonly (int X, int Y)?[] bossMarkers = new (int X, int Y)?[2];
+        readonly List<(int X, int Y)>[] meleeMarkers = new List<(int X, int Y)>[WaveMarkerSets];
+        readonly List<(int X, int Y)>[] rangedMarkers = new List<(int X, int Y)>[WaveMarkerSets];
+        readonly (int X, int Y)?[] bossMarkers = new (int X, int Y)?[BossMarkerSets];
         readonly (int X, int Y)? cachedArenaMiddle;
         readonly HashSet<uint> adds = [];
         readonly HashSet<Player> barViewers = [];
@@ -160,21 +167,29 @@ public static partial class InnocenceEncounter
             if (spawners.Count < 4) spawners = placements.Of(DormantStatue);
             for (int i = 0; i < 4 && i < spawners.Count; i++)
                 statuePlacements[i] = (spawners[i].X, spawners[i].Y);
-            for (int w = 0; w < 5; w++)
+            for (int w = 0; w < WaveMarkerSets; w++)
             {
                 int n = w + 1;
                 meleeMarkers[w] = [.. placements.Of($"Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker{n}").Select(p => (p.X, p.Y))];
                 rangedMarkers[w] = [.. placements.Of($"Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker{n}Ranged").Select(p => (p.X, p.Y))];
             }
-            for (int b = 0; b < 2; b++)
+            for (int b = 0; b < BossMarkerSets; b++)
                 bossMarkers[b] = placements.Of($"Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker{b + 1}Boss").FirstOrDefault() is { } bm ? (bm.X, bm.Y) : null;
         }
 
-        async Task EmitVoiceLine(Player runner, ushort line, string label)
+        async Task EmitVoiceLine(Player runner, uint speakerId, ushort line, string label)
         {
+            if (speakerId == 0) return;
             foreach (var peer in ActivePlayers(runner))
-                await Send(peer, InstanceNpcs.TextAudio(currentId, AvariusSpeakerNpc, line),
-                    $"0x01c7 {label} (NPCTextAudio {line})");
+            {
+                if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+                try
+                {
+                    await Send(peer, InstanceNpcs.TextAudio(speakerId, AvariusSpeakerNpc, line),
+                        $"0x01c7 {label} (NPCTextAudio {line})");
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+            }
         }
 
         public void StopAndClear(InstanceState instance)
@@ -311,15 +326,15 @@ public static partial class InnocenceEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (target is null) return;
             if (!statuesPlaced) await EnsureDormantStatues(runner, bossId, boss.Level);
-            if (!divine && !introAudioSent)
+            if (!divine && !introAudioSent && runner.Instance.SetState(IntroAudioFlag))
             {
                 introAudioSent = true;
-                await EmitVoiceLine(runner, AvariusIntroAudio, "AvariusIntro");
+                await EmitVoiceLine(runner, currentId, AvariusIntroAudio, "AvariusIntro");
             }
-            else if (divine && !transitionAudioSent)
+            else if (divine && !transitionAudioSent && runner.Instance.SetState(TransitionAudioFlag))
             {
                 transitionAudioSent = true;
-                await EmitVoiceLine(runner, AvariusTransitionAudio, "AvariusTransition");
+                await EmitVoiceLine(runner, currentId, AvariusTransitionAudio, "AvariusTransition");
             }
             boss.Aggro = true;
             boss.Target = target;
@@ -381,14 +396,20 @@ public static partial class InnocenceEncounter
             if (now < nextWave) return;
             nextWave = now + WaveSeconds;
             int skill = !divine ? SummonTemplars : phases.Completed == 0 ? SummonTemplars2 : SummonTemplars3;
+            if (waveIndex == 0 && runner.Instance.ContentState.TryGetValue(WaveIndexKey, out var savedWave)
+                && int.TryParse(savedWave, out int parsedWave) && parsedWave > 0)
+                waveIndex = parsedWave;
             int wave = waveIndex++;
-            int markerSet = wave % 5;
+            runner.Instance.ContentState[WaveIndexKey] = waveIndex.ToString();
+            int markerSet = wave % WaveMarkerSets;
             var meleeSpots = meleeMarkers[markerSet];
             var rangedSpots = rangedMarkers[markerSet];
-            var bossSpot = divine ? bossMarkers[wave % 2] : null;
+            var bossSpot = divine ? bossMarkers[wave % BossMarkerSets] : null;
             var rng = AreaRng(runner);
             double angle = rng.NextDouble() * Math.Tau;
-            var aim = meleeSpots.Count > 0 ? meleeSpots[0] : RingSpot(runner, arenaMiddle, angle, 24);
+            var aim = meleeSpots.Count > 0 ? meleeSpots[0]
+                : rangedSpots.Count > 0 ? rangedSpots[0]
+                : RingSpot(runner, arenaMiddle, angle, 24);
             await Cast(runner, boss, skill, aim, WaveSeconds, now, $"{boss.Label} summons Templars (effect {skill})");
             boss.BusyUntil = summonsEnd;
             if (divine && bossSpot is { } guardSpot)
@@ -398,17 +419,41 @@ public static partial class InnocenceEncounter
                     rarity: MonsterRarity.Unique,
                     ownedCurrent: () => !stopped && !cleaned && phases.Active);
             }
-            int apostleCount = meleeSpots.Count > 0 || rangedSpots.Count > 0 ? Math.Min(3, meleeSpots.Count + rangedSpots.Count) : 3;
-            for (int i = 0; i < apostleCount; i++)
+            if (meleeSpots.Count > 0 || rangedSpots.Count > 0)
             {
-                var spot = i < meleeSpots.Count ? meleeSpots[i]
-                    : (i - meleeSpots.Count) < rangedSpots.Count ? rangedSpots[i - meleeSpots.Count]
-                    : i == 0 ? aim : RingSpot(runner, arenaMiddle, angle + i * Math.Tau / 3, 24);
-                await SpawnTimedEffect(runner, effects, spot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
-                bool guard = divine && bossSpot is null && i == 0;
-                await SpawnAdd(runner, guard ? PrayerGuard : LightborneApostle, boss.Level, spot, bossId, adds,
-                    rarity: guard ? MonsterRarity.Unique : MonsterRarity.Normal,
-                    ownedCurrent: () => !stopped && !cleaned && phases.Active);
+                int spawned = 0;
+                int rangedQuota = rangedSpots.Count > 0 ? Math.Min(rangedSpots.Count, meleeSpots.Count > 0 ? 1 : 3) : 0;
+                int meleeQuota = Math.Min(meleeSpots.Count, 3 - rangedQuota);
+                for (int i = 0; i < meleeQuota; i++, spawned++)
+                {
+                    var spot = meleeSpots[i];
+                    await SpawnTimedEffect(runner, effects, spot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
+                    bool guard = divine && bossSpot is null && spawned == 0;
+                    await SpawnAdd(runner, guard ? PrayerGuard : LightborneApostle, boss.Level, spot, bossId, adds,
+                        rarity: guard ? MonsterRarity.Unique : MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned && phases.Active);
+                }
+                for (int i = 0; i < rangedQuota; i++, spawned++)
+                {
+                    var spot = rangedSpots[i];
+                    await SpawnTimedEffect(runner, effects, spot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
+                    bool guard = divine && bossSpot is null && spawned == 0;
+                    await SpawnAdd(runner, guard ? PrayerGuard : LightborneApostleRanged, boss.Level, spot, bossId, adds,
+                        rarity: guard ? MonsterRarity.Unique : MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned && phases.Active);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    var spot = i == 0 ? aim : RingSpot(runner, arenaMiddle, angle + i * Math.Tau / 3, 24);
+                    await SpawnTimedEffect(runner, effects, spot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
+                    bool guard = divine && bossSpot is null && i == 0;
+                    await SpawnAdd(runner, guard ? PrayerGuard : LightborneApostle, boss.Level, spot, bossId, adds,
+                        rarity: guard ? MonsterRarity.Unique : MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !cleaned && phases.Active);
+                }
             }
         }
 
@@ -555,11 +600,7 @@ public static partial class InnocenceEncounter
         async Task Cleanup(Player runner)
         {
             cleaned = true;
-            if (!deathAudioSent)
-            {
-                deathAudioSent = true;
-                await EmitVoiceLine(runner, AvariusDeathAudio, "AvariusDeath");
-            }
+            uint deathSpeakerId = currentId;
             await EndBeam(runner);
             CancelAttacks();
             if (currentBoss is { LifePhases.Active: true } boss)
@@ -576,6 +617,11 @@ public static partial class InnocenceEncounter
             foreach (var p in ActivePlayers(runner))
                 await ClearBeamDebuffs(p);
             await ClearAllEffects(runner, effects);
+            if (!deathAudioSent && deathSpeakerId != 0 && runner.Instance.SetState(DeathAudioFlag))
+            {
+                deathAudioSent = true;
+                await EmitVoiceLine(runner, deathSpeakerId, AvariusDeathAudio, "AvariusDeath");
+            }
             Console.WriteLine("[gateway] Innocence defeated; statues, guardians, adds, and hazards cleared");
         }
     }

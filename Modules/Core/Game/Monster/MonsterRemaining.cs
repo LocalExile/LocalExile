@@ -63,9 +63,9 @@ public static partial class Game
     public static async Task SendRemainingMonsters(Player player, bool force = false)
     {
         var delivery = RemainingOf(player);
-        // Concurrent deaths and arrivals share this gate, so an older snapshot cannot overwrite a newer count.
+        // Concurrent deaths and arrivals share this gate, so an older snapshot cannot overwrite a newer count
+        // and countdown messages stay strictly ordered ("5" before "4" before "0").
         List<Player>? cleared = null;
-        List<(Player Player, int Remaining)>? countdown = null;
         int totalLiving = -1;
         await delivery.Gate.WaitAsync();
         try
@@ -98,29 +98,33 @@ public static partial class Game
                 else if (recipient.Connection.Outbox is { } outbox)
                 {
                     try { await outbox(bytes, null); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { continue; }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { continue; }
                 }
                 else continue;
                 recipient.SentMonstersRemaining = living;
+                // Retail clear areas (e.g. Fetid Pool) count down automatically through 0 when their clear flag is unset.
                 if (previousLiving > living && living is >= 0 and <= 5
-                    && QuestsOf(recipient).WatchesClear(recipient.Layout.Id))
-                    (countdown ??= []).Add((recipient, living));
+                    && !recipient.Closed && !recipient.LeavingArea && recipient.Connection.PlayerSent
+                    && QuestsOf(recipient).WatchesClear(recipient.Layout.Id)
+                    && QuestsOf(recipient).OnCleared(recipient.Layout.Id, f => ClientHasQuestFlag(recipient, f))
+                        .Any(f => !ClientHasQuestFlag(recipient, f)))
+                {
+                    try
+                    {
+                        if (living == 1)
+                            await Send(recipient, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                                InstanceProtocol.BackendErrorId.MonsterRemaining1), "0x0018 1 monster remains");
+                        else
+                            await Send(recipient, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                                InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, living)]),
+                                $"0x0018 {living} monsters remain");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+                }
                 if (previousLiving > 0 && living == 0) (cleared ??= []).Add(recipient);
             }
         }
         finally { delivery.Gate.Release(); }
-        if (countdown is not null)
-            foreach (var (recipient, remaining) in countdown)
-            {
-                if (recipient.Closed || recipient.LeavingArea || !recipient.Connection.PlayerSent) continue;
-                if (remaining == 1)
-                    await Send(recipient, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                        InstanceProtocol.BackendErrorId.MonsterRemaining1), "0x0018 1 monster remains");
-                else
-                    await Send(recipient, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                        InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, remaining)]),
-                        $"0x0018 {remaining} monsters remain");
-            }
         if (totalLiving >= 0)
             AtlasKeystoneMechanics.OnRemainingMonstersUpdated(player, totalLiving);
         if (cleared is not null)

@@ -570,6 +570,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::InnocenceEncounter.Leaving(player));
         foreach (string ambushArea in global::Act5Ambush.SpawnerAreas)
             GameEvents.AreaTick.Add(id, GameEvents.InArea(ambushArea, global::Act5Ambush.Tick));
+        GameEvents.PlayerEntered.Add(id, global::Act5Ambush.OnPlayerEntered);
+        GameEvents.PlayerLeaving.Add(id, (player, _) => { global::Act5Ambush.Leave(player); return Task.CompletedTask; });
+        module.Lifetime.Own(global::Act5Ambush.CleanupOnUnload());
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.KaomsStronghold, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.DaressosDream, global::DaressoKaomEncounters.Tick));
         GameEvents.ObjectUse.Add(id, global::DaressoKaomEncounters.Use);

@@ -2332,17 +2332,24 @@ public static class BossKits
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = volley,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, volley) };
         }
-        if (effect == 6333 && catalog.Projectile("Metadata/Projectiles/UtulaFireball") is { } utulaMortar)
+        const int UtulaBossMortarBarrage = 6333;
+        if (effect == UtulaBossMortarBarrage
+            && variety.Id is "Metadata/Monsters/BlacksmithGolem/BlacksmithGolem"
+                or "Metadata/Monsters/BlacksmithGolem/BlacksmithGolemStandalone"
+                or "Metadata/Monsters/BlacksmithGolem/BlacksmithGolemMap"
+            && catalog.Projectile("Metadata/Projectiles/UtulaFireball") is { } utulaMortar)
         {
             int count = Math.Max(1, Get(Stat.NumberOfProjectilesOverride));
-            int spread = Math.Max(0, Get(Stat.ProjectileSpreadRadius)) / 23;
-            int minRange = Math.Max(0, Get(Stat.ProjectileMinimumRange)) / 23;
+            int spread = (int)Math.Round(Math.Max(0, Get(Stat.ProjectileSpreadRadius)) / WorldUnits.PerCell);
+            // ProjectileHostile divides projectile.MinimumRange by WorldUnits.PerCell; pass raw world units here.
+            // Keep SpreadRadians = 0 so ProjectileHostile uses SpreadRadius scatter (mortar_cone_angle is not a fixed fan).
             var barrage = new SkillCatalog.MonsterProjectileInfo(utulaMortar.Id, utulaMortar.Speed, true,
                 catalog.ProjectileContactCells(utulaMortar.Id) ?? 1)
             {
                 Count = count,
-                SpreadRadius = spread > 0 ? spread : 12,
-                MinimumRange = minRange,
+                SpreadRadius = spread > 0 ? Math.Clamp(spread, 1, 40) : 12,
+                SpreadRadians = 0,
+                MinimumRange = Math.Max(0, Get(Stat.ProjectileMinimumRange)),
                 AreaRadius = SkillArea.Radius(10, Get, spell: true),
             };
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 50), Projectile = barrage,

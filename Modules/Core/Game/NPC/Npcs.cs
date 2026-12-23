@@ -194,9 +194,16 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
+        await GameEvents.RunNpcDialogueClosing(player);
         await FlushPendingNpcFinishFlags(player);
         await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        lock (player.Npcs)
+        {
+            if (!player.Npcs.TryGetValue(id, out var current)) return;
+            npc = current;
+        }
         player.TalkingTo = id;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
         if (await GameEvents.AnyNpcTalk(player, id, npc)) return;
@@ -235,16 +242,7 @@ public static partial class Game
         {
             player.InNpcTalk = false;
             player.NpcListReturn = null;
-            if (player.NpcFinishFlag is { } finish)
-            {
-                player.NpcFinishFlag = null;
-                await SetQuestFlags(player, [finish]);
-            }
-            if (player.NpcFinishLeagueFlag is int finishLeague)
-            {
-                player.NpcFinishLeagueFlag = null;
-                if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
-            }
+            await FlushPendingNpcFinishFlags(player);
             // NPCTalk 534's world transitions (DiallaRapture -> 3, RaptureDevice/BeastSkinDoor* -> 2) run on this close
             // only for the original speaker NPC.
             await RunPendingTalk534(player, id);
@@ -261,16 +259,7 @@ public static partial class Game
                 await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
             return;
         }
-        if (player.NpcFinishFlag is { } pendingFinish)
-        {
-            player.NpcFinishFlag = null;
-            await SetQuestFlags(player, [pendingFinish]);
-        }
-        if (player.NpcFinishLeagueFlag is int pendingFinishLeague)
-        {
-            player.NpcFinishLeagueFlag = null;
-            if (!player.Character.HasLeagueQuestFlag(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
-        }
+        await FlushPendingNpcFinishFlags(player);
         player.NpcWindowOpen = false;
         player.InNpcTalk = false;
         player.NpcFinishFlag = null;
@@ -362,16 +351,14 @@ public static partial class Game
         if (talkingTo != 0)
             lock (player.Npcs)
                 if (player.Npcs.GetValueOrDefault(talkingTo)?.Npc.Id == TutorialObjects.Exile) return;
-        if (player.NpcFinishFlag is { } finish)
-        {
-            player.NpcFinishFlag = null;
+        string? finish = player.NpcFinishFlag;
+        int? finishLeague = player.NpcFinishLeagueFlag;
+        player.NpcFinishFlag = null;
+        player.NpcFinishLeagueFlag = null;
+        if (finish is not null)
             await SetQuestFlags(player, [finish]);
-        }
-        if (player.NpcFinishLeagueFlag is int finishLeague)
-        {
-            player.NpcFinishLeagueFlag = null;
-            if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
-        }
+        if (finishLeague is int fl && !player.Character.HasLeagueQuestFlag(fl))
+            await SetLeagueQuestFlags(player, [fl]);
     }
 
     // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
@@ -384,6 +371,9 @@ public static partial class Game
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
         await FlushPendingNpcFinishFlags(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.TalkingTo != id) return false;
+        lock (player.Npcs)
+            if (!player.Npcs.ContainsKey(id)) return false;
         if (usesLeagueFlags)
         {
             var toSet = talk.LeagueFlagsSet.Where(f => f is > 1 and <= Quests.League.Count).ToList();
@@ -411,12 +401,7 @@ public static partial class Game
             if (talk.TextAudio.Count > 0) player.NpcTalkScript = talk;
             else
             {
-                if (player.NpcFinishFlag is { } finish) { player.NpcFinishFlag = null; await SetQuestFlags(player, [finish]); }
-                if (player.NpcFinishLeagueFlag is int finishLeague)
-                {
-                    player.NpcFinishLeagueFlag = null;
-                    if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
-                }
+                await FlushPendingNpcFinishFlags(player);
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
                 if (await GameEvents.AnyNpcOption(option)) return true;
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch
