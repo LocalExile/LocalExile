@@ -659,9 +659,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
   Hideout objects whose type has shared timers (the Djinn map devices, the Arcane and Kalguuran crafting benches) are
   sent with them, so placing one no longer ends the client with "Buffer Underflow" (#2031, live 2026-12-08).
-  `/save_hideout` (command 50),
-  league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting Ctrl + click (`0xf9`),
-  and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live client checks pending).
+  `/save_hideout` (command 50), league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting
+  Ctrl + click (`0xf9`), and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live
+  client checks pending).
   Hideout music box (`0x255`, saved and reported in `/save_hideout`, broadcast and replayed via `S→C 0x019e`
   `map_music_override`) is live client verified for track selection, default reset, and re-entry playback (visitor,
   guild hideout, and layout-import music checks pending).

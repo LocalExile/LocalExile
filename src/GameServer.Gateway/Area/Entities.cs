@@ -92,7 +92,7 @@ public sealed class Store<T> : IEntityStore
         {
             if (values.TryGetValue(id, out existing)) return existing;
             var created = create(id);
-            return values.TryAdd(id, created) ? created : (values.TryGetValue(id, out existing) ? existing : created);
+            return values.GetOrAdd(id, created);
         }
     }
 

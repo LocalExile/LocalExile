@@ -4,7 +4,8 @@ using System.Diagnostics;
 /// An area instance's world as one object the area owns: its entities and their data (stores), its timers, events,
 /// systems, input and output, and its randomness. Players are entities in it; connections are only the pipes their
 /// sessions use. The frame (<see cref="Step"/>) runs on the area's driver (AreaFrames), one area per worker at a time, so
-/// nothing in it is shared with another thread and nothing inside it locks. Parallel work inside a frame goes through
+/// frame-owned state needs no locks; only cross-thread entry points (<see cref="Defer"/>,
+/// <see cref="PreloadedObjectTypes"/>, and <see cref="Store{T}"/>) synchronize. Parallel work inside a frame goes through
 /// AreaJobs. Modules add their stores, systems, events, timers and commands with themselves as the source, and Drop removes
 /// them all when the module unloads.
 /// </summary>
@@ -283,7 +284,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public AreaTimers Timers => timers ??= new(Entities);
     AreaTimers? timers;
 
-    readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, object), (object Store, object? Source)> stores = new();
+    readonly record struct AreaStoreEntry(Type Type, object Key, object Store, object? Source);
+    AreaStoreEntry[] stores = [];
     readonly object storesLock = new();
     readonly System.Collections.Concurrent.ConcurrentQueue<Action<GameArea>> deferred = new();
 
@@ -303,17 +305,25 @@ public sealed class GameArea(ulong seed) : IHasComponents
     static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
 
     /// <summary>The area's store of <typeparamref name="T"/> under <paramref name="key"/> (made the first time).
-    /// Thread-safe: connection loops (e.g. hideout sync/edits and area-buff reads) may access stores concurrently with the frame driver.</summary>
+    /// Store lookup, creation, and entity entries are thread-safe across off-frame connection loops and the frame
+    /// driver; callers remain responsible for synchronizing mutable values kept inside a store.</summary>
     public Store<T> Store<T>(object key, object? source = null)
     {
-        var storeKey = (typeof(T), key);
-        if (stores.TryGetValue(storeKey, out var found)) return (Store<T>)found.Store;
+        var type = typeof(T);
+        foreach (var entry in Volatile.Read(ref stores))
+            if (entry.Type == type && Equals(entry.Key, key))
+                return (Store<T>)entry.Store;
         lock (storesLock)
         {
-            if (stores.TryGetValue(storeKey, out found)) return (Store<T>)found.Store;
+            foreach (var entry in stores)
+                if (entry.Type == type && Equals(entry.Key, key))
+                    return (Store<T>)entry.Store;
             var store = new Store<T>();
             Entities.Track(store);
-            stores[storeKey] = (store, source);
+            var next = new AreaStoreEntry[stores.Length + 1];
+            stores.CopyTo(next, 0);
+            next[^1] = new(type, key, store, source);
+            Volatile.Write(ref stores, next);
             return store;
         }
     }
@@ -383,12 +393,23 @@ public sealed class GameArea(ulong seed) : IHasComponents
         Zones.Drop(source);
         lock (storesLock)
         {
-            foreach (var (key, value) in stores)
-                if (ReferenceEquals(value.Source, source))
+            var current = stores;
+            if (current.Length == 0) return;
+            List<AreaStoreEntry>? kept = null;
+            for (int i = 0; i < current.Length; i++)
+            {
+                if (ReferenceEquals(current[i].Source, source))
                 {
-                    stores.TryRemove(key, out _);
-                    Entities.Untrack((IEntityStore)value.Store);
+                    if (kept is null)
+                    {
+                        kept = new List<AreaStoreEntry>(current.Length - 1);
+                        for (int j = 0; j < i; j++) kept.Add(current[j]);
+                    }
+                    Entities.Untrack((IEntityStore)current[i].Store);
                 }
+                else kept?.Add(current[i]);
+            }
+            if (kept is not null) Volatile.Write(ref stores, [.. kept]);
         }
     }
 }

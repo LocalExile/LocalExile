@@ -25,6 +25,7 @@ static partial class HideoutEditingFeature
         // Teleport/Rotation (0), 0x02bb Create (0xffffffff) and 0x02bd Remove (0xffffffff) records in the frame.
         foreach (var member in AreaPlayers(player))
         {
+            if (member.Closed || member.LeavingArea) continue;
             byte[] packet = InstanceHideoutEditing.RebuildCollision();
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(6), uint.MaxValue);
             try { await SendOwnWorldRecord(member, packet, reason); }
@@ -481,6 +482,7 @@ static partial class HideoutEditingFeature
         var members = AreaPlayers(player).ToList();
         foreach (var member in members)
         {
+            if (member.Closed || member.LeavingArea) continue;
             try { await PortalsRules.RemoveMapPortals(member); }
             catch (Exception ex) when (IsDisconnectError(ex)) { }
         }
@@ -489,6 +491,7 @@ static partial class HideoutEditingFeature
         {
             foreach (var member in members)
             {
+                if (member.Closed || member.LeavingArea) continue;
                 try
                 {
                     Program.ViewOf.Value = member;
@@ -507,6 +510,7 @@ static partial class HideoutEditingFeature
         await BroadcastRebuildCollision(player, "rebuild hideout collision after replacing the map device");
         foreach (var member in members)
         {
+            if (member.Closed || member.LeavingArea) continue;
             try { await PushOutOfCollision(member); }
             catch (Exception ex) when (IsDisconnectError(ex)) { }
         }
@@ -560,7 +564,7 @@ static partial class HideoutEditingFeature
     /// <summary>C→S 0x255: validates, persists, and broadcasts the hideout music box selection (u16 Music.dat row; 0/0xffff = default).</summary>
     internal static async Task SetMusic(Player player, ushort musicRow)
     {
-        if (!CanEditHere(player)) return;
+        if (!CanEditHere(player) || (!global::Game.IsGuildHideoutInstance(player) && player.Character.Account is null)) return;
         if (HideoutCatalog.HideoutMusicName(musicRow) is not { } track)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused 0x0255 hideout music row {musicRow}: not available in hideouts");
