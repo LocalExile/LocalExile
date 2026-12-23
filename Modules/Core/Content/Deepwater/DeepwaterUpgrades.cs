@@ -889,14 +889,13 @@ public static class DeepwaterUpgrades
         int smIndex = IndexOfComponent(components, "StateMachine");
         if (smIndex < 0) return;
         var update = BenchStageStateMachine(1).Set("disable_targetable", disableTargetable ? 1 : 0);
-        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), prop.Id, member =>
-            global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
-                InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
-                $"0x02bc GhostflameCraftingBenchProps_Stage1 0x{prop.Id:x} disable_targetable={(disableTargetable ? 1 : 0)}"));
+        await global::Game.SendWorldRecord(PlayerOf(player), prop.Id,
+            InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
+            $"0x02bc GhostflameCraftingBenchProps_Stage1 0x{prop.Id:x} disable_targetable={(disableTargetable ? 1 : 0)}");
     }
 
     /// <summary>Updates <c>GhostflameCraftingBenchProps_Stage2..6</c>'s <c>visible</c>/<c>animate</c> state live via
-    /// <c>0x02bc</c> for all members on The Sovereign.</summary>
+    /// <c>0x02bc</c> on <paramref name="player"/>'s own copy: each member's is made from their own league flags.</summary>
     public static async Task UpdateUpgradeBenchStage(Player player, int stage, bool visible, bool animate)
     {
         if (stage is < 2 or > 6 || player.Instance is not { } instance || !BenchProps.TryGetValue(instance, out var group)) return;
@@ -910,10 +909,9 @@ public static class DeepwaterUpgrades
         var update = BenchStageStateMachine(stage)
             .Set("visible", visible ? 1 : 0)
             .Set("animate", animate ? 1 : 0);
-        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), prop.Id, member =>
-            global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
-                InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
-                $"0x02bc GhostflameCraftingBenchProps_Stage{stage} 0x{prop.Id:x} visible={(visible ? 1 : 0)}, animate={(animate ? 1 : 0)}"));
+        await global::Game.SendWorldRecord(PlayerOf(player), prop.Id,
+            InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
+            $"0x02bc GhostflameCraftingBenchProps_Stage{stage} 0x{prop.Id:x} visible={(visible ? 1 : 0)}, animate={(animate ? 1 : 0)}");
     }
 
     /// <summary>Seconds a bench stage's <c>animate</c> stays 1 before it is reset for the next craft (the props' .ao

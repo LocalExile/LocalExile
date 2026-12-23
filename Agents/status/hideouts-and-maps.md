@@ -868,7 +868,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fairgraves' and Velka's lines play from their triggers, the lantern callouts as client Functions (S→C 0x285,
   [17](../docs/protocol/17-npcs.md)). `OpenCurrentVoyage` (`0x7b` `0x72`) is gated off `DeepwaterHub` (prevents client
   crash at `0x140d8a900`), and party broadcasts/owner-leave continuations use `SendToAreaMembers` / `LiveAreaPlayer`.
-  Changes to a member's own copy of an object go to each member (`DeepwaterLoot.SendAbout`).
+  A change common to all goes to each member's own copy of an object (`DeepwaterLoot.SendAbout`).
   Upgrade pieces wait until Vesper is awake (league flag 1859), as he takes no turn-in before.
   Verified live (3.29.3d, 2026-11-30, one client, sound off): the hub, a Chart and a Voyage, the three encounters,
   Fairgraves and Kishara's Rest; not seen: Cressie's pool leap, the party cases, Fairgraves' waves 2–3, "Keep

@@ -280,8 +280,8 @@ internal static class DeepwaterLoot
         .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
 
     /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that member's
-    /// own copy, and one area send reaches only the first framed member's, so it goes to each under that view. A shared
-    /// object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
+    /// own copy, and one area send reaches only the first framed member's, so it goes to each who holds one, under that
+    /// view (one who does not yet gets its current state with its create). A shared object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
     internal static async Task SendAbout(IEnumerable<Player> members, uint id, Func<Player, Task> send)
     {
         var list = members.ToArray();
@@ -295,7 +295,7 @@ internal static class DeepwaterLoot
         {
             foreach (var member in list)
             {
-                if (member.Closed || member.LeavingArea) continue;
+                if (member.Closed || member.LeavingArea || member.Area.Delta.ViewerOf(id, member) is null) continue;
                 Program.ViewOf.Value = member;
                 await send(member);
             }

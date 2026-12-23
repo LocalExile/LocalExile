@@ -307,13 +307,14 @@ public static class DeepwaterFairgraves
         if (state.BarrierId == 0) return;
         // flamebarrier1.ot has no on_untransition: a 2 → 1 update would leave the faded wall blocking. The members who
         // hold it open get it again, created closed (create_untransitioned plays the closed clip).
-        foreach (var member in DeepwaterLoot.Members(player))
+        // The joiner stays in the list so the copies count as private even when only it holds one yet.
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), state.BarrierId, async member =>
         {
-            if (ReferenceEquals(member, player)) continue;
+            if (ReferenceEquals(member, player)) return;
             await global::Game.SendWorldRemoval(PlayerOf(member), state.BarrierId,
                 $"0x02bd FlameBarrier1 0x{state.BarrierId:x} (re-created closed)");
             await CreateBarrier(member, state, open: false);
-        }
+        });
     }
 
     /// <summary><c>GameEvents.AreaTick</c> handler: sets <c>LQF 1856</c> (<c>AllflameQuestFairgravesSeen</c>) when the
