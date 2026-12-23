@@ -891,7 +891,7 @@ public static partial class Game
     /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its flags).</summary>
     public static async Task UpdateDisabledTransitions(Player player, Func<AreaTransitionObject, bool> match, string why)
     {
-        if (player.Closed || !player.Connection.PlayerSent) return;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition)).Where(t => match(t.Transition)).ToList())
         {
             bool created;
