@@ -62,7 +62,7 @@ public sealed class DeliriumMirrorEncounter
     static readonly string[] FallbackMirrorComponents = ["Positioned", "BaseEvents", "Functions", "Animated", "MinimapIcon", "StateMachine"];
     // AfflictionRewardTypes kinds the mirror offers. 20 (Labyrinth) is in. Out are the kinds whose items other content no
     // longer gives in 3.29: 7 (Abyss), 10 (Breach, 3.27), 15 (Fossils, 3.28), 19 (Talismans), 22 (Legion) and 24 (Catalysts).
-    // SimulacrumRewards.Eligible still handles them for saves that already rolled them.
+    // SimulacrumRewards still pays them for saves that already rolled them: 10, 19 and 22 as currency.
     internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 11, 13, 14, 17, 20, 23, 25];
     static readonly uint[] EndgameRewardStats =
     [

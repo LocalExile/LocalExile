@@ -184,7 +184,7 @@ public sealed partial class DeliriumModule
         {
             var gems = k == 2 ? state.GemDropPoolFor(catalog) : null;
             var fragments = state.FragmentRows;
-            bool weighted = k is 10 or 11 or 15 or 23 or 24;
+            bool weighted = k is 11 or 15 or 23 or 24;
             return Build(all.Where(t => EligibleCatalog(k, t, gems, fragments)), weighted ? t => WeightOf(k, t) : null);
         });
 
@@ -193,7 +193,6 @@ public sealed partial class DeliriumModule
             if (filter.IsDisabled(t.Id)) return false;
             return kind switch
             {
-                10 when filter.HasCategory("breachstone") => filter.WeightInCategory("breachstone", t.Id) > 0,
                 11 when filter.HasCategory("essence") => filter.WeightInCategory("essence", t.Id) > 0,
                 15 when filter.HasCategory("fossil") => filter.WeightInCategory("fossil", t.Id) > 0,
                 24 when filter.HasCategory("catalyst") => filter.WeightInCategory("catalyst", t.Id) > 0
@@ -205,7 +204,6 @@ public sealed partial class DeliriumModule
 
         double WeightOf(int kind, ItemCatalog.BaseType t) => kind switch
         {
-            10 when filter.HasCategory("breachstone") => filter.WeightInCategory("breachstone", t.Id),
             11 when filter.HasCategory("essence") => filter.WeightInCategory("essence", t.Id),
             15 when filter.HasCategory("fossil") => filter.WeightInCategory("fossil", t.Id),
             24 when filter.HasCategory("catalyst") => filter.WeightInCategory("catalyst", t.Id),
@@ -243,7 +241,8 @@ public sealed partial class DeliriumModule
             if (kind == 18)
                 kind = DeliriumMirrorEncounter.MirrorRewardPool[Random.Next(DeliriumMirrorEncounter.MirrorRewardPool.Length)];
             Item? item;
-            if (kind is 0 or 9 or 16) item = Currency();
+            // 10 (Breach), 19 (Talismans) and 22 (Legion) come only from older saves and maps; their items are gone in 3.29.
+            if (kind is 0 or 9 or 10 or 16 or 19 or 22) item = Currency();
             else if (kind == 14) item = global::Game.ScarabsDisabled(MapMods) ? null : Drops.Scarab(Random, Level, MapMods)?.Item;
             else if (kind == 17) item = Drops.Card(Random, Level)?.Item;
             else if (kind == 3) item = Drops.Map(Level, MonsterRarity.Rare, Math.Clamp(Level - 67, 1, 16), Random, voidstones: Voidstones, chanceFactor: 100, tierUpgradePermillage: 0, increasedRarity: 0, corruptEightMods: CorruptEightModMaps, nightmareChancePermyriad: 0,
@@ -277,7 +276,6 @@ public sealed partial class DeliriumModule
                 item = type is null ? null : ItemCatalog.Create(type);
                 if (item is not null && type is not null && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class.Contains("Jewel", StringComparison.Ordinal)))
                     item = Rolls.Roll(item with { ItemLevel = Level }, Random.Next(100) < 70 ? ItemRarity.Rare : ItemRarity.Magic, Random) with { Identified = false };
-                if (item is not null && kind == 19) item = item with { Corrupted = true };
             }
             return item is null ? null : item with { ItemLevel = Level };
         }
@@ -410,10 +408,9 @@ public sealed partial class DeliriumModule
         4 => ItemDrops.Droppable(t) && t.Class is "Ring" or "Amulet" or "Belt",
         5 => ItemDrops.Droppable(t) && t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots" or "Shield",
         6 => ItemDrops.Droppable(t) && ItemDrops.EquipmentClasses.Contains(t.Class) && t.Components.Contains("Weapon"),
-        // 7 (Abyss), 10 (Breach), 15 (Fossils), 19 (Talismans), 22 (Legion) and 24 (Catalysts) stay for saves that already rolled them.
+        // 7 (Abyss), 15 (Fossils) and 24 (Catalysts) stay for saves that already rolled them.
         7 => t.Class == "AbyssJewel" || t.Id.Contains("/JewelAbyss", StringComparison.Ordinal),
         8 => t.Class is "ExpeditionCurrency" or "ExpeditionLogbook" || t.Id.Contains("/CurrencyRefresh", StringComparison.Ordinal),
-        10 => t.Id.Contains("/CurrencyBreach", StringComparison.Ordinal) || t.Id.Contains("/Breach", StringComparison.Ordinal) && t.Class == "MapFragment",
         11 => EssenceBases.Droppable(t),
         13 => t.Class == "MapFragment" && !t.Id.Contains("CurrencyAffliction", StringComparison.Ordinal)
             && !t.Id.Contains("/Scarabs/", StringComparison.Ordinal)
@@ -424,9 +421,7 @@ public sealed partial class DeliriumModule
             && !ItemDrops.IsRetired(t.Id) && !EncounterKeys.Contains(t.Id)
             && (fragmentRows is not { Count: > 0 } || fragmentRows.Contains(t.Row)),
         15 => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
-        19 => t.Class == "Amulet" && t.Id.Contains("Talisman", StringComparison.Ordinal),
         20 => t.Id.Contains("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
-        22 => t.Class == "IncubatorStackable" || t.Id.Contains("CurrencyLegion", StringComparison.Ordinal) && !t.Id.Contains("Uber", StringComparison.Ordinal),
         23 => t.Class == "StackableCurrency" && BasicOilRows.Contains(t.Row),
         24 => t.Class == "StackableCurrency" && t.Id.Contains("/CurrencyJewelleryQuality", StringComparison.Ordinal)
             && t.Id != CurrencyEffects.TaintedCatalyst,
