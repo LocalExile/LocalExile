@@ -505,7 +505,8 @@ public static class SacredGrove
             }
             finally { gate.Release(); }
         }
-        if (firstEntry && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))
+        if (firstEntry && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+            && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))
             await Send(player, InstanceNpcs.TextAudio(oshabiId, npcRow, audioRow),
                 $"0x01c7 Oshabi OshabiIntroduction (NPCs {npcRow}, NPCTextAudio {audioRow})");
     }

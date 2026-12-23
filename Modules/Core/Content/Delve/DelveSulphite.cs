@@ -549,9 +549,11 @@ public sealed partial class DelveModule
             if (transIdx >= 0)
             {
                 var capturedInstance = instance;
+                Player? LivePeer() =>
+                    InGame.Keys.FirstOrDefault(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed);
                 SendAfter(player, 0.25, async () =>
                 {
-                    if (global::Game.LiveAreaPlayer(player, capturedInstance) is not { } live) return;
+                    if (LivePeer() is not { } live) return;
                     await global::Game.SendToAreaMembers(
                         InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
                         m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
@@ -559,7 +561,7 @@ public sealed partial class DelveModule
                             $"DelveMinerPortal 0x{portalId:x} state 2"));
                     SendAfter(live, 2.5, async () =>
                     {
-                        if (global::Game.LiveAreaPlayer(live, capturedInstance) is not { } liveClose) return;
+                        if (LivePeer() is not { } liveClose) return;
                         await global::Game.SendToAreaMembers(
                             InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
                             m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
@@ -567,7 +569,7 @@ public sealed partial class DelveModule
                                 $"DelveMinerPortal 0x{portalId:x} state 3"));
                         SendAfter(liveClose, 0.8, async () =>
                         {
-                            if (global::Game.LiveAreaPlayer(liveClose, capturedInstance) is null) return;
+                            if (LivePeer() is null) return;
                             await global::Game.SendToAreaMembers(
                                 InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
                                 m => global::Game.SendWorldRemoval(PlayerOf(m), portalId, null));

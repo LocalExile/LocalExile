@@ -781,8 +781,12 @@ public sealed class ExpeditionEncounter : IDisposable
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
             if (filter is not null && !filter(peer)) continue;
-            await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, npcRow, row),
-                $"0x01c7 {label} (row {row})");
+            try
+            {
+                await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, npcRow, row),
+                    $"0x01c7 {label} (row {row})");
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
         }
     }
 
@@ -806,17 +810,21 @@ public sealed class ExpeditionEncounter : IDisposable
         foreach (var peer in Clients(player))
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
-            if (tutorial is not null && tutorial.NpcRow != 0 && tutorialRow != 0
-                && !peer.Character.HasLeagueQuestFlag(ExpeditionModule.ExpeditionTutorialCompleteLqf))
+            try
             {
-                await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, tutorial.NpcRow, tutorialRow),
-                    $"0x01c7 Gwennen tutorial {tutorialWhat} (row {tutorialRow})");
+                if (tutorial is not null && tutorial.NpcRow != 0 && tutorialRow != 0
+                    && !peer.Character.HasLeagueQuestFlag(ExpeditionModule.ExpeditionTutorialCompleteLqf))
+                {
+                    await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, tutorial.NpcRow, tutorialRow),
+                        $"0x01c7 Gwennen tutorial {tutorialWhat} (row {tutorialRow})");
+                }
+                else if (leader is not null && leader.NpcRow != 0 && leaderRow != 0)
+                {
+                    await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, leader.NpcRow, leaderRow),
+                        $"0x01c7 Expedition {plan.FactionId} {leaderWhat} (row {leaderRow})");
+                }
             }
-            else if (leader is not null && leader.NpcRow != 0 && leaderRow != 0)
-            {
-                await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, leader.NpcRow, leaderRow),
-                    $"0x01c7 Expedition {plan.FactionId} {leaderWhat} (row {leaderRow})");
-            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
         }
     }
 

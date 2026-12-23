@@ -878,16 +878,25 @@ public static partial class BreachGenesisTree
     }
 
     /// <summary>Syncs the Genesis Tree allocation and sub-tree points to the client via <c>S→C 0x02cf</c>.</summary>
-    public static Task SyncStateAsync(Player player, string reason = "sync") =>
-        SendStateAsync(player, EarnedPointsBySubTree(player), reason);
+    public static async Task SyncStateAsync(Player player, string reason = "sync")
+    {
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea) return;
+            await SendStateAsync(player, EarnedPointsBySubTree(player), reason);
+        }
+        finally { gate.Release(); }
+    }
 
-    static Task SendStateAsync(Player player, int[] earned, string reason)
+    static async Task SendStateAsync(Player player, int[] earned, string reason)
     {
         var state = LoadState(player);
-        LastEarnedPoints.AddOrUpdate(player, earned);
-        return PlayerOf(player).Send(
+        await PlayerOf(player).Send(
             BuildTreeStatePacket(state, earned),
             $"0x02cf Genesis Tree ({state.Allocated.Count} nodes, {reason})");
+        LastEarnedPoints.AddOrUpdate(player, earned);
     }
 
     // ---- Node allocation & refund validation ----
