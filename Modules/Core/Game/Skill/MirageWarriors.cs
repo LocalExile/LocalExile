@@ -1492,7 +1492,9 @@ public static partial class Game
                         sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                    var stun = OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), mitigated, melee: true, spell: false, critical, playerStats, skillStats);
+                    var stun = OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), mitigated, melee: true, spell: false, critical, playerStats, skillStats)
+                        // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
+                        with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (i == 0 && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };

@@ -255,6 +255,7 @@ public static partial class Game
                 StunHit stun = OwnerStun(Player, supported.Effect, monster, StunDamage(Player, monster, damage), resisted, melee: false,
                     spell: !scavenging, critical, caster, own, localStunReduction: 0) with
                     { Owner = scavenging && playerHit ? Player : null };
+                if (!playerHit) stun = stun with { AggravateBleedChance = 0, OnStunAt = null };
                 var stunCull = StunCullsLocked(ref stun, cull, monster, caster, own, now, rng);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
                         playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: stunCull, critical: critical,

@@ -1132,6 +1132,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
 - Rampage and Soul Eater from item stats, with Soul Ascension's souls from hits on rare and unique enemies.
+  Rampage's own stun keeps the repeat stun immunity of bosses and uniques.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Stats: the client's stat keys and the player's base pools, plus item-requirement stats (`main_hand_weapon_type`,
   `virtual_*_for_requirements`), dual-wield snapshot sync, and light radius virtual stats (`virtual_light_radius_+%`,

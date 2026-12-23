@@ -217,11 +217,17 @@ public static class HitReaction
         // Minions/explosions pass no owner; the monster's target still names the area whose executor it used.
         if ((hit.Owner?.Area ?? m.Target?.Area) is { } stunArea) Game.CancelMonsterAction(stunArea, m);
         m.FlinchUntil = nextUntil;
+        StartStunImmunity(m);
+        return true;
+    }
+
+    /// <summary>Starts the repeat-stun immunity of a stun just applied, counted from the end of its recovery.</summary>
+    internal static void StartStunImmunity(SpawnedMonster m)
+    {
         // An act boss's row states its own repeat immunity (2 s after the stun ends); a unique without one keeps the wiki's 4 s.
         double immunity = BossMods.StunImmunityMilliseconds(m.Variety) is int ms ? ms / 1000d
             : m.Rarity == MonsterRarity.Unique ? BossImmunitySeconds : 0;
         if (immunity > 0) m.StunImmuneUntil = m.FlinchUntil + immunity;
-        return true;
     }
 }
 

@@ -1507,7 +1507,7 @@ public static partial class Game
                 var cull = shot.Spell ? Cull.Of(ownerStats, shot.SkillStats, crit, spell: true)
                     : MinionCullLocked(Player, null, origin, contactTime);
                 // As in RampageOwnedHit: the tier's stun takes no roll, and StunCullsLocked gates the lift.
-                if (shot.Spell && RampageAlwaysStuns(shot.RampageSkill, target))
+                if (shot.Spell && RampageAlwaysStuns(shot.RampageSkill, target, contactTime))
                 {
                     var won = new StunHit(ownedDamage) { PreRolledWon = true };
                     cull = StunCullsLocked(ref won, cull, target, ownerStats, shot.RampageSkill!.Stats, contactTime, random);
@@ -1975,6 +1975,9 @@ public static partial class Game
             // Before the hit is applied: its stun can give it Culling Strike, and it aggravates only the bleeding that was there.
             var projStun = OwnerStun(Player, shot.Effect, target, MonsterArcticInt(damage, arctic), mitigated, melee: false, shot.Spell, critical, player, shot.SkillStats,
                 localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
+            // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
+            if (shot.ActualCaster is not null || shot.FromTrapOrMine || shot.FromTotem || shot.Mirage)
+                projStun = projStun with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
             var cull = critical ? contactCache.CullCrit : contactCache.CullNormal;
             if ((ownHit || shot.FromTotem || shot.FromTrapOrMine || shot.MirageAttacker.HasValue) && !immune)
                 cull = StunCullsLocked(ref projStun, cull, target, player, shot.SkillStats, at, contact.Projectile.ReactionRandomSource);
