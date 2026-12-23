@@ -879,11 +879,15 @@ public static class BrineKing
             {
                 nextStorm = now + 3;
                 var strike = Attack(player, boss.Variety!, boss.Level, 6361);
+                // The first strike follows the player only inside the arena bound (twice its radius, as the flood and
+                // the boss bar); a player resurrected at the checkpoint gets a fifth strike in the arena instead.
+                var target = player.Walk.Position(now);
+                bool inArena = Distance(target, center) <= radius * 2;
                 for (int i = 0; i < 5; i++)
                 {
                     double angle = AreaRng(player).NextDouble() * Math.Tau;
                     double reach = radius * 0.45 * Math.Sqrt(AreaRng(player).NextDouble());
-                    var at = i == 0 ? player.Walk.Position(now)
+                    var at = i == 0 && inArena ? target
                         : ((int)Math.Round(center.X + Math.Cos(angle) * reach), (int)Math.Round(center.Y + Math.Sin(angle) * reach));
                     await Effect(player, at, Art + "lightning_strike/buildup.ao", now + 0.9);
                     hits.Add(new(now + 0.9, at, 5, strike, null));
