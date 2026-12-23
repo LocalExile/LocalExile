@@ -785,11 +785,12 @@ public static partial class Game
 
     /// <summary>"Enemies with no Armour": the rating hits are mitigated with, after Corrosion and every modifier.</summary>
     internal static bool HasNoArmour(SpawnedMonster m, double now) =>
-        MonsterArmourAt(m, Monsters?.BaseArmour(m.Variety, m.Level) ?? 0, now) == 0;
+        MonsterArmourAt(m, Monsters?.BaseArmour(m.Variety, m.Level) ?? 0, now) <= 0;
 
-    /// <summary>"Enemies with no Evasion Rating": the rating hits are checked against.</summary>
-    internal static bool HasNoEvasion(SpawnedMonster m, double now) =>
-        EnemyEvasionAt(m, m.Effects, Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0, now) <= 0;
+    /// <summary>"Enemies with no Evasion Rating": the rating hits are checked against. With <paramref name="attacker"/>,
+    /// what that player's own recent hits take from it counts too; a minion or an ally passes none.</summary>
+    internal static bool HasNoEvasion(SpawnedMonster m, double now, Player? attacker = null) =>
+        EnemyEvasionAt(m, m.Effects, Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0, now, attacker) <= 0;
 
     static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
     {

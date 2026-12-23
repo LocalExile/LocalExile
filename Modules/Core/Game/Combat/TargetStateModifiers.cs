@@ -69,7 +69,7 @@ public readonly record struct TargetStateSnapshot(
 
     public static TargetStateSnapshot From(SpawnedMonster target, double now, uint playerId = 0,
         bool blinded = false, bool burning = false, bool nearby = false, bool onConsecratedGround = false,
-        bool marked = false, int presenceSeconds = 0)
+        bool marked = false, int presenceSeconds = 0, Player? attacker = null)
     {
         bool ignited = target.Ignites.IgnitedAt(now);
         bool chilled = target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0;
@@ -96,7 +96,7 @@ public readonly record struct TargetStateSnapshot(
         bool hasEs = Game.MonsterEnergyShieldOf(target).Current > 0;
         bool lowLife = Game.MonsterOnLowLife(target);
         bool fullLife = Game.MonsterOnFullLife(target);
-        bool noEvasion = Game.HasNoEvasion(target, now);
+        bool noEvasion = Game.HasNoEvasion(target, now, attacker);
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
         return new(

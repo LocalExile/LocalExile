@@ -89,7 +89,7 @@ public static partial class Game
         TargetStateSnapshot.From(target, at, player.Id, blinded: blinded,
             burning: BurningTarget(player, target, at),
             nearby: nearby,
-            onConsecratedGround: EnemyOnConsecratedGround(player, targetId)) with
+            onConsecratedGround: EnemyOnConsecratedGround(player, targetId), attacker: player) with
         {
             League = LeagueFor(player),
             AttackerHasLowerLifePercentage = player.PlayerLife > 0 && player.PlayerMaxLife > 0 && target.MaxLife > 0

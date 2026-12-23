@@ -233,7 +233,7 @@ public static partial class Game
         return (m.Life == 0 && m.FrozenAtDeath == true || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.BurningAt(now), marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
             HasNoArmour(m, now),
-            HasNoEvasion(m, now));
+            HasNoEvasion(m, now, player));
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
