@@ -106,6 +106,11 @@ public static class ShrineManager
         return true;
     }
 
+    /// <summary>Areas whose rooms' own shrine lines stand although random league content may not roll there
+    /// (AllowsRandomLeagueEncounters): an Allflame encounter area, where the Brine King's Domain rooms place three each
+    /// (coralreef_brinekingshrines_01/02.arm) and no other room places any.</summary>
+    static bool RoomShrinesOnly(ushort areaHash) => AreaTerrainPlugins.Of(areaHash)?.Name == "DeepwaterPlugin";
+
     public static async Task SpawnArea(Player player)
     {
         var state = Of(player);
@@ -115,7 +120,7 @@ public static class ShrineManager
             if (!state.Area.Spawned)
             {
                 state.Area.Spawned = true;
-                if ((AllowsRandomLeagueEncounters(player) || ShrinePlacement.RoomShrinesOnly(player.Layout.Hash))
+                if ((AllowsRandomLeagueEncounters(player) || RoomShrinesOnly(player.Layout.Hash))
                     && player.Layout.Walkable is { } walk
                     && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
                     foreach (var placed in MapShrines.Plan(level.RoomObjects, walk, player.Seed, MapModsOf(player))

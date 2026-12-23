@@ -28,11 +28,6 @@ public static class ShrinePlacement
     /// <summary>The shrine's own statue when a room line names none (a dev placement still has to draw).</summary>
     public const string DefaultModel = "Metadata/Shrines/generic_shrine.ao";
 
-    /// <summary>Areas whose rooms' own shrine lines stand although random league content may not roll there
-    /// (AllowsRandomLeagueEncounters): an Allflame encounter area, where the Brine King's Domain rooms place three each
-    /// (coralreef_brinekingshrines_01/02.arm) and no other room places any.</summary>
-    public static bool RoomShrinesOnly(ushort areaHash) => AreaTerrainPlugins.Of(areaHash)?.Name == "DeepwaterPlugin";
-
     /// <summary>The shrines of these room lines on this walk grid, at most <paramref name="limit"/>, in placement order.</summary>
     public static List<Placed> Plan(IReadOnlyList<PlacedTileObject> roomObjects, Func<int, int, bool> walkable, uint seed,
         int limit = int.MaxValue, int greedChancePct = 0)
