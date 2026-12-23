@@ -303,7 +303,8 @@ public static class BlightTowers
     }
 
     /// <summary>Exact 3.29.3c base cast/cooldown interval in seconds (with _buff1..3 cooldown reductions on Glacial Cage,
-    /// Stone Gaze, and Lightning Storm).</summary>
+    /// Stone Gaze, and Lightning Storm). Cast speed (the Empowering aura and the tower's anoints) only shortens a cast, so
+    /// it never shortens the cooldown of a cooldown-gated tower; cooldown recovery does.</summary>
     public static double BaseInterval(string towerId, int empower, IReadOnlyDictionary<uint, int> ringStats)
     {
         if (towerId == "LightningStormTower") return 10.0;
@@ -325,15 +326,30 @@ public static class BlightTowers
             "MinionTower1" or "MinionTower2" or "MinionTower3" or "FlyingMinionTower" or "TankyMinionTower" => 3.00,
             _ => 1.00,
         };
+        // Cooldown-gated towers, with their GrantedEffects CastTime in seconds. Freezebolt's cooldown is on its
+        // EmptyAction skill, and is as long as its cast.
+        double? gatedCast = towerId switch
+        {
+            "IcePrisonTower" => 0.35,
+            "PetrificationTower" or "FreezingTower" => 1.50,
+            "MinionTower1" or "MinionTower2" or "MinionTower3" or "FlyingMinionTower" or "TankyMinionTower" => 1.50,
+            _ => null,
+        };
         int speedPct = EmpoweringCastSpeedPct(empower, ringStats) + towerId switch
         {
-            "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerCooldownRecoveryPlusPct),
-            "PetrificationTower" => ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerCooldownRecoveryPlusPct),
             "FlameTower1" or "FlameTower2" or "FlameTower3" => ringStats.GetValueOrDefault(Stat.BlightFireballTowerCastSpeedPlusPct),
             "FlamethrowerTower" => ringStats.GetValueOrDefault(Stat.BlightFlamethrowerTowerCastSpeedPlusPct),
             _ => 0,
         };
-        return Math.Max(0.10, interval / Math.Max(0.25, 1.0 + speedPct / 100.0));
+        if (gatedCast is not { } cast)
+            return Math.Max(0.10, interval / Math.Max(0.25, 1.0 + speedPct / 100.0));
+        int recoveryPct = towerId switch
+        {
+            "IcePrisonTower" => ringStats.GetValueOrDefault(Stat.BlightGlacialcageTowerCooldownRecoveryPlusPct),
+            "PetrificationTower" => ringStats.GetValueOrDefault(Stat.BlightStonegazeTowerCooldownRecoveryPlusPct),
+            _ => 0,
+        };
+        return Math.Max(interval / Math.Max(0.25, 1.0 + recoveryPct / 100.0), cast / Math.Max(0.25, 1.0 + speedPct / 100.0));
     }
 
     static double TowerDamageBonusPct(string towerId, IReadOnlyDictionary<uint, int> ringStats) => towerId switch

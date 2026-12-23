@@ -631,6 +631,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
   Cassia's Pride distinguishes damage sources.
   Once the defence ends, foundations and towers offer no more build or upgrade menu.
+  Cast speed does not shorten the cooldowns of Glacial Cage, Stone Gaze, Freezebolt or minion towers.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
