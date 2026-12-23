@@ -113,7 +113,7 @@ public sealed class VillageShippingService(IOperationsHost host)
     [
         "Orb of Transmutation", "Orb of Augmentation", "Orb of Alteration", "Orb of Chance",
         "Orb of Alchemy", "Chromatic Orb", "Jeweller's Orb", "Orb of Fusing",
-        "Orb of Scouring", "Orb of Binding", "Cartographer's Chisel", "Glassblower's Bauble",
+        "Orb of Scouring", "Orb of Binding", "Glassblower's Bauble",
         "Gemcutter's Prism", "Blessed Orb", "Chaos Orb", "Orb of Regret", "Vaal Orb",
         "Regal Orb", "Orb of Unmaking", "Instilling Orb", "Enkindling Orb",
     ];

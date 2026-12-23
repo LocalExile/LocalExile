@@ -1222,6 +1222,7 @@ public sealed partial class DelveModule : IModule
             context.Placed.Add(new AreaTransitionObject(o.X, o.Y, context.AreaHash, o.Model, Rotation: o.Rotation, Height: height,
                 Type: pairType)
             {
+                Flipped = o.Mirrored, Scale = o.Scale,
                 TeleportTo = target, Kind = 1, SourceType = o.Type,
                 LayoutDisabled = !e.Enabled, StateMachine = pairSm,
             });

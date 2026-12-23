@@ -5,6 +5,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
+  Targeted summons keep their aim.
+- Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
+- Kinetic Rain uses the orb's idle animation for each live anomaly.
+- Flame Wall displays fire across its damage segment and removes the patches together.
+- Direct Firestorm casts show the initial meteor and its larger impact.
+- The standard self-cast Orb of Storms places its striking centre 12 cells along the cast direction on open ground.
+  It checks for blocked ground at release and falls back to the starting cell.
+  Leaving the area also clears the orb and its ring for party members who stay.
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
@@ -983,7 +992,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
-  Fire Trap uses area-wide strongest burning ground. Fire Trap and Blasting have a base radius of 15 cells.
+  Fire Trap shows a fire patch for the burning ground's lifetime.
+  Only the strongest overlapping burn applies.
+  Fire Trap and Blasting have a base radius of 15 cells.
   Traps with an additional trigger chance can rearm once and stay in the placement limit while rearming.
   Explosive Trap and Shrapnel resolve their timed secondary explosions at the client's seeded positions.
   Ice Trap resolves both timed rune rings. Hollowness skips the central blast and uses its larger runes.
@@ -993,8 +1004,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Siphoning Trap links to the closest eligible enemies, chilling them and applying its cold damage over time.
   The owner regenerates life and mana based on affected enemies when the gem grants regeneration.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
-- Bladefall places timed volleys and eligible lingering blades for supported mine, totem and triggered casts.
-- Blade Blast chains through up to 50 landed blades across direct, triggered and proxy casts, honoring blade retention.
+- Bladefall scatters lingering blades on walkable ground within each eligible volley,
+  including mine, totem and triggered casts.
+- Blade Blast shows a burst at each detonation and chains through up to 50 blades
+  across direct, triggered and proxy casts, honoring retention.
 - Blade Blast of Unloading consumes up to ten orbiting blades in a sequence of expanding blasts.
 - Blade Blast of Dagger Detonation adds eligible weapon damage to its nova, including on spell totems.
 - Blade Vortex stacks individually timed blades on the caster, scales its pulse with the blade count, and supports

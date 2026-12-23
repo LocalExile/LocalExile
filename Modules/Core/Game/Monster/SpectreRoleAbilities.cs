@@ -140,6 +140,7 @@ public static partial class Game
     static bool ComputeSpectreEffectPlayable(SkillCatalog catalog, MonsterCatalog.Variety? variety, int effect)
     {
         if (catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
+            || MonsterCandidateCues.IsHarvestHellionDeathGround(variety, effect)
             || BossKits.IsUnsafeGenericTarget(effect)
             || (catalog.IsAura(effect) && !catalog.IsAttack(effect))
             || (variety is not null && BossKits.IsMissingContactAnimationPool(catalog, variety, effect))

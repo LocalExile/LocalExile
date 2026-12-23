@@ -203,7 +203,7 @@ static class HeistRewards
                 if (name == "Scarab") return DropsFor(p).Scarab(rng, level)?.Item;
                 var currency = catalog.All.FirstOrDefault(t => t.Name == name && t.Supported && t.DropLevel <= level
                     && t.Id.StartsWith("Metadata/Items/Currency/", StringComparison.Ordinal));
-                if (currency is null) return null;
+                if (currency is null || currency.Id == CurrencyEffects.CartographersChisel) return null;
                 // The records count stacks but do not list their sizes.
                 int count = category == "Common currency stack" ? Math.Min(currency.MaxStack, rng.Next(2, 6)) : 1;
                 return ItemCatalog.Create(currency) with { StackSize = (ushort)Math.Max(1, count) };
@@ -298,7 +298,7 @@ static class HeistRewards
             "Corrupted" => t.Id == "Metadata/Items/Currency/CurrencyCorrupt",
             "QualityCurrency" => t.Id is "Metadata/Items/Currency/CurrencyWeaponQuality"
                 or "Metadata/Items/Currency/CurrencyArmourQuality" or "Metadata/Items/Currency/CurrencyGemQuality"
-                or "Metadata/Items/Currency/CurrencyFlaskQuality" or "Metadata/Items/Currency/CurrencyMapQuality",
+                or "Metadata/Items/Currency/CurrencyFlaskQuality",
             "Delirium" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal) && ItemDrops.Droppable(t),
             _ => false,
         };
