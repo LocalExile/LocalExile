@@ -100,11 +100,16 @@ public static partial class Game
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
+                bool replayEntrance = transitioned && why != "entering the area"
+                    && quests.Npcs(area).Any(r => r.NpcType == c.Npc.Id
+                        && r.ShownBy is not null && r.ShownBy == r.TransitionedBy);
                 var npc = !transitionable ? c.Npc
+                    : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
                 c.Id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
-                if (c.Appears?.AdvanceOnAppearance == true)
+                if (player.Closed || player.LeavingArea) return;
+                if (c.Appears?.AdvanceOnAppearance == true || replayEntrance)
                 {
                     SpawnedNpc? spawned;
                     lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(c.Id);
@@ -134,12 +139,18 @@ public static partial class Game
             }
             else if (want && transitioned && transitionable)
             {
-                SpawnedNpc? spawned;
-                lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(c.Id);
                 byte last = transitionState;
-                if (spawned is not null && spawned.State < last)
+                bool advance = false;
+                lock (player.Npcs)
                 {
-                    spawned.State = last;
+                    if (player.Npcs.GetValueOrDefault(c.Id) is { } spawned && spawned.State < last)
+                    {
+                        spawned.State = last;
+                        advance = true;
+                    }
+                }
+                if (advance)
+                {
                     int component = c.Npc.Components!.ToList().IndexOf("Transitionable");
                     await Private(player, () => SendWorldRecord(player, c.Id, InstanceEntities.TransitionableUpdate(c.Id, (byte)component, last),
                         $"0x02bc quest npc 0x{c.Id:x} {c.Npc.Name} transitions to state {last}: {why}"));

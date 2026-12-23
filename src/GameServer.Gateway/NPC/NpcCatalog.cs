@@ -93,10 +93,10 @@ public sealed class NpcCatalog
         public int? StartLeagueFlag { get; init; }
         /// <summary>NPCTalk <c>__col19</c>: league quest flag set when finished (1 is the sentinel, 1911 is none).</summary>
         public int? FinishLeagueFlag { get; init; }
-        /// <summary>NPCTalk <c>__col15</c>: the LeagueQuestFlags rows the row sets when chosen. Data only: 1168 rows of
-        /// many leagues use these three columns (1911 is the "none" sentinel of <c>__col17/__col19</c>), and the server
-        /// applies them only for NPCs that opt in via <see cref="GameEvents.NpcUsesLeagueFlags"/>. The client already
-        /// filters what it shows by them.</summary>
+        /// <summary>NPCTalk <c>__col15</c>: the LeagueQuestFlags rows the row sets when chosen. NPCs whose talk rows
+        /// reference league columns auto-opt in via <c>GameModule</c>'s <see cref="GameEvents.NpcUsesLeagueFlags"/>
+        /// subscriber (and content modules may opt in additional NPCs); 1911 is the "none" sentinel of
+        /// <c>__col17/__col19</c>. The client already filters what it shows by them.</summary>
         public IReadOnlyList<int> LeagueFlagsSet { get; init; } = [];
         /// <summary>NPCTalk <c>__col16</c>: the LeagueQuestFlags rows the row requires (see <see cref="LeagueFlagsSet"/>).</summary>
         public IReadOnlyList<int> LeagueFlagsRequired { get; init; } = [];
@@ -264,6 +264,8 @@ public sealed class NpcCatalog
         Dictionary<int, Npc> ByRow,
         Dictionary<string, Npc> ById,
         Dictionary<(int Npc, int Index), Talk> Talk,
+        HashSet<int> TalkOwners,
+        HashSet<int> LeagueTalkSources,
         long LocalRevision,
         long SharedRevision);
 
@@ -483,7 +485,14 @@ public sealed class NpcCatalog
         }
         ApplyTalk(sharedTalk);
         ApplyTalk(localTalk);
-        return new(rows, byRow, byId, talk, localRev, sharedRev);
+        var talkOwners = new HashSet<int>();
+        var leagueTalkSources = new HashSet<int>();
+        foreach (var t in talk.Values)
+        {
+            talkOwners.Add(t.Npc);
+            if (t.HasLeagueColumns) leagueTalkSources.Add(t.Npc);
+        }
+        return new(rows, byRow, byId, talk, talkOwners, leagueTalkSources, localRev, sharedRev);
     }
 
     sealed class Undo(Action undo) : IDisposable
@@ -499,6 +508,13 @@ public sealed class NpcCatalog
         {
             return new([], $"NPCs: {ex.Message}");
         }
+    }
+
+    /// <summary>Whether any NPCTalk row of this NPC (its talk source's) references league quest flag columns.</summary>
+    public bool UsesLeagueFlags(Npc npc)
+    {
+        var snap = CurrentSnapshot();
+        return snap.LeagueTalkSources.Contains(TalkSource(npc, snap).Row);
     }
 
     /// <summary>The NPCTalk row an NPC's option index (C→S 0x82) stands for.</summary>
@@ -625,13 +641,13 @@ public sealed class NpcCatalog
 
     static Npc TalkSource(Npc npc, CatalogSnapshot snap)
     {
-        if (snap.Talk.Keys.Any(k => k.Npc == npc.Row)) return npc;
+        if (snap.TalkOwners.Contains(npc.Row)) return npc;
         if (npc.TalkSourceRow is int parent && snap.ByRow.TryGetValue(parent, out var linked)
-            && snap.Talk.Keys.Any(k => k.Npc == linked.Row)) return linked;
+            && snap.TalkOwners.Contains(linked.Row)) return linked;
         if (TalkSources.TryGetValue(npc.Row, out int source) && snap.ByRow.TryGetValue(source, out var filed)
-            && snap.Talk.Keys.Any(k => k.Npc == filed.Row)) return filed;
+            && snap.TalkOwners.Contains(filed.Row)) return filed;
         if (!snap.ByRow.ContainsKey(npc.Row))
-            return snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.Talk.Keys.Any(k => k.Npc == r.Row)) ?? npc;
+            return snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.TalkOwners.Contains(r.Row)) ?? npc;
         return npc;
     }
 
@@ -867,7 +883,7 @@ public sealed class NpcCatalog
                     || new[] { "Music1", "Music2", "Inventory" }.Any(k => r.Has(k) && r.IntOrNull(k) is >= 0)
                     || HasInts("__col32"), // a JSON list column
                 HasLeagueColumns = new[] { "__col15", "__col16", "__col18" }.Any(k => !r.IsNull(k) && r.Ints(k).Length > 0)
-                    || col17 is not (0x777 or 0 or -1) || col19 is not (0x777 or 0 or -1),
+                    || col17 is > 1 and <= Quests.League.Count || col19 is > 1 and <= Quests.League.Count,
                 RequiredFlags = FlagList("QuestFlag1"), ExcludedFlags = FlagList("QuestFlag2"), HeardFlags = FlagList("QuestFlag3"),
                 HeardLeagueFlags = [.. r.Ints("__col15").Where(i => i is > 0 and < 0x777)],
                 StartFlag = Flag(OptionalInt("QuestFlag4")), FinishFlag = Flag(OptionalInt("QuestFlag5")),

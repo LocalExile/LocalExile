@@ -924,6 +924,7 @@ public static class ServerLevels
         "Metadata/MiscellaneousObjects/Smashable",
         "Metadata/MiscellaneousObjects/SmashableNoHighlight",
         "Metadata/Terrain/Act8/Area3/Objects/GoldenDoor",
+        "Metadata/Terrain/Act5/Area2/Objects/SlavePenSecurityDoor",
         "Metadata/QuestObjects/BanditDoor",
     };
 

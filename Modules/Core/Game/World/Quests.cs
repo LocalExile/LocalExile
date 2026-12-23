@@ -489,14 +489,6 @@ public static partial class Game
             // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
             await UpdateQuestObjectStates(player, immediateEffective);
         }
-        if (on && change.Changed.Contains("a6q4-AreaCleared"))
-        {
-            bool hasLilly;
-            lock (player.Character.LeagueQuestFlags)
-                hasLilly = player.Character.LeagueQuestFlags.Contains(Quests.League.LillyHideoutUnlocked);
-            if (!hasLilly)
-                await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
-        }
         foreach (uint id in change.Removed)
             await ReleaseQuestRoomObject(player, id, change.RemovedFlags?.GetValueOrDefault(id));
         var changedRows = Quests.Rows(change.Changed);
@@ -881,7 +873,7 @@ public static partial class Game
             && transition.DestinationHash16 == AreaTransitionCatalog.HashOf(MapDevice.CampaignMapArea)) return false;
         var quests = QuestsOf(player);
         if (transition.QuestSource is { } source && quests.Includes(source) == transition.QuestReplaced) return false;
-        if (!quests.Exists(transition.SourceType, f => ClientHasQuestFlag(player, f))) return false;
+        if (!quests.Exists(player.Layout.Id, transition.SourceType, f => ClientHasQuestFlag(player, f))) return false;
         // The Harvest's MalachaiDeathPortal appears ~18 s after Malachai P2 dies (MalachaiEncounter schedules the
         // instance state) even though a4q1-QuestComplete was set on the kill.
         if (transition.SourceType == MalachaiEncounter.MalachaiDeathPortalType && player.Layout.Id == MalachaiEncounter.Area

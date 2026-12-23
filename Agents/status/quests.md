@@ -147,7 +147,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
   first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
   Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
-  The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
+  The Ossuary `PurityBox` triggers a skeleton ambush (with a Rare Bone Husk) and its lever opens the passage.
+  `BloodWingBlockingDoor` opens on `a5q2-KilledBoss`; `SlavePenSecurityDoor` opens as an ordinary door.
+  `OriathSquareToCourts` `On.Exists` is scoped to `1_5_3`, and `On.Exists` despawns tracked objects live.
+  `SinOssuary` replays its entrance animation when `shownBy == transitionedBy` flips live.
+  Cato transforms into `BlackguardClericPureBossXed` (MV 1449); `KilledCatoTorchedCourts` fires on phase 2.
+  Kitava's Sin rescue activates `1_5_8` waypoint bit 47; `a5ApproachLilly` triggers by proximity.
+  `NPCTalk` league-flag NPCs auto-opt in; Lilly unlocks LQF 1163 after `NPCTalk` 950 instead of `a6q4-AreaCleared`.
+  `WatchesClear` areas emit live `0x0018` countdown messages at `5..0` monsters remaining.
+  `MudFlatsKaruiDoor` and `FortressKaruiDoor` blockers use radius `3` (`object_size - 1`).
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
   Original-server timing and damage comparison remain pending. Driver: `scripts/dev/campaign/quests/a[456]q*.py`.
   Code: `Acts/Act4.cs`, `Acts/Act5.cs`, `Acts/Act6.cs` (QuestObjects module), Highgate's two Diallas in `NPC/TownNpcs.cs`.
