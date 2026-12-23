@@ -919,9 +919,10 @@ public static partial class MapStrongboxes
         }
         if (corpses.Count == 0) return;
         Console.WriteLine($"[map-content] strongbox corpse explosion: {corpses.Count} corpse(s) within {radius} cells of ({at.X}, {at.Y})");
+        var world = player.Area;
         foreach (var (id, spot, remove) in corpses)
         {
-            if (remove) await SendWorldRemoval(player, id, null);
+            if (remove) await RemoveEffect(player, world, id);
             _ = ShowArt(player, spot, StrongboxExplodeAo, 1.5, playClip: true);
             await HitPlayers(player, spot, radius, DamageType.Fire, damage);
         }
@@ -947,11 +948,12 @@ public static partial class MapStrongboxes
             [Stat.AttackSpeedPlusPct] = 20, [Stat.CastSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20,
         }));
         var risen = new List<uint>();
+        var world = player.Area;
         using (HoldMonstersRemaining(player))
         {
             foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
             {
-                if (remove) await SendWorldRemoval(player, id, null);
+                if (remove) await RemoveEffect(player, world, id);
                 // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
                 uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught, bulk: true);
                 if (again != 0) risen.Add(again);
@@ -1091,16 +1093,15 @@ public static partial class MapStrongboxes
     static void TickZones(Player player, Area area)
     {
         double now = AreaTime(player);
-        Zone[] zones;
+        Zone[] zones, expired;
         lock (area.Zones)
         {
-            foreach (var gone in area.Zones.Where(z => z.Until <= now).ToArray())
-            {
-                area.Zones.Remove(gone);
-                _ = SendWorldRemoval(player, gone.Art, null);
-            }
+            expired = [.. area.Zones.Where(z => z.Until <= now)];
+            area.Zones.RemoveAll(z => z.Until <= now);
             zones = [.. area.Zones];
         }
+        // Sent outside the lock. The zone is already off the list, so a refused or failed send retires its art.
+        foreach (var gone in expired) _ = RemoveEffect(player, gone.World ?? player.Area, gone.Art);
         var share = ZoneShare.GetOrCreateValue(player);
         double at = AreaTime(player);
         var here = player.Walk.Position(at);
