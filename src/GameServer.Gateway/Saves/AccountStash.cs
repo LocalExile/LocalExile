@@ -931,10 +931,12 @@ public sealed partial class AccountStash
                 bool registered = loaded?.Contains(i) == true;
                 // Keep the inventory registered for deltas and manual drops. Detach ordinary panel pages on reopen
                 // so the native client builds only the visible page; collection children and vendor prices retain bindings.
+                // Only the loaded bit goes: the client rebuilds a page by that bit alone, and Ctrl+click out of the kept
+                // page (0x140312da0) is ignored unless the record still has the page's inventory id.
                 bool detached = openingWith is not null && registered && !t.Saved.Hidden && t.Saved.UniqueCategory == 0
                     && t.Saved.Type is not (StashRules.Unique or StashRules.Map or StashRules.Breach) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
                 records.Add(new InstanceStash.Tab((ushort)i, t.Saved.Name,
-                    detached || t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
+                    t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
                     t.Saved.Type, t.Saved.R, t.Saved.G, t.Saved.B,
                     // Retail sends folders with the premium flag and no inventory (3.30 capture), though they have no colour.
                     Flags: (IsPremium(t.Saved.Type) || t.Saved.Type == StashRules.Folder ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None)

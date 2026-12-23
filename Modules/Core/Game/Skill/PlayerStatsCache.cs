@@ -51,7 +51,8 @@ public static partial class Game
         if (SourceRevisionClock.Value != snapshot.Clock) return null;
         var items = ItemsOfUnread(player);
         return ReferenceEquals(items, snapshot.Items) && items.Changes == snapshot.ItemChanges
-            && items.GemContent == snapshot.GemContent ? snapshot.Sources : null;
+            && items.GemContent == snapshot.GemContent && Volatile.Read(ref outputs.FlaskUses) == snapshot.FlaskUses
+            ? snapshot.Sources : null;
     }
 
     // Stat rules and off-frame reads always build from current inputs.
@@ -685,7 +686,8 @@ public static partial class Game
         void On(PlayerStatStep[] steps, Action<Action> wire) => wire(() => { foreach (var s in steps) MarkPlayerStats(player, s); });
         const ulong RecentDynamicKeys =
             (1UL << (int)SkillDynamicKey.RecentShatteredEnemy) | (1UL << (int)SkillDynamicKey.RecentConsumedCorpse)
-            | (1UL << (int)SkillDynamicKey.RecentDetonatedMine) | (1UL << (int)SkillDynamicKey.RecentChangedStance)
+            | (1UL << (int)SkillDynamicKey.RecentDetonatedMine) | (1UL << (int)SkillDynamicKey.RecentTriggeredTrap)
+            | (1UL << (int)SkillDynamicKey.RecentChangedStance)
             | (1UL << (int)SkillDynamicKey.ElementalOverloadWindows);
         // Replace the player's catch-all notification with the keyed ones. Skill windows are independent
         // of the item and passive conditions, including when no stat source reads the event.
@@ -834,6 +836,24 @@ public static partial class Game
         frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
         frame.ByFrame = false;
     }
+
+    /// <summary>A flask was used by the player or a minion of theirs. Reads before the next Stats phase see its effect and
+    /// the use itself (the "during flask effect" and "used a flask recently" conditions): the raw sources and the
+    /// after-kill rules are worked out again. The skills stay; spent charges are not in
+    /// <see cref="PlayerInventories.Changes"/>.</summary>
+    internal static void FlaskUsed(Player player)
+    {
+        if (FrameStatsOf.TryGetValue(player, out var frame))
+        {
+            Interlocked.Increment(ref frame.Outputs.FlaskUses);
+            frame.Graph?.MarkRule((int)PlayerStatStep.Sources);
+        }
+    }
+
+    /// <summary>For the key of an answer kept from the raw sources and the after-kill rules: moves with each
+    /// <see cref="FlaskUsed"/>.</summary>
+    internal static long FlaskUsesOf(Player player) =>
+        FrameStatsOf.TryGetValue(player, out var frame) ? Volatile.Read(ref frame.Outputs.FlaskUses) : 0;
 
     static void ReservedLifeLimitsChanged(Player player)
     {

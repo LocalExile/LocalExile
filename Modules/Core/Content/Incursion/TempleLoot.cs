@@ -46,6 +46,7 @@ static class TempleLoot
         var rng = AreaRng(player);
         var catalog = ItemsFor(player);
         var drops = DropsFor(player);
+        var league = LeagueFor(player);
         var rolls = RollsFor(player);
         var stats = StatsOf(catalog, type, rng);
         int S(uint key) => stats.GetValueOrDefault(key);
@@ -74,7 +75,7 @@ static class TempleLoot
         int basis = kind == "Explosives" ? 4 : kind is "Currency" or "Gems" && Has("Tier3") ? 3
             : kind is "Currency" or "Gems" && Has("Tier2") ? 2 : 1;
         double scaled = basis * scale.Quantity(S(Stat.ChestItemQuantityPlusPct) + S(Stat.ChestHiddenItemQuantityPlusPct))
-            * LeagueFor(player).Rules.ItemDropMultiplier;
+            * league.Rules.ItemDropMultiplier;
         int count = Math.Clamp((int)Math.Floor(scaled + rng.NextDouble()), 1, 2000);
         int extraNormal = S(Stat.ChestDropAdditionalNormalItemsUpTo);
         if (kind == "Gems") count += extraNormal;
@@ -99,7 +100,8 @@ static class TempleLoot
                         0 => CurrencyEffects.JewellersOrb, 1 => CurrencyEffects.ChromaticOrb, _ => CurrencyEffects.OrbOfFusing,
                     }),
                     "Currency" when Has("Vaal") => Base(CurrencyEffects.VaalOrb),
-                    "Currency" when Has("Maps") => Base(CurrencyEffects.CartographersChisel),
+                    "Currency" when Has("Maps") => drops.Scarab(rng, level, null, null,
+                        DropContext.Container(player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode)),
                     "Currency" => drops.CurrencyDrop(level, rng),
                     "Chests" when Has("AtziriFragments") => Base($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{rng.Next(1, 5)}"),
                     "Chests" when Has("OfferingToTheGoddess") => Base("Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess"),
