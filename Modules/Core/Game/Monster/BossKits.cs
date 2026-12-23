@@ -2632,7 +2632,7 @@ public static class BossKits
             new("ChaosOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
         "CGEThaumaturgistDesecratedGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
         "CGEDoomFodder2CausticGround" => new("CausticCloud", Stat.GroundCausticArtVariation, ActionClasses.GroundAt.Landing),
-        "CGEConsumePhantasmShockGround" => new("Lightning", Stat.GroundVortexLightningArtVariation, ActionClasses.GroundAt.Landing),
+        "CGEConsumePhantasmShockGround" => new("LightningVortex", Stat.GroundVortexLightningArtVariation, ActionClasses.GroundAt.Landing),
         _ => kind?.Ground,
     };
 

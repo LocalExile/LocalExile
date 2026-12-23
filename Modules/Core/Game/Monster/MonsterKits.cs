@@ -978,6 +978,9 @@ public static class MonsterKits
                 ground = new("CausticCloud", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
             }
 
+            // A daemon that only lays ground does not also hit: the tick estimated from its damage a minute is the ground's.
+            if (daemon && ground is not null) attack = attack with { Damage = DamagePacket.Empty };
+
             double radius = shaped?.AreaRadius is > 0 and var sr ? sr
                 : BossKits.AreaRadius(catalog, effect, level) ?? (ground?.Radius ?? 16);
             if (attack.Damage.IsZero && ground is null) continue;
