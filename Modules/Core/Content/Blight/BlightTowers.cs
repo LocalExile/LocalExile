@@ -326,6 +326,11 @@ public static class BlightTowers
             "MinionTower1" or "MinionTower2" or "MinionTower3" or "FlyingMinionTower" or "TankyMinionTower" => 3.00,
             _ => 1.00,
         };
+        // Chilling Beams and the Seismic waves have a client cooldown too (4 s). The server paces them on its own pulse
+        // and cascade intervals, which cast speed leaves alone.
+        if (towerId is "ChillingTower1" or "ChillingTower2" or "ChillingTower3"
+            or "StunningTower1" or "StunningTower2" or "StunningTower3")
+            return interval;
         // Cooldown-gated towers, with their GrantedEffects CastTime in seconds. Freezebolt's cooldown is on its
         // EmptyAction skill, and is as long as its cast.
         double? gatedCast = towerId switch
