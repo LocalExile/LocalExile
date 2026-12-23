@@ -2141,7 +2141,9 @@ public static partial class Game
                         offense.ActualCaster ?? CharacterPlayerStats(player), offense.SkillStats, placed.Mine),
                     Presentation = WithProjectileClips(offense.Presentation, SkillsFor(player).Clips(use.Profile.Id),
                         use.Profile.Range / Math.Max(1, use.Profile.Speed)) } };
-                if (!placed.Mine) use = MaybeAttachTrapShockedGround(player, use, placed.Own, placed.Offense?.Caster ?? CharacterPlayerStats(player));
+                if (!placed.Mine) use = MaybeAttachTrapShockedGround(player, use, placed.Own,
+                    placed.Offense?.Caster ?? CharacterPlayerStats(player),
+                    DurationKinds(player, placed.Effect));
                 return ShapeVaalProxyVolley(player, effect, use, at,
                     () => AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence),
                         startingPair: false, selfUsed: false), VolleyCurrent) ?? use;
