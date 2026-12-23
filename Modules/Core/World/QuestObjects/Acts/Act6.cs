@@ -124,6 +124,8 @@ sealed class Act6 : Act
                 // king fell, nor a first kill made in another instance. The first killer still finds Sin on re-entry.
                 new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
                 On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
+                // The mark is only set with a6q1-KilledBoss, but an instance never clears it: this rule hides Sin again if
+                // the character's flag is taken back (a ClearQuestFlag row or a quest reset) while the instance lives.
                 On.Exists(Act6Npcs.SinBrineKing, from: "a6q1-KilledBoss", until: null, to: null, area: BrineKingsReef),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
                 // Nessa's marker (no model, no dialogue: the mermaid is drawn on the king's own model) stands at the king's
