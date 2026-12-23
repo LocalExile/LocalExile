@@ -16,8 +16,7 @@ Code: `AreaTransitionObject` (`src/GameServer.Core/Protocol/Instance/InstanceEnt
 
 A server object of type **`Metadata/MiscellaneousObjects/AreaTransition`** (MurmurHash2 key, see
 [04](04-player-entity.md#1-object-types-need-no-registration-message); the type is in the client's register, and live it
-was created without "Unknown object type"; the register, `0x141ec8170`, holds the types its dat tables such as MiscObjects
-name plus the ones the area's level places, and a create of any other type closes the client). Its `.ot` file:
+was created without "Unknown object type"). Its `.ot` file:
 
 | Component | Notes |
 |---|---|
