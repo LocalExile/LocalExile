@@ -657,8 +657,14 @@ public static class BrineKing
                 return;
             }
             double distance = Distance(pos, playerAt);
+            // Stand, then act (as MonsterPlanPhases' StandsToAct): every boss skill is bound in place
+            // (skill_is_non_pathing), and the client's in-place action leaves a chase Move's pathing running, while
+            // StopMovement only stops a MoveTo glide. A skill sent mid-walk played while the boss walked on. So a due
+            // skill waits for the chase walk to end, with no new chase ordered in the meantime.
+            bool walking = boss.Walk.Moving(now);
             if (rushUntil <= now && now >= nextCharge && distance is >= 18 and <= 65)
             {
+                if (walking) return;
                 nextCharge = now + 10;
                 if (await Cast(player, 4365, playerAt, now) is { } generation)
                 {
@@ -674,6 +680,7 @@ public static class BrineKing
             }
             if (rushUntil <= now && Phases.Completed > 0 && now >= nextUpheaval && distance is > 0 and <= 55)
             {
+                if (walking) return;
                 nextUpheaval = now + 6;
                 if (await Cast(player, 6359, playerAt, now) is { } generation)
                     await Upheaval(player, pos, playerAt, now, 6359, generation);
@@ -681,6 +688,7 @@ public static class BrineKing
             }
             if (rushUntil <= now && now >= nextCleave && distance <= 26)
             {
+                if (walking) return;
                 int effect = rightClaw ? 6761 : 6759;
                 if (await Cast(player, effect, playerAt, now) is not { } generation) return;
                 rightClaw = !rightClaw;
@@ -692,6 +700,7 @@ public static class BrineKing
             }
             if (rushUntil <= now && now >= nextSlam && distance <= 48)
             {
+                if (walking) return;
                 nextSlam = now + 6;
                 if (await Cast(player, 6668, playerAt, now) is not { } generation) return;
                 var attack = Attack(player, boss.Variety!, boss.Level, 6668);
@@ -700,6 +709,7 @@ public static class BrineKing
             }
             if (distance <= boss.Variety!.AttackRange + 1)
             {
+                if (walking) return;
                 var attack = Attack(player, boss.Variety!, boss.Level, MeleeEffect);
                 // A swing that would run past the Rush's end leaves the boss idling in place in its defensive stance
                 // until the timer runs out. End the Rush now instead, so the exit clip follows the last swing.
