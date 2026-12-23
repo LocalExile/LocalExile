@@ -529,6 +529,19 @@ public static class ExpeditionTables
     /// <summary>An Expedition faction leader's NPCs row and <c>NPCTextAudio</c> rows for approach, detonation, and completion.</summary>
     public sealed record FactionVoice(ushort NpcRow, ushort[] Approach, ushort[] Detonate, ushort[] Complete);
 
+    /// <summary>Gwennen's Act 6 Coast tutorial <c>NPCTextAudio</c> rows (resolved dynamically by <c>Id</c> from 3.29 <c>client.db</c>).</summary>
+    public sealed record GwennenTutorialVoices(
+        ushort NpcRow,
+        ushort[] Shout,
+        ushort[] FirstExplosive,
+        ushort[] SecondExplosive,
+        ushort[] ThirdExplosive,
+        ushort[] Detonating,
+        ushort[] MonstersAppearing,
+        ushort[] AllMonstersDead);
+
+    public static GwennenTutorialVoices? GwennenTutorial { get; private set; }
+
     /// <summary>Faction leader voice lines keyed by <c>ExpeditionFactions.Id</c>, resolved by Id from client tables.</summary>
     public static IReadOnlyDictionary<string, FactionVoice> FactionVoices { get; private set; } =
         new Dictionary<string, FactionVoice>(StringComparer.Ordinal);
@@ -740,6 +753,21 @@ public static class ExpeditionTables
             Match("GwennenApproachShout"),
             Match("GwennenDetonating", "GwennenOrderHirelingDetonate"),
             Match("GwennenEncounterComplete"));
+        ushort gwennenRow = NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_", "Metadata/NPC/League/Expedition/Gambler");
+        if (gwennenRow != 0)
+        {
+            ushort[] Exact(params string[] ids) =>
+                [.. audio.Where(a => ids.Contains(a.Id, StringComparer.Ordinal)).Select(a => a.Row)];
+            GwennenTutorial = new(
+                gwennenRow,
+                Exact("GwennenTutorialShout"),
+                Exact("GwennenTutorialPlayerPlacesFirstExplosive"),
+                Exact("GwennenTutorialPlayerPlacesSecondExplosive"),
+                Exact("GwennenTutorialPlayerPlacesThirdExplosive"),
+                Exact("GwennenTutorialDetonating"),
+                Exact("GwennenTutorialMonstersAppearing", "GwennenTutorialMoreMonstersAppearing"),
+                Exact("GwennenTutorialAllMonstersDead"));
+        }
         Add("Faction2", NpcRow("Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen", "Metadata/NPC/League/Expedition/Haggler"),
             Match("TujenApproachShout"),
             Match("TujenHittingDetonator", "TujenOrderingSquire"),

@@ -37,6 +37,7 @@ public sealed class HarvestModule : IModule, IDisposable
     {
         _states.Clear();
         _recipes.Clear();
+        SacredGrove.Clear();
     }
 
     sealed record SlotOutcome(uint RemovedId, InventoryItem? Changed, IReadOnlyList<ItemMoves.Price> Payments);
@@ -53,6 +54,8 @@ public sealed class HarvestModule : IModule, IDisposable
         LoadData();
         module.Lifetime.Own(RegisterDeliriumPauseSource(SacredGrove.IsActivePause));
         GameEvents.ItemEnchantingQuery.Add(module.Manifest.Id, HarvestCrafting.Enchantings);
+        module.Lifetime.Own(GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) =>
+            npc.Id == SacredGrove.OshabiTutorialNpcType));
         GameEvents.HideoutReady.Add(module.Manifest.Id, async player =>
         {
             if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced)) return;

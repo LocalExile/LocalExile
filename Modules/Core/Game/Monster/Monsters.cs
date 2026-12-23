@@ -4182,7 +4182,7 @@ public static partial class Game
             await RunMercenaryDoubleStrike(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
-        if (a.Effect == MercenaryTunnelslam)
+        if (a.Effect is MercenaryTunnelslam or UtulaRemoteSlam)
         {
             double release = StanceContact(player, m, a, seq) ?? 0.5;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * release))

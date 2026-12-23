@@ -111,9 +111,6 @@ public sealed class BreachBosses
             SaveWild(instance, state);
         }
         finally { state.Gate.Release(); }
-        foreach (var m in Members(runner))
-            try { await PlayerOf(m).Tell("Vruun, Marshal of Xesht emerges from the Breach!"); }
-            catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: a member's notice failed: {e.Message}"); }
         Console.WriteLine($"[breach] Spawned Vruun 0x{id:x} at ({at.X}, {at.Y}), level {level}");
         return id;
     }
@@ -474,8 +471,7 @@ public sealed class BreachBosses
                     surv.Life = Math.Min(surv.MaxLife, surv.Life + heal);
                     await SendWorldRecord(runner, survivorId, InstanceProtocol.LifeUpdate(survivorId, surv.Life), null);
                 }
-                foreach (var m in members)
-                    await PlayerOf(m).Tell($"{survivorName} absorbs their fallen twin's essence and becomes Enraged!");
+                Console.WriteLine($"[breach] {survivorName} absorbs fallen twin's essence and becomes Enraged");
                 dirty = true;
             }
 
@@ -583,8 +579,6 @@ public sealed class BreachBosses
         if (state.EshId != 0)
             await SetMonsterStates(runner, state.EshId, ("boss_life_bar", 1), ("global_first_aggro", 1), ("epk", 1), ("music_state", 1));
 
-        foreach (var m in members)
-            await PlayerOf(m).Tell("It That Was Tul and It That Was Esh descend upon the Hive Colony!");
         Console.WriteLine($"[breach] Pinnacle dual-boss started: Tul=0x{state.TulId:x}, Esh=0x{state.EshId:x} (level {state.Level}, scale=+{bossScale}%)");
     }
 
@@ -661,7 +655,6 @@ public sealed class BreachBosses
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY + 6), bodyPart, "Hive Colony quest body part");
                 await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
             }
-            await PlayerOf(member).Tell("It That Was Tul and It That Was Esh have been defeated! The Breachlord Altar and Exit Portal have appeared.");
         }
 
         if (recipient is not null)

@@ -822,21 +822,73 @@ public static partial class BreachGenesisTree
         return spent;
     }
 
+    static readonly (string One, string Many)[] ReceivedPointStrings =
+    [
+        ("ReceivedBrequelTreeEquipmentPassivePoint1", "ReceivedBrequelTreeEquipmentPassivePointsN"),
+        ("ReceivedBrequelTreeCurrencyPassivePoint1", "ReceivedBrequelTreeCurrencyPassivePointsN"),
+        ("ReceivedBrequelTreeUniqueItemPassivePoint1", "ReceivedBrequelTreeUniqueItemPassivePointsN"),
+        ("ReceivedBrequelTreeMiscPassivePoint1", "ReceivedBrequelTreeMiscPassivePointsN"),
+    ];
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, int[]> LastEarnedPoints = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> MilestoneGates = new();
+
+    internal static void Clear()
+    {
+        LastEarnedPoints.Clear();
+        MilestoneGates.Clear();
+    }
+
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {
-        await SyncStateAsync(player, reason);
-        module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        if (HardcoreProgressBlocked(player)) return;
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (HardcoreProgressBlocked(player) || player.Closed || player.LeavingArea) return;
+            bool hasPrevious = LastEarnedPoints.TryGetValue(player, out var previous);
+            var earned = EarnedPointsBySubTree(player);
+            await SendStateAsync(player, earned, reason);
+            if (hasPrevious && previous is not null)
+            {
+                for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+                {
+                    int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
+                    if (delta <= 0) continue;
+                    var (one, many) = ReceivedPointStrings[sub];
+                    if (delta == 1)
+                        await BreachTables.SendClientStringNoticeAsync(player, one);
+                    else
+                        await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+                }
+            }
+            module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        }
+        finally { gate.Release(); }
     }
 
     /// <summary>Syncs the Genesis Tree allocation and sub-tree points to the client via <c>S→C 0x02cf</c>.</summary>
-    public static Task SyncStateAsync(Player player, string reason = "sync")
+    public static async Task SyncStateAsync(Player player, string reason = "sync")
+    {
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea) return;
+            await SendStateAsync(player, EarnedPointsBySubTree(player), reason);
+        }
+        finally { gate.Release(); }
+    }
+
+    static async Task SendStateAsync(Player player, int[] earned, string reason)
     {
         var state = LoadState(player);
-        var earned = EarnedPointsBySubTree(player);
-        return PlayerOf(player).Send(
+        await PlayerOf(player).Send(
             BuildTreeStatePacket(state, earned),
             $"0x02cf Genesis Tree ({state.Allocated.Count} nodes, {reason})");
+        LastEarnedPoints.AddOrUpdate(player, earned);
     }
 
     // ---- Node allocation & refund validation ----

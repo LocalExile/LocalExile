@@ -65,16 +65,14 @@ public sealed class NpcDialogueModule : IModule
             // Kirac, Einhar, Niko, Alva, Jun, Cassia, Lilly, Helena, Tane, Arimor, Ailith, etc.).
             case "InviteToHideout":
             {
+                if (HardcoreProgressBlocked(talk.Player)) return true;
                 SpawnedNpc? npc;
                 lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
                 string npcId = npc?.Npc.Id ?? "";
                 string npcName = npc?.Npc.Name is { Length: > 0 } n ? n : talk.Npc;
                 var target = NpcCatalog.HideoutInviteTarget(npcId);
                 string hideoutId = target?.HideoutNpcId ?? npcId;
-                if (!string.IsNullOrEmpty(hideoutId))
-                    PersonalStashOf(talk.Player).InviteHideoutNpc(hideoutId);
-                if (target?.LeagueFlag is int flag && !talk.Player.Character.LeagueQuestFlags.Contains(flag))
-                    await global::Game.SetLeagueQuestFlags(talk.Player, [flag]);
+                await global::Game.InviteHideoutNpcAsync(talk.Player, hideoutId, target?.LeagueFlag);
                 await talk.ModPlayer.Send(InstanceChat.ChatLine($"{npcName} has been invited to your Hideout."),
                     $"0x0017 {npcName} invited to hideout");
                 if (talk.HasText)

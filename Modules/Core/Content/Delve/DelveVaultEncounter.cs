@@ -251,10 +251,11 @@ public sealed partial class DelveModule
                         new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
                     "0x02bc DelveNode encounter_complete=1");
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
+            int legacyDepth = int.TryParse(WorldOf(modPlayer).AccountData.Get(DepthKey), out _)
+                ? 0 : ReadBestLegacyDepth(earningCharacter, player.Character.League);
             Saves.Atomically(() =>
             {
-                WorldOf(modPlayer).CharacterData.Change(DepthKey,
-                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
+                RecordDeepestDepthWithLegacy(WorldOf(modPlayer), trip.Depth, legacyDepth);
                 DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
                     && (m.PendingIntroProgressionCharacter is null
                         || string.Equals(m.PendingIntroProgressionCharacter, earningCharacter, StringComparison.OrdinalIgnoreCase))

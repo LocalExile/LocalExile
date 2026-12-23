@@ -31,7 +31,7 @@ public static partial class Game
     {
         string? account = player.Character.Account;
         string? json = account is not null
-            ? AccountStash.For(account, ItemsFor(player)).ModuleData(MannequinsKey)
+            ? AccountStash.For(account, Items ?? ItemsFor(player)).ModuleData(MannequinsKey)
             : CharacterSaves.ModuleData(CharacterName(player), MannequinsKey);
         return ParseMannequinMap(json);
     }
@@ -51,7 +51,7 @@ public static partial class Game
             map[key] = updated;
             return JsonSerializer.Serialize(map);
         }
-        if (account is not null) AccountStash.For(account, ItemsFor(player)).ChangeModuleData(MannequinsKey, Transform);
+        if (account is not null) AccountStash.For(account, Items ?? ItemsFor(player)).ChangeModuleData(MannequinsKey, Transform);
         else CharacterSaves.ChangeModuleData(CharacterName(player), MannequinsKey, Transform);
         return updated;
     }

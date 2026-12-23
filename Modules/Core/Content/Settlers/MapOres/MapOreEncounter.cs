@@ -150,13 +150,7 @@ public sealed class MapOreEncounter
 
     // ---- Placement & Native ore_node.arm Discovery ----
 
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Settlers", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Settlers");
 
     static int DesiredDepositCount(AreaPopulated area, IReadOnlyDictionary<uint, int> rawStats, MapOreStats stats, bool isMap)
     {

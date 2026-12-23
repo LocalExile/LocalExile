@@ -776,6 +776,45 @@ public static class InstanceEntities
     }
 
     /// <summary>
+    /// The player's 9-byte hideout-unlock bitset (0x2bc to the Player component, reader 0x141e85520): u16 flags,
+    /// bit9 (0x200) = 9 bytes → +0x1e8 (bits 0..65, shared by <c>HideoutNPCs.NPCMasterKey</c> and
+    /// <c>FixedHideoutDoodadTypes.__col4</c>).
+    /// </summary>
+    public static byte[] PlayerHideoutUnlocksUpdate(uint playerId, ReadOnlySpan<byte> raw9)
+    {
+        var w = new BlobWriter().U16(0x200);
+        WriteRaw9(w, raw9);
+        return ComponentUpdate(playerId, PlayerObject.PlayerComponentIndex, w.ToArray());
+    }
+
+    /// <summary>
+    /// Combined Player component progression update (0x2bc, reader 0x141e85520): sends any subset of
+    /// quest flags (bit1 = 0x0002), league quest flags (bit3 = 0x0008), and 9-byte hideout-unlock bitset
+    /// (bit9 = 0x0200) atomically in a single packet matching retail.
+    /// </summary>
+    public static byte[] PlayerProgressUpdate(uint playerId, IEnumerable<int>? questFlags = null,
+        IEnumerable<int>? leagueQuestFlags = null, ReadOnlySpan<byte> hideoutUnlocks = default,
+        bool includeHideoutUnlocks = false)
+    {
+        ushort mask = 0;
+        if (questFlags is not null) mask |= 0x0002;
+        if (leagueQuestFlags is not null) mask |= 0x0008;
+        if (includeHideoutUnlocks) mask |= 0x0200;
+        if (mask == 0) throw new ArgumentException("At least one progression field must be included.");
+        var w = new BlobWriter().U16(mask);
+        if (questFlags is not null) PlayerObject.WriteFlagSet(w, questFlags);
+        if (leagueQuestFlags is not null) PlayerObject.WriteFlagSet(w, leagueQuestFlags);
+        if (includeHideoutUnlocks) WriteRaw9(w, hideoutUnlocks);
+        return ComponentUpdate(playerId, PlayerObject.PlayerComponentIndex, w.ToArray());
+    }
+
+    static void WriteRaw9(BlobWriter w, ReadOnlySpan<byte> raw9)
+    {
+        for (int i = 0; i < PlayerObject.HideoutUnlockByteLength; i++)
+            w.U8(i < raw9.Length ? raw9[i] : (byte)0);
+    }
+
+    /// <summary>
     /// The player's portrait (0x2bc to the Player component, reader 0x141e85520): u16 flags, bit6 (0x40) = u16 → +0x1aa,
     /// the <c>MicrotransactionCharacterPortraitVariations</c> variation (its <c>__col1</c>; 0 = the class's own). The
     /// character panel and the other in-game portraits build their art from it (0x140820170 → 0x14242d610:
@@ -2315,6 +2354,27 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// Affliction's Wildwood specialisations and the 3.29 Bloodline classes, 0 = none.</summary>
     public byte Descendancy { get; init; }
 
+    /// <summary>Byte length of the Player component's hideout-unlock bitset (+0x1e8, 66 bits used: 0..65).</summary>
+    public const int HideoutUnlockByteLength = 9;
+
+    /// <summary>Highest bit index stored in the Player component's hideout-unlock bitset (+0x1e8; 66 is the always-unlocked sentinel).</summary>
+    public const int MaxHideoutUnlockBit = 65;
+
+    /// <summary>The 9-byte hideout-unlock bitset written at Player +0x1e8 (shared by <c>HideoutNPCs.NPCMasterKey</c>
+    /// and <c>FixedHideoutDoodadTypes.__col4</c>). Null writes 9 zero bytes (preserving default byte assertions).</summary>
+    public IReadOnlyCollection<int>? HideoutUnlockBits { get; init; }
+
+    /// <summary>Packs 0-based hideout-unlock bit indices (0..65) into the 9-byte Player +0x1e8 wire buffer.</summary>
+    public static byte[] PackHideoutUnlockBits(IEnumerable<int>? bits)
+    {
+        var buf = new byte[HideoutUnlockByteLength];
+        if (bits is null) return buf;
+        foreach (int bit in bits)
+            if ((uint)bit <= MaxHideoutUnlockBit)
+                buf[bit >> 3] |= (byte)(1 << (bit & 7));
+        return buf;
+    }
+
     /// <summary>The player's item-allocation key (Player +0x188): a WorldItem whose owner u32 equals it is allocated to
     /// this player, and the ground label (0x140c998a0) colours others' allocated items while their timer runs. 0 = none.</summary>
     public uint AllocationKey { get; init; }
@@ -2378,8 +2438,11 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         // The league quest flags (+0x1d0, same layout; WorldAreas __col60 values − 1): bit = id − 1 of the client's built-in
         // name table (0x142fcb390), e.g. UnlockedMapDevice 350 → bit 349, which the map device's Targetable requires (21-hideouts.md §1).
         WriteFlagSet(w, LeagueQuestFlags);
+        if (HideoutUnlockBits is { Count: > 0 } unlockBits)
+            foreach (byte b in PackHideoutUnlockBits(unlockBits)) w.U8(b);
+        else
+            w.Zeros(HideoutUnlockByteLength); // raw +0x1e8
         w
-         .Zeros(9)           // raw +0x1e8
          .U16(Hideout).U16(Hideout2)   // Hideouts.dat keys (HASH16; 0 finds no row): the character's hideout (21-hideouts.md §1)
          .U8((byte)(WashedUp ? 1 : 0)) // +0x1b1 (non-zero → "WashedUp" state)
          .U8(PantheonMajor)  // +0x1ae: the major Pantheon god, PantheonPanelLayout row + 1 (0 = none; campaign/pantheon.md §5)
