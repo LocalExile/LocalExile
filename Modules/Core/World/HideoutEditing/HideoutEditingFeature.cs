@@ -6,16 +6,9 @@ using static Program;
 
 static partial class HideoutEditingFeature
 {
-    sealed class HideoutMusicState
-    {
-        public int Value;
-        public long Version;
-    }
-
     const string DecorationKeyPrefix = "deco:";
     const int MaxUncapturedCoordinate = 2048;
     static readonly ConditionalWeakTable<GameArea, SemaphoreSlim> ImportGates = new();
-    static readonly ConditionalWeakTable<GameArea, HideoutMusicState> AreaMusic = new();
 
     static Dictionary<uint, HideoutCatalog.Doodad> DecorationsOf(Player player) =>
         player.Area.Store<Dictionary<uint, HideoutCatalog.Doodad>>("hideout.decorations")
@@ -35,10 +28,7 @@ static partial class HideoutEditingFeature
             byte[] packet = InstanceHideoutEditing.RebuildCollision();
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(6), uint.MaxValue);
             try { await SendOwnWorldRecord(member, packet, reason); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                or System.Net.Sockets.SocketException or OperationCanceledException)
-            {
-            }
+            catch (Exception ex) when (IsDisconnectError(ex)) { }
         }
     }
 
@@ -194,12 +184,18 @@ static partial class HideoutEditingFeature
     static int MusicOverrideStatValue(ushort? musicRow) =>
         musicRow is null or 0 or InstanceHideoutEditing.DefaultMusicRow ? 0 : musicRow.Value;
 
-    static HideoutMusicState MusicStateOf(Player player) =>
-        AreaMusic.GetValue(player.Area, static _ => new());
+    static bool IsDisconnectError(Exception ex) =>
+        ex is IOException or ObjectDisposedException
+            or System.Net.Sockets.SocketException or OperationCanceledException;
 
-    static long CurrentMusicVersion(HideoutMusicState state)
+    // Shared on GameArea using a runtime type (long[] = [value, version]) so module hot-reload
+    // never splits the music version counter across old and new HideoutEditing assemblies.
+    static long[] MusicStateOf(Player player) =>
+        player.Area.Store<long[]>("hideout.music").GetOrAdd(default, static _ => new long[2]);
+
+    static long CurrentMusicVersion(long[] state)
     {
-        lock (state) return state.Version;
+        lock (state) return state[1];
     }
 
     static (int Value, long Version) SetAreaMusicValue(Player player, ushort? musicRow)
@@ -208,9 +204,9 @@ static partial class HideoutEditingFeature
         var state = MusicStateOf(player);
         lock (state)
         {
-            state.Value = value;
-            state.Version++;
-            return (value, state.Version);
+            state[0] = value;
+            state[1]++;
+            return (value, state[1]);
         }
     }
 
@@ -247,7 +243,7 @@ static partial class HideoutEditingFeature
     // World::UpdateMusic (0x141658e10) reads primary area stat map_music_override (0x21e5 / Stat.MapMusicOverride)
     // and plays Music.dat[val] (0 = hideout default, 1 = Silence, 2 = Random, >2 = track row).
     static async Task SendMusicOverride(Player member, GameArea area, InstanceState? instance,
-        HideoutMusicState state, byte[] packet, int value, long version)
+        long[] state, byte[] packet, int value, long version)
     {
         if (!IsMusicRecipient(member, area, instance) || CurrentMusicVersion(state) != version) return;
         try
@@ -256,10 +252,7 @@ static partial class HideoutEditingFeature
             await Send(member, packet, $"0x019e hideout music override {value}",
                 still: () => IsMusicRecipient(member, area, instance) && CurrentMusicVersion(state) == version);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException
-            or System.Net.Sockets.SocketException or OperationCanceledException)
-        {
-        }
+        catch (Exception ex) when (IsDisconnectError(ex)) { }
     }
 
     static async Task SyncHideoutMusic(Player player)
@@ -271,7 +264,7 @@ static partial class HideoutEditingFeature
         long version;
         lock (state)
         {
-            if (state.Version != versionBefore) (value, version) = (state.Value, state.Version);
+            if (state[1] != versionBefore) (value, version) = ((int)state[0], state[1]);
             else (value, version) = (loaded, versionBefore);
         }
         if (value == 0) return;
@@ -487,20 +480,28 @@ static partial class HideoutEditingFeature
     static async Task RefreshMapDevice(Player player)
     {
         var members = AreaPlayers(player).ToList();
-        foreach (var member in members) await PortalsRules.RemoveMapPortals(member);
+        foreach (var member in members)
+        {
+            try { await PortalsRules.RemoveMapPortals(member); }
+            catch (Exception ex) when (IsDisconnectError(ex)) { }
+        }
         var previousView = Program.ViewOf.Value;
         try
         {
             foreach (var member in members)
             {
-                Program.ViewOf.Value = member;
-                bool hadLeaderboard = HasPlacedLeaderboardMapDevice(member);
-                await global::Game.RemoveHideoutDevice(member);
-                member.Furniture = null;
-                await global::Game.SpawnHideoutDevice(member);
-                await SyncHideoutRulesBinding(member, clearIfNone: hadLeaderboard);
-                if (MapDevice.AtEntrance(member.Layout.Hash, member.InstanceNumber) is { PortalsLeft: > 0 } open)
-                    await PortalsRules.SpawnMapPortals(member, open);
+                try
+                {
+                    Program.ViewOf.Value = member;
+                    bool hadLeaderboard = HasPlacedLeaderboardMapDevice(member);
+                    await global::Game.RemoveHideoutDevice(member);
+                    member.Furniture = null;
+                    await global::Game.SpawnHideoutDevice(member);
+                    await SyncHideoutRulesBinding(member, clearIfNone: hadLeaderboard);
+                    if (MapDevice.AtEntrance(member.Layout.Hash, member.InstanceNumber) is { PortalsLeft: > 0 } open)
+                        await PortalsRules.SpawnMapPortals(member, open);
+                }
+                catch (Exception ex) when (IsDisconnectError(ex)) { }
             }
         }
         finally { Program.ViewOf.Value = previousView; }

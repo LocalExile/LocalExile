@@ -1137,7 +1137,9 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     which reads primary area stat `map_music_override` (`0x21e5` / `8677`, `Stat.MapMusicOverride`) from `[rdi + 0x120]`,
     indexes `Music.dat[val]` (`0` = default environment music, `1` = Silence, `2` = Random, `> 2` = track row), and calls
     `MusicManager::SetMusic` (`0x14102d230`) on change. The server broadcasts `S→C 0x019e` (`AreaStatUpdate`) for
-    `Stat.MapMusicOverride` to everyone in the hideout on `0x255` and `0x0213` import, and replays it on `PlayerEntered`.
+    `Stat.MapMusicOverride` to everyone in the hideout on `0x255`, on `0x0213` import when `layout.MusicHash` resolves
+    to an available hideout row (or `0` for default), and replays it on `PlayerEntered` when the saved override is
+    non-zero.
   - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component is
     read by `0x141e6bf30` (vtable `0x1435b39c8` slots 17 and 20 thunk to slot 22; `ClientItemDisplayCase`'s
     `0x1400ecff0` is the empty one): `u8 flags`, bit0 an unframed `Item` payload follows (reader `0x1421f2d00`), bit1 a

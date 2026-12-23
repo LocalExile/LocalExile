@@ -98,7 +98,11 @@ static partial class HideoutEditingFeature
             member.SetHideoutDoodad(id, null);
         }
         if (benches is not null)
-            foreach (var viewer in benches) await RefreshBenchBalance(viewer, clear: true);
+            foreach (var viewer in benches)
+            {
+                try { await RefreshBenchBalance(viewer, clear: true); }
+                catch (Exception ex) when (IsDisconnectError(ex)) { }
+            }
     }
 
     static async Task RestoreStation(Player player, string key)
@@ -145,6 +149,7 @@ static partial class HideoutEditingFeature
                         waypoint.Rotation, -1);
             }
         }
+        catch (Exception ex) when (IsDisconnectError(ex)) { }
         finally { ViewOf.Value = previous; }
     }
 
