@@ -353,8 +353,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   for Conqueror; [011](../docs/re/011-level-generation.md)). Those arena records are marked `FeatureWorldArea` so
   map population and transitions stay out of the arena rooms for both map families.
   Allflame runs scatter the Offerings to the Brine King (Blessings of the Deep for the area's players, twice the same
-  one empowers it); the free click, placement, weights and the Altar of the Deep's uniform pick are guesses; not checked
-  in the client.
+  one empowers it), and their common currency drops turn rarer (10%, 20% empowered; none in Ruthless); the free click,
+  placement, weights, the Altar of the Deep's uniform pick and one roll per dropped stack are guesses; not checked in
+  the client.
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3

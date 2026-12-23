@@ -38,6 +38,9 @@ internal static class DeepwaterAltars
         [Stat.ChanceToDealDoubleDamagePctIfHaveStunnedAnEnemyRecently] = 30, [Stat.BaseStunThresholdReductionPlusPct] = 30,
     };
 
+    /// <summary>An empowered Blessing's conversion chance (wiki, 3.29.2: 20% from 8%; plain is the Mods row's 10).</summary>
+    const int EmpoweredConversion = 20;
+
     /// <summary>One Blessing at one strength: its BuffDefinitions row and its stats in that row's order.</summary>
     internal sealed record Blessing(ushort Row, (uint Stat, int Value)[] Stats);
 
@@ -55,6 +58,7 @@ internal static class DeepwaterAltars
         var buffRows = ClientTables.TableOrEmpty("BuffDefinitions")
             .Where(r => r.TextOrNull("Id")?.StartsWith("deepwater_altar_", StringComparison.Ordinal) == true)
             .ToDictionary(r => r.Text("Id")!);
+        uint[] conversions = [.. Conversions.Select(c => c.Stat)];
         var loaded = new[] { new Offering?[5], new Offering?[5] };
         for (int hard = 0; hard < 2; hard++)
             for (int i = 0; i < Offerings.Length; i++)
@@ -69,7 +73,8 @@ internal static class DeepwaterAltars
                 {
                     if (!buffRows.TryGetValue(id + (hard == 1 ? "_hardmode" : ""), out var row)) return null;
                     var of = row.Ints("StatsKeys").Select(key => (uint)key + 1)
-                        .Select(stat => (stat, values.TryGetValue(stat, out int v) ? v : Empowered.GetValueOrDefault(stat)))
+                        .Select(stat => (stat, id != buff && conversions.Contains(stat) ? EmpoweredConversion
+                            : values.TryGetValue(stat, out int v) ? v : Empowered.GetValueOrDefault(stat)))
                         .ToArray();
                     return new((ushort)row.Index, of);
                 }
@@ -182,6 +187,44 @@ internal static class DeepwaterAltars
             Array.Clear(held.Instance);
             return ended;
         }
+    }
+
+    const string Currency = "Metadata/Items/Currency/Currency";
+
+    /// <summary>Each conversion stat with the currency it turns and what that becomes.</summary>
+    static readonly (uint Stat, string From, string To)[] Conversions =
+    [
+        (Stat.DeepwaterTransmuteToChaosPct, Currency + "UpgradeToMagic", Currency + "RerollRare"),
+        (Stat.DeepwaterChanceToAncientPct, Currency + "UpgradeRandomly", Currency + "RerollUnique"),
+        (Stat.DeepwaterJewellerToChromaticPct, Currency + "RerollSocketNumbers", Currency + "RerollSocketColours"),
+        (Stat.DeepwaterScourToAnnulmentPct, Currency + "ConvertToNormal", Currency + "RemoveMod"),
+        (Stat.DeepwaterChaosToDivinePct, Currency + "RerollRare", Currency + "ModValues"),
+    ];
+
+    /// <summary>What a dropped <paramref name="typeId"/> becomes under these Blessing stats, or null when it stays. One
+    /// roll, and a converted one is not converted again (G).</summary>
+    internal static string? Converted(IReadOnlyDictionary<uint, int> stats, string typeId, Random rng)
+    {
+        foreach (var (stat, from, to) in Conversions)
+            if (typeId == from)
+                return stats.GetValueOrDefault(stat) is > 0 and var chance && rng.Next(100) < chance ? to : null;
+        return null;
+    }
+
+    /// <summary>GameEvents.GroundItemPreparing: a Blessing holder's new currency drop may drop as the rarer currency. A
+    /// stack is rolled once as a whole and cut to the new currency's stack size (G).</summary>
+    public static Item Convert(Player player, Item item)
+    {
+        if (Volatile.Read(ref _holders) == 0 || !Holders.TryGetValue(player, out _)) return item;
+        var catalog = ItemsFor(player);
+        if (catalog.ByHash(item.TypeHash) is not { Class: "StackableCurrency" } type
+            || Converted(PlayerStats(player, []), type.Id, AreaRng(player)) is not { } id
+            || catalog.Find(id) is not { Supported: true } target) return item;
+        return ItemCatalog.Create(target) with
+        {
+            StackSize = (ushort)Math.Clamp((int)item.StackSize, 1, Math.Max(1, (int)target.MaxStack)),
+            ItemLevel = item.ItemLevel, HeaderFlags = item.HeaderFlags,
+        };
     }
 
     /// <summary>PlayerStatSources: the held Blessings' stats.</summary>

@@ -423,6 +423,8 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.PlayerStatSources.Add(id, (player, sources) =>
             DeepwaterUpgrades.PlayerStats(player, DeepwaterBuffs.PlayerStats(player,
                 DeepwaterAltars.PlayerStats(player, _light.WithSlow(player, sources)))));
+        // The Blessings of the Deep turn common currency into rarer as it drops.
+        GameEvents.GroundItemPreparing.Add(id, DeepwaterAltars.Convert);
         // Craiceann's Call crabs; Act 1 Deepwater Fairgraves (1_1_9); Kishara's Rest Velka & Cressie (#30);
         // chart_rare_monsters_drop_dead_mans_sulphur (0-alloc when inactive).
         GameEvents.MonsterKilled.Add(id, async kill =>
