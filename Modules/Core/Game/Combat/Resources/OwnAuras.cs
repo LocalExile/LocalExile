@@ -630,8 +630,7 @@ public static partial class Game
         buffPub.Valid = false;
         if (!buffsMatch)
         {
-            var rows = player.Area.Buffs.ObserveRows(player.Id);
-            long clearVer = rows.ClearVersion;
+            var rows = player.Area.Buffs.ObserveRows(player.Id, out long clearVer);
             var skills = SkillsFor(player);
             int RadiusOf(AuraCatalog.Aura aura) => AuraRadius.Of(aura,
                 auraAreaPct + (AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone ? fleshAreaPct : 0),

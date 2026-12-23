@@ -95,13 +95,16 @@ public sealed class AreaBuffs(GameArea area)
         public long ClearVersion => Volatile.Read(ref ClearRevision);
     }
 
-    public RowChanges ObserveRows(uint entity)
+    public RowChanges ObserveRows(uint entity) => ObserveRows(entity, out _);
+
+    public RowChanges ObserveRows(uint entity, out long clearVersion)
     {
         lock (gate)
         {
             rowObservers ??= [];
             if (!rowObservers.TryGetValue(entity, out var changes))
                 rowObservers[entity] = changes = new();
+            clearVersion = Volatile.Read(ref changes.ClearRevision);
             return changes;
         }
     }

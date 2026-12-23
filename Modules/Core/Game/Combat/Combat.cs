@@ -1815,7 +1815,7 @@ public static partial class Game
                 }
                 : IsWhirlingBlades(moveEffect) ? () =>
                 {
-                    double t = ProjectileWorldTime(player);
+                    double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
                     return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(walkAt),
                         m.Walk.Position(t), atObject: true);

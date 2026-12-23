@@ -366,6 +366,7 @@ public static partial class Game
                             return;
                     }
                     if (cur.Pending.Count == 0) return;
+                    continue;
                 }
                 for (int qi = 0; qi < batch.Length; qi++)
                 {
