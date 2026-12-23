@@ -175,11 +175,20 @@ internal static class DeepwaterAltars
     /// one when it is already empowered.</summary>
     internal static byte Next(byte level) => (byte)Math.Min(level + 1, 2);
 
-    /// <summary>A clicked altar: its Blessing (the Altar of the Deep's by a uniform pick, G) for every character in the
-    /// area, also one between the two connections of its reload.</summary>
+    /// <summary>The Altar of the Deep's kind: a uniform pick (G) among those the clicker does not hold empowered, or among
+    /// all of them when it holds every one so.</summary>
+    static int DeepPick(Player player)
+    {
+        var held = Of(player);
+        int[] rising = [.. Enumerable.Range(0, Offerings.Length).Where(i => held is null || Next(held.Level[i]) != held.Level[i])];
+        return rising.Length > 0 ? rising[AreaRng(player).Next(rising.Length)] : AreaRng(player).Next(Offerings.Length);
+    }
+
+    /// <summary>A clicked altar: its Blessing (the Altar of the Deep's by <see cref="DeepPick"/>) for every character in
+    /// the area, also one between the two connections of its reload.</summary>
     public static async Task Offer(IModuleContext module, Player player, string type)
     {
-        int i = type == AltarOfTheDeep ? AreaRng(player).Next(Offerings.Length) : IndexOf(type);
+        int i = type == AltarOfTheDeep ? DeepPick(player) : IndexOf(type);
         if (i < 0 || Find(i, LeagueFor(player).HardMode) is null) return;
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
