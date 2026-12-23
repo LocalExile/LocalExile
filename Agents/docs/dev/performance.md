@@ -637,7 +637,9 @@ removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `
 `667bdc4e04` as unchanged). Subsequent hardening commits in Round 6 (`82623c04ad`), Round 7 (`9e74c65af8`), and Round 8
 (`b2d6b8d48c`) updated `Messages.cs`, `Projectiles.cs`, `AreaFrames.cs`, `GolemCombat.cs`, `MinionOutcomes.cs`,
 `PlayerMinions.cs`, `GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without
-re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
+re-running `PerfBench`. PR #2565 review fixes (`8d3049453b`) also updated `Messages.cs`, `ShieldCharge.cs`, `Combat.cs`,
+`SkillCastPipeline.cs`, `AreaBuffs.cs`, `OwnAuras.cs`, `ReceivedAuras.cs`, `GolemCombat.cs`, `GolemDamage.cs`,
+`SpectreChargeRoars.cs`, and `MinionLifetap.cs` without re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
 while `PerfBench` `KB` figures (`stats`, `statflips`, `fight`, `lockstep`) are binary `1024`-based KiB (printed as `KB`
 by `PerfBench`):
 
@@ -698,5 +700,5 @@ deferred signature commit) emitted `1/20` skill updates alongside `20/20` `0x01a
 Note: `GolemMoveLocked` / `GolemMoveAtGate` enforce a server-side cap of 8 issued minion move orders per area frame
 (bypassed off-frame when `!InAreaFrame || !Frames.Running`, with Lockstep budget-deferred moves resetting `NextMove` to
 retry next frame) as a heuristic to prevent client 1024-node pathfinder budget starvation; it is not a retail protocol
-constant. Live-client verification against PoE 3.29.3c/d and runtime testing of the Windows 11 `WindowsTimerResolution`
-EcoQoS opt-out remain pending (measured on headless Linux).
+constant. Live-client verification against PoE 3.29.3c/d remains pending (benchmarks measured on headless Linux);
+the Windows 11 `WindowsTimerResolution` EcoQoS opt-out was confirmed on Windows 11 during PR review.
