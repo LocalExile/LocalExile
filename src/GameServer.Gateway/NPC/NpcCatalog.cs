@@ -264,6 +264,7 @@ public sealed class NpcCatalog
         Dictionary<int, Npc> ByRow,
         Dictionary<string, Npc> ById,
         Dictionary<(int Npc, int Index), Talk> Talk,
+        HashSet<int> LeagueTalkSources,
         long LocalRevision,
         long SharedRevision);
 
@@ -483,7 +484,10 @@ public sealed class NpcCatalog
         }
         ApplyTalk(sharedTalk);
         ApplyTalk(localTalk);
-        return new(rows, byRow, byId, talk, localRev, sharedRev);
+        var leagueTalkSources = new HashSet<int>();
+        foreach (var t in talk.Values)
+            if (t.HasLeagueColumns) leagueTalkSources.Add(t.Npc);
+        return new(rows, byRow, byId, talk, leagueTalkSources, localRev, sharedRev);
     }
 
     sealed class Undo(Action undo) : IDisposable
@@ -499,6 +503,13 @@ public sealed class NpcCatalog
         {
             return new([], $"NPCs: {ex.Message}");
         }
+    }
+
+    /// <summary>Whether any NPCTalk row of this NPC (its talk source's) references league quest flag columns.</summary>
+    public bool UsesLeagueFlags(Npc npc)
+    {
+        var snap = CurrentSnapshot();
+        return snap.LeagueTalkSources.Contains(TalkSource(npc, snap).Row);
     }
 
     /// <summary>The NPCTalk row an NPC's option index (C→S 0x82) stands for.</summary>

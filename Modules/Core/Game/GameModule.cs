@@ -371,6 +371,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.StateBuilding.Add(module.Manifest.Id, MapStrongboxes.Describe);
         GameEvents.AreaGenerated.Add(module.Manifest.Id, CampaignDoors.OnAreaGenerated);
         GameEvents.PlayerEntered.Add(module.Manifest.Id, CampaignDoors.OnPlayerEntered);
+        GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => global::Game.Npcs.UsesLeagueFlags(npc));
         GameEvents.AreaTick.Add(module.Manifest.Id, PromenadeGarden.ForArea);
         GameEvents.ObjectUse.Add(module.Manifest.Id, CampaignDoors.Use);
         GameEvents.SkillCast.Add(module.Manifest.Id, (player, _, _, from, _) => { _ = CampaignDoors.BreakSmashablesNear(player, from); return null; });
@@ -567,6 +568,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::InnocenceEncounter.Area, global::InnocenceEncounter.Tick));
         module.Lifetime.Own(global::InnocenceEncounter.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::InnocenceEncounter.Leaving(player));
+        foreach (string ambushArea in global::Act5Ambush.SpawnerAreas)
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(ambushArea, global::Act5Ambush.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.KaomsStronghold, global::DaressoKaomEncounters.Tick));
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.DaressosDream, global::DaressoKaomEncounters.Tick));
         GameEvents.ObjectUse.Add(id, global::DaressoKaomEncounters.Use);

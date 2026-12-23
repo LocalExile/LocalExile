@@ -194,6 +194,7 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
+        await FlushPendingNpcFinishFlags(player);
         await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         player.TalkingTo = id;
@@ -353,6 +354,26 @@ public static partial class Game
             await RunNpcOption(player, id, npc, talk, usesLeagueFlags, onClick);
     }
 
+    // Commits any pending QuestFlag5 / FinishLeagueFlag before overwriting or tearing down an active talk so it is never dropped.
+    static async Task FlushPendingNpcFinishFlags(Player player)
+    {
+        if (player.NpcFinishFlag is null && player.NpcFinishLeagueFlag is null) return;
+        uint talkingTo = player.TalkingTo;
+        if (talkingTo != 0)
+            lock (player.Npcs)
+                if (player.Npcs.GetValueOrDefault(talkingTo)?.Npc.Id == TutorialObjects.Exile) return;
+        if (player.NpcFinishFlag is { } finish)
+        {
+            player.NpcFinishFlag = null;
+            await SetQuestFlags(player, [finish]);
+        }
+        if (player.NpcFinishLeagueFlag is int finishLeague)
+        {
+            player.NpcFinishLeagueFlag = null;
+            if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
+        }
+    }
+
     // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
     // shortcut (onClick: no talk is open). False when the option is refused or nothing answers it.
     static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
@@ -362,6 +383,7 @@ public static partial class Game
         if (!await GameEvents.AllowNpcOption(player, talk)) return player.TalkingTo != id || player.InNpcTalk;
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
+        await FlushPendingNpcFinishFlags(player);
         if (usesLeagueFlags)
         {
             var toSet = talk.LeagueFlagsSet.Where(f => f is > 1 and <= Quests.League.Count).ToList();

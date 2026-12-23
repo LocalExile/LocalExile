@@ -100,11 +100,15 @@ public static partial class Game
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
+                bool replayEntrance = transitioned && why != "entering the area"
+                    && quests.Npcs(area).Any(r => r.NpcType == c.Npc.Id
+                        && r.ShownBy is not null && r.ShownBy == r.TransitionedBy);
                 var npc = !transitionable ? c.Npc
+                    : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
                 c.Id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
-                if (c.Appears?.AdvanceOnAppearance == true)
+                if (c.Appears?.AdvanceOnAppearance == true || replayEntrance)
                 {
                     SpawnedNpc? spawned;
                     lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(c.Id);
