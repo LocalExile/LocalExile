@@ -84,7 +84,7 @@ public static partial class Game
     /// <summary>A Vaal Flicker Strike cut hits for no damage of its own but still sets off, and uses up, the impales
     /// already on the target. Its physical damage goes into the one impale the released wounds inflict.</summary>
     static void ReflectImpalesOnCutLocked(Player player, uint id, SpawnedMonster target, ImpaleRules rules,
-        IReadOnlyDictionary<uint, int> stats, ushort skill, IReadOnlyDictionary<uint, int> skillStats, bool critical)
+        IReadOnlyDictionary<uint, int> stats, ushort skill, IReadOnlyDictionary<uint, int> skillStats)
     {
         if (target.Impale.Stacks == 0) return;
         double now = ProjectileWorldTime(player);
@@ -93,7 +93,8 @@ public static partial class Game
         if (damage > 0)
             DealReflectedImpaleLocked(player, ProjectilesFor(player), id, target, damage, player.Walk.Position(now), now, stats,
                 playerKill: true, "Vaal Flicker Strike cut",
-                onKill: () => VaalFlickerKillLocked(player, skill, target, skillStats, critical, now));
+                // Reflected damage is never a critical strike, whatever the cut that set it off was.
+                onKill: () => VaalFlickerKillLocked(player, skill, target, skillStats, critical: false, now));
     }
 
     static (int Damage, double Reflected, bool Applied) ApplyPlayerImpaleContact(Player player, SpawnedMonster target,

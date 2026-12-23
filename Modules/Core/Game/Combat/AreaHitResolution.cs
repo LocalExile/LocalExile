@@ -42,7 +42,8 @@ public static partial class Game
         byte BlockedAngle = 0,
         ushort BlockedRecoveryMs = 0,
         bool BlockedCritical = false,
-        bool ImpaleReflected = false);
+        bool ImpaleReflected = false,
+        bool CriticalCut = false);
 
     sealed class PendingMeleeSplash((int Radius, double More) settings)
     {
@@ -1148,8 +1149,8 @@ public static partial class Game
                         state.RageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
                             snap.SweepWeaponClass, skillStats, playerStats: playerStats,
                             secondWeaponClass: snap.SecondSweepWeaponClass, target: m, skillEffect: state.EffectId);
-                    if (critical) _ = GainFlaskChargesOnCrit(player);
-                    ReflectImpalesOnCutLocked(player, id, m, impaleRules, playerStats, skillId, skillStats, critical);
+                    ReflectImpalesOnCutLocked(player, id, m, impaleRules, playerStats, skillId, skillStats);
+                    if (critical) return default(VictimHitOutcome) with { CriticalCut = true };
                 }
                 return default;
             }
@@ -1806,6 +1807,15 @@ public static partial class Game
                             else blockTask.GetAwaiter().GetResult();
                         }
                     }
+                    continue;
+                }
+                if (outcome.CriticalCut)
+                {
+                    // Whoever holds the flask bar's gate may be waiting to send, so the batch gives up the send gate first.
+                    if (wireBatch is not null) await wireBatch.PauseAsync();
+                    await GainFlaskChargesOnCrit(player);
+                    wireBatch?.Resume();
+                    needsAdvance = overlay.ScheduledSession is null;
                     continue;
                 }
                 if (outcome.Applied is not { } hit) continue;
