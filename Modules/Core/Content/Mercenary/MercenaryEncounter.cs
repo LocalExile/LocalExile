@@ -1364,9 +1364,14 @@ public sealed partial class MercenaryModule
         if (outcome is not null)
             await GameEvents.RunMercenaryDuelResolved(outcome);
         if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
+        const int mercenariesTutorialCompleteLqf = 1575; // QuestStates#1904 MercenariesTutorial complete
         foreach (var member in Members(player))
+        {
             if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
                 await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
+            if (!member.Character.LeagueQuestFlags.Contains(mercenariesTutorialCompleteLqf))
+                await SetLeagueQuestFlags(member, [mercenariesTutorialCompleteLqf]);
+        }
 
         // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
         int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);

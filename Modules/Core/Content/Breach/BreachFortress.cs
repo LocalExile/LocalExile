@@ -732,7 +732,6 @@ public sealed class BreachFortress
         {
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialAilithCalledIn, on: true);
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
-            await PlayerOf(m).Tell($"Defend Ailith in the Hive Fortress Core! Wave 1/{state.TotalWaves}");
         }
         Console.WriteLine($"[breach] Hive Fortress core defense started ({state.TotalWaves} waves)");
     }
@@ -1069,8 +1068,6 @@ public sealed class BreachFortress
                         state.RewardsPending = true;
                         state.PayoutPending = true;
                     }
-                    foreach (var m in members)
-                        await PlayerOf(m).Tell("You escaped the collapsing Hive Fortress!");
                     dirty = true;
                 }
             }
@@ -1201,10 +1198,7 @@ public sealed class BreachFortress
         await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
         if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 3));
         foreach (var m in members)
-        {
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: true);
-            await PlayerOf(m).Tell(message);
-        }
         // As BreachHive.FailDefense: Step stops at PhaseFailed, so nothing would clear these later.
         foreach (var pad in state.Skills)
         {
@@ -1288,10 +1282,7 @@ public sealed class BreachFortress
         state.NextSpawnAt = now + 1.0;
 
         foreach (var m in members)
-        {
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: false);
-            await PlayerOf(m).Tell($"The Hive Fortress collapses! The Breach hands close all ways out but one: find it within {EscapeSeconds} seconds!");
-        }
         Console.WriteLine($"[breach] Hive Fortress core destroyed; escape sequence started ({EscapeSeconds}s)");
     }
 

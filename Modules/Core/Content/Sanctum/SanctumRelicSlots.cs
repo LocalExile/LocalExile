@@ -15,6 +15,8 @@ public static class SanctumRelicSlots
     public const int SeenRelicDevice = 1011;
     /// <summary>SanctumFreeRelicTaken: the Relic Altar's (SanctumRelicDevice) Targetable needs it.</summary>
     public const int FreeRelicTaken = 1032;
+    /// <summary>Sanctum intro complete (<c>QuestStates#1730 sanctum_intro_new</c> state 0).</summary>
+    public const int IntroComplete = 416;
     public const int SpecialRelicSlot = 1030;
 
     /// <summary>Floor (0-3) → the two slot flags its completion opens.</summary>
@@ -23,8 +25,15 @@ public static class SanctumRelicSlots
     /// <summary>Floor (0-3) → the slot flag of its miniboss room.</summary>
     static readonly int[] MinibossSlots = [1022, 1023, 1024, 1025];
 
-    /// <summary>The Altar's first six slots and the Locker, on reaching the Sanctum.</summary>
-    public static Task OnSanctumReached(Player player) => Grant(player, [SeenRelicDevice, FreeRelicTaken]);
+    /// <summary>The Altar's first six slots and the Locker, on reaching the Sanctum (leaves <see cref="FreeRelicTaken"/>
+    /// to Divinia's free-relic quest offer).</summary>
+    public static Task OnSanctumReached(Player player) => Grant(player, [SeenRelicDevice]);
+
+    /// <summary>Marks Divinia's free relic taken so the Relic Altar becomes targetable.</summary>
+    public static Task OnFreeRelicTaken(Player player) => Grant(player, [FreeRelicTaken]);
+
+    /// <summary>Marks <c>sanctum_intro_new</c> (Aiding an Archivist) complete when a run starts from the Relic Altar.</summary>
+    public static Task OnIntroCompleted(Player player) => Grant(player, [FreeRelicTaken, IntroComplete]);
 
     /// <summary>A floor's boss is dead: its two slots (and the Unique Relic slot after Lycia).</summary>
     public static Task OnFloorCompleted(Player player, int floor) =>

@@ -62,4 +62,38 @@ public static class MissionTrackers
         return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(hideoutRow, InstanceTimers.TrackerKind.Hideout, entries),
             log ?? $"0x015f hideout tracker row={hideoutRow} {clientStringId}");
     }
+
+    /// <summary>Sends a master NPC mission tracker (<c>TrackerKind.MasterNpc</c> = 3) with optional <c>{0}/{1}</c>
+    /// progress counters. Both numeric arguments strictly use format byte <c>0</c> (matching <c>BestiaryEncounter.cs:360</c>;
+    /// format <c>1</c> displays an unwanted leading <c>+</c> sign).</summary>
+    public static Task SendMasterTracker(Player player, ushort npcRow, string questFlagId, string clientStringId,
+        int done = 0, int total = 0, bool showProgress = false, string? log = null)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0) return Task.CompletedTask;
+        ushort qf = QuestFlagRow1Based(questFlagId);
+        ushort cs = ClientStringRow1Based(clientStringId);
+        if (qf == 0 || cs == 0) return Task.CompletedTask;
+        var entry = InstanceTimers.TrackerEntry.ForFlag(0, qf, cs, showProgress ? [(0, done), (0, total)] : null);
+        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, [entry]),
+            log ?? (showProgress
+                ? $"0x015f master tracker npc={npcRow} {clientStringId} ({done}/{total})"
+                : $"0x015f master tracker npc={npcRow} {clientStringId}"));
+    }
+
+    /// <summary>Sends a full multi-entry master NPC mission tracker batch (<c>TrackerKind.MasterNpc</c> = 3).</summary>
+    public static Task SendMasterTrackerEntries(Player player, ushort npcRow,
+        IReadOnlyList<InstanceTimers.TrackerEntry> entries, string? log = null)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0) return Task.CompletedTask;
+        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, entries),
+            log ?? $"0x015f master tracker npc={npcRow} ({entries.Count} entries)");
+    }
+
+    /// <summary>Clears a non-quest HUD tracker (<c>S→C 0x015f</c> with empty entries, matching <c>BestiaryEncounter.cs:343</c>).</summary>
+    public static Task ClearTracker(Player player, ushort trackerId, byte kind, string? log = null)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || trackerId == 0) return Task.CompletedTask;
+        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(trackerId, kind, []),
+            log ?? $"0x015f clear tracker id={trackerId} kind={kind}");
+    }
 }

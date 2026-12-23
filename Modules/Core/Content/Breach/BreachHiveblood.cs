@@ -161,6 +161,7 @@ public static class BreachHiveblood
         int cap = Capacity(player);
         int added = 0;
         bool hitCap = false;
+        bool almostFull = false;
 
         Mutate(player, state =>
         {
@@ -168,6 +169,8 @@ public static class BreachHiveblood
             int next = Math.Min(cap, before + scaled);
             added = next - before;
             hitCap = before < cap && before + scaled > cap;   // once, when this award reaches the cap
+            int threshold = (int)(cap * 0.9);
+            almostFull = !hitCap && before < threshold && next >= threshold;
             if (added <= 0) return false;
             state.Balance = next;
             return true;
@@ -177,7 +180,9 @@ public static class BreachHiveblood
             await SyncAsync(player, updated.Balance, cap, reason ?? $"award +{added}");
 
         if (hitCap)
-            await PlayerOf(player).Tell("Cannot store any more Hiveblood! Visit the Genesis Tree in the Monastery of the Keepers to consume it.");
+            await BreachTables.SendClientStringNoticeAsync(player, "BrequelResourceFull");
+        else if (almostFull)
+            await BreachTables.SendClientStringNoticeAsync(player, "BrequelResourceAlmostFullWarning");
 
         return added;
     }

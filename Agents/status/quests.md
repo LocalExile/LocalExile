@@ -251,6 +251,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Acts 1, 4 and 5 have personal scripted exits, including the Strand gate. Vaal Vessels keep their ID on reload.
   See [Act 4 bosses](../docs/game/campaign/act4.md).
+- Campaign league intros and trackers: Expedition (`2_6_2`, `LQF 1096`, Gwennen voices), Delve/Incursion/Betrayal
+  `0x015f` trackers and flag cleanup, and Mercenary (`1575`), Sanctum (`416`), Harvest (`1027`), Blight (`2062`).
+  Code: `MissionTrackers.cs`, `ExpeditionEncounter.cs`, `DelveSulphite.cs`, `IncursionEncounter.cs`,
+  `BetrayalEncounter.cs`.
 
 ## Not working yet
 

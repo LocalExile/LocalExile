@@ -540,7 +540,12 @@ public sealed class ExpeditionEncounter : IDisposable
     /// entry. The objects reach the player through the area's object records.</summary>
     public async Task OnPlayerEntered(Action<string> log, Player player)
     {
-        if (StateOf(player) is not { } state || !Placed(player, state)) return;
+        if (StateOf(player) is not { } state || !Placed(player, state))
+        {
+            // Scrub stale Expedition tutorial session flags left behind by a crash or ungraceful disconnect.
+            await SyncTutorialFlags(player, null);
+            return;
+        }
         await state.Gate.WaitAsync();
         try
         {
@@ -720,7 +725,7 @@ public sealed class ExpeditionEncounter : IDisposable
     {
         if (player.Closed) return;
         bool seen = state is { Stage: >= Stage.Placing };
-        bool primed = state is { Explosives.Count: > 0 };
+        bool primed = state is { Plan: { } p } && state.Explosives.Count >= p.Explosives;
         bool remnantPlaced = state is { Plan: { } plan, Explosives.Count: > 0 } && Covered(plan, state.Explosives).Count > 0;
         bool detonated = state is { Stage: >= Stage.Chain };
         bool remnantExploded = state is { Broken.Count: > 0 };
@@ -748,6 +753,36 @@ public sealed class ExpeditionEncounter : IDisposable
             if (state.Broken.Count > 0 && !ClientHasQuestFlag(player, Complete2Flag))
                 await SetQuestFlags(player, [Complete2Flag]);
         }
+        await SyncTracker(player, state);
+    }
+
+    static Task SyncTracker(Player player, State? state)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        ushort npcRow = ExpeditionTables.GwennenTutorial?.NpcRow ?? 0;
+        if (npcRow == 0) return Task.CompletedTask;
+        if (state is null || state.Stage != Stage.Placing || state.Plan is not { } plan || plan.FactionId != "Faction1"
+            || player.Character.LeagueQuestFlags.Contains(ExpeditionModule.ExpeditionTutorialCompleteLqf))
+            return MissionTrackers.ClearTracker(player, npcRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Expedition tutorial tracker");
+        int tagged = Covered(plan, state.Explosives).Count;
+        return MissionTrackers.SendMasterTracker(player, npcRow, SeenNpcFlag,
+            "ExpeditionRemnantModifiersAffectedRemnantCount", tagged, plan.Remnants.Count, showProgress: true,
+            $"0x015f Expedition tutorial charges/remnants ({state.Explosives.Count}/{plan.Explosives}, remnants {tagged}/{plan.Remnants.Count})");
+    }
+
+    static bool IsGwennenTutorial(Player player, State state) =>
+        state.Plan is { FactionId: "Faction1" } && !player.Character.LeagueQuestFlags.Contains(ExpeditionModule.ExpeditionTutorialCompleteLqf);
+
+    static async Task SayGwennenTutorial(Player player, State state, Func<ExpeditionTables.GwennenTutorialVoices, ushort[]> select, string what)
+    {
+        if (ExpeditionTables.GwennenTutorial is not { } voice || voice.NpcRow == 0) return;
+        var rows = select(voice);
+        if (rows.Length == 0) return;
+        ushort row = rows[Random.Shared.Next(rows.Length)];
+        foreach (var peer in Clients(player))
+            await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, voice.NpcRow, row),
+                $"0x01c7 Gwennen tutorial {what} (row {row})");
     }
 
     static async Task SyncTutorialFlagsForAll(Player player, State state)
@@ -940,7 +975,10 @@ public sealed class ExpeditionEncounter : IDisposable
                     await Broadcast(player, ExpeditionWire.Active(plan.Detonator, plan.Detonator, (byte)plan.Explosives), "0x2c9 Expedition 00 state 1");
                     await UpdateDetonator(player, state);
                     await SyncTutorialFlagsForAll(player, state);
-                    await SayLeader(player, state, v => v.Approach, "approach");
+                    if (IsGwennenTutorial(player, state))
+                        await SayGwennenTutorial(player, state, v => v.Shout, "shout");
+                    else
+                        await SayLeader(player, state, v => v.Approach, "approach");
                 }
             }
             while (state.Queue.Count > 0 && state.Queue[0].At <= state.Clock)
@@ -965,7 +1003,10 @@ public sealed class ExpeditionEncounter : IDisposable
                 state.Stage = Stage.Over;
                 await UpdateDetonator(player, state);
                 await SyncTutorialFlagsForAll(player, state);
-                await SayLeader(player, state, v => v.Complete, "complete");
+                if (IsGwennenTutorial(player, state))
+                    await SayGwennenTutorial(player, state, v => v.AllMonstersDead, "all-monsters-dead");
+                else
+                    await SayLeader(player, state, v => v.Complete, "complete");
                 await NotifyEncounterCompletedAsync(player, plan);
             }
         }
@@ -1364,7 +1405,14 @@ public sealed class ExpeditionEncounter : IDisposable
             if (k < poles.Count) links.Add(poles[k]);
         }
         state.Chains.Add(links);
-        if (state.Explosives.Count == 1 || covered.Count > 0) await SyncTutorialFlagsForAll(player, state);
+        state.Chains.Add(links);
+        await SyncTutorialFlagsForAll(player, state);
+        if (IsGwennenTutorial(player, state))
+        {
+            if (state.Explosives.Count == 1) await SayGwennenTutorial(player, state, v => v.FirstExplosive, "first-explosive");
+            else if (state.Explosives.Count == 2) await SayGwennenTutorial(player, state, v => v.SecondExplosive, "second-explosive");
+            else if (state.Explosives.Count >= 3) await SayGwennenTutorial(player, state, v => v.ThirdExplosive, "third-explosive");
+        }
     }
 
     /// <summary>Undoes the most recently placed explosive (C→S 0x02ca action 0x02): removes the explosive, its poles,
@@ -1460,7 +1508,13 @@ public sealed class ExpeditionEncounter : IDisposable
         }
         state.Stage = Stage.Fight;
         await SyncTutorialFlagsForAll(player, state);
-        await SayLeader(player, state, v => v.Detonate, "detonate");
+        if (IsGwennenTutorial(player, state))
+        {
+            await SayGwennenTutorial(player, state, v => v.Detonating, "detonating");
+            await SayGwennenTutorial(player, state, v => v.MonstersAppearing, "monsters-appearing");
+        }
+        else
+            await SayLeader(player, state, v => v.Detonate, "detonate");
     }
 
     /// <summary>Activates one fuse (<c>activated = 1</c>) or connector pole (<c>activated = 1, light_colour = 2</c>) as the

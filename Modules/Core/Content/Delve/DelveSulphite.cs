@@ -57,7 +57,11 @@ public sealed partial class DelveModule
         });
         GameEvents.AreaGenerated.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
         GameEvents.PlayerEntered.Add(module.Manifest.Id, player => EnsureSulphite(module, PlayerOf(player)));
-        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) => { _playerSulphite.Remove(player); return Task.CompletedTask; });
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, async (player, _) =>
+        {
+            _playerSulphite.Remove(player);
+            await ClearNikoMissionFlags(player);
+        });
         GameEvents.PlayerDied.Add(module.Manifest.Id, async (player, _) =>
         {
             if (player.Instance is null || !_sulphite.TryGetValue(player.Instance, out var state)
@@ -180,6 +184,7 @@ public sealed partial class DelveModule
                 if (!global::Game.AllowsRandomLeagueEncounters(player) || player.Layout.Walkable is null)
                 {
                     state.Checked = true;
+                    await ClearNikoMissionFlags(player);
                     return;
                 }
                 var opened = global::Game.MapRunOf(player);
@@ -194,6 +199,7 @@ public sealed partial class DelveModule
                     || !ClientTables.Has("DelveResourcePerLevel") || !ClientTables.Has("DelveUpgrades"))
                 {
                     state.Checked = true;
+                    await ClearNikoMissionFlags(player);
                     return;
                 }
                 var positions = MapSulphite.Positions(player.Layout, player.Seed);
@@ -262,11 +268,39 @@ public sealed partial class DelveModule
         finally { state.Gate.Release(); }
     }
 
+    const string DelveMinerPortalType = "Metadata/NPC/League/Delve/DelveMinerPortal";
+    static ushort _nikoWildNpcRow;
+    static ushort NikoWildNpcRow()
+    {
+        if (_nikoWildNpcRow != 0) return _nikoWildNpcRow;
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+            if (r.TextOrNull("Id") == "Metadata/NPC/League/Delve/DelveMinerWildVein" && r.Index is >= 0 and <= ushort.MaxValue)
+                return _nikoWildNpcRow = (ushort)r.Index;
+        return 0;
+    }
+
+    /// <summary>Clears transient <c>NikoMission-Received/Complete/Failed</c> (1940/1941/1942) flags and HUD tracker.</summary>
+    static async Task ClearNikoMissionFlags(Player player)
+    {
+        List<string>? toClear = null;
+        if (ClientHasQuestFlag(player, NikoMissionReceivedFlag)) (toClear ??= []).Add(NikoMissionReceivedFlag);
+        if (ClientHasQuestFlag(player, NikoMissionCompleteFlag)) (toClear ??= []).Add(NikoMissionCompleteFlag);
+        if (ClientHasQuestFlag(player, NikoMissionFailedFlag)) (toClear ??= []).Add(NikoMissionFailedFlag);
+        if (toClear is { Count: > 0 })
+            await SetQuestFlags(player, toClear, on: false);
+        ushort npcRow = NikoWildNpcRow();
+        if (npcRow != 0)
+            await MissionTrackers.ClearTracker(player, npcRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Delve mission tracker");
+    }
+
     static async Task SyncNikoMissionFlags(Player player, SulphiteEncounter encounter)
     {
         if (encounter.Deposits.Length == 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         AtlasKeystoneMechanics.ShowPackedWithEnergy(player);
-        bool allMined = encounter.Deposits.All(d => player.Instance.HasState(MinedKey(d.Index)));
+        int mined = encounter.Deposits.Count(d => player.Instance.HasState(MinedKey(d.Index)));
+        int total = encounter.Deposits.Length;
+        bool allMined = mined >= total;
         if (allMined)
         {
             if (!ClientHasQuestFlag(player, NikoMissionCompleteFlag))
@@ -274,6 +308,21 @@ public sealed partial class DelveModule
         }
         else if (!ClientHasQuestFlag(player, NikoMissionReceivedFlag))
             await SetQuestFlags(player, [NikoMissionReceivedFlag]);
+        await SyncNikoTracker(player, mined, total, allMined);
+    }
+
+    static Task SyncNikoTracker(Player player, int mined, int total, bool allMined)
+    {
+        ushort npcRow = NikoWildNpcRow();
+        if (npcRow == 0) return Task.CompletedTask;
+        if (allMined)
+            return MissionTrackers.SendMasterTracker(player, npcRow, NikoMissionCompleteFlag, "DelveMissionComplete",
+                log: "0x015f Delve mission complete");
+        bool showProgress = mined > 0 && total > 0;
+        return MissionTrackers.SendMasterTracker(player, npcRow, NikoMissionReceivedFlag,
+            showProgress ? "DelveMissionReceivedN" : "DelveMissionReceived",
+            mined, total, showProgress,
+            $"0x015f Delve mission tracker ({mined}/{total})");
     }
 
     static async Task ShowDeposit(IPlayer modPlayer, SulphiteEncounter encounter, Deposit deposit)
@@ -490,6 +539,35 @@ public sealed partial class DelveModule
 
         var at = NikoCell(player, deposit);
         float rotation = MathF.Atan2(deposit.X - at.X, -(deposit.Y - at.Y));
+        // Spawn DelveMinerPortal (1 -> 2 -> 3) beside Wild Niko when he emerges at a deposit.
+        if (QuestObjectTypes.Find(DelveMinerPortalType) is { } pInfo && QuestObject.CanSerialize(pInfo.Components, false))
+        {
+            uint portalId = instance.World.TakeObjectId();
+            var pObj = new QuestObject(at.X, at.Y, pInfo.Components, rotation, Model: pInfo.AnimatedModel) { TransitionState = 1 };
+            if (await global::Game.SendWorldCreate(modPlayer, portalId,
+                    InstanceEntities.CreateObject(portalId, InstanceEntities.ObjectTypeHash(DelveMinerPortalType), pObj.Blob()),
+                    $"0x02bb DelveMinerPortal 0x{portalId:x} at ({at.X}, {at.Y})"))
+            {
+                int transIdx = pInfo.Components.ToList().IndexOf("Transitionable");
+                if (transIdx >= 0)
+                {
+                    await global::Game.SendWorldRecord(modPlayer, portalId,
+                        InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 2),
+                        $"DelveMinerPortal 0x{portalId:x} state 2");
+                    var capturedInstance = instance;
+                    SendAfter(player, 2.5, async () =>
+                    {
+                        if (global::Game.LiveAreaPlayer(player, capturedInstance) is { } live)
+                        {
+                            await global::Game.SendWorldRecord(PlayerOf(live), portalId,
+                                InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 3),
+                                $"DelveMinerPortal 0x{portalId:x} state 3");
+                            await global::Game.SendWorldRemoval(PlayerOf(live), portalId, null);
+                        }
+                    });
+                }
+            }
+        }
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
         var obj = new NpcObject(at.X, at.Y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model);
         if (!await global::Game.SendWorldCreate(modPlayer, nextNikoId,
@@ -689,16 +767,19 @@ public sealed partial class DelveModule
                 await p.Send(InstanceNpcs.TextAudio(0, npcRow, audioRow),
                     $"0x01c7 Niko sulphite callout (ore-intercepted, NPCs {npcRow}, NPCTextAudio {audioRow})");
         }
-        if (allMined)
+        int minedNow = encounter.Deposits.Count(d => player.Instance.HasState(MinedKey(d.Index)));
+        int totalNow = encounter.Deposits.Length;
+        foreach (var peer in InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance)
+            && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).Distinct())
         {
-            foreach (var peer in InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance)
-                && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).Distinct())
+            if (allMined)
             {
                 if (ClientHasQuestFlag(peer, NikoMissionFailedFlag))
                     await SetQuestFlags(peer, [NikoMissionFailedFlag], on: false);
                 if (!ClientHasQuestFlag(peer, NikoMissionCompleteFlag))
                     await SetQuestFlags(peer, [NikoMissionCompleteFlag]);
             }
+            await SyncNikoTracker(peer, minedNow, totalNow, allMined);
         }
         if (player.Instance == instance && !player.Closed && !player.LeavingArea)
             await ShowMined(PlayerOf(player), state, encounter, deposit);

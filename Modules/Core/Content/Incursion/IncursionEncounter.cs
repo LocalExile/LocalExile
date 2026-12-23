@@ -526,6 +526,20 @@ public sealed class IncursionEncounter
             finally { live.Gate.Release(); }
         }
         await ClearMissionFlags(player);
+        ushort alvaRow = AlvaWildNpcRow();
+        if (alvaRow != 0)
+            await MissionTrackers.ClearTracker(player, alvaRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Incursion mission tracker");
+    }
+
+    static ushort _alvaWildNpcRow;
+    static ushort AlvaWildNpcRow()
+    {
+        if (_alvaWildNpcRow != 0) return _alvaWildNpcRow;
+        foreach (var r in GameServer.Core.ClientTables.TableOrEmpty("NPCs"))
+            if (r.TextOrNull("Id") == "Metadata/NPC/League/Incursion/TreasureHunterWild" && r.Index is >= 0 and <= ushort.MaxValue)
+                return _alvaWildNpcRow = (ushort)r.Index;
+        return 0;
     }
 
     public async Task OnDeath(PlayerDiedContext death)
@@ -594,6 +608,23 @@ public sealed class IncursionEncounter
         if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetEncounterFlag(player, MissionProgressedFlag, inRun);
         if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetEncounterFlag(player, MissionCompleteFlag, complete);
         if (ClientHasQuestFlag(player, MissionFailedFlag) != failed) await SetEncounterFlag(player, MissionFailedFlag, failed);
+        ushort alvaRow = AlvaWildNpcRow();
+        if (alvaRow != 0)
+        {
+            if (complete)
+                await MissionTrackers.SendMasterTracker(player, alvaRow, MissionCompleteFlag, "IncursionMissionComplete");
+            else if (inRun)
+                await MissionTrackers.SendMasterTracker(player, alvaRow, MissionProgressedFlag, "IncursionMissionProgressed");
+            else if (seen)
+            {
+                int done = live.Run.Used;
+                int total = live.Run.Total > 0 ? live.Run.Total : done + (live.Alva != 0 ? 1 : 0);
+                bool showProgress = total > 1;
+                await MissionTrackers.SendMasterTracker(player, alvaRow, MissionReceivedFlag,
+                    showProgress ? "IncursionMissionReceivedN" : "IncursionMissionReceived",
+                    done, total, showProgress);
+            }
+        }
     }
 
     // NPCTalk 1632 requires IncursionFinished. Row 1633 excludes both a spent

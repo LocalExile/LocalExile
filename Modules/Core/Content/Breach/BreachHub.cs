@@ -39,6 +39,12 @@ public static class BreachHub
     public const string QfInChayulaLeagueArea = "IsChayulaLeagueArea";
     public const string QfNpcSeen = "ChayulaNPCSeen";
     public const string QfBarrierBurned = "ChayulaNPCBarrierBurned";
+    public const string QfPowerGiven = "ChayulaNPCIntroductionPowerGiven";
+    public const string QfIntroAboutBarrierSeen = "ChayulaNPCIntroductionAboutBarrierSeen";
+    public const string QfIntroSeen = "ChayulaNPCIntroductionSeen";
+    public const string QfPowerGrantedSeen = "ChayulaNPCIntroductionPowerGrantedSeen";
+    public const string QfGraftWildHeard = "ChayulaGraftWildHeard";
+    public const string QfCoastAfterFlameSeen = "Ailith_CoastAfterFlameSeen";
     public const string QfTutorialHiveSpotted = "ChayulaTutorialHiveSpotted";
     public const string QfTutorialHiveCentreSpotted = "ChayulaTutorialHiveCentreSpotted";
     public const string QfTutorialFruitDropped = "ChayulaTutorialFruitDropped";
@@ -124,19 +130,55 @@ public static class BreachHub
     }
 
     sealed class HideoutState { public uint LockerId; }
+    sealed class PortalState { public uint Id; public (int X, int Y) At; }
+    sealed class CoastIntroState
+    {
+        public uint NpcId;
+        public (int X, int Y) NpcAt;
+        public (int X, int Y) BarrierAt;
+        public readonly List<(uint Id, int X, int Y)> Blockers = [];
+        public bool BarrierSpawned;
+    }
 
     static readonly ConditionalWeakTable<GameArea, HubAreaState> HubAreas = new();
     static readonly ConditionalWeakTable<Player, HubState> States = new();
     static readonly ConditionalWeakTable<GameArea, HideoutState> HideoutLockers = new();
+    static readonly ConditionalWeakTable<InstanceState, PortalState> MonasteryPortals = new();
+    static readonly ConditionalWeakTable<GameArea, CoastIntroState> CoastIntros = new();
 
-    static StateMachineData? TreeStates, LockerStates, HideoutLockerStates;
+    static StateMachineData? TreeStates, LockerStates, HideoutLockerStates, MudFlatsBlockerStates;
 
-    /// <summary>Loads StateMachine metadata for <c>TreeTree</c>, <c>GraftLocker</c>, and <c>GraftLocker_Hideout</c>.</summary>
+    /// <summary>Registers a <c>MonasteryPortal</c> spawned after a completed Breach Hive so clicking it enters
+    /// <c>ChayulaLeague</c>.</summary>
+    public static void RegisterMonasteryPortal(InstanceState instance, uint id, (int X, int Y) at) =>
+        MonasteryPortals.AddOrUpdate(instance, new PortalState { Id = id, At = at });
+
+    /// <summary><c>GameHooks.AreaStatsComposed</c>: injects <see cref="Stat.MapFirstBrequelEncounter"/> in Act 6
+    /// Mud Flats (<c>2_6_4</c>) until <c>ChayulaCompletedTutorialEncounter</c> (<c>LQF 694</c>) is set so
+    /// <c>ExtraTerrainFeatures</c> guarantees the first Established Hive.</summary>
+    public static void PlanTerrainStats(AreaStatsRequest request, Dictionary<uint, int> stats)
+    {
+        if (request.Map is not null || stats.ContainsKey(Stat.MapFirstBrequelEncounter)) return;
+        string? area = AreaTransitionCatalog.IdOf(request.Area);
+        if (area != "2_6_4") return;
+        var online = InGame.Keys.FirstOrDefault(p => !p.Closed
+            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+        bool completed = online is not null
+            ? online.Character.LeagueQuestFlags.Contains(LqfTutorialEncounterComplete)
+            : CharacterSaves.AccountOf(request.Character) is { } account
+                && AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
+                    .LeagueQuestFlags.Contains(LqfTutorialEncounterComplete);
+        if (!completed) stats[Stat.MapFirstBrequelEncounter] = 1;
+    }
+
+    /// <summary>Loads StateMachine metadata for <c>TreeTree</c>, <c>GraftLocker</c>, <c>GraftLocker_Hideout</c>, and
+    /// <c>MudFlatsBlocker</c>.</summary>
     public static void LoadGameData()
     {
         TreeStates = LoadStateMachine(TreeTreeType);
         LockerStates = LoadStateMachine(BreachLocker.GraftLockerType);
         HideoutLockerStates = LoadStateMachine(BreachLocker.HideoutLockerType);
+        MudFlatsBlockerStates = LoadStateMachine(BreachTables.MudFlatsBlockerType);
     }
 
     /// <summary>Clears cached weak-table state on hot-reload.</summary>
@@ -145,6 +187,8 @@ public static class BreachHub
         HubAreas.Clear();
         States.Clear();
         HideoutLockers.Clear();
+        MonasteryPortals.Clear();
+        CoastIntros.Clear();
     }
 
     static StateMachineData? LoadStateMachine(string type) =>
@@ -185,10 +229,7 @@ public static class BreachHub
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!HasLeagueFlag(player, LqfLeagueAreaUnlocked))
-        {
-            await PlayerOf(player).Tell("Complete a Breach encounter in Act 6 or Maps to unlock the Monastery of the Keepers.");
             return;
-        }
         if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
             await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
             {
@@ -242,23 +283,17 @@ public static class BreachHub
         await BreachHiveblood.SyncFruitQuestFlagsAsync(player);
         await BreachHiveblood.SyncAsync(player, "area entered");
 
+        if (PlayerOf(player).AreaId == BreachEncounter.CoastAreaId)
+        {
+            await EnsureCoastIntroAsync(module, player);
+            return;
+        }
+
         if (PlayerOf(player).AreaId != HubAreaId) return;
 
-        // Unlock the Wombgift Locker and Monastery quest tracker flags for characters arriving at the Monastery.
-        if (!player.Character.HasQuestFlag(QfBarrierBurned))
-            await SetQuestFlags(player, [QfBarrierBurned]);
-        var ensureLeagueFlags = new List<int>();
         bool backDoorOpen;
         lock (player.Character.LeagueQuestFlags)
-        {
-            if (!player.Character.LeagueQuestFlags.Contains(LqfGraftLockerUnlocked))
-                ensureLeagueFlags.Add(LqfGraftLockerUnlocked);
-            if (!player.Character.LeagueQuestFlags.Contains(LqfLeagueAreaUnlocked))
-                ensureLeagueFlags.Add(LqfLeagueAreaUnlocked);
             backDoorOpen = player.Character.LeagueQuestFlags.Contains(LqfTurnInBodyPart9);
-        }
-        if (ensureLeagueFlags.Count > 0)
-            await SetLeagueQuestFlags(player, ensureLeagueFlags);
 
         var areaState = HubAreas.GetOrCreateValue(player.Area);
 
@@ -332,6 +367,74 @@ public static class BreachHub
         await BreachGenesisTree.SyncStateAsync(player, "entered Monastery");
     }
 
+    static async Task EnsureCoastIntroAsync(IModuleContext module, Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        var areaState = CoastIntros.GetOrCreateValue(player.Area);
+        var roomObjects = player.Layout.Level?.RoomObjects ?? [];
+        var npcLocator = roomObjects.FirstOrDefault(o => o.Type == BreachTables.ChayulaFarmerFirstEncounterType);
+        if (npcLocator is null) return;
+
+        // Spawn ChayulaFarmerWildFirstEncounter (NPC #773) at the room's placed locator once per area.
+        if (areaState.NpcId == 0 && Npcs.Find(BreachTables.ChayulaFarmerFirstEncounterType) is { Supported: true } baseNpc)
+        {
+            var npc = baseNpc.StateMachine is { } sm ? baseNpc with { StateMachine = sm.Set("exists", 1) } : baseNpc;
+            uint id = await SpawnNpc(player, npc, npcLocator.X, npcLocator.Y, npcLocator.Rotation);
+            if (id != 0)
+            {
+                areaState.NpcId = id;
+                areaState.NpcAt = (npcLocator.X, npcLocator.Y);
+                module.Log($"{PlayerOf(player).Character}: spawned Coast Ailith 0x{id:x} at ({npcLocator.X}, {npcLocator.Y})");
+            }
+        }
+        else if (areaState.NpcId != 0 && Npcs.Find(BreachTables.ChayulaFarmerFirstEncounterType) is { Supported: true } npc)
+        {
+            lock (player.Npcs)
+                player.Npcs.TryAdd(areaState.NpcId, new SpawnedNpc(npc, areaState.NpcAt.X, areaState.NpcAt.Y));
+        }
+
+        // Track MudFlatsBlocker collision cells until ChayulaNPCBarrierBurned is set on the character.
+        var blockerLocators = roomObjects.Where(o => o.Type == BreachTables.MudFlatsBlockerType).ToArray();
+        if (blockerLocators.Length > 0 && areaState.BarrierAt == default)
+            areaState.BarrierAt = (blockerLocators[0].X, blockerLocators[0].Y);
+        if (!areaState.BarrierSpawned && blockerLocators.Length > 0 && !player.Character.HasQuestFlag(QfBarrierBurned))
+        {
+            areaState.BarrierSpawned = true;
+            foreach (var b in blockerLocators)
+            {
+                uint bid = player.TakeObjectId();
+                areaState.Blockers.Add((bid, b.X, b.Y));
+                if (QuestObjectTypes.Find(BreachTables.MudFlatsBlockerType) is { } bInfo
+                    && MudFlatsBlockerStates is not null && QuestObject.CanSerialize(bInfo.Components, true))
+                {
+                    var blob = new QuestObject(b.X, b.Y, bInfo.Components, b.Rotation, b.Z, b.Model)
+                    {
+                        StateMachine = MudFlatsBlockerStates,
+                    }.Blob();
+                    await SendWorldCreate(PlayerOf(player), bid,
+                        InstanceEntities.CreateObject(bid, InstanceEntities.ObjectTypeHash(BreachTables.MudFlatsBlockerType), blob),
+                        $"0x02bb MudFlatsBlocker 0x{bid:x} at ({b.X}, {b.Y})");
+                }
+                player.SetObjectBlocker(bid, b.X, b.Y, 5, false, collisionRadius: null,
+                    blocks: () => !player.Character.HasQuestFlag(QfBarrierBurned), phased: false);
+            }
+        }
+        else if (blockerLocators.Length > 0 && !player.Character.HasQuestFlag(QfBarrierBurned))
+        {
+            foreach (var (bid, bx, by) in areaState.Blockers)
+                player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
+                    blocks: () => !player.Character.HasQuestFlag(QfBarrierBurned), phased: false);
+        }
+
+        // Note: MudFlatsAreaTransition is placed by the room itself; ensure it is unblocked once barrier burns.
+        if (!player.Character.HasQuestFlag(QfNpcSeen))
+        {
+            var pos = player.Walk.Position(AreaTime(player));
+            if (double.Hypot(pos.X - npcLocator.X, pos.Y - npcLocator.Y) <= 85)
+                await SetTutorialFlagAsync(player, QfNpcSeen);
+        }
+    }
+
     static async Task<(uint Id, int Reach)?> SpawnObjectAsync(
         IModuleContext module, Player player, string type, int x, int y, float rotation, float? z, string? model,
         StateMachineData? states, string stateName, int stateValue)
@@ -373,6 +476,14 @@ public static class BreachHub
     {
         var modPlayer = PlayerOf(player);
         var world = WorldOf(player);
+
+        // 0. MonasteryPortal spawned beside a completed Breach Hive.
+        if (player.Instance is { } inst && MonasteryPortals.TryGetValue(inst, out var portal) && use.TargetId == portal.Id)
+        {
+            if (!await world.WalkUpTo(portal.At.X, portal.At.Y, 12, at)) return true;
+            await VisitMonasteryAsync(player, "MonasteryPortal");
+            return true;
+        }
 
         // 1. Hideout Wombgift Locker.
         if (HideoutLockerOf(player) is uint hideoutLocker && use.TargetId == hideoutLocker)
@@ -418,6 +529,12 @@ public static class BreachHub
         if (state.TreeId != 0 && use.TargetId == state.TreeId)
         {
             if (!await world.WalkUpTo(state.TreeAt.X, state.TreeAt.Y, state.TreeReach, at)) return true;
+            // First-time TreeTree gate: require BodyPart1 turn-in unless already opened/completed (prevents soft-locking legacy saves).
+            bool treeUnlocked = HasLeagueFlag(player, LqfTurnInBodyPartFirst)
+                || HasLeagueFlag(player, LqfMonasteryFirstTreeOpen)
+                || HasLeagueFlag(player, LqfTutorialCompleted)
+                || CountTurnedInBodyParts(player) > 0;
+            if (!treeUnlocked) return true;
             if (!HasLeagueFlag(player, LqfMonasteryFirstTreeOpen))
                 await SetLeagueQuestFlags(player, [LqfMonasteryFirstTreeOpen]);
             await BreachHiveblood.SyncAsync(player, "open Genesis Tree");
@@ -493,9 +610,36 @@ public static class BreachHub
         PlayerOf(player).Send(InstanceWaypoints.OpenUi(BreachLocker.LockerUiKind, lockerId),
             $"0x007b open Wombgift Locker (kind 0x{BreachLocker.LockerUiKind:x2}, inventory {BreachLocker.LockerRow}) at 0x{lockerId:x}");
 
-    /// <summary>Closes the Wombgift Locker lid when the player walks away or opens another window.</summary>
+    /// <summary>Closes the Wombgift Locker lid when the player walks away, and advances Coast 2_6_2 Ailith intro
+    /// proximity / barrier-burn triggers.</summary>
     public static async Task TickAsync(Player player)
     {
+        if (PlayerOf(player).AreaId == BreachEncounter.CoastAreaId && CoastIntros.TryGetValue(player.Area, out var coast))
+        {
+            var pos = player.Walk.Position(AreaTime(player));
+            if (coast.NpcId != 0 && !player.Character.HasQuestFlag(QfNpcSeen)
+                && double.Hypot(pos.X - coast.NpcAt.X, pos.Y - coast.NpcAt.Y) <= 85)
+            {
+                await SetTutorialFlagAsync(player, QfNpcSeen);
+                await BreachTables.CallNpcFunction(player, coast.NpcId, "FirstWildCallout", FunctionArg.Objects(player.Id));
+            }
+            if (coast.BarrierAt != default && player.Character.HasQuestFlag(QfPowerGiven)
+                && !player.Character.HasQuestFlag(QfBarrierBurned)
+                && double.Hypot(pos.X - coast.BarrierAt.X, pos.Y - coast.BarrierAt.Y) <= 22)
+            {
+                await SetTutorialFlagAsync(player, QfBarrierBurned);
+                await SetTutorialFlagAsync(player, QfGraftWildHeard);
+                if (coast.NpcId != 0)
+                    await BreachTables.CallNpcFunction(player, coast.NpcId, "AilithBarrierBurnedComment", FunctionArg.Objects(player.Id));
+                foreach (var (bid, _, _) in coast.Blockers)
+                {
+                    player.RemoveBlocker(bid);
+                    await SetStateAsync(player, bid, BreachTables.MudFlatsBlockerType, MudFlatsBlockerStates, "tutorial_complete", 1);
+                    await BreachTables.CallObjectFunction(player, bid, BreachTables.MudFlatsBlockerType, "ExplodeOut",
+                        FunctionArg.Objects(player.Id));
+                }
+            }
+        }
         if (!States.TryGetValue(player, out var state) || !state.LockerOpen) return;
         var here = player.Walk.Position(AreaTime(player));
         long dx = here.X - state.LockerAt.X, dy = here.Y - state.LockerAt.Y, far = state.LockerReach + 30;
@@ -533,6 +677,37 @@ public static class BreachHub
                     TransitionType = InstanceTransfer.TransitionWaypoint,
                 }, "Ailith Visit the Monastery");
             return false;
+        }
+
+        // 1b. Coast 2_6_2 Ailith (ChayulaFarmerWildFirstEncounter, NPC #773): NPCTalk#3840-3843.
+        if (talk.Npc == NpcAilithFirstEncounter)
+        {
+            uint npcObjId = CoastIntros.TryGetValue(player.Area, out var ci) ? ci.NpcId : 0;
+            switch (talk.Row)
+            {
+                case 3840: // About Power
+                    await SetTutorialFlagAsync(player, QfPowerGrantedSeen);
+                    break;
+                case 3841: // The Barrier
+                    await SetTutorialFlagAsync(player, QfIntroAboutBarrierSeen);
+                    await SetTutorialFlagAsync(player, QfPowerGiven);
+                    if (npcObjId != 0)
+                        await BreachTables.CallNpcFunction(player, npcObjId, "GrantPower", FunctionArg.Objects(player.Id));
+                    break;
+                case 3842: // Introduction
+                    await SetTutorialFlagAsync(player, QfIntroSeen);
+                    await SetTutorialFlagAsync(player, QfPowerGiven);
+                    if (npcObjId != 0)
+                    {
+                        await BreachTables.CallNpcFunction(player, npcObjId, "GrantPower", FunctionArg.Objects(player.Id));
+                        await BreachTables.CallNpcFunction(player, npcObjId, "GraftWildCallout", FunctionArg.Objects(player.Id));
+                    }
+                    break;
+                case 3843: // Welcome to the War
+                    await SetTutorialFlagAsync(player, QfCoastAfterFlameSeen);
+                    break;
+            }
+            return true;
         }
 
         // 2. Ailith Hub: "Fertilising the Genesis Tree" (NPCTalk 3793..3799 -> ChayulaTreeJuicedTurnedIn1..7 = 1587..1593).

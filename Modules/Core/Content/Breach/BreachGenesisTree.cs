@@ -836,10 +836,33 @@ public static partial class BreachGenesisTree
         return spent;
     }
 
+    static readonly (string One, string Many)[] ReceivedPointStrings =
+    [
+        ("ReceivedBrequelTreeEquipmentPassivePoint1", "ReceivedBrequelTreeEquipmentPassivePointsN"),
+        ("ReceivedBrequelTreeCurrencyPassivePoint1", "ReceivedBrequelTreeCurrencyPassivePointsN"),
+        ("ReceivedBrequelTreeUniqueItemPassivePoint1", "ReceivedBrequelTreeUniqueItemPassivePointsN"),
+        ("ReceivedBrequelTreeMiscPassivePoint1", "ReceivedBrequelTreeMiscPassivePointsN"),
+    ];
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, int[]> LastEarnedPoints = new();
+
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {
+        var previous = LastEarnedPoints.TryGetValue(player, out var prev) ? prev : new int[SubTreeCount];
+        var earned = EarnedPointsBySubTree(player);
         await SyncStateAsync(player, reason);
+        for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+        {
+            int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
+            if (delta <= 0) continue;
+            var (one, many) = ReceivedPointStrings[sub];
+            if (delta == 1)
+                await BreachTables.SendClientStringNoticeAsync(player, one);
+            else
+                await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+        }
+        LastEarnedPoints.AddOrUpdate(player, earned);
         module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
     }
 
@@ -848,6 +871,7 @@ public static partial class BreachGenesisTree
     {
         var state = LoadState(player);
         var earned = EarnedPointsBySubTree(player);
+        LastEarnedPoints.AddOrUpdate(player, earned);
         return PlayerOf(player).Send(
             BuildTreeStatePacket(state, earned),
             $"0x02cf Genesis Tree ({state.Allocated.Count} nodes, {reason})");

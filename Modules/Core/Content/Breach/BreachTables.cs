@@ -30,6 +30,10 @@ public static class BreachTables
     public const string ArmBlockageType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockage";
     public const string ArmBlockageCoreType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockageCore";
     public const string ChayulaFarmerNpcType = "Metadata/NPC/League/Chayula/ChayulaFarmerWild";
+    public const string ChayulaFarmerFirstEncounterType = "Metadata/NPC/League/Chayula/ChayulaFarmerWildFirstEncounter";
+    public const string MonasteryPortalType = "Metadata/MiscellaneousObjects/Brequel/MonasteryPortal";
+    public const string MudFlatsBlockerType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlocker";
+    public const string MudFlatsTransitionType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsAreaTransition";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
     public const string DialogueControllerType = "Metadata/Monsters/BreachBossFallenKnight/EshTulDialogueTimerController";
@@ -518,6 +522,95 @@ public static class BreachTables
             && initSpec.StateMachineIndex >= 0
             ? (initSpec.Components, initStates, (byte)initSpec.StateMachineIndex)
             : null;
+
+        LoadAilithVoices();
+    }
+
+    // ---- Ailith wild encounter NPCTextAudio (resolved dynamically by Id from 3.29 client.db) -------------------------
+
+    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWild</c> (1-based row 772, index 771).</summary>
+    public static ushort AilithWildNpcRow { get; private set; }
+    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWildFirstEncounter</c> (1-based row 773, index 772).</summary>
+    public static ushort AilithFirstEncounterNpcRow { get; private set; }
+    public static ushort[] AilithFirstPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithBeingHitVoices { get; private set; } = [];
+    public static ushort[] AilithDyingFailVoices { get; private set; } = [];
+    public static ushort[] AilithNearSuccessVoices { get; private set; } = [];
+    public static ushort[] AilithExplodeSuccessVoices { get; private set; } = [];
+    public static ushort[][] AilithSkillVoices { get; private set; } = [];
+
+    static void LoadAilithVoices()
+    {
+        AilithWildNpcRow = 0;
+        AilithFirstEncounterNpcRow = 0;
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+        {
+            if (r.Index is < 0 or > ushort.MaxValue) continue;
+            string? id = r.TextOrNull("Id");
+            if (id == ChayulaFarmerNpcType) AilithWildNpcRow = (ushort)r.Index;
+            else if (id == ChayulaFarmerFirstEncounterType) AilithFirstEncounterNpcRow = (ushort)r.Index;
+        }
+        var byPrefix = new List<(string Id, ushort Row)>();
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.Index is >= 0 and <= ushort.MaxValue && r.TextOrNull("Id") is { Length: > 0 } aid
+                && aid.StartsWith("Ailith_", StringComparison.Ordinal))
+                byPrefix.Add((aid, (ushort)r.Index));
+
+        ushort[] Group(string prefix) =>
+            [.. byPrefix.Where(e => e.Id.StartsWith(prefix, StringComparison.Ordinal)).Select(e => e.Row)];
+
+        AilithFirstPortalInVoices = Group("Ailith_Wild_FortFirstTimePortalIn_");
+        AilithPortalInVoices = Group("Ailith_Wild_FortPortalIn_");
+        AilithBeingHitVoices = Group("Ailith_Wild_FortBeingHit_");
+        AilithDyingFailVoices = Group("Ailith_Wild_FortDyingFail_");
+        AilithNearSuccessVoices = Group("Ailith_Wild_FortNearSuccess_");
+        AilithExplodeSuccessVoices = Group("Ailith_Wild_FortExplodeSuccess_");
+        // Skill indices match BrequelEncounterSkills rows 0..7.
+        AilithSkillVoices =
+        [
+            Group("Ailith_AbilityMeteorRain_"),
+            Group("Ailith_AbilityPurpleFlameWall_"),
+            Group("Ailith_AbilityFreezeHinder_"),
+            Group("Ailith_AbilityDecoy_"),
+            Group("Ailith_AbilityHeal_"),
+            Group("Ailith_AbilityProxShield_"),
+            Group("Ailith_AbilityFlameAura_"),
+            Group("Ailith_AbilityGraspingMines_"),
+        ];
+    }
+
+    /// <summary>Emits a random Ailith <c>S→C 0x01c7</c> <c>NPCTextAudio</c> voice line to each ready member using a fresh
+    /// packet buffer per recipient.</summary>
+    public static async Task EmitAilithVoiceAsync(IReadOnlyList<Player> members, Func<Player, uint> npcObjectId,
+        ushort[] rows, string label)
+    {
+        if (AilithWildNpcRow == 0 || rows.Length == 0 || members.Count == 0) return;
+        ushort row = rows[Random.Shared.Next(rows.Length)];
+        foreach (var m in members)
+        {
+            if (m.Closed || m.LeavingArea || !m.Connection.PlayerSent) continue;
+            try
+            {
+                await Send(m, InstanceNpcs.TextAudio(npcObjectId(m), AilithWildNpcRow, row),
+                    $"0x01c7 Ailith {label} (NPCs idx {AilithWildNpcRow}, NPCTextAudio idx {row})");
+            }
+            catch (Exception e) { Console.WriteLine($"[breach] Ailith voice to {m.Character} failed: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Sends a localized <c>S→C 0x0018</c> <c>ClientStrings</c> notification resolved by <c>Id</c> from
+    /// 3.29 <c>client.db</c>.</summary>
+    public static Task SendClientStringNoticeAsync(Player player, string clientStringId,
+        IReadOnlyList<(byte Slot, int Value)>? numericArgs = null, IReadOnlyList<string>? stringArgs = null,
+        string? log = null)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        ushort row1 = MissionTrackers.ClientStringRow1Based(clientStringId);
+        if (row1 == 0) return Task.CompletedTask;
+        return Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, row1,
+                numericArgs: numericArgs, stringArgs: stringArgs),
+            log ?? $"0x0018 ClientString {clientStringId} (row {row1})");
     }
 
     // ---- Shared world & drop helpers ---------------------------------------------------------------------------------
