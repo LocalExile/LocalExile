@@ -188,7 +188,7 @@ public static partial class MapStrongboxes
         AreaInfo area;
         try
         {
-            area = AreaInfo.Load(p => GamePack.Default.TryRead(p), player.Layout.Id, level)
+            area = AreaInfo.Load(GamePack.Default.TryRead, player.Layout.Id, level)
                 with
                 {
                     Stats = (player.Instance?.KeptAreaStats ?? new Dictionary<uint, int>()).ToDictionary(s => (int)s.Key, s => s.Value),
@@ -844,8 +844,8 @@ public static partial class MapStrongboxes
             await SendWorldRecord(player, box.Id, InstanceProtocol.EnterWakeZone(box.Id), null);
             area.Shown[box.Id] = box;
         }
-        // The box blocks each player's own walk.
-        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true);
+        // The box blocks each player's own walk (passed while phasing/Cyclone, 0x141e65ae0).
+        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true, collisionRadius: null, blocks: null, phased: true);
         shown.Add(box.Id);
         await Wear(player, box);
     }
@@ -1195,7 +1195,25 @@ public static partial class MapStrongboxes
             plans.Add((afarud[random.Next(afarud.Count)], x, y, MonsterRarity.Normal));
         }
         double now = AreaTime(player);
-        var occupied = player.Area.Monsters.Values.Where(m => !m.Dead).Select(m => m.Walk.Position(now)).Append((box.X, box.Y));
+        List<(int X, int Y)> occupied;
+        using (ProjectileMutation(player, advance: false))
+        {
+            if (player.Area.Driven && now >= player.Area.Grid.HistoryStart)
+            {
+                var nearby = new List<EntityId>();
+                player.Area.Grid.NearWalkers((box.X, box.Y), 48 + GameArea.WalkSlack, nearby);
+                occupied = new List<(int X, int Y)>(nearby.Count + 1) { (box.X, box.Y) };
+                for (int i = 0; i < nearby.Count; i++)
+                    if (player.Area.Monsters.TryGetValue(nearby[i].Value, out var m) && !m.Dead)
+                        occupied.Add(m.Walk.Position(now));
+            }
+            else
+            {
+                occupied = new List<(int X, int Y)>(player.Area.Monsters.Count + 1) { (box.X, box.Y) };
+                foreach (var m in player.Area.Monsters.Values)
+                    if (!m.Dead) occupied.Add(m.Walk.Position(now));
+            }
+        }
         var spawns = AreaPopulation.AtPacks(plans,
             (x, y) => player.Layout.WalkableFor(x, y, 1) && !player.Layout.InFeatureArea(x, y),
             row => Monsters.Find(row.ToString()) is { Supported: true }, random.Next(), MapModsOf(player)?.PackSizeFactor ?? 1, occupied);
@@ -1388,7 +1406,7 @@ public static partial class MapStrongboxes
             if (player.Closed || player.LeavingArea) break;
             bool pirate = box.WeylamGuards is not null && WeylamPirates(spawn);
             uint id = await SpawnPackMonster(0, player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
-                unrisen: false, alone: false, extraMods: extraMods, ownedCurrent: () => wave.Current(player),
+                unrisen: false, alone: false, extraMods: extraMods, bulk: true, ownedCurrent: () => wave.Current(player),
                 admit: wave.Admit, owned: (guard, monster) =>
                 {
                     wave.Commit(guard, pirate);
@@ -1467,7 +1485,7 @@ public static partial class MapStrongboxes
             foreach (var waiting in area.Boxes!.Where(b => b.Phase == 1).ToArray())
             {
                 bool weylamCleared = waiting.WeylamGuards is { } pirates && !pirates.Any(id =>
-                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
+                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantRoster.TryGetValue(id, out monster))
                     && !monster.Dead && monster.Life > 0);
                 var prior = ReleaseWaves(waiting, DateTime.UtcNow, weylamCleared);
                 if (!ReferenceEquals(prior, waiting))

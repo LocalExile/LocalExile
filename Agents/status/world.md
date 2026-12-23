@@ -6,9 +6,13 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Works (verified with the real client)
 
 - Viridian Wildwood (`AzmeriPlugin` terrain + `AzmeriRules` `0x91` darkness/fuel/wisps): T16+ maps roll Twisted
-  Burrows that open on approach, enter `AzmeriLeagueArea`, burn Sacred Wisp fuel, collect wisps, trigger clearing
-  phenomena, seal one-way on exit, and disperse wisps into `MapWisps` (verified live in Predictive and Lockstep;
-  [wildwood.md](../docs/game/wildwood.md)).
+  Burrows near the start portal (~75 cells), awake and clickable, that open on approach, enter `AzmeriLeagueArea`,
+  burn Sacred Wisp fuel, collect wisps, trigger clearing phenomena, seal one-way on exit, and disperse wisps into
+  `MapWisps` (verified live in Predictive and Lockstep; [wildwood.md](../docs/game/wildwood.md)).
+- Daresso's Dream (`1_4_5_1`): pits create their `PitGate` gates and clickable Arena `PitGateTransition` portals
+  from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
+  one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
+  and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -53,6 +57,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §6.
 - Area transitions in every area, with their destinations, models (the arch highlighted on hover), rotation and
   height.
+  Generated gates retain their mirror and scale.
+  The Slave Pens ladder faces the highlight to Overseer's Tower.
   In a layout the Gateway generates, each exit leads where the graph node of its room says: "entranceN" to
   Connections[N − 1], "teleportN" to the "telepadN" slot as a gate within the area (the Upper Prison's way to the
   Warden's Quarters, boss arenas).
@@ -66,6 +72,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   verified town ↔ The Coast ↔ The Tidal Island and The Coast ↔ The Mud Flats; area change through them;
   Repeated connections between the same two areas retain the selected entrance in both directions.
   Ctrl+click opens the Instance Manager (list, join, create); `/goto <area>`.
+  Map portal icons and Transitionable states survive their native `.ot` types or a fallback `MinimapIcon` override:
+  Harvest portals use `HarvestPortal`, map Labyrinth trial gates `EntrancePortal`, and Caldera/Laboratory
+  `PortalToggleable*` portals keep their portal icon; visible-state-1 Transitionable types stay native.
   Old-area stat and recovery writers retire before their socket closes and cannot replace current equipment qualification.
   Native requirement removal/restoration, four town/Coast transfers, spell payment, ES recovery and relog controls pass.
   Code: Gateway (`AreaTransitionCatalog.cs`), `AreaExits.cs`, `scripts/walkmaps`, `scripts/re/atlas`,
@@ -192,7 +201,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
-  and clicked on the box), the source's stack updated. Our own:
+  and clicked on the box), the source's stack updated. Natural contents roll a low container rarity base
+  (normal-monster-like 0.06% unique / 2% rare / 18% magic, multiplied by area and box hidden IIR) instead of the
+  rare-monster table; the exact retail chest table is unpublished. Our own:
   `__col2` as the item count, Jumbled Abundance's one-in-four, the freeze's one second, stand-ins for the summons the
   tables leave empty. Fixed unique-map objective chests also spawn in Oba's Cursed Trove (`ObaChest1`–`ObaChest3`) and
   Hall of Grandmasters (one cache at each cleared hall’s end marker) alongside Vaults of Atziri;
@@ -210,6 +221,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   network link. In both modes the King's scripted actions share its swing sequence and its dashes carry its origin,
   an emerge ends with its clip, and a predictive player's pursuit retries at the client's interval and keeps its
   stop's step time ([07](../docs/protocol/07-latency-visibility-movement.md) §5, §6).
+  Stationary static hulls use rasterized `Sections[0]` `HullMask` grids and all four `Positioned` league/quest flags;
+  co-op peer views sync under `AreaMovement` and `AreaFixtures`.
 - League isolation is enforced by full league for towns and instance selection.
   SSF wilderness instances and Gateway ground-item state additionally belong to the stable character ID.
   Another character, including one reusing a deleted name, cannot inherit or join that state.
@@ -476,6 +489,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   are estimates for 3.29 based on 3.30 captures.
   Unstable Breach, Hive and Fortress monster drops (bosses and summons too) are held to the end and stacked.
   Fortress escape packs drop no loot, and Vruun never spawns in a Hive or Fortress; Hive Colony is unchanged.
+  Wombgifts drop from Breach completion, stabilised payouts, Fortress chests and bosses, not per-kill rolls; chest
+  Wombgifts opened during an encounter and chest-spawned Vruun's Wombgifts are held with the encounter's loot until it
+  ends; type weights follow the community sample (44/24/19/13) and types need their DropLevel.
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.
@@ -484,6 +500,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
   Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
+  Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
+  Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
+  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on completion.
+  Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
+  voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

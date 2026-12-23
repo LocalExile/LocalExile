@@ -322,7 +322,8 @@ public static partial class Game
             why = missing;
             return null;
         }
-        int max = Math.Min(SkillsFor(player).MaxLevelAt(type.Variant(gem.GemVariant).Effect, player.Pools.Level), type.MaxLevel);
+        int max = Math.Min(SkillsFor(player).MaxLevelAt(type.Variant(gem.GemVariant).Effect,
+            GameEvents.ResolveRequirementLevel(player, player.Pools.Level)), type.MaxLevel);
         if (level >= max) { why = $"{ItemsFor(player).GemName(gem)} is at its highest level ({max})"; return null; }
         return gem with { GemExperience = type.ExperienceFor(level + 1) };
     }
@@ -1058,8 +1059,7 @@ public static partial class Game
             if (!player.Character.Passives.Contains(charmNode) && !player.Character.DescendancyNodes.Contains(charmNode))
                 return "the charm socket is not allocated";
             int charmNeeds = SentLevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
-            return player.Pools.Level < charmNeeds
-                ? $"{charmType.Name} requires level {charmNeeds} (character is {player.Pools.Level})" : null;
+            return RequirementLevelRefusal(player, charmType.Name, charmNeeds);
         }
         bool expansion = Passives.ClusterNodeForSlot(x) is not null;
         if (!expansion && Passives.JewelNodeForSlot(x) is not { } node) return "not a passive jewel socket";
@@ -1079,8 +1079,7 @@ public static partial class Game
         {
             if (ClusterSize(item) is not int clusterSize) return "that cluster jewel size is not supported yet";
             if (ClusterNodeBudget(item) <= 0) return "this cluster jewel has no passive skills to expand";
-            if (expansion && Passives.ClusterParent(x) is int parentCell
-                && ItemsOf(player).Items(PlayerInventories.PassiveJewels).FirstOrDefault(i => i.X == parentCell) is { } parentHolder
+            if (expansion && TryClusterHost(Passives, ItemsOf(player).Items(PlayerInventories.PassiveJewels), x, out var parentHolder, out _)
                 && ClusterSize(parentHolder.Item) is int parentSize && clusterSize >= parentSize)
                 return $"{type.Name} does not fit inside this cluster socket";
         }
@@ -1099,7 +1098,7 @@ public static partial class Game
             return limitRefusal;
         if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
         int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
-        return player.Pools.Level < needs ? $"{type.Name} requires level {needs} (character is {player.Pools.Level})" : null;
+        return RequirementLevelRefusal(player, type.Name, needs);
     }
 
     /// <summary>The passive nodes a cluster jewel adds, its sockets excluded. "Adds N Passive Skills" counts the sockets
@@ -1146,30 +1145,72 @@ public static partial class Game
         return enchanted > 0 ? Math.Min(enchanted, sizeSockets) : sizeSockets;
     }
 
-    /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose parent cell holds a
-    /// cluster jewel one size larger (a large one opens its medium cells, a medium one its small cell) and the cell is
-    /// one of the sockets that jewel has. The tree socket must be allocated for the jewel to be there at all, which the
-    /// socketing path already checks.</summary>
+    /// <summary>Finds the socketed cluster jewel that opens expansion <paramref name="cell"/>. Normally it sits in
+    /// <see cref="PassiveTree.ClusterParent"/>, except when a medium cluster jewel is socketed directly in an outer
+    /// large tree socket: the client (0x141f16a00) opens the middle child's grandchild cell (11-&gt;25, 12-&gt;31,
+    /// 13-&gt;37, 15-&gt;43, 17-&gt;49, 20-&gt;55) while the intermediate medium cell stays empty.</summary>
+    internal static bool TryClusterHost(PassiveTree tree, IReadOnlyList<InventoryItem> jewels, int cell,
+        out InventoryItem host, out ClusterJewelLayout.Layout? layout)
+    {
+        if (tree.ClusterParent(cell) is not int parent)
+        {
+            host = null!;
+            layout = null;
+            return false;
+        }
+        for (int i = 0; i < jewels.Count; i++)
+        {
+            var candidate = jewels[i];
+            if (candidate.X != parent) continue;
+            host = candidate;
+            layout = ClusterJewelLayout.For(parent, candidate.Item);
+            return true;
+        }
+        if (tree.ClusterParent(parent) is int grandparent)
+        {
+            for (int i = 0; i < jewels.Count; i++)
+            {
+                var candidate = jewels[i];
+                if (candidate.X != grandparent) continue;
+                if (ClusterJewelLayout.For(grandparent, candidate.Item) is { } grandLayout
+                    && grandLayout.ChildSockets.ContainsKey(cell))
+                {
+                    host = candidate;
+                    layout = grandLayout;
+                    return true;
+                }
+                break;
+            }
+        }
+        host = null!;
+        layout = null;
+        return false;
+    }
+
+    /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose host cell holds a
+    /// cluster jewel one size larger (a large one opens its medium cells, a medium one its small cell — including a
+    /// medium placed directly in an outer large tree socket) and the cell is one of the sockets that jewel has. The
+    /// tree socket must be allocated for the jewel to be there at all, which the socketing path already checks.</summary>
     public static bool ClusterSlotOpen(Player player, int cell)
     {
         if (Passives.ClusterNodeForSlot(cell) is null) return false;
-        if (Passives.ClusterParent(cell) is not int parent) return false;
-        if (Passives.JewelNodeForSlot(parent) is ushort treeNode)
+        var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        if (!TryClusterHost(Passives, jewels, cell, out var holder, out var layout)) return false;
+        int hostCell = holder.X;
+        if (Passives.JewelNodeForSlot(hostCell) is ushort treeNode)
         {
             if (!player.Character.Passives.Contains(treeNode)) return false;
         }
-        else if (!ClusterSlotOpen(player, parent))
+        else if (!ClusterSlotOpen(player, hostCell))
         {
             return false;
         }
-        var items = ItemsOf(player);
-        var holder = items.Items(PlayerInventories.PassiveJewels).FirstOrDefault(i => i.X == parent);
-        if (holder is null || ClusterSize(holder.Item) is not int size || size <= 0) return false;
-        if (ClusterSocketCount(holder.Item) <= 0 || !Passives.ClusterSlots(parent).Contains(cell)) return false;
-        if (ClusterJewelLayout.For(parent, holder.Item) is { } layout)
+        if (ClusterSize(holder.Item) is not int size || size <= 0) return false;
+        if (ClusterSocketCount(holder.Item) <= 0) return false;
+        if (layout is not null)
             return layout.ChildSockets.TryGetValue(cell, out int offset)
                 && player.Character.ClusterPassives.Contains((ushort)(layout.Base + offset));
-        return size > Passives.ClusterCellSize(cell);
+        return Passives.ClusterSlots(hostCell).Contains(cell) && size > Passives.ClusterCellSize(cell);
     }
 
     /// <summary>Whether a cluster jewel is socketed: in a tree socket (any size the socket takes, so a medium cluster
@@ -1768,7 +1809,7 @@ public static partial class Game
                 reqInt = Math.Max(reqInt, g.Int);
             }
         }
-        if (player.Pools.Level < reqLevel) return false;
+        if (GameEvents.ResolveRequirementLevel(player, player.Pools.Level) < reqLevel) return false;
         if (ignoreAttributes) return true;
         if (reqStr > 0 && RequirementAttribute(player, Stat.Strength, player.Pools.Strength) < reqStr) return false;
         if (reqDex > 0 && RequirementAttribute(player, Stat.Dexterity, player.Pools.Dexterity) < reqDex) return false;
@@ -2281,12 +2322,12 @@ public static partial class Game
         var result = Saves.Atomically(() =>
         {
             ushort held = CharacterSaves.Load(CharacterName(player))?.RefundPoints ?? 0;
-            if (held == ushort.MaxValue) return (Points: held, Taken: (PlayerInventories.Consumption?)null);
+            if (held == ushort.MaxValue) return (Points: held, Added: 0, Taken: (PlayerInventories.Consumption?)null);
             // An Orb of Regret gives one refund point; a Book of Regrets two (ClientStrings ItemFunction2RespecPoints).
             ushort points = (ushort)Math.Min(ushort.MaxValue, held + (type.Name == RegretBook ? 2 : 1));
             var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points, freshId: type.Id == Regret);
             if (used is not null) unlocked = RecordCurrencyUse(player, item.Item.TypeHash);
-            return (Points: points, Taken: used);
+            return (Points: points, Added: points - held, Taken: used);
         });
         if (result.Taken is not { } taken)
         {
@@ -2307,7 +2348,16 @@ public static partial class Game
         if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
-        if (type.Id == Regret) await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
+        if (type.Id == Regret)
+            await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
+        else if (type.Name == RegretBook && result.Added > 0)
+        {
+            await Send(player, InstanceProtocol.GameMessage(
+                    InstanceProtocol.GameMessageSource.BackendError,
+                    result.Added == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                    numericArgs: result.Added == 1 ? null : [(0, result.Added)]),
+                $"0x0018 {type.Name}: +{result.Added} respec point(s)");
+        }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return Result(true, inventoryId, taken.Left?.Id);
     }
@@ -2571,6 +2621,7 @@ public static partial class Game
     {
         if (DrawStackedCard(player, type) is not { } card) return (false, null);
         bool freshId = type.Id == StackedDeck;
+        var cardLimits = PlayerInventories.ResolveStackLimits(card, ShapeOf);
         var drawn = Saves.Atomically<
             (InventoryItem? Left, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
@@ -2578,7 +2629,7 @@ public static partial class Game
             if (stash.IsTrade || stash.IsPublic(tab)) return null;
             if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } current) return null;
             bool toCursor = allowCursor && items.Items(PlayerInventories.Cursor).Count == 0;
-            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
+            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf, cardLimits)) return null;
             InventoryItem? left = null;
             if (current.Item.StackSize <= 1)
             {
@@ -2594,7 +2645,7 @@ public static partial class Game
                 var onCursor = items.Add(PlayerInventories.Cursor, 0, 0, card);
                 return (left, PlayerInventories.Cursor, [], [onCursor]);
             }
-            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
+            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf, cardLimits);
             return (left, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
@@ -2632,19 +2683,20 @@ public static partial class Game
     {
         if (DrawStackedCard(player, type) is not { } card) return (false, null);
         bool freshId = type.Id == StackedDeck;
+        var cardLimits = PlayerInventories.ResolveStackLimits(card, ShapeOf);
         var drawn = Saves.Atomically<
             (PlayerInventories.Consumption Taken, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
         {
             bool toCursor = allowCursor && row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
-            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf)) return null;
+            if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, ShapeOf, cardLimits)) return null;
             if (items.ConsumeOne(row, item.Id, freshId) is not { } consumed) return null;
             if (toCursor)
             {
                 var onCursor = items.Add(PlayerInventories.Cursor, 0, 0, card);
                 return (consumed, PlayerInventories.Cursor, [], [onCursor]);
             }
-            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf);
+            var stacked = items.AddStacked(PlayerInventories.MainInventory, card, ShapeOf, cardLimits);
             return (consumed, PlayerInventories.MainInventory, stacked.RemovedIds, stacked.AddedItems);
         });
         if (drawn is not { } result)
@@ -2740,6 +2792,11 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendSkillBookUseEffect(player);
         await SendPassives(player);
+        await Send(player, InstanceProtocol.GameMessage(
+                InstanceProtocol.GameMessageSource.BackendError,
+                points == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
+                numericArgs: points == 1 ? null : [(0, points)]),
+            $"0x0018 {type.Name}: +{points} passive skill point(s)");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +{points} passive point(s), {extra} extra in all");
         return true;
     }

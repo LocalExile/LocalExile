@@ -111,9 +111,6 @@ public sealed class BreachBosses
             SaveWild(instance, state);
         }
         finally { state.Gate.Release(); }
-        foreach (var m in Members(runner))
-            try { await PlayerOf(m).Tell("Vruun, Marshal of Xesht emerges from the Breach!"); }
-            catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: a member's notice failed: {e.Message}"); }
         Console.WriteLine($"[breach] Spawned Vruun 0x{id:x} at ({at.X}, {at.Y}), level {level}");
         return id;
     }
@@ -135,7 +132,7 @@ public sealed class BreachBosses
                 // A runner who walks out of range can leave Vruun dormant. He still owns his adds,
                 // and a sleeping boss has neither been defeated nor earned his party payout.
                 if (!runner.Area.Monsters.TryGetValue(rec.BossId, out var boss)
-                    && runner.Area.DormantMonsters.TryGetValue(rec.BossId, out boss) && !boss.Dead && boss.Life > 0) continue;
+                    && runner.Area.DormantRoster.TryGetValue(rec.BossId, out boss) && !boss.Dead && boss.Life > 0) continue;
                 if (boss is null || boss.Dead || boss.Life == 0)
                 {
                     await CleanupWildBoss(runner, rec, state.Atlas ?? BreachAtlas.From(runner));
@@ -168,7 +165,7 @@ public sealed class BreachBosses
                 rec.NextMechanicAt = now + 7.5;
                 dirty = true;
                 rec.Adds.RemoveAll(id => !(runner.Area.Monsters.TryGetValue(id, out var m)
-                    || runner.Area.DormantMonsters.TryGetValue(id, out m)) || m.Dead || m.Life == 0);
+                    || runner.Area.DormantRoster.TryGetValue(id, out m)) || m.Dead || m.Life == 0);
                 if (rec.Adds.Count >= 3) continue;
                 await SpawnAdd(rng.Next(2) == 0 ? WildBossBellId : WildBossHandId);
             }
@@ -183,7 +180,7 @@ public sealed class BreachBosses
         var members = Members(runner);
         foreach (uint addId in rec.Adds)
         {
-            if (runner.Area.Monsters.Remove(addId, out var m) || runner.Area.DormantMonsters.Remove(addId, out m))
+            if (runner.Area.Monsters.Remove(addId, out var m) || runner.Area.DormantRoster.Remove(addId, out m))
             {
                 m.Dead = true;
                 m.Life = 0;
@@ -204,9 +201,13 @@ public sealed class BreachBosses
                 gifts++;
             for (int i = 0; i < gifts; i++)
             {
-                string giftId = atlas.RollWombgiftBaseId(member, rng);
-                if (MakeWombgift(member, giftId, rec.Level, rng) is { } gift)
-                    await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
+                string? giftId = atlas.RollWombgiftBaseId(member, rec.Level, rng);
+                if (giftId is not null && MakeWombgift(member, giftId, rec.Level, rng) is { } gift)
+                {
+                    bool held = BreachWorldHost.Current is { } host
+                        && host.Unstable.TryHoldWombgift(member, rec.BossId, gift);
+                    if (!held) await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
+                }
             }
             // Hivebrain Gland & Breach ring / gems drop via world.db drop_boss_items on Vruun's kill (OnDrops upgrades RingB1..5 to Rare).
             if (BreachHub.TryRollBodyPart(member, rec.Level, rng, BreachHub.BodyPartSource.Vruun) is { } bodyPart)
@@ -227,7 +228,7 @@ public sealed class BreachBosses
             var members = Members(runner);
             foreach (uint addId in rec.Adds)
             {
-                if (runner.Area.Monsters.Remove(addId, out var add) || runner.Area.DormantMonsters.Remove(addId, out add))
+                if (runner.Area.Monsters.Remove(addId, out var add) || runner.Area.DormantRoster.Remove(addId, out add))
                 {
                     add.Dead = true;
                     add.Life = 0;
@@ -274,6 +275,8 @@ public sealed class BreachBosses
         public double NextDialogueAt { get; set; }
         public List<uint> Orbs { get; set; } = [];
         public List<BreachFortress.FortressChest> Coffers { get; set; } = [];
+        /// <summary>Wombgifts rolled by the corridor coffers before the encounter's end; dropped once the twins fall.</summary>
+        public List<Item> HeldWombgifts { get; set; } = [];
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal bool ObjectsCreated;
     }
@@ -366,7 +369,8 @@ public sealed class BreachBosses
         {
             if (!state.ObjectsCreated) await PresentPinnacleObjects(player, state);
             if (state.Started && state.Phase < 4 && state.DoorId != 0 && Spec(BossDoorType) is { Size: > 0 } doorSpec)
-                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false);
+                player.SetObjectBlocker(state.DoorId, state.DoorX, state.DoorY, doorSpec.Size, false,
+                    collisionRadius: null, blocks: null, phased: true);
             if (state.Phase == 4 && state.ExitPortalId != 0)
                 await EnsureExitPortal(player, state);
         }
@@ -467,8 +471,7 @@ public sealed class BreachBosses
                     surv.Life = Math.Min(surv.MaxLife, surv.Life + heal);
                     await SendWorldRecord(runner, survivorId, InstanceProtocol.LifeUpdate(survivorId, surv.Life), null);
                 }
-                foreach (var m in members)
-                    await PlayerOf(m).Tell($"{survivorName} absorbs their fallen twin's essence and becomes Enraged!");
+                Console.WriteLine($"[breach] {survivorName} absorbs fallen twin's essence and becomes Enraged");
                 dirty = true;
             }
 
@@ -576,28 +579,48 @@ public sealed class BreachBosses
         if (state.EshId != 0)
             await SetMonsterStates(runner, state.EshId, ("boss_life_bar", 1), ("global_first_aggro", 1), ("epk", 1), ("music_state", 1));
 
-        foreach (var m in members)
-            await PlayerOf(m).Tell("It That Was Tul and It That Was Esh descend upon the Hive Colony!");
         Console.WriteLine($"[breach] Pinnacle dual-boss started: Tul=0x{state.TulId:x}, Esh=0x{state.EshId:x} (level {state.Level}, scale=+{bossScale}%)");
     }
 
     async Task CompletePinnacleFight(Player runner, List<Player> members, PinnacleState state)
     {
         state.Phase = 4;
+        // Remove leftover Volatile Orbs before the durable completion checkpoint; network removals happen after it.
+        List<uint> orbIds = [.. state.Orbs];
+        foreach (uint oid in orbIds)
+        {
+            if (runner.Area.Monsters.Remove(oid, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
+            runner.Instance.World.MonsterOrigins.TryRemove(oid, out _);
+        }
+        state.Orbs.Clear();
+
+        // Admit every held gift to the ground and checkpoint the bank/phase before any network send. A gift consumed
+        // by a claiming hook (Ground.Add returned 0) is still admitted, not retained for another payout.
+        var recipient = members.FirstOrDefault(GameEvents.AllowsLoot) ?? members.FirstOrDefault();
+        List<(uint Id, WorldItemObject Ground)> admitted = [];
+        if (recipient is not null)
+        {
+            lock (state.HeldWombgifts)
+            {
+                foreach (var gift in state.HeldWombgifts)
+                {
+                    var at = recipient.Layout.Near((state.ArenaX, state.ArenaY));
+                    var ground = new WorldItemObject(at.X, at.Y, gift);
+                    uint id = recipient.Instance.Ground.Add(ground, recipient);
+                    if (id != 0) admitted.Add((id, ground));
+                }
+                state.HeldWombgifts.Clear();
+            }
+        }
+        SavePinnacle(runner.Instance, state);
+
         if (state.DoorId != 0)
         {
             await SetObjectBlocked(runner, state.DoorId, BossDoorType, blocked: false);
             await SetObjectTransition(runner, state.DoorId, BossDoorType, state: 1);
         }
-
-        // Clean up leftover Volatile Orbs
-        foreach (uint oid in state.Orbs)
-        {
-            if (runner.Area.Monsters.Remove(oid, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            runner.Instance.World.MonsterOrigins.TryRemove(oid, out _);
+        foreach (uint oid in orbIds)
             foreach (var member in members) await SendWorldRemoval(member, oid, null);
-        }
-        state.Orbs.Clear();
 
         // Reveal Breachlord Bloodline Descension Altar
         if (Descendancies.Find("Breachlord") is { } bloodline)
@@ -613,15 +636,18 @@ public sealed class BreachBosses
         foreach (var member in members)
         {
             await SetQuestFlags(member, [DefeatedFlag]);
-            if (!member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated))
+            bool defeated;
+            lock (member.Character.LeagueQuestFlags)
+                defeated = member.Character.LeagueQuestFlags.Contains(BreachHub.LqfEshAndTulDefeated);
+            if (!defeated)
                 await SetLeagueQuestFlags(member, [BreachHub.LqfEshAndTulDefeated]);
             await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
             if (MakeWombgift(member, AncientWombgift, state.Level, rng) is { } ancient)
                 await DropGroundItem(member, (state.ArenaX, state.ArenaY), ancient, "Hive Colony Ancient Wombgift");
             for (int i = 0; i < 2; i++)
             {
-                string giftId = atlas.RollWombgiftBaseId(member, rng);
-                if (MakeWombgift(member, giftId, state.Level, rng) is { } gift)
+                string? giftId = atlas.RollWombgiftBaseId(member, state.Level, rng);
+                if (giftId is not null && MakeWombgift(member, giftId, state.Level, rng) is { } gift)
                     await DropGroundItem(member, (state.ArenaX + (i == 0 ? 6 : -6), state.ArenaY), gift, "Hive Colony Wombgift");
             }
             if (BreachHub.TryRollBodyPart(member, state.Level, rng, BreachHub.BodyPartSource.Breachlords) is { } bodyPart)
@@ -630,7 +656,15 @@ public sealed class BreachBosses
                 await BreachHub.NotifyBodyPartDroppedAsync(member, bodyPart);
             }
             await DropLegacyBreachstone(member, (state.ArenaX, state.ArenaY), rng, "Hive Colony legacy breachstone");
-            await PlayerOf(member).Tell("It That Was Tul and It That Was Esh have been defeated! The Breachlord Altar and Exit Portal have appeared.");
+        }
+
+        if (recipient is not null)
+        {
+            foreach (var (id, ground) in admitted)
+            {
+                try { await SendGroundItem(recipient, id, ground, "Hive Colony coffer Wombgift", justDropped: true); }
+                catch (Exception e) { Console.WriteLine($"[breach] Hive Colony coffer Wombgift notification failed: {e.Message}"); }
+            }
         }
 
         // Spawn exit portal (BrequelPortalBoss / AreaTransition return to hideout)
@@ -689,8 +723,25 @@ public sealed class BreachBosses
                 finally { state.Gate.Release(); }
 
                 await ShowChestOpened(player, coffer.Id, coffer.X, coffer.Y, coffer.Rotation, coffer.Model);
+                bool heldWombgift = false;
                 var placed = await PlaceBreachChestRewards(player, cell, state.Level, BreachAtlas.From(player),
-                    AreaRng(player), isFortress: true);
+                    AreaRng(player), brokenSpawners: 0, isLarge: false, isFortress: true,
+                    holdWombgift: gift =>
+                    {
+                        lock (state.HeldWombgifts)
+                        {
+                            if (state.Phase == 4) return false;
+                            state.HeldWombgifts.Add(gift);
+                        }
+                        heldWombgift = true;
+                        return true;
+                    });
+                if (heldWombgift)
+                {
+                    await state.Gate.WaitAsync();
+                    try { SavePinnacle(instance, state); }
+                    finally { state.Gate.Release(); }
+                }
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));

@@ -64,9 +64,10 @@ public static class GameDataFiles
         ("item_types", "items, quest items' Quest flags"),
         ("area_transition_areas", "area transitions of fixed layouts"),
         ("room_point_rooms", "unique bosses (mapboss<n>[WG], force:mapboss, mapbosspack, sub-graph rooms), The Twilight Strand's encounters and support-gem chest, quest room objects and their fixed heights"),
-        // hideouts v4: the collision radii of the Decorations panel's map device variants too, and the device models' own
-        // portal places (hideout_portal_spawns) and the MapDevices row a model picks (hideout_device_variations).
-        ("hideout_layouts", "hideouts and native stationary model collision radii"),
+        // hideouts v5: exact static Hull shapes (hideout_collision_hulls) for map devices, crafting benches and static
+        // positioned object types alongside collisionRadii; v4 added map device variants, portal spawns and variations.
+        ("hideout_layouts", "hideouts and native stationary model collision hulls and radii"),
+        ("hideout_collision_hulls", "exact static Hull shapes for crafting benches, map devices and static objects (hideouts v5)"),
         ("animation_rigs", "class spell contacts, rig animation indices, the default attack's stance clips with their contact and lock_cancelling keyframes, ACT-selected ordinary wand release timing, the bow/wand release points and every contact frame of a clip"),
         ("animation_clip_events", "named animation events and the lengths of clips without a contact keyframe"),
         ("animation_act_actions", "lockstep action timing from the clip the client plays: each class ACT's action clips per stance (combos in order), the .ao views and Melee damage windows"),
@@ -104,7 +105,8 @@ public static class GameDataFiles
         ("projectile-clips", 4, "flight contact times, including animation views, groups and default animations"),
         ("monster-takehit", 5, "death clips' body-clear times: without them a lockstep client's corpses block paths for 150 ms whatever the monster"),
         ("room-points", 10, "the Labyrinth's rooms, so its arenas keep their doors, elevator and objective marker"),
-        ("object-types", 14, "quest objects and chests (rooms' server objects, quest tile and room types, the Labyrinth's portals, its arena doors, elevator and objective marker, Oshabi's soul tree, the Allflame encounters' lamp and barrels), inherited monster Actor slow-animation policy, phasing and immobility, and StateMachine shared-state metadata (object_type_state_meta)"),
+        ("object-types", 15, "quest objects and chests (rooms' server objects, quest tile and room types, the Labyrinth's portals, its arena doors, elevator and objective marker, Oshabi's soul tree, the Allflame encounters' lamp and barrels), inherited monster Actor slow-animation policy, phasing and immobility, StateMachine shared-state metadata (object_type_state_meta), and all four Positioned block/unblock quest and league flags (15)"),
+        ("hideouts", 5, "exact static Hull shapes for crafting benches, map devices and static positioned objects (hideout_collision_hulls)"),
     ];
 
     /// <summary>The <see cref="Needed"/> entries data/extract-stamps.json (written by extract-data.ps1) records at an older

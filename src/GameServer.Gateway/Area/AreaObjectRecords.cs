@@ -129,16 +129,20 @@ public sealed class AreaObjectRecords(GameArea area)
         // An excluded sender already removed its copy. A shared removal must also retire the join replay.
         if (record.Only is not null || record.Except is not null && record.Kind != AreaDelta.Kind.Remove
             || record.Kind == AreaDelta.Kind.Message || record.Bytes.Length < 12) return;
+        uint id = record.Entity;
+        if (IsPlayer(id) || IsSharedMonster(id)) return;
         lock (objects)
         {
-            uint id = record.Entity;
             if (record.Kind == AreaDelta.Kind.Remove) { objects.Remove(id); directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
-            if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) return;
+            if (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) return;
             if (record.Kind == AreaDelta.Kind.Create) { objects[id] = [record]; directRecipients.Remove(id); ClearSnapshotsLocked(id); return; }
             if (!objects.TryGetValue(id, out var records)) return;
             if (RecordSnapshotLocked(id, record, fromAreaDelta: true)) return;
             // The latest of a kind replaces the one before (a component update by its component).
-            int same = records.FindIndex(1, r => Kind(r) == Kind(record));
+            int same = -1;
+            var recordKind = Kind(record);
+            for (int i = 1; i < records.Count; i++)
+                if (Kind(records[i]) == recordKind) { same = i; break; }
             if (same >= 0) records[same] = record; else records.Add(record);
         }
     }
@@ -151,10 +155,11 @@ public sealed class AreaObjectRecords(GameArea area)
     public void RecordDirect(uint entity, byte[] bytes, AreaDelta.Kind kind, Player recipient, string? log = null)
     {
         if (kind == AreaDelta.Kind.Message || bytes.Length < 12) return;
+        if (IsPlayer(entity) || IsSharedMonster(entity)) return;
         lock (objects)
         {
             if (kind == AreaDelta.Kind.Remove) { objects.Remove(entity); directRecipients.Remove(entity); ClearSnapshotsLocked(entity); return; }
-            if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantMonsters.ContainsKey(entity)) return;
+            if (area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity)) return;
             var copy = bytes.ToArray();
             if (kind == AreaDelta.Kind.Create && copy.Length >= 12)
             {
@@ -206,7 +211,7 @@ public sealed class AreaObjectRecords(GameArea area)
         var record = new AreaDelta.Record(entity, copy, log, WorldOrder.Last, AreaDelta.Kind.Create);
         lock (objects)
         {
-            if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantMonsters.ContainsKey(entity))
+            if (IsPlayer(entity) || IsSharedMonster(entity) || area.Monsters.ContainsKey(entity) || area.DormantRoster.ContainsKey(entity))
                 return false;
             objects[entity] = [record];
             directRecipients.Remove(entity);
@@ -246,6 +251,12 @@ public sealed class AreaObjectRecords(GameArea area)
     }
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
+
+    /// <summary>Whether <paramref name="player"/> has already been sent <paramref name="id"/> via <see cref="RecordDirect"/>.</summary>
+    public bool HasDirectRecipient(uint id, Player player)
+    {
+        lock (objects) return directRecipients.TryGetValue(id, out var sent) && sent.Contains(player);
+    }
 
     /// <summary>Replaces the retained create packet for <paramref name="entity"/> and strips component updates now folded
     /// into that create (keeping non-component records such as <c>EnterWakeZone</c>), so later joiners and returning
@@ -323,7 +334,7 @@ public sealed class AreaObjectRecords(GameArea area)
         {
             foreach (var (id, records) in objects)
             {
-                if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)) continue;
+                if (IsPlayer(id) || IsSharedMonster(id) || area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)) continue;
                 if (directRecipients.TryGetValue(id, out var sent) && sent.Contains(player)) continue;
                 if (area.Delta.HasCreateFor(id, player)) continue;
                 // An allocated ground item: its recorded create has the allocation time as it was at the drop, so it is rebuilt.

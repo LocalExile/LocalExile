@@ -172,7 +172,7 @@ public static partial class Game
                     uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
                     if (id != 0)
                     {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
+                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantRoster.TryGetValue(id, out revived))
                             revived.NoRewards = true;
                         await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                     }
@@ -219,7 +219,8 @@ public static partial class Game
                 if (uint.TryParse(text, out uint stale))
                 {
                     // A content-only reload leaves the game module's active grounds intact.
-                    if (HostileGrounds.TryGetValue(player.Area, out var grounds)) grounds.TryRemove(stale, out _);
+                    if (HostileGrounds.TryGetValue(player.Area, out var grounds) && grounds.TryRemove(stale, out _))
+                        MarkHostileGroundsChanged(player.Area);
                     if (player.Area.Owned)
                         player.Area.Delta.RemoveSharedObject(stale, InstanceProtocol.RemoveObject(stale));
                     else
@@ -547,7 +548,6 @@ public static partial class Game
         "Metadata/Items/Currency/CurrencyArmourQuality",
         "Metadata/Items/Currency/CurrencyFlaskQuality",
         "Metadata/Items/Currency/CurrencyGemQuality",
-        "Metadata/Items/Currency/CurrencyMapQuality",
     ];
 
     static readonly (SynthesisedStatKeys Chance, SynthesisedStatKeys? Count, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
@@ -618,7 +618,7 @@ public static partial class Game
         }
     }
 
-    // One of the five standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
+    // One standard quality currency weighted by DropDataProvider.CurrencyWeights, a stack of one.
     static ItemDrops.Drop? QualityCurrency(Player player, int level, Random rng)
     {
         var catalog = ItemsFor(player);

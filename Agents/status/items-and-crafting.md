@@ -38,8 +38,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Gold: per account and league, level/rarity-scaled monster drops picked up automatically in one saved transaction.
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
-- Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
+- Loot: 33 enabled core currencies, gems, flasks, equipment, uniques, campaign and map divination
   cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
+  Ordinary Cartographer's Chisels are retired from drops and rewards.
+  Existing stacks still work on maps.
+- Loot: stock retail currency weights (34 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
+  gems, flasks, equipment, uniques, campaign and map divination cards by area tag, scarabs, stacked drops, and
+  class/ilvl-bounded socket counts and one-socket implicits; owner-directed legacy drop policies (legacy boss/shipping
+  assignments, Delve/Mirage substitutes, Rotting Legion on Blighted chests, half-weight quality currency) live in the
+  opt-in LocalExile-Mods `legacydrops` mod, not world.db.
   The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
@@ -53,6 +60,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
   as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
+  Drops only from Forbidden Sanctum deferred rewards (third floor on) or Beyond bosses spawned in a Mirage.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
@@ -133,6 +141,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
   combat flask affixes cover shock/burning cleanse, low-life/low-mana instant recovery, life recovery on mana flask
   use, kill-charge multipliers, and Life Flask Onslaught (live client verification pending).
+- Mods change area quantity and rarity, tiered drop picks, unique roll weights and Foulborn pairs (not checked live).
+  Docs: [modding](../docs/dev/modding.md#hooks).
 - Utility-flask orbs replace enchantments. Instilling supports automatic use on Bleed, Poison or full charges.
   Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb".
 - Tinctures (#564): flask-belt placement, drops, toggle activation/deactivation, Mana Burn / Weeping Wounds drain,
@@ -169,6 +179,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   "Client weapon-type stats".
 - **Jeweller's Orb** (verified live). Docs: [13](../docs/protocol/13-items.md), "Jeweller's Orb".
 - **Socket colours** (3.29; verified live). Docs: [13](../docs/protocol/13-items.md), "Socket colours (3.29)".
+- **Alt-click currency swap**: holding Alt (or the `swap_cursor_currency` hotkey) while applying a currency asks the
+  client's `CurrencyApplyModeAlternativeCurrency` alternate (Alchemy/Chance→Scouring, Alteration→Augmentation,
+  Chaos→Exalted) as a `0x72` with sentinel source cell `(0xffff, 0xffff)`; the server resolves the alternate stack by
+  type in the named source inventory (then accessible stacks) and applies it through the ordinary `0x71` path.
+  (Verified live 2026-12-19.)
 - **Orb of Alchemy.**
   Docs: [13](../docs/protocol/13-items.md), "Orb of Alchemy", [evidence](../docs/re/alchemy-coe.md).
 - **Chaos Orb** (an Originator-influenced map rolls the tier-17 affixes, verified live). Docs:

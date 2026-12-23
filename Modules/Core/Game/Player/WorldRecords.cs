@@ -264,18 +264,41 @@ public static partial class Game
             }, sync);
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
-        if (atGate is null && still is null && sync is null && QuestKillCommitOutput is null && PresentVerifyTag.Value is null
-            && !InAreaFrame(player)
-            && (player.Connection.LockstepFrame is null || bytes.Length < 21
-                || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool)
-            && Program.TrySendLockstepWorldInBatch(player, id, bytes, log, owned) is { } batched)
-            return batched;
-        var target = player.Connection.WorldOutput.PublishedObject(id);
-        if (atGate is null && still is null && sync is null && QuestKillCommitOutput is null && PresentVerifyTag.Value is null
-            && !InAreaFrame(player) && player.Connection.WorldOutput.IsReady(target)
-            && (player.Connection.LockstepFrame is null || bytes.Length < 21
+        bool inAreaFrame = InAreaFrame(player);
+        if (atGate is null && still is null && sync is null && QuestKillCommitOutput is null && PresentVerifyTag.Value is null)
+        {
+            if (inAreaFrame)
+            {
+                if (bytes.Length == 0) return Task.CompletedTask;
+                ushort opcode = bytes.Length >= 2 ? BinaryPrimitives.ReadUInt16BigEndian(bytes) : (ushort)0;
+                bool isLifePoolUpdate = opcode == InstanceProtocol.LifeUpdateId && bytes.Length >= 21 && bytes[20] == AreaLife.LifePool;
+                if (opcode is not (InstanceEntities.CreateObjectId or InstanceProtocol.RemoveObjectId) && !isLifePoolUpdate)
+                {
+                    var output = player.Connection.WorldOutput;
+                    if (player.Closed || player.LeavingArea || output.Closed) return Task.CompletedTask;
+                    if (Program.GameLogicOrNull is IWorldAdmissionRules rules && !rules.WorldAdmissionActive) return Task.CompletedTask;
+                    if (Program.ProjectileOutputGuard.Value is { } guard && !guard()) return Task.CompletedTask;
+                    var framedTarget = output.PublishedObject(id);
+                    if (framedTarget.State == WorldObject.BirthState.Retired || framedTarget.RemovalRequested) return Task.CompletedTask;
+                    var order = RecordOrder(bytes, id);
+                    var delta = player.Area.Delta;
+                    var payload = owned ? bytes : (byte[])bytes.Clone();
+                    delta.Add(new(id, payload, log, order, AreaDelta.Kind.World,
+                        Only: Program.ViewOf.Value ?? delta.ViewerOf(id, player)));
+                    return Task.CompletedTask;
+                }
+            }
+            else if ((player.Connection.LockstepFrame is null || bytes.Length < 21
                 || (bytes[0] << 8 | bytes[1]) != InstanceProtocol.LifeUpdateId || bytes[20] != AreaLife.LifePool))
-            return Program.SendSingleWorldRecord(player, target, bytes, log, owned);
+            {
+                if (Program.TrySendLockstepWorldInBatch(player, id, bytes, log, owned) is { } batched)
+                    return batched;
+                var readyTarget = player.Connection.WorldOutput.PublishedObject(id);
+                if (player.Connection.WorldOutput.IsReady(readyTarget))
+                    return Program.SendSingleWorldRecord(player, readyTarget, bytes, log, owned);
+            }
+        }
+        var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, QuestKillCommitOutput is not null && atGate is null ? [] : [target], _ =>
         {
             var current = atGate is null ? bytes : atGate();
@@ -300,7 +323,7 @@ public static partial class Game
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
         var target = player.Connection.WorldOutput.PublishedObject(id);
-        return SendWorldBatch(player, [target], _ => records() is { } batch
+        return SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ => records() is { } batch
             ? new(batch.Where(p => p.Length > 0).Select(p => PresentedRecord(target, p, log)).ToArray()) : null,
             still);
     }

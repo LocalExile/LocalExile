@@ -107,7 +107,7 @@ sealed class GroundStages(TileGrid grid, int offsetX, int offsetY, int width, in
     bool Crosses(int x, int y, int s)
     {
         if (Entry(x, y) is not { } e) return false;
-        var key = e.Tile.Key.Rotate(e.Orientation);
+        var key = e.Tile.RotatedKey(e.Orientation);
         if (key.Edges[s] is not { } edge) return false;
         var type = files.Edge(edge);
         if (type is null || type.Wildcard) return false;
@@ -215,9 +215,12 @@ sealed class GroundStages(TileGrid grid, int offsetX, int offsetY, int width, in
             }
             // 0x1420301e0.
             foreach (var (x, y) in met)
-                foreach (var (dx, dy) in new[] { (-1, 0), (1, 0), (0, -1), (0, 1) })
-                    if (InVertices(x + dx, y + dy) && Corner(x + dx, y + dy).Ground is { } g && (Flags(g) & 4) == 0)
-                        Flag(x + dx, y + dy);
+            {
+                if (InVertices(x - 1, y) && Corner(x - 1, y).Ground is { } gl && (Flags(gl) & 4) == 0) Flag(x - 1, y);
+                if (InVertices(x + 1, y) && Corner(x + 1, y).Ground is { } gr && (Flags(gr) & 4) == 0) Flag(x + 1, y);
+                if (InVertices(x, y - 1) && Corner(x, y - 1).Ground is { } gu && (Flags(gu) & 4) == 0) Flag(x, y - 1);
+                if (InVertices(x, y + 1) && Corner(x, y + 1).Ground is { } gd && (Flags(gd) & 4) == 0) Flag(x, y + 1);
+            }
             met.Clear();
         }
         // 0x142030580.
@@ -251,7 +254,10 @@ sealed class GroundStages(TileGrid grid, int offsetX, int offsetY, int width, in
         }
         // 0x14202e730: one of the entries around the vertex holds a transition tile.
         bool TouchesTransition(int x, int y) =>
-            new[] { (x, y), (x - 1, y), (x, y - 1), (x - 1, y - 1) }.Any(p => Entry(p.Item1, p.Item2) is { } e && transition(e.Tile));
+            (Entry(x, y) is { } e0 && transition(e0.Tile))
+            || (Entry(x - 1, y) is { } e1 && transition(e1.Tile))
+            || (Entry(x, y - 1) is { } e2 && transition(e2.Tile))
+            || (Entry(x - 1, y - 1) is { } e3 && transition(e3.Tile));
         for (int y = 1; y < height; y++)
             for (int x = 1; x < width; x++)
             {
@@ -346,7 +352,7 @@ sealed class GroundStages(TileGrid grid, int offsetX, int offsetY, int width, in
             if (Entry(x, y) is not { } e) continue;
             var point = points[index];
             if (e.Tile.Key.Edges.Count(t => string.Equals(t, point.Edge, StringComparison.OrdinalIgnoreCase)) != 2) continue;
-            var key = e.Tile.Key.Rotate(e.Orientation);
+            var key = e.Tile.RotatedKey(e.Orientation);
             var (w, h) = Size(e);
             (int X, int Y)[] next = [(0, -1), (w, 0), (0, h), (-1, 0)];
             var type = files.Edge(point.Edge);

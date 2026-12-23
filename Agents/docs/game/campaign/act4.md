@@ -358,13 +358,15 @@ STEPS = [
 |---|---|---|---|---|
 | Daresso | `DaressoBoss` (4334) | `boss_1.arm` `mapboss1` | `DaressoKaomEncounters` fight | live check |
 | Arena machinery | `ColosseumDoubleDoors*`, props | tile/room | `DaressoKaomEncounters` gates | live check |
-| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves | live check |
+| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves; gates close and clickable Arena portals (`PitGateTransition`, state 2) show while the waves run, clicking one walks to it and fade-teleports inside (co-op join); clearing or a wipe hides them and unlocks the gates | live check |
 | The Eye of Desire | BaseItemTypes 1563 `.../Act4/DaressoGem` | Daresso's death | no drop | kill → drop |
 
 ### Gates
 - `1_4_5_1`, `1_4_5_2` EndQuestFlags `a4q2-UsedBanner`; `DreamPortal` as in a4q3.
-- `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: in-area transitions whose state the real
-  server toggles as the arena waves end. Their destinations are in-level and not known from the tables.
+- `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: the four in-area arena exits keep their
+  native Transitionable subtype and are usable from area entry in LocalExile (observed server behavior, not verified
+  against the original game). They are not gated by clearing an arena or by `a4q4-FinishedArenas`; their destinations
+  are in-level.
 
 ### Rewards
 None of its own (offer 29 in a4q1).
@@ -389,8 +391,9 @@ STEPS = [
 
 ### Risks
 - Daresso is twice blocked: NPC component, and his room `boss_1.arm` is not fitted (point `mapboss1`).
-- The Grand Arena's in-area toggleable transitions and doors may cut the way to Daresso even with `/tp`. The `/tp` must
-  land inside his arena section.
+- The Grand Arena's `ColosseumDoubleDoors` and `ColosseumDoubleDoorsDaresso` encounter gates can still lock the way to
+  Daresso even with `/tp`; the four `AreaTransitionToggleableReverse` exits are not gated. The `/tp` must land inside
+  his arena section.
 - The Daresso's Dream pit gates' role is unverified.
 
 ## a4q5 "Corpus Malachus" (Quest row 38, main)

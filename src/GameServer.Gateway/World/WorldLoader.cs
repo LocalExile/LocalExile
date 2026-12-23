@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
 
 /// <summary>
 /// Builds the game data the Gateway serves from, once, in a fixed order, before it listens (as TrinityCore's
@@ -50,7 +51,16 @@ public static class WorldLoader
         Step("item rolls", () => Program.Rolls = new(Program.Items));
         Step("delve crafting tables", CurrencyEffects.LoadGameData);
         Step("crafting bench", () => Program.Bench = new(Program.Items, Program.Rolls));
-        Step("passive tree", () => Program.Passives = new());
+        Step("passive tree", () =>
+        {
+            Program.Passives = new();
+            int slots = ClientTables.TableOrNull("PassiveJewelSlots")?.Count ?? 0;
+            if (slots > byte.MaxValue)
+                throw new InvalidOperationException($"PassiveJewelSlots has {slots} rows; PassiveJewels1 can hold at most 255.");
+            // Placement and the inventory batch both use this descriptor. Cell X is the table's row index.
+            ref var pane = ref InstanceInventories.PlayerDefaults[PlayerInventories.PassiveJewels];
+            if (slots > pane.Width) pane = pane with { Width = (byte)slots };
+        });
         Step("character stats", CharacterStats.LoadGameData);
         Step("character audio", CharacterAudioCatalog.LoadGameData);
         Step("pantheon", PantheonCatalog.LoadGameData);
@@ -70,6 +80,7 @@ public static class WorldLoader
         Step("area transitions", AreaTransitionCatalog.LoadGameData);
         Step("waypoints", WaypointCatalog.LoadGameData);
         Step("hideouts", HideoutCatalog.LoadGameData);
+        Step("hideout unlocks", HideoutUnlockCatalog.LoadGameData);
         Step("shrines", ShrineCatalog.LoadGameData);
         Step("area population", AreaPopulation.LoadGameData);
         Step("map boss fights", MapBossFights.LoadGameData);

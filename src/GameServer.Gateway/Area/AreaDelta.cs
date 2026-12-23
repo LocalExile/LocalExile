@@ -71,16 +71,19 @@ public sealed class AreaDelta(GameArea area)
     // Entities created for players alone (each one's quest view, a private ground item; a quest object with a fixed id may
     // be in several players' views): every record about them is their viewers' only.
     readonly Dictionary<uint, List<Player>> viewers = [];
+    int viewerCount;
 
     /// <summary>The player a record about a private entity goes to when <paramref name="sender"/> made it: the sender when
     /// it is one of its viewers (null otherwise: the record goes to each viewer).</summary>
     public Player? ViewerOf(uint entity, Player sender)
     {
+        if (Volatile.Read(ref viewerCount) == 0) return null;
         lock (viewers) return viewers.TryGetValue(entity, out var those) && those.Contains(sender) ? sender : null;
     }
 
     internal bool CanReplay(uint entity, Player player)
     {
+        if (Volatile.Read(ref viewerCount) == 0) return true;
         lock (viewers) return !viewers.TryGetValue(entity, out var those) || those.Contains(player);
     }
 
@@ -96,7 +99,8 @@ public sealed class AreaDelta(GameArea area)
     public void RemoveSharedObject(uint entity, byte[] bytes, string? log = null)
     {
         area.AssertOwner();
-        lock (viewers) viewers.Remove(entity);
+        if (Volatile.Read(ref viewerCount) != 0)
+            lock (viewers) { if (viewers.Remove(entity)) Volatile.Write(ref viewerCount, viewers.Count); }
         Add(entity, bytes, log, Kind.Remove);
     }
 
@@ -115,15 +119,21 @@ public sealed class AreaDelta(GameArea area)
     public void RemoveViewer(Player player)
     {
         List<uint>? empty = null;
-        lock (viewers)
+        if (Volatile.Read(ref viewerCount) != 0)
         {
-            foreach (var (entity, list) in viewers)
+            lock (viewers)
             {
-                if (list.Remove(player) && list.Count == 0)
-                    (empty ??= []).Add(entity);
+                foreach (var (entity, list) in viewers)
+                {
+                    if (list.Remove(player) && list.Count == 0)
+                        (empty ??= []).Add(entity);
+                }
+                if (empty is not null)
+                {
+                    foreach (uint entity in empty) viewers.Remove(entity);
+                    Volatile.Write(ref viewerCount, viewers.Count);
+                }
             }
-            if (empty is not null)
-                foreach (uint entity in empty) viewers.Remove(entity);
         }
         // A disconnect has no Remove record. Retire components when the last private view vanishes.
         if (empty is not null)
@@ -163,16 +173,20 @@ public sealed class AreaDelta(GameArea area)
         // dormant monsters, area objects) must never register that joiner as the entity's sole private viewer.
         if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null
             && (record.Entity & 0xF0000000) != 0x20000000 && (record.Entity & 0xF8000000) != 0x08000000
-            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantMonsters.ContainsKey(record.Entity)
+            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantRoster.ContainsKey(record.Entity)
             && !area.Objects.Has(record.Entity))
         {
             lock (viewers)
             {
-                if (!viewers.TryGetValue(record.Entity, out var those)) viewers[record.Entity] = those = [];
+                if (!viewers.TryGetValue(record.Entity, out var those))
+                {
+                    viewers[record.Entity] = those = [];
+                    Volatile.Write(ref viewerCount, viewers.Count);
+                }
                 if (!those.Contains(owner)) those.Add(owner);
             }
         }
-        else if (record.Only is null && record.Entity != 0)
+        else if (record.Only is null && record.Entity != 0 && Volatile.Read(ref viewerCount) != 0)
         {
             Player[]? snapshot;
             lock (viewers) snapshot = viewers.TryGetValue(record.Entity, out var all) ? all.ToArray() : null;
@@ -184,13 +198,13 @@ public sealed class AreaDelta(GameArea area)
             }
         }
         bool stillViewed = false;
-        if (record.Kind == Kind.Remove && record.Only is { } gone)
+        if (record.Kind == Kind.Remove && record.Only is { } gone && Volatile.Read(ref viewerCount) != 0)
         {
             lock (viewers)
                 if (viewers.TryGetValue(record.Entity, out var left))
                 {
                     left.Remove(gone);
-                    if (left.Count == 0) viewers.Remove(record.Entity);
+                    if (left.Count == 0) { viewers.Remove(record.Entity); Volatile.Write(ref viewerCount, viewers.Count); }
                     else stillViewed = true;
                 }
         }

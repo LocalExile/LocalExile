@@ -261,7 +261,8 @@ public static partial class Game
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
                     baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
-                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale) is not { } accepted)
+                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale,
+                    ailmentsFollow: true) is not { } accepted)
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
                     AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,

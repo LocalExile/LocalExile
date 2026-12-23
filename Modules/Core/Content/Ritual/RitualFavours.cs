@@ -361,7 +361,6 @@ public static class RitualFavours
         ("Metadata/Items/Currency/CurrencyCorrupt", 1, 5, 260, 20, 100),                  // Vaal Orb
         ("Metadata/Items/Currency/CurrencyPassiveRefund", 1, 4, 240, 20, 80),             // Orb of Regret
         ("Metadata/Items/Currency/CurrencyGemQuality", 1, 3, 380, 30, 65),                // Gemcutter's Prism
-        ("Metadata/Items/Currency/CurrencyMapQuality", 3, 10, 110, 68, 90),               // Cartographer's Chisel
         ("Metadata/Items/Currency/CurrencyAddModToRare", 1, 2, 1600, 50, 25),             // Exalted Orb
         ("Metadata/Items/Currency/CurrencyModValues", 1, 1, 6800, 68, 8),                 // Divine Orb
         ("Metadata/Items/Currency/CurrencyRemoveMod", 1, 2, 1400, 55, 20),                // Orb of Annulment
@@ -873,8 +872,10 @@ public static class RitualFavours
     // The character receives the item and the character loses the deferred entry in one save. Tribute,
     // the in-memory offer and the client's inventory are updated only after that transaction commits.
     static BuyOutcome BuyOffer(Player player, PlayerInventories items,
-        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed, Guid area) =>
-        Saves.Atomically(() =>
+        Offer offer, RitualWire.BuyFavour buy, bool expandedAllowed, Guid area)
+    {
+        var offerLimits = PlayerInventories.ResolveStackLimits(offer.RealItem, ShapeOf);
+        return Saves.Atomically(() =>
         {
             bool expanded = buy.DestInventoryRow == PlayerInventories.ExpandedInventory;
             byte row = expanded && expandedAllowed ? PlayerInventories.ExpandedInventory : PlayerInventories.MainInventory;
@@ -894,11 +895,11 @@ public static class RitualFavours
                     explicitY = (byte)y;
                 }
             }
-            if (!useExplicit && !items.Fits(row, offer.RealItem, ShapeOf))
+            if (!useExplicit && !items.Fits(row, offer.RealItem, ShapeOf, offerLimits))
             {
                 if (!expandedAllowed) return new BuyOutcome(BuyStatus.InventoryFull, row);
                 row = expanded ? PlayerInventories.MainInventory : PlayerInventories.ExpandedInventory;
-                if (!items.Fits(row, offer.RealItem, ShapeOf)) return new BuyOutcome(BuyStatus.InventoryFull, row);
+                if (!items.Fits(row, offer.RealItem, ShapeOf, offerLimits)) return new BuyOutcome(BuyStatus.InventoryFull, row);
             }
 
             if (offer.DeferredKey is Guid key)
@@ -931,11 +932,12 @@ public static class RitualFavours
             }
             else
             {
-                change = items.AddStacked(row, offer.RealItem, ShapeOf);
+                change = items.AddStacked(row, offer.RealItem, ShapeOf, offerLimits);
                 if (change.Left != 0) throw new InvalidOperationException("Ritual favour no longer fits");
             }
             return new BuyOutcome(BuyStatus.Purchased, row, change);
         });
+    }
 
     static async Task BroadcastFavoursAsync(Player player, RitualEncounter.State state, RitualEncounter encounter, uint? removedItemId, string reason)
     {

@@ -91,7 +91,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   See [Ancestral Commander](../docs/game/ancestral-commander.md).
 - **Known:** Paladin's nodes all have server consumers and Gateway coverage; available through the Phrecia mod.
   **Next:** a live check of its notables and links on the combined graph. Field Medicine still
-  lacks a phasing minion's walk (the client's phasing filter is not traced) and the rule for flask damage on a
+  lacks a phasing minion's walk and the rule for flask damage on a
   relic's explosion. The ordinary Guardian's Unwavering Crusade (19641) uses the same relic code and needs its own
   live check.
   See [Paladin](../docs/game/paladin.md).

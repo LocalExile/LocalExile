@@ -100,7 +100,8 @@ public sealed partial class DeepwaterModule
         uint id = await SpawnProp(module, player, at, null, null, null);
         if (id == 0) return;
         var info = QuestObjectTypes.Find(CollectionChest);
-        if (info is { Blocking: true }) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info is { Blocking: true }) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
         (state.Chest, state.ChestAt, state.ChestReach) = (id, (at.X, at.Y), (info?.Size ?? 1) + 2);
     }
 

@@ -713,6 +713,8 @@ public sealed partial class MercenaryModule
         {
             if (run.Stage is Stage.Duel or Stage.Countdown && IsDuelInitiator(player, run))
                 await LoseDuel(player, run, $"the initiator left the area ({why})", leaving: true);
+            else if (run.Stage is Stage.Duel or Stage.Countdown && ClientHasQuestFlag(player, MercenaryCombatStartedFlag))
+                await SetQuestFlags(player, [MercenaryCombatStartedFlag], on: false);
             else if (run.Stage == Stage.Failed && (IsDuelInitiator(player, run) || !Members(player).Any()))
                 await RemoveFailedLeavers(player, run);
         }
@@ -2243,6 +2245,7 @@ public sealed partial class MercenaryModule
     async Task TickCompanion(Player player, double now)
     {
         if (player.Closed || player.LeavingArea || player.Paused) return;
+        if (!companions.TryGetValue(player, out var quickComp) || quickComp.Closed) return;
 
         List<uint>? removals = null;
         List<(uint Id, byte[] Create, byte[] Wake)>? spawns = null;
@@ -2578,6 +2581,7 @@ public sealed partial class MercenaryModule
     async Task ShareShrineBuff(Player player, ushort buffRow, IReadOnlyList<(uint Key, int Value)> stats, double seconds)
     {
         if (seconds <= 0 || player.Closed || player.LeavingArea) return;
+        if (!companions.TryGetValue(player, out var quickComp) || quickComp.Closed) return;
         byte mercKey;
         using (ProjectileMutation(player))
         {
@@ -3305,7 +3309,7 @@ public sealed partial class MercenaryModule
         double bestClearDist = double.MaxValue;
         (uint Id, SpawnedMonster Monster, (int X, int Y) At)? bestOccluded = null;
         double bestOccludedDist = double.MaxValue;
-        foreach (var (id, enemy) in player.Area.Monsters)
+        foreach (var (id, enemy) in player.Area.MonstersNear(here, reach, now))
         {
             if (!MinionMayTarget(enemy)) continue;
             if (comp is not null && (comp.BlockedTargetsUntil.TryGetValue(id, out double until) && now < until
@@ -3313,7 +3317,7 @@ public sealed partial class MercenaryModule
             if (summon is not null && !MonsterAttackCanReach(enemy, summon)) continue;
             var at = enemy.Walk.Position(now);
             double d = Dist(here, at);
-            if (d > reach || Dist(ownerAt, at) > ownerReach) continue;
+            if (d > reach || (bestClear is not null && d >= bestClearDist) || Dist(ownerAt, at) > ownerReach) continue;
             bool clear = CompanionSeesLocked(player, here, at);
             if (clear)
             {

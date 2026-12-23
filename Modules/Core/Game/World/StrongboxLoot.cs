@@ -172,13 +172,16 @@ public static class StrongboxLoot
             * Math.Max(0, rules.ItemDropMultiplier);
         // Items that ignore quantity bonuses keep a chance of 1 / (area and box quantity), without the base count.
         double nonPartyQuantity = scale.Quantity(boxIiqPct) / scale.Party.Quantity * Math.Max(0, rules.ItemDropMultiplier);
-        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        int count = (int)Math.Clamp(Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0), 1, ItemDrops.MaxContainerItems);
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
         int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
         int increasedRarity = boxLoot.ContainerIncreasedRarityPct(boxIirPct);
-        var chances = ItemDrops.WithIncreasedRarity(ItemDrops.RarityChances(MonsterRarity.Rare), increasedRarity,
-            rules.EquipmentRarityMultiplier);
+        // Natural strongbox items use the low container rarity base, not the rare-monster table: most strongboxes
+        // drop mostly normal/magic items unless rarity modifiers raise them (a rare Ornate box would otherwise be
+        // entirely rare/unique once its hidden +500% rarity applies).
+        var baseChances = ItemDrops.RarityChances(MonsterRarity.Normal);
+        var chances = ItemDrops.WithIncreasedRarity(baseChances, increasedRarity, rules.EquipmentRarityMultiplier);
         double uniqueDropScale = SystemSettings.Default.DropUniqueChanceMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity");
         var result = new List<ItemDrops.Drop>();
         int mapTier = Stat("map_tier");
@@ -206,7 +209,7 @@ public static class StrongboxLoot
         else if (box.Kind == Contents.General)
         {
             result.AddRange(drops.Container(level, count, increasedRarity, rng, null, boxContext, out int regular,
-                rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio));
+                rules.EquipmentRarityMultiplier, scale.UniqueChanceRatio, baseChances));
             scaledCount = regular;
         }
         else

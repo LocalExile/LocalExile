@@ -328,7 +328,7 @@ public static partial class Game
             var landing = StormbindPoint(first.Cell);
             if (!teleports || !canTeleport || !StormbindWalkable(landing)
                 || CharacterPlayerStats(Player).GetValueOrDefault(Stat.YourMovementSkillsAreDisabled) != 0
-                || Player.Blockers.Any(b => Math.Max(Math.Abs(landing.X - b.X), Math.Abs(landing.Y - b.Y)) - b.Size < 2))
+                || ClientPathfinder.ObjectBlocks(Player.Blockers, landing.X, landing.Y, LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4))
                 return null;
             Effect(landing.X, landing.Y, StormbindArt + "teleport/rig.ao", ProjectileRuntime.Time(.5));
             Player.Walk.Teleport(landing.X, landing.Y, now);

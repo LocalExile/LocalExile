@@ -76,7 +76,7 @@ public static class CharacterVoiceLines
 
         // Act 5 & Act 9 side bosses
         ["Metadata/Monsters/MotherOfFlames/MotherOfFlamesBoss"] = [("1_5_3", "KilledMatriarchOriathSquare")],
-        ["Metadata/Monsters/Axis/Cleric/BlackguardClericPureBoss"] = [("1_5_4b", "KilledCatoTorchedCourts")],
+        ["Metadata/Monsters/Axis/Cleric/BlackguardClericPureBossXed"] = [("1_5_4b", "KilledCatoTorchedCourts")],
         ["Metadata/Monsters/Kira/Kira"] = [("2_9_8", "a9q2-KilledKira")],
 
         // Endgame / pinnacle bosses (if not already granted by Atlas unlock flags)
@@ -178,14 +178,15 @@ public static class CharacterVoiceLines
             await GrantAudioFlag(player, flag);
     }
 
-    // Town NPC proximity voice-line triggers (CharacterAudioEvents ApproachEramir / MetSinA6).
+    // Town and hub NPC proximity voice-line triggers (CharacterAudioEvents ApproachLilly / ApproachEramir / MetSinA6).
     static readonly (string AreaId, string NpcId, string Flag)[] NpcProximityTriggers =
     [
+        ("1_5_8", "Metadata/NPC/Act5/Lilly", "a5ApproachLilly"),
         ("2_6_town", "Metadata/NPC/Act6/SinTown", "MetSinA6"),
         ("2_7_town", "Metadata/NPC/Act7/Eramir", "A7ApproachEramir"),
     ];
 
-    /// <summary>Grants proximity-triggered town NPC voice-line quest flags (<c>MetSinA6</c>, <c>A7ApproachEramir</c>).</summary>
+    /// <summary>Grants proximity-triggered NPC voice-line quest flags (<c>a5ApproachLilly</c>, <c>MetSinA6</c>, <c>A7ApproachEramir</c>).</summary>
     public static async Task CheckNpcProximity(Player player, (int X, int Y) at)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;

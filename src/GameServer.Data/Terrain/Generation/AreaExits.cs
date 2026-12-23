@@ -86,19 +86,29 @@ public static class AreaExits
 
     const string WaypointType = "Metadata/MiscellaneousObjects/Waypoint";
 
-    /// <summary>The transition objects of a generated layout (no waypoints, no effects): the tiles' records
-    /// (<see cref="AreaObjects.Transitions"/>) and the rooms' object lines of a transition type.</summary>
-    public static List<PlacedTileObject> Objects(TerrainCache files, GenerationResult result)
+    /// <summary>Builds exit transition objects from pre-collected tile transitions (avoids re-scanning the grid).</summary>
+    public static List<PlacedTileObject> Objects(TerrainCache files, GenerationResult result, IReadOnlyList<PlacedTileObject> tileTransitions)
     {
-        var objects = AreaObjects.Transitions(files, result).Where(o => o.Type != WaypointType && !AreaObjects.IsEffect(o.Type)).ToList();
+        var objects = new List<PlacedTileObject>(tileTransitions.Count);
+        for (int i = 0; i < tileTransitions.Count; i++)
+        {
+            var o = tileTransitions[i];
+            if (o.Type != WaypointType && !AreaObjects.IsEffect(o.Type)) objects.Add(o);
+        }
         HashSet<PlacedRoom>? isolatedRooms = null;
         foreach (var record in result.Records)
             if (record.FeatureRow is IncursionPastGeneration.FeatureRow or AzmeriGeneration.FeatureRow)
                 foreach (var room in record.Rooms) (isolatedRooms ??= new(ReferenceEqualityComparer.Instance)).Add(room);
-        objects.AddRange(AreaObjects.RoomObjects(result, t => t != WaypointType && files.IsTransitionType(t))
-            .Where(o => isolatedRooms is null || o.SourceRoom is null || !isolatedRooms.Contains(o.SourceRoom)));
+        foreach (var o in AreaObjects.RoomObjects(result, t => t != WaypointType && files.IsTransitionType(t)))
+            if (isolatedRooms is null || o.SourceRoom is null || !isolatedRooms.Contains(o.SourceRoom))
+                objects.Add(o);
         return objects;
     }
+
+    /// <summary>The transition objects of a generated layout (no waypoints, no effects): the tiles' records
+    /// (<see cref="AreaObjects.Transitions"/>) and the rooms' object lines of a transition type.</summary>
+    public static List<PlacedTileObject> Objects(TerrainCache files, GenerationResult result) =>
+        Objects(files, result, AreaObjects.Transitions(files, result));
 
     /// <summary>Each transition object of the layout with its role, and where each "entranceN" is (<see cref="Entrances"/>).
     /// <paramref name="usable"/>: whether a player can walk up to an object at a cell (a walkable cell in reach).</summary>
@@ -515,11 +525,15 @@ public static class AreaExits
     // (named by a Metadata path), in file order.
     static List<RoomPoint> Points(TerrainCache files, PlacedRoom room)
     {
-        if (files.ArmFile(room.Room.Path) is not { } file) return [];
+        var rawPoints = room.Room.PointsLoaded || room.Room.Points.Count > 0
+            ? room.Room.Points
+            : files.ArmFile(room.Room.Path)?.Points;
+        if (rawPoints is not { Count: > 0 }) return [];
         int w = room.Room.Width * 23, h = room.Room.Height * 23;
-        var points = new List<RoomPoint>();
-        foreach (var p in file.Points)
+        var points = new List<RoomPoint>(rawPoints.Count);
+        for (int i = 0; i < rawPoints.Count; i++)
         {
+            var p = rawPoints[i];
             if (p.Name.Contains('/')) continue;
             var (cx, cy) = Orientation.Map(room.Orientation, (int)p.X, (int)p.Y, w, h);
             points.Add(new RoomPoint(p.Name, room.X * 23 + cx, room.Y * 23 + cy));

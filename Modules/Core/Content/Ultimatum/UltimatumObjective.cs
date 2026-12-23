@@ -34,7 +34,10 @@ public sealed class UltimatumObjective
     }
 
     public UltimatumObjective(Kind kind, double target, uint altarLife = 0, double circleRadius = 0, Circle[]? circles = null)
-        => State = new(kind, Math.Max(1, target), 0, 0, altarLife, altarLife, circleRadius, circles?.ToArray() ?? []);
+        => State = new(kind, double.IsFinite(target) ? Math.Max(1, target) : 1, 0, 0, altarLife, altarLife,
+            double.IsFinite(circleRadius) ? circleRadius : 0,
+            circles is null ? [] : [.. circles.Where(c => c is not null && double.IsFinite(c.Seconds))
+                .Select(c => c with { Seconds = Math.Clamp(c.Seconds, 0, double.IsFinite(target) ? Math.Max(1, target) : 1) })]);
 
     public void Kill() => State = State with { Kills = State.Kills + 1 };
 
@@ -43,18 +46,37 @@ public sealed class UltimatumObjective
     public void Advance(double seconds, IEnumerable<(int X, int Y)> positions)
     {
         if (!double.IsFinite(seconds) || seconds <= 0) return;
-        if (State.Kind == Kind.Survival) State = State with { Elapsed = Math.Min(State.Target, State.Elapsed + seconds) };
-        if (State.Kind != Kind.Conquer) return;
-        var present = positions.ToArray();
-        var circles = State.Circles.ToArray();
-        for (int i = 0; i < circles.Length; i++)
+        if (State.Kind == Kind.Survival)
         {
-            var c = circles[i];
-            if (present.Any(p => ((double)p.X - c.X) * (p.X - c.X) + ((double)p.Y - c.Y) * (p.Y - c.Y)
-                <= State.CircleRadius * State.CircleRadius))
-                circles[i] = c with { Seconds = Math.Min(State.Target, c.Seconds + seconds) };
+            double elapsed = Math.Min(State.Target, State.Elapsed + seconds);
+            if (elapsed != State.Elapsed) State = State with { Elapsed = elapsed };
+            return;
         }
-        State = State with { Circles = circles };
+        if (State.Kind != Kind.Conquer) return;
+        var present = positions as IReadOnlyList<(int X, int Y)> ?? positions.ToArray();
+        if (present.Count == 0) return;
+        var state = State;
+        Circle[]? circles = null;
+        for (int i = 0; i < state.Circles.Length; i++)
+        {
+            var c = state.Circles[i];
+            if (!double.IsFinite(c.Seconds) || c.Seconds >= state.Target) continue;
+            if (!double.IsFinite(state.CircleRadius) || state.CircleRadius <= 0) continue;
+            bool inside = false;
+            for (int j = 0; j < present.Count; j++)
+            {
+                var (x, y) = present[j];
+                double dx = x - (double)c.X, dy = y - (double)c.Y;
+                if (dx * dx + dy * dy <= state.CircleRadius * state.CircleRadius)
+                { inside = true; break; }
+            }
+            if (!inside) continue;
+            double next = Math.Min(state.Target, c.Seconds + seconds);
+            if (next == c.Seconds) continue;
+            circles ??= state.Circles.ToArray();
+            circles[i] = c with { Seconds = next };
+        }
+        if (circles is not null) State = state with { Circles = circles };
     }
 
     public void Damage(uint damage) => State = State with { AltarLife = State.AltarLife - Math.Min(damage, State.AltarLife) };

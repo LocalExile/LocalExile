@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
 /// <summary>
@@ -14,7 +15,7 @@ public enum PlayerStatStep : byte
     Sources, Siphoning, SpiritCharges, CryMovement, Golems, Offerings, PanelDefaults, God, Auras, AuraPenetration, CatAspect,
     AvianCrab, Subscribers, ClassAttributes, OvercapCrit, BlockDamage, AttackSpeed, UtilityFlasks, SelfVulnerability,
     Onslaught, VaalPrevention, VaalAura, SpiritLeadership, TotemAura, Rage, Blind, UsingFlask, SoulEater, MaximumPoolItems,
-    ActorScale, Recovery, TimedRecovery, Ward, TailPanels, Rampage, TailOffence, TailCritical, LeechingDefences, AuraRestriction, AlwaysHit, RecentHits, Resonance,
+    ActorScale, Recovery, TimedRecovery, Ward, TailPanels, Rampage, TailOffence, TailCritical, LeechingDefences, AuraRestriction, AlwaysHit, RecentHits, Resonance, ActiveEffectRules,
 }
 
 /// <summary>
@@ -76,10 +77,18 @@ public static partial class Game
         /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
         internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock,
             int TattooRevision, HashSet<ushort> Clusters, int Level, PlayerInventories Items, long ItemChanges,
-            long GemContent, int Thread, long OutsideRuns);
+            long GemContent, long FlaskUses, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
+        /// <summary>The player's flask uses (<see cref="FlaskUsed"/>): the sources read the flask conditions.</summary>
+        internal long FlaskUses;
         internal IReadOnlyDictionary<uint, int>? PlainSources;
         public IReadOnlyDictionary<uint, int>? Sources => PlainSources ?? Volatile.Read(ref SourcesState)?.Sources;
+        internal sealed record TailHands(
+            IReadOnlyList<InventoryItem> MainRow, IReadOnlyList<InventoryItem> OffRow,
+            bool[] MainInactive, bool[] OffInactive,
+            IReadOnlyDictionary<uint, int> MainLocal, IReadOnlyDictionary<uint, int> OffLocal,
+            bool Moving, string? AttackEffectId);
+        internal TailHands? PassTailHands;
     }
 
     static IReadOnlyDictionary<uint, int> PublishFrameSources(Player player, PlayerStepOutputs outputs)
@@ -96,14 +105,14 @@ public static partial class Game
             int level = player.Pools.Level;
             var items = ItemsOfUnread(player);
             long itemChanges = items.Changes, gemContent = items.GemContent;
-            long outsideRuns = GameEventOwners.OutsideRuns;
+            long flaskUses = Volatile.Read(ref outputs.FlaskUses), outsideRuns = GameEventOwners.OutsideRuns;
             var sources = CharacterStatSources(player).Stats;
             if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
                 && player.Character.TattooRevision == beforeTattoo && player.PassiveRevision == passives)
             {
                 Volatile.Write(ref outputs.SourcesState,
                     new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, clusters, level,
-                        items, itemChanges, gemContent, Environment.CurrentManagedThreadId, outsideRuns));
+                        items, itemChanges, gemContent, flaskUses, Environment.CurrentManagedThreadId, outsideRuns));
                 return sources;
             }
             if (attempt >= 2)
@@ -244,6 +253,9 @@ public static partial class Game
             if (GetIn(stats, Stat.AttackDamagePlusPctPer75ArmourOrEvasionOnShield) is int shieldDamage and not 0
                 && ActiveShieldDefences(player) is { } shield)
                 AddTo(stats, Stat.AttackDamagePlusPct, (long)((shield.Armour + shield.Evasion) / 75) * shieldDamage);
+            if (GetIn(stats, Stat.CriticalMultiplierPlusPctPer10MaxEsOnShield) is int shieldCritMulti and not 0
+                && ActiveShieldDefences(player) is { EnergyShield: > 0 } critShield)
+                AddTo(stats, Stat.BaseCriticalStrikeMultiplierPlus, (long)(critShield.EnergyShield / 10) * shieldCritMulti);
             if (GetIn(stats, Stat.AdditiveEnergyShieldModifiersApplyToSpellDamageAt30PctValue) != 0)
                 AddTo(stats, Stat.SpellDamagePlusPct, GetIn(stats, Stat.MaximumEnergyShieldPlusPct) * 30L / 100);
             int staffSocketLifeMana = GetIn(stats, Stat.MaximumLifeAndManaPlusPctIfRedAndBlueSocketOnStaff);
@@ -942,9 +954,9 @@ public static partial class Game
                 StatsChangeIn(active ? 4 - cycle : 10 - cycle);
             }
         });
-        Step(PlayerStatStep.TailPanels, (player, stats, _) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Panels));
+        Step(PlayerStatStep.TailPanels, (player, stats, outputs) => ComputeStatSnapshotTail(PlayerTailInputs(player, stats, outputs, StatSnapshotStage.Panels), StatSnapshotStage.Panels));
         Step(PlayerStatStep.Rampage, (player, stats, _) => WithRampage(player, stats));
-        Step(PlayerStatStep.TailOffence, (player, stats, _) =>
+        Step(PlayerStatStep.TailOffence, (player, stats, outputs) =>
         {
             // A module's own derived stats (GameEvents.DerivedStats), from this fresh snapshot: never written to the raw sources.
             if (GameEvents.DerivedStats.Any)
@@ -966,9 +978,9 @@ public static partial class Game
                 if (player.ElementalAilments.NextChangeAt(now) is double elemental) StatsChangeIn(elemental - now);
                 if (player.IncomingAilments.NextChangeAt(now) is double incoming) StatsChangeIn(incoming - now);
             }
-            ComputeStatSnapshotTail(PlayerTailInputs(player, stats), StatSnapshotStage.Offence);
+            ComputeStatSnapshotTail(PlayerTailInputs(player, stats, outputs, StatSnapshotStage.Offence), StatSnapshotStage.Offence);
         });
-        Step(PlayerStatStep.TailCritical, (player, stats, _) =>
+        Step(PlayerStatStep.TailCritical, (player, stats, outputs) =>
         {
             int Get(uint name) => GetIn(stats, name);
             double now = AreaTime(player);
@@ -978,7 +990,7 @@ public static partial class Game
             ApplyElementalAilmentAvoidanceTransfers(player, stats, now);
             var spellDefences = SpellDefences(player);
             stats[Stat.ChanceToDodgeSpellsPct] = spellDefences.Dodge;
-            ComputeStatSnapshotTail(PlayerTailInputs(player, stats) with
+            ComputeStatSnapshotTail(PlayerTailInputs(player, stats, outputs, StatSnapshotStage.Critical) with
             {
                 Ailments = [ailments.Ignite ? 1 : 0, ailments.Chill > 0 ? 1 : 0, ailments.Freeze ? 1 : 0, ailments.Shock > 0 ? 1 : 0],
                 ActionFactor = PlayerActionFactorFrom(player, Get),
@@ -986,7 +998,12 @@ public static partial class Game
             }, StatSnapshotStage.Critical);
         });
         Step(PlayerStatStep.LeechingDefences, (player, stats, _) => WithLeechingDefences(stats));
-        Step(PlayerStatStep.AuraRestriction, (player, stats, _) => stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player));
+        Step(PlayerStatStep.AuraRestriction, (player, stats, outputs) =>
+        {
+            _ = GetIn(stats, OwnAuraRestriction.BaseDisabled);
+            _ = GetIn(stats, OwnAuraRestriction.HeraldOfDoom);
+            stats[OwnAuraRestriction.Disabled] = OwnAuraRestrictionValue(player, outputs.Sources);
+        });
         Step(PlayerStatStep.AlwaysHit, (_, stats, _) =>
         {
             if (GetIn(stats, Stat.GlobalAlwaysHit) == 0) return;
@@ -1005,6 +1022,9 @@ public static partial class Game
         Step(PlayerStatStep.Resonance, (player, stats, _) =>
         {
             AddResonanceStats(player, stats);
+        });
+        Step(PlayerStatStep.ActiveEffectRules, (player, stats, _) =>
+        {
             RefreshPlayerActiveEffectRules(player, stats);
         });
         for (int i = 0; i < steps.Length; i++)
@@ -1016,16 +1036,96 @@ public static partial class Game
         Stat.MainHandChanceToHitEvasiveMonstersPct, Stat.OffHandChanceToHitEvasiveMonstersPct];
 
     // The tail's inputs as a step reads them: the stats before it and the state it reads.
-    static StatSnapshotTailInputs PlayerTailInputs(Player player, StatMap stats)
+    // Reuses hand/equipment capture across TailPanels, TailOffence and TailCritical in the same pass,
+    // and computes panel-only inputs (LifeRegeneration, BloodCharges, LifeReservation) only in TailPanels.
+    static StatSnapshotTailInputs PlayerTailInputs(Player player, StatMap stats, PlayerStepOutputs outputs, StatSnapshotStage stage)
     {
-        var (mainLocal, offLocal) = HandLocalStats(player);
-        bool moving = player.Walk.Moving(AreaTime(player));
-        var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0, moving);
-        var (_, lifeRegenerationToEnergyShield) = PanelStats.LifeRegeneration(
-            recoveryGet, player.Pools.Life, player.Pools.EnergyShield,
-            LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
-        return ReadStatSnapshotTailInputs(player, stats, mainLocal, offLocal,
-            lifeRegenerationToEnergyShield, moving);
+        // Always record StatInput.Items so every tail rule still invalidates on equipment changes in StatGraph.
+        var items = ItemsOf(player);
+        var hands = outputs.PassTailHands;
+        if (hands is null)
+        {
+            var mainRow = WeaponProfileRow(player, PlayerInventories.Weapon1, items.Items(PlayerInventories.Weapon1));
+            var offRow = WeaponProfileRow(player, PlayerInventories.Offhand1, items.Items(PlayerInventories.Offhand1));
+            var mainInactive = InactiveFlags(player, mainRow);
+            var offInactive = InactiveFlags(player, offRow);
+            var catalog = ItemsFor(player);
+            var activeMain = ActiveHandIn(mainRow, id => InactiveIn(mainRow, mainInactive, id), catalog);
+            var activeOff = OffHandForAttack(activeMain, ActiveHandIn(offRow, id => InactiveIn(offRow, offInactive, id), catalog), catalog);
+            IReadOnlyDictionary<uint, int> mainLocal = activeMain is { } am
+                ? QualifiedHandLocalStatsReadOnly(player, am.Item, isMain: true, isOff: false) : EmptyLocalStats;
+            IReadOnlyDictionary<uint, int> offLocal = activeOff is { } ao
+                ? QualifiedHandLocalStatsReadOnly(player, ao.Item, isMain: false, isOff: true) : EmptyLocalStats;
+            bool moving = player.Walk.Moving(AreaTime(player));
+            outputs.PassTailHands = hands = new(mainRow, offRow, mainInactive, offInactive, mainLocal, offLocal,
+                moving, SkillEffectId(player, SkillCatalog.FirstSkillId));
+        }
+        var pools = player.Pools;
+        int evasion = PlayerEvasion(player, stats);
+        var effectivePools = evasion == pools.Evasion ? pools : pools with { Evasion = evasion };
+        double lifeRegenToEs = 0;
+        bool lifeRecoveryCapped = false;
+        int reservedLife = 0;
+        int bloodHeld = 0;
+        bool bloodShown = false;
+        int mapLightRadiusPct = 0;
+        if (stage == StatSnapshotStage.Panels)
+        {
+            var recoveryGet = PanelStats.WhileMoving(name => name is var key ? stats.GetValueOrDefault(key) : 0, hands.Moving);
+            var (lifeRegenPerMinute, esFromLife) = PanelStats.LifeRegeneration(
+                recoveryGet, pools.Life, pools.EnergyShield,
+                LifeRegenerationKeystoneFactor(name => stats.GetValueOrDefault(name)));
+            lifeRegenToEs = esFromLife;
+            uint recoveryMargin = PetrifiedBlood.RecoveryMargin(lifeRegenPerMinute / 60);
+            lifeRecoveryCapped = player.PetrifiedBlood.Active && player.PlayerLife > 0
+                && (long)player.PlayerLife + recoveryMargin
+                    >= (uint)((long)player.PlayerMaxLife * LowLifeThresholdPct(stats) / 100)
+                || PetrifiedBlood.LifeCeilingReached(player, player.PlayerLife,
+                    PetrifiedBlood.RecoveryCeilingPct(stats), recoveryMargin);
+            reservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
+                ? 0 : LifeReservationFor(player, player.Auras.Values).Reserved;
+            (bloodHeld, bloodShown) = BloodChargePanelInputs(player);
+            mapLightRadiusPct = MapModsOf(player)?.Get(Stat.MapPlayerLightRadiusPlusPct) ?? 0;
+        }
+        return new()
+        {
+            Stats = stats,
+            Pools = effectivePools,
+            Skills = SkillsFor(player),
+            Items = ItemsFor(player),
+            ClassRow = player.Character.ClassRow,
+            MainRow = hands.MainRow,
+            OffRow = hands.OffRow,
+            MainInactive = hands.MainInactive,
+            OffInactive = hands.OffInactive,
+            MainLocal = hands.MainLocal as Dictionary<uint, int> ?? EmptyLocalStats,
+            OffLocal = hands.OffLocal as Dictionary<uint, int> ?? EmptyLocalStats,
+            MainLocalReadOnly = hands.MainLocal,
+            OffLocalReadOnly = hands.OffLocal,
+            PlayerLife = player.PlayerLife,
+            PlayerMaxLife = player.PlayerMaxLife,
+            ReservedLife = reservedLife,
+            EnergyShieldRecharging = stage == StatSnapshotStage.Panels && player.EnergyShield.Recharging,
+            LifeRecoveryCapped = lifeRecoveryCapped,
+            LifeRegenerationToEnergyShield = lifeRegenToEs,
+            Moving = hands.Moving,
+            IsPhasing = stage == StatSnapshotStage.Panels && player.IsPhasing,
+            MapLightRadiusPct = mapLightRadiusPct,
+            BlindLess = stage == StatSnapshotStage.Panels ? 0 : PlayerBlindPenalty(player, stats),
+            MeleeCriticalMore = stage == StatSnapshotStage.Critical ? SecondSightCriticalMore(player, stats, melee: true) : 0,
+            BloodChargesHeld = bloodHeld,
+            BloodChargesShown = bloodShown,
+            BloodChargeCapacityBonus = stage == StatSnapshotStage.Panels ? player.BloodChargeCapacityBonus : 0,
+            Ailments = [],
+            SuppressionChance = 0,
+            AttackEffectId = hands.AttackEffectId,
+        };
+
+        static bool InactiveIn(IReadOnlyList<InventoryItem> row, bool[] flags, uint id)
+        {
+            for (int i = 0; i < row.Count; i++) if (row[i].Id == id) return flags[i];
+            return false;
+        }
     }
 
     /// <summary>Runs one step (a player stat graph rule).</summary>

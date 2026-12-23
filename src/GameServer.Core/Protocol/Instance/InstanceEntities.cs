@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 using GameServer.Core.Protocol.Login;
 
@@ -190,8 +191,12 @@ public static class InstanceEntities
         if (visual is { } v) w.U16(v);
         if (displayState is { } state) w.U8(state);
         if (u82 is { } row) w.U16(row);
-        static byte[] Be(IReadOnlyList<uint>? u) => [.. (u ?? []).SelectMany(v => new[] { (byte)(v >> 24), (byte)(v >> 16), (byte)(v >> 8), (byte)v })];
-        return w.Bytes(Be(values)).U32((uint)(list?.Count ?? 0)).Bytes(Be(list)).ToArray();
+        if (values is not null)
+            for (int i = 0; i < values.Count; i++) w.U32(values[i]);
+        w.U32((uint)(list?.Count ?? 0));
+        if (list is not null)
+            for (int i = 0; i < list.Count; i++) w.U32(list[i]);
+        return w.ToArray();
     }
 
     /// <summary>S→C 0x1c2 (class 0x1435e8418, read 0x141fe65f0): object header, u16 buff instance: the buff ends.</summary>
@@ -771,6 +776,45 @@ public static class InstanceEntities
     }
 
     /// <summary>
+    /// The player's 9-byte hideout-unlock bitset (0x2bc to the Player component, reader 0x141e85520): u16 flags,
+    /// bit9 (0x200) = 9 bytes → +0x1e8 (bits 0..65, shared by <c>HideoutNPCs.NPCMasterKey</c> and
+    /// <c>FixedHideoutDoodadTypes.__col4</c>).
+    /// </summary>
+    public static byte[] PlayerHideoutUnlocksUpdate(uint playerId, ReadOnlySpan<byte> raw9)
+    {
+        var w = new BlobWriter().U16(0x200);
+        WriteRaw9(w, raw9);
+        return ComponentUpdate(playerId, PlayerObject.PlayerComponentIndex, w.ToArray());
+    }
+
+    /// <summary>
+    /// Combined Player component progression update (0x2bc, reader 0x141e85520): sends any subset of
+    /// quest flags (bit1 = 0x0002), league quest flags (bit3 = 0x0008), and 9-byte hideout-unlock bitset
+    /// (bit9 = 0x0200) atomically in a single packet matching retail.
+    /// </summary>
+    public static byte[] PlayerProgressUpdate(uint playerId, IEnumerable<int>? questFlags = null,
+        IEnumerable<int>? leagueQuestFlags = null, ReadOnlySpan<byte> hideoutUnlocks = default,
+        bool includeHideoutUnlocks = false)
+    {
+        ushort mask = 0;
+        if (questFlags is not null) mask |= 0x0002;
+        if (leagueQuestFlags is not null) mask |= 0x0008;
+        if (includeHideoutUnlocks) mask |= 0x0200;
+        if (mask == 0) throw new ArgumentException("At least one progression field must be included.");
+        var w = new BlobWriter().U16(mask);
+        if (questFlags is not null) PlayerObject.WriteFlagSet(w, questFlags);
+        if (leagueQuestFlags is not null) PlayerObject.WriteFlagSet(w, leagueQuestFlags);
+        if (includeHideoutUnlocks) WriteRaw9(w, hideoutUnlocks);
+        return ComponentUpdate(playerId, PlayerObject.PlayerComponentIndex, w.ToArray());
+    }
+
+    static void WriteRaw9(BlobWriter w, ReadOnlySpan<byte> raw9)
+    {
+        for (int i = 0; i < PlayerObject.HideoutUnlockByteLength; i++)
+            w.U8(i < raw9.Length ? raw9[i] : (byte)0);
+    }
+
+    /// <summary>
     /// The player's portrait (0x2bc to the Player component, reader 0x141e85520): u16 flags, bit6 (0x40) = u16 → +0x1aa,
     /// the <c>MicrotransactionCharacterPortraitVariations</c> variation (its <c>__col1</c>; 0 = the class's own). The
     /// character panel and the other in-game portraits build their art from it (0x140820170 → 0x14242d610:
@@ -1047,6 +1091,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/AreaTransition";
 
+    public bool Flipped { get; init; }
+    public float Scale { get; init; } = 1;
+
     /// <summary>Set for a transition that leads within its own area (a map's boss arena gate): where it takes the player.
     /// Server side only; the blob names the area itself as the destination.</summary>
     public (int X, int Y)? TeleportTo { get; init; }
@@ -1094,6 +1141,10 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     /// <summary>For explicitly created exits whose object type ends in Transitionable. One-based (0 is invalid on the client).</summary>
     public byte? TransitionState { get; init; }
 
+    /// <summary>Optional <c>MinimapIcons.dat</c> 1-based icon override (<c>MinimapIcon</c> flags bit 0 + u16 LE); 0 leaves the
+    /// type's own icon.</summary>
+    public ushort MinimapIcon { get; init; }
+
     /// <summary>InteractionAction component's byte: 0 closed / 1 open (0x141e218a0). Only written for types that carry the
     /// component.</summary>
     public byte InteractionState { get; init; }
@@ -1137,17 +1188,39 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
 
     public static bool CanSerialize(IEnumerable<string> components, bool allowTransitionable, bool allowCustomOrder, bool haveStateMachine)
     {
-        var list = components.Where(c => c is not ("BaseEvents" or "ControlZone")).ToArray();
-        if (list.Length != list.Distinct(StringComparer.Ordinal).Count()) return false;
-        if (list.SequenceEqual(ComponentOrder)) return true;
-        if (haveStateMachine && list.Length == ComponentOrder.Length + 1
-            && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
-            && list[^1] == "StateMachine") return true;
-        if (allowTransitionable && list.Length == ComponentOrder.Length + 1
-            && list[..ComponentOrder.Length].SequenceEqual(ComponentOrder)
-            && list[^1] == "Transitionable") return true;
-        if (allowCustomOrder && list.SequenceEqual(DeathPortalComponentOrder)) return true;
-        return false;
+        int n = 0;
+        bool matchesOrder = true;
+        bool matchesDeath = allowCustomOrder;
+        string? extra = null;
+        int orderLen = ComponentOrder.Length;
+        int deathLen = DeathPortalComponentOrder.Length;
+        foreach (string c in components)
+        {
+            if (c is "BaseEvents" or "ControlZone") continue;
+            if (n < orderLen)
+            {
+                if (matchesOrder && !string.Equals(c, ComponentOrder[n], StringComparison.Ordinal)) matchesOrder = false;
+            }
+            else if (n == orderLen)
+            {
+                extra = c;
+            }
+            else
+            {
+                matchesOrder = false;
+            }
+            if (matchesDeath && (n >= deathLen || !string.Equals(c, DeathPortalComponentOrder[n], StringComparison.Ordinal)))
+                matchesDeath = false;
+            n++;
+            if (!matchesOrder && !matchesDeath) return false;
+        }
+        if (matchesOrder)
+        {
+            if (n == orderLen) return true;
+            if (n == orderLen + 1)
+                return (haveStateMachine && extra == "StateMachine") || (allowTransitionable && extra == "Transitionable");
+        }
+        return matchesDeath && n == deathLen;
     }
 
     public byte[] Blob() => Blob(default);
@@ -1174,8 +1247,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // world z +0x2b4, used instead of the terrain height (0x141e38b40). Tile objects need it: their .tmd
                 // record has its own z.
                 case "Positioned":
-                    w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0);
-                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    w.Positioned(GridX, GridY, Rotation, scale: Scale,
+                        fixedHeight: Height is float z ? BlobWriter.FixedHeight(z) : null,
+                        flags0: Flipped ? (byte)0x01 : (byte)0);
                     break;
                 // Animated (0x141e5afd0): bit0 + a u32-counted UTF-16 .ao path (anything else throws "Filename must
                 // end with .ao"): the area transition's model, the white surface highlighted on hover. For a tile object it is the
@@ -1197,7 +1271,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                     if (magicProperties.IsEmpty) w.U16(0).U8(0).U8(0);
                     else w.Bytes(magicProperties);
                     break;
-                case "MinimapIcon": w.U8(0); break;
+                case "MinimapIcon":
+                    if (MinimapIcon > 0) w.U8(0x01).U16(MinimapIcon); else w.U8(0);
+                    break;
                 case "InteractionAction": w.U8((byte)(InteractionState & ~0x04)); break;
                 case "StateMachine": StateMachine!.Write(w); break;
                 case "Transitionable":
@@ -1379,9 +1455,21 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// types whose .ot chain includes <paramref name="baseType"/>. Called by a module at data load.</summary>
     public static void AllowExtraFor(string component, string baseType) => LineageExtras[component] = baseType;
 
-    static bool IsLineageExtra(string component, IReadOnlyList<string>? chain) =>
-        chain is not null && LineageExtras.TryGetValue(component, out string? lineage)
-            && chain.Contains(lineage, StringComparer.Ordinal);
+    static bool IsLineageExtra(string component, IReadOnlyList<string>? chain)
+    {
+        if (chain is null || !LineageExtras.TryGetValue(component, out string? lineage)) return false;
+        for (int i = 0; i < chain.Count; i++)
+            if (string.Equals(chain[i], lineage, StringComparison.Ordinal)) return true;
+        return false;
+    }
+
+    static bool SequenceEquals(IReadOnlyList<string> a, IReadOnlyList<string> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (int i = 0; i < b.Count; i++)
+            if (!string.Equals(a[i], b[i], StringComparison.Ordinal)) return false;
+        return true;
+    }
 
     /// <summary>The registered type path of a variety at a level (1..100), after S→C 0x20 has registered it:
     /// "&lt;variety Id&gt;@&lt;level&gt;" (0x141ec8df0; the Monster type parses the number after the last '@').</summary>
@@ -1391,18 +1479,43 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
     /// StateMachine needs the type's shared states and timers (<see cref="StateMachineData"/>).
     /// <param name="chain">The type's .ot chain (object-types.json). A lineage-gated extra is allowed only when
     /// the chain includes its base type; null or empty allows none.</param>
-    public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null) =>
-        haveStateMachine && (components.SequenceEqual(AnomalyComponents) || components.SequenceEqual(StationaryLifeComponents))
-        || components.Count == GrandmasterComponents.Length && components[^1] == "PlayerClass" && components.SequenceEqual(GrandmasterComponents)
-        || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
-        && components.Skip(BaseComponents.Length).All(c => (Extras.Contains(c) || c == "ControlZone" || IsLineageExtra(c, chain))
-            && (c != "StateMachine" || haveStateMachine));
+    public static bool CanSerialize(IReadOnlyList<string> components, bool haveStateMachine = false, IReadOnlyList<string>? chain = null)
+    {
+        int count = components.Count;
+        if (haveStateMachine && (SequenceEquals(components, AnomalyComponents) || SequenceEquals(components, StationaryLifeComponents)))
+            return true;
+        if (count == GrandmasterComponents.Length && components[^1] == "PlayerClass" && SequenceEquals(components, GrandmasterComponents))
+            return true;
+        if (count < BaseComponents.Length) return false;
+        for (int i = 0; i < BaseComponents.Length; i++)
+            if (!string.Equals(components[i], BaseComponents[i], StringComparison.Ordinal)) return false;
+        for (int i = BaseComponents.Length; i < count; i++)
+        {
+            string c = components[i];
+            if (c == "StateMachine" && !haveStateMachine) return false;
+            if (!Extras.Contains(c) && c != "ControlZone" && !IsLineageExtra(c, chain)) return false;
+        }
+        return true;
+    }
 
     /// <summary>Non-monster actors use the same component readers without a Monster variety registration.</summary>
-    public static bool CanSerializeActor(IReadOnlyList<string> components, bool haveStateMachine) =>
-        components.Count > 0 && components[0] == "Positioned" && components.Contains("Actor") && components.Contains("Life")
-        && components.All(c => BaseComponents.Contains(c) && c is not ("Monster" or "Inventories" or "ObjectMagicProperties")
-            || c is "InteractionAction" or "MinimapIcon" or "Transitionable" || c == "StateMachine" && haveStateMachine);
+    public static bool CanSerializeActor(IReadOnlyList<string> components, bool haveStateMachine)
+    {
+        int count = components.Count;
+        if (count == 0 || components[0] != "Positioned") return false;
+        bool hasActor = false, hasLife = false;
+        for (int i = 0; i < count; i++)
+        {
+            string c = components[i];
+            if (c == "Actor") hasActor = true;
+            else if (c == "Life") hasLife = true;
+            bool ok = c is "Positioned" or "Stats" or "BaseEvents" or "Pathfinding" or "Buffs" or "Life" or "Animated" or "Actor"
+                or "InteractionAction" or "MinimapIcon" or "Transitionable"
+                || (c == "StateMachine" && haveStateMachine);
+            if (!ok) return false;
+        }
+        return hasActor && hasLife;
+    }
 
     public byte[] Blob()
     {
@@ -1532,9 +1645,19 @@ public sealed record PetObject(int GridX, int GridY, uint Owner, IReadOnlyList<s
     static readonly HashSet<string> Extras = ["StateMachine", "Functions", "BaseEvents"];
 
     /// <summary>Whether <see cref="Blob"/> can write a pet type with these deserialized components (null: the base list).</summary>
-    public static bool CanSerialize(IReadOnlyList<string>? components, bool haveStateMachine) =>
-        components is null || components.Count >= BaseComponents.Length && components.Take(BaseComponents.Length).SequenceEqual(BaseComponents)
-            && components.Skip(BaseComponents.Length).All(c => Extras.Contains(c) && (c != "StateMachine" || haveStateMachine));
+    public static bool CanSerialize(IReadOnlyList<string>? components, bool haveStateMachine)
+    {
+        if (components is null) return true;
+        if (components.Count < BaseComponents.Length) return false;
+        for (int i = 0; i < BaseComponents.Length; i++)
+            if (!string.Equals(components[i], BaseComponents[i], StringComparison.Ordinal)) return false;
+        for (int i = BaseComponents.Length; i < components.Count; i++)
+        {
+            string c = components[i];
+            if (!Extras.Contains(c) || (c == "StateMachine" && !haveStateMachine)) return false;
+        }
+        return true;
+    }
 
     public byte[] Blob()
     {
@@ -1957,9 +2080,7 @@ public sealed record StateMachineData(IReadOnlyList<int> SharedStates, int Share
         w.U8((byte)SharedStates.Count).U8((byte)SharedTimers);
         for (int i = 0; i < SharedStates.Count; i++)
         {
-            var lw = new LoginWriter();
-            InstanceProtocol.CompactInt(lw, SharedStates[i]);
-            foreach (byte b in lw.ToArray()) w.U8(b);
+            w.CompactI(SharedStates[i]);
             w.U8((byte)(Overridden.Contains(i) ? 0x02 : 0));
         }
         for (int i = 0; i < SharedTimers; i++)
@@ -2099,22 +2220,73 @@ public sealed class BlobWriter
 
     public BlobWriter U8(byte v) { _b.Add(v); return this; }
     public BlobWriter U16(ushort v) { _b.Add((byte)v); _b.Add((byte)(v >> 8)); return this; }
-    public BlobWriter U32(uint v) { U16((ushort)v); return U16((ushort)(v >> 16)); }
+    public BlobWriter U32(uint v)
+    {
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + 4);
+        BinaryPrimitives.WriteUInt32LittleEndian(CollectionsMarshal.AsSpan(_b).Slice(start, 4), v);
+        return this;
+    }
     public BlobWriter I32(int v) => U32((uint)v);
     public BlobWriter F32(float v) => U32(BitConverter.SingleToUInt32Bits(v));
-    public BlobWriter Zeros(int n) { for (int i = 0; i < n; i++) _b.Add(0); return this; }
-    public BlobWriter Bytes(ReadOnlySpan<byte> v) { foreach (byte x in v) _b.Add(x); return this; }
+    public BlobWriter Zeros(int n)
+    {
+        if (n <= 0) return this;
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + n);
+        CollectionsMarshal.AsSpan(_b).Slice(start, n).Clear();
+        return this;
+    }
+    public BlobWriter Bytes(ReadOnlySpan<byte> v)
+    {
+        if (v.IsEmpty) return this;
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, start + v.Length);
+        v.CopyTo(CollectionsMarshal.AsSpan(_b).Slice(start, v.Length));
+        return this;
+    }
     /// <summary>u32 UTF-16 unit count, then the units (0x140e27600).</summary>
-    public BlobWriter WStr32(string s) { U32((uint)s.Length); foreach (byte x in Encoding.Unicode.GetBytes(s)) _b.Add(x); return this; }
-    /// <summary>Unsigned compact int (stat keys and counts, 0x141e655b0), InstanceProtocol.CompactUInt.</summary>
-    public BlobWriter CompactU(uint v) { var lw = new LoginWriter(); InstanceProtocol.CompactUInt(lw, v); _b.AddRange(lw.ToArray()); return this; }
-    /// <summary>Signed compact int (stat values, 0x141e4c7e0), InstanceProtocol.CompactInt.</summary>
-    public BlobWriter CompactI(int v) { var lw = new LoginWriter(); InstanceProtocol.CompactInt(lw, v); _b.AddRange(lw.ToArray()); return this; }
+    public BlobWriter WStr32(string s)
+    {
+        U32((uint)s.Length);
+        if (s.Length == 0) return this;
+        int byteCount = checked(s.Length * 2);
+        int start = _b.Count;
+        CollectionsMarshal.SetCount(_b, checked(start + byteCount));
+        Encoding.Unicode.GetBytes(s.AsSpan(), CollectionsMarshal.AsSpan(_b).Slice(start, byteCount));
+        return this;
+    }
+    /// <summary>Unsigned compact int (stat keys and counts, 0x141e655b0), matching <see cref="InstanceProtocol.CompactUInt"/>.</summary>
+    public BlobWriter CompactU(uint v)
+    {
+        if (v < 0x80) { _b.Add((byte)v); return this; }
+        if (v < 0x4000) { _b.Add((byte)(0x80 | (v >> 8))); _b.Add((byte)v); return this; }
+        if (v < 0x200000) { _b.Add((byte)(0xc0 | (v >> 16))); _b.Add((byte)(v >> 8)); _b.Add((byte)v); return this; }
+        if (v < 0x10000000) { _b.Add((byte)(0xe0 | (v >> 24))); _b.Add((byte)(v >> 16)); _b.Add((byte)(v >> 8)); _b.Add((byte)v); return this; }
+        _b.Add(0xf0); _b.Add((byte)(v >> 24)); _b.Add((byte)(v >> 16)); _b.Add((byte)(v >> 8)); _b.Add((byte)v);
+        return this;
+    }
+    /// <summary>Signed compact int (stat values, 0x141e4c7e0), matching <see cref="InstanceProtocol.CompactInt"/>.</summary>
+    public BlobWriter CompactI(int v)
+    {
+        uint u = (uint)v;
+        if (v >= -0x40 && v < 0x40) { _b.Add((byte)(u & 0x7f)); return this; }
+        if (v >= -0x2000 && v < 0x2000) { _b.Add((byte)(((u >> 8) & 0x3f) | 0x80)); _b.Add((byte)u); return this; }
+        if (v >= -0x100000 && v < 0x100000) { _b.Add((byte)(((u >> 16) & 0x1f) | 0xc0)); _b.Add((byte)(u >> 8)); _b.Add((byte)u); return this; }
+        if (v >= -0x4000000 && v < 0x4000000) { _b.Add((byte)(((u >> 24) & 0x0f) | 0xe0)); _b.Add((byte)(u >> 16)); _b.Add((byte)(u >> 8)); _b.Add((byte)u); return this; }
+        _b.Add(0xf0); _b.Add((byte)(u >> 24)); _b.Add((byte)(u >> 16)); _b.Add((byte)(u >> 8)); _b.Add((byte)u);
+        return this;
+    }
     /// <summary>Compact count, then (compact key, compact value) pairs: a stats list (0x1424d65c0 per pair).</summary>
     public BlobWriter Stats(IReadOnlyList<(uint Key, int Value)>? stats)
     {
-        CompactU((uint)(stats?.Count ?? 0));
-        foreach (var (k, v) in stats ?? []) CompactU(k).CompactI(v);
+        int count = stats?.Count ?? 0;
+        CompactU((uint)count);
+        for (int i = 0; i < count; i++)
+        {
+            var (k, v) = stats![i];
+            CompactU(k).CompactI(v);
+        }
         return this;
     }
 }
@@ -2182,6 +2354,27 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
     /// Affliction's Wildwood specialisations and the 3.29 Bloodline classes, 0 = none.</summary>
     public byte Descendancy { get; init; }
 
+    /// <summary>Byte length of the Player component's hideout-unlock bitset (+0x1e8, 66 bits used: 0..65).</summary>
+    public const int HideoutUnlockByteLength = 9;
+
+    /// <summary>Highest bit index stored in the Player component's hideout-unlock bitset (+0x1e8; 66 is the always-unlocked sentinel).</summary>
+    public const int MaxHideoutUnlockBit = 65;
+
+    /// <summary>The 9-byte hideout-unlock bitset written at Player +0x1e8 (shared by <c>HideoutNPCs.NPCMasterKey</c>
+    /// and <c>FixedHideoutDoodadTypes.__col4</c>). Null writes 9 zero bytes (preserving default byte assertions).</summary>
+    public IReadOnlyCollection<int>? HideoutUnlockBits { get; init; }
+
+    /// <summary>Packs 0-based hideout-unlock bit indices (0..65) into the 9-byte Player +0x1e8 wire buffer.</summary>
+    public static byte[] PackHideoutUnlockBits(IEnumerable<int>? bits)
+    {
+        var buf = new byte[HideoutUnlockByteLength];
+        if (bits is null) return buf;
+        foreach (int bit in bits)
+            if ((uint)bit <= MaxHideoutUnlockBit)
+                buf[bit >> 3] |= (byte)(1 << (bit & 7));
+        return buf;
+    }
+
     /// <summary>The player's item-allocation key (Player +0x188): a WorldItem whose owner u32 equals it is allocated to
     /// this player, and the ground label (0x140c998a0) colours others' allocated items while their timer runs. 0 = none.</summary>
     public uint AllocationKey { get; init; }
@@ -2245,8 +2438,11 @@ public sealed record PlayerObject(string Name, byte ClassIndex, int GridX, int G
         // The league quest flags (+0x1d0, same layout; WorldAreas __col60 values − 1): bit = id − 1 of the client's built-in
         // name table (0x142fcb390), e.g. UnlockedMapDevice 350 → bit 349, which the map device's Targetable requires (21-hideouts.md §1).
         WriteFlagSet(w, LeagueQuestFlags);
+        if (HideoutUnlockBits is { Count: > 0 } unlockBits)
+            foreach (byte b in PackHideoutUnlockBits(unlockBits)) w.U8(b);
+        else
+            w.Zeros(HideoutUnlockByteLength); // raw +0x1e8
         w
-         .Zeros(9)           // raw +0x1e8
          .U16(Hideout).U16(Hideout2)   // Hideouts.dat keys (HASH16; 0 finds no row): the character's hideout (21-hideouts.md §1)
          .U8((byte)(WashedUp ? 1 : 0)) // +0x1b1 (non-zero → "WashedUp" state)
          .U8(PantheonMajor)  // +0x1ae: the major Pantheon god, PantheonPanelLayout row + 1 (0 = none; campaign/pantheon.md §5)

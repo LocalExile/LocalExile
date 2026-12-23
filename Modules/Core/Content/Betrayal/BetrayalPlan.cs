@@ -112,13 +112,7 @@ public static class BetrayalPlan
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Betrayal row, as <see cref="LeagueChances"/> reads it for
     /// the rows it rolls.</summary>
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Betrayal", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Betrayal");
 
     public static int JobBit(Job job) => job is >= Job.Fortification and <= Job.Research ? 1 << ((int)job - 1) : 0;
 

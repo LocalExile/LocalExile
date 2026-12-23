@@ -64,8 +64,9 @@ public sealed partial class DelveModule
                 currentState.CompletionEffect = 0;
             }
             var startAt = inPlaceRail.Points[0];
-            await CreateCrawlerBody(modPlayer, currentState, startAt.X, startAt.Y,
+            await CreateCrawlerBody(module, modPlayer, currentState, startAt.X, startAt.Y,
                 new DelveJourney(inPlaceRail.Points, 0).Heading(0), robot: true);
+            if (!module.Lifetime.IsActive) return;
             try { await StartTrip(module, modPlayer, inPlaceAttempt, inPlaceRail, inPlace: true); }
             catch { await AbortTrip(module, modPlayer, inPlaceAttempt, "in-place route could not start"); throw; }
             return;
@@ -160,7 +161,7 @@ public sealed partial class DelveModule
         state.Blockers.Clear();
         var start = trip.At(0).At;
         state.CrawlerCell = start;
-        foreach (uint id in new[] { state.Crawler }.Concat(state.Attachments))
+        foreach (uint id in CrawlerObjects(state))
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, start.X, start.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), "Place Crawler at rail start");
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.Heading(0), locked: false), null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}");
@@ -169,12 +170,12 @@ public sealed partial class DelveModule
 
     // Leaving the wake radius does not defeat a defender.
     static bool DefenderAlive(GameArea area, uint id) =>
-        (area.Monsters.TryGetValue(id, out var monster) || area.DormantMonsters.TryGetValue(id, out monster))
+        (area.Monsters.TryGetValue(id, out var monster) || area.DormantRoster.TryGetValue(id, out monster))
         && monster.OriginallyHostile && !monster.Dead && monster.Life > 0;
 
     static void RetireEncounterMonster(GameArea area, InstanceState instance, uint id)
     {
-        if (area.Monsters.Remove(id, out var monster) || area.DormantMonsters.Remove(id, out monster))
+        if (area.Monsters.Remove(id, out var monster) || area.DormantRoster.Remove(id, out monster))
         {
             monster.Life = 0;
             monster.Dead = true;
@@ -482,8 +483,7 @@ public sealed partial class DelveModule
         if (!valid() || player.PlayerLife == 0 || trip.Completed || !trip.Finished
             || !trip.DestinationCleared(id => DefenderAlive(player.Area, id))) return;
         if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m.Finish(attempt.Plan.Id) : null)) return;
-        WorldOf(modPlayer).CharacterData.Change(DepthKey,
-            text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
+        RecordDeepestDepth(WorldOf(modPlayer), trip.Depth, CharacterName(player), player.Character.League);
         if (!trip.TryComplete(false)) return;
             // shortcut: exact tier factors are unpublished, replace these estimates when measured.
             double chamberFactor = attempt.Plan.DestinationFeature switch
@@ -510,9 +510,11 @@ public sealed partial class DelveModule
             await SpawnAzuriteShards(modPlayer, state, at, totalAzurite, valid);
         await EnsureDestinationLight(modPlayer, state, state.CrawlerCell);
 
-        await CreateCrawlerBody(modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
+        await CreateCrawlerBody(module, modPlayer, state, state.CrawlerCell.X, state.CrawlerCell.Y, trip.Heading(trip.Length), robot: true);
         await PlayCompletionEffect(modPlayer, state, state.CrawlerCell);
-        if (state.MineNodes.Where(n => n.Value.IsNode).OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y))).FirstOrDefault() is { Key: not 0 } nearest)
+        if (attempt.Plan.Reward && state.MineNodes.Where(n => n.Value.IsNode)
+            .OrderBy(n => DelveRailRoute.Distance(state.CrawlerCell, (n.Value.X, n.Value.Y)))
+            .FirstOrDefault() is { Key: not 0 } nearest)
             await global::Game.SendWorldRecord(player, nearest.Key,
                 InstanceEntities.StateMachineUpdate(nearest.Key, 8, new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
                 "0x02bc DelveNode encounter_complete=1", valid);

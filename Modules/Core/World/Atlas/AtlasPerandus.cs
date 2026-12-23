@@ -66,7 +66,7 @@ public static partial class AtlasAnomalies
             }
             catch (JsonException) { }
         }
-        var offers = RollOffer(player, false, AreaRng(player));
+        var offers = RollOffer(player, false, AreaRng(player), count: 3);
         if (offers.Count == 0 || ClientTables.Table("GoldPriceFromItemLevel").Row(OfferLevel - 1) is not { } curve
             || curve.Int("ItemLevel") != OfferLevel || curve.IntOrNull("__col1") is not int price || price <= 0) return null;
         var stock = new PerandusDeals((uint)price, [.. offers.Select(i => CharacterSaves.ToSaved(i, ItemsFor(player).Mods))]);
@@ -163,6 +163,7 @@ public static partial class AtlasAnomalies
         PerandusWindows.Remove(player);
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
+        await global::Game.SyncLeagueQuestFlagsFromStash(player, [flag]);
         await Send(player, InstanceInventories.RemoveInventory(PerandusTab, NpcShops.Manager), "0x00c1 end Cadiro offer");
         await SetQuestFlags(player, bytes[4] == 0 ? ["CadiroOfferSeen", "CadiroOfferAccepted"] : ["CadiroOfferSeen"]);
         await TransitionAnomalyDealerAsync(player, CadiroPath);

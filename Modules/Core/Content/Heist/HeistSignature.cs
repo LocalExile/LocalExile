@@ -111,14 +111,15 @@ static class HeistSignature
         var items = ItemsOf(p);
         var catalog = ItemsFor(p);
         PlayerInventories.Stacking? change = null;
+        var back = new List<Item> { CharacterSaves.FromSaved(record.Item, catalog) };
+        if (record.Markers > 0 && catalog.Find(HeistTables.HeistCoinPath) is { } coin)
+            for (int left = record.Markers, max = Math.Clamp((int)coin.MaxStack, 1, ushort.MaxValue); left > 0; left -= max)
+                back.Add(ItemCatalog.Create(coin) with { StackSize = (ushort)Math.Min(left, max) });
+        var backLimits = back.Select(item => PlayerInventories.ResolveStackLimits(item, ShapeOf)).ToArray();
         Saves.Atomically(() =>
         {
             if (Read(p)?.Token != record.Token) return;
-            var back = new List<Item> { CharacterSaves.FromSaved(record.Item, catalog) };
-            if (record.Markers > 0 && catalog.Find(HeistTables.HeistCoinPath) is { } coin)
-                for (int left = record.Markers, max = Math.Clamp((int)coin.MaxStack, 1, ushort.MaxValue); left > 0; left -= max)
-                    back.Add(ItemCatalog.Create(coin) with { StackSize = (ushort)Math.Min(left, max) });
-            if (items.TryReceive(back, ShapeOf) is not { } received) return;
+            if (items.TryReceive(back, ShapeOf, backLimits) is not { } received) return;
             if (!CharacterSaves.RemoveModuleData(CharacterName(p), Key))
                 throw new InvalidOperationException("Heist signature could not be cleared");
             Forget(p);

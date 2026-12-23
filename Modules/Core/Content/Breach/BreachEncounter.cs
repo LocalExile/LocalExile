@@ -45,7 +45,7 @@ internal sealed class BreachCheckpoint<T> where T : class
         }
     }
 
-    internal void Flush(InstanceState instance, string key, JsonSerializerOptions json, bool retire = false)
+    internal void Flush(InstanceState instance, string key, JsonSerializerOptions json, bool retire = false, Action<T>? normalize = null)
     {
         Action<T>[] changes;
         string? text;
@@ -62,6 +62,7 @@ internal sealed class BreachCheckpoint<T> where T : class
         }
         var copy = JsonSerializer.Deserialize<T>(text, json)!;
         foreach (var apply in changes) apply(copy);
+        normalize?.Invoke(copy);
         text = JsonSerializer.Serialize(copy, json);
         lock (this)
             if (version == revision && (retire || !retired)) instance.ContentState[key] = text;
@@ -511,8 +512,6 @@ public sealed class BreachEncounter
         if (!PlacesUnstable(player)) return "a campaign Hive area (the Hive defence runs instead of Unstable Breaches)";
         if (layout.Walkable is null) return "no walk map";
         var (count, roll) = Count(player, unchecked((uint)seed));
-        if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
-            (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
@@ -597,8 +596,8 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
-    const string CoastAreaId = "2_6_2";
+    /// <summary>The Act 6 Coast area id (<c>2_6_2</c>), where Ailith's first-encounter intro runs before the Monastery unlocks.</summary>
+    internal const string CoastAreaId = "2_6_2";
 
     const string DelveAreaId = "Delve_Main", DelveBreachRoom = "/encounter_major_breach.arm",
         DelveBreachSpot = "Metadata/Terrain/Leagues/Delve/Objects/EncounterControlObjects/BreachEncounterController";
@@ -628,12 +627,11 @@ public sealed class BreachEncounter
     /// (those run the Hive defence instead; the area tick still binds there).</summary>
     static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsRoomHive(player.Layout);
 
-    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
-    /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
+    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some.</summary>
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
         if (player.Instance is not { } instance || RulesetRow is not { } row || !PlacesUnstable(player)) return null;
-        return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
+        return Of(instance) is { Breaches.Count: > 0 }
             || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
     }
 
@@ -696,8 +694,6 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
-            if (player.Layout.Id == CoastAreaId)
-                await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
             // Every index gets a line, a finished Breach its closed one (its hand stays in state 4): the reader
             // (0x141686ef0) sizes its slots to the highest index and leaves the others null, and the HUD getter
             // (0x141686d90) reads each slot without a null check, so a gap (re-entering after Breach 3 of 0..5 closed)
@@ -782,7 +778,8 @@ public sealed class BreachEncounter
             target.CreditedDeaths = credited;
         });
 
-        // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas).
+        // Award Hiveblood on every Breach monster kill (scaled by rarity + Atlas). Wombgifts come from completing
+        // the encounter (stabilised payout), not from individual kills.
         int baseBlood = rarity switch
         {
             MonsterRarity.Unique => 45,
@@ -791,22 +788,33 @@ public sealed class BreachEncounter
             _ => 2,
         };
         await GiveHiveblood(player, atlas.ScaleHiveblood(player, baseBlood, enragedBonus: breach.State == Enraged));
+    }
 
-        // Wombgift chance on Magic/Rare/Unique kills
-        double giftChance = rarity switch
+    /// <summary>Keeps a Wombgift rolled during an Unstable Breach with the Breach's held loot, so it falls only when
+    /// the Breach ends; false when the Breach is not active (already closed) and the drop falls where it is.</summary>
+    internal bool TryHoldWombgift(Player player, Breach breach, Item gift)
+    {
+        if (ItemsFor(player).ByHash(gift.TypeHash) is not { } type) return false;
+        if (player.Instance is not { } instance || Of(instance) is not { } encounter) return false;
+        lock (breach.HeldLoot)
         {
-            MonsterRarity.Unique => 0.55,
-            MonsterRarity.Rare => 0.18,
-            MonsterRarity.Magic => 0.03,
-            _ => 0.004,
-        } * atlas.WombgiftChanceFactor(enragedBonus: breach.State == Enraged);
-        var rng = AreaRng(player);
-        if (rng.NextDouble() < Math.Min(0.95, giftChance))
-        {
-            string baseId = atlas.RollWombgiftBaseId(player, rng);
-            if (MakeWombgift(player, baseId, AreaLevel(player), rng) is { } gift)
-                await DropGroundItem(player, at, gift, "Unstable Breach kill Wombgift");
+            if (unloaded || breach.Gone || breach.State == Inactive) return false;
+            breach.HeldLoot.Add(new ItemDrops.Drop(gift, type));
+            if (!PublishLoot(encounter, breach))
+            {
+                breach.HeldLoot.RemoveAt(breach.HeldLoot.Count - 1);
+                return false;
+            }
         }
+        return true;
+    }
+
+    /// <summary>Holds a Wombgift for the active Unstable Breach that owns <paramref name="ownerId"/>, if any.</summary>
+    internal bool TryHoldWombgift(Player player, uint ownerId, Item gift)
+    {
+        if (player.Instance is not { } instance || Of(instance) is not { } encounter
+            || !encounter.OwnedMonsters.TryGetValue(ownerId, out var breach)) return false;
+        return TryHoldWombgift(player, breach, gift);
     }
 
     /// <summary>Applies Atlas Breach loot modifiers to Breach wave monsters.</summary>
@@ -992,7 +1000,8 @@ public sealed class BreachEncounter
                 int dropLevel = AreaLevel(player);
                 var dropCell = (chest.X, chest.Y);
                 bool isLarge = chest.IsLarge;
-                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, isLarge: isLarge);
+                var placed = await PlaceBreachChestRewards(player, dropCell, dropLevel, atlas, rng, brokenSpawners: 0,
+                    isLarge: isLarge, isFortress: false, holdWombgift: gift => TryHoldWombgift(player, ownerBreach, gift));
                 if (placed.Count > 0)
                     await ChestAnimations.DropAfterOpen(player, ChestAnimations.ChestDropDelaySeconds,
                         viewer => PresentBreachChestRewards(viewer, placed));
@@ -1299,7 +1308,7 @@ public sealed class BreachEncounter
             var at = EnrageRareSpot(layout, reach, breach, angle, used);
             used.Add(at);
             uint id = await SpawnMonster(runner, Marked(variety), level, MonsterRarity.Rare, at.X, at.Y,
-                alone: false, extraMods: extra);
+                alone: false, extraMods: extra, bulk: true);
             if (id == 0) continue;
             breach.Monsters.Add(id);
             breach.Uncredited.Add(id);
@@ -1307,7 +1316,7 @@ public sealed class BreachEncounter
             encounter.AllMonsterIds.TryAdd(id, 0);
             encounter.OwnedMonsters[id] = breach;
             if (runner.Area.Monsters.TryGetValue(id, out var monster)
-                || runner.Area.DormantMonsters.TryGetValue(id, out monster))
+                || runner.Area.DormantRoster.TryGetValue(id, out monster))
                 monster.SummonerId = breach.Initiator;
         }
     }
@@ -1388,7 +1397,8 @@ public sealed class BreachEncounter
             // One member's failed payout (a peer disconnecting) does not cost the others theirs.
             try
             {
-                await BreachHub.UnlockMonasteryForAsync(member);
+                if (runner.Layout.Id != CoastAreaId)
+                    await BreachHub.UnlockMonasteryForAsync(member);
                 await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood, enragedBonus: stabilised));
                 if (stabilised)
                 {
@@ -1397,8 +1407,8 @@ public sealed class BreachEncounter
                     int drops = bonusChance >= 1.0 ? 1 + (rng.NextDouble() < bonusChance - 1.0 ? 1 : 0) : (rng.NextDouble() < bonusChance ? 1 : 0);
                     for (int d = 0; d < drops; d++)
                     {
-                        string giftId = atlas.RollWombgiftBaseId(member, rng);
-                        if (MakeWombgift(member, giftId, level, rng) is { } gift)
+                        string? giftId = atlas.RollWombgiftBaseId(member, level, rng);
+                        if (giftId is not null && MakeWombgift(member, giftId, level, rng) is { } gift)
                             await DropGroundItem(member, member.Walk.Position(AreaTime(member)), gift, "Stabilised Breach Wombgift");
                     }
                     if (BreachHub.TryRollBodyPart(member, level, rng, BreachHub.BodyPartSource.Unstable) is { } bodyPart)
@@ -1422,7 +1432,7 @@ public sealed class BreachEncounter
     /// or dormant).</summary>
     internal static int Alive(Player runner, List<uint> ids) =>
         ids.Count(id =>
-            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
+            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantRoster.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
 
     static bool Touches(Player player, Breach breach)
     {
@@ -1660,7 +1670,7 @@ public sealed class BreachEncounter
                 bool dormant = false;
                 if (!area.Monsters.TryGetValue(id, out var monster))
                 {
-                    if (!area.DormantMonsters.TryGetValue(id, out monster)) continue;
+                    if (!area.DormantRoster.TryGetValue(id, out monster)) continue;
                     dormant = true;
                 }
                 if (monster.Dead || monster.Life == 0) continue;
@@ -1668,7 +1678,7 @@ public sealed class BreachEncounter
                 monster.Dead = true;
                 monster.Aggro = false;
                 monster.ActionGeneration++;
-                if (dormant) area.DormantMonsters.Remove(id);
+                if (dormant) area.DormantRoster.Remove(id);
                 else area.Monsters.Remove(id);
                 runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
                 try { await SendWorldRemoval(runner, id, $"0x02bd Breach {breach.Index} wave monster 0x{id:x} removed"); }

@@ -265,6 +265,14 @@ values (Fireball accepts 0 through 27 and Spark 0 through 19 even when names are
 Even without names, negative indices require both a known signed cosmetic and a matching gem link.
 Shipped limits and reserved slots still apply. Vaal Ground Slam slot 8 and Sunder slots 2–4 are unused and fall back
 to safe art from either source.
+Poisonous Concoction reaches its own art family through `skill_behaviour_variation` (stat key 6433).
+`ActionProjectile`'s candidate builder reads it through virtual +0x310: with 0 it returns the Explosive Concoction
+family `igniting_flask`, whose only shipped variant is Default. Sending the Alchemist effect's 2 then logged
+`GetArtVariationItemInternal failed ... (igniting_flask:2, )` and
+`ActionProjectile::GetProjectileNameRow failed ... skill type id: 7410` (live 2026-12-20; 7410 is the
+`ActionTypes` `ThrowFlaskPoison` HASH16). The server sends `GrantedEffects.SkillID` (PoisonousConcoction 1,
+of Bouncing 2) as `skill_behaviour_variation`; with 1 the client selects the `poisonous_concoction` family and the
+worn effect's `skill_art_variation` 2 finds its Alchemist rows.
 The range is shared by named rows that use `skill_art_variation` or omit the stat (Firestorm and its lite art).
 Valid `GrantedEffect` and `ActiveSkill` links still constrain the range when another member of the array is invalid.
 Positional lists such as `ProjectileArt` are rejected as a whole to preserve slot numbering.

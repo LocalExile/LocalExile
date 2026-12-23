@@ -173,7 +173,7 @@ public sealed partial class BetrayalEncounter
                     if (run.Current >= BetrayalRun.Stage.Defeated)
                     {
                         body.ScriptHeld = true; body.Aggro = false; body.BusyUntil = double.PositiveInfinity;
-                        body.TemporaryAllyUntil = double.PositiveInfinity;
+                        body.SetTemporaryAllyUntil(double.PositiveInfinity);
                         body.LifePhases!.Begin(body.Life, body.MaxLife);
                     }
                 }
@@ -479,9 +479,7 @@ public sealed partial class BetrayalEncounter
                 : [ready ? "JunMission-SafehouseDefeated" : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
         }
-        bool campaign = MapRunOf(player) == null;
         if (complete) await Investigation.MarkField(player, plan.Job);
-        if (campaign) return;
         string suffix = plan.Job switch
         {
             Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
@@ -496,7 +494,17 @@ public sealed partial class BetrayalEncounter
         if (complete) flags.AddRange(["JunMission-Completed" + suffix, "JunMission-FinishedAllEncounters"]);
         flags.RemoveAll(f => ClientHasQuestFlag(player, f));
         if (flags.Count > 0) await SetQuestFlags(player, flags);
+        ushort junRow = JunWildNpcRow();
+        if (junRow != 0)
+        {
+            if (complete)
+                await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-FinishedAllEncounters", "BetrayalMissionComplete");
+            else
+                await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-Received", "BetrayalMissionReceived");
+        }
     }
+
+    static ushort JunWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Betrayal/BetrayalNinjaCop");
 
     // ---- the tick ------------------------------------------------------------------------------------------------
 
@@ -939,7 +947,7 @@ public sealed partial class BetrayalEncounter
             // multiplayer. Hostile is init-only, so TemporaryAllyUntil is the runtime lever; it is not a conversion
             // (nothing drives it: the AI pass already skips it while the kneel gate holds, and no minion attack is
             // ever queued for a non-minion). Invulnerable already holds through the kneel gate (LifePhases.Active).
-            body.TemporaryAllyUntil = double.PositiveInfinity;
+            body.SetTemporaryAllyUntil(double.PositiveInfinity);
         }
         if (plan.Member.Id == "Elreon")
             EndElreonSummons(player, run.Member);
@@ -1207,11 +1215,15 @@ public sealed partial class BetrayalEncounter
     sealed record Pending(uint ChoiceId, BetrayalBoard.Offer Offer);
     static string OfferKey(Player player) => "Betrayal.choice." + player.Id;
 
-    internal Task CancelInteractions(Player player)
+    internal async Task CancelInteractions(Player player)
     {
         player.Instance?.ContentState.TryRemove(OfferKey(player), out _);
         BetrayalReceipts.Forget(player);
-        return player.Layout.Id == MastermindArea ? ClearRitual(player) : Task.CompletedTask;
+        ushort junRow = JunWildNpcRow();
+        if (junRow != 0)
+            await MissionTrackers.ClearTracker(player, junRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Betrayal mission tracker");
+        if (player.Layout.Id == MastermindArea) await ClearRitual(player);
     }
 
     /// <summary>Walk up to the MakeChoice. Only the owner's reply, never the walk, commits a choice.</summary>

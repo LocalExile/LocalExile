@@ -17,19 +17,27 @@ public static partial class Game
         bool ActiveBlood, ushort BloodBuff, int ManaReserved, int LifeReserved,
         bool CanRestore, bool Town, bool Dirty, int Restricted, bool DisabledSpells, uint DivinationBuff)
     {
-        public static AuraReconcileInputs Capture(Player player)
+        internal IReadOnlyDictionary<uint, int>? RawRef;
+
+        public static AuraReconcileInputs Capture(Player player, AuraReconcileInputs? previous = null)
         {
-            var sources = new Dictionary<uint, int>(RawStatSourceValues(player));
+            var raw = RawStatSourceValues(player);
+            var sources = previous is not null && ReferenceEquals(previous.RawRef, raw)
+                ? previous.Sources
+                : new Dictionary<uint, int>(raw);
             var saved = CharacterSaves.Remembered(CharacterName(player));
             return new(player.StatSourcesCache, ItemsFor(player), SkillsFor(player), player.Pools, sources,
-                ReservationEquipment.Of(player), [.. player.Auras.Values],
-                [.. saved.Auras], saved.Stance, saved.PetrifiedBlood, player.Stance,
+                ReservationEquipment.Of(player), player.Auras.Count == 0 ? [] : [.. player.Auras.Values],
+                saved.Auras.Count == 0 ? [] : [.. saved.Auras], saved.Stance, saved.PetrifiedBlood, player.Stance,
                 player.PetrifiedBlood.Active, player.PetrifiedBlood.Buff,
                 PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, false),
                 PlacedSkills.Reserved(player.Pools, player.Placed.All.Values, true),
                 !player.Closed && !player.LeavingArea && !player.RageRetired && player.PlayerLife > 0,
-                InTown(player), player.AuraStatsDirty, OwnAuraRestrictionValue(player, new(sources)), SpellsDisabled(player, sources),
-                ActiveDivinationBuffKey(player));
+                InTown(player), player.AuraStatsDirty, OwnAuraRestrictionValue(player, (IReadOnlyDictionary<uint, int>)sources), SpellsDisabled(player, sources),
+                ActiveDivinationBuffKey(player))
+            {
+                RawRef = raw,
+            };
         }
 
         public bool Matches(AuraReconcileInputs b) => ReferenceEquals(ItemSources, b.ItemSources)
@@ -39,7 +47,7 @@ public static partial class Game
             && SavedStance == b.SavedStance && SavedBlood == b.SavedBlood && Stance == b.Stance
             && ActiveBlood == b.ActiveBlood && BloodBuff == b.BloodBuff
             && ManaReserved == b.ManaReserved && LifeReserved == b.LifeReserved
-            && SameInOrder(Sources, b.Sources)
+            && (ReferenceEquals(Sources, b.Sources) || SameInOrder(Sources, b.Sources))
             && Remembered.AsSpan().SequenceEqual(b.Remembered) && Auras.AsSpan().SequenceEqual(b.Auras)
             && Equipment == b.Equipment;
     }
@@ -140,12 +148,22 @@ public static partial class Game
     }
 
     // Raw caster sources only: never CharacterPlayerStats, PlayerSkills, aura bonuses or PoolsFor.
-    public static int OwnAuraRestrictionValue(Player player, Dictionary<uint, int>? sources = null)
+    public static int OwnAuraRestrictionValue(Player player, Dictionary<uint, int>? sources = null) =>
+        OwnAuraRestrictionValue(player, (IReadOnlyDictionary<uint, int>?)sources);
+
+    internal static int OwnAuraRestrictionValue(Player player, IReadOnlyDictionary<uint, int>? sources)
     {
         sources ??= CharacterStatSources(player).Stats;
-        AddItemUtilityFlaskRawStats(new PlainStatMap(sources),
-            player.UtilityFlaskEffects.Stats().Concat(player.FlaskGrounds.PlayerStats()), Stats);
-        return OwnAuraRestriction.Value(sources);
+        if (OwnAuraRestriction.Value(sources) != 0) return 1;
+        if (!player.UtilityFlaskEffects.Any && !player.FlaskGrounds.Consecrated)
+            return 0;
+        foreach (var (key, value) in player.UtilityFlaskEffects.Stats())
+            if (value != 0 && (key == OwnAuraRestriction.BaseDisabled || key == OwnAuraRestriction.HeraldOfDoom))
+                return 1;
+        foreach (var (key, value) in player.FlaskGrounds.PlayerStats())
+            if (value != 0 && (key == OwnAuraRestriction.BaseDisabled || key == OwnAuraRestriction.HeraldOfDoom))
+                return 1;
+        return 0;
     }
 
     static (string Family, uint Key)[] SublimeRestrictions = default!;
@@ -162,8 +180,11 @@ public static partial class Game
     static bool SublimeDisables(Player player, int effect, IReadOnlyDictionary<uint, int> sources)
     {
         string family = AuraCatalog.Family(SkillsFor(player).EffectId(effect) ?? "");
-        return SublimeRestrictions.Any(rule => rule.Family != family &&
-            sources.GetValueOrDefault(rule.Key) != 0);
+        var rules = SublimeRestrictions;
+        for (int i = 0; i < rules.Length; i++)
+            if (rules[i].Family != family && sources.GetValueOrDefault(rules[i].Key) != 0)
+                return true;
+        return false;
     }
 
     // your_spells_are_disabled (Devout of Gruthkul) from the same raw caster sources.
@@ -243,8 +264,9 @@ public static partial class Game
         cache.Building = true;
         try
         {
-            var raw = player.Auras.Count > 0 || HasCraftedAspectReservations(player)
-                ? new Dictionary<uint, int>(RawStatSourceValues(player)) : new Dictionary<uint, int>();
+            var rawRef = player.Auras.Count > 0 || HasCraftedAspectReservations(player)
+                ? RawStatSourceValues(player) : null;
+            var raw = rawRef is not null ? new Dictionary<uint, int>(rawRef) : new Dictionary<uint, int>();
             bool changed = CatAspectReconcileLocked(player, AreaTime(player), raw);
             changed |= IntimidatingCryPoolsChangedLocked(player);
             changed |= AvianReconcileLocked(player, AreaTime(player), raw);
@@ -254,7 +276,7 @@ public static partial class Game
             changed |= MadnessReconcileLocked(player, AreaTime(player));
             changed |= SuspendRestrictedOwnAuras(player, raw);
             changed |= RepriceCraftedAspectReservations(player, raw);
-            changed |= RepriceOwnAuras(player, out bool poolsRebuilt);
+            changed |= RepriceOwnAuras(player, changed ? null : raw, out bool poolsRebuilt);
             if (changed)
             {
                 if (!poolsRebuilt) player.Pools = PoolsFor(player, player.Pools.Level);
@@ -310,12 +332,15 @@ public static partial class Game
     sealed class AuraPriceCache { public AuraPriceInputs? Last; }
     static readonly Store<Player, AuraPriceCache> AuraPrices = new();
 
-    static bool RepriceOwnAuras(Player player, out bool poolsRebuilt)
+    static bool RepriceOwnAuras(Player player, out bool poolsRebuilt) =>
+        RepriceOwnAuras(player, null, out poolsRebuilt);
+
+    static bool RepriceOwnAuras(Player player, Dictionary<uint, int>? rawOverride, out bool poolsRebuilt)
     {
         poolsRebuilt = false;
         if (player.Auras.Count == 0) return false;
         var input = new AuraPriceInputs(player.StatSourcesCache, player.Pools, player.Stance,
-            [.. player.Auras.Values], new Dictionary<uint, int>(RawStatSourceValues(player)), ReservationEquipment.Of(player));
+            [.. player.Auras.Values], rawOverride ?? new Dictionary<uint, int>(RawStatSourceValues(player)), ReservationEquipment.Of(player));
         var cache = AuraPrices.GetOrCreateValue(player);
         if (cache.Last is { } old && ReferenceEquals(old.Qualified, input.Qualified)
             && old.Pools == input.Pools && old.Stance == input.Stance
@@ -341,7 +366,7 @@ public static partial class Game
                     CharacterSaves.SetAuraActive(CharacterName(player), aura.EffectId, false);
                 changed = true; continue;
             }
-            var reservation = SupportedReservationCost(player, aura.SkillId);
+            var reservation = SupportedReservationCost(player, aura.SkillId, gem, input.Raw);
             if (reservation is null)
             {
                 // A support/source that no longer supplies the reservation cannot remain active.
@@ -351,8 +376,8 @@ public static partial class Game
                 changed = true;
                 continue;
             }
-            var support = AuraSupport(player, aura.SkillId);
-            var context = ReservationContext(player, aura.SkillId, input.Raw);
+            var support = AuraSupport(gem);
+            var context = ReservationContext(player, aura.SkillId, gem, input.Raw);
             string? stance = StanceCatalog.IsStance(aura.EffectId)
                 ? StanceCatalog.SelectionOf(aura, player.Stance) : null;
             var repriced = aura with
@@ -433,8 +458,8 @@ public static partial class Game
         // Raw sources remain live (charges, flasks, temporary buffs and their expiry included).
         // Cache only the lifecycle decision after comparing its complete effective inputs. A full
         // replay bypasses it; module reload discards these connection-weak entries automatically.
-        var inputs = AuraReconcileInputs.Capture(player);
         var cached = AuraReconcileCaches.GetOrCreateValue(player);
+        var inputs = AuraReconcileInputs.Capture(player, cached.Inputs);
         if (!validateSkills && cached.Inputs is { } previous && previous.Matches(inputs)) return;
         // Each aura's own named effect term, re-stamped from the caster's raw sources whenever they change:
         // the reconcile already holds the fresh sources (inputs), so this adds no new stat read, and the
@@ -445,6 +470,11 @@ public static partial class Game
         // and minions it reaches learn them (AuraCatalog.Aura's Commander* fields). The reconcile cache
         // compares Sources, so allocating or removing the node re-runs this loop.
         RestampOwnAurasLocked(player, inputs.Sources);
+        // Mark the Auras step on every reconcile that gets here, not only when the re-stamp in RestampOwnAurasLocked
+        // found a change: a charge move can flip the gated per-aura effect and RepriceOwnAuras may already have stamped
+        // the record, so the re-stamp sees no difference and raises no mark. Marking here makes the graph re-run the
+        // Auras rule and read the stamped record; WithOwnAuraRecords then publishes the changed number.
+        Game.MarkPlayerStats(player, PlayerStatStep.Auras);
         if (inputs.Sources.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0)
         {
             var extraHeralds = player.Auras.Values.Where(a => a.IsHerald).OrderBy(a => a.SkillId).Skip(1).ToArray();

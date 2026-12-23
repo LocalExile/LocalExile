@@ -82,6 +82,47 @@ sealed partial class ItemEffectRules
             ChargeEvent.SkillUse => SkillUse,
             _ => [],
         };
+
+        /// <summary>Returns the active charge rules for <paramref name="e"/>, adding any skill-stat-only rules whose
+        /// stat is non-zero in <paramref name="skill"/> in exact rule order. Returns <see cref="For"/> directly with
+        /// zero allocation when <paramref name="skill"/> carries no extra charge rule stats.</summary>
+        internal IReadOnlyList<ChargeGains.Rule> ForWithSkill(ChargeEvent e, Func<uint, int> skill, List<ChargeGains.Rule> scratch)
+        {
+            var active = For(e);
+            var all = Rules.PlayerCharges(e);
+            if (active.Length == all.Length) return active;
+            bool anyExtra = false;
+            int activeIdx = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i];
+                if (activeIdx < active.Length && ReferenceEquals(active[activeIdx], r))
+                {
+                    activeIdx++;
+                    continue;
+                }
+                if (skill(r.Stat) != 0)
+                {
+                    anyExtra = true;
+                    break;
+                }
+            }
+            if (!anyExtra) return active;
+            scratch.Clear();
+            activeIdx = 0;
+            for (int i = 0; i < all.Length; i++)
+            {
+                var r = all[i];
+                if (activeIdx < active.Length && ReferenceEquals(active[activeIdx], r))
+                {
+                    scratch.Add(r);
+                    activeIdx++;
+                }
+                else if (skill(r.Stat) != 0)
+                    scratch.Add(r);
+            }
+            return scratch;
+        }
     }
 
     sealed class ChargeRuleLists
@@ -437,7 +478,8 @@ sealed partial class ItemEffectRules
 public static partial class Game
 {
     sealed record ItemMarkSource(ushort Skill, WornGrantedSkills.Grant Grant, ItemEffectRules.MarkRule Rule);
-    sealed record ItemMarks(PlayerInventories Items, long Changes, LeagueRuntime League, ItemEffectRules Rules, ItemMarkSource[] Sources);
+    sealed record ItemMarks(PlayerInventories Items, long Changes, IReadOnlySet<uint>? Inactive, long HooksRevision,
+        long ExecutableRevision, EnergyBladeState? Blade, LeagueRuntime League, ItemEffectRules Rules, ItemMarkSource[] Sources);
     static readonly RuleTable<Player, ItemMarks> ItemMarksByPlayer = new();
     static readonly RuleTable<Player, ItemEffectRules.ActorActiveRules> PlayerActiveEffectRules = new();
 
@@ -457,8 +499,15 @@ public static partial class Game
     {
         var items = ItemsOf(player);
         var league = LeagueFor(player);
+        // Read before the build: a change that lands during it is seen by the next hit.
+        long changes = items.Changes, hooks = GameHooks.SkillHooksRevision,
+            executable = GameEvents.GrantedSkillExecutable.Revision;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        var blade = CurrentEnergyBlade(player); // Hides the skills its weapon grants.
         if (ItemMarksByPlayer.TryGetValue(player, out var known) && ReferenceEquals(items, known.Items)
-            && items.Changes == known.Changes && ReferenceEquals(league, known.League) && rules == known.Rules)
+            && changes == known.Changes && hooks == known.HooksRevision && executable == known.ExecutableRevision
+            && SameInactiveItems(known.Inactive, inactive)
+            && ReferenceEquals(blade, known.Blade) && ReferenceEquals(league, known.League) && rules == known.Rules)
             return known.Sources;
         var skills = SkillsFor(player);
         ItemMarkSource[] sources = [];
@@ -471,7 +520,7 @@ public static partial class Game
                         equipped.Add(new(source.Id, grant, rule));
             sources = [.. equipped];
         }
-        ItemMarksByPlayer.AddOrUpdate(player, new(items, items.Changes, league, rules, sources));
+        ItemMarksByPlayer.AddOrUpdate(player, new(items, changes, inactive, hooks, executable, blade, league, rules, sources));
         return sources;
     }
 

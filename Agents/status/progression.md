@@ -33,6 +33,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Passive tree jewel sockets, percentage attribute mods, The Adorned and Split Personality's allocated paths,
   including nested clusters (tree art check pending).
   Docs: [15](../docs/protocol/15-progression.md) §2a, [unique jewels](../docs/game/unique-jewels.md).
+  Local mod support: the PassiveJewels1 (inventory 23) width follows appended `PassiveJewelSlots` rows (up to 255),
+  and `PassiveTree` reads `PassiveJewelSlots` from `client.db`.
 - Cluster jewels: a new one has its theme, passive count and sockets, its small passives grant the theme and its
   notables roll for it; the seven single-keystone smalls' keystones, nesting (including smaller clusters in larger
   sockets), unidentified/empty-jewel refusal, block bases, refund-point sync, Refund Subtree on removal (a refund
@@ -41,6 +43,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   or its gold, and a socket holding a jewel is refused (not checked live).
   Small-passive stats and notable IDs with punctuation are recognized.
   A jewel nested in another cluster jewel keeps its passives on relog.
+  A medium cluster jewel in an outer large socket opens its small socket for ordinary and small cluster jewels.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
   Divine Orbs reroll Brutal Restraint's seed and conqueror while retaining the Maraketh tree.
@@ -58,6 +61,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   conditional jewels are listed in the unique-jewels catalogue. Docs: [unique jewels](../docs/game/unique-jewels.md).
 - Ordinary ascendancy selection, point awards, allocations, paid refunds (refund points or gold) and saves; changing
   class at the Altar once no main ascendancy node is allocated.
+  Classless rows from merged client data do not appear as character ascendancy choices.
   Docs: [ascendancies](../docs/game/ascendancies.md).
 - Phrecia ascendancy selection through the native Labyrinth selector in a league listing the mod: its names, art and
   combined passive graph are presented before the choice, C→S 0x39 saves the Phrecia identity, and tree, points and
@@ -78,6 +82,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Gambler. Docs: [Gambler](../docs/game/gambler.md).
 
 ## Partly working
+
+- League unlocks sync Player +0x1e8, AwardDisplay (0x01d5), and 0x0018 book/remaining notices (live check pending).
 
 - Missing passive nodes refund on load when both graph and table agree. Incomplete Atlas presets stay protected.
 
@@ -125,7 +131,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (up to 4 distinct anoints), Cowl helmets (2), and `local_can_be_anointed` items (`mod_granted_passive_hash*`,
   deduplicated against allocated tree nodes and reflecting tattooed notables), plus oil crafting for Amulets/Blight
   Uniques, Rings, and Blighted/Blight-ravaged Maps via Cassia's window (`0x7b` kind `0x28`, `0x00f4`, `0x026b`) and
-  the Blight stash tab (`0x026b`), including Tainted and Reflective Oils.
+  the Blight stash tab (`0x026b`), including Tainted and Reflective Oils
+  (a Mirrored item that is also Corrupted is refused).
 - Behemoth through the `phreciaascendancies` mod. Docs: [Behemoth](../docs/game/behemoth.md).
 - Whisperer through the same mod. Docs: [Whisperer](../docs/game/whisperer.md).
 - Scavenger's Soul Taker node and the unique Soul Taker: melee attacks remain usable with insufficient Mana (paying

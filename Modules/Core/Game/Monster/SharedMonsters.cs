@@ -68,7 +68,7 @@ public static partial class Game
         if (old is null && !world.Populated) return;
         double now = AreaTime(player);
         int count = 0;
-        foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantMonsters).OrderBy(e => e.Key))
+        foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantRoster).OrderBy(e => e.Key))
         {
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
             var at = m.Walk.Position(now);
@@ -92,7 +92,7 @@ public static partial class Game
         if (ReferenceEquals(world.Populating, left)) world.Populating = null;
         var area = left.Frames.Area ?? world.Area;
         if (area is not null)
-            foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+            foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
             {
                 if (ReferenceEquals(m.Target, left)) m.Target = null;
                 if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
@@ -107,7 +107,7 @@ public static partial class Game
         world.Runner = null;
         if (area is null) return;
         double now = AreaTime(left);
-        foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+        foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
         {
             var at = m.Walk.Position(now);
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
@@ -211,8 +211,8 @@ public static partial class Game
         if (players.IsEmpty) return;
         var area = view.Area;
         foreach (var (id, m) in area.Monsters) StepMonsterWake(view, area, id, m, players, now);
-        if (area.DormantMonsters.Count > 0)
-            foreach (var (id, m) in area.DormantMonsters) StepMonsterWake(view, area, id, m, players, now);
+        if (area.DormantRoster.Count > 0)
+            foreach (var (id, m) in area.DormantRoster) StepMonsterWake(view, area, id, m, players, now);
     }
 
     static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(uint Id, int X, int Y)> players, double now)
@@ -238,6 +238,8 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            area.NoteMonsterMotion();
+            area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
@@ -254,6 +256,8 @@ public static partial class Game
         else if (m.Asleep && nearest <= WakeZoneTileRadius)
         {
             m.Asleep = false;
+            area.NoteMonsterMotion();
+            area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             MonsterBrains.Wake(m, now);
             // The waking player owns the enter transition's order key (retail: local player id, checkpoint 0).
             area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id, orderKey),
@@ -279,7 +283,7 @@ public static partial class Game
     }
 
     /// <summary>Whether the monster is in the area: then every client has it (its create went to all of them).</summary>
-    public static bool MonsterShown(Player player, uint id) => player.Area.Monsters.ContainsKey(id) || player.Area.DormantMonsters.ContainsKey(id);
+    public static bool MonsterShown(Player player, uint id) => player.Area.Monsters.ContainsKey(id) || player.Area.DormantRoster.ContainsKey(id);
 
     /// <summary>Whether the monster is out of every player's wake zone (StepAreaWake).</summary>
     public static bool MonsterAsleep(Player player, uint id) => player.Area.Monsters.GetValueOrDefault(id)?.Asleep == true;
@@ -288,7 +292,7 @@ public static partial class Game
     /// is not held by a script. BusyUntil is not asked, so a monster lurking until it rises (hitting it makes it rise) or
     /// winding up a skill is a target; one a script holds forever (ScriptHeld while BusyUntil is infinite) is not.</summary>
     public static bool MinionMayTarget(SpawnedMonster m) =>
-        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
+        m is { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false, NonTargetable: false }
         && m.Effects[Stat.BaseCannotBeDamaged] == 0
         && !(m.ScriptHeld && double.IsPositiveInfinity(m.BusyUntil));
 
@@ -463,7 +467,7 @@ public static partial class Game
         if (missing is { Count: > 0 })
             area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
                 $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
-        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Key))
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantRoster).OrderBy(e => e.Key))
         {
             if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
             bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
@@ -542,7 +546,7 @@ public static partial class Game
                 ?? (m.OwnerId is uint owner && player.Frames.Players().FirstOrDefault(p => p.Id == owner) is { } master
                     ? master.MinionOrigins.GetValueOrDefault(id) : null);
         if (o is null) return;
-        bool dormant = area.DormantMonsters.ContainsKey(id);
+        bool dormant = area.DormantRoster.ContainsKey(id);
         bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
         bool scriptedZeroLife = !m.Dead && m.Life == 0 && m.Scripted;
         bool zeroLifeReplay = corpse || scriptedZeroLife;
@@ -579,12 +583,32 @@ public static partial class Game
             area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 
+    /// <summary>Updates <see cref="SpawnedMonster.WorldHidden"/> and notifies the monster's area so cached
+    /// blocker/walker frames re-sample without converting the public field into a property.</summary>
+    internal static void SetWorldHiddenField(SpawnedMonster m, bool hidden)
+    {
+        if (m.WorldHidden == hidden) return;
+        m.WorldHidden = hidden;
+        if (m.ActiveArea is { } area)
+        {
+            area.NoteMonsterMotion();
+            area.Zones.Invalidate();
+        }
+    }
+
     /// <summary>A monster hidden from the world (SpawnedMonster.WorldHidden) leaves every client, and comes back to all of
     /// them where it is when it shows itself again.</summary>
     public static async Task SetWorldHidden(Player player, uint id, SpawnedMonster m, bool hidden)
     {
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
+        player.Area.NoteMonsterMotion();
+        player.Area.Zones.Invalidate();
+        if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area))
+        {
+            active.NoteMonsterMotion();
+            active.Zones.Invalidate();
+        }
         if (hidden) await SendWorldRemoval(player, id, $"monster 0x{id:x} hidden from the world");
         else if (player.Area.Owned) AddMonsterCreate(player, id, m, AreaTime(player));
     }

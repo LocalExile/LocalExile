@@ -156,7 +156,7 @@ sealed class OuterBuffer(TerrainCache files, LevelRandom rng, OuterBuffer.View g
     /// in the size-wide span starting at the entry (a virtual edge gives the sub-edge of the point that does).</summary>
     EdgeType? Crossing(TileEntry e, int s)
     {
-        var key = e.Tile.Key.Rotate(e.Orientation);
+        var key = e.Tile.RotatedKey(e.Orientation);
         if (key.Edges[s] is not { } edge) return null;
         var type = files.Edge(edge) ?? throw new FileNotFoundException(edge);
         int off = (s & 1) == 0 ? e.OffsetX : e.OffsetY;
@@ -178,7 +178,7 @@ sealed class OuterBuffer(TerrainCache files, LevelRandom rng, OuterBuffer.View g
         string? g0 = Ground(v0.X, v0.Y), g1 = Ground(v1.X, v1.Y);
         int h0 = (sbyte)grid.HeightAt(v0.X, v0.Y), h1 = (sbyte)grid.HeightAt(v1.X, v1.Y), low = Math.Min(h0, h1);
         int size = type.Size;
-        var rotated = e.Tile.Key.Rotate(e.Orientation);
+        var rotated = e.Tile.RotatedKey(e.Orientation);
         int off = (s & 1) == 0 ? e.OffsetX : e.OffsetY;
         if (s >= 2) off = ((s & 1) == 0 ? rotated.Width : rotated.Height) - size - off;
         int p = rotated.PointA[s] - 3 * off;

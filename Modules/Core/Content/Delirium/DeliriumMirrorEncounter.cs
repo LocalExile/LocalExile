@@ -154,16 +154,20 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool SuppressRewardTypes;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
-        internal MirrorState? Pending;
+        internal int DirtyVersion;
+        internal int FlushedVersion;
         internal bool Retired;
 
-        // All persisted collections are detached under the synchronous state lock.
-        // Runtime-only data such as the fog grid is ignored by the serializer.
+        // Mark dirty under lock(state) without cloning 9 collections per kill; Flush materializes once per flush.
         internal void Checkpoint()
         {
             if (Retired) return;
+            DirtyVersion++;
+        }
+
+        internal MirrorState DetachSnapshot()
+        {
             var copy = (MirrorState)MemberwiseClone();
-            copy.Pending = null;
             copy.Rewards = [.. Rewards];
             copy.RewardPoints = [.. RewardPoints];
             copy.RewardCounts = [.. RewardCounts];
@@ -173,7 +177,7 @@ public sealed class DeliriumMirrorEncounter
             copy.Bosses = new(Bosses);
             copy.RewardedBosses = [.. RewardedBosses];
             copy.RewardedBossVarieties = [.. RewardedBossVarieties];
-            Pending = copy;
+            return copy;
         }
         internal int[] PreviousRewards = [];
         internal readonly List<EntityId> FogCandidates = [];
@@ -352,8 +356,9 @@ public sealed class DeliriumMirrorEncounter
                     state.Checkpoint();
                     volatiles = DeliriumVolatiles.Snapshot(state.Volatiles);
                 }
+                snapshot = state.DirtyVersion != state.FlushedVersion ? state.DetachSnapshot() : null;
+                state.FlushedVersion = state.DirtyVersion;
                 state.Retired = true;
-                snapshot = state.Pending;
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
@@ -479,21 +484,27 @@ public sealed class DeliriumMirrorEncounter
     void SaveLocked(InstanceState instance, MirrorState state)
     {
         if (unloaded || state.Retired) return;
+        state.DirtyVersion++;
         instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-        state.Pending = null;
+        state.FlushedVersion = state.DirtyVersion;
     }
 
     void Flush(InstanceState instance, MirrorState state)
     {
-        MirrorState? pending;
-        lock (state) pending = state.Pending;
-        if (pending is null) return;
-        string text = JsonSerializer.Serialize(pending, _json);
+        MirrorState? snapshot;
+        int version;
         lock (state)
         {
-            if (unloaded || state.Retired || !ReferenceEquals(pending, state.Pending)) return;
+            if (unloaded || state.Retired || state.DirtyVersion == state.FlushedVersion) return;
+            version = state.DirtyVersion;
+            snapshot = state.DetachSnapshot();
+        }
+        string text = JsonSerializer.Serialize(snapshot, _json);
+        lock (state)
+        {
+            if (unloaded || state.Retired || state.DirtyVersion != version || state.FlushedVersion >= version) return;
             instance.ContentState[StateKey] = text;
-            state.Pending = null;
+            state.FlushedVersion = version;
         }
     }
 
@@ -1057,7 +1068,7 @@ public sealed class DeliriumMirrorEncounter
                     state.Retire.Clear();
                     foreach (uint id in state.Monsters)
                     {
-                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m))
+                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantRoster.TryGetValue(id, out m))
                             || m.Dead || m.Life == 0)
                         {
                             state.Retire.Add(id);
@@ -1711,12 +1722,12 @@ public sealed class DeliriumMirrorEncounter
             bool dormant = false;
             if (!player.Area.Monsters.TryGetValue(id, out var m))
             {
-                if (!player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                if (!player.Area.DormantRoster.TryGetValue(id, out m)) continue;
                 dormant = true;
             }
             if (m.Dead || m.Life == 0) continue;
             m.Life = 0; m.Dead = true; m.Aggro = false; m.ActionGeneration++;
-            if (dormant) player.Area.DormantMonsters.Remove(id);
+            if (dormant) player.Area.DormantRoster.Remove(id);
             else player.Area.Monsters.Remove(id);
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             gone.Add(id);
@@ -1919,7 +1930,7 @@ public sealed class DeliriumMirrorEncounter
                 centre.Y + (int)Math.Round(Math.Sin(a) * radius)));
             if (!player.Layout.WalkableFor(at.X, at.Y, 1)) at = centre;
             await SpawnMonster(player, variety, level, rarity, at.X, at.Y,
-                mods: rolledMods, extraMods: extra, unrisen: false, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
+                mods: rolledMods, extraMods: extra, unrisen: false, bulk: true, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
                 ownedCurrent: () => _context.Lifetime.IsActive && Current(player) && IsActive(state),
                 owned: (spawnedId, monster) =>
                 {

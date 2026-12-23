@@ -83,7 +83,7 @@ static class TempleRun
     {
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null) return;
         var world = WorldOf(player);
-        var saved = world.CharacterData.Get(IncursionEncounter.TempleKey);
+        var saved = IncursionEncounter.ReadTemplePlan(player);
         if (IncursionTemple.FromJson(saved) is not { IsOpen: true } temple)
         {
             await PlayerOf(player).Tell(AlreadyUsed);
@@ -99,7 +99,10 @@ static class TempleRun
             return;
         }
 
-        bool Reset() => world.CharacterData.Change(IncursionEncounter.TempleKey, old => old == saved ? next.ToJson() : null);
+        // Snapshot best legacy CharacterData plan BEFORE AccountData.Change so cross-character redemption matches ReadTemplePlan.
+        string? legacyPlan = IncursionEncounter.ReadBestLegacyTemplePlan(CharacterName(player), player.Character.League);
+        bool Reset() => world.AccountData.Change(IncursionEncounter.TempleKey,
+            old => (old ?? legacyPlan) == saved ? next.ToJson() : null);
         if (!itemise)
         {
             var content = new Dictionary<string, string> { [ContentKey] = JsonSerializer.Serialize(data) };
@@ -110,7 +113,7 @@ static class TempleRun
                 && (OwnHideout(player) || player.Layout.Id == MapDevice.EndgameTownArea)
                 && await MissionDeviceAvailable(player);
             if (player.PlayerLife == 0 || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-                || world.CharacterData.Get(IncursionEncounter.TempleKey) != saved) return;
+                || IncursionEncounter.ReadTemplePlan(player) != saved) return;
             if (available && MapDevice.OpenPortalsFromDevice is { } open)
             {
                 if (await open(player, area, mods, content, MapDevice.PortalCount) is not { } opened)

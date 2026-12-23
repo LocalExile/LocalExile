@@ -256,7 +256,7 @@ public static class ItemCrafter
                                 var optionValues = new JsonArray();
                                 for (int i = 0; i < option.Stats.Count; i++)
                                 {
-                                    var (min, max) = option.RangeAt(i);
+                                    var (min, max) = MutatedUniqueCatalog.RangeFor(resolved.Name, option, i) ?? option.RangeAt(i);
                                     if (min > max) (min, max) = (max, min);
                                     optionRanges.Add((JsonNode)new JsonArray(min, max));
                                     optionValues.Add(JsonValue.Create(max));
@@ -625,13 +625,15 @@ public static class ItemCrafter
                 error = string.IsNullOrWhiteSpace(spec.Base) ? $"No unique \"{spec.Unique}\"" : $"No unique \"{spec.Unique}\" on base \"{spec.Base}\"";
                 return null;
             }
-            if (spec.Foulborn == true && !GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(definition.Name)))
+            if (spec.Foulborn == true && !MutatedUniqueCatalog.HasFoulborn(definition.Name, items.Mods))
             { error = $"\"{definition.Name}\" has no Foulborn version"; return null; }
             int uniqueLevel = Math.Clamp(spec.ItemLevel ?? definition.ItemLevel, 1, 100);
             int uniqueQuality = Math.Clamp(spec.Quality ?? 0, 0, 100);
             var createdDefinition = definition with { ItemLevel = (byte)uniqueLevel };
             if (uniques.Create(createdDefinition, random, (byte)uniqueQuality) is not { } created || items.ByHash(created.TypeHash) is not { } uniqueType)
             { error = $"{spec.Unique} could not be created"; return null; }
+            if (spec.Foulborn == true && spec.Mods is null && MutatedUniqueCatalog.FoulbornSlots(created, definition.Name, items.Mods).Count == 0)
+            { error = $"\"{definition.Name}\" has none of the modifiers that its Foulborn ones replace"; return null; }
             type = uniqueType;
             item = created with { Identified = spec.Identified };
             if (spec.Mods is null) mods = [.. item.Mods];

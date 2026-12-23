@@ -586,6 +586,34 @@ public static partial class Game
         Func<Task<bool>>? finishPlacement)
         => CreateTotems(player, skillId, effect, gemLevel, variety, at, current, finishPlacement, count: 1);
 
+    // The local contribution to uncapped fire resistance minus the effective cap.
+    static long TotemFireMargin(TotemDefences defences) =>
+        (long)defences.FireResistance - Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + defences.FireMaxResistance);
+
+    static (byte Level, int BaseLife, uint Life, int Resistance) TotemPlacementStats(Player player, int effect,
+        int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) requested, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> stats, TotemDefences? preview = null)
+    {
+        int Get(uint k) => stats.GetValueOrDefault(k);
+        byte level = (byte)Math.Clamp(Get(Stat.TotemSupportGemLevel) is > 0 and var supportLevel
+            ? supportLevel : SkillsFor(player).PlayerLevelReq(effect, gemLevel), 1, 100);
+        int baseLife = Monsters.BaseLife(variety, level) ?? 1;
+        int moreLifePerTotem = Get(Stat.StygianSpireTotemLifePlusPctFinalPerMaximumTotem);
+        double moreLife = (moreLifePerTotem == 0 ? 1
+            : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
+            * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
+        int elementalResistance = TotemElementalResistanceBonus(stats);
+        long increasedLife = Get(Stat.TotemLifePlusPct);
+        if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+        {
+            var defences = preview ?? (HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, requested, AreaTime(player)) : default);
+            int fire = TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance);
+            increasedLife += Math.Max(0L, fire + TotemFireMargin(defences));
+        }
+        uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
+        return (level, baseLife, life, elementalResistance);
+    }
+
     static async Task<uint?> CreateTotems(Player player,
         ushort skillId, int effect, int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool>? current,
         Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null,
@@ -597,26 +625,10 @@ public static partial class Game
         int Get(uint k) => stats.GetValueOrDefault(k);
         int limit = TotemLimit(player, skillId);
         if (limit < 1) return null;
-        byte level = (byte)Math.Clamp(Get(Stat.TotemSupportGemLevel) is > 0 and var supportLevel
-            ? supportLevel : SkillsFor(player).PlayerLevelReq(effect, gemLevel), 1, 100);
-        int baseLife = Monsters.BaseLife(variety, level) ?? 1;
         bool decoy = SkillsFor(player).EffectId(effect) == "DecoyTotem";
-        int moreLifePerTotem = Get(Stat.StygianSpireTotemLifePlusPctFinalPerMaximumTotem);
-        double moreLife = (moreLifePerTotem == 0 ? 1
-            : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
-            * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
         (int X, int Y) requested = (Math.Clamp(at.X, 0, Math.Max(0, player.Layout.GridW - 1)),
             Math.Clamp(at.Y, 0, Math.Max(0, player.Layout.GridH - 1)));
-        int elementalResistance = TotemElementalResistanceBonus(stats);
-        long increasedLife = Get(Stat.TotemLifePlusPct);
-        if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
-        {
-            var defences = HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, requested, AreaTime(player)) : default;
-            long uncappedFire = (long)TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance) + defences.FireResistance;
-            int maxFire = Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + defences.FireMaxResistance);
-            increasedLife += Math.Max(0L, uncappedFire - maxFire);
-        }
-        uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
+        var (level, baseLife, life, elementalResistance) = TotemPlacementStats(player, effect, gemLevel, variety, requested, own, stats);
         double seconds = Get(Stat.BaseTotemDuration) / 1000d * TotemDurationFactor(Get(Stat.TotemDurationPlusPct));
         TotemState.Aura? aura = null;
         if (SkillsFor(player).EffectId(effect) is { } id && TotemAuras.TryGetValue(id, out var source))
@@ -1577,7 +1589,7 @@ public static partial class Game
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
             double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
-            if (!m.Dead && damage > 0)
+            if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),
                     attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
@@ -1600,7 +1612,7 @@ public static partial class Game
                         session.PlaceFlameSurgeGround(m, skill.Effect, combusting: true, now,
                             igniteDps * flameSurgeNewIgnite / 100d, skill.Stats, caster, totem);
                 }
-                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0)
+                if (attack && rolled[GameServer.Core.World.DamageType.Physical].Max > 0 && !m.Ailments.Shattered)
                     foreach (var packet in BleedOnHitLocked(player, id, m, RepeatAilment(bleed, ailmentMore), crit, now) ?? [])
                         session.World(id, packet);
             }
@@ -1616,12 +1628,6 @@ public static partial class Game
             ConsumeNativeKnockbackLocked(m, ref hitFlags, ref hitKind, ref hitAngle, out ushort u3c, out ushort u3e);
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
-            if (accepted.Life == 0 && m.Rarity != MonsterRarity.Unique
-                && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0)
-            {
-                m.Ailments.Shatter();
-                m.RuleAilments.Clear();
-            }
             TotemKillLocked(m, accepted.Life);
             StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
                 spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;

@@ -1,4 +1,6 @@
 using System.Collections;
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace GameServer.Core.World;
@@ -11,19 +13,29 @@ internal interface IBlockerQuery
 /// <summary>A cell index for a simulation snapshot. Frame-local updates and exclusion views avoid rebuilding it per mover.</summary>
 public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlockerQuery
 {
-    const int Shift = 3;
-    const int GridDim = 256;
+    const int Shift = 4;
+
+    struct Bucket
+    {
+        public int Gen;
+        public long Key;
+        public int Head;
+    }
+
     readonly List<ClientPathfinder.Blocker> all = [];
-    // Hollow arena-ring blockers (e.g., radius ~87 cells): kept outside the 2D bucket grid so a large ring does not
+    // Hollow arena-ring blockers (e.g., radius ~87 cells): kept outside the 2D bucket table so a large ring does not
     // widen bucket-scan reach for every other query. Checked only when non-empty and !footprintOnly.
     readonly List<int> rings = [];
-    // A new player path snapshot often touches only a few rows. Allocate those rows on
-    // demand instead of putting a 65,536-reference array on the large object heap each time.
-    // Reset keeps the rows for the next frame. Out-of-range coordinates use overflow.
-    List<int>?[]?[]? grid;
-    readonly List<(int X, int Y)> occupiedSlots = [];
-    readonly Dictionary<long, List<int>> overflow = [];
-    readonly Stack<List<int>> bucketPool = [];
+    // Flat power-of-2 open-addressed bucket table with generation-stamped O(1) Reset and intrusive doubly-linked
+    // per-bucket chains. Eliminates all per-bucket List<int> and jagged row allocations and handles arbitrary
+    // coordinates (including negative and x >= 2048 maps like Dunes) uniformly without overflow.
+    Bucket[] buckets = [];
+    int[] next = [];
+    int[] prev = [];
+    int[] slotOf = [];
+    int bucketGen = 1;
+    int occupiedBuckets;
+    int nonEmptyBuckets;
     int reach;
     int activeCount;
     int minX = int.MaxValue, maxX = int.MinValue, minY = int.MaxValue, maxY = int.MinValue;
@@ -39,50 +51,70 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
     {
         all.Clear();
         rings.Clear();
-        if (grid is not null)
+        if (buckets.Length > 0 && ++bucketGen == int.MaxValue)
         {
-            var slots = CollectionsMarshal.AsSpan(occupiedSlots);
-            for (int i = 0; i < slots.Length; i++)
-            {
-                var (x, y) = slots[i];
-                var row = grid[x]!;
-                var list = row[y];
-                if (list is not null)
-                {
-                    list.Clear();
-                    bucketPool.Push(list);
-                    row[y] = null;
-                }
-            }
-            occupiedSlots.Clear();
+            Array.Clear(buckets);
+            bucketGen = 1;
         }
-        if (overflow.Count > 0)
-        {
-            foreach (var list in overflow.Values)
-            {
-                list.Clear();
-                bucketPool.Push(list);
-            }
-            overflow.Clear();
-        }
+        occupiedBuckets = 0;
+        nonEmptyBuckets = 0;
         reach = 0;
         activeCount = 0;
         minX = int.MaxValue; maxX = int.MinValue; minY = int.MaxValue; maxY = int.MinValue;
-        for (int i = 0; i < blockers.Count; i++) Add(blockers[i]);
+        int count = blockers.Count;
+        if (count == 0) return;
+        EnsureNodeCapacity(count);
+        if (buckets.Length < 64)
+            buckets = new Bucket[Math.Max(64, (int)BitOperations.RoundUpToPowerOf2((uint)Math.Min(count * 2, 16384)))];
+        if (blockers is List<ClientPathfinder.Blocker> list)
+        {
+            var span = CollectionsMarshal.AsSpan(list);
+            for (int i = 0; i < span.Length; i++) Add(span[i]);
+        }
+        else if (blockers is BlockerSet other)
+        {
+            var span = CollectionsMarshal.AsSpan(other.all);
+            for (int i = 0; i < span.Length; i++) Add(span[i]);
+        }
+        else if (blockers is ClientPathfinder.Blocker[] array)
+        {
+            for (int i = 0; i < array.Length; i++) Add(array[i]);
+        }
+        else
+        {
+            for (int i = 0; i < count; i++) Add(blockers[i]);
+        }
     }
 
     public int Add(ClientPathfinder.Blocker blocker)
     {
         int index = all.Count;
         all.Add(blocker);
+        EnsureNodeCapacity(index + 1);
+        next[index] = -1;
+        prev[index] = -1;
+        slotOf[index] = -1;
+        if (blocker == Gone) return index;
         activeCount++;
         Index(index, blocker);
         return index;
     }
 
+    void EnsureNodeCapacity(int needed)
+    {
+        if (needed <= next.Length) return;
+        int cap = Math.Max(16, next.Length);
+        while (cap < needed) cap *= 2;
+        Array.Resize(ref next, cap);
+        Array.Resize(ref prev, cap);
+        Array.Resize(ref slotOf, cap);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     void TrackBounds(ClientPathfinder.Blocker blocker)
     {
-        int r = Math.Max(blocker.Size, blocker.CollisionRadius is double cr ? (int)Math.Ceiling(cr) : 0);
+        int r = Math.Max(Math.Max(0, blocker.Size),
+            blocker.Hull?.MaxExtent ?? (blocker.CollisionRadius is double cr ? (int)Math.Ceiling(cr) : 0));
         if (r > reach) reach = r;
         if (blocker.X < minX) minX = blocker.X;
         if (blocker.X > maxX) maxX = blocker.X;
@@ -98,29 +130,82 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
             return;
         }
         TrackBounds(blocker);
-        int bx = Floor(blocker.X), by = Floor(blocker.Y);
-        if ((uint)bx < GridDim && (uint)by < GridDim)
-        {
-            grid ??= new List<int>?[GridDim][];
-            var row = grid[bx] ??= new List<int>?[GridDim];
-            var list = row[by];
-            if (list is null)
-            {
-                row[by] = list = bucketPool.Count > 0 ? bucketPool.Pop() : [];
-                occupiedSlots.Add((bx, by));
-            }
-            list.Add(index);
-            return;
-        }
+        InsertIntoBucket(index, Floor(blocker.X), Floor(blocker.Y));
+    }
+
+    void InsertIntoBucket(int index, int bx, int by)
+    {
+        if (buckets.Length == 0) buckets = new Bucket[64];
+        else if ((occupiedBuckets + 1) * 4 >= buckets.Length * 3) Rehash();
+        var table = buckets;
+        int mask = table.Length - 1;
+        int gen = bucketGen;
         long key = Key(bx, by);
-        if (!overflow.TryGetValue(key, out var olist))
-            overflow[key] = olist = bucketPool.Count > 0 ? bucketPool.Pop() : [];
-        olist.Add(index);
+        int slot = Hash(bx, by) & mask;
+        while (true)
+        {
+            ref var bkt = ref table[slot];
+            if (bkt.Gen != gen)
+            {
+                bkt.Gen = gen;
+                bkt.Key = key;
+                bkt.Head = index;
+                occupiedBuckets++;
+                nonEmptyBuckets++;
+                prev[index] = -1;
+                next[index] = -1;
+                slotOf[index] = slot;
+                return;
+            }
+            if (bkt.Key == key)
+            {
+                int oldHead = bkt.Head;
+                if (oldHead < 0) nonEmptyBuckets++;
+                bkt.Head = index;
+                prev[index] = -1;
+                next[index] = oldHead;
+                if (oldHead >= 0) prev[oldHead] = index;
+                slotOf[index] = slot;
+                return;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    void Rehash()
+    {
+        var oldTable = buckets;
+        int oldGen = bucketGen;
+        int newSize = nonEmptyBuckets * 2 >= oldTable.Length ? Math.Max(64, oldTable.Length * 2) : oldTable.Length;
+        var newTable = new Bucket[newSize];
+        int mask = newSize - 1;
+        int newGen = 1;
+        int occ = 0;
+        for (int s = 0; s < oldTable.Length; s++)
+        {
+            ref readonly var old = ref oldTable[s];
+            if (old.Gen != oldGen || old.Head < 0) continue;
+            long key = old.Key;
+            int bx = (int)(key >> 32), by = (int)key;
+            int ns = Hash(bx, by) & mask;
+            while (newTable[ns].Gen == newGen) ns = (ns + 1) & mask;
+            newTable[ns] = new Bucket { Gen = newGen, Key = key, Head = old.Head };
+            occ++;
+            for (int i = old.Head; i >= 0; i = next[i]) slotOf[i] = ns;
+        }
+        buckets = newTable;
+        bucketGen = newGen;
+        occupiedBuckets = occ;
     }
 
     public void Replace(int index, ClientPathfinder.Blocker blocker)
     {
         var previous = all[index];
+        if (blocker == Gone)
+        {
+            if (previous != Gone) Remove(index);
+            return;
+        }
         if (previous == Gone)
         {
             all[index] = blocker;
@@ -131,7 +216,7 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
         if (previous.RingRadius is not null || blocker.RingRadius is not null)
         {
             if (previous.RingRadius is not null) rings.Remove(index);
-            else RemoveFromBucket(index, Floor(previous.X), Floor(previous.Y));
+            else RemoveFromBucket(index);
             all[index] = blocker;
             Index(index, blocker);
             return;
@@ -143,30 +228,27 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
         TrackBounds(blocker);
         if (oldBx != newBx || oldBy != newBy)
         {
-            RemoveFromBucket(index, oldBx, oldBy);
-            Index(index, blocker);
+            RemoveFromBucket(index);
+            InsertIntoBucket(index, newBx, newBy);
         }
     }
 
-    void RemoveFromBucket(int index, int bx, int by)
+    void RemoveFromBucket(int index)
     {
-        if ((uint)bx < GridDim && (uint)by < GridDim)
+        int slot = slotOf[index];
+        if (slot < 0) return;
+        int p = prev[index];
+        int n = next[index];
+        if (p >= 0) next[p] = n;
+        else
         {
-            if (grid?[bx] is not { } row) return;
-            var list = row[by];
-            if (list is not null && list.Remove(index) && list.Count == 0)
-            {
-                row[by] = null;
-                bucketPool.Push(list);
-            }
-            return;
+            buckets[slot].Head = n;
+            if (n < 0) nonEmptyBuckets--;
         }
-        long key = Key(bx, by);
-        if (overflow.TryGetValue(key, out var olist) && olist.Remove(index) && olist.Count == 0)
-        {
-            overflow.Remove(key);
-            bucketPool.Push(olist);
-        }
+        if (n >= 0) prev[n] = p;
+        prev[index] = -1;
+        next[index] = -1;
+        slotOf[index] = -1;
     }
 
     /// <summary>Takes a blocker out of every query. Its slot stays, so the other indexes and the views hold; a list
@@ -176,7 +258,7 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
         var previous = all[index];
         if (previous == Gone) return;
         if (previous.RingRadius is not null) rings.Remove(index);
-        else RemoveFromBucket(index, Floor(previous.X), Floor(previous.Y));
+        else RemoveFromBucket(index);
         all[index] = Gone;
         activeCount--;
     }
@@ -237,63 +319,77 @@ public sealed class BlockerSet : IReadOnlyList<ClientPathfinder.Blocker>, IBlock
                 if (ClientPathfinder.BlockerBlocks(allSpan[index], x, y, threshold, radius, 0, 0, 0, 0)) return true;
             }
         }
+        if (nonEmptyBuckets == 0) return false;
         int range = reach + threshold;
         if (x + range < minX || x - range > maxX || y + range < minY || y - range > maxY) return false;
         int tx0 = Math.Max(0, (x - radius) / 23), tx1 = (x + radius) / 23 + 1;
         int ty0 = Math.Max(0, (y - radius) / 23), ty1 = (y + radius) / 23 + 1;
-        int bx0 = Floor(x - range), bx1 = Floor(x + range);
-        int by0 = Floor(y - range), by1 = Floor(y + range);
-        var g = grid;
-        if (g is not null && (uint)bx0 < GridDim && (uint)bx1 < GridDim && (uint)by0 < GridDim && (uint)by1 < GridDim)
+        if (allSpan.Length <= 6 && rings.Count == 0)
         {
-            for (int bx = bx0; bx <= bx1; bx++)
+            var slotArr = slotOf;
+            for (int index = 0; index < allSpan.Length; index++)
             {
-                var row = g[bx];
-                if (row is null) continue;
-                for (int by = by0; by <= by1; by++)
+                if (index == first || index == second || slotArr[index] < 0) continue;
+                ref readonly var b = ref allSpan[index];
+                if (footprintOnly)
                 {
-                    var list = row[by];
-                    if (list is null) continue;
-                    var indices = CollectionsMarshal.AsSpan(list);
-                    for (int i = 0; i < indices.Length; i++)
-                    {
-                        int index = indices[i];
-                        if (index == first || index == second) continue;
-                        ref readonly var b = ref allSpan[index];
-                        if (footprintOnly)
-                        {
-                            int dx = b.X - x; if (dx < 0) dx = -dx;
-                            int dy = b.Y - y; if (dy < 0) dy = -dy;
-                            if ((dx > dy ? dx : dy) - b.Size < threshold) return true;
-                        }
-                        else if (ClientPathfinder.BlockerBlocks(b, x, y, threshold, radius, tx0, tx1, ty0, ty1)) return true;
-                    }
+                    if (b.Size < 0) continue;
+                    int dx = b.X - x; if (dx < 0) dx = -dx;
+                    int dy = b.Y - y; if (dy < 0) dy = -dy;
+                    if ((dx > dy ? dx : dy) - b.Size < threshold) return true;
                 }
+                else if (ClientPathfinder.BlockerBlocks(b, x, y, threshold, radius, tx0, tx1, ty0, ty1)) return true;
             }
             return false;
         }
-        bool hasOverflow = overflow.Count > 0;
+        int bx0 = Floor(x - range), bx1 = Floor(x + range);
+        int by0 = Floor(y - range), by1 = Floor(y + range);
+        var table = buckets;
+        int mask = table.Length - 1;
+        int gen = bucketGen;
+        var nextArr = next;
         for (int bx = bx0; bx <= bx1; bx++)
+        {
+            int hx = unchecked(bx * 73856093);
+            long keyHi = (long)bx << 32;
             for (int by = by0; by <= by1; by++)
             {
-                List<int>? list = (uint)bx < GridDim && (uint)by < GridDim
-                    ? g?[bx]?[by]
-                    : (hasOverflow && overflow.TryGetValue(Key(bx, by), out var olist) ? olist : null);
-                if (list is null) continue;
-                var indices = CollectionsMarshal.AsSpan(list);
-                for (int i = 0; i < indices.Length; i++)
+                long key = keyHi | (uint)by;
+                int slot = unchecked(hx ^ (by * 19349663)) & mask;
+                while (true)
                 {
-                    int index = indices[i];
-                    if (index == first || index == second) continue;
-                    ref readonly var b = ref allSpan[index];
-                    if (footprintOnly
-                        ? Math.Max(Math.Abs(b.X - x), Math.Abs(b.Y - y)) - b.Size < threshold
-                        : ClientPathfinder.BlockerBlocks(b, x, y, threshold, radius, tx0, tx1, ty0, ty1)) return true;
+                    ref readonly var bkt = ref table[slot];
+                    if (bkt.Gen != gen) break;
+                    if (bkt.Key == key)
+                    {
+                        for (int index = bkt.Head; index >= 0; index = nextArr[index])
+                        {
+                            if (index == first || index == second) continue;
+                            ref readonly var b = ref allSpan[index];
+                            if (footprintOnly)
+                            {
+                                if (b.Size < 0) continue;
+                                int dx = b.X - x; if (dx < 0) dx = -dx;
+                                int dy = b.Y - y; if (dy < 0) dy = -dy;
+                                if ((dx > dy ? dx : dy) - b.Size < threshold) return true;
+                            }
+                            else if (ClientPathfinder.BlockerBlocks(b, x, y, threshold, radius, tx0, tx1, ty0, ty1)) return true;
+                        }
+                        break;
+                    }
+                    slot = (slot + 1) & mask;
                 }
             }
+        }
         return false;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static int Floor(int v) => v >> Shift;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     static long Key(int bx, int by) => (long)bx << 32 | (uint)by;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    static int Hash(int bx, int by) => unchecked((bx * 73856093) ^ (by * 19349663));
 }

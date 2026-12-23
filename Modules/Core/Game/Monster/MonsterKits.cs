@@ -48,7 +48,7 @@ public static class MonsterKits
         bool IsNovaProjectile,
         int ChancePct = 100);
 
-    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, byte Level, int FilterVersion, int ComboVersion), CachedKit>> Cache = new();
+    static readonly RuleTable<SkillCatalog, ConcurrentDictionary<(int VarietyRow, byte Level, int FilterVersion, int ComboVersion, long CooldownVersion), CachedKit>> Cache = new();
 
     const int EyeSpawnerFleshCall = 3070;
 
@@ -113,8 +113,9 @@ public static class MonsterKits
     public static CachedKit TemplateFor(Player player, MonsterCatalog.Variety variety, byte level)
     {
         var catalog = SkillsFor(player);
-        var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, byte, int, int), CachedKit>());
-        var key = (variety.Row, level, MonsterKitHooks.EffectFilterVersion, MonsterKitHooks.ComboProviderVersion);
+        var map = Cache.GetValue(catalog, static _ => new ConcurrentDictionary<(int, byte, int, int, long), CachedKit>());
+        var key = (variety.Row, level, MonsterKitHooks.EffectFilterVersion, MonsterKitHooks.ComboProviderVersion,
+            SkillCatalog.CooldownHookRevision);
         return map.GetOrAdd(key, _ => BuildTemplate(player, catalog, variety, level));
     }
 
@@ -828,6 +829,19 @@ public static class MonsterKits
                 }
                 continue;
             }
+            if (MonsterCandidateCues.IsHarvestHellionDeathGround(variety, effect))
+            {
+                // Hellion.ot names GroundFireOnDeathEffect. Only the ground deals damage.
+                var fire = GolemData.Skill(catalog, effect, level).Stats;
+                var pool = BossKits.SkillGround(null, new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
+                    ActionClasses.GroundAt.Landing, fire.GetValueOrDefault, [], radius: null, spell: true);
+                if (pool is not null && pool.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute) > 0)
+                {
+                    var payload = new MonsterAttack(SkillCatalog.FirstSkillId, 0, 0, DamagePacket.Empty) { Ground = pool };
+                    (list ??= []).Add(new DeathSkillSpec(effect, payload, null, pool.Radius, pool, null, false));
+                }
+                continue;
+            }
             if (effect == IcebearerDeathTrigger)
             {
                 // basiczombie.ao's death cloudspawn calls GeometryTrigger 285, then CGEExpeditionZombie.
@@ -1086,11 +1100,12 @@ public static class MonsterKits
             if (spec.AreaRadius > 0 && (!attack.Damage.IsZero || spec.Ground is not null))
             {
                 double scaledRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
-                if (spec.Effect == CollectorDeathTrigger && spec.Ground is { } pool)
+                if ((spec.Effect == CollectorDeathTrigger || MonsterCandidateCues.IsHarvestHellionDeathGround(variety, spec.Effect))
+                    && spec.Ground is { } pool)
                 {
                     // One shared patch per corpse, including replay for players returning to the area.
-                    if (GroundKindOf(pool.Type, pool.ArtVariation) is { } blood)
-                        await PlaceHostileGroundBatch(player, [(blood, MonsterDamageSuppressed(m, AreaTime(player))
+                    if (GroundKindOf(pool.Type, pool.ArtVariation) is { } kind)
+                        await PlaceHostileGroundBatch(player, [(kind, MonsterDamageSuppressed(m, AreaTime(player))
                             ? EmptyStats : pool.Stats, at, scaledRadius)], pool.Seconds);
                     continue;
                 }

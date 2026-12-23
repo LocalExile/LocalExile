@@ -213,10 +213,11 @@ public static partial class Game
             var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
             if (playerHit) ignite = VoraciousFlame(ignite, Get);
             var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
-            var blind = BlindHitInput.Capture(caster, own);
+            var blind = BlindHitInput.CaptureSecondary(caster, own);
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";
             var criticalRoll = scavenging ? new SkillCriticalRoll(CriticalExtraRollsFor(Player, caster, own)) : null;
             int criticalChance = scavenging ? SupportedCriticalChance(Player, skill) : 0;
+            int baseCritMultiplier = scavenging ? SupportedCriticalMultiplier(Player, skill) : 100;
             var cull = (playerHit ? Cull.Of(null, own, critical: false, spell: false) : default)
                 with { OnlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
@@ -231,8 +232,8 @@ public static partial class Game
                 var contact = added.IsZero ? hit : ResolveHit(packet.Add(poacherType, added));
                 if (contact.IsZero) continue;
                 bool critical = scavenging && CanCritTarget(monster, caster, now)
-                    && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
-                        own, attack: false, skillRoll: criticalRoll, playerStats: caster);
+                    && RollCriticalStrikeCore(Player, CriticalChanceOn(Player, id, criticalChance, null), out _,
+                        own, attack: false, spell: false, skillRoll: criticalRoll, playerStats: caster, forced: false, random: null);
                 var rolled = hitRolls.RollWithExtraRolls(contact, rng, hitRolls.DamageExtraRolls);
                 if (scavenging)
                 {
@@ -245,7 +246,7 @@ public static partial class Game
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                     rolled, critical, attack: false, now, mods, PenetrationAgainst(Player, id, now, penetration),
                     invert, rng, trapOrMine: device is not null, spell: false);
-                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, SupportedCriticalMultiplier(Player, skill), now, caster, own, Player) : 100;
+                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, baseCritMultiplier, now, caster, own, Player) : 100;
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 uint lifeBefore = monster.Life;
@@ -262,13 +263,13 @@ public static partial class Game
                         level: supported.Level, melee: false, skillStats: own);
                     CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
                 }
-                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
+                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id, rules: takenRules);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(this, id, monster, Runtime.Now);
                     accepted = accepted with { StageStarts = false };
                 }
-                if (!monster.Dead && damage > 0)
+                if (damage > 0)   // a killing hit inflicts its ailments too
                 {
                     bool previousSecondary = Player.Reservations.Secondary;
                     Player.Reservations.Secondary = true;
@@ -278,7 +279,8 @@ public static partial class Game
                             caster, own, now, rng, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
-                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
+                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default,
+                            secondaryHit: true);
                         IgniteOnHitLocked(this, id, monster, ignite, critical, now, playerIgnite: playerHit);
                     }
                     finally { Player.Reservations.Secondary = previousSecondary; }

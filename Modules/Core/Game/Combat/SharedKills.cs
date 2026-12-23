@@ -164,7 +164,7 @@ public static partial class Game
         if (MapDeathMarkDuration(recipient, monster) is > 0 and var markMs)
             await ApplyMapDeathMarkOnKill(recipient, markMs);
         if (monster.TauntedAtDeath) RecordTauntedKillLocked(recipient, now);
-        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)));
+        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)) { Producer = source });
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
         await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
@@ -172,7 +172,7 @@ public static partial class Game
         if (corpseConsumed)
             await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
         await ExplodeOnKill(recipient, id, monster, position);
-        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true });
+        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true, Producer = source });
     }
 
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.

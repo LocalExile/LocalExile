@@ -235,7 +235,6 @@ public static class EldritchAltars
             ["orb_of_unmaking"] = "Metadata/Items/Currency/CurrencyAtlasPassiveRefund",
             ["enkindling_orb"] = "Metadata/Items/Currency/CurrencyEnkindlingOrb",
             ["instilling_orb"] = "Metadata/Items/Currency/CurrencyInstillingOrb",
-            ["cartographers_chisel"] = "Metadata/Items/Currency/CurrencyMapQuality",
             ["orb_of_alchemy"] = "Metadata/Items/Currency/CurrencyUpgradeToRare",
             ["orb_of_chance"] = "Metadata/Items/Currency/CurrencyUpgradeRandomly",
             ["lesser_eldritch_ember"] = "Metadata/Items/Currency/CurrencyEldritchEmber1",
@@ -805,8 +804,8 @@ public static class EldritchAltars
         {
             if (!ctx.Altars.TryGetValue(req.AltarEntityId, out altar!) || altar.Activated)
                 return true;
-            if (global::Game.Dist(player.Walk.Position(global::Game.AreaTime(player)), (altar.X, altar.Y))
-                > global::Game.InteractionCloseRange(0)) return true;
+            // The client opens the altar choice UI on click from any distance and sends 0x028e only when
+            // an option is picked, so no interaction range check belongs here.
             altar.Activated = true;
             ctx.AltarsActivated++;
             chosen = req.Choice == 1 ? altar.Choice1 : altar.Choice2;
@@ -973,7 +972,7 @@ public static class EldritchAltars
         var node = AtlasProgress.OfArea(player.Layout.Id);
         bool knownBossNode = node is { Bosses.Count: > 0 } && node.Bosses.Any(b => !string.IsNullOrEmpty(b));
         bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
-        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters))
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantRoster))
         {
             if (!m.Hostile || m.Dead || m.Life <= 0) continue;
             bool match = isBoss

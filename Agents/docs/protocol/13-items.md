@@ -776,7 +776,7 @@ All senders sit together at `0x142165c70`… and queue through `0x1421752b0`.
 | 0x2d | 8 | `0x1435cacf0` / `0x141f96c30`, senders `0x142165e90` / `0x142165ee0` | inventory request, not mapped: u8, u32, u8 flag (0 / 1 by sender) | not handled |
 | 0x58 | 10 | `0x1435ca2c0` / `0x141f98f90` | use an item that needs no target (right-click): u32 inventory id, u32 item id, both big-endian | an Orb of Regret loses one item and adds one refund point (0xbf the stack, 0x33 the tree) |
 | 0x71 | 18 | not traced | use an item on an item (right-click it, then click the target): u32 inventory id, u32 item id of the used item, then of the target, all big-endian (live 2026-10-20); the first inventory id is a stash tab (e.g. 2053) when the currency is right-clicked in the open stash (live 2026-10-23): one is taken off that tab's stack; the target inventory id can be a stash tab too, e.g. the currency tab's crafting slot (live 2026-10-23: currency in its slot used on the item in the crafting slot, both inventory ids 2053). `ItemMoves.Use`: the currency and the target saved together, one 0xbf per place changed (one for both when they share it) | a Scroll of Wisdom identifies the target (§2b); a Chromatic Orb uses the 3.29 rule (`CurrencyEffects.Chromatic`, below): one socket is forced non-white, the rest roll normally, gems and links stay: 0xbf with the stack and the target |
-| 0x72 | 23 | not traced | the held currency used again with **Shift** (the client keeps it on the cursor while the inventory has more, live 2026-10-21): u32 its BaseItemTypes HASH32 (the type, not an item), u32 inventory id and u32 item id of the target, all big-endian, then u8 0, u32 BE source inventory and u16 BE cell x, y of the stack the client picked up (trailing 9 bytes; 3.30 capture matched 39/39 to 0x0263) | as 0x71; resolves the validated source cell first, falls back by type for an unspecified source, and sends `0x0263` result `ItemErrorNoItemsOfTypeAreFound` when none remains |
+| 0x72 | 23 | not traced | a currency used by type: the held currency used again with **Shift** (the client keeps it on the cursor while the inventory has more, live 2026-10-21), or an Alt-swapped currency (e.g. Alchemy→Scouring, Alt-click; the client sends the alternate type, the original stack's inventory id and sentinel cell `0xffff, 0xffff`): u32 its BaseItemTypes HASH32 (the type, not an item), u32 inventory id and u32 item id of the target, all big-endian, then u8 0, u32 BE source inventory and u16 BE cell x, y of the stack the client picked up (trailing 9 bytes; 3.30 capture matched 39/39 to 0x0263) | as 0x71; resolves the validated source cell or sentinel-cell source inventory by type, falls back by type for an unspecified source, and sends `0x0263` result `ItemErrorNoItemsOfTypeAreFound` when none remains |
 | 0x74 | 14 | `0x1435cac10` / `0x141f9ad60` | use an item on a **world object** (right-click it, then click the object, live 2026-11-17: a currency on a strongbox): u32 inventory id, u32 item id of the used item, u32 the object's id, all big-endian (`0074 00000001 0000000E 04000000`). No reply of its own, as for 0x71 | `MapStrongboxes`: on its box, the currency's change, 0xbf with the stack, the box removed and created again (same id) |
 | 0x4a | 14 | `0x1435ca0e8` / `0x141fa7300`, sender `0x142165f30` | the held item clicked **on an item** (§4a): u32 inventory id with HNC bits from bit 20 (mask `0xc00fffff`), u32 the clicked item's id, u8 flags (bit 2 = Shift; HNC bits 3-7), u8 (3), u16 (low byte first, differs every click, unknown) | a merge (0xbf the stack, 0xbf cursor), else a swap as 0x2a |
 | 0x7c | 17 | `0x1435ca810` / `0x141f97160`, sender `0x14216bff0` | split a stack (§4a): u32 inventory id, u32 item id, u32 amount, u8 (3), u16 (unknown); no HNC bits | 0xbf the stack (same id, smaller), 0xbf cursor (a new item with the amount) |
@@ -950,7 +950,8 @@ white. Special unique/mod socket overrides and corruption are not modelled. No n
 C→S 0x72 is 23 bytes: u16 id, u32 currency BaseItemTypes HASH32, u32 target inventory, u32 target item,
 then u8 0, u32 BE source inventory and u16 BE source cell x, y. All integer fields above are big-endian. The Gateway
 prefers the matching stack at that validated source cell (type, ownership, accessibility, reservation and target),
-falls back by type when the source is unspecified, and reuses the 0x71 handler. A request with no source stack left
+falls back by type when the source is unspecified or the cell is the Alt-swap sentinel `(0xffff, 0xffff)` (preferring
+the named source inventory, then accessible stacks), and reuses the 0x71 handler. A request with no source stack left
 gets S→C 0x0263 with item `0xffffffff` and the `ItemErrorNoItemsOfTypeAreFound` ClientStrings row + 1 (resolved by Id).
 
 ### Socket colours (3.29 rules, 2026-10-26)
@@ -1434,6 +1435,9 @@ destruction.
 
 The Volatile Vaal Orb (`CurrencyHellscapeModValues`, `reroll_mod_values_outside_ranges_hellscape`) is
 `VaalCorruption.VolatileCorrupt`, after poewiki and the 3.28.0 to 3.29.0 patch notes.
+It drops only as a Forbidden Sanctum deferred reward from the third floor on (`SanctumDeferredRewardCategories` row 36,
+`SanctumDeferredRewards` rows 240-242) or from Beyond bosses spawned in a Mirage (a recreated area,
+`map_is_djinn_recreated_area`); ordinary Beyond monsters and bosses and the Court of Chaos troves exclude it.
 An uncorrupted unique weapon, armour, jewellery or quiver is destroyed 50% of the time.
 Otherwise its explicit values are rerolled as a Divine Orb rerolls them, and each explicit mod is then multiplied by its
 own 0.78-1.22 (0.01 steps), rounded to the nearest integer.
@@ -1687,8 +1691,8 @@ restarting an existing recovery effect, or playing the drinking sound; the refus
 The refusal result was captured from the official 3.29.3b client; the native UI suppresses its failure sound for `0x4e2`.
 Otherwise:
 
-1. The charges are spent and saved, and the flask goes to the client again (S→C 0xbf: the item removed and added with
-   its new Charges, same id). S→C `0x263` then confirms successful use and triggers the native drinking
+1. The charges are spent (saved with the next inventory save or checkpoint, [saves](../saves.md)), and the flask goes
+   to the client again (S→C 0xbf: the item removed and added with its new Charges, same id). S→C `0x263` then confirms successful use and triggers the native drinking
    sound (details below).
 2. Its recovery (`FlaskRecovery.For`, as the pinned Path of Building `Item.lua` and `CalcPerform` do) starts with
    base amount times quality, local amount modifiers, the matching character amount modifiers and flask effect.
@@ -2007,8 +2011,8 @@ mods or the jewel's stats, where the player or the struck monster stands (radii 
 **Quartz Flask's phasing.** The client's Pathfinding keeps "Phase Through Objects" (+0x52e) from the player's
 `virtual_phase_through_objects` (`0x141ea3618`) and picks its blocker filter with it (`0x141e81e6c`). The Gateway sends
 `virtual_phase_through_objects` 1 while a Quartz Flask runs (live: the client's stat setter got 1), and its walk
-estimate then does not count monsters as blockers (`Player.Phasing`); NPCs and stashes still block, since which
-objects the client's filter lets through is not traced.
+estimate then does not count monsters as blockers (`Player.Phasing`), nor plain stationary bodies such as stashes. Which
+stationary bodies still block is in [07](07-latency-visibility-movement.md) §5 ("Phasing removes").
 
 **Gold Flask's rarity.** The player's increased rarity of items found (`base_item_found_rarity_+%` 30 from the buff,
 `item_found_rarity_+%` from gear and passives) multiplies the magic and rare chances of dropped equipment
