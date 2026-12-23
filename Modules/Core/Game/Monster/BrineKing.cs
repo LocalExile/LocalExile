@@ -898,7 +898,8 @@ public static class BrineKing
                 foreach (var peer in players)
                 {
                     RegisterWaveObject(peer);
-                    waveViews.Add(peer);
+                    // Leaving (DropViewer) runs on the leaving player's own task, outside the fight's Gate.
+                    lock (bound) waveViews.Add(peer);
                 }
             }
             else await All(waveId, InstanceEntities.TransitionableUpdate(waveId, 3, state));
