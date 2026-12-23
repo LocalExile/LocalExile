@@ -562,7 +562,7 @@ public static partial class MapStrongboxes
                     finally { area.Gate.Release(); }
                     break;
                 case "ChestReviveAllWithOnslaught":
-                    await Revive(runner, area, box, radius);
+                    await Revive(runner, area, box, radius, stopping);
                     break;
                 case "ChestSummonSandstormDaemon":
                     await Sandstorms(Runner, area, box, catalog, row, random, stopping);
@@ -943,12 +943,14 @@ public static partial class MapStrongboxes
 
     /// <summary>The monsters that died near the box rise again with Onslaught (20% more attack, cast and movement speed),
     /// as the box's guards: its loot waits for them too.</summary>
-    static async Task Revive(Player player, Area area, Box box, int radius)
+    static async Task Revive(Player player, Area area, Box box, int radius, CancellationToken stopping)
     {
+        var instance = player.Instance;
+        var world = player.Area;
         var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
             MonsterModSet Mods, (int X, int Y) At, bool Remove)>();
         double now = AreaTime(player);
-        foreach (var (id, m) in player.Area.Monsters)
+        foreach (var (id, m) in world.Monsters)
             if (m.Hostile && m.Dead && !m.CorpseConsumed && !m.Ailments.Shattered && !Game.IsSpectreCorpse(m) && m.Variety is { } variety
                 && Distance(m.Walk.Position(now), (box.X, box.Y)) <= radius * 2)
             {
@@ -961,25 +963,27 @@ public static partial class MapStrongboxes
             [Stat.AttackSpeedPlusPct] = 20, [Stat.CastSpeedPlusPct] = 20, [Stat.BaseMovementVelocityPlusPct] = 20,
         }));
         var risen = new List<uint>();
-        var world = player.Area;
         using (HoldMonstersRemaining(player))
         {
             foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
             {
-                if (remove) await RemoveEffect(player, world, id);
+                // The sends and spawns before this one can outlast the player: a peer still there carries on.
+                if (remove) await RemoveEffect(LiveAreaPlayer(player, instance), world, id);
+                if (stopping.IsCancellationRequested || LiveAreaPlayer(player, instance) is not { } reviver) break;
                 // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
-                uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught, bulk: true);
+                uint again = await ReviveMonster(reviver, variety, level, rarity, at, mods, onslaught, bulk: true);
                 if (again != 0) risen.Add(again);
             }
         }
-        if (risen.Count > 0) await SendRemainingMonsters(player);
+        if (risen.Count > 0 && LiveAreaPlayer(player, instance) is { } counter) await SendRemainingMonsters(counter);
         await area.Gate.WaitAsync();
         try
         {
             if (area.Boxes is { } boxes && boxes[box.Index] is { Phase: 1 } current && current.Id == box.Id)
             {
                 lock (current.Guards) current.Guards.AddRange(risen);
-                Keep(player, area);
+                // Saved even with nobody left, so a guard that rose stays the box's (a player's instance never changes).
+                Keep(LiveAreaPlayer(player, instance) ?? player, area);
             }
         }
         finally { area.Gate.Release(); }
