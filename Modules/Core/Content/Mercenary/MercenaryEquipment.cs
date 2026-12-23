@@ -346,8 +346,9 @@ public static class MercenaryEquipment
     // with at least one unique. Retail's chances are server-side; these are this server's.
     // They are loot_constants rows (mercenary.gear.*); these literals are the fallbacks.
     const int UniqueChancePct = 3, MagicChancePct = 20, ExclusiveUniqueWeight = 10;
+    // Lash of Retribution is the catalogue name of the belt that the client shows as Binds of Bloody Vengeance.
     static readonly HashSet<string> ExclusiveUniques = new(StringComparer.Ordinal)
-        { "Azadi Crest", "Binds of Bloody Vengeance", "The Ghastly Theatre", "Hand of Heresy", "Howlcrack", "Scornflux" };
+        { "Azadi Crest", "Lash of Retribution", "The Ghastly Theatre", "Hand of Heresy", "Howlcrack", "Scornflux" };
 
     public static List<Worn> Roll(MercenaryTables.Class kind, MercenaryTables.Build build, int level, Random rng,
         bool allUnique, UniqueCatalog uniques, int uniqueChancePlusPct = 0)
@@ -380,9 +381,10 @@ public static class MercenaryEquipment
             uniques.All.Where(d => (!d.EncounterOnly || ExclusiveUniques.Contains(d.Name)) && !d.Corrupted && !d.Mirrored
                 && !MercenaryTables.IsDisabledUnique(d.Name)
                 && Program.Items.Find(d.BaseTypeId) is { } t && (pool.Any(p => p.Row == t.Row)
-                    // A Mercenary-exclusive unique may be on a base outside the general drops (Hand of Heresy's Martyr Gloves).
+                    // A Mercenary-exclusive unique may be on a base outside the general drops (Hand of Heresy's Martyr Gloves,
+                    // Lash of Retribution's Vanguard Belt). Only Armour has Attributes to match.
                     || ExclusiveUniques.Contains(d.Name) && t.ClassRow == row && t.DropLevel <= level
-                        && t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag))))
+                        && (!t.Components.Contains("Armour") || t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag)))))
             .OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
 
         // An Infamous Mercenary wears at least one unique: choose from non-Body slots that have eligible uniques at this
