@@ -394,8 +394,7 @@ public static partial class MapStrongboxes
             if (Runner() is not { } runner) return;
             // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
             double castEnd = AreaTime(runner);
-            if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
-            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
+            if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
             // again. A corpse explosion goes on without one, to register its record for the box's fight.
             if (shared)
             {
@@ -421,8 +420,7 @@ public static partial class MapStrongboxes
                     Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
                         $"{ex.GetType().Name}: {ex.Message}");
                 }
-            }
-            switch (skill)
+            }            switch (skill)
             {
                 case "ChestIceNova":
                     await HitPlayers(runner, at, radius, DamageType.Cold, Hit("spell"));
@@ -682,8 +680,7 @@ public static partial class MapStrongboxes
                             MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
                         // The daemon stays while its sparks fly: their hits name it. The longest life one can draw, from
                         // the same inputs as the release (a mod may lengthen it).
-                        if (Runner() is { } last) await Delay(last, LongestMonsterSparkLife(runner, body, row));                        break;
-                    }
+                        if (Runner() is { } last) await Delay(last, LongestMonsterSparkLife(runner, body, row));                        break;                    }
                 case "ChestVaalBladeVortex":
                 {
                     int vortexRateMs = Get("base_blade_vortex_hit_rate_ms");
@@ -789,8 +786,7 @@ public static partial class MapStrongboxes
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
-                            // The corpses are the box's area's: not those of wherever an opener went during the wait.                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
-                        }
+                            // The corpses are the box's area's: not those of wherever an opener went during the wait.                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);                        }
                     }
                     finally { area.Gate.Release(); }
                     break;
@@ -884,8 +880,7 @@ public static partial class MapStrongboxes
                     break;
             }
             if (Runner() is { } waiter) await Delay(waiter, 1);
-            // No removal at the normal end: the finally retires the tracked body for both paths            // (the standalone trap and the box), and both would send a removal for the same id.
-        }
+            // No removal at the normal end: the finally retires the tracked body for both paths            // (the standalone trap and the box), and both would send a removal for the same id.        }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
         {
