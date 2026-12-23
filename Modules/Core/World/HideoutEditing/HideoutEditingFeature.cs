@@ -6,9 +6,16 @@ using static Program;
 
 static partial class HideoutEditingFeature
 {
+    sealed class HideoutMusicState
+    {
+        public int Value;
+        public long Version;
+    }
+
     const string DecorationKeyPrefix = "deco:";
     const int MaxUncapturedCoordinate = 2048;
     static readonly ConditionalWeakTable<GameArea, SemaphoreSlim> ImportGates = new();
+    static readonly ConditionalWeakTable<GameArea, HideoutMusicState> AreaMusic = new();
 
     static Dictionary<uint, HideoutCatalog.Doodad> DecorationsOf(Player player) =>
         player.Area.Store<Dictionary<uint, HideoutCatalog.Doodad>>("hideout.decorations")
@@ -27,7 +34,11 @@ static partial class HideoutEditingFeature
         {
             byte[] packet = InstanceHideoutEditing.RebuildCollision();
             System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(packet.AsSpan(6), uint.MaxValue);
-            await SendOwnWorldRecord(member, packet, reason);
+            try { await SendOwnWorldRecord(member, packet, reason); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                or System.Net.Sockets.SocketException or OperationCanceledException)
+            {
+            }
         }
     }
 
@@ -183,22 +194,99 @@ static partial class HideoutEditingFeature
     static int MusicOverrideStatValue(ushort? musicRow) =>
         musicRow is null or 0 or InstanceHideoutEditing.DefaultMusicRow ? 0 : musicRow.Value;
 
-    // World::UpdateMusic (0x141658e10) reads primary area stat map_music_override (0x21e5 / Stat.MapMusicOverride)
-    // and plays Music.dat[val] (0 = hideout default, 1 = Silence, 2 = Random, >2 = track row).
-    static async Task SyncHideoutMusic(Player player)
+    static HideoutMusicState MusicStateOf(Player player) =>
+        AreaMusic.GetValue(player.Area, static _ => new());
+
+    static long CurrentMusicVersion(HideoutMusicState state)
     {
-        int value = MusicOverrideStatValue(global::Game.AccountHideoutMusic(player));
-        if (value == 0) return;
-        await Send(player, InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value),
-            $"0x019e hideout music override {value}");
+        lock (state) return state.Version;
     }
 
-    static async Task BroadcastHideoutMusic(Player player, ushort? musicRow)
+    static (int Value, long Version) SetAreaMusicValue(Player player, ushort? musicRow)
     {
         int value = MusicOverrideStatValue(musicRow);
+        var state = MusicStateOf(player);
+        lock (state)
+        {
+            state.Value = value;
+            state.Version++;
+            return (value, state.Version);
+        }
+    }
+
+    static bool IsMusicRecipient(Player member, GameArea area, InstanceState? instance) =>
+        !member.Closed && !member.LeavingArea
+        && ReferenceEquals(member.Area, area)
+        && (instance is null || ReferenceEquals(member.Instance, instance));
+
+    // Include Instance.PlayersSnapshot alongside Frames.Players so already-entered visitors between
+    // PlayerEntered and AreaFrames.Join still receive music edits without waiting for re-entry.
+    static List<Player> MusicRecipients(Player player)
+    {
+        var area = player.Area;
+        var instance = player.Instance;
+        var seen = new HashSet<Player>(ReferenceEqualityComparer.Instance);
+        var recipients = new List<Player>();
+        void Add(Player candidate)
+        {
+            if (IsMusicRecipient(candidate, area, instance) && seen.Add(candidate))
+                recipients.Add(candidate);
+        }
+        Add(player);
+        foreach (var member in player.Frames.Players())
+            Add(member);
+        if (instance is not null)
+        {
+            foreach (var member in instance.PlayersSnapshot)
+                if (InstancePresence.IsInGame(member))
+                    Add(member);
+        }
+        return recipients;
+    }
+
+    // World::UpdateMusic (0x141658e10) reads primary area stat map_music_override (0x21e5 / Stat.MapMusicOverride)
+    // and plays Music.dat[val] (0 = hideout default, 1 = Silence, 2 = Random, >2 = track row).
+    static async Task SendMusicOverride(Player member, GameArea area, InstanceState? instance,
+        HideoutMusicState state, byte[] packet, int value, long version)
+    {
+        if (!IsMusicRecipient(member, area, instance) || CurrentMusicVersion(state) != version) return;
+        try
+        {
+            // Keep atGate null so Program.Send preserves still for SendAsync's send-gate check.
+            await Send(member, packet, $"0x019e hideout music override {value}",
+                still: () => IsMusicRecipient(member, area, instance) && CurrentMusicVersion(state) == version);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            or System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+        }
+    }
+
+    static async Task SyncHideoutMusic(Player player)
+    {
+        var state = MusicStateOf(player);
+        long versionBefore = CurrentMusicVersion(state);
+        int loaded = MusicOverrideStatValue(global::Game.AccountHideoutMusic(player));
+        int value;
+        long version;
+        lock (state)
+        {
+            if (state.Version != versionBefore) (value, version) = (state.Value, state.Version);
+            else (value, version) = (loaded, versionBefore);
+        }
+        if (value == 0) return;
         byte[] packet = InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value);
-        foreach (var member in AreaPlayers(player))
-            await Send(member, packet, $"0x019e hideout music override {value}");
+        await SendMusicOverride(player, player.Area, player.Instance, state, packet, value, version);
+    }
+
+    static async Task BroadcastHideoutMusic(Player player, int value, long version)
+    {
+        var area = player.Area;
+        var instance = player.Instance;
+        var state = MusicStateOf(player);
+        byte[] packet = InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value);
+        foreach (var member in MusicRecipients(player))
+            await SendMusicOverride(member, area, instance, state, packet, value, version);
     }
 
     // S→C 0x02c9 HideoutRules (row 17) mode 0: bind a leaderboard map device's HideoutDoodads row + entity id.
@@ -475,7 +563,8 @@ static partial class HideoutEditingFeature
             return;
         }
         global::Game.SetAccountHideoutMusic(player, player.Layout.Id, musicRow);
-        await BroadcastHideoutMusic(player, musicRow);
+        var (value, version) = SetAreaMusicValue(player, musicRow);
+        await BroadcastHideoutMusic(player, value, version);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0255 hideout music set to row {musicRow} ({track}), saved");
     }
 
@@ -957,6 +1046,7 @@ static partial class HideoutEditingFeature
         uint? previousDeviceHash = global::Game.AccountMapDevice(player)?.Hash;
         if (!global::Game.ReplaceAccountHideoutLayout(player, player.Layout.Id, importedPlacements, importedDecorations, musicRow, importedDevice))
             return;
+        (int Value, long Version)? importedMusic = musicRow is not null ? SetAreaMusicValue(player, musicRow) : null;
 
         // Remove previously spawned custom decorations before spawning the imported layout.
         var existingCustom = player.HideoutEditor.All()
@@ -1069,11 +1159,12 @@ static partial class HideoutEditingFeature
         if (removedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, removedHashes);
         if (spawnedHashes.Count > 0) await SendInUseDecorations(player, inUse: true, spawnedHashes);
 
-        if (musicRow is not null) await BroadcastHideoutMusic(player, musicRow);
         player.Furniture = null;
         await SyncStations(player);
         await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x0213 import ({spawned} decoration(s))");
         await PushOutOfCollision(player);
+        if (importedMusic is var (musicValue, musicVersion))
+            await BroadcastHideoutMusic(player, musicValue, musicVersion);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0213 hideout import {hideout.Name}: {spawned} decoration(s), {importedPlacements.Count} station(s), {skipped} skipped");
         if (player.Commands is { } cmd)
             await cmd.Reply($"Imported hideout layout \"{hideout.Name}\" ({spawned} decoration(s), {importedPlacements.Count} station(s)" +
