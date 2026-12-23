@@ -3893,10 +3893,9 @@ public static partial class Game
         long spellCriticalChance = SpellCriticalIncrease(weapons, Get);
         int criticalMultiplier = ActorScale.Saturate(AttackCriticalMultiplierBonus(weapons, Get));
         int spellCriticalMultiplier = ActorScale.Saturate(SpellCriticalMultiplierBonus(weapons, Get));
-        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks and spells.
-        int nearbyMultiplier = (int)Slayer.CritMultiplierFromNearby(Get);
-        criticalMultiplier += nearbyMultiplier;
-        spellCriticalMultiplier += nearbyMultiplier;
+        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks, spells and
+        // secondary hits (GlobalCriticalMultiplierBonus already includes it for spells and secondary hits).
+        criticalMultiplier += (int)Slayer.CritMultiplierFromNearby(Get);
         // Accuracy passives: generic flat and increased, the weapon-specific flat and increased stats, and the Accuracy
         // Mastery's conversions, plus its two target-conditional "more" effects (below; TargetAccuracy applies them to
         // the hit's own target at the roll). Other conditional accuracy stays unmodelled. Unarmed attacks count as dual

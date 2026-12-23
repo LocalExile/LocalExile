@@ -338,38 +338,55 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0)
+        long extraIncreased = 0, bool secondary = false, Func<uint, long, int, int>? projectChance = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
+        bool attack = !spell && !secondary;
         if (AlwaysCritShockedTarget(target, playerStats, skillStats, now)
-            && !CriticalProhibitedBy(playerStats, !spell, skillStats))
+            && !CriticalProhibitedBy(playerStats, attack, skillStats))
             return 10_000;
-        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
+        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, attack && melee, includeFullLifeIncrease)
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
         var state = TargetStateSnapshot.From(target, now, player.Id,
             blinded: Blinded(player, id, now),
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
-        var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
+        var context = new TargetStateContext(Spell: spell, Secondary: secondary, Melee: attack && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
             includeFullLifeCritIncrease: includeFullLifeIncrease);
         if (extraIncreased != 0)
-            effects = effects with { CritChanceIncreased = ActorScale.Saturate(effects.CritChanceIncreased + extraIncreased) };
+            effects = effects with { CritChanceIncreased = ActorScale.Saturate(ClampLong((Int128)effects.CritChanceIncreased + extraIncreased)) };
         if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
             return chance;
+        bool prohibited = CriticalProhibitedBy(playerStats, attack, skillStats);
+        if (prohibited) return 0;
+        if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0)
+            return chance <= 0 ? chance
+                : (int)Math.Clamp(Math.Round(chance * effects.CritChanceMoreFactor), 0, 10_000);
+        if (projectChance is not null)
+        {
+            int projected = projectChance(id, effects.CritChanceIncreased, ActorScale.Saturate(effects.BaseCritPermyriad));
+            return effects.CritChanceMoreFactor == 1.0 ? projected
+                : (int)Math.Clamp(Math.Round(projected * effects.CritChanceMoreFactor), 0, 10_000);
+        }
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
-        long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
+        return TargetStateModifiers.CriticalChance(chance,
+            TargetStateBaseIncrease(player, playerStats, skillStats, attack, spell), in effects, prohibited);
+    }
+
+    static long TargetStateBaseIncrease(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool attack, bool spell)
+    {
         var weapons = WeaponProfileFor(player, activeSet: true);
-        long baseInc = spell
-            ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
-                + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
-                + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
-                + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-            : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum);
-        return TargetStateModifiers.CriticalChance(chance, baseInc, in effects,
-            CriticalProhibitedBy(playerStats, !spell, skillStats));
+        if (attack)
+            return AttackBaseCriticalStrike.IncreasedSum(weapons,
+                key => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0));
+        long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
+        return (spell ? Sum(Stat.SpellCriticalStrikeChancePlusPct) : 0)
+            + GlobalCriticalIncrease(weapons, playerStats.GetValueOrDefault)
+            + (skillStats is null ? 0L : GlobalCriticalIncrease(weapons, skillStats.GetValueOrDefault));
     }
 
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>
@@ -4674,12 +4691,15 @@ public static partial class Game
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
-        var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress, suppressed: suppressed);
+        bool isSpell = spell ?? !attack;
+        bool secondary = !attack && !isSpell;
+        var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: isSpell, now, takenPct, ignorePhys, random,
+            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress,
+            suppressed: suppressed, secondary: secondary);
         taken = takenPacket;
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
-            new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction));
+            new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction, secondary));
     }
 
     static int MonsterElementalArmourShare(SpawnedMonster m, DamageType type, double now)
