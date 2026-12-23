@@ -960,7 +960,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     // Rolling Meteor (ball) phase: each intermission releases the lines of its CleansingFireWall row.
     bool meteorPhase;
     int wallLines, wallProjectiles, wallDestroyed, linesReleased;
-    double phaseStart, lineDelay, moveDelay, nextLineAt;
+    double lineDelay, moveDelay, nextLineAt;
     readonly List<RollingBall> balls = [];
     // A meteor is the client's own projectile of the CleansingFireWall row, which the client flies at the row's speed.
     const double MeteorSpan = 64, MeteorReach = 5.5;
@@ -971,6 +971,8 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         public readonly uint Id = orb;
         public readonly double FromX = x, FromY = y;
         public double X = x, Y = y, Vx = vx, Vy = vy, Starts = starts;
+        public (int X, int Y) End => ((int)Math.Round(FromX + Vx * MeteorSpan / MeteorSpeed),
+            (int)Math.Round(FromY + Vy * MeteorSpan / MeteorSpeed));
         // When the move left for the clients: their flight and the hit test run from the same instant.
         public double? MovedAt;
         public HashSet<Player> Struck = struck;
@@ -1032,8 +1034,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
 
     async Task StepMeteors(Player player, double now)
     {
-        var meteorAttack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
-        var hitAttack = meteorAttack with { Damage = meteorAttack.Damage.Scale(1.45) };
+        var watchers = Watchers();
         foreach (var ball in balls.ToArray())
         {
             double lastX = ball.X, lastY = ball.Y;
@@ -1048,26 +1049,25 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             else if (now >= ball.Starts)
             {
                 ball.MovedAt = now;
-                var move = ProjectileHeight.Terrain.MoveTo(ball.Id,
-                    (int)Math.Round(ball.FromX + ball.Vx * MeteorSpan / MeteorSpeed),
-                    (int)Math.Round(ball.FromY + ball.Vy * MeteorSpan / MeteorSpeed), (float)(MeteorSpan / MeteorSpeed));
+                var move = ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y, (float)(MeteorSpan / MeteorSpeed));
                 await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, ball.Id, move, null));
             }
-            foreach (var peer in Watchers())
+            foreach (var peer in watchers)
             {
                 var at = peer.Walk.Position(now);
                 // The whole stretch flown since the last step: a step can be longer than the meteor is wide.
                 var (miss, x, y) = MeteorPass(at, lastX, lastY, ball.X, ball.Y);
                 if (miss > MeteorReach || !ball.Struck.Add(peer)) continue;
                 balls.Remove(ball);
-                await RemoveMeteor(ball.Id);
+                await RemoveEffect(ball.Id);
                 var cell = ((int)Math.Round(x), (int)Math.Round(y));
                 await Effect(player, cell, MeteorImpactArt, 1.4, 1.4f);
                 Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor 0x{ball.Id:x} hit at {cell} after {now - ball.MovedAt ?? 0:0.00}s of flight");
-                await Hit(peer, hitAttack, cell);
+                var attack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
+                await Hit(peer, attack with { Damage = attack.Damage.Scale(1.45) }, cell);
                 break;
             }
-            if (arrived && balls.Remove(ball)) await RemoveMeteor(ball.Id);
+            if (arrived && balls.Remove(ball)) await RemoveEffect(ball.Id);
         }
     }
 
@@ -1081,16 +1081,43 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         return (Math.Sqrt((at.X - x) * (at.X - x) + (at.Y - y) * (at.Y - y)), x, y);
     }
 
-    async Task RemoveMeteor(uint orb) => await SendToAreaMembers(Present(), peer =>
-    {
-        peer.UntrackProjectileObject(orb);
-        return SendWorldRemoval(peer, orb);
-    });
-
+    // A meteor's object is one of the fight's effects, so a stop (a module reload) retires it with the others.
     async Task ClearMeteors()
     {
-        foreach (var ball in balls.ToArray()) await RemoveMeteor(ball.Id);
+        foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Id);
         balls.Clear();
+    }
+
+    // Nothing steps an arena without players: the meteors in it go with its last one, so none sweeps the rest of its
+    // flight at once over whoever comes back.
+    protected override void OnUnbound(Player player)
+    {
+        if (players.Count > 0 || balls.Count == 0) return;
+        uint[] orbs = [.. balls.Select(ball => ball.Id)];
+        balls.Clear();
+        effects.RemoveAll(effect => orbs.Contains(effect.Id));
+        ArenaHazards.RetireObjects(area, orbs);
+    }
+
+    // The join replay is the create and the move from the launch point, so a client that arrives during a flight is
+    // put where the meteor is now and given what is left of it.
+    protected override Task OnBound(Player player)
+    {
+        player.Frames.AfterFirstFrame(player, () =>
+        {
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) return;
+            double now = AreaTime(player);
+            foreach (var ball in balls)
+            {
+                if (ball.MovedAt is not double moved) continue;
+                double flown = Math.Min(now - moved, MeteorSpan / MeteorSpeed);
+                area.Delta.Add(ball.Id, ProjectileHeight.Terrain.StopAt(ball.Id, (int)Math.Round(ball.FromX + ball.Vx * flown),
+                    (int)Math.Round(ball.FromY + ball.Vy * flown)), null, only: player);
+                area.Delta.Add(ball.Id, ProjectileHeight.Terrain.MoveTo(ball.Id, ball.End.X, ball.End.Y,
+                    (float)Math.Max(.05, MeteorSpan / MeteorSpeed - flown)), null, only: player);
+            }
+        });
+        return Task.CompletedTask;
     }
 
     protected override async Task Act(Player player, double now)
@@ -1265,7 +1292,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             await Teleport(player, Stage(player), now);
             await Announce("CLEANSING FIRE! Dodge through the safe lanes between the Rolling Meteors!");
             Swing(player, AtlasBosses.ExarchBugBarrageCastEffect);
-            phaseStart = nextLineAt = now + 1.2;
+            nextLineAt = now + 1.2;
             busyUntil = now + 1.5;
             return;
         }
@@ -1274,8 +1301,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (linesReleased < wallLines)
         {
             await SpawnMeteorLine(player, now);
-            // Scheduled from the phase start, so late ticks do not add up over the lines.
-            nextLineAt = phaseStart + linesReleased * lineDelay;
+            // Late ticks do not add up over the lines, and lines missed while the fight was not stepped (an empty
+            // arena, /ai off) do not come out together.
+            nextLineAt = (now - nextLineAt < lineDelay ? nextLineAt : now) + lineDelay;
             return;
         }
         if (balls.Count > 0) return;
@@ -1307,11 +1335,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             var create = CreateProjectileObject(orb, new ProjectileObject(AtlasBosses.ExarchFireWallShot.Metadata,
                 (int)Math.Round(sx), (int)Math.Round(sy), (float)Math.Atan2(vx, -vy), Team: 1));
             balls.Add(new RollingBall(orb, sx, sy, vx, vy, now + moveDelay, struck));
-            await SendToAreaMembers(Present(), peer =>
-            {
-                peer.TrackProjectileObject(orb);
-                return SendWorldCreate(peer, orb, () => create, still: () => balls.Any(ball => ball.Id == orb), awaitBirth: false);
-            });
+            effects.Add((orb, double.MaxValue));
+            await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, orb, () => create,
+                still: () => balls.Any(ball => ball.Id == orb), awaitBirth: false));
         }
         Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: gap {gap}+{wallDestroyed} of {wallProjectiles}");
     }
