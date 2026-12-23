@@ -312,7 +312,7 @@ public sealed partial class DelveModule : IModule
         if (Saves.IsOpen && CharacterSaves.AccountOf(characterName) is { Length: > 0 } acc
             && CharacterSaves.LookupCharacter(characterName)?.League is { Length: > 0 } lg)
         {
-            var raw = AccountStash.For(AccountStash.Key(acc, lg), Program.Items).ModuleData(DepthKey);
+            var raw = AccountStash.For(AccountStash.Key(acc, lg), global::Game.ItemsForLeague(lg)).ModuleData(DepthKey);
             if (int.TryParse(raw, out int ad)) accDepth = ad;
         }
         return Math.Max(accDepth, ReadBestLegacyDepth(characterName, null));

@@ -1185,7 +1185,7 @@ public static partial class Game
             .Where(t => t.LeagueFlag > 0 && !string.IsNullOrEmpty(t.Flag))
             .Select(t => (t.LeagueFlag, t.Flag))
             .ToArray();
-        Volatile.Write(ref _trialFlagsCache, built);
+        if (built.Length > 0) Volatile.Write(ref _trialFlagsCache, built);
         return built;
     }
 

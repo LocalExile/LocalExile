@@ -64,10 +64,10 @@ public sealed class IncursionEncounter
         if (Saves.IsOpen && CharacterSaves.AccountOf(ownerCharacter) is { Length: > 0 } account)
         {
             if (CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague
-                && AccountStash.For(AccountStash.Key(account, ownerLeague), Program.Items).ModuleData(TempleKey) is { } accPlan)
+                && AccountStash.For(AccountStash.Key(account, ownerLeague), global::Game.ItemsForLeague(ownerLeague)).ModuleData(TempleKey) is { } accPlan)
                 return accPlan;
         }
-        return ReadBestLegacyTemplePlan(ownerCharacter, league);
+        return ReadBestLegacyTemplePlan(ownerCharacter, null);
     }
 
     /// <summary>Returns the highest-progress legacy per-character temple plan across all characters on the same
