@@ -183,32 +183,40 @@ public static partial class Game
                 await SetLeagueQuestFlags(player, [Quests.League.LillyHideoutUnlocked]);
         }
         foreach (uint id in change.Removed)
-            await Private(player, async () =>
-            {
-                string? objType = change.RemovedFlags?.TryGetValue(id, out var flag) == true
-                    ? QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) : null;
-                if (objType is not null && QuestObjectTypes.Find(objType) is { } info)
-                {
-                    if (info.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                        await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null);
-                    if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
-                    {
-                        // The force walls dissolve on the client from Transitionable 2 (0x02bc comp 4); the server's
-                        // walk cells were already cleared in CommitQuestFlags. No 0x02bd removal is sent.
-                        await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
-                            $"0x02bc room object 0x{id:x} {(objType ?? "wall").Split('/')[^1]} Transitionable → 2 (quest flag set)");
-                        return;
-                    }
-                }
-                await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)", atGate: () =>
-                    player.Closed || player.LeavingArea || player.QuestRoomObjects.ContainsKey(id) ? null : InstanceProtocol.RemoveObject(id));
-            });
+            await ReleaseQuestRoomObject(player, id, change.RemovedFlags?.GetValueOrDefault(id));
         if (on)
         {
             await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, change.Effective);
             await CheckQuestFlagAchievements(player, change.Changed);
         }
     }
+
+    // SpawnQuestRoomObjects creates private BlockerObjects. Transitionable dissolves the wall, but the
+    // client's TriggerableBlockage keeps its footprint until explicitly opened alongside the animation.
+    public static Task ReleaseQuestRoomObject(Player player, uint id, string? flag) => Private(player, async () =>
+    {
+        bool Gone() => !player.Closed && !player.LeavingArea && !player.QuestRoomObjects.ContainsKey(id);
+        string? type = flag is null ? null : QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag);
+        if (type is not null && QuestObjectTypes.Find(type) is { } info)
+        {
+            if (info.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+                await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null, still: Gone);
+            if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
+            {
+                bool blockage = info.Components.Contains("TriggerableBlockage");
+                string opcodes = blockage ? "0x02bc/0x01c6" : "0x02bc";
+                await SendWorldRecords(player, id, () =>
+                {
+                    if (!Gone()) return null;
+                    var dissolve = InstanceEntities.TransitionableUpdate(id, (byte)tr, 2);
+                    return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
+                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}");
+                return;
+            }
+        }
+        await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)",
+            atGate: () => Gone() ? InstanceProtocol.RemoveObject(id) : null);
+    });
 
     // Whole flag sets are projections, not snapshots: combat can commit while a normal setter awaits the cipher gate.
     // These pure projections never take QuestGate, so QuestGate -> cipher -> Monsters keeps its existing lock order.

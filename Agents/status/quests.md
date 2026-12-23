@@ -222,6 +222,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   set, `C→S 0x020a` handles tutorial completion, "Skip All Tutorials", Options → "Disable Tutorials" (row 17 sets all
   tutorial completion flags + `TutorialPanelHideArticlePopups`), and "Hide Popups" (row 77), and `Tutorial_Blocker_1`/`2`
   block the beach and support-chest segments while tutorials are active (with `force_wall.ao` hull server barriers).
+  Each Strand wall dissolves and releases its client collision when its quest flag is set.
   See [opening encounter](../docs/protocol/12-quests.md#opening-encounter-2026-10-25).
 - Quest exits with a Transitionable (Merveil's exit, the arena doors) open without their animation (plain
   AreaTransition), and the arena doors are not created at all.
