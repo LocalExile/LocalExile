@@ -870,12 +870,12 @@ public static class BrineKing
                 player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
             int component = boss.Variety!.ComponentsOrBase.ToList().IndexOf("StateMachine");
             if (component < 0) return;
-            await All(id, InstanceEntities.StateMachineUpdate(id, (byte)component, boss.States), monster: true);
-            // The broadcast carries boss_life_bar 1: put it back to 0 for whoever is outside the arena.
-            Player[] hidden;
-            lock (bound) hidden = [.. barHidden];
-            foreach (var p in hidden.Where(p => !p.Closed && !p.LeavingArea && Awake(p)))
-                await Private(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, Hidden(boss.States)), null));
+            if (stopped) return;
+            // Each client holding the boss gets its own view (ViewStates): one broadcast would show the bar for a moment
+            // to whoever is outside the arena. A later entrant reads MonsterOrigins and Bind's sync.
+            var current = boss.States;
+            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && MonsterShown(p, id)).ToArray())
+                await Private(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, ViewStates(p, current)), null));
         }
 
         void RegisterWaveObject(Player player)
