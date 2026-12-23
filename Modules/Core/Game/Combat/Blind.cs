@@ -257,6 +257,7 @@ public static partial class Game
         public double At = double.NaN;
         public StatSourcesResult? Sources;
         public long InventoryChanges;
+        public long FlaskUses;
         public int Less;
     }
     static readonly RuleTable<Player, BlindStrength> BlindStrengths = new();
@@ -266,12 +267,14 @@ public static partial class Game
         if (CurrentFrameStatSources(owner) is { } sources) return BlindEffectLess(sources);
         // Between stat steps (or off the frame driver), share one source read across a sweep.
         var cached = BlindStrengths.GetOrCreateValue(owner);
-        long changes = ItemsOfUnread(owner).Changes;
-        if (cached.At != at || cached.InventoryChanges != changes || !ReferenceEquals(cached.Sources, owner.StatSourcesCache))
+        long changes = ItemsOfUnread(owner).Changes, flaskUses = FlaskUsesOf(owner);
+        if (cached.At != at || cached.InventoryChanges != changes || cached.FlaskUses != flaskUses
+            || !ReferenceEquals(cached.Sources, owner.StatSourcesCache))
         {
             cached.Less = BlindEffectLess(StatSourceValues(owner));
             cached.Sources = owner.StatSourcesCache;
             cached.InventoryChanges = changes;
+            cached.FlaskUses = flaskUses;
             cached.At = at;
         }
         return cached.Less;

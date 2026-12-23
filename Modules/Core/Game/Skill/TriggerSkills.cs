@@ -237,7 +237,7 @@ public static partial class Game
                 else
                 {
                     var origin = player.Walk.Position(at);
-                    var aim = player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0)
+                    var aim = player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && !e.Value.NonTargetable)
                         .OrderBy(e => Dist(origin, e.Value.Walk.Position(at))).ThenBy(e => e.Key)
                         .Select(e => e.Value.Walk.Position(at)).FirstOrDefault((origin.X + 20, origin.Y));
                     source = (aim, 0);
@@ -349,7 +349,7 @@ public static partial class Game
                     foreach (var entry in player.Area.Monsters)
                     {
                         var monster = entry.Value;
-                        if (!monster.Hostile || monster.Dead || monster.Life == 0) continue;
+                        if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.NonTargetable) continue;
                         var pos = monster.Walk.Position(now);
                         int dist = (int)Dist(origin, pos);
                         if (dist < bestDist || dist == bestDist && entry.Key < target)
@@ -515,7 +515,7 @@ public static partial class Game
         var origin = player.Walk.Position(now);
         if (aim == default || aim == (origin.X, origin.Y))
         {
-            aim = player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0)
+            aim = player.Area.Monsters.Where(e => e.Value.Hostile && !e.Value.Dead && e.Value.Life > 0 && !e.Value.NonTargetable)
                 .OrderBy(e => Dist(origin, e.Value.Walk.Position(now))).ThenBy(e => e.Key)
                 .Select(e => e.Value.Walk.Position(now)).FirstOrDefault((origin.X + 20, origin.Y));
         }

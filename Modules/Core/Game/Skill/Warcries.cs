@@ -901,7 +901,8 @@ public static partial class Game
                     if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, playerStats: stats, cull: cull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromExplosion, breakdown: resisted) is not { } applied) continue;
                     StunHit? stun = damage > 0 ? rolledStun : null;
-                    if (applied.Life > 0 && damage > 0)
+                    // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
+                    if (damage > 0)
                     {
                         var poisonOnTarget = default(MonsterPoisons.Settings);
                         if (canPoison)

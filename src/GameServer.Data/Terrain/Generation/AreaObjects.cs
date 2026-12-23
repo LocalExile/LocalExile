@@ -9,6 +9,11 @@ public sealed record PlacedTileObject(string Type, string Model, int X, int Y, f
     /// that authored it; null for tile objects. Used by <see cref="AreaExits"/> to keep overlapping rooms' own objects
     /// attached to their owning room (e.g. The Twilight Temple's Solaris/Lunaris doors).</summary>
     public PlacedRoom? SourceRoom { get; init; }
+
+    /// <summary>A reflected room or tile and the object's own reflection cancel each other.</summary>
+    public bool Mirrored => IsMirrored(Code, Flip);
+
+    public static bool IsMirrored(int code, bool flip) => (code is >= 4 and < 8) != flip;
 }
 
 /// <summary>A placed .arm room as scripts/walkmaps captures it (&lt;area&gt;_seed&lt;seed&gt;.rooms.json, the room
@@ -128,6 +133,7 @@ public static class AreaObjects
     {
         keep ??= t => t != DoodadType;
         var placed = new List<PlacedTileObject>();
+        var indexByObj = new Dictionary<PlacedTileObject, int>();
         foreach (var record in result.Records)
             foreach (var room in record.Rooms)
             {
@@ -137,10 +143,11 @@ public static class AreaObjects
                 {
                     var (px, py, angle) = Place(room, x, y, rawAngle);
                     var o = new PlacedTileObject(type, model, px, py, angle, z, code, scale, flip) { SourceRoom = room };
-                    int at = placed.IndexOf(o);
-                    if (at >= 0) return at;
+                    if (indexByObj.TryGetValue(o, out int at)) return at;
+                    at = placed.Count;
                     placed.Add(o);
-                    return placed.Count - 1;
+                    indexByObj[o] = at;
+                    return at;
                 }
                 var lines = new Dictionary<int, int>();
                 for (int i = 0; i < room.Room.Doodads.Count; i++)
@@ -329,10 +336,88 @@ public static class AreaObjects
         return new TileGrounds(w, h, [.. palette], corners);
     }
 
+    /// <summary>Walks every placed tile origin once and dispatches matching tile objects into up to 32 bit-masked
+    /// categories in a single pass, matching <see cref="Transitions"/>, <see cref="QuestObjects"/>, and
+    /// <see cref="TileObjects"/> bit-for-bit (including sub-tiles and reskin copies).</summary>
+    /// <param name="classify">Bitmask of category bits (0..31) that accept a given object type.</param>
+    /// <param name="tileBits">Extra tile-level scan-enabling category bits forced on for a tile (e.g.
+    /// <see cref="TerrainCache.HasTransition"/>); emitted objects are still filtered by <c>classify(o.Type) &amp; mask</c>.</param>
+    /// <param name="virtualModelBits">Category bits that use raw <see cref="TileObject.VirtualModel"/> instead of
+    /// <see cref="ClientModel"/> (matches <see cref="QuestObjects"/>).</param>
+    /// <param name="allCategoryBits">Bitmask of all active categories, enabled for a tile when it contains an effect object
+    /// so sub-tile and reskin objects are scanned for every category.</param>
+    /// <param name="onObject">Invoked with <c>(categoryMask, clientModelObject, virtualModelObject)</c>;
+    /// <c>clientModelObject</c> is <see langword="null"/> when <c>(categoryMask &amp; ~virtualModelBits) == 0</c>, and
+    /// <c>virtualModelObject</c> is only populated when <c>(categoryMask &amp; virtualModelBits) != 0</c>.</param>
+    public static void CollectTileObjects(TerrainCache files, GenerationResult result, Func<string, uint> classify,
+        Func<TileDef, uint> tileBits, uint virtualModelBits, uint allCategoryBits,
+        Action<uint, PlacedTileObject?, PlacedTileObject?> onObject)
+    {
+        var grid = result.Grid;
+        var records = result.Records;
+        for (int y = 0; y < grid.Height; y++)
+            for (int x = 0; x < grid.Width; x++)
+            {
+                if (grid[x, y] is not { IsOrigin: true } e) continue;
+                var tile = e.Tile;
+                uint mask = tileBits(tile);
+                var objs1 = files.TileObjects(tile);
+                var objs2 = files.SecondObjects(tile);
+                for (int i = 0; i < objs1.Count; i++)
+                {
+                    string t = objs1[i].Type;
+                    mask |= classify(t) | (IsEffect(t) ? allCategoryBits : 0u);
+                }
+                for (int i = 0; i < objs2.Count; i++)
+                {
+                    string t = objs2[i].Type;
+                    mask |= classify(t) | (IsEffect(t) ? allCategoryBits : 0u);
+                }
+                if (mask == 0) continue;
+                int index = 0;
+                for (int k = 0; k < records.Count; k++)
+                    if (x >= records[k].X && x < records[k].X + records[k].W && y >= records[k].Y && y < records[k].Y + records[k].H) index = k;
+                string? reskin = records.Count != 0 ? records[index].Master.GetValueOrDefault("Reskin") : null;
+
+                void Line(TileObject o, int cellX, int cellY, float angle)
+                {
+                    uint bits = classify(o.Type) & mask;
+                    if (bits == 0) return;
+                    var (cx, cy) = Orientation.Map(e.Orientation, cellX, cellY, tile.Width * 23, tile.Height * 23);
+                    int px = x * 23 + cx, py = y * 23 + cy;
+                    float rot = TilePlacement.Angle(e.Orientation, angle);
+                    float z = o.Z - e.HeightOffset * 7.8125f;
+                    string? effectModel = IsEffect(o.Type) ? EffectModel(files, o.Type) : null;
+                    PlacedTileObject? clientObj = null, virtualObj = null;
+                    if ((bits & ~virtualModelBits) != 0)
+                    {
+                        string cm = effectModel ?? ClientModel(files, o, tile.Path);
+                        clientObj = new PlacedTileObject(o.Type, cm, px, py, rot, z, e.Orientation);
+                    }
+                    if ((bits & virtualModelBits) != 0)
+                    {
+                        string vm = effectModel ?? o.VirtualModel(tile.Path);
+                        virtualObj = clientObj is not null && vm == clientObj.Model
+                            ? clientObj
+                            : new PlacedTileObject(o.Type, vm, px, py, rot, z, e.Orientation);
+                    }
+                    onObject(bits, clientObj, virtualObj);
+                }
+
+                if (objs1.Count != 0 && (files.TileFlags(tile.Path) & 0x200) != 0) SubTiles(files, tile, reskin, Line);
+                else if (objs1.Count != 0)
+                {
+                    var active = reskin is { Length: > 0 } ? files.ReskinObjects(tile, reskin) ?? objs1 : objs1;
+                    for (int i = 0; i < active.Count; i++) Line(active[i], active[i].CellX, active[i].CellY, active[i].Angle);
+                }
+                for (int i = 0; i < objs2.Count; i++) Line(objs2[i], objs2[i].CellX, objs2[i].CellY, objs2[i].Angle);
+            }
+    }
+
     // The record's model as the client holds it (record +0x38, which 0x142047e30 places): the virtual
     // "<.tdt folder>/<name>.ao" when that file exists, else the .ao the record names.
     static string ClientModel(TerrainCache files, TileObject o, string tdt) =>
-        files.Text(o.VirtualModel(tdt)) is null && o.Animation is { } ao && ao.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
+        !files.AoExists(o.VirtualModel(tdt)) && o.Animation is { } ao && ao.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)
             ? ao : o.VirtualModel(tdt);
 
     // The tile objects of the types kept; a tile is looked at when it has one of them (has) or an effect.
@@ -347,7 +432,15 @@ public static class AreaObjects
             {
                 if (grid[x, y] is not { IsOrigin: true } e) continue;
                 var tile = e.Tile;
-                if (!has(tile) && !files.TileObjects(tile).Concat(files.SecondObjects(tile)).Any(o => IsEffect(o.Type) || keep(o.Type))) continue;
+                var objs1 = files.TileObjects(tile);
+                var objs2 = files.SecondObjects(tile);
+                if (!has(tile))
+                {
+                    bool any = false;
+                    for (int i = 0; i < objs1.Count && !any; i++) if (IsEffect(objs1[i].Type) || keep(objs1[i].Type)) any = true;
+                    for (int i = 0; i < objs2.Count && !any; i++) if (IsEffect(objs2[i].Type) || keep(objs2[i].Type)) any = true;
+                    if (!any) continue;
+                }
                 int index = 0;
                 for (int k = 0; k < records.Count; k++)
                     if (x >= records[k].X && x < records[k].X + records[k].W && y >= records[k].Y && y < records[k].Y + records[k].H) index = k;
@@ -362,25 +455,20 @@ public static class AreaObjects
                         TilePlacement.Angle(e.Orientation, angle), o.Z - e.HeightOffset * 7.8125f, e.Orientation));
                 }
 
-                var objects = files.TileObjects(tile);
-                if (objects.Count != 0 && (files.TileFlags(tile.Path) & 0x200) != 0) SubTiles(files, tile, reskin, Line);
-                else if (objects.Count != 0)
+                if (objs1.Count != 0 && (files.TileFlags(tile.Path) & 0x200) != 0) SubTiles(files, tile, reskin, Line);
+                else if (objs1.Count != 0)
                 {
-                    if (reskin is { Length: > 0 }) objects = files.ReskinObjects(tile, reskin) ?? objects;
-                    foreach (var o in objects) Line(o, o.CellX, o.CellY, o.Angle);
+                    var active = reskin is { Length: > 0 } ? files.ReskinObjects(tile, reskin) ?? objs1 : objs1;
+                    for (int i = 0; i < active.Count; i++) Line(active[i], active[i].CellX, active[i].CellY, active[i].Angle);
                 }
-                foreach (var o in files.SecondObjects(tile)) Line(o, o.CellX, o.CellY, o.Angle);
+                for (int i = 0; i < objs2.Count; i++) Line(objs2[i], objs2[i].CellX, objs2[i].CellY, objs2[i].Angle);
             }
         return placed;
     }
 
     // An effect's model is its type's Animated animated_object (the record's virtual .ao is not what the client holds:
     // 1_5_1's slave_crater_v01_01_glowyFX record is crater_glow.ao).
-    static string? EffectModel(TerrainCache files, string type) =>
-        files.Text(type + ".ot") is { } text
-            ? TerrainText.Lines(text).Select(l => l.Trim()).Where(l => l.StartsWith("animated_object", StringComparison.Ordinal))
-                .Select(l => l[(l.IndexOf('"') + 1)..l.LastIndexOf('"')]).FirstOrDefault()
-            : null;
+    static string? EffectModel(TerrainCache files, string type) => files.EffectModel(type);
 
     // As DoodadStage.SubTileDoodads: each sub-tile's mesh objects, turned by the slot's code inside its span.
     static void SubTiles(TerrainCache files, TileDef tile, string? reskin, Action<TileObject, int, int, float> line)

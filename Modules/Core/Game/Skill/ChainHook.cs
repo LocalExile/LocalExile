@@ -73,7 +73,7 @@ public static partial class Game
         {
             if (cell == from) break;
             if (!player.Layout.WalkableFor(cell.X, cell.Y, 0) || !ChainHookSight(player, from, cell)) continue;
-            if (player.Blockers.All(b => Math.Max(Math.Abs(cell.X - b.X), Math.Abs(cell.Y - b.Y)) > b.Size + size))
+            if (!ClientPathfinder.ObjectBlocks(player.Blockers, cell.X, cell.Y, size + 1, size + 4))
                 return cell;
         }
         return from;

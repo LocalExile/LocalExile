@@ -97,7 +97,7 @@ public static partial class Game
     static (int X, int Y) TriggeredTargetAim(Player player, TriggerPayloadContext ctx, double now)
     {
         if (ctx.PreferredTarget != 0 && player.Area.Monsters.TryGetValue(ctx.PreferredTarget, out var target)
-            && target is { Hostile: true, Dead: false, Life: > 0 })
+            && target is { Hostile: true, Dead: false, Life: > 0, NonTargetable: false })
             return target.Walk.Position(now);
         if (ctx.BrandedTarget is { } branded) return branded.Walk.Position(now);
         return ctx.Aim;
@@ -597,7 +597,7 @@ public static partial class Game
             if (curse.Mark)
             {
                 var nearby = fromPlacement ? player.Area.MonstersNear(aim, 60).Select(p => p.Value) : player.Area.Monsters.Values;
-                var target = nearby.Where(m => m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null }
+                var target = nearby.Where(m => m is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, NonTargetable: false }
                         && (!fromPlacement || Dist(m.Walk.Position(now), aim) <= 60 && !m.Asleep && !m.Invulnerable))
                     .OrderBy(m => Dist(m.Walk.Position(now), aim)).ThenBy(m => m.ObjectId).FirstOrDefault();
                 if (target is not null)
@@ -609,7 +609,7 @@ public static partial class Game
                 int radius = CurseRadius(player, id, false, gem, playerStats);
                 var nearby = fromPlacement ? player.Area.MonstersNear(aim, radius).Select(p => p.Value) : player.Area.Monsters.Values;
                 foreach (var monster in nearby)
-                    if (Dist(monster.Walk.Position(now), aim) <= radius
+                    if (Dist(monster.Walk.Position(now), aim) <= radius && !monster.NonTargetable
                         && (!fromPlacement || monster is { OwnerId: null, Asleep: false, Invulnerable: false }))
                         ApplyCurseLocked(player, monster, id, now, false, gem, playerStats, 0, 1, fromPlacement);
             }

@@ -5,9 +5,24 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
+  Targeted summons keep their aim.
+- Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
+- Kinetic Rain uses the orb's idle animation for each live anomaly.
+- Flame Wall displays fire across its damage segment and removes the patches together.
+- Direct Firestorm casts show the initial meteor and its larger impact.
+- The standard self-cast Orb of Storms places its striking centre 12 cells along the cast direction on open ground.
+  It checks for blocked ground at release and falls back to the starting cell.
+  Leaving the area also clears the orb and its ring for party members who stay.
 - Guardian gear, beast attacks and bow clones use their own hit, charge and ailment state.
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
+
+- Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
+  and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
+  Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
+  Conditional item-pool rebuilds clamp mana from the pools' own total inside stat steps, skip it when pools are
+  unchanged, and own-aura repricing resolves each aura's supported gem once using the already-built raw sources.
 
 - Retail combat/buff/stat parity: `0x01b4` zero-clear stat deltas, `0x01b1` change reasons and basis-point reservation,
   `0x01c1` bit-6 replace, live aura metadata and retail `List[]` values on Pride (`[min, max]`) and Molten Shell
@@ -245,8 +260,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
-  have server timing, repath and deadzone tiers, buff refresh and beam chaining. Held aim reaches release skills
-  before the next frame. Full live verification is pending.
+  have server timing, repath and deadzone tiers, buff refresh and beam chaining.
+  Held aim reaches release skills before the next frame.
+  Cyclone's repath frame, path through bodies, `StopAfter` reset and end clip, Incinerate channel hold/cut, and
+  Quartz Flask phasing are verified live; the remaining movement skills still need a live check.
 - Server tests cover attack, spell and secondary damage limits after conversion for players, monsters and allies.
   Skill restrictions apply to damage over time from triggered bow skills, minion ground effects and several spells.
   Infernal Legion uses burning modifiers and skips hit-only penalties. Party combat still needs a client check.
@@ -474,6 +491,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   redirects the cast to a corpse at the player's feet.
 - Lockstep corpse raises keep the selected corpse through the cast acknowledgement and held retargeting. Animated
   summons use unique and transferred item art. Smiting Guardians publish their impact and Lockstep action end.
+- Scorching Ray (one stage), Righteous Fire and Fire Trap publish their fire damage per second for the skill popup.
+  The popup uses trap and Spell Totem damage rules and refreshes when timed support bonuses change.
+  Fire Trap includes the Hazardous belt bonus while a mine detonation is recent.
+  Righteous Fire estimates a new totem's life and shield at the caster's position.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling and maximum-Mana > 0 gate for Arcane
   Devotion. Leaving the area ends the fire and removes its ring and monster marks from the kept instance.
   Docs: [11](../docs/protocol/11-skills.md) §12.
@@ -527,6 +548,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
+- Enemies whose ignite, chill, freeze or shock proliferates show the client's proliferation art (aura-source buffs).
+  Docs: [20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters).
+- A player's killing hit inflicts its ignite, bleed and poison on the corpse too; the corpse's ignite proliferates.
 - A mine skill grants the built-in Detonate Mines (the D button, kept off the skill bar), sharing the gem's
   cooldown, and each mine is thrown as its own skill's object; a held D survives the detonation flag updates.
 - Ice Shot damages enemies in a cone behind the impact. Ice Shot of Penetration applies two sideways cones.
@@ -550,7 +574,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
   hit roll and drops them along the swing.
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
-- Combat load: incremental stat/skill caches and per-sweep hit gates cut dense-hit and stat-refresh costs;
+- Combat load: incremental stat/skill caches and per-sweep hit gates cut dense-hit and stat-refresh costs, also with a
+  gain-Elusive stat (not checked live);
   pathfinding and entry spikes remain under investigation. Docs: [performance](../docs/dev/performance.md).
 - Survivors league, the mod `survivors` in LocalExile-Mods. Docs: [Survivors league](../docs/game/survivors-mode.md).
 - Attack-speed admission and projectile speed for gem attacks. Docs: [11](../docs/protocol/11-skills.md) Â§10.
@@ -968,7 +993,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Blastchain scales damage by the number of mines already detonated in the same sequence.
   Blastchain, High-Impact and Locus Mine Supports derive reservation from the linked skill's base mana or life cost.
   Reservation efficiency applies to those mines separately from the cost of throwing them.
-  Fire Trap uses area-wide strongest burning ground. Fire Trap and Blasting have a base radius of 15 cells.
+  Fire Trap shows a fire patch for the burning ground's lifetime.
+  Only the strongest overlapping burn applies.
+  Fire Trap and Blasting have a base radius of 15 cells.
   Traps with an additional trigger chance can rearm once and stay in the placement limit while rearming.
   Explosive Trap and Shrapnel resolve their timed secondary explosions at the client's seeded positions.
   Ice Trap resolves both timed rune rings. Hollowness skips the central blast and uses its larger runes.
@@ -978,8 +1005,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Siphoning Trap links to the closest eligible enemies, chilling them and applying its cold damage over time.
   The owner regenerates life and mana based on affected enemies when the gem grants regeneration.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
-- Bladefall places timed volleys and eligible lingering blades for supported mine, totem and triggered casts.
-- Blade Blast chains through up to 50 landed blades across direct, triggered and proxy casts, honoring blade retention.
+- Bladefall scatters lingering blades on walkable ground within each eligible volley,
+  including mine, totem and triggered casts.
+- Blade Blast shows a burst at each detonation and chains through up to 50 blades
+  across direct, triggered and proxy casts, honoring retention.
 - Blade Blast of Unloading consumes up to ten orbiting blades in a sequence of expanding blasts.
 - Blade Blast of Dagger Detonation adds eligible weapon damage to its nova, including on spell totems.
 - Blade Vortex stacks individually timed blades on the caster, scales its pulse with the blade count, and supports

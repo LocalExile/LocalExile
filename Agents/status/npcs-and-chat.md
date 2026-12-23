@@ -159,6 +159,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [17](../docs/protocol/17-npcs.md).
 - Nessa's development catalogue (awakened/exceptional gems, generic/originator/unique maps) is the mod
   `nessadevelopmenttabs` in LocalExile-Mods: after her progression tabs or replacing them; no league lists it.
+  Both map tabs offer identified rare Nightmare Maps at item level 84 so Chaos Orbs can reroll them.
   Standard uses progression stock; full unique modifiers, unique-area routing and the updated development display remain partial.
   See [17](../docs/protocol/17-npcs.md#vendor-evidence-and-local-policy).
 - **Player bots** are the mod `playerbots` in LocalExile-Mods (its README has what they do and what is open). Core

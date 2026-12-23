@@ -203,7 +203,7 @@ static class HeistRewards
                 if (name == "Scarab") return DropsFor(p).Scarab(rng, level)?.Item;
                 var currency = catalog.All.FirstOrDefault(t => t.Name == name && t.Supported && t.DropLevel <= level
                     && t.Id.StartsWith("Metadata/Items/Currency/", StringComparison.Ordinal));
-                if (currency is null) return null;
+                if (currency is null || currency.Id == CurrencyEffects.CartographersChisel) return null;
                 // The records count stacks but do not list their sizes.
                 int count = category == "Common currency stack" ? Math.Min(currency.MaxStack, rng.Next(2, 6)) : 1;
                 return ItemCatalog.Create(currency) with { StackSize = (ushort)Math.Max(1, count) };
@@ -298,7 +298,7 @@ static class HeistRewards
             "Corrupted" => t.Id == "Metadata/Items/Currency/CurrencyCorrupt",
             "QualityCurrency" => t.Id is "Metadata/Items/Currency/CurrencyWeaponQuality"
                 or "Metadata/Items/Currency/CurrencyArmourQuality" or "Metadata/Items/Currency/CurrencyGemQuality"
-                or "Metadata/Items/Currency/CurrencyFlaskQuality" or "Metadata/Items/Currency/CurrencyMapQuality",
+                or "Metadata/Items/Currency/CurrencyFlaskQuality",
             "Delirium" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal) && ItemDrops.Droppable(t),
             _ => false,
         };
@@ -334,9 +334,25 @@ static class HeistRewards
         return null;
     }
 
-    // The currency's drop level and rogue gear weights are data. The rate
-    // per kill and the Marker stack curve are estimates. Check map blocking
-    // before adding the stack, so trinkets can only duplicate real drops.
+    // The currency's drop level and rogue gear weights are data. The rate per kill and the Marker stack curve are
+    // estimates, kept in loot_constants. Retail drops Markers from monsters in map areas excluding Heist areas only
+    // while the map has a Smuggler's Cache (the Heist encounter enables Marker drops in that map); campaign monsters
+    // and maps without the encounter do not drop them. Check map blocking before adding the stack, so trinkets can
+    // only duplicate real drops.
+    const string SmugglersCacheContent = "smugglers-cache";
+    static readonly LootConstant MapMarkerRate = new("heist.marker.map_monster.rate", 0.03),
+        MapMarkerStackMin = new("heist.marker.map_monster.stack_min", 5),
+        MapMarkerStackMax = new("heist.marker.map_monster.stack_max", 10),
+        MapMarkerStackPerLevel = new("heist.marker.map_monster.stack_per_level_divisor", 3);
+    const int MaxMapMarkerStack = 1_000_000;
+
+    static int BoundedMarkerSetting(double value)
+    {
+        if (!double.IsFinite(value) || value <= 0) return 0;
+        double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
+        return rounded >= MaxMapMarkerStack ? MaxMapMarkerStack : (int)rounded;
+    }
+
     public static void MonsterLoot(DropRoll roll)
     {
         var p = roll.Player;
@@ -365,15 +381,22 @@ static class HeistRewards
             return;
         }
 
-        if (monster.Level < 48 || !IsCampaignCombatArea(p.Layout.Id) && !MapDevices.IsMapArea(p.Layout.Hash)) return;
+        if (monster.Level < 48 || !MapDevices.IsMapArea(p.Layout.Hash)
+            || !GameEvents.AreaHasContent(p, SmugglersCacheContent)) return;
         var rng = AreaRng(p);
-        if (rng.NextDouble() >= CurrencyDropExpected(monster.Rarity) * roll.Quantity * 0.03
+        if (rng.NextDouble() >= CurrencyDropExpected(monster.Rarity) * roll.Quantity * MapMarkerRate.Value
             * ItemDrops.DropPenaltyMultiplier(p.Pools.Level, monster.Level)) return;
         var stats = p.Instance.AreaStats(() => AreaLeagueStats(p));
         if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) != 0
             || ItemsFor(p).Find(HeistTables.HeistCoinPath) is not { Supported: true } coin || coin.DropLevel > monster.Level) return;
-        int count = rng.Next(5, 11) + (monster.Level - coin.DropLevel) / 3;
-        count = count * (100 + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct)) / 100;
+        int min = BoundedMarkerSetting(MapMarkerStackMin.Value);
+        int max = Math.Max(min, BoundedMarkerSetting(MapMarkerStackMax.Value));
+        int perLevel = Math.Max(1, BoundedMarkerSetting(MapMarkerStackPerLevel.Value));
+        long baseCount = min + rng.NextInt64((long)max - min + 1);
+        long extra = Math.Max(0L, (long)(monster.Level - coin.DropLevel) / perLevel);
+        long percent = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct));
+        long scaled = (baseCount + extra) * percent / 100L;
+        int count = (int)Math.Clamp(scaled, 0, MaxMapMarkerStack);
         if (count > 0) roll.Stacks.Add((coin.Id, count));
     }
 

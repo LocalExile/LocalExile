@@ -36,7 +36,10 @@ public static partial class Game
     {
         if (player.Area.Monsters.GetValueOrDefault(id) is not { } body || MonsterModRolls.Mods.ById(AstralTouchedMod) is not { } mod) return;
         if (!IsAstralTouched(body.Mods))
+        {
             body.Mods = body.Mods with { Mods = [.. body.Mods.Mods, new ItemMod(ModSection.Implicit, mod.Hash, [])] };
+            InvalidateRemnantAuraRoster(player.Area);
+        }
         ShowAstralTouched(player, id, body.Mods);
     }
 

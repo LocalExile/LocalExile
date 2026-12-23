@@ -85,6 +85,8 @@ public static partial class Game
     static List<(uint Stat, int Value)>? ChangedStatPairs(IReadOnlyList<(uint Key, int Value)>? before,
         IReadOnlyList<(uint Key, int Value)>? now)
     {
+        if (before is OverlaySkillStats prev && now is OverlaySkillStats cur)
+            return ChangedOverlayStatPairs(prev, cur);
         List<(uint Stat, int Value)>? changed = null;
         var was = before ?? [];
         var then = now ?? [];
@@ -137,6 +139,92 @@ public static partial class Game
         }
         foreach (var (key, had) in old)
             if (!keys.Contains(key) && had != 0) (changed ??= []).Add((key, 0));
+        changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
+        return changed;
+    }
+
+    static List<(uint Stat, int Value)>? ChangedOverlayStatPairs(OverlaySkillStats prev, OverlaySkillStats cur)
+    {
+        List<(uint Stat, int Value)>? changed = null;
+        bool sameOverlay = ReferenceEquals(prev.Overlay, cur.Overlay);
+        bool sameBase = ReferenceEquals(prev.Base.Map, cur.Base.Map);
+        if (sameOverlay && sameBase) return null;
+        if (sameOverlay)
+        {
+            var overlay = cur.Overlay;
+            if (ReferenceEquals(cur.Base.PrevMap, prev.Base.Map) && cur.Base.ChangedKeys is { } keys)
+            {
+                for (int i = 0; i < keys.Length; i++)
+                {
+                    uint k = keys[i];
+                    if (overlay.ContainsLocal(k)) continue;
+                    bool had = prev.Base.Map.TryGetValue(k, out int oldVal);
+                    bool has = cur.Base.Map.TryGetValue(k, out int newVal);
+                    if (has) { if (!had || oldVal != newVal) (changed ??= []).Add((k, newVal)); }
+                    else if (had && oldVal != 0) (changed ??= []).Add((k, 0));
+                }
+                changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
+                return changed;
+            }
+            var curPairs = cur.Base.Pairs;
+            for (int i = 0; i < curPairs.Length; i++)
+            {
+                var (k, newVal) = curPairs[i];
+                if (overlay.ContainsLocal(k)) continue;
+                if (!prev.Base.Map.TryGetValue(k, out int oldVal) || oldVal != newVal)
+                    (changed ??= []).Add((k, newVal));
+            }
+            var prevPairs = prev.Base.Pairs;
+            for (int i = 0; i < prevPairs.Length; i++)
+            {
+                var (k, oldVal) = prevPairs[i];
+                if (oldVal == 0 || overlay.ContainsLocal(k) || cur.Base.Map.ContainsKey(k)) continue;
+                (changed ??= []).Add((k, 0));
+            }
+            changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
+            return changed;
+        }
+        // Different overlays (this skill was recomputed): check only candidate keys (changed base keys + both overlays).
+        if (sameBase || (ReferenceEquals(cur.Base.PrevMap, prev.Base.Map) && cur.Base.ChangedKeys is not null))
+        {
+            var seen = new HashSet<uint>(prev.Overlay.Written.Count + cur.Overlay.Written.Count + 16);
+            void Check(uint k)
+            {
+                if (!seen.Add(k)) return;
+                bool had = prev.TryGetEffective(k, out int oldVal);
+                bool has = cur.TryGetEffective(k, out int newVal);
+                if (has) { if (!had || oldVal != newVal) (changed ??= []).Add((k, newVal)); }
+                else if (had && oldVal != 0) (changed ??= []).Add((k, 0));
+            }
+            if (!sameBase && cur.Base.ChangedKeys is { } baseKeys)
+                for (int i = 0; i < baseKeys.Length; i++) Check(baseKeys[i]);
+            var po = prev.Overlay.WrittenOrder;
+            for (int i = 0; i < po.Length; i++) Check(po[i].Key);
+            if (prev.Overlay.Removed is { Count: > 0 } prem) foreach (uint k in prem) Check(k);
+            var co = cur.Overlay.WrittenOrder;
+            for (int i = 0; i < co.Length; i++) Check(co[i].Key);
+            if (cur.Overlay.Removed is { Count: > 0 } crem) foreach (uint k in crem) Check(k);
+            changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
+            return changed;
+        }
+        // General fallback (multi-tick jump + recomputed overlay): scan both base maps and both overlays without extra dict copies.
+        var checkedKeys = new HashSet<uint>(cur.Base.Pairs.Length + cur.Overlay.WrittenOrder.Length);
+        void CheckGeneral(uint k)
+        {
+            if (!checkedKeys.Add(k)) return;
+            bool had = prev.TryGetEffective(k, out int oldVal);
+            bool has = cur.TryGetEffective(k, out int newVal);
+            if (has) { if (!had || oldVal != newVal) (changed ??= []).Add((k, newVal)); }
+            else if (had && oldVal != 0) (changed ??= []).Add((k, 0));
+        }
+        var cp = cur.Base.Pairs;
+        for (int i = 0; i < cp.Length; i++) CheckGeneral(cp[i].Key);
+        var cw = cur.Overlay.WrittenOrder;
+        for (int i = 0; i < cw.Length; i++) CheckGeneral(cw[i].Key);
+        var pp = prev.Base.Pairs;
+        for (int i = 0; i < pp.Length; i++) CheckGeneral(pp[i].Key);
+        var pw = prev.Overlay.WrittenOrder;
+        for (int i = 0; i < pw.Length; i++) CheckGeneral(pw[i].Key);
         changed?.Sort((x, y) => x.Stat.CompareTo(y.Stat));
         return changed;
     }

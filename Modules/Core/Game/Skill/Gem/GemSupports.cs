@@ -15,7 +15,7 @@ public sealed class GemSupports
         this.folder = folder;
         _effects = Load(folder);
         _grantedLevels = LoadGrantedLevels();
-        _levels = LoadLevels();
+        _levels = LoadLevels(out _levelsByEffect);
         _indexable = new("IndexableSupportGems");
         _nonActiveIndexable = new("IndexableNonActiveSupportGems");
     }
@@ -39,54 +39,122 @@ public sealed class GemSupports
         [.. Read("GrantedEffectsPerLevel").Select(row =>
             (row.Int("GrantedEffect"), row.Int("Level")))];
     readonly Dictionary<(int Effect, int Level), (uint Row, int Cost, int Speed)> _levels;
+    readonly Dictionary<int, (int Level, uint Row, int Cost, int Speed)[]> _levelsByEffect;
 
-    Dictionary<(int Effect, int Level), (uint Row, int Cost, int Speed)> LoadLevels()
+    Dictionary<(int Effect, int Level), (uint Row, int Cost, int Speed)> LoadLevels(
+        out Dictionary<int, (int Level, uint Row, int Cost, int Speed)[]> byEffect)
     {
         var result = new Dictionary<(int, int), (uint, int, int)>();
+        var grouped = new Dictionary<int, List<(int Level, uint Row, int Cost, int Speed)>>();
         uint row = 0;
         foreach (var r in Read("GrantedEffectsPerLevel"))
-            result.TryAdd((r.Int("GrantedEffect"), r.Int("Level")),
-                (row++, r.Int("CostMultiplier"), r.Int("AttackSpeedMultiplier")));
+        {
+            int effect = r.Int("GrantedEffect");
+            int level = r.Int("Level");
+            int cost = r.Int("CostMultiplier");
+            int speed = r.Int("AttackSpeedMultiplier");
+            uint idx = row++;
+            if (result.TryAdd((effect, level), (idx, cost, speed)))
+            {
+                if (!grouped.TryGetValue(effect, out var list)) grouped[effect] = list = [];
+                list.Add((level, idx, cost, speed));
+            }
+        }
+        byEffect = new Dictionary<int, (int, uint, int, int)[]>(grouped.Count);
+        foreach (var (effect, list) in grouped) byEffect[effect] = [.. list];
         return result;
     }
 
     public IReadOnlyList<Effect> Effects => _effects;
     public Effect? Of(int effect) => effect >= 0 && effect < _effects.Length ? _effects[effect] : null;
 
+    sealed record CachedItemCandidates(long ModRevision, long ExtraRevision, LeagueRuntime? League, Candidate[] Candidates);
+    readonly RuleTable<ModCatalog, System.Runtime.CompilerServices.ConditionalWeakTable<Item, CachedItemCandidates>> _itemCandidateCache = new();
+
     /// <summary>Item supports apply to every compatible gem in this item, independently of links.
     /// Use the mod's actual granted effects, not a guessed effect based on its translated tooltip.</summary>
     public IEnumerable<Candidate> ItemCandidates(Item host, ModCatalog mods)
     {
+        var byItem = _itemCandidateCache.GetOrCreateValue(mods);
+        long modRev = mods.Revision;
+        long extraRev = GameEvents.ItemExtraMods.Revision;
+        LeagueRuntime? league = GameEvents.ItemExtraMods.Any
+            ? ((Program.ViewOf.Value ?? Program.ActingPlayer.Value) is { } p ? Program.LeagueFor(p) : GameArea.Current?.League)
+            : null;
+        if (byItem.TryGetValue(host, out var cached) && cached.ModRevision == modRev
+            && cached.ExtraRevision == extraRev && ReferenceEquals(cached.League, league))
+            return cached.Candidates;
+        var built = BuildItemCandidates(host, mods);
+        byItem.AddOrUpdate(host, new CachedItemCandidates(modRev, extraRev, league, built));
+        return built;
+    }
+
+    Candidate[] BuildItemCandidates(Item host, ModCatalog mods)
+    {
+        List<Candidate>? list = null;
         int source = host.Sockets.Count;
         foreach (var itemMod in ItemModStats.AllMods(host))
         {
             if (mods.ByHash(itemMod.Hash) is not { } mod) continue;
-            var grants = mod.GrantedEffectLevels.Where(row => row >= 0 && row < _grantedLevels.Length)
-                .Select(row => _grantedLevels[row])
-                .Where(row => Of(row.Effect) is { Support: true }).ToArray();
-            // A developer can change a numeric support level with /mod set. Fixed-level display flags encode
-            // the level in their stat name and keep the native granted-effect level, as do non-level pseudo-supports.
-            var levelStats = mod.Stats.Select((stat, index) => (Stat: stat, Index: index))
-                .Where(s => s.Index < itemMod.Values.Count && IsVariableSupportLevel(Stats.Name(s.Stat.Id))).ToArray();
-            int grantSocket = grants.Length > 0 ? source++ : -1;
-            foreach (var grant in grants)
+            if (mod.GrantedEffectLevels.Count > 0)
             {
-                int level = grant.Level;
-                if (grants.Length == 1 && levelStats.Length == 1)
+                int grantCount = 0;
+                int singleEffect = -1, singleLevel = 0;
+                for (int i = 0; i < mod.GrantedEffectLevels.Count; i++)
                 {
-                    var (stat, index) = levelStats[0];
-                    int value = itemMod.Values[index];
-                    if (!(stat.Min == 1 && stat.Max == 1 && value == 1 && grant.Level > 1)) level = value;
+                    int row = mod.GrantedEffectLevels[i];
+                    if (row >= 0 && row < _grantedLevels.Length && Of(_grantedLevels[row].Effect) is { Support: true })
+                    {
+                        grantCount++;
+                        singleEffect = _grantedLevels[row].Effect;
+                        singleLevel = _grantedLevels[row].Level;
+                    }
                 }
-                if (level > 0) yield return new(grant.Effect, level, 0, grantSocket) { ItemModifierId = mod.Id };
+                if (grantCount > 0)
+                {
+                    int grantSocket = source++;
+                    int varLevelStatIdx = -1, varLevelCount = 0;
+                    if (grantCount == 1)
+                    {
+                        for (int s = 0; s < mod.Stats.Count && s < itemMod.Values.Count; s++)
+                            if (IsVariableSupportLevel(Stats.Name(mod.Stats[s].Id)))
+                            {
+                                varLevelStatIdx = s;
+                                varLevelCount++;
+                            }
+                    }
+                    if (grantCount == 1)
+                    {
+                        int level = singleLevel;
+                        if (varLevelCount == 1)
+                        {
+                            var stat = mod.Stats[varLevelStatIdx];
+                            int value = itemMod.Values[varLevelStatIdx];
+                            if (!(stat.Min == 1 && stat.Max == 1 && value == 1 && singleLevel > 1)) level = value;
+                        }
+                        if (level > 0) (list ??= []).Add(new(singleEffect, level, 0, grantSocket) { ItemModifierId = mod.Id });
+                    }
+                    else
+                    {
+                        for (int i = 0; i < mod.GrantedEffectLevels.Count; i++)
+                        {
+                            int row = mod.GrantedEffectLevels[i];
+                            if (row < 0 || row >= _grantedLevels.Length) continue;
+                            var grant = _grantedLevels[row];
+                            if (Of(grant.Effect) is { Support: true } && grant.Level > 0)
+                                (list ??= []).Add(new(grant.Effect, grant.Level, 0, grantSocket) { ItemModifierId = mod.Id });
+                        }
+                    }
+                }
             }
             foreach (var (effects, level) in _indexable.Rolls(mod, itemMod.Values))
             {
                 int socket = source++;
                 foreach (int effect in effects)
-                    if (Of(effect) is { Support: true }) yield return new(effect, level, 0, socket);
+                    if (Of(effect) is { Support: true }) (list ??= []).Add(new(effect, level, 0, socket));
             }
         }
+        return list is null ? [] : [.. list];
     }
 
     static bool IsVariableSupportLevel(string name)
@@ -126,20 +194,25 @@ public sealed class GemSupports
     // ActiveSkillType expressions are postfix; remaining terms are implicitly ORed (legacy table format).
     public static bool Matches(IReadOnlyList<int> expression, IReadOnlySet<int> types, bool empty)
     {
-        if (expression.Count == 0) return empty;
-        var stack = new Stack<bool>();
-        foreach (int token in expression)
+        int count = expression.Count;
+        if (count == 0) return empty;
+        Span<bool> stack = count <= 64 ? stackalloc bool[64] : new bool[count];
+        int top = 0;
+        for (int i = 0; i < count; i++)
         {
-            if (token == 74) { if (stack.Count < 1) return false; stack.Push(!stack.Pop()); }
+            int token = expression[i];
+            if (token == 74) { if (top < 1) return false; stack[top - 1] = !stack[top - 1]; }
             else if (token is 72 or 73)
             {
-                if (stack.Count < 2) return false;
-                bool right = stack.Pop(), left = stack.Pop();
-                stack.Push(token == 72 ? left || right : left && right);
+                if (top < 2) return false;
+                bool right = stack[--top];
+                bool left = stack[top - 1];
+                stack[top - 1] = token == 72 ? left || right : left && right;
             }
-            else stack.Push(types.Contains(token));
+            else stack[top++] = types.Contains(token);
         }
-        return stack.Any(v => v);
+        for (int i = 0; i < top; i++) if (stack[i]) return true;
+        return false;
     }
 
     public IReadOnlyList<Applied> Resolve(int active, IEnumerable<Candidate> candidates, SkillCatalog skills,
@@ -189,8 +262,9 @@ public sealed class GemSupports
 
     int Family(Effect e)
     {
-        var seen = new HashSet<int>();
-        while (e.Regular is int row && Of(row) is { } regular && seen.Add(row)) e = regular;
+        if (e.Regular is null) return e.Row;
+        HashSet<int>? seen = null;
+        while (e.Regular is int row && Of(row) is { } regular && (seen ??= []).Add(row)) e = regular;
         return e.Row;
     }
 
@@ -208,8 +282,16 @@ public sealed class GemSupports
     (uint Row, int Cost, int Speed)? Level(int effect, int level)
     {
         if (_levels.TryGetValue((effect, level), out var exact)) return exact;
-        var rows = _levels.Where(kv => kv.Key.Effect == effect).OrderBy(kv => Math.Abs(kv.Key.Level - level));
-        return rows.Any() ? rows.First().Value : null;
+        if (!_levelsByEffect.TryGetValue(effect, out var rows) || rows.Length == 0) return null;
+        int bestIdx = 0;
+        int bestDiff = Math.Abs(rows[0].Level - level);
+        for (int i = 1; i < rows.Length; i++)
+        {
+            int diff = Math.Abs(rows[i].Level - level);
+            if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+        }
+        var best = rows[bestIdx];
+        return (best.Row, best.Cost, best.Speed);
     }
 
     public double AttackSpeedMultiplier(int effect, int level) =>

@@ -32,8 +32,11 @@ public sealed partial class UltimatumModule
 
     async Task BuildDaemons(Player p, Live live, Random rng)
     {
-        live.Daemons.Clear();
-        live.DaemonNext.Clear();
+        lock (live.Checkpoint)
+        {
+            live.Daemons.Clear();
+            live.DaemonNext.Clear();
+        }
         foreach (ushort hash in live.Run.Active)
         {
             if (UltimatumTables.Daemon(hash) is not { } config) continue;
@@ -65,7 +68,11 @@ public sealed partial class UltimatumModule
             UltimatumTables.DaemonKind.Frost => now + 20,
             _ => double.MaxValue,
         };
-        live.Members.TryAdd(id, 0); live.Daemons.Add(new(id, hash, now + config.Interval, until)); Keep(p, live);
+        lock (live.Checkpoint)
+        {
+            live.Members.TryAdd(id, 0); live.Daemons.Add(new(id, hash, now + config.Interval, until));
+        }
+        Keep(p, live, defer: true);
         if (config.Kind == UltimatumTables.DaemonKind.Graveyard)
             p.Area.Buffs.Set(id, new(BuffRows.Find(config.Rank >= 3 ? "ultimatum_daemon_summon_phantasm_aura_ruin"
                 : "ultimatum_daemon_summon_phantasm_aura"), id));
@@ -76,11 +83,11 @@ public sealed partial class UltimatumModule
         if (now < live.NextDaemonEffects) return;
         live.NextDaemonEffects = now + .1;
         foreach (var blood in live.BladeBlood.Where(b => now >= b.Until).ToArray())
-        { live.BladeBlood.Remove(blood); await SendWorldRemoval(p, blood.Art, "Ultimatum blade blood expired"); }
+        { lock (live.Checkpoint) live.BladeBlood.Remove(blood); await SendWorldRemoval(p, blood.Art, "Ultimatum blade blood expired"); }
         foreach (var (hash, next) in live.DaemonNext.ToArray())
             if (now >= next && UltimatumTables.Daemon(hash) is { } config)
             {
-                live.DaemonNext[hash] = now + DaemonInterval(p, config, live.Level);
+                lock (live.Checkpoint) live.DaemonNext[hash] = now + DaemonInterval(p, config, live.Level);
                 foreach (var peer in Challengers(p, live).Where(peer => peer.PlayerLife > 0).Take(1))
                     for (int n = 0; n < config.Count; n++)
                     {
@@ -101,7 +108,8 @@ public sealed partial class UltimatumModule
             {
                 body.Dead = true; body.Life = 0; body.ActionGeneration++;
                 p.Area.Monsters.Remove(daemon.Id); p.Instance.World.MonsterOrigins.TryRemove(daemon.Id, out _);
-                live.Daemons.RemoveAt(i); p.Area.MonstersVersion++;
+                lock (live.Checkpoint) live.Daemons.RemoveAt(i);
+                p.Area.MonstersVersion++;
                 await SendWorldRemoval(p, daemon.Id, "Ultimatum ground expired");
                 continue;
             }
@@ -114,7 +122,7 @@ public sealed partial class UltimatumModule
                     int generation = ++body.ActionGeneration;
                     _ = MonsterSwing(p, daemon.Id, body, generation, use: body.Kit[0].Attack);
                 }
-                live.Daemons[i] = daemon = daemon with { Started = true };
+                lock (live.Checkpoint) live.Daemons[i] = daemon = daemon with { Started = true };
             }
             if (config.Kind == UltimatumTables.DaemonKind.Cloud && now >= daemon.Next)
             {
@@ -132,7 +140,7 @@ public sealed partial class UltimatumModule
                             0x2909, body.NextSequence(), p.MonsterOrderFlags), "Ultimatum cloud follows challenger");
                     }
                 }
-                live.Daemons[i] = daemon with { Next = now + .5 };
+                lock (live.Checkpoint) live.Daemons[i] = daemon with { Next = now + .5 };
             }
         }
         double damageFactor = ModifierDamageFactor(p);
@@ -145,7 +153,8 @@ public sealed partial class UltimatumModule
                 .Select(d => (State: d, Config: UltimatumTables.Daemon(d.Hash)!, Body: p.Area.Monsters[d.Id])).ToArray() : [];
             DamagePacket Dot((int X, int Y) position, bool minion)
             {
-                double physical = active ? SawBlades.BloodAt(live.BladeBlood, position) : 0, chaos = 0;
+                double physical = 0, chaos = 0;
+                if (active) lock (live.Checkpoint) physical = SawBlades.BloodAt(live.BladeBlood, position);
                 foreach (var (state, config, body) in affecting)
                 {
                     if (config.Kind is not (UltimatumTables.DaemonKind.Cloud or UltimatumTables.DaemonKind.BloodRing or UltimatumTables.DaemonKind.Sand)) continue;

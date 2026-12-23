@@ -14,6 +14,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Eligible ordinary NPC introductions, quest continuations and rewards share that engine and its saved flags;
   native checks cover Nessa, Bestel and Tarkleigh. The Act 2 bandit run should also cover a party vote
   while a nearby player is attacking. Check the Act 3 cage dialogue on a fresh account playing a Scion.
+  Check the Resonator on a party member joining The Ascent during the lever animation.
   In a party on the Harbour Bridge, check Sin's arrival for a player who joins between the two kills.
 - **Start:** a run of the whole campaign on the modules with the client: Acts 2 to 10, the Epilogue, Act 11 endgame
   storylines (Envoy/Maven, Eater/Exarch, Zana/Eagon Memory Tears and Colourful Roses, Merciless/Eternal Labyrinth), and

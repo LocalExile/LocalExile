@@ -1587,7 +1587,7 @@ public sealed partial class AbyssEncounter
         }
         uint id = await SpawnMonster(player, variety, state.Level, rarity, cell.X, cell.Y,
             mods: inherited, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)),
-            log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
+            log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal, bulk: true);
         // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;
         // abyss_emerge_* clips) aimed at itself, flags 0x0800, and sends it nothing until the clip has played. Retail
         // puts the action in the create; a 3.29 client froze and crashed right after such creates, so the action

@@ -279,6 +279,7 @@ public sealed record RoomFile(int Version, IReadOnlyList<string> Dictionary, str
             if (version > 24) i++;
             float? height = t[i++].Int != 0 ? t[i++].Float : null;
             float scale = version > 13 ? t[i++].Float : 1;
+            if (!float.IsFinite(scale)) scale = 1;
             if (i != q)
             {
                 problem ??= $"doodad line {k + 1}: {q} fields before the model, expected {i}";

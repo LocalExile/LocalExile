@@ -18,7 +18,7 @@ static partial class VendorsRules
         var flags = Quests.Names(PlayerQuestFlags(player));
         if (!GameEvents.UsesNpcLeagueFlags(player, npc))
             return Npcs.HasAvailableReward(npc, offer, flags);
-        HashSet<int> leagueFlags = [.. player.Character.LeagueQuestFlags];
+        HashSet<int> leagueFlags = player.Character.LeagueQuestFlagsSnapshot();
         return Npcs.HasAvailableReward(npc, offer, flags, leagueFlags);
     }
 

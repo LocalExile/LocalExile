@@ -189,7 +189,8 @@ internal static class DeepwaterSpawners
         if (!await global::Game.SendWorldCreate(modPlayer, s.Id, InstanceEntities.CreateObject(s.Id, InstanceEntities.ObjectTypeHash(s.Type), blob),
             $"0x02bb Allflame seabed spawner 0x{s.Id:x} {s.Type.Split('/')[^1]} at ({s.X}, {s.Y}){(s.Triggered ? " (triggered)" : "")}")) return;
         await global::Game.SendWorldRecord(modPlayer, s.Id, InstanceProtocol.EnterWakeZone(s.Id));
-        if (info.Blocking) player.SetObjectBlocker(s.Id, s.X, s.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(s.Id, s.X, s.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(s.Type));
     }
 
     // The trigger as a change on every connection: the states (the barrel's open), the Transitionable's last state, and

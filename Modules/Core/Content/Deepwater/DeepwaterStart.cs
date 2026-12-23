@@ -515,8 +515,11 @@ public sealed partial class DeepwaterModule
         await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: false, live);
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     /// <summary>Sets the Maiden Voyage's league quest flags the character lacks; for a closed connection only in its save.</summary>
     static async Task SetTutorialFlags(IModuleContext module, Player player, bool live, params int[] flags)
@@ -530,7 +533,7 @@ public sealed partial class DeepwaterModule
             return;
         }
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
-        player.Character.LeagueQuestFlags.UnionWith(missing);
+        lock (player.Character.LeagueQuestFlags) player.Character.LeagueQuestFlags.UnionWith(missing);
     }
 
     /// <summary>League quest flag 1822 (the tracker's "plot a Voyage", Valerie's "Plan Voyage"): the charted inventory holds

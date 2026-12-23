@@ -76,6 +76,7 @@ The NPC's native `in_area` state shows choices, hides him during combat and rest
 Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The last wave pays automatically
 because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
+Monster loot is held during a fighting round and drops stacked around the altar when the round succeeds; a failed round forfeits it.
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory

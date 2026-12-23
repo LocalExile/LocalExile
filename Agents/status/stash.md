@@ -55,7 +55,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [18](../docs/protocol/18-stash.md).
 - **Stash loading and manual placement.** Area entry preloads only the tabs with shop currency (`PreloadsForPrices`); other tabs load
   lazily on first click (`C→S 0xc7`) and stay registered for the connection so revisited cached pages accept manual
-  placement without showing a red overlay. The chest detaches ordinary inactive pages on reopen. With five populated
+  placement without showing a red overlay. The chest detaches ordinary inactive pages on reopen (their inventory ids
+  stay, so Ctrl + click out of them works). With five populated
   tabs, a small tab reopened with a 14–19 ms frame gap in both network modes on the regular 3.29.3d client.
   `SendTabChange`/`EnsureTabLoaded` registers unopened tabs before `0xbf` (affinity deposits and Map/Unique children).
   Quest items (`QuestItem` class or `Quest` component) are refused from personal and guild stashes.
@@ -92,7 +93,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.
-  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked).
+  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked);
+  hidden child page inventories advertise their sub-stash key in `0x00c0` (flag bit 3) with their sub-stash inventory
+  kind (`0x17` Map, `0x18` Unique, `0x42` Breach) so manual drops and deposits both keep the selected page's cells
+  visible; the Genesis Tree loads a Breach-affinity tab's hidden pages and consumes their Wombgifts from there.
   The client has no group for the Growing Wombgift, which 3.27.0i removed (poewiki), so the four groups are complete.
 - `AccountStash.AddTabs` appends general tabs (normal, premium, quad) for a mod; they show in the next tab list
   (0x21, on entering an area) or after a relog. Automated test: `StashAddTabsTests`.

@@ -152,13 +152,18 @@ static class BenchFeature
     {
         if (!LeagueFor(player).Rules.CraftingBench || !player.BenchOpen || player.CraftingBenchObject == 0) return;
         var recipe = Bench.Find(request.Recipe);
-        if (recipe is { Unlocks.Count: > 0 } chosen
-            && !chosen.Unlocks.All(id => player.Character.LeagueQuestFlags.Contains(id)))
+        if (recipe is { Unlocks.Count: > 0 } chosen)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
-            await RefreshBenchBalance(player);
-            await Send(player, InstanceChat.ChatLine("You have not unlocked this crafting recipe."), "bench craft locked");
-            return;
+            bool unlocked;
+            lock (player.Character.LeagueQuestFlags)
+                unlocked = chosen.Unlocks.All(id => player.Character.LeagueQuestFlags.Contains(id));
+            if (!unlocked)
+            {
+                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x015d bench recipe {request.Recipe} ({chosen.Name}) refused: recipe not unlocked");
+                await RefreshBenchBalance(player);
+                await Send(player, InstanceChat.ChatLine("You have not unlocked this crafting recipe."), "bench craft locked");
+                return;
+            }
         }
         var items = ItemsOf(player);
         var stash = PersonalStashOf(player);
@@ -194,7 +199,10 @@ static class BenchFeature
         await RefreshBenchBalance(player);
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
         {
-            if (!player.Character.LeagueQuestFlags.Contains(Quests.League.CraftedItemAtBench))
+            bool crafted;
+            lock (player.Character.LeagueQuestFlags)
+                crafted = player.Character.LeagueQuestFlags.Contains(Quests.League.CraftedItemAtBench);
+            if (!crafted)
                 await SetLeagueQuestFlags(player, [Quests.League.CraftedItemAtBench]);
         }
     }
@@ -292,7 +300,9 @@ static class BenchFeature
                     || !QuestObject.CanSerialize(info.Components))
                     continue;
                 int trIndex = QuestObject.TransitionableIndex(info.Components);
-                bool unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
+                bool unlocked;
+                lock (player.Character.LeagueQuestFlags)
+                    unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
                 int reach = Math.Max(3, info.Size);
                 var (x, y, rotation) = ResolvePlaquePlacement(layout, reachable, isTown, i, entry.ObjectType, reach, authored, usedAuthored);
 
@@ -308,7 +318,8 @@ static class BenchFeature
                     $"0x02bb crafting recipe plaque 0x{id:x} ({entry.ObjectType}, recipe {entry.RecipeId}, unlocked={unlocked}) at ({x}, {y})",
                     wake: true, awaitBirth: false);
                 if (info.Blocking)
-                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest);
+                    player.SetObjectBlocker(id, x, y, info.Size, info.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(entry.ObjectType));
                 map[id] = new SpawnedPlaque
                 {
                     Id = id,
@@ -422,7 +433,9 @@ static class BenchFeature
         // Game.SetLeagueQuestFlags updates both AccountStash.LeagueQuestFlags and Character.LeagueQuestFlags and
         // sends 0x02bc PlayerLeagueQuestFlagsUpdate. When every fresh id is already in Character.LeagueQuestFlags
         // (e.g. default league recipe flags published at area entry), only persist them to AccountStash.
-        bool anyUnsetInPlayer = fresh.Any(id => !player.Character.LeagueQuestFlags.Contains(id));
+        bool anyUnsetInPlayer;
+        lock (player.Character.LeagueQuestFlags)
+            anyUnsetInPlayer = fresh.Any(id => !player.Character.LeagueQuestFlags.Contains(id));
         if (anyUnsetInPlayer)
             await global::Game.SetLeagueQuestFlags(player, fresh);
         else
