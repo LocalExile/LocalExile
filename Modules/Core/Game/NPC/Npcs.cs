@@ -68,7 +68,7 @@ public static partial class Game
                     && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
                 var ownerStash = sameOwnerLeague
                     ? PersonalStashOf(player)
-                    : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), ItemsFor(player));
+                    : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), ItemsForLeague(ownerLeague));
                 invitedSet = ownerStash.InvitedHideoutNpcs();
                 if (!sameOwnerLeague)
                 {

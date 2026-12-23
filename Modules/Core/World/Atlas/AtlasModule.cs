@@ -916,11 +916,9 @@ public static class AtlasFeature
             hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
         }
         if (!ApplyTreeFlags(player)) return;
-        int[] bits;
         bool hasSlot5, hasSlot6, hasTree2, hasTree3;
         lock (player.Character.LeagueQuestFlags)
         {
-            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
             hasSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
             hasSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
             hasTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
@@ -934,8 +932,13 @@ public static class AtlasFeature
         if (newlyUnlocked.Count > 0 && !HardcoreProgressBlocked(player))
             await global::Game.SetLeagueQuestFlags(player, newlyUnlocked);
         else if (player.Connection.PlayerSent)
+        {
+            int[] bits;
+            lock (player.Character.LeagueQuestFlags)
+                bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
             await global::Game.SendWorldRecord(player, player.Id,
                 InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
+        }
     }
 
     public sealed record AtlasSkillBook(string ItemId, int LeagueFlag, string? GrantFlag, int PassivePoints, int RespecPoints);

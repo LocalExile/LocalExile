@@ -63,10 +63,8 @@ public sealed class IncursionEncounter
     {
         if (Saves.IsOpen && CharacterSaves.AccountOf(ownerCharacter) is { Length: > 0 } account)
         {
-            string l = CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague
-                ? ownerLeague
-                : league ?? "";
-            if (l.Length > 0 && AccountStash.For(AccountStash.Key(account, l), Program.Items).ModuleData(TempleKey) is { } accPlan)
+            if (CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague
+                && AccountStash.For(AccountStash.Key(account, ownerLeague), Program.Items).ModuleData(TempleKey) is { } accPlan)
                 return accPlan;
         }
         return ReadBestLegacyTemplePlan(ownerCharacter, league);
@@ -1385,8 +1383,8 @@ public sealed class IncursionEncounter
         var killed = run.KilledArchitects;
         ApplyRoom(owner, run, temple, pick, killed, run.Used);
         string updated = temple.ToJson();
-        // Snapshot any legacy CharacterData plan BEFORE entering AccountData.Change (avoids nested SQLite read under stash lock).
-        string? ownerLegacy = WorldOf(owner).CharacterData.Get(TempleKey);
+        // Snapshot best legacy CharacterData plan BEFORE entering AccountData.Change (avoids nested SQLite read under stash lock).
+        string? ownerLegacy = ReadBestLegacyTemplePlan(CharacterName(owner), owner.Character.League);
         var saves = WorldOf(owner).AccountData;
         if (!saves.Change(TempleKey, old => (old ?? ownerLegacy) == live.InitialPlan ? updated : null))
         {

@@ -129,27 +129,43 @@ public static partial class Game
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, AreaHideoutProjections> HideoutProjectionCache = new();
 
+    /// <summary>Returns the item catalog matching <paramref name="league"/>'s dataset (HardMode vs default) so
+    /// cross-league <see cref="AccountStash.For"/> reads never bind the wrong catalog to a cached stash.</summary>
+    public static ItemCatalog ItemsForLeague(string? league)
+    {
+        if (league is { Length: > 0 } && GameServer.Core.Accounts.LeagueCatalog.Startup.ResolveSavedLeague(league)?.DataSet == "HardMode")
+        {
+            LoadHardModeData();
+            return HardModeItems;
+        }
+        return Items;
+    }
+
     /// <summary>Refreshes the immutable cached per-instance hideout projection flags read by <see cref="PlayerQuestFlags"/>
     /// so the pure projection never performs SQLite or JSON I/O inside the cipher gate or combat lock.</summary>
     public static void RefreshAreaHideoutProjections(Player player)
     {
-        bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
-        bool inOwnHideout = inHideout && OwnHideout(player);
+        var area = player.Area;
+        var layout = player.Layout;
+        ulong instance = player.InstanceNumber;
+        bool inHideout = HideoutCatalog.ByArea(layout.Hash) is not null;
+        bool isGuildHideout = inHideout && IsGuildHideoutInstance(player);
+        bool inOwnHideout = inHideout && !isGuildHideout && OwnHideout(player);
         bool sameOwnerLeague = inOwnHideout;
         bool ownerHasFaustus = false;
-        if (inHideout && HideoutOwnerIdentity(player) is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
+        if (inHideout && !isGuildHideout && HideoutOwnerIdentity(player) is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
         {
             sameOwnerLeague = string.Equals(ownerAcc, player.Character.Account, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
             if (!sameOwnerLeague)
-                ownerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague), ItemsFor(player))
+                ownerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague), ItemsForLeague(ownerLeague))
                     .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
         }
-        bool hasClaimable = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id) is { } claimable
+        bool hasClaimable = HideoutCatalog.ClaimForSpawnArea(layout.Id) is { } claimable
             && Saves.IsOpen
             && AccountUnlockedHideouts(player).Contains(claimable.AreaId);
         HideoutProjectionCache.AddOrUpdate(player,
-            new AreaHideoutProjections(player.Area, player.InstanceNumber, inOwnHideout, sameOwnerLeague, ownerHasFaustus, hasClaimable));
+            new AreaHideoutProjections(area, instance, inOwnHideout, sameOwnerLeague, ownerHasFaustus, hasClaimable));
     }
 
     static AreaHideoutProjections? CachedHideoutProjection(Player player) =>

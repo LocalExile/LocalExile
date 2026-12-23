@@ -154,6 +154,7 @@ static partial class QuestobjectsRules
         if (!helenaForPlayer && Npcs.Place(new NpcCatalog.Placement(HelenaClaimNpc, helenaAt.X, helenaAt.Y, helenaRot)) is { Supported: true } helena)
             await SpawnNpc(player, helena, helenaAt.X, helenaAt.Y, helenaRot);
 
+        bool clearedBefore = state.Cleared;
         if (isStandaloneClaimArea)
         {
             state.Entered = true;
@@ -167,7 +168,7 @@ static partial class QuestobjectsRules
             if (!state.Cleared && !AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
                 await MissionTrackers.SendHideoutTracker(player, (ushort)state.Claim.Row, Quests.HideoutFound, "HideoutMissionQuest");
         }
-        if (state.Cleared)
+        if (clearedBefore)
         {
             if (!ClientHasQuestFlag(player, Quests.HideoutCleared))
                 await SetQuestFlags(player, [Quests.HideoutCleared]);

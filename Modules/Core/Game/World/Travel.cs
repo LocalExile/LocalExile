@@ -1176,6 +1176,19 @@ public static partial class Game
     // and what the World panel needs (16-waypoints.md §4): the visit flags of every area entered or whose waypoint is
     // activated (they reveal the neighbouring pins and so the connection lines), and the access flags of the activated
     // waypoints' areas (their pins become travel targets).
+    static (int LeagueFlag, string Flag)[]? _trialFlagsCache;
+    static (int LeagueFlag, string Flag)[] CachedTrialFlags()
+    {
+        var cached = Volatile.Read(ref _trialFlagsCache);
+        if (cached is not null) return cached;
+        var built = LabyrinthTrials.Trials
+            .Where(t => t.LeagueFlag > 0 && !string.IsNullOrEmpty(t.Flag))
+            .Select(t => (t.LeagueFlag, t.Flag))
+            .ToArray();
+        Volatile.Write(ref _trialFlagsCache, built);
+        return built;
+    }
+
     public static List<int> PlayerQuestFlags(Player player)
     {
         // The quest flags as a snapshot, taken before the Waypoints lock (Player.QuestFlagsSnapshot): the two locks are
@@ -1183,17 +1196,29 @@ public static partial class Game
         var own = player.Character.QuestFlagsSnapshot();
         BanditChoices.AddDialogueFlags(player, own);
         // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
-        // Zero allocation under LeagueQuestFlags lock.
+        // Iterate a cached flat array under LeagueQuestFlags lock (zero boxing/resizing under the lock).
+        var trialFlags = CachedTrialFlags();
         bool hasHideout, faustusUnlocked;
+        ulong trialMask = 0;
+        List<string>? extraTrialFlags = null;
         lock (player.Character.LeagueQuestFlags)
         {
             hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
             faustusUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
-            // Project league-completed Labyrinth trials (QF 2564..2581) from LeagueQuestFlags onto alts in the same league.
-            foreach (var trial in LabyrinthTrials.Trials)
-                if (trial.LeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(trial.LeagueFlag) && !string.IsNullOrEmpty(trial.Flag))
-                    own.Add(trial.Flag);
+            for (int i = 0; i < trialFlags.Length; i++)
+                if (player.Character.LeagueQuestFlags.Contains(trialFlags[i].LeagueFlag))
+                {
+                    if (i < 64) trialMask |= 1UL << i;
+                    else (extraTrialFlags ??= []).Add(trialFlags[i].Flag);
+                }
         }
+        if (trialMask != 0)
+            for (int i = 0; i < trialFlags.Length && i < 64; i++)
+                if ((trialMask & (1UL << i)) != 0)
+                    own.Add(trialFlags[i].Flag);
+        if (extraTrialFlags is not null)
+            for (int i = 0; i < extraTrialFlags.Count; i++)
+                own.Add(extraTrialFlags[i]);
         // Retail 3.29 permanently unlocks Scion at character creation and projects QF 531 (ScionUnlocked) onto every
         // character's Player +0x1b8 flags so Upper Sceptre cage / NPCTalk 705 stay coherent.
         own.Add("ScionUnlocked");

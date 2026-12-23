@@ -49,9 +49,6 @@ public static class HideoutUnlockCatalog
         IReadOnlyDictionary<string, HideoutNpcUnlock> NpcsByHideoutId,
         IReadOnlyDictionary<string, HideoutNpcUnlock> NpcsByRegularId,
         IReadOnlyList<FixedDoodadUnlock> Doodads,
-        IReadOnlyDictionary<string, FixedDoodadUnlock> DoodadsById,
-        IReadOnlyList<AwardEntry> Awards,
-        IReadOnlyDictionary<string, AwardEntry> AwardsById,
         IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByLeagueFlag,
         IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByQuestFlag,
         IReadOnlySet<int> HideoutLeagueFlags,
@@ -155,8 +152,6 @@ public static class HideoutUnlockCatalog
         var byRegularId = new Dictionary<string, HideoutNpcUnlock>(StringComparer.Ordinal);
         var doodads = new List<FixedDoodadUnlock>();
         var doodadsById = new Dictionary<string, FixedDoodadUnlock>(StringComparer.Ordinal);
-        var awards = new List<AwardEntry>();
-        var awardsById = new Dictionary<string, AwardEntry>(StringComparer.Ordinal);
         var awardsByLqf = new Dictionary<int, List<AwardEntry>>();
         var awardsByQf = new Dictionary<int, List<AwardEntry>>();
         var hideoutLqfs = new HashSet<int>();
@@ -229,8 +224,6 @@ public static class HideoutUnlockCatalog
                 int? lqf = RealLeagueFlag(r.IntOrNull("__col3")) ?? (extraDoodadLqf.TryGetValue(id, out int mapped) ? mapped : null);
                 int? qf = r.IntOrNull("QuestFlag");
                 var entry = new AwardEntry((byte)r.Index, id, lqf, qf, r.TextOrNull("Text") ?? "");
-                awards.Add(entry);
-                awardsById.TryAdd(id, entry);
                 if (lqf is int lqfVal)
                 {
                     if (!awardsByLqf.TryGetValue(lqfVal, out var list)) awardsByLqf[lqfVal] = list = [];
@@ -249,9 +242,6 @@ public static class HideoutUnlockCatalog
             byHideoutId,
             byRegularId,
             doodads,
-            doodadsById,
-            awards,
-            awardsById,
             awardsByLqf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value),
             awardsByQf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value),
             hideoutLqfs,

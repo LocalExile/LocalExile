@@ -668,25 +668,23 @@ public sealed class NpcCatalog
         LqfExpeditionTujenMet = 1094, LqfExpeditionRogMet = 1095, LqfFirstIncursionComplete = 606,
         LqfFirstBetrayalEncounterComplete = 592, LqfBlightEncounterComplete = 372;
 
+    sealed record HideoutCache(int Generation, Placement[] Placements);
+
     static readonly Lock HideoutLock = new();
-    static Placement[]? _hideoutResolved;
-    static int _hideoutGeneration = -1;
+    static HideoutCache? _hideoutCache;
     static Placement[] Hideout
     {
         get
         {
             int gen = HideoutUnlockCatalog.Generation;
-            var cached = Volatile.Read(ref _hideoutResolved);
-            if (cached is not null && Volatile.Read(ref _hideoutGeneration) == gen) return cached;
+            var cached = Volatile.Read(ref _hideoutCache);
+            if (cached is not null && cached.Generation == gen) return cached.Placements;
             lock (HideoutLock)
             {
                 gen = HideoutUnlockCatalog.Generation;
-                if (_hideoutResolved is null || _hideoutGeneration != gen)
-                {
-                    Volatile.Write(ref _hideoutResolved, [.. HideoutLayout.Select(ResolveHideoutPlacement)]);
-                    Volatile.Write(ref _hideoutGeneration, gen);
-                }
-                return _hideoutResolved!;
+                if (_hideoutCache is null || _hideoutCache.Generation != gen)
+                    Volatile.Write(ref _hideoutCache, new HideoutCache(gen, [.. HideoutLayout.Select(ResolveHideoutPlacement)]));
+                return _hideoutCache.Placements;
             }
         }
     }

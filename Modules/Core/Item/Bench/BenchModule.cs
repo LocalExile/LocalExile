@@ -378,6 +378,12 @@ static class BenchFeature
         return IsReachable(near.X, near.Y) ? near : (layout.SpawnX, layout.SpawnY);
     }
 
+    static Task RejectRecipeAlreadyUnlocked(Player player, SpawnedPlaque plaque) =>
+        Send(player, InstanceProtocol.GameMessage(
+                InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.IncursionRecipeUnlockRejected),
+            $"0x0018 crafting recipe {plaque.RecipeId} already unlocked");
+
     internal static async Task<bool> UseRecipePlaque(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (!PlayerPlaques.TryGetValue(player, out var map) || !map.TryGetValue(use.TargetId, out var plaque))
@@ -385,10 +391,7 @@ static class BenchFeature
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (plaque.Unlocked)
         {
-            await Send(player, InstanceProtocol.GameMessage(
-                    InstanceProtocol.GameMessageSource.BackendError,
-                    InstanceProtocol.BackendErrorId.IncursionRecipeUnlockRejected),
-                $"0x0018 crafting recipe {plaque.RecipeId} already unlocked");
+            await RejectRecipeAlreadyUnlocked(player, plaque);
             return true;
         }
 
@@ -406,14 +409,6 @@ static class BenchFeature
             if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || !PlayerActionCurrent(player, action)
                 || !PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (plaque.X, plaque.Y), plaque.Reach))
                 return true;
-            if (plaque.Unlocked)
-            {
-                await Send(player, InstanceProtocol.GameMessage(
-                        InstanceProtocol.GameMessageSource.BackendError,
-                        InstanceProtocol.BackendErrorId.IncursionRecipeUnlockRejected),
-                    $"0x0018 crafting recipe {plaque.RecipeId} already unlocked");
-                return true;
-            }
             if (HardcoreProgressBlocked(player)) return true;
             bool alreadyUnlocked;
             lock (plaque)
@@ -423,10 +418,7 @@ static class BenchFeature
             }
             if (alreadyUnlocked)
             {
-                await Send(player, InstanceProtocol.GameMessage(
-                        InstanceProtocol.GameMessageSource.BackendError,
-                        InstanceProtocol.BackendErrorId.IncursionRecipeUnlockRejected),
-                    $"0x0018 crafting recipe {plaque.RecipeId} already unlocked");
+                await RejectRecipeAlreadyUnlocked(player, plaque);
                 return true;
             }
             if (plaque.MinimapIconIndex >= 0)

@@ -649,8 +649,11 @@ static class PortalsFeature
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
         MapDevice.OpenMap open;
-        var openingCounter = MapDeviceOpeningPlayers.GetValue(player, _ => new OpeningCounter());
-        Interlocked.Increment(ref openingCounter.Count);
+        lock (OpeningLock)
+        {
+            var counter = MapDeviceOpeningPlayers.GetValue(player, _ => new OpeningCounter());
+            counter.Count++;
+        }
         try
         {
             await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening on");
@@ -668,14 +671,21 @@ static class PortalsFeature
         }
         finally
         {
-            if (Interlocked.Decrement(ref openingCounter.Count) <= 0)
+            bool zero;
+            lock (OpeningLock)
             {
-                MapDeviceOpeningPlayers.Remove(player);
-                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                if (MapDeviceOpeningPlayers.TryGetValue(player, out var counter))
                 {
-                    try { await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening off"); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+                    counter.Count = Math.Max(0, counter.Count - 1);
+                    zero = counter.Count == 0;
+                    if (zero) MapDeviceOpeningPlayers.Remove(player);
                 }
+                else zero = true;
+            }
+            if (zero && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            {
+                try { await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening off"); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
             }
         }
         if (campaign)
@@ -760,6 +770,7 @@ static class PortalsFeature
     sealed record MapDeviceWindow(GameArea? Area, uint DeviceId, ulong Instance);
     sealed class OpeningCounter { public int Count; }
 
+    static readonly Lock OpeningLock = new();
     static readonly ConditionalWeakTable<Player, MapDeviceWindow> MapDeviceWindows = new();
 
     const string MapDeviceWindowOwner = "map-device";
@@ -791,7 +802,7 @@ static class PortalsFeature
     internal static void ClearMapDeviceTransientState()
     {
         MapDeviceWindows.Clear();
-        MapDeviceOpeningPlayers.Clear();
+        lock (OpeningLock) MapDeviceOpeningPlayers.Clear();
     }
 
     static void SendMapDeviceFlagsSafe(Player player, string log)

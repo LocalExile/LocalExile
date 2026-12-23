@@ -99,8 +99,8 @@ static class TempleRun
             return;
         }
 
-        // Snapshot legacy CharacterData before AccountData.Change to avoid nested SQLite read under stash lock.
-        string? legacyPlan = world.CharacterData.Get(IncursionEncounter.TempleKey);
+        // Snapshot best legacy CharacterData plan BEFORE AccountData.Change so cross-character redemption matches ReadTemplePlan.
+        string? legacyPlan = IncursionEncounter.ReadBestLegacyTemplePlan(CharacterName(player), player.Character.League);
         bool Reset() => world.AccountData.Change(IncursionEncounter.TempleKey,
             old => (old ?? legacyPlan) == saved ? next.ToJson() : null);
         if (!itemise)
