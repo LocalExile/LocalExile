@@ -6371,7 +6371,9 @@ public static partial class Game
             now: now, cannotCrit: cannotCrit,
             additionalCritical: additionalCritical,
             // Overwhelm's aura lowers the multiplier of a monster in it: -30 base_critical_strike_multiplier_+.
-            extraCriticalMultiplier: () => EnemyAuraStatLocked(player, m, here, now, Stat.BaseCriticalStrikeMultiplierPlus),
+            // Assassin's Mark on the player raises it.
+            extraCriticalMultiplier: () => ActorScale.Saturate((long)EnemyAuraStatLocked(player, m, here, now,
+                Stat.BaseCriticalStrikeMultiplierPlus) + StatOf(Stat.EnemyAdditionalCriticalStrikeMultiplierAgainstSelf)),
             baseCritPermyriad: baseCritPermyriad,
             increasedCriticalAgainstTarget: increasedCritical,
             criticalMore: Math.Max(0, 1 + NativeMonsterStat(fullLifeStrike, Stat.DualStrikeCriticalStrikeChancePlusPctFinalAgainstEnemiesOnFullLife) / 100d), forceCritical: forceCritical, damageSuppressed: damageSuppressed);
@@ -6721,9 +6723,15 @@ public static partial class Game
         if (!blocked && StatOf(Stat.CannotHaveLifeLeechedFrom) == 0)
         {
             int elemental = Math.Max(0, damage - physicalDamage - chaosDamage);
+            // Warlord's Mark: an attack hit on the marked player leeches a part of its damage, whatever the type.
+            int marked = attackHit ? Math.Max(0, StatOf(Stat.LifeLeechOnAnyDamageWhenHitByAttackPermyriad)) : 0;
             LeechFromMonsterHit(m, now, damage, attackHit ? physicalDamage : 0, physicalDamage, elemental,
-                KalandraEnemyHitLeech(player, stats, attackHit, physicalDamage, chaosDamage, elemental, ailmentTaken));
+                KalandraEnemyHitLeech(player, stats, attackHit, physicalDamage, chaosDamage, elemental, ailmentTaken)
+                    + Math.Max(0, damage) * (marked / 10_000d));
         }
+        // Poacher's Mark: an attack hit on the marked player gives the attacker life. It is not leech.
+        if (!blocked && attackHit && StatOf(Stat.LifeGrantedWhenHitByAttacks) is > 0 and var granted)
+            GainMonsterLifeOnHitLocked(player.Area, id, m, granted);
         if (!blocked)
         {
             const int mercenarySoulrendOfReaping = 10416;
@@ -7029,6 +7037,10 @@ public static partial class Game
             stunningHit = !hit.Blocked;
             return null;
         }
+        // Warlord's Mark on the player: a chance to double the stun (a block's recovery is not a stun).
+        if (!hit.Blocked && Get(Stat.EnemyChanceToDoubleStunDurationPctVsSelf) is > 0 and var doubled
+            && GameServer.Core.World.RandomRolls.Chance(doubled, 100, AreaRng(player)))
+            seconds *= 2;
         if (!player.HitRecovery.Begin(now, seconds))
         {
             if (hit.Blocked)

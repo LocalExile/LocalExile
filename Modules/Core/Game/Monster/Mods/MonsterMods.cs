@@ -1534,6 +1534,16 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
+    static void GainMonsterLifeOnHitLocked(GameArea area, uint id, SpawnedMonster monster, int amount)
+    {
+        var effects = monster.Effects;
+        if (monster.Dead || monster.Life == 0 || LifeRecovery.NonLeechBlocked(key => effects[key])) return;
+        uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
+        if (monster.Life >= ceiling) return;
+        monster.Life = (uint)Math.Min(ceiling, monster.Life + (long)amount);
+        area.Life.Set(id, AreaLife.LifePool, monster.Life);
+    }
+
     static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount, double instantPct = 0)
     {
         var effects = monster.Effects;

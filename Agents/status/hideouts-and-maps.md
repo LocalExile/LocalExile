@@ -356,7 +356,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
 - Nightmare maps apply their levelled hexes while the player is in the map.
 - Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
-  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
+  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated; monster hits use the player's Marks (Assassin crit multiplier, Warlord leech and double stun, Poacher life)
   ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
   revive after 6 s and give no rewards. The three shield variants protect nearby monsters while alive.
