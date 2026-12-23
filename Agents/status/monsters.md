@@ -259,6 +259,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   the killing blow destroys or consumes the corpse. Burning Ground does not then, and monsters that give no rewards or
   experience leave neither. The `BeyondDemon1-1` rows share one duration with their Tar mod, so theirs lasts 9 s; no
   source gives the real game's value.
+- Monsters whose mods give Burning or Caustic Ground on death leave it; Burning needs an intact corpse.
+  Docs: [14](../docs/protocol/14-monster-packs.md).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
