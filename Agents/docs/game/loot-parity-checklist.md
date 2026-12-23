@@ -104,7 +104,7 @@ manifestos, poewiki/poedb, community measurements; 3.30 notes are used only for 
 | Sanctum | `SanctumRelics` | relics | `Random.Shared` | none | unknown-source | partial | none | none |
 | Bestiary | — | — | — | — | — | out-of-scope: LocalExile/LocalExile#1874 (another contributor) | — | — |
 | Betrayal | `BetrayalRewards` | leader drops, reward chests, Riker's Cloak of Tawm'r Isley | 15%/50%/5% at rank 3; Cloak 5% | code | unknown-source | partial | none | none |
-| Fossils | via Delve/Harvest/Legion | — | — | `drop_item_weights` (fossil) | — | out-of-scope as a standalone source | — | — |
+| Fossils | via Delve/Harvest | — | — | `drop_item_weights` (fossil) | — | out-of-scope as a standalone source | — | — |
 | Harvest card gamble | `HarvestCrafting` | — | — | — | — | out-of-scope: crafting | — | — |
 | gm-commands | `Mods/Source/gm-commands` | — | — | — | — | out-of-scope: a mod | — | — |
 
