@@ -228,7 +228,7 @@ public static partial class Game
             if (expires < long.MaxValue)
                 Runtime.Schedule(expires, () => RemoveRageVortex(storm));
 
-            double lastInterval = interval();
+            double lastInterval = TickSeconds;
             SchedulePulse(start + NextInterval());
 
             bool Current() => Active && !visual.Ended && Player.PlayerLife != 0 && !Player.LeavingArea && !Player.Closed;
@@ -236,7 +236,7 @@ public static partial class Game
             long NextInterval()
             {
                 // Without a usable weapon there is no attack time; the storm keeps its last rate.
-                if (interval() is var live && double.IsFinite(live)) lastInterval = live;
+                if (interval() is var live && double.IsFinite(live) && live > 0) lastInterval = live;
                 return Math.Max(1, ProjectileRuntime.Time(lastInterval));
             }
 
@@ -293,6 +293,7 @@ public static partial class Game
                         retainedAttack: pulseAttack, rallyingDamage: rallyingDamage, extraOtherWarcries: otherWarcries);
                     if (!hit.IsCompleted) throw new InvalidOperationException("Scheduled Rage Vortex hit must not yield.");
                     hit.GetAwaiter().GetResult();
+                    if (!Current()) return;
                     SchedulePulse(when + NextInterval());
                 });
             }
