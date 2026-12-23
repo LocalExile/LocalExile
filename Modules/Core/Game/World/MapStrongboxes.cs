@@ -1433,8 +1433,8 @@ public static partial class MapStrongboxes
             if (player.Closed || player.LeavingArea) break;
             bool pirate = box.WeylamGuards is not null && WeylamPirates(spawn);
             uint id = await SpawnPackMonster(0, player, variety, level, spawn.Rarity, spawn.X, spawn.Y,
-                unrisen: false, alone: false, extraMods: extraMods, bulk: true, ownedCurrent: () => wave.Current(player),
-                admit: wave.Admit, owned: (guard, monster) =>
+                unrisen: false, alone: false, extraMods: GuardMods(player, spawn.Pack, extraMods), bulk: true,
+                ownedCurrent: () => wave.Current(player), admit: wave.Admit, owned: (guard, monster) =>
                 {
                     wave.Commit(guard, pirate);
                     monster.Aggro = true;

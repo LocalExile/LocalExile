@@ -401,3 +401,6 @@ projectiles go to every member in the area: the server draws them.
 
 The Allflame Lost Ruins rooms (`CoralForest_VaalRuins_01` and `_02`) each name seven `VaalTempleChest` points,
 which are created as corrupted Vaal Vessels.
+
+No client table links the Maelström Cell's wave skills to monsters.
+The elemental Void Constructs stand in, chosen by name.
