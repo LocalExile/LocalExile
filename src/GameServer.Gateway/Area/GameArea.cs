@@ -283,7 +283,8 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public AreaTimers Timers => timers ??= new(Entities);
     AreaTimers? timers;
 
-    readonly Dictionary<(Type, object), (object Store, object? Source)> stores = [];
+    readonly System.Collections.Concurrent.ConcurrentDictionary<(Type, object), (object Store, object? Source)> stores = new();
+    readonly object storesLock = new();
     readonly System.Collections.Concurrent.ConcurrentQueue<Action<GameArea>> deferred = new();
 
     /// <summary>Runs <paramref name="work"/> at the start of the area's next frame, on its frame (any thread may ask): a
@@ -301,14 +302,20 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public string LastStepParts { get; private set; } = "";
     static double Ms(long from, long to) => (to - from) * 1000.0 / Stopwatch.Frequency;
 
-    /// <summary>The area's store of <typeparamref name="T"/> under <paramref name="key"/> (made the first time).</summary>
+    /// <summary>The area's store of <typeparamref name="T"/> under <paramref name="key"/> (made the first time).
+    /// Thread-safe: connection loops (e.g. hideout sync/edits and area-buff reads) may access stores concurrently with the frame driver.</summary>
     public Store<T> Store<T>(object key, object? source = null)
     {
-        if (stores.TryGetValue((typeof(T), key), out var found)) return (Store<T>)found.Store;
-        var store = new Store<T>();
-        Entities.Track(store);
-        stores[(typeof(T), key)] = (store, source);
-        return store;
+        var storeKey = (typeof(T), key);
+        if (stores.TryGetValue(storeKey, out var found)) return (Store<T>)found.Store;
+        lock (storesLock)
+        {
+            if (stores.TryGetValue(storeKey, out found)) return (Store<T>)found.Store;
+            var store = new Store<T>();
+            Entities.Track(store);
+            stores[storeKey] = (store, source);
+            return store;
+        }
     }
 
     /// <summary>Randomness for <paramref name="id"/> in this frame (AreaRandom).</summary>
@@ -374,11 +381,14 @@ public sealed class GameArea(ulong seed) : IHasComponents
         Commands.Drop(source);
         Timers.Drop(source);
         Zones.Drop(source);
-        foreach (var (key, value) in stores.ToArray())
-            if (ReferenceEquals(value.Source, source))
-            {
-                stores.Remove(key);
-                Entities.Untrack((IEntityStore)value.Store);
-            }
+        lock (storesLock)
+        {
+            foreach (var (key, value) in stores)
+                if (ReferenceEquals(value.Source, source))
+                {
+                    stores.TryRemove(key, out _);
+                    Entities.Untrack((IEntityStore)value.Store);
+                }
+        }
     }
 }

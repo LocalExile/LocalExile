@@ -190,23 +190,23 @@ static partial class HideoutEditingFeature
 
     // Shared on GameArea using a runtime type (long[] = [value, version]) so module hot-reload
     // never splits the music version counter across old and new HideoutEditing assemblies.
-    static long[] MusicStateOf(Player player) =>
-        player.Area.Store<long[]>("hideout.music").GetOrAdd(default, static _ => new long[2]);
+    static long[] MusicStateOf(GameArea area) =>
+        area.Store<long[]>("hideout.music").GetOrAdd(default, static _ => new long[2]);
 
     static long CurrentMusicVersion(long[] state)
     {
         lock (state) return state[1];
     }
 
-    static (int Value, long Version) SetAreaMusicValue(Player player, ushort? musicRow)
+    static (long[] State, int Value, long Version) SetAreaMusicValue(GameArea area, ushort? musicRow)
     {
         int value = MusicOverrideStatValue(musicRow);
-        var state = MusicStateOf(player);
+        var state = MusicStateOf(area);
         lock (state)
         {
             state[0] = value;
             state[1]++;
-            return (value, state[1]);
+            return (state, value, state[1]);
         }
     }
 
@@ -217,10 +217,8 @@ static partial class HideoutEditingFeature
 
     // Include Instance.PlayersSnapshot alongside Frames.Players so already-entered visitors between
     // PlayerEntered and AreaFrames.Join still receive music edits without waiting for re-entry.
-    static List<Player> MusicRecipients(Player player)
+    static List<Player> MusicRecipients(Player player, GameArea area, AreaFrames frames, InstanceState? instance)
     {
-        var area = player.Area;
-        var instance = player.Instance;
         var seen = new HashSet<Player>(ReferenceEqualityComparer.Instance);
         var recipients = new List<Player>();
         void Add(Player candidate)
@@ -229,7 +227,7 @@ static partial class HideoutEditingFeature
                 recipients.Add(candidate);
         }
         Add(player);
-        foreach (var member in player.Frames.Players())
+        foreach (var member in frames.Players())
             Add(member);
         if (instance is not null)
         {
@@ -257,7 +255,9 @@ static partial class HideoutEditingFeature
 
     static async Task SyncHideoutMusic(Player player)
     {
-        var state = MusicStateOf(player);
+        var area = player.Area;
+        var instance = player.Instance;
+        var state = MusicStateOf(area);
         long versionBefore = CurrentMusicVersion(state);
         int loaded = MusicOverrideStatValue(global::Game.AccountHideoutMusic(player));
         int value;
@@ -269,16 +269,15 @@ static partial class HideoutEditingFeature
         }
         if (value == 0) return;
         byte[] packet = InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value);
-        await SendMusicOverride(player, player.Area, player.Instance, state, packet, value, version);
+        await SendMusicOverride(player, area, instance, state, packet, value, version);
     }
 
-    static async Task BroadcastHideoutMusic(Player player, int value, long version)
+    static async Task BroadcastHideoutMusic(Player player, GameArea area, AreaFrames frames, InstanceState? instance,
+        long[] state, int value, long version)
     {
-        var area = player.Area;
-        var instance = player.Instance;
-        var state = MusicStateOf(player);
+        if (CurrentMusicVersion(state) != version) return;
         byte[] packet = InstanceProtocol.AreaStatUpdate((ushort)Stat.MapMusicOverride, value);
-        foreach (var member in MusicRecipients(player))
+        foreach (var member in MusicRecipients(player, area, frames, instance))
             await SendMusicOverride(member, area, instance, state, packet, value, version);
     }
 
@@ -506,7 +505,11 @@ static partial class HideoutEditingFeature
         }
         finally { Program.ViewOf.Value = previousView; }
         await BroadcastRebuildCollision(player, "rebuild hideout collision after replacing the map device");
-        foreach (var member in members) await PushOutOfCollision(member);
+        foreach (var member in members)
+        {
+            try { await PushOutOfCollision(member); }
+            catch (Exception ex) when (IsDisconnectError(ex)) { }
+        }
     }
 
     /// <summary>C→S 0x5e: mode 0 reclaims all custom decorations; mode 1 resets placements and decorations to defaults.</summary>
@@ -563,9 +566,12 @@ static partial class HideoutEditingFeature
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused 0x0255 hideout music row {musicRow}: not available in hideouts");
             return;
         }
+        var area = player.Area;
+        var frames = player.Frames;
+        var instance = player.Instance;
         global::Game.SetAccountHideoutMusic(player, player.Layout.Id, musicRow);
-        var (value, version) = SetAreaMusicValue(player, musicRow);
-        await BroadcastHideoutMusic(player, value, version);
+        var (state, value, version) = SetAreaMusicValue(area, musicRow);
+        await BroadcastHideoutMusic(player, area, frames, instance, state, value, version);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0255 hideout music set to row {musicRow} ({track}), saved");
     }
 
@@ -1047,85 +1053,43 @@ static partial class HideoutEditingFeature
         uint? previousDeviceHash = global::Game.AccountMapDevice(player)?.Hash;
         if (!global::Game.ReplaceAccountHideoutLayout(player, player.Layout.Id, importedPlacements, importedDecorations, musicRow, importedDevice))
             return;
-        (int Value, long Version)? importedMusic = musicRow is not null ? SetAreaMusicValue(player, musicRow) : null;
+        var musicArea = player.Area;
+        var musicFrames = player.Frames;
+        var musicInstance = player.Instance;
+        (long[] State, int Value, long Version)? importedMusic = musicRow is not null ? SetAreaMusicValue(musicArea, musicRow) : null;
 
-        // Remove previously spawned custom decorations before spawning the imported layout.
-        var existingCustom = player.HideoutEditor.All()
-            .Where(o => o.Entry.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal))
-            .ToList();
-        var areaDecorations = DecorationsOf(player);
-        var removedHashes = new HashSet<uint>();
-        if (importedDevice is not null && previousDeviceHash is uint prevDev && prevDev != importedDevice.Hash)
-            removedHashes.Add(prevDev);
-        foreach (var (oldId, oldEntry) in existingCustom)
+        int spawned = 0;
+        try
         {
-            lock (areaDecorations)
+            // Remove previously spawned custom decorations before spawning the imported layout.
+            var existingCustom = player.HideoutEditor.All()
+                .Where(o => o.Entry.Key.StartsWith(DecorationKeyPrefix, StringComparison.Ordinal))
+                .ToList();
+            var areaDecorations = DecorationsOf(player);
+            var removedHashes = new HashSet<uint>();
+            if (importedDevice is not null && previousDeviceHash is uint prevDev && prevDev != importedDevice.Hash)
+                removedHashes.Add(prevDev);
+            foreach (var (oldId, oldEntry) in existingCustom)
             {
-                if (areaDecorations.TryGetValue(oldId, out var prev)) removedHashes.Add(prev.Hash);
-                areaDecorations.Remove(oldId);
-            }
-            await ForgetDecoration(player, oldId);
-            await global::Game.SendWorldRemoval(player, oldId,
-                $"0x02bd remove replaced hideout decoration {oldEntry.Key} (0x{oldId:x})");
-        }
-
-        // Move matched functional objects in place and broadcast teleport + rotation.
-        foreach (var (key, p) in importedPlacements)
-        {
-            if (key == global::Game.MapDeviceKey || !objectIdByKey.TryGetValue(key, out var target)) continue;
-            var (objId, entry) = target;
-            lock (areaDecorations)
-                if (areaDecorations.TryGetValue(objId, out var areaDoodad))
-                    areaDecorations[objId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
-            bool isSharedImport = global::Game.HasSharedStationaryCollision(player, objId);
-            foreach (var member in AreaPlayers(player))
-            {
-                bool ownsDoodad;
-                lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(objId);
-                bool ownsNpc;
-                lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(objId);
-                if (ReferenceEquals(member, player) || isSharedImport || ownsDoodad || ownsNpc)
-                    member.HideoutEditor.Register(objId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
-                if (objId == member.StashObject) member.StashAt = (p.X, p.Y);
-                if (objId == member.GuildStashObject) member.GuildStashAt = (p.X, p.Y);
-                if (objId == member.CraftingBenchObject) member.CraftingBenchAt = (p.X, p.Y);
-                lock (member.Npcs)
-                    if (member.Npcs.TryGetValue(objId, out var npc))
-                        member.Npcs[objId] = npc with { X = p.X, Y = p.Y };
-                lock (member.HideoutDoodads)
-                    if (member.HideoutDoodads.TryGetValue(objId, out var memberDoodad))
-                        member.SetHideoutDoodad(objId, memberDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation });
-                if (objId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
-                    member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
-            }
-            if (objId == player.StashObject) global::Game.SetAreaStash(player, objId, (p.X, p.Y));
-            if (objId == player.GuildStashObject) global::Game.SetAreaGuildStash(player, objId, (p.X, p.Y));
-            if (objId == player.CraftingBenchObject) global::Game.SetAreaBench(player, objId, (p.X, p.Y));
-            bool updatedCollision = false;
-            SpawnedNpc? npcForImport = null;
-            lock (player.Npcs) player.Npcs.TryGetValue(objId, out npcForImport);
-            if (npcForImport is not null)
-            {
-                var sharedNpcHull = StationaryCollision.ResolveHull(npcForImport.Npc.Id, p.X, p.Y, p.Rotation,
-                    npcForImport.Npc.Model, mirrored: false);
-                foreach (var member in AreaPlayers(player))
+                lock (areaDecorations)
                 {
-                    bool hasNpc;
-                    lock (member.Npcs) hasNpc = member.Npcs.ContainsKey(objId);
-                    if (!hasNpc) continue;
-                    await global::Game.RegisterPlayerCollisionCore(member, objId, npcForImport.Npc.Id, p.X, p.Y,
-                        p.Rotation, entry.Key, npcForImport.Npc.Model, mirrored: false, sharedNpcHull);
+                    if (areaDecorations.TryGetValue(oldId, out var prev)) removedHashes.Add(prev.Hash);
+                    areaDecorations.Remove(oldId);
                 }
-                updatedCollision = true;
+                await ForgetDecoration(player, oldId);
+                await global::Game.SendWorldRemoval(player, oldId,
+                    $"0x02bd remove replaced hideout decoration {oldEntry.Key} (0x{oldId:x})");
             }
-            else
+
+            // Move matched functional objects in place and broadcast teleport + rotation.
+            foreach (var (key, p) in importedPlacements)
             {
-                HideoutCatalog.Doodad? knownDoodad;
-                lock (player.HideoutDoodads) knownDoodad = player.HideoutDoodads.GetValueOrDefault(objId);
-                updatedCollision = await global::Game.MoveStationaryCollision(player, objId, p.X, p.Y, p.Rotation,
-                    knownDoodad?.Mirrored ?? false, knownDoodad?.Type, knownDoodad?.Model, entry.Key);
-            }
-            if (!updatedCollision && entry.BlockerSize >= 0)
+                if (key == global::Game.MapDeviceKey || !objectIdByKey.TryGetValue(key, out var target)) continue;
+                var (objId, entry) = target;
+                lock (areaDecorations)
+                    if (areaDecorations.TryGetValue(objId, out var areaDoodad))
+                        areaDecorations[objId] = areaDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation };
+                bool isSharedImport = global::Game.HasSharedStationaryCollision(player, objId);
                 foreach (var member in AreaPlayers(player))
                 {
                     bool ownsDoodad;
@@ -1133,39 +1097,90 @@ static partial class HideoutEditingFeature
                     bool ownsNpc;
                     lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(objId);
                     if (ReferenceEquals(member, player) || isSharedImport || ownsDoodad || ownsNpc)
-                        member.SetBlocker(objId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+                        member.HideoutEditor.Register(objId, entry.Key, p.X, p.Y, p.Rotation, entry.BlockerSize, entry.CollisionRadius);
+                    if (objId == member.StashObject) member.StashAt = (p.X, p.Y);
+                    if (objId == member.GuildStashObject) member.GuildStashAt = (p.X, p.Y);
+                    if (objId == member.CraftingBenchObject) member.CraftingBenchAt = (p.X, p.Y);
+                    lock (member.Npcs)
+                        if (member.Npcs.TryGetValue(objId, out var npc))
+                            member.Npcs[objId] = npc with { X = p.X, Y = p.Y };
+                    lock (member.HideoutDoodads)
+                        if (member.HideoutDoodads.TryGetValue(objId, out var memberDoodad))
+                            member.SetHideoutDoodad(objId, memberDoodad with { X = p.X, Y = p.Y, Rotation = p.Rotation });
+                    if (objId == WaypointCatalog.ObjectId && member.Layout.Waypoint is { } waypoint)
+                        member.MoveWaypoint(waypoint with { GridX = p.X, GridY = p.Y, Rotation = p.Rotation });
                 }
-            await global::Game.SendWorldRecord(player, objId, InstanceProtocol.Teleport(objId, p.X, p.Y, InstanceProtocol.FollowTerrain, InstanceProtocol.FollowTerrainZ),
-                $"hideout import move {entry.Key} 0x{objId:x} to ({p.X},{p.Y})");
-            await global::Game.SendWorldRecord(player, objId, InstanceHideoutEditing.Rotation(objId, p.Rotation),
-                $"hideout import rotation {entry.Key} {p.Rotation:0.###}");
-        }
-
-        if (importedDevice is not null) await RefreshMapDevice(player);
-
-        // Spawn newly imported custom decorations.
-        int spawned = 0;
-        var spawnedHashes = new HashSet<uint>();
-        if (importedDevice is { Hash: not 0 }) spawnedHashes.Add(importedDevice.Hash);
-        foreach (var deco in importedDecorations)
-            if (await SpawnDecorationObject(player, deco, "imported hideout decoration") is not null)
-            {
-                spawned++;
-                spawnedHashes.Add(deco.Hash);
+                if (objId == player.StashObject) global::Game.SetAreaStash(player, objId, (p.X, p.Y));
+                if (objId == player.GuildStashObject) global::Game.SetAreaGuildStash(player, objId, (p.X, p.Y));
+                if (objId == player.CraftingBenchObject) global::Game.SetAreaBench(player, objId, (p.X, p.Y));
+                bool updatedCollision = false;
+                SpawnedNpc? npcForImport = null;
+                lock (player.Npcs) player.Npcs.TryGetValue(objId, out npcForImport);
+                if (npcForImport is not null)
+                {
+                    var sharedNpcHull = StationaryCollision.ResolveHull(npcForImport.Npc.Id, p.X, p.Y, p.Rotation,
+                        npcForImport.Npc.Model, mirrored: false);
+                    foreach (var member in AreaPlayers(player))
+                    {
+                        bool hasNpc;
+                        lock (member.Npcs) hasNpc = member.Npcs.ContainsKey(objId);
+                        if (!hasNpc) continue;
+                        await global::Game.RegisterPlayerCollisionCore(member, objId, npcForImport.Npc.Id, p.X, p.Y,
+                            p.Rotation, entry.Key, npcForImport.Npc.Model, mirrored: false, sharedNpcHull);
+                    }
+                    updatedCollision = true;
+                }
+                else
+                {
+                    HideoutCatalog.Doodad? knownDoodad;
+                    lock (player.HideoutDoodads) knownDoodad = player.HideoutDoodads.GetValueOrDefault(objId);
+                    updatedCollision = await global::Game.MoveStationaryCollision(player, objId, p.X, p.Y, p.Rotation,
+                        knownDoodad?.Mirrored ?? false, knownDoodad?.Type, knownDoodad?.Model, entry.Key);
+                }
+                if (!updatedCollision && entry.BlockerSize >= 0)
+                    foreach (var member in AreaPlayers(player))
+                    {
+                        bool ownsDoodad;
+                        lock (member.HideoutDoodads) ownsDoodad = member.HideoutDoodads.ContainsKey(objId);
+                        bool ownsNpc;
+                        lock (member.Npcs) ownsNpc = member.Npcs.ContainsKey(objId);
+                        if (ReferenceEquals(member, player) || isSharedImport || ownsDoodad || ownsNpc)
+                            member.SetBlocker(objId, p.X, p.Y, entry.BlockerSize, entry.CollisionRadius);
+                    }
+                await global::Game.SendWorldRecord(player, objId, InstanceProtocol.Teleport(objId, p.X, p.Y, InstanceProtocol.FollowTerrain, InstanceProtocol.FollowTerrainZ),
+                    $"hideout import move {entry.Key} 0x{objId:x} to ({p.X},{p.Y})");
+                await global::Game.SendWorldRecord(player, objId, InstanceHideoutEditing.Rotation(objId, p.Rotation),
+                    $"hideout import rotation {entry.Key} {p.Rotation:0.###}");
             }
 
-        removedHashes.ExceptWith(spawnedHashes);
-        if (importedDevice is null && previousDeviceHash is uint keptDev && keptDev != 0)
-            removedHashes.Remove(keptDev);
-        if (removedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, removedHashes);
-        if (spawnedHashes.Count > 0) await SendInUseDecorations(player, inUse: true, spawnedHashes);
+            if (importedDevice is not null) await RefreshMapDevice(player);
 
-        player.Furniture = null;
-        await SyncStations(player);
-        await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x0213 import ({spawned} decoration(s))");
-        await PushOutOfCollision(player);
-        if (importedMusic is var (musicValue, musicVersion))
-            await BroadcastHideoutMusic(player, musicValue, musicVersion);
+            // Spawn newly imported custom decorations.
+            var spawnedHashes = new HashSet<uint>();
+            if (importedDevice is { Hash: not 0 }) spawnedHashes.Add(importedDevice.Hash);
+            foreach (var deco in importedDecorations)
+                if (await SpawnDecorationObject(player, deco, "imported hideout decoration") is not null)
+                {
+                    spawned++;
+                    spawnedHashes.Add(deco.Hash);
+                }
+
+            removedHashes.ExceptWith(spawnedHashes);
+            if (importedDevice is null && previousDeviceHash is uint keptDev && keptDev != 0)
+                removedHashes.Remove(keptDev);
+            if (removedHashes.Count > 0) await SendInUseDecorations(player, inUse: false, removedHashes);
+            if (spawnedHashes.Count > 0) await SendInUseDecorations(player, inUse: true, spawnedHashes);
+
+            player.Furniture = null;
+            await SyncStations(player);
+            await BroadcastRebuildCollision(player, $"rebuild hideout collision after 0x0213 import ({spawned} decoration(s))");
+            await PushOutOfCollision(player);
+        }
+        finally
+        {
+            if (importedMusic is var (musicState, musicValue, musicVersion))
+                await BroadcastHideoutMusic(player, musicArea, musicFrames, musicInstance, musicState, musicValue, musicVersion);
+        }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0213 hideout import {hideout.Name}: {spawned} decoration(s), {importedPlacements.Count} station(s), {skipped} skipped");
         if (player.Commands is { } cmd)
             await cmd.Reply($"Imported hideout layout \"{hideout.Name}\" ({spawned} decoration(s), {importedPlacements.Count} station(s)" +
