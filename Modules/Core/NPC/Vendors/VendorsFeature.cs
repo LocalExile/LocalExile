@@ -1049,14 +1049,36 @@ static class VendorsFeature
         var stock = gems is not null
             ? gems.Stock(npc.Npc.Id,player.Character.ClassRow,VendorQuestFlags(player),league.HardMode,player.Pools.Level,league.Rules) : [];
         if (league.Rules.FullGemStock && npc.Npc.Id == "Metadata/NPC/Act1/Nessa")
-            return new(NpcShops.Tabs(npc.Npc.Id,catalog,ItemsOf(player).NewItemId,notes,gemStock:stock,
-                gemPrice:gems!.Price,fullGemStock:true,hardMode:league.HardMode,rules:league.Rules),"",[]);
+        {
+            var tabs = NpcShops.Tabs(npc.Npc.Id,catalog,ItemsOf(player).NewItemId,notes,gemStock:stock,
+                gemPrice:gems!.Price,fullGemStock:true,hardMode:league.HardMode,rules:league.Rules);
+            RollNightmareMaps(player, tabs);
+            return new(tabs,"",[]);
+        }
         var window = VendorStock.Open(CharacterName(player),player.Character.League ?? "Standard",npc.Npc.Id,player.Pools.Level,
             catalog,RollsFor(player),SkillsFor(player),stock,ItemsOf(player).NewItemId,league.Rules,league.HardMode,notes,refresh,account:PersonalStashOf(player));
         if (!league.Rules.DevelopmentShopTabs || npc.Npc.Id != "Metadata/NPC/Act1/Nessa") return window;
         var development = NpcShops.Tabs(npc.Npc.Id,catalog,ItemsOf(player).NewItemId,notes,gemPrice:gems is null ? null : gems.Price,
             hardMode:league.HardMode,rules:league.Rules,developmentOnly:true);
+        RollNightmareMaps(player, development);
         return window with { Tabs = [.. window.Tabs, .. development], Labelled = true };
+    }
+
+    // Nightmare Maps cannot take Alchemy. Match the rare drop's minimum level so Chaos can reroll
+    // the displayed item. Roll the shop copy to keep its price and any Originator implicit.
+    static void RollNightmareMaps(Player player, List<NpcShops.ShopTab> tabs)
+    {
+        if (ItemsFor(player).ById("Metadata/Items/Maps/MapKeyNightmareBoss") is not { } nightmare) return;
+        var rolls = RollsFor(player);
+        foreach (var tab in tabs)
+        for (int i = 0; i < tab.Items.Count; i++)
+        {
+            var offer = tab.Items[i];
+            var item = offer.Item;
+            if (item.TypeHash != nightmare.Hash || item.Rarity != ItemRarity.Normal) continue;
+            var rare = rolls.Roll(item with { ItemLevel = 84 }, ItemRarity.Rare, Random.Shared);
+            tab.Items[i] = offer with { Item = rare with { Identified = true } };
+        }
     }
 
     static bool CurrentShop(Player player, OpenShop shop, uint npcObject) =>

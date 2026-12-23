@@ -1052,6 +1052,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
 {
     public const string MetadataPath = "Metadata/MiscellaneousObjects/AreaTransition";
 
+    public bool Flipped { get; init; }
+    public float Scale { get; init; } = 1;
+
     /// <summary>Set for a transition that leads within its own area (a map's boss arena gate): where it takes the player.
     /// Server side only; the blob names the area itself as the destination.</summary>
     public (int X, int Y)? TeleportTo { get; init; }
@@ -1205,8 +1208,9 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // world z +0x2b4, used instead of the terrain height (0x141e38b40). Tile objects need it: their .tmd
                 // record has its own z.
                 case "Positioned":
-                    w.I32(GridX).I32(GridY).F32(Rotation).U16(0).U8((byte)(Height is null ? 0 : 0x04)).U8(0);
-                    if (Height is float z) w.I32((int)MathF.Round(-z / 7.8125f)).F32(z);
+                    w.Positioned(GridX, GridY, Rotation, scale: Scale,
+                        fixedHeight: Height is float z ? BlobWriter.FixedHeight(z) : null,
+                        flags0: Flipped ? (byte)0x01 : (byte)0);
                     break;
                 // Animated (0x141e5afd0): bit0 + a u32-counted UTF-16 .ao path (anything else throws "Filename must
                 // end with .ao"): the area transition's model, the white surface highlighted on hover. For a tile object it is the

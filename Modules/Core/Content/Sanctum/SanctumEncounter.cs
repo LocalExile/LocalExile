@@ -2117,7 +2117,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         uint id = player.TakeObjectId();
         var gate = new AreaTransitionObject(pos.X, pos.Y, destination, template.Model, Rotation: template.Rotation,
-            Height: float.IsNaN(template.Z) ? null : template.Z) { Label = label };
+            Height: float.IsNaN(template.Z) ? null : template.Z)
+            { Flipped = template.Mirrored, Scale = template.Scale, Label = label };
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath), gate.Blob());
         await SendWorldCreate(player, id, () => blob, $"0x02bb {name} 0x{id:x} at ({pos.X}, {pos.Y})", wake: true, awaitBirth: false);
         return id;

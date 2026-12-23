@@ -38,6 +38,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Gold: per account and league, level/rarity-scaled monster drops picked up automatically in one saved transaction.
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
+- Loot: 33 enabled core currencies, gems, flasks, equipment, uniques, campaign and map divination
+  cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
+  Ordinary Cartographer's Chisels are retired from drops and rewards.
+  Existing stacks still work on maps.
 - Loot: stock retail currency weights (34 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
   gems, flasks, equipment, uniques, campaign and map divination cards by area tag, scarabs, stacked drops, and
   class/ilvl-bounded socket counts and one-socket implicits; owner-directed legacy drop policies (legacy boss/shipping
