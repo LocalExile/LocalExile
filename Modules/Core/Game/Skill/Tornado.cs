@@ -357,7 +357,12 @@ public static partial class Game
             // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here, and ends with its streak.
             if (shot.RampageEpoch is long epoch)
             {
-                if (!RampageEffectCurrent(Player, epoch)) return ProjectileHitResult.Miss;
+                if (!RampageEffectCurrent(Player, epoch))
+                {
+                    critical = false;
+                    criticalMultiplier = 100;
+                    return DamagePacket.Empty;
+                }
                 var daemonHit = shot.Hit;
                 var wallFire = FlameWallAddedFire(contact.Projectile);
                 if (!wallFire.IsZero)
@@ -366,10 +371,11 @@ public static partial class Game
                 if (rng.Next(10000) < shot.CriticalChance)
                     daemonPacket = daemonPacket.Scale(CriticalHitMultiplier(Math.Max(100, shot.CriticalMultiplier),
                         shot.NoExtraCriticalDamage, shot.TargetCritical.FixedMultiplier) / 100d);
-                return AbsorbIntoTornado(orb, daemonPacket, contact);
+                critical = false;
+                criticalMultiplier = 100;
+                return daemonPacket;
             }
 
-            var stats = CharacterPlayerStats(Player);
             // Also resolves the contact's random-element gains, as for a target in no particular state.
             shot = shot.Against(false, 0, false, false, false, false,
                 contact: new TargetContact { AddedFire = FlameWallAddedFire(contact.Projectile) },
