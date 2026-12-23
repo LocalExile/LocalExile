@@ -833,10 +833,23 @@ public static partial class Game
         return stats;
     }
 
+    // The player's current final stats with a kept skill's own laid over, for an effect that outlives its gem's socket.
+    static Dictionary<uint, int> SupportedStatsWith(Player player, SupportedGem source)
+    {
+        var stats = CurrentActiveSkills(player) is { } current
+            ? new Dictionary<uint, int>(FinalPlayerStatMap(player, current))
+            : FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        FillSupportedStats(player, source, stats, (key, value) => stats[key] = value, stats.GetValueOrDefault);
+        return stats;
+    }
+
     static void FillSupportedStats(Player player, ushort skillId, IReadOnlyDictionary<uint, int> stats,
+        Action<uint, int> set, Func<uint, int> get) =>
+        FillSupportedStats(player, SupportedSkill(player, skillId), stats, set, get);
+
+    static void FillSupportedStats(Player player, SupportedGem skill, IReadOnlyDictionary<uint, int> stats,
         Action<uint, int> set, Func<uint, int> get)
     {
-        var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
@@ -1425,12 +1438,13 @@ public static partial class Game
         SupportedAttackTiming(player, skillId, null, clampToTick: true, proxy: false).Increased;
 
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
-        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
+        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true,
+        SupportedGem? source = null)
     {
         double actionSpeed = !proxy && includeActionSpeed ? PlayerActionFactor(player) : 1;
         IReadOnlyDictionary<uint, int> stats;
         Action<uint, int> set;
-        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
+        if (source is null && BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
         {
             var tracked = SupportedStatsMap(player, skillId, tracker);
             stats = tracked;
@@ -1438,12 +1452,12 @@ public static partial class Game
         }
         else
         {
-            var copy = new Dictionary<uint, int>(SupportedStats(player, skillId));
+            var copy = source is null ? new Dictionary<uint, int>(SupportedStats(player, skillId)) : SupportedStatsWith(player, source);
             stats = copy;
             set = (key, value) => copy[key] = value;
         }
         int Get(uint k) => stats.GetValueOrDefault(k);
-        var gem = SupportedSkill(player, skillId);
+        var gem = source ?? SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var profile = WeaponProfileFor(player);
         bool unarmedMelee = offHand is null && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);

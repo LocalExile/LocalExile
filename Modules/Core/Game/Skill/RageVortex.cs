@@ -33,8 +33,9 @@ public static partial class Game
         var area = SkillAreaStats(player, admitted.Stats, gem.Effect, stats);
         double speedFactor = Math.Max(1.0, 1 + Own(Stat.Of("rage_slash_vortex_attack_speed_+%_final")) / 100d);
 
-        // The storm follows the player's attack speed as it changes, so every hit times the next one.
-        double Cadence() => WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor;
+        // The storm follows the player's attack speed as it changes, so every hit times the next one. Its gem and supports
+        // are the ones it was made with, as for its hits.
+        double Cadence() => WeaponStormAttackSeconds(player, gem.Id, hand, admitted) / speedFactor;
 
         int baseRadius;
         double duration;
