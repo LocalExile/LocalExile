@@ -28,16 +28,33 @@ public static class ItemMoves
         IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null)
     {
         public IReadOnlyList<uint> InventoryGone { get; init; } = [];
+        /// <summary>The complete stacking result for <see cref="Row"/> on stack withdrawals; null for item moves.</summary>
+        public PlayerInventories.Stacking? InventoryStacking { get; init; }
+        /// <summary>Further inventory rows changed by the same stacking withdrawal, each with its own result.</summary>
+        public IReadOnlyList<InventoryRowChange> ExtraInventory { get; init; } = [];
     }
 
+    /// <summary>A changed destination inventory row with the unchanged <see cref="PlayerInventories.Stacking"/> result
+    /// that describes it, so callers use <see cref="PlayerInventories.Stacking.RemovedIds"/> and
+    /// <see cref="PlayerInventories.Stacking.AddedItems"/> directly.</summary>
+    public sealed record InventoryRowChange(byte Row, PlayerInventories.Stacking Stacking);
+
+    /// <summary>The original six-parameter signature, kept for compiled mods; it forwards expandedAllowed=false.</summary>
+    public static Transfer? StashToInventory(AccountStash stash, PlayerInventories items, int tab, uint itemId,
+        Func<Item, PlayerInventories.Shape?> shapeOf, bool all = false) =>
+        StashToInventory(stash, items, tab, itemId, shapeOf, all, expandedAllowed: false);
+
     /// <summary>
-    /// An item out of a stash tab into the main inventory (Ctrl + click, C→S 0xe3): a stack onto the inventory's stacks of
-    /// its type first, then into free cells, at most one normal inventory stack per click (all: Ctrl + right click,
-    /// as much of the clicked stack as fits). What doesn't move stays in the tab; any other item into the first free
-    /// cell, keeping its id. Null (nothing changes) when it is not there, its type is unknown or nothing fits.
+    /// An item out of a stash tab into the main inventory, then the granted expanded backpack (Ctrl + click, C→S 0xe3 /
+    /// 0xf5 / 0xf9): a stack fills the main inventory completely first (its stacks of the type, then its free cells) and
+    /// sends only the remainder to the expanded backpack in the same transaction, at most one normal inventory stack per
+    /// click (all: Ctrl + right click, as much of the clicked stack as fits). What doesn't move stays in the tab; any
+    /// other item goes into the first free main-inventory cell, then the expanded backpack, keeping its id. Null (nothing
+    /// changes) when it is not there, its type is unknown or both inventories are full. Both booleans are required so
+    /// callers must state the cap and the grant explicitly.
     /// </summary>
     public static Transfer? StashToInventory(AccountStash stash, PlayerInventories items, int tab, uint itemId,
-        Func<Item, PlayerInventories.Shape?> shapeOf, bool all = false)
+        Func<Item, PlayerInventories.Shape?> shapeOf, bool all, bool expandedAllowed)
     {
         if (tab < 0 || tab >= stash.Count || stash.TabType(tab) is not byte prefetchType) return null;
         var prefetched = stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId);
@@ -54,19 +71,44 @@ public static class ItemMoves
                 if (limits is not { } resolved || inTab.Item.TypeHash != prefetched.Item.TypeHash
                     || inTab.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack")) return null;
                 ushort requested = all ? inTab.Item.StackSize : (ushort)Math.Min(inTab.Item.StackSize, resolved.Limit);
-                var stacked = items.AddStacked(Main, inTab.Item with { StackSize = requested }, shapeOf, resolved);
-                int moved = requested - stacked.Left;
+                var main = items.AddStacked(Main, inTab.Item with { StackSize = requested }, shapeOf, resolved);
+                int left = main.Left;
+                PlayerInventories.Stacking? expanded = null;
+                if (left > 0 && expandedAllowed)
+                {
+                    expanded = items.AddStacked(PlayerInventories.ExpandedInventory,
+                        inTab.Item with { StackSize = (ushort)left }, shapeOf, resolved);
+                    left = expanded.Left;
+                }
+                int moved = requested - left;
                 if (moved == 0) return null;
+                var parts = new List<(byte Row, PlayerInventories.Stacking Stacking)>(2);
+                if (main.Any) parts.Add((Main, main));
+                if (expanded?.Any == true) parts.Add((PlayerInventories.ExpandedInventory, expanded));
+                if (parts.Count == 0)
+                    throw new InvalidOperationException($"stack withdrawal moved {moved} of item {itemId} without an inventory change");
                 var leftInTab = moved == inTab.Item.StackSize ? null : stash.Shrink(tab, itemId, moved);
                 if (leftInTab is null) stash.Take(tab, itemId);
                 stash.SetLastTab(tab);
-                return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab)
-                { InventoryGone = stacked.Gone };
+                var first = parts[0];
+                return new Transfer(first.Row, 0, null, tab, [], [], first.Stacking.Changed, first.Stacking.Added, itemId, leftInTab)
+                {
+                    InventoryGone = first.Stacking.Gone,
+                    InventoryStacking = first.Stacking,
+                    ExtraInventory = [.. parts.Skip(1).Select(p => new InventoryRowChange(p.Row, p.Stacking))],
+                };
             }
-            if (items.FreeCell(Main, shape.Width, shape.Height, shapeOf) is not { } cell || stash.Take(tab, itemId) is not { } taken) return null;
+            byte to = Main;
+            var cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            if (cell is null && expandedAllowed)
+            {
+                to = PlayerInventories.ExpandedInventory;
+                cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            }
+            if (cell is not { } at || stash.Take(tab, itemId) is not { } taken) return null;
             stash.SetLastTab(tab);
-            var placed = items.Put(Main, taken with { X = cell.X, Y = cell.Y });
-            return new Transfer(Main, 0, null, tab, [], [], [], [placed], itemId);
+            var placed = items.Put(to, taken with { X = at.X, Y = at.Y });
+            return new Transfer(to, 0, null, tab, [], [], [], [placed], itemId);
         });
     }
 

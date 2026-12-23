@@ -303,9 +303,12 @@ item moved into or out of a tab (0x28, 0x2a, 0xe0, 0xe3). Stacks merge into a ta
   missing ones
   appended.
 - **Ctrl + click** into a tab (0xe0, 0xe1) puts a stack onto the tab's stacks of its type first (in a slotted tab, its
-  slot), then into free cells; what doesn't fit stays in the inventory. Out of a tab (0xe3), a stack tops up the
-  inventory's stacks of its type first, withdrawing at most the item's normal inventory stack size for Ctrl + left click.
-  Ctrl + right click (`0xe3` bulk byte 1) instead tries the entire clicked stack.
+  slot), then into free cells; what doesn't fit stays in the inventory. Out of a tab (0xe3), a stack fills the main
+  inventory completely first (matching stacks, then free cells), and only its remainder goes into the granted expanded
+  backpack (row 0x54), again matching stacks before free cells. At most the item's normal inventory stack size moves for
+  Ctrl + left click. Ctrl + right click (`0xe3` bulk byte 1) instead tries the entire clicked stack. A withdrawal can
+  change both inventory rows and sends a separate S→C 0xbf update for each changed row. An expanded backpack without a
+  current grant, including an occupied recovery-only grid, receives no new items.
   Stash reduction uses the amount actually moved, so an intentionally limited withdrawal leaves its remainder even
   when every requested item fits (issue #249).
   Each is one transaction
