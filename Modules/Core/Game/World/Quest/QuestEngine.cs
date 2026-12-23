@@ -630,6 +630,9 @@ public static partial class Game
             UpdateQuestBlockers(player);
             await UpdateQuestObjectStates(player, flags);
             await UpdateShownTransitions(player, "instance door opened");
+            // A peer's own commit of the same instance flag changes nothing (InstanceState.SetState is already true), so
+            // an NPC the flag shows or transitions (WeylamReef2 on BrineKingSlain) follows it here.
+            await UpdateQuestNpcs(player, $"instance flags {string.Join(", ", flags)}");
         });
     }
 
