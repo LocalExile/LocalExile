@@ -934,21 +934,30 @@ public sealed partial class PlayerInventories
             int count = 0;
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items)) count += items.Count;
+            _equipmentSnapshotMutation = version;
+            // A change in another row (flask charges, the backpack) keeps the array: readers remember their answers by it.
+            // Compared in place, so such a change allocates nothing.
+            if (_equipmentSnapshot is { } known && known.Length == count && SameEquipmentLocked(known)) return known;
             var snapshot = new (byte Row, InventoryItem Item)[count];
             int at = 0;
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items))
                     foreach (var item in items) snapshot[at++] = (row, item);
-            _equipmentSnapshotMutation = version;
-            // A change in another row (flask charges, the backpack) keeps the array: readers remember their answers by it.
-            if (_equipmentSnapshot is { } known && known.Length == count)
-            {
-                int same = 0;
-                while (same < count && known[same].Row == snapshot[same].Row && ReferenceEquals(known[same].Item, snapshot[same].Item)) same++;
-                if (same == count) return known;
-            }
             return _equipmentSnapshot = snapshot;
         }
+    }
+
+    bool SameEquipmentLocked((byte Row, InventoryItem Item)[] known)
+    {
+        int at = 0;
+        foreach (byte row in ItemModStats.EquipmentRows)
+            if (_items.TryGetValue(row, out var items))
+                foreach (var item in items)
+                {
+                    if (known[at].Row != row || !ReferenceEquals(known[at].Item, item)) return false;
+                    at++;
+                }
+        return true;
     }
 
     /// <summary>The rows a skill-bar bind finds its gem's host in: the equipment rows (which are the skill sources) and
@@ -1610,9 +1619,10 @@ public sealed partial class PlayerInventories
     /// <summary>
     /// <see cref="Change"/> without saving it now: for flask charges, gained by the hundred per second and spent several
     /// times a second, and the Legion crystal's charge. It is saved with the next save of these inventories, or by
-    /// <see cref="SaveUnsaved()"/> at the next save checkpoint (<c>Program.SaveCheckpointInterval</c>); a session flush alone does not save it. Never for an
-    /// item's existence or place; a caller that changes more than a charge (an enchantment that decays with use)
-    /// calls <see cref="SaveUnsaved()"/> right after.
+    /// <see cref="SaveUnsaved()"/> at the next save checkpoint (<c>Program.SaveCheckpointInterval</c>); a session flush
+    /// alone does not save it. Never for an item's existence or place; a caller that changes more than a charge (an
+    /// enchantment that decays with use) calls <see cref="SaveUnsaved()"/> right after. A change that returns the same
+    /// item (a refused spend) changes nothing.
     /// </summary>
     public InventoryItem? ChangeUnsaved(byte row, uint itemId, Func<Item, Item> change)
     {
@@ -1622,12 +1632,13 @@ public sealed partial class PlayerInventories
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
+            var before = items[at].Item;
+            var after = change(before);
+            if (ReferenceEquals(after, before)) return items[at];
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
             if (GemExperienceRows.Contains(row)) GemContentChanged();
-            var before = items[at].Item;
-            var after = change(before);
-            if (!ReferenceEquals(after, before) && (after with { Charges = before.Charges }) != before) _unsavedContent = true;
+            if ((after with { Charges = before.Charges }) != before) _unsavedContent = true;
             return items[at] = items[at] with { Item = after };
         }
     }
