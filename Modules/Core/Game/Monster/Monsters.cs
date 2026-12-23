@@ -5635,13 +5635,15 @@ public static partial class Game
     public static async Task LeaveSkillGround(Player player, uint owner, MonsterAttack a, (int X, int Y) at)
     {
         if (a.Ground is not { } ground || GroundKindOf(ground.Type, ground.ArtVariation) is not { } kind) return;
+        var area = player.Area;
         await PlaceHostileGround(player, owner, ground.ClientDrawn ? kind with { Art = "" } : kind, ground.Stats, at,
             ground.Radius, ground.Seconds, lingerSeconds: ground.LingerSeconds);
         // The lightning vortex kind names shocked ground as its second buff (GroundEffectTypes BuffDefinition2). Its skill
         // names no magnitude, so it shocks for shocked ground's base 15%.
         if (ground.Type == "LightningVortex" && GroundKindOf("Lightning") is { } shock)
             await PlaceHostileGround(player, owner, shock with { Art = "" },
-                new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, ground.Radius, ground.Seconds);
+                new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, ground.Radius, ground.Seconds,
+                expectedArea: area);
     }
 
     internal const int MercenaryMoltenWell = 6874;
