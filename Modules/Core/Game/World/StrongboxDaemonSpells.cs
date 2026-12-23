@@ -972,6 +972,10 @@ public static partial class MapStrongboxes
                 if (stopping.IsCancellationRequested || LiveAreaPlayer(player, instance) is not { } reviver) break;
                 // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
                 uint again = await ReviveMonster(reviver, variety, level, rarity, at, mods, onslaught, bulk: true);
+                // Leaving before the create is admitted returns 0 with nothing spawned: a peer raises that corpse instead.
+                if (again == 0 && !ReferenceEquals(LiveAreaPlayer(reviver, instance), reviver)
+                    && !stopping.IsCancellationRequested && LiveAreaPlayer(player, instance) is { } peer)
+                    again = await ReviveMonster(peer, variety, level, rarity, at, mods, onslaught, bulk: true);
                 if (again != 0) risen.Add(again);
             }
         }
