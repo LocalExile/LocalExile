@@ -115,7 +115,8 @@ public static class ShrineManager
             if (!state.Area.Spawned)
             {
                 state.Area.Spawned = true;
-                if (AllowsRandomLeagueEncounters(player) && player.Layout.Walkable is { } walk
+                if ((AllowsRandomLeagueEncounters(player) || ShrinePlacement.RoomShrinesOnly(player.Layout.Hash))
+                    && player.Layout.Walkable is { } walk
                     && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
                     foreach (var placed in MapShrines.Plan(level.RoomObjects, walk, player.Seed, MapModsOf(player))
                         .Where(p => !player.Layout.InFeatureArea(p.X, p.Y)))
