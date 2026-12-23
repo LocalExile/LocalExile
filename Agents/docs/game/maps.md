@@ -288,3 +288,6 @@ Client tables behind the Nightmare-only mods (column meanings estimated where no
   follow the boss estimates. Overlapping runes share one exposure and one recovery penalty per player.
 - Mod 6160 gives rares monster mod 6105. Spawner 10306 has GE 3604 for a single apparition (10307), with GE 6094,
   6107 and 6091. Order, cadence, reach and the projectile's constant travel speed are estimates.
+- Applied Nightmare-only mods: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
+  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes are estimated.
+- Monster hits use the player's Marks: Assassin crit multiplier, Warlord leech and double stun, Poacher life.

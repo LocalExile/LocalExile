@@ -418,9 +418,9 @@ public static partial class MapAmbushes
     /// is left out of the remaining-monsters count. Estimated, not in the client data: the zone base radius (the usual
     /// 22 curse radius, plus the skill's +24%), the daemon's life (DiesAfterTime has no value) and its drift speed.
     /// What a Mark does to a player hit by a monster (Monsters.cs): Assassin's crit chance and multiplier; Warlord's
-    /// attack leech and double stun duration; Poacher's life to the attacker. Mana is not modelled for monsters, and
-    /// Poacher's -20% physical reduction only lowers a positive extra reduction (ChargeEffects.cs floors at 0). The
-    /// charges the marks grant on death and the daemon's own cast (GE 8375, empty action) are not modelled.</summary>
+    /// attack leech and double stun duration; Poacher's life to the attacker and -20% additional physical damage
+    /// reduction, which may go below 0. Mana is not modelled for monsters. The charges the marks grant on death and the
+    /// daemon's own cast (GE 8375, empty action) are not modelled.</summary>
     sealed class MarkedGround : IAmbush
     {
         const double Life = 20, BaseRadius = 22, Speed = 3, MoveEvery = 1;
