@@ -432,7 +432,6 @@ public static class BrineKing
             {
                 if (near) barHidden.Remove(player); else barHidden.Add(player);
             }
-            if (near) BossBars(player).Add(id); else BossBars(player).Remove(id);
         }
 
         // The fight's first bar, per viewer: ShowBossLifeBar's record goes to the whole area, so a client outside the
@@ -465,7 +464,6 @@ public static class BrineKing
                 if (near != barHidden.Contains(player)) return;
                 if (near) barHidden.Remove(player); else barHidden.Add(player);
             }
-            if (near) BossBars(player).Add(id); else BossBars(player).Remove(id);
             await Private(player, () => SendWorldRecord(player, id,
                 InstanceEntities.StateMachineUpdate(id, (byte)smIdx, near ? states.Set("disable_life_bar", 0) : Hidden(states)),
                 $"[Brine King] boss bar {(near ? "shown" : "hidden")} for {player.Character.Name}, {reach:0} from the arena (bound {radius * 2:0}), disable_life_bar at {states.IndexOf("disable_life_bar")}"));
