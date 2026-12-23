@@ -562,7 +562,7 @@ public static partial class MapStrongboxes
                     finally { area.Gate.Release(); }
                     break;
                 case "ChestReviveAllWithOnslaught":
-                    await Revive(Runner, area, box, radius);
+                    await Revive(runner, area, box, radius);
                     break;
                 case "ChestSummonSandstormDaemon":
                     await Sandstorms(Runner, area, box, catalog, row, random, stopping);
@@ -943,10 +943,8 @@ public static partial class MapStrongboxes
 
     /// <summary>The monsters that died near the box rise again with Onslaught (20% more attack, cast and movement speed),
     /// as the box's guards: its loot waits for them too.</summary>
-    static async Task Revive(Func<Player?> runner, Area area, Box box, int radius)
+    static async Task Revive(Player player, Area area, Box box, int radius)
     {
-        if (runner() is not { } player) return;
-        var instance = player.Instance;
         var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
             MonsterModSet Mods, (int X, int Y) At, bool Remove)>();
         double now = AreaTime(player);
@@ -968,10 +966,7 @@ public static partial class MapStrongboxes
         {
             foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
             {
-                // The opener can die or leave between two corpses; a revival after that would follow them.
-                if (runner() is null) break;
                 if (remove) await RemoveEffect(player, world, id);
-                if (runner() is null) break;
                 // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
                 uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught, bulk: true);
                 if (again != 0) risen.Add(again);
@@ -984,7 +979,7 @@ public static partial class MapStrongboxes
             if (area.Boxes is { } boxes && boxes[box.Index] is { Phase: 1 } current && current.Id == box.Id)
             {
                 lock (current.Guards) current.Guards.AddRange(risen);
-                if (LiveAreaPlayer(player, instance) is { } keeper) Keep(keeper, area);
+                Keep(player, area);
             }
         }
         finally { area.Gate.Release(); }
