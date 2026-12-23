@@ -315,7 +315,6 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always(async (player, _) =>
         {
             await DeepwaterBuffs.Tick(module, player);
-            await DeepwaterAltars.Tick(module, player);
             await DeepwaterUpgrades.TickAdrenaline(module, player);
             await DeepwaterProgression.TickQuestPickups(player);
             await DeepwaterFairgraves.Tick(module, player);

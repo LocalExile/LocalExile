@@ -548,8 +548,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   instance; the generator removes the matching `VaalSideArea` pool row. Campaign areas without a Vaal destination
   suppress the shared entrance chance on both the client and server.
   Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
-- **Blessings of the Deep (Allflame):** the Offerings and the Altar of the Deep give them; not checked in the client.
-  Mercenaries get no Blessing (not built) ([league encounters](../docs/game/league-encounters.md)).
 
 ## Not working yet
 

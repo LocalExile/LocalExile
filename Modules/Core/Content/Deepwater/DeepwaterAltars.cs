@@ -11,8 +11,9 @@ namespace GameServer.Modules.Deepwater;
 /// notes); the same one a second time empowers it, and a right-click on its icon ends it. The values are the Mods
 /// <c>DeepwaterAltar*</c> rows', and what an empowered one adds is the wiki's ("Curse of the Allflame"). Guesses (G): the click costs nothing, where the altars
 /// stand and how often (world.db <c>deepwater_weight_altar_*</c>), the uniform pick of the Altar of the Deep, and that
-/// death or leaving the area ends the Blessings (a same-instance reload keeps them). The wiki's "certain combinations"
-/// that also empower one are unknown and not done.</summary>
+/// leaving the area ends the Blessings (a same-instance reload keeps them). Their BuffDefinitions rows have
+/// CancelOnDeath 0: death and a checkpoint resurrection keep them, and a dead player in the area gets them too. The wiki's
+/// "certain combinations" that also empower one are unknown and not done.</summary>
 internal static class DeepwaterAltars
 {
     const string Objects = "Metadata/Terrain/Leagues/Deepwater/Objects/";
@@ -177,11 +178,10 @@ internal static class DeepwaterAltars
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
             if (Of(member) is null) Holdings[CharacterName(member)] = new(member.Instance);
-        var dead = members.Where(m => m.PlayerLife == 0).Select(CharacterName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // Everyone's Blessing before the first send, so what a send awaits or throws loses nobody's.
         var raised = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (name, held) in Holdings)
-            if (held.In(player.Instance) && !dead.Contains(name) && Next(held.Level[i]) != held.Level[i])
+            if (held.In(player.Instance) && Next(held.Level[i]) != held.Level[i])
             {
                 held.Level[i]++;
                 raised.Add(name);
@@ -202,15 +202,15 @@ internal static class DeepwaterAltars
     /// <summary>One Blessing's icon on this connection, in place of the one it shows.</summary>
     static async Task Wear(Player player, Held held, int i)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || held.Level[i] == 0
+        if (player.Closed || player.LeavingArea || held.Level[i] == 0
             || Find(i, LeagueFor(player).HardMode) is not { } offering) return;
         var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
         ushort old = held.Icon[i], icon = held.Icon[i] = NewBuff(player);
         held.Wearer = new(player);
         if (old != 0)
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, old), "0x01c2 Blessing of the Deep replaced");
-        // Cancelled, empowered, gone or dead while the old one was removed.
-        if (held.Icon[i] != icon || player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        // Cancelled, empowered or gone while the old one was removed.
+        if (held.Icon[i] != icon || player.Closed || player.LeavingArea) return;
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
             $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
@@ -236,17 +236,6 @@ internal static class DeepwaterAltars
     {
         ushort buff = player.NextBuff++;
         return buff == 0 ? player.NextBuff++ : buff;
-    }
-
-    /// <summary>Each tick: at life 0 the Blessings end (G).</summary>
-    public static async Task Tick(IModuleContext module, Player player)
-    {
-        if (player.PlayerLife != 0 || player.Closed || player.LeavingArea || Of(player) is not { Any: true } held) return;
-        var icons = held.Icon.Where(icon => icon != 0).ToList();
-        Array.Clear(held.Level);
-        Array.Clear(held.Icon);
-        module.Log($"{CharacterName(player)}: Blessings of the Deep end (died)");
-        await End(player, icons, "died");
     }
 
     /// <summary>GameEvents.BuffCancel: a right-click on a Blessing's icon ends that one.</summary>
