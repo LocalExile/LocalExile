@@ -392,7 +392,16 @@ public static partial class MapStrongboxes
             bool boxStorm = skill is "ChestFirestorm" or "ChestLightningStorm";
             if (!boxStorm) await Delay(caster, fissure || thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
+            // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
+            double castEnd = AreaTime(runner);
             if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
+            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
+            // again. A corpse explosion goes on without one, to register its record for the box's fight.
+            if (shared)
+            {
+                if (Runner() is { } current) runner = current;
+                else if (needsLife) return;
+            }
             // Every step below asks again after an await: the opener can die or leave during it.
             if (Runner() is not { } ready) return;
             runner = ready;
@@ -412,6 +421,23 @@ public static partial class MapStrongboxes
                     Console.WriteLine($"[map-content] strongbox daemon {skill} action end failed: " +
                         $"{ex.GetType().Name}: {ex.Message}");
                 }
+=======
+            // The thrown weapons leave at the action's contact, half way through the cast, and their action ends with the
+            // cast (beside the loop below).
+            // Showing the daemon can wait on a send, and its opener may leave meanwhile: the wait is on a runner's clock.
+            if (Runner() is not { } caster) return;
+            await Delay(caster, thrown ? cast / 2 : cast);
+            if (Runner() is not { } runner) return;
+            // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
+            double castEnd = AreaTime(runner);
+            if (!thrown) await EndAction(runner, shown);
+            // Ending the cast can wait on a send, and a shared daemon's opener may leave meanwhile: its runner is read
+            // again. A corpse explosion goes on without one, to register its record for the box's fight.
+            if (shared)
+            {
+                if (Runner() is { } current) runner = current;
+                else if (needsLife) return;
+>>>>>>> 9441d153a8 (fix(strongbox): shared daemons read their runner again after their casts and waits)
             }
             switch (skill)
             {
@@ -573,7 +599,7 @@ public static partial class MapStrongboxes
                         ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
                             MonsterActionSequence);
                         // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
-                        await Delay(runner, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                        if (Runner() is { } flying) await Delay(flying, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
                             / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
                         break;
                     }
@@ -671,9 +697,14 @@ public static partial class MapStrongboxes
                         // fan by up to 90 degrees, so it is put far out.
                         ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
                             MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
+<<<<<<< HEAD
                         // The daemon stays while its sparks fly: their hits name it. The longest life one can draw, from
                         // the same inputs as the release (a mod may lengthen it).
                         await Delay(runner, LongestMonsterSparkLife(runner, body, row));
+=======
+                        // The daemon stays while its sparks fly: their hits name it.
+                        if (Runner() is { } last) await Delay(last, seconds);
+>>>>>>> 9441d153a8 (fix(strongbox): shared daemons read their runner again after their casts and waits)
                         break;
                     }
                 case "ChestVaalBladeVortex":
@@ -735,10 +766,17 @@ public static partial class MapStrongboxes
                             catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                             { Console.WriteLine($"[map-content] strongbox daemon {skill} vortex move on {current.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
                         }
+<<<<<<< HEAD
                         if (Runner() is not { } mover) break;
                         current = mover;
                         double wait = deadline - AreaTime(current);
                         if (wait > 0) await Delay(current, wait);
+=======
+                        // The move can wait on a send too: the wait is on the clock of the runner there is now.
+                        if (Runner() is not { } waiting) break;
+                        double wait = deadline - AreaTime(waiting);
+                        if (wait > 0) await Delay(waiting, wait);
+>>>>>>> 9441d153a8 (fix(strongbox): shared daemons read their runner again after their casts and waits)
                         if (!SourceLive()) break;
                         // Read the runner again after the wait: the opener may have left and a peer become the
                         // runner, so the member list and the seek follow the new one.
@@ -775,13 +813,17 @@ public static partial class MapStrongboxes
                         Math.Max(1, seconds));
                     break;
                 case "StrongboxCorpseExplode":
-                    var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, AreaTime(runner) + cast);
+                    var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, castEnd + cast);
                     await area.Gate.WaitAsync(stopping);
                     try
                     {
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
+<<<<<<< HEAD
+=======
+                            // The corpses are the box's area's: not those of wherever an opener went during the wait.
+>>>>>>> 9441d153a8 (fix(strongbox): shared daemons read their runner again after their casts and waits)
                             if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
                         }
                     }
@@ -876,8 +918,14 @@ public static partial class MapStrongboxes
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
             }
+<<<<<<< HEAD
             if (Runner() is { } waiter) await Delay(waiter, 1);
             // No removal at the normal end: the finally retires the tracked body for both paths
+=======
+            // An opener may be gone by now, and its clock is then another area's.
+            if ((shared ? Runner() : InOriginalInstance(runner) ? runner : null) is { } closing) await Delay(closing, 1);
+            // No normal-end RemoveDaemon: the finally retires the tracked body for both paths
+>>>>>>> 9441d153a8 (fix(strongbox): shared daemons read their runner again after their casts and waits)
             // (the standalone trap and the box), and both would send a removal for the same id.
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
