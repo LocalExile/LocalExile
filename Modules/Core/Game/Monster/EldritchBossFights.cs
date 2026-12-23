@@ -958,15 +958,17 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         public HashSet<Player> Contacts { get; } = [];
     }
 
-    // Rolling Meteor (ball) phase with navigable lanes.
+    // Rolling Meteor (ball) phase: each intermission releases the lines of its CleansingFireWall row.
     bool meteorPhase;
-    int meteorWave;
-    double nextWaveAt, nextBallStep;
+    int wallLines, wallProjectiles, wallDestroyed, linesReleased;
+    double phaseStart, lineDelay, moveDelay, nextLineAt, nextBallStep;
     readonly List<RollingBall> balls = [];
-    sealed class RollingBall(uint fx, double x, double y, double vx, double vy, double ends)
+    // Meteors of one line share Struck: projectiles of one cast do not shotgun.
+    sealed class RollingBall(uint fx, double x, double y, double vx, double vy, double starts, HashSet<Player> struck)
     {
         public uint Fx = fx;
-        public double X = x, Y = y, Vx = vx, Vy = vy, Ends = ends;
+        public double X = x, Y = y, Vx = vx, Vy = vy, Starts = starts, Ends = starts + 4.4;
+        public HashSet<Player> Struck = struck;
     }
 
     protected override async Task Ticks(Player player, double now)
@@ -1033,14 +1035,21 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
                     await RemoveEffect(ball.Fx);
                     continue;
                 }
-                ball.X += ball.Vx * 0.35;
-                ball.Y += ball.Vy * 0.35;
+                bool moving = now >= ball.Starts;
+                if (moving)
+                {
+                    ball.X += ball.Vx * 0.35;
+                    ball.Y += ball.Vy * 0.35;
+                }
                 var cell = ((int)Math.Round(ball.X), (int)Math.Round(ball.Y));
-                await RemoveEffect(ball.Fx);
-                ball.Fx = await Effect(player, cell, MeteorBallArt, 0.7, 1.35f);
+                if (moving)
+                {
+                    await RemoveEffect(ball.Fx);
+                    ball.Fx = await Effect(player, cell, MeteorBallArt, 0.7, 1.35f);
+                }
                 foreach (var peer in Watchers())
                 {
-                    if (Distance(peer.Walk.Position(now), cell) <= 5.5)
+                    if (Distance(peer.Walk.Position(now), cell) <= 5.5 && ball.Struck.Add(peer))
                     {
                         balls.Remove(ball);
                         await RemoveEffect(ball.Fx);
@@ -1210,61 +1219,68 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (!meteorPhase)
         {
             meteorPhase = true;
-            meteorWave = 0;
+            linesReleased = 0;
+            // Normal: 12177 / 12178 / 12179 for the three intermissions, uber: 12179 / 12180 / 12181. The uber is
+            // the run (as for the Annihilation slam), not the monster's own level.
+            bool uber = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 };
+            int row = AtlasBosses.ExarchFireWallEffect + (boss.LifePhases?.Completed ?? 0) + (uber ? 2 : 0);
+            var stats = GolemData.Skill(Game.SkillsFor(player), row, boss.Level).Stats;
+            wallLines = stats.GetValueOrDefault(Stat.BaseSpellRepeatCount);
+            wallProjectiles = stats.GetValueOrDefault(Stat.NumberOfProjectilesOverride);
+            wallDestroyed = stats.GetValueOrDefault(Stat.CleansingFireMavenProjectilesToDestroy);
+            lineDelay = stats.GetValueOrDefault(Stat.CleansingFireDelayBetweenSpawnsMs) / 1000.0;
+            moveDelay = stats.GetValueOrDefault(Stat.CleansingFireProjectileMoveDelayMs) / 1000.0;
             await Shield(player, true);
             await Teleport(player, Stage(player), now);
             await Announce("CLEANSING FIRE! Dodge through the safe lanes between the Rolling Meteors!");
             Swing(player, AtlasBosses.ExarchBugBarrageCastEffect);
-            nextWaveAt = now + 1.2;
+            phaseStart = nextLineAt = now + 1.2;
             busyUntil = now + 1.5;
             return;
         }
 
-        if (now < nextWaveAt) return;
-        if (meteorWave >= 4 && balls.Count == 0)
+        if (now < nextLineAt) return;
+        if (linesReleased < wallLines)
         {
-            meteorPhase = false;
-            await Shield(player, false);
-            EndIntermission();
-            nextIncinerate = now + 3;
-            busyUntil = now + 1.2;
+            await SpawnMeteorLine(player, now);
+            // Scheduled from the phase start, so late ticks do not add up over the lines.
+            nextLineAt = phaseStart + linesReleased * lineDelay;
             return;
         }
-
-        if (meteorWave < 4)
-        {
-            meteorWave++;
-            await SpawnMeteorWave(player, now, horizontal: meteorWave % 2 == 1);
-            nextWaveAt = now + 3.0;
-            busyUntil = now + 2.5;
-        }
+        if (balls.Count > 0) return;
+        meteorPhase = false;
+        await Shield(player, false);
+        EndIntermission();
+        nextIncinerate = now + 3;
+        busyUntil = now + 1.2;
     }
 
-    async Task SpawnMeteorWave(Player player, double now, bool horizontal)
+    // The destroyed meteors are adjacent: the first one left out, every place that keeps the gap inside the line.
+    internal static int MeteorGap(Random rng, int meteors, int destroyed) => rng.Next(meteors - destroyed + 1);
+
+    async Task SpawnMeteorLine(Player player, double now)
     {
         var centre = Stage(player);
-        // 7 lanes spaced 9 cells apart; leave 2 guaranteed navigable safe lanes so the player always has clear paths!
-        const int lanes = 7;
-        int gap1 = AreaRng(player).Next(lanes);
-        int gap2 = (gap1 + 2 + AreaRng(player).Next(lanes - 3)) % lanes;
-        double speed = 15.0; // cells per second across the 64-cell span
-        for (int i = 0; i < lanes; i++)
+        const double speed = 15.0; // cells per second across the 64-cell span
+        bool horizontal = ++linesReleased % 2 == 1;
+        // The destroyed meteors are adjacent, one gap, drawn anew for each line.
+        int gap = MeteorGap(AreaRng(player), wallProjectiles, wallDestroyed);
+        var struck = new HashSet<Player>();
+        for (int i = 0; i < wallProjectiles; i++)
         {
-            if (i == gap1 || i == gap2) continue;
-            int offset = (i - lanes / 2) * 9;
+            if (i >= gap && i < gap + wallDestroyed) continue;
+            double offset = -32 + i * 64.0 / (wallProjectiles - 1);
             double sx = horizontal ? centre.X - 32 : centre.X + offset;
             double sy = horizontal ? centre.Y + offset : centre.Y - 32;
-            double vx = horizontal ? speed : 0;
-            double vy = horizontal ? 0 : speed;
-            uint fx = await Effect(player, ((int)sx, (int)sy), MeteorBallArt, 1.0, 1.35f);
-            balls.Add(new RollingBall(fx, sx, sy, vx, vy, now + 4.4));
+            uint fx = await Effect(player, ((int)Math.Round(sx), (int)Math.Round(sy)), MeteorBallArt, moveDelay + 0.7, 1.35f);
+            balls.Add(new RollingBall(fx, sx, sy, horizontal ? speed : 0, horizontal ? 0 : speed, now + moveDelay, struck));
         }
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} meteor line {linesReleased} of {wallLines}: gap {gap}+{wallDestroyed} of {wallProjectiles}");
     }
 
     protected override async Task OnIntermissionAborted(Player player)
     {
         meteorPhase = false;
-        meteorWave = 0;
         foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
         balls.Clear();
     }
