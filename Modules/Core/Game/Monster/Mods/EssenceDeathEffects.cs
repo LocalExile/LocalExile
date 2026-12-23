@@ -416,11 +416,13 @@ public static partial class Game
                 .. InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]), .. InstanceProtocol.LifeUpdate(id, 0)];
         }, "Chasing monster detonates")) return;
         var accepted = blast!;
-        var members = player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
+        var members = accepted.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
         foreach (var member in members)
             await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
                 () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
-        await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
+        // The death skills read the player's instance anew: after a move during the hits they would run in the new area.
+        if (ReferenceEquals(player.Instance, accepted.Instance))
+            await MonsterKits.ExecuteDeathSkills(player, id, insect, accepted.At);
         await SendRemainingMonsters(player);
     }
 }

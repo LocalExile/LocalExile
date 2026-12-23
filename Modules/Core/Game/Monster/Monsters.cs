@@ -5789,7 +5789,7 @@ public static partial class Game
         {
             if (!still()) return false;
             await MonsterAreaDebuffs(player, id, a, aim, radius);
-            await LeaveSkillGround(player, id, a, aim);
+            if (still()) await LeaveSkillGround(player, id, a, aim);
             return false;
         }
         MonsterHitOutcome? outcome = null;
@@ -5821,8 +5821,9 @@ public static partial class Game
         bool inside;
         inside = !InGracePeriod(player) && player.PlayerLife > 0 && Dist(player.Walk.Position(AreaTime(player)), aim) <= radius;
         if (!inside) return;
+        var instance = player.Instance;
         foreach (var spec in a.Debuffs)
-            await ApplyMonsterDebuff(player, id, spec);
+            if (ReferenceEquals(player.Instance, instance)) await ApplyMonsterDebuff(player, id, spec);
     }
 
     // At the send gate: every golem and the player within radius of aim take the hit; the player's outcome, or null.
