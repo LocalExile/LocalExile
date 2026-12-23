@@ -72,7 +72,7 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 - A stun during a running recovery grants on-stun gains but neither restarts nor extends the recovery.
 - Minions use plain damage and the 0.35 s base. Neither their hits nor `ApplyCorpseExplosion`'s count as
   "you stun", except the player's own Detonate Dead of Scavenging. Nor do the totem,
-  trap, mine and mirage hits that stun by their owner's rules.
+  trap, mine and mirage hits, or an item-triggered skill's hits, that stun by their owner's rules.
 - A critical strike's cold rule has no exception for attackers whose critical strikes cannot inherently freeze.
 - Only the main hand's local threshold reduction counts, and the off hand's attack speed uses the main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.

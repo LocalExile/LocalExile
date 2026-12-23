@@ -1210,7 +1210,7 @@ public static partial class Game
             if (state.MirageProxy) stun = stun with { StunningMeleeIgniteMorePct = 0 };
             // A proxy's stun is not the player's: none of their on-stun gains, bleed aggravation or chill.
             if (!state.OwnerContact || state.MirageProxy)
-                stun = stun with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
+                stun = stun.NotThePlayers();
             if (state.OwnerContact || state.MirageProxy)
                 cull = StunCullsLocked(ref stun, cull, m, playerStats, skillStats, at, AreaRng(player));
             var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: state.ProxyActor?.At,

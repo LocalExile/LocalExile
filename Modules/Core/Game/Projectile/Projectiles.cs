@@ -1977,7 +1977,7 @@ public static partial class Game
                 localStunReduction: shot.LocalStunThresholdReduction, weaponClass: shot.WeaponClass);
             // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
             if (shot.ActualCaster is not null || shot.FromTrapOrMine || shot.FromTotem || shot.Mirage)
-                projStun = projStun with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
+                projStun = projStun.NotThePlayers();
             var cull = critical ? contactCache.CullCrit : contactCache.CullNormal;
             if ((ownHit || shot.FromTotem || shot.FromTrapOrMine || shot.MirageAttacker.HasValue) && !immune)
                 cull = StunCullsLocked(ref projStun, cull, target, player, shot.SkillStats, at, contact.Projectile.ReactionRandomSource);
