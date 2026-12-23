@@ -1029,16 +1029,16 @@ public static partial class MapStrongboxes
         await RemoveEffect(shownIn is null ? null : Survivor(shownIn, player), area, id);
     }
 
-    /// <summary>Takes an effect object away through <paramref name="viewer"/>; with none, or when that send throws (the
-    /// viewer disconnecting, the module unloading), off the area's shared delta.</summary>
+    /// <summary>Takes an effect object away through <paramref name="viewer"/>; with none, or when that send is refused or
+    /// throws (the viewer disconnecting, the module unloading), off the area's shared delta.</summary>
     static async Task RemoveEffect(Player? viewer, GameArea area, uint id)
     {
         if (viewer is not null)
         {
             try
             {
-                await SendWorldRemoval(viewer, id, null);
-                return;
+                if (await TrySendWorldRemoval(viewer, id, null)) return;
+                Console.WriteLine($"[map-content] strongbox effect 0x{id:x} removal on {viewer.Id} refused");
             }
             catch (Exception ex)
             {
