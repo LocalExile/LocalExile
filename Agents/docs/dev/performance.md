@@ -637,7 +637,7 @@ removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `
 `667bdc4e04` as unchanged). Subsequent hardening commits in Round 6 (`82623c04ad`), Round 7 (`9e74c65af8`), and Round 8
 (`b2d6b8d48c`) updated `Messages.cs`, `Projectiles.cs`, `AreaFrames.cs`, `GolemCombat.cs`, `MinionOutcomes.cs`,
 `PlayerMinions.cs`, `GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without
-re-running `PerfBench`. PR #2565 review fixes (`8d3049453b`) also updated `Messages.cs`, `ShieldCharge.cs`, `Combat.cs`,
+re-running `PerfBench`. PR #2565 review fixes (`8d3049453b`, `72d877804a`) also updated `Messages.cs`, `ShieldCharge.cs`, `Combat.cs`,
 `SkillCastPipeline.cs`, `AreaBuffs.cs`, `OwnAuras.cs`, `ReceivedAuras.cs`, `GolemCombat.cs`, `GolemDamage.cs`,
 `SpectreChargeRoars.cs`, and `MinionLifetap.cs` without re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
 while `PerfBench` `KB` figures (`stats`, `statflips`, `fight`, `lockstep`) are binary `1024`-based KiB (printed as `KB`
