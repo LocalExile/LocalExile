@@ -951,10 +951,11 @@ public static class DeepwaterUpgrades
             try
             {
                 await AreaDelay(player, BenchAnimateSeconds);
-                if (global::Game.LiveAreaPlayer(player, instance) is not { } live) return;
+                // Only the crafter's own copy was animated, and a fresh connection's is made at rest.
+                if (!ReferenceEquals(global::Game.LiveAreaPlayer(player, instance), player)) return;
                 for (int stage = 2; stage <= BenchStageTypes.Length; stage++)
                     if ((stageMask & (1 << stage)) != 0)
-                        await UpdateUpgradeBenchStage(live, stage, visible: true, animate: false);
+                        await UpdateUpgradeBenchStage(player, stage, visible: true, animate: false);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
