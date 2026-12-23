@@ -2155,6 +2155,7 @@ public static partial class Game
             if (IsBarrageGem(effect))
                 ScheduleBarrage(player, session, placed.Skill, placed.Effect, now,
                     AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence), startingPair: false,
+                    AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence), startingPair: false,
                         selfUsed: false), sequence, VolleyCurrent,
                     _ => Capture());
             else
