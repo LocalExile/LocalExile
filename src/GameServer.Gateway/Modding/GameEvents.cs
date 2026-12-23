@@ -1846,12 +1846,15 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
-    /// <summary>An additional source for a currency item used on a world object (a strongbox, an essence monolith or
-    /// another encounter object that takes currency): asked only when the carried inventories and the open stash have no
-    /// matching stack. The first non-null answer supplies the exact stack the unchanged target handler rolls, applies and
-    /// debits through <see cref="WorldObjectCurrencySource.Consume"/>. That callback runs under the encounter's gate after
-    /// the target's change is validated; it must spend one unit atomically and return the action that publishes the
-    /// debit, or null when the stack has gone. The handlers keep all of their own rules, rolls and refusals.</summary>
+    /// <summary>An additional source for a currency item used on a strongbox, an essence monolith or a Vaal side-area
+    /// entrance: asked only when the carried inventories and the usable open stash have no matching stack, while the
+    /// target serializes its state. Ventor's Strongbox is excluded because its validation and payment run inside a save
+    /// transaction. The first valid non-null answer supplies the exact stack the unchanged target handler rolls, applies
+    /// and debits through <see cref="WorldObjectCurrencySource.Consume"/>. The callback runs after the target's change
+    /// is validated, outside persistence locks on the supported paths; it must spend one unit atomically and return the
+    /// action that publishes the debit, or null when the stack has gone. Lookup, Consume and the returned action are
+    /// guarded under the winning subscriber's owner; an exception is logged. The handlers keep all of their own rules,
+    /// rolls and refusals.</summary>
     public static readonly GameEvent<Func<WorldObjectCurrencySourceContext, WorldObjectCurrencySource?>> WorldObjectCurrencySources = new();
     /// <summary>Opening an owned Mystery Box record (C→S 0x0206, record id). Return <c>true</c> to claim handling
     /// before the local offline-shop mystery box handler runs.</summary>
@@ -2640,9 +2643,35 @@ public static class GameEvents
         foreach (var (owner, run) in WorldObjectCurrencySources.Subscribers(context.Player))
         {
             WorldObjectCurrencySource? source = null;
-            if (GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), () => source = run(context))
-                && source is not null)
-                return source;
+            if (!GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), () => source = run(context))
+                || source is null)
+                continue;
+            var consume = source.Consume;
+            if (source.Stack is not { Item: { StackSize: > 0 } item }
+                || consume is null
+                || context.CurrencyTypeHash != 0 && item.TypeHash != context.CurrencyTypeHash
+                || context.ItemId != 0 && (source.Stack.Id != context.ItemId || source.InventoryId != context.InventoryId))
+            {
+                GameEventOwners.Failed(owner, nameof(WorldObjectCurrencySources),
+                    new InvalidOperationException("WorldObjectCurrencySource must supply the requested stack with a positive stack size and a Consume callback."));
+                continue;
+            }
+            return new WorldObjectCurrencySource
+            {
+                InventoryId = source.InventoryId,
+                Stack = source.Stack,
+                Consume = description =>
+                {
+                    Func<Task>? publish = null;
+                    if (!GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), () => publish = consume(description))
+                        || publish is null)
+                        return null;
+                    return async () =>
+                    {
+                        await GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), publish);
+                    };
+                },
+            };
         }
         return null;
     }

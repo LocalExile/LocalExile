@@ -202,8 +202,6 @@ public static partial class VaalSideAreas
         }
     }
 
-    static readonly byte[] CurrencyRows = [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory, PlayerInventories.Cursor];
-
     public static Task<bool> UseOrb(Player p, byte[] message)
     {
         if (message.Length < InstanceItems.UseItemOnObjectLength) return Task.FromResult(false);
@@ -248,12 +246,13 @@ public static partial class VaalSideAreas
         {
             if (Entered(instance, gate))
                 return true;
-            var items = ItemsOf(p);
             var catalog = ItemsFor(p);
             int level = SideLevel(p);
+            var currencyUse = new WorldObjectCurrency(id, use, type ?? 0);
 
-            async Task<bool> UseStack(InventoryItem used, uint inventory, Func<Func<Task>?> pay)
+            async Task<bool> UseStack(WorldObjectCurrency.Stack stack)
             {
+                var used = stack.Used;
                 var currency = catalog.ByHash(used.Item.TypeHash);
                 var old = GateRoll(p, gate, level);
                 var changed = Change(catalog.Mods, old, currency?.Id, level, AreaRng(p));
@@ -264,34 +263,25 @@ public static partial class VaalSideAreas
                 }
                 var raw = JsonSerializer.Serialize(changed);
                 var update = InstanceEntities.ComponentUpdate(id, (byte)index, changed.Properties());
-                if (pay() is not { } notify) return true;
+                if (currencyUse.Pay(p, stack,
+                    $"{currency?.Name ?? $"0x{used.Item.TypeHash:x8}"} used on Vaal side area entrance 0x{id:x}") is not { } notify)
+                {
+                    await Send(p, InstanceChat.ChatLine("Failed to apply item: The item is no longer available."),
+                        $"0x0017 side area currency on 0x{id:x}: the item is no longer available");
+                    return true;
+                }
                 instance.ContentState[RollKey(gate)] = raw;
                 await notify();
-                await Send(p, InstanceItems.ItemUsed(used.Item.TypeHash, inventory, used.Id), $"0x0263 {currency?.Name} used on side area");
                 foreach (var peer in instance.PlayersExcept(p.Id).Prepend(p))
                     if (!peer.Closed && !peer.LeavingArea && Shown(peer, id))
                         await Private(peer, () => SendWorldRecord(peer, id, update, $"side area 0x{id:x} changed to {changed.Rarity}"));
                 return true;
             }
 
-            foreach (byte row in CurrencyRows)
-            {
-                uint inventory = PlayerInventories.InventoryId(row);
-                if (use is { } target ? inventory != target.InventoryId : row == PlayerInventories.Cursor) continue;
-                var used = items.Items(row).LastOrDefault(i => !items.IsOffered(i.Id)
-                    && (use is { } specific ? i.Id == specific.ItemId : i.Item.TypeHash == type && items.RowOf(i.Id) == row));
-                if (used is null) continue;
-                return await UseStack(used, inventory, () =>
-                {
-                    if (items.ConsumeOne(row, used.Id) is not { } taken) return null;
-                    return () => Send(p, InstanceItems.InventoryChange(inventory, items.NextRevision(row), [used.Id],
-                        taken.Left is { } left ? [left] : []), $"0x00bf inventory {inventory}: {catalog.ByHash(used.Item.TypeHash)?.Name} used");
-                });
-            }
-            if (GameEvents.WorldObjectCurrencySources.Any
-                && GameEvents.FindWorldObjectCurrencySource(new(p, id, use?.InventoryId ?? 0, use?.ItemId ?? 0, type ?? 0)) is { } source)
-                return await UseStack(source.Stack, source.InventoryId,
-                    () => source.Consume($"currency used on Vaal side area entrance 0x{id:x}"));
+            if (currencyUse.Find(p) is { } found)
+                return await UseStack(found);
+            await Send(p, InstanceChat.ChatLine("Failed to apply item: The item is unavailable. Carry the currency in your inventory."),
+                $"0x0017 side area currency on 0x{id:x}: the item is unavailable");
             return true;
         }
         finally

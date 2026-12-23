@@ -25,7 +25,7 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
         public uint InventoryId => Source?.InventoryId ?? Stash?.InventoryOf(Tab) ?? PlayerInventories.InventoryId(Row);
     }
 
-    internal Stack? Find(Player player)
+    internal Stack? Find(Player player, bool includeExternalSources = true)
     {
         var items = ItemsOf(player);
         var click = Click;
@@ -50,7 +50,7 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
                 }
             }
         }
-        if (GameEvents.WorldObjectCurrencySources.Any
+        if (includeExternalSources && GameEvents.WorldObjectCurrencySources.Any
             && GameEvents.FindWorldObjectCurrencySource(new(player, TargetId, click?.InventoryId ?? 0, click?.ItemId ?? 0, hash)) is { } source)
             return new(source.Stack, 0, Source: source);
         return null;
@@ -58,7 +58,7 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
 
     // PayOne validates the exact stack and its tab again under the stash lock. Publish the debit and ItemUsed only
     // after the caller has committed the changed object, including its retained state for other players.
-    internal Func<Task>? Pay(Player player, Stack stack, string description)
+    internal Func<Task>? Pay(Player player, Stack stack, string description, bool includeExternalSources = true)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
         var used = stack.Used;
@@ -66,6 +66,7 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
         Func<Task> notify;
         if (stack.Source is { } source)
         {
+            if (!includeExternalSources) return null;
             if (source.Consume(description) is not { } paid) return null;
             notify = paid;
         }
