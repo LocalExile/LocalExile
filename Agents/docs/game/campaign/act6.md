@@ -208,7 +208,9 @@ STEPS = [
   BaseEvents, Animated, Transitionable (index 3). Its states are 2→3→4→5 (100→25→75), 6→7→8→9 (75→25→50),
   10→11 (50→25), then 12 on death (25→100, delete). Every transition clip is 3000 ms. `rock_mode=1` enables targeting;
   the default 0 leaves the actor in `rock_form`. The tide buff is row 856 (`base_cold_damage_taken_per_minute`, then
-  `action_speed_-%`); cleave's maim is row 513. Cadence and hazard radii remain estimates.
+  `action_speed_-%`); cleave's maim is row 513. Lightning strikes every 2/3 s, each warned 0.9 s ahead, radius 5, its centre always on
+  dry ground, in every flood and through the fight after the third (cadence and dry centre compared with the real
+  game on 2026-12-23). The warning time, the radii and the other cadences remain estimates.
   `/kill` now stops at pending life gates.
 - `MerveilExitTransition` (Cavern of Anger → Beacon) and `BlockedPassageTransition` (Prisoner's Gate ↔ Western
   Forest) must be sent transitioned in act 6, otherwise the main path is blocked on foot (`/goto` still works).
