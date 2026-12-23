@@ -882,8 +882,10 @@ public static class DaressoKaomEncounters
             {
                 var spot = pit.Spawners[rng.Next(pit.Spawners.Count)];
                 string variety = waveVarieties[i % waveVarieties.Length];
+                // The wave releases every cage at once. A buried gladiator waits for proximity
+                // and misses the ownership callback that tracks the fight and suppresses loot.
                 uint id = await SpawnAdd(runner, variety, level, spot, 0, pit.WaveMonsters,
-                    ownedCurrent: () => !stopped && pit.Wave == wave);
+                    ownedCurrent: () => !stopped && pit.Wave == wave, unrisen: false);
                 if (id != 0) admitted++;
             }
             return admitted;
