@@ -520,12 +520,7 @@ public static class BrineKing
             if (Phases.Begin(boss.Life, boss.MaxLife))
                 CampaignBossHelpers.PublishBossBarProtection(area, id, boss, true);
             if (rushUntil > 0 && (now >= rushUntil || Phases.Active))
-            {
-                rushUntil = 0;
-                Phases.DamageTakenPercent = 100;
-                await RushStance(player, now, false);
-                rushExitUntil = now + 1;
-            }
+                await EndRush(player, now);
             if (rushExitUntil > 0)
             {
                 if (now < rushExitUntil)
@@ -670,8 +665,13 @@ public static class BrineKing
             if (distance <= boss.Variety!.AttackRange + 1)
             {
                 var attack = Attack(player, boss.Variety!, boss.Level, MeleeEffect);
-                // Leave room for the exit animation.
-                if (rushUntil > now && now + attack.Seconds + 0.2 + player.LockstepActionTail > rushUntil) return;
+                // A swing that would run past the Rush's end leaves the boss idling in place in its defensive stance
+                // until the timer runs out. End the Rush now instead, so the exit clip follows the last swing.
+                if (rushUntil > now && now + attack.Seconds + 0.2 + player.LockstepActionTail > rushUntil)
+                {
+                    await EndRush(player, now);
+                    return;
+                }
                 if (await Cast(player, MeleeEffect, playerAt, now) is not { } generation) return;
                 hits.Add(new(now + attack.Seconds * 0.5, playerAt, boss.Variety.AttackRange + 2, attack, generation));
             }
@@ -689,6 +689,14 @@ public static class BrineKing
         {
             if (boss.States is not null && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                 player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
+        }
+
+        async Task EndRush(Player player, double now)
+        {
+            rushUntil = 0;
+            Phases.DamageTakenPercent = 100;
+            await RushStance(player, now, false);
+            rushExitUntil = now + 1;
         }
 
         async Task RushStance(Player player, double now, bool active)
