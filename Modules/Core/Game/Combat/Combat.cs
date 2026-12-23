@@ -6330,7 +6330,9 @@ public static partial class Game
                 && await MapStrongboxes.SpawnAnimatedReward(player.Instance, player, drop, (x, y), m.Level)) continue;
             var ground = new WorldItemObject(x, y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            string log = $"0x02bb create world item 0x{id:x} {drop.Type.Name} (item level {drop.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})";
+            // The add may have turned a currency drop into another (GroundItemPreparing).
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            string log = $"0x02bb create world item 0x{id:x} {name} (item level {ground.Item.ItemLevel}) dropped by {m.Label} at ({x}, {y})";
             if (deferred != null) deferred.Add((id, ground, log));
             else await PresentSharedDrop(player, id, ground, log, framed: true);
         }

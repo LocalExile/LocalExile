@@ -1512,8 +1512,8 @@ public static partial class DeepwaterVelka
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             // Quest items stay private to each eligible player (matching DeepwaterFairgraves.DropAllflame).
             uint id = member.Instance.Ground.Add(ground, member, shared: false);
-            await SendGroundItem(member, id, ground,
-                $"Velka quest drop {drops[i].Type.Name}", justDropped: true);
+            string name = ItemsFor(member).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name;
+            await SendGroundItem(member, id, ground, $"Velka quest drop {name}", justDropped: true);
         }
     }
 

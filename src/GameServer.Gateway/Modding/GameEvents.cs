@@ -906,15 +906,22 @@ public static class GameEvents
     /// <summary>A newly generated ground item's final contents, before publication, for kills and containers alike.</summary>
     public static readonly GameEvent<Func<Player, Item, Item>> GroundItemPreparing = new();
 
+    // What preparation answered: a caller that prepares before InstanceGround.Add must not roll the same drop again.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, object> PreparedDrops = new();
+
+    /// <summary>Runs <see cref="GroundItemPreparing"/> once per drop: an item it has already answered with is returned as
+    /// it is (a converted currency is never converted again).</summary>
     public static Item PrepareGroundItem(Player player, Item item)
     {
         var subs = GroundItemPreparing.SubscribersArray(player);
+        if (subs.Length == 0 || PreparedDrops.TryGetValue(item, out _)) return item;
         for (int i = 0; i < subs.Length; i++)
         {
             var (owner, run) = subs[i];
             try { item = run(player, item); }
             catch (Exception ex) { GameEventOwners.Failed(owner, nameof(GroundItemPreparing), ex); }
         }
+        PreparedDrops.AddOrUpdate(item, PreparedDrops);
         return item;
     }
 
