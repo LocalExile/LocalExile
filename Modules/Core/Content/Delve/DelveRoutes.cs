@@ -469,7 +469,7 @@ public sealed partial class DelveModule
                 return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };
             }, accountKey);
             if (cleared && depthToApply > 0)
-                RecordDeepestDepth(WorldOf(modPlayer), depthToApply);
+                RecordDeepestDepth(WorldOf(modPlayer), depthToApply, currentCharacter);
             return cleared;
         });
 

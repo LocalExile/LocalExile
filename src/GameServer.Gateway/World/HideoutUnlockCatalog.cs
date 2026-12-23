@@ -9,12 +9,16 @@ using GameServer.Core.Protocol.Instance;
 public static class HideoutUnlockCatalog
 {
     public const int NoLeagueFlag = 1911;
-    public const int AlwaysTrueLeagueFlagSentinel = 1;
+    public const int NeverSetLeagueFlag = 1;
     public const int AlwaysUnlockedRaw9Bit = 66;
+    const string HelenaHideoutId = "Metadata/NPC/Missions/Hideout/Helena";
+    const string DannigClientDbId = "Metadata/NPC/League/Expedition/Saga";
+    const string DannigHideoutDoodadId = "Metadata/NPC/League/Expedition/SagaHideout";
 
     public sealed record HideoutNpcUnlock(
         int Row,
         string HideoutNpcId,
+        IReadOnlyList<string> HideoutNpcIds,
         IReadOnlyList<string> RegularNpcIds,
         int HideoutDoodadRow,
         int Raw9Bit,
@@ -46,7 +50,9 @@ public static class HideoutUnlockCatalog
         IReadOnlyList<AwardEntry> Awards,
         IReadOnlyDictionary<string, AwardEntry> AwardsById,
         IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByLeagueFlag,
-        IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByQuestFlag);
+        IReadOnlyDictionary<int, IReadOnlyList<AwardEntry>> AwardsByQuestFlag,
+        IReadOnlySet<int> HideoutLeagueFlags,
+        IReadOnlySet<int> HideoutQuestFlags);
 
     // Maps AwardDisplay Ids whose AwardDisplay.__col3 is 1911 in 3.29 client.db to their FixedHideoutDoodadTypes unlock LQF.
     static readonly (string AwardId, string FixedDoodadId)[] AwardToFixedDoodad =
@@ -57,11 +63,18 @@ public static class HideoutUnlockCatalog
     ];
 
     static readonly Lock Gate = new();
-    static Data? _data;
+    static volatile Data? _data;
+    static int _generation;
+
+    public static int Generation => Volatile.Read(ref _generation);
 
     public static void LoadGameData()
     {
-        lock (Gate) _data = Load();
+        lock (Gate)
+        {
+            _data = Load();
+            Interlocked.Increment(ref _generation);
+        }
     }
 
     static Data Current
@@ -72,6 +85,12 @@ public static class HideoutUnlockCatalog
             lock (Gate) return _data ??= Load();
         }
     }
+
+    public static bool AffectsHideoutUnlockByLeagueFlag(int leagueFlag) =>
+        Current.HideoutLeagueFlags.Contains(leagueFlag);
+
+    public static bool AffectsHideoutUnlockByQuestFlag(int questFlagRow) =>
+        Current.HideoutQuestFlags.Contains(questFlagRow);
 
     public static IReadOnlyList<HideoutNpcUnlock> Npcs => Current.Npcs;
     public static IReadOnlyList<FixedDoodadUnlock> FixedDoodads => Current.Doodads;
@@ -109,10 +128,16 @@ public static class HideoutUnlockCatalog
         foreach (var npc in data.Npcs)
         {
             if ((uint)npc.Raw9Bit > PlayerObject.MaxHideoutUnlockBit) continue;
+            bool invited = false;
+            if (invitedHideoutNpcs is not null)
+                for (int i = 0; i < npc.HideoutNpcIds.Count; i++)
+                    if (invitedHideoutNpcs.Contains(npc.HideoutNpcIds[i])) { invited = true; break; }
             bool unlocked =
                 (npc.LeagueFlag is int lqf && leagueFlags.Contains(lqf))
                 || (npc.QuestFlagRow is int qf && questFlags.Contains(qf))
-                || (invitedHideoutNpcs is not null && invitedHideoutNpcs.Contains(npc.HideoutNpcId));
+                || invited
+                // Match Npcs.cs: Helena (raw9 bit 3) is also available once the account/league owns a hideout (LQF 200).
+                || (npc.HideoutNpcId == HelenaHideoutId && leagueFlags.Contains(Quests.League.HaveHideout));
             if (unlocked) SetBit(raw, npc.Raw9Bit);
         }
         foreach (var doodad in data.Doodads)
@@ -141,7 +166,7 @@ public static class HideoutUnlockCatalog
     static void SetBit(byte[] buf, int bit) => buf[bit >> 3] |= (byte)(1 << (bit & 7));
 
     static int? RealLeagueFlag(int? raw) =>
-        raw is int v && v > 0 && v != NoLeagueFlag && v != AlwaysTrueLeagueFlagSentinel ? v : null;
+        raw is int v && v > 0 && v != NoLeagueFlag && v != NeverSetLeagueFlag ? v : null;
 
     static Data Load()
     {
@@ -154,6 +179,8 @@ public static class HideoutUnlockCatalog
         var awardsById = new Dictionary<string, AwardEntry>(StringComparer.Ordinal);
         var awardsByLqf = new Dictionary<int, List<AwardEntry>>();
         var awardsByQf = new Dictionary<int, List<AwardEntry>>();
+        var hideoutLqfs = new HashSet<int> { Quests.League.HaveHideout };
+        var hideoutQfs = new HashSet<int>();
 
         if (ClientTables.Has("HideoutNPCs") && ClientTables.Has("NPCs"))
         {
@@ -165,22 +192,28 @@ public static class HideoutUnlockCatalog
                 var regs = new List<string>();
                 foreach (int regRow in r.Ints("Regular_NPCsKeys"))
                     if (NpcId(regRow) is { Length: > 0 } regId) regs.Add(regId);
+                // client.db HideoutNPCs[7] points at Expedition/Saga (511, which holds the NPCTalk rows) while
+                // HideoutDoodads[1394] places Expedition/SagaHideout (519). Include both ids so invite checks match.
+                IReadOnlyList<string> hoIds = hoId == DannigClientDbId
+                    ? [DannigClientDbId, DannigHideoutDoodadId]
+                    : [hoId];
                 var entry = new HideoutNpcUnlock(
                     r.Index,
                     hoId,
+                    hoIds,
                     regs,
                     r.IntOrNull("HideoutDoodadsKey") ?? -1,
                     r.IntOrNull("NPCMasterKey") ?? AlwaysUnlockedRaw9Bit,
                     r.IntOrNull("QuestFlag"),
                     RealLeagueFlag(r.IntOrNull("__col6")));
                 npcs.Add(entry);
+                if (entry.LeagueFlag is int npcLqf) hideoutLqfs.Add(npcLqf);
+                if (entry.QuestFlagRow is int npcQf) hideoutQfs.Add(npcQf);
                 byHideoutId.TryAdd(hoId, entry);
                 foreach (var regId in regs) byRegularId.TryAdd(regId, entry);
             }
-            // client.db HideoutNPCs[7] points at Expedition/Saga (511, which holds the NPCTalk rows) while
-            // HideoutDoodads[1394] places Expedition/SagaHideout (519). Alias SagaHideout to the same unlock entry.
-            if (byHideoutId.TryGetValue("Metadata/NPC/League/Expedition/Saga", out var dannig))
-                byHideoutId.TryAdd("Metadata/NPC/League/Expedition/SagaHideout", dannig);
+            if (byHideoutId.TryGetValue(DannigClientDbId, out var dannig))
+                byHideoutId.TryAdd(DannigHideoutDoodadId, dannig);
         }
 
         if (ClientTables.Has("FixedHideoutDoodadTypes"))
@@ -197,6 +230,7 @@ public static class HideoutUnlockCatalog
                     r.IntOrNull("UnlockQuest"),
                     r.IntOrNull("WorldArea"));
                 doodads.Add(entry);
+                if (entry.LeagueFlag is int dLqf) hideoutLqfs.Add(dLqf);
                 doodadsById.TryAdd(id, entry);
             }
         }
@@ -239,6 +273,8 @@ public static class HideoutUnlockCatalog
             awards,
             awardsById,
             awardsByLqf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value),
-            awardsByQf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value));
+            awardsByQf.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<AwardEntry>)kv.Value),
+            hideoutLqfs,
+            hideoutQfs);
     }
 }

@@ -511,21 +511,56 @@ public sealed partial class AccountStash
         }
     }
 
+    /// <summary>Result of an atomic league quest flag update on <see cref="AccountStash"/>.</summary>
+    public sealed record LeagueQuestFlagTransition(
+        bool Changed,
+        List<int> NewlySet,
+        HashSet<int> Before,
+        HashSet<int> After,
+        HashSet<string> InvitedHideoutNpcs);
+
     /// <summary>The league quest flags saved for the account's characters in this stash's league.</summary>
     public IReadOnlyList<int> LeagueQuestFlags { get { lock (_lock) return [.. _leagueQuestFlags]; } }
 
-    /// <summary>Sets (or clears) league quest flags; whether any changed (only then is the stash saved).</summary>
-    public bool ChangeLeagueQuestFlags(IEnumerable<int> flags, bool on = true)
+    /// <summary>Atomically sets (or clears) league quest flags and returns the before/after snapshots, newly set flags,
+    /// and invited hideout NPCs captured under the same lock so callers avoid TOCTOU races.</summary>
+    public LeagueQuestFlagTransition ApplyLeagueQuestFlags(IEnumerable<int> flags, bool on = true)
     {
+        LeagueQuestFlagTransition result;
         lock (_lock)
         {
-            var before = _leagueQuestFlags.Count;
-            if (on) _leagueQuestFlags.UnionWith(flags); else _leagueQuestFlags.ExceptWith(flags);
-            if (_leagueQuestFlags.Count == before) return false;
+            var before = new HashSet<int>(_leagueQuestFlags);
+            var newlySet = new List<int>();
+            bool changed = false;
+            foreach (int flag in flags)
+            {
+                if (on)
+                {
+                    if (_leagueQuestFlags.Add(flag))
+                    {
+                        newlySet.Add(flag);
+                        changed = true;
+                    }
+                }
+                else if (_leagueQuestFlags.Remove(flag))
+                {
+                    changed = true;
+                }
+            }
+            result = new LeagueQuestFlagTransition(
+                changed,
+                newlySet,
+                before,
+                new HashSet<int>(_leagueQuestFlags),
+                InvitedHideoutNpcsLocked());
         }
-        Persist();
-        return true;
+        if (result.Changed) Persist();
+        return result;
     }
+
+    /// <summary>Sets (or clears) league quest flags; whether any changed (only then is the stash saved).</summary>
+    public bool ChangeLeagueQuestFlags(IEnumerable<int> flags, bool on = true) =>
+        ApplyLeagueQuestFlags(flags, on).Changed;
 
     /// <summary>Adds gold (or takes it, with a negative amount, down to 0); the account's gold after.</summary>
     public uint AddGold(long delta)
@@ -650,8 +685,13 @@ public sealed partial class AccountStash
     /// <summary>Snapshot of all hideout NPC metadata ids invited for this account &amp; league.</summary>
     public HashSet<string> InvitedHideoutNpcs()
     {
-        var raw = ModuleData(InvitedHideoutNpcsKey);
-        if (string.IsNullOrEmpty(raw)) return new(StringComparer.OrdinalIgnoreCase);
+        lock (_lock) return InvitedHideoutNpcsLocked();
+    }
+
+    HashSet<string> InvitedHideoutNpcsLocked()
+    {
+        if (!_moduleData.TryGetValue(InvitedHideoutNpcsKey, out var raw) || string.IsNullOrEmpty(raw))
+            return new(StringComparer.OrdinalIgnoreCase);
         return raw.Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 

@@ -286,7 +286,7 @@ public static partial class AtlasAnomalies
                 await PlayerOf(player).Tell("This Anomaly is no longer open on its owner's Atlas.");
                 return;
             }
-            await global::Game.SetLeagueQuestFlags(owner, [state.AnomalyLqf], on: false);
+            await global::Game.SyncLeagueQuestFlagsFromStash(owner, [state.AnomalyLqf]);
             await Send(player, InstanceItems.InventoryChange(OfferTabId, ++active.Revision, [.. active.Offers.Keys], [], NpcShops.Manager),
                 "0x00bf Anomaly offer: the other items removed");
             await TransitionAnomalyDealerAsync(player, active.Corrupted ? VaalUniqueDealerPath : NamelessSeerPath);

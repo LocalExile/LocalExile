@@ -253,7 +253,7 @@ public sealed partial class DelveModule
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
             Saves.Atomically(() =>
             {
-                RecordDeepestDepth(WorldOf(modPlayer), trip.Depth);
+                RecordDeepestDepth(WorldOf(modPlayer), trip.Depth, earningCharacter);
                 DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
                     && (m.PendingIntroProgressionCharacter is null
                         || string.Equals(m.PendingIntroProgressionCharacter, earningCharacter, StringComparison.OrdinalIgnoreCase))

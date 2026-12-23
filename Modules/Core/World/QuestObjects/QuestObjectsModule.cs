@@ -235,7 +235,9 @@ public sealed class QuestObjectsModule : IModule
             if (kill.CommittedOutput is not null)
             {
                 CommitAcceptedQuestKill(kill);
-                if (defeatedBoss) kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
+                // DefeatedBoss (QF 2674) is a permanent milestone flag (matches Act1 Hillock & VaalSideAreas).
+                if (defeatedBoss && !ClientHasQuestFlag(kill.Player, "DefeatedBoss"))
+                    kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
                 return;
             }
             kill.Later(async () =>

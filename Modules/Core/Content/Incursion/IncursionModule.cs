@@ -12,6 +12,7 @@ namespace GameServer.Modules.Incursion;
 public sealed class IncursionModule : IModule
 {
     const string AlvaNpc = "Metadata/NPC/League/Incursion/TreasureHunter";
+    const int LqfFirstIncursionComplete = 606;
     static readonly TownNpcs.Town BridgeEncampment = TownWith(0x2a6d, new TownNpcs.Line(AlvaNpc, 55, 399, 0.694289f));
     static readonly TownNpcs.Town Oriath = TownWith(0xf580, new TownNpcs.Line(AlvaNpc, 395, 404, -1.37492f));
     static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7, new TownNpcs.Line(AlvaNpc, 751, 646, -2.13623f));
@@ -33,7 +34,7 @@ public sealed class IncursionModule : IModule
         };
         if (town is null) return [];
         if (player.Layout.Hash != 0xb4e7
-            && !player.Character.HasLeagueQuestFlag(606)
+            && !player.Character.HasLeagueQuestFlag(LqfFirstIncursionComplete)
             && !player.Character.HasQuestFlag("AlvaFirstIncursionComplete"))
             return [];
         return town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);

@@ -67,6 +67,8 @@ public static partial class MemoryTears
     public const int LqfMemoryTearUsed = 1481;
     public const int LqfEagonCoordinatesGiven = 1492;
     public const int LqfEagonHideoutUnlocked = 1493;
+    [Obsolete("Use LqfEagonHideoutUnlocked (1493) for NPCTalk 3670 / HideoutNPCs[15] or LqfEagonCoordinatesGiven (1492) for NPCTalk 3672.")]
+    public const int LqfEagonWildIntro = LqfEagonHideoutUnlocked;
     public const int LqfEagonMemoryQuestStartSeen = 1494;
 
     public const int LqfMemoryLineZana1 = 1474;
@@ -847,6 +849,13 @@ public static partial class MemoryTears
 
     static async Task OnPlayerEntered(Player player)
     {
+        // Legacy migration: earlier builds swapped 1492/1493; characters that already received coordinates (1492)
+        // must also keep Eagon unlocked in their hideout (HideoutNPCs[15] requires 1493).
+        if (!HardcoreProgressBlocked(player)
+            && player.Character.HasLeagueQuestFlag(LqfEagonCoordinatesGiven)
+            && !player.Character.HasLeagueQuestFlag(LqfEagonHideoutUnlocked))
+            await SetLeagueQuestFlags(player, [LqfEagonHideoutUnlocked]);
+
         string areaId = player.Layout.Id;
         var run = MapDevice.ForInstance(player);
 

@@ -294,7 +294,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         // override or MapAzmeriLeague/forced/test path above still wins.
         if (S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 && overrideCtx?.OverrideChancePct is null) return false;
 
-        int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? settings.SpawnChancePct, 0, 100);
+        int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? overrideCtx?.BaseChancePct ?? settings.SpawnChancePct, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 

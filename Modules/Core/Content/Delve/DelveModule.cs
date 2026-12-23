@@ -295,9 +295,39 @@ public sealed partial class DelveModule : IModule
         return Math.Max(acc, chr);
     }
 
-    static void RecordDeepestDepth(IPlayerWorld world, int depth)
+    static int ReadBestLegacyDepth(string characterName, string? league)
     {
-        int legacy = int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
+        int best = int.TryParse(CharacterSaves.ModuleData(characterName, DepthKey), out int c) ? c : 0;
+        if (!Saves.IsOpen || CharacterSaves.AccountOf(characterName) is not { Length: > 0 } account) return best;
+        string targetLeague = CharacterSaves.LookupCharacter(characterName)?.League is { Length: > 0 } ol ? ol : league ?? "";
+        if (targetLeague.Length == 0) return best;
+        var store = new GameServer.Storage.SqliteAccountStore(Saves.Db);
+        if (store.FindAccount(account) is not { } acc) return best;
+        foreach (var ch in store.CharactersOf(acc.Id))
+        {
+            if (!string.Equals(ch.League, targetLeague, StringComparison.OrdinalIgnoreCase)) continue;
+            if (int.TryParse(CharacterSaves.ModuleData(ch.Name, DepthKey), out int d) && d > best) best = d;
+        }
+        return best;
+    }
+
+    static int ReadSavedDepthForCharacter(string characterName)
+    {
+        int accDepth = 0;
+        if (Saves.IsOpen && CharacterSaves.AccountOf(characterName) is { Length: > 0 } acc
+            && CharacterSaves.LookupCharacter(characterName)?.League is { Length: > 0 } lg)
+        {
+            var raw = AccountStash.For(AccountStash.Key(acc, lg), Program.Items).ModuleData(DepthKey);
+            if (int.TryParse(raw, out int ad)) accDepth = ad;
+        }
+        return Math.Max(accDepth, ReadBestLegacyDepth(characterName, null));
+    }
+
+    static void RecordDeepestDepth(IPlayerWorld world, int depth, string? characterName = null)
+    {
+        int legacy = characterName is { Length: > 0 } ch
+            ? ReadBestLegacyDepth(ch, null)
+            : int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
         world.AccountData.Change(DepthKey,
             text => Math.Max(Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, legacy), depth).ToString());
     }
@@ -347,15 +377,7 @@ public sealed partial class DelveModule : IModule
 
     static VendorStock.Window OpenAzuriteShop(VendorStock.NpcWindowContext ctx)
     {
-        int accDepth = 0;
-        if (CharacterSaves.AccountOf(ctx.Character) is { Length: > 0 } acc
-            && CharacterSaves.LookupCharacter(ctx.Character)?.League is { Length: > 0 } lg)
-        {
-            var raw = AccountStash.For(AccountStash.Key(acc, lg), Program.Items).ModuleData(DepthKey);
-            if (int.TryParse(raw, out int ad)) accDepth = ad;
-        }
-        int chrDepth = int.TryParse(CharacterSaves.ModuleData(ctx.Character, DepthKey), out int d) ? d : 0;
-        int depth = Math.Max(accDepth, chrDepth);
+        int depth = ReadSavedDepthForCharacter(ctx.Character);
         var stock = new List<(Item Item, int Price)>();
         int total = 0;
         (Item Item, int Price)? fossil = null;

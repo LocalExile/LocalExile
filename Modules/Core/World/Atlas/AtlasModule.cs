@@ -902,8 +902,9 @@ public static class AtlasFeature
         return changed;
     }
 
-    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, emitting
-    /// S→C 0x01d5 award toasts when Atlas trees II or III unlock.</summary>
+    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, persisting
+    /// newly unlocked Atlas slots/trees through <see cref="Game.SetLeagueQuestFlags"/> so AccountStash, raw9, siblings,
+    /// and AwardDisplay (0x01d5) stay unified.</summary>
     internal static async Task SyncTreeFlags(Player player)
     {
         bool hadSlot5, hadSlot6, hadTree2, hadTree3;
@@ -925,26 +926,16 @@ public static class AtlasFeature
             hasTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
             hasTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
         }
-        await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
-        // Persist newly unlocked Atlas slots/trees through the unified AccountStash + raw9 + AwardDisplay path.
-        var newAwards = new List<int>();
-        if (!hadSlot5 && hasSlot5) newAwards.Add(Quests.League.Unlocked5thMapDeviceSlot);
-        if (!hadSlot6 && hasSlot6) newAwards.Add(Quests.League.Unlocked6thMapDeviceSlot);
-        if (!hadTree2 && hasTree2) newAwards.Add(TreeFlags[1].Unlocked);
-        if (!hadTree3 && hasTree3) newAwards.Add(TreeFlags[2].Unlocked);
-        if (newAwards.Count > 0)
-        {
-            var stash = PersonalStashOf(player);
-            var unsaved = newAwards.Where(f => !stash.LeagueQuestFlags.Contains(f)).ToList();
-            if (unsaved.Count > 0) stash.ChangeLeagueQuestFlags(unsaved, on: true);
-            HashSet<byte>? sent = null;
-            foreach (int lqf in newAwards)
-                foreach (var award in HideoutUnlockCatalog.AwardsForLeagueFlag(lqf))
-                    if ((sent ??= []).Add(award.Row))
-                        await Send(player, InstanceProtocol.AwardDisplay(award.Row),
-                            $"0x01d5 award display: {award.Id} (row {award.Row}, LQF {lqf})");
-        }
+        var newlyUnlocked = new List<int>();
+        if (!hadSlot5 && hasSlot5) newlyUnlocked.Add(Quests.League.Unlocked5thMapDeviceSlot);
+        if (!hadSlot6 && hasSlot6) newlyUnlocked.Add(Quests.League.Unlocked6thMapDeviceSlot);
+        if (!hadTree2 && hasTree2) newlyUnlocked.Add(TreeFlags[1].Unlocked);
+        if (!hadTree3 && hasTree3) newlyUnlocked.Add(TreeFlags[2].Unlocked);
+        if (newlyUnlocked.Count > 0 && !HardcoreProgressBlocked(player))
+            await global::Game.SetLeagueQuestFlags(player, newlyUnlocked);
+        else
+            await global::Game.SendWorldRecord(player, player.Id,
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
     }
 
     public sealed record AtlasSkillBook(string ItemId, int LeagueFlag, string? GrantFlag, int PassivePoints, int RespecPoints);

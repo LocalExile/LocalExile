@@ -61,13 +61,38 @@ public sealed class IncursionEncounter
 
     public static string? ReadTemplePlanForOwner(string ownerCharacter, string? league)
     {
-        if (CharacterSaves.AccountOf(ownerCharacter) is { Length: > 0 } account)
+        if (Saves.IsOpen && CharacterSaves.AccountOf(ownerCharacter) is { Length: > 0 } account)
         {
-            string l = !string.IsNullOrEmpty(league) ? league : CharacterSaves.LookupCharacter(ownerCharacter)?.League ?? "";
+            string l = CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague
+                ? ownerLeague
+                : league ?? "";
             if (l.Length > 0 && AccountStash.For(AccountStash.Key(account, l), Program.Items).ModuleData(TempleKey) is { } accPlan)
                 return accPlan;
         }
-        return CharacterSaves.ModuleData(ownerCharacter, TempleKey);
+        return ReadBestLegacyTemplePlan(ownerCharacter, league);
+    }
+
+    /// <summary>Returns the highest-progress legacy per-character temple plan across all characters on the same
+    /// account and league (falling back to <paramref name="ownerCharacter"/> alone when saves are closed).</summary>
+    internal static string? ReadBestLegacyTemplePlan(string ownerCharacter, string? league)
+    {
+        string? own = CharacterSaves.ModuleData(ownerCharacter, TempleKey);
+        if (!Saves.IsOpen || CharacterSaves.AccountOf(ownerCharacter) is not { Length: > 0 } account)
+            return own;
+        string targetLeague = CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ol ? ol : league ?? "";
+        if (targetLeague.Length == 0) return own;
+        var store = new GameServer.Storage.SqliteAccountStore(Saves.Db);
+        if (store.FindAccount(account) is not { } acc) return own;
+        string? bestJson = own;
+        int bestDone = IncursionTemple.FromJson(own)?.Done ?? -1;
+        foreach (var ch in store.CharactersOf(acc.Id))
+        {
+            if (!string.Equals(ch.League, targetLeague, StringComparison.OrdinalIgnoreCase)) continue;
+            if (CharacterSaves.ModuleData(ch.Name, TempleKey) is not { } json) continue;
+            int done = IncursionTemple.FromJson(json)?.Done ?? -1;
+            if (done > bestDone) { bestDone = done; bestJson = json; }
+        }
+        return bestJson;
     }
     const string FleshMerchant = "Metadata/Monsters/VaalWraith/VaalWraithChampionTreasurer";
     const string PassageStone = "Metadata/Items/Incursion/IncursionKey";
@@ -947,7 +972,7 @@ public sealed class IncursionEncounter
         var world = WorldOf(player);
         var saves = world.AccountData;
         if (saves.Get(TempleKey) is { } saved) return saved;
-        if (world.CharacterData.Get(TempleKey) is { } legacy)
+        if (ReadBestLegacyTemplePlan(CharacterName(player), player.Character.League) is { } legacy)
         {
             if (saves.Change(TempleKey, old => old is null ? legacy : null)) return legacy;
             if (saves.Get(TempleKey) is { } racedLegacy) return racedLegacy;
@@ -1367,10 +1392,12 @@ public sealed class IncursionEncounter
         var killed = run.KilledArchitects;
         ApplyRoom(owner, run, temple, pick, killed, run.Used);
         string updated = temple.ToJson();
+        // Snapshot any legacy CharacterData plan BEFORE entering AccountData.Change (avoids nested SQLite read under stash lock).
+        string? ownerLegacy = WorldOf(owner).CharacterData.Get(TempleKey);
         var saves = WorldOf(owner).AccountData;
-        if (!saves.Change(TempleKey, old => (old ?? WorldOf(owner).CharacterData.Get(TempleKey)) == live.InitialPlan ? updated : null))
+        if (!saves.Change(TempleKey, old => (old ?? ownerLegacy) == live.InitialPlan ? updated : null))
         {
-            live.Temple = IncursionTemple.FromJson(saves.Get(TempleKey) ?? WorldOf(owner).CharacterData.Get(TempleKey)) ?? temple;
+            live.Temple = IncursionTemple.FromJson(saves.Get(TempleKey) ?? ownerLegacy) ?? temple;
             await Abandon(player, live);
             await PlayerOf(owner).Tell("Incursion: your temple changed during the encounter. Your current plan was kept.");
             return;

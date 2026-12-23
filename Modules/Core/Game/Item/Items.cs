@@ -2352,11 +2352,12 @@ public static partial class Game
             await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
         else if (type.Name == RegretBook)
         {
-            int bookRefunds = QuestStaticRewards.BookPoints(2);
+            // Matches the literal 2 refund points credited above (ClientStrings ItemFunction2RespecPoints).
+            const int bookRefunds = 2;
             await Send(player, InstanceProtocol.GameMessage(
                     InstanceProtocol.GameMessageSource.BackendError,
-                    bookRefunds == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
-                    numericArgs: bookRefunds == 1 ? null : [(0, bookRefunds)]),
+                    InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                    numericArgs: [(0, bookRefunds)]),
                 $"0x0018 {type.Name}: +{bookRefunds} respec point(s)");
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");

@@ -54,11 +54,17 @@ public static partial class Game
             placements = [.. placements.Select(p => p with { X = player.Layout.SpawnX + p.X, Y = player.Layout.SpawnY + p.Y })];
         var quests = QuestsOf(player);
         AccountStash? hideoutOwnerStash = null;
-        if (furniture is not null)
+        HashSet<string>? ownerQuestFlags = null;
+        bool inOwnHideout = OwnHideout(player);
+        if (furniture is not null && Saves.IsOpen)
         {
-            hideoutOwnerStash = !OwnHideout(player) && HideoutAccount(player, instanceOwner: true) is { } ownerAccount
-                ? AccountStash.For(AccountStash.Key(ownerAccount, player.Character.League), ItemsFor(player))
-                : PersonalStashOf(player);
+            if (inOwnHideout)
+                hideoutOwnerStash = PersonalStashOf(player);
+            else if (HideoutOwnerIdentity(player) is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague, CharacterName: var ownerChar })
+            {
+                hideoutOwnerStash = AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), ItemsFor(player));
+                ownerQuestFlags = CharacterSaves.Load(ownerChar)?.QuestFlags?.ToHashSet(StringComparer.Ordinal);
+            }
         }
         foreach (var p in placements)
         {
@@ -68,17 +74,20 @@ public static partial class Game
             if (p.RequiresInvite && !invited) continue;
             if (p.RequiredLeagueFlag is int reqLqf && !invited)
             {
-                bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
+                bool hasFlag = hideoutOwnerStash is not null && !inOwnHideout
                     ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
                     : player.Character.HasLeagueQuestFlag(reqLqf);
                 if (!hasFlag) continue;
             }
             if (p.RequiredQuestFlag is int reqQf && !invited && hideoutOwnerStash is not null)
             {
-                // Helena (QF 242 a2q6-RescuedHelena): always shown once the account owns a hideout as well.
-                bool hasQf = Quests.Names([reqQf]).Any(f => ClientHasQuestFlag(player, f))
-                    || (OwnHideout(player) && player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout))
-                    || (!OwnHideout(player) && hideoutOwnerStash.LeagueQuestFlags.Contains(Quests.League.HaveHideout));
+                // Helena (QF 242 a2q6-RescuedHelena): always shown once the account/league owns a hideout as well.
+                bool hasOwnerHaveHideout = inOwnHideout
+                    ? player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout)
+                    : hideoutOwnerStash.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+                bool hasQf = hasOwnerHaveHideout || (inOwnHideout
+                    ? Quests.Rows(player.Character.QuestFlagsSnapshot()).Contains(reqQf)
+                    : ownerQuestFlags is not null && Quests.Rows(ownerQuestFlags).Contains(reqQf));
                 if (!hasQf) continue;
             }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }

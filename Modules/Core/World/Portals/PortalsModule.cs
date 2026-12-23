@@ -53,6 +53,12 @@ public sealed class PortalsModule : IModule
             kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
         // A portal does not outlive its owner (ForgetPortals).
         GameEvents.CharacterAtRest.Add(module.Manifest.Id, ForgetPortals);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
+        {
+            ClearMapDeviceWindow(player);
+            return Task.CompletedTask;
+        });
+        module.Lifetime.Own(new MapDeviceCleanup());
         foreach (var run in MapDevice.ActivePortalTimers()) _ = RunMapPortalTimer(run, module);
         GameEvents.ClientReady.Add(module.Manifest.Id, player =>
         {
@@ -62,9 +68,12 @@ public sealed class PortalsModule : IModule
             return Task.CompletedTask;
         });
         GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) =>
-            MapDevice.ForInstance(player) is { PortalsCloseOnDeath: true } run
+        {
+            ClearMapDeviceWindow(player);
+            return MapDevice.ForInstance(player) is { PortalsCloseOnDeath: true } run
                 ? ExpireMapPortals(run, onDeath: true)
-                : Task.CompletedTask);
+                : Task.CompletedTask;
+        });
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
         {
             if (PlayerInventories.Row(place.InventoryId) != PlayerInventories.MapDevice)
@@ -257,5 +266,10 @@ public sealed class PortalsModule : IModule
                     new InstanceMapDevice.Move(click.ItemId, click.Flags, click.IntoDevice, 0, 0));
                 return true;
             });
+    }
+
+    sealed class MapDeviceCleanup : IDisposable
+    {
+        public void Dispose() => ClearMapDeviceTransientState();
     }
 }

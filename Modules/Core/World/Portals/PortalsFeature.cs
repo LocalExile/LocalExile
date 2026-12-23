@@ -648,11 +648,11 @@ static class PortalsFeature
         }
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
-        MapDeviceOpeningPlayers.AddOrUpdate(player, new object());
-        await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening on");
         MapDevice.OpenMap open;
+        MapDeviceOpeningPlayers.AddOrUpdate(player, new object());
         try
         {
+            await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening on");
             var activation = MapDevice.ActivateTracked(CharacterName(player), area,
                 opening.Mods, opening.ItemRow,
                 // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
@@ -773,7 +773,7 @@ static class PortalsFeature
         state.Area = player.Area;
         state.DeviceId = deviceId;
         state.Instance = player.InstanceNumber;
-        _ = global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceCurrentlyInteractedWith on");
+        SendMapDeviceFlagsSafe(player, "0x02bc MapDeviceCurrentlyInteractedWith on");
     }
 
     internal static void ClearMapDeviceWindow(Player player)
@@ -785,7 +785,22 @@ static class PortalsFeature
             player.ModuleWindowAnchor = null;
         }
         if (had && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-            _ = global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceCurrentlyInteractedWith off");
+            SendMapDeviceFlagsSafe(player, "0x02bc MapDeviceCurrentlyInteractedWith off");
+    }
+
+    internal static void ClearMapDeviceTransientState()
+    {
+        MapDeviceWindows.Clear();
+        MapDeviceOpeningPlayers.Clear();
+    }
+
+    static void SendMapDeviceFlagsSafe(Player player, string log)
+    {
+        _ = global::Game.SendPlayerQuestFlags(player, log).ContinueWith(t =>
+        {
+            if (t.Exception?.InnerException is { } ex and not (IOException or ObjectDisposedException or SocketException))
+                Console.WriteLine($"[gateway] {player.Connection.Remote} {log} failed: {ex.Message}");
+        }, TaskScheduler.Default);
     }
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object> MapDeviceOpeningPlayers = new();
@@ -793,7 +808,8 @@ static class PortalsFeature
     internal static IReadOnlyList<string> TransientMapDeviceFlags(Player player)
     {
         List<string>? flags = null;
-        if (MapDeviceWindows.TryGetValue(player, out var state)
+        if (player.ModuleWindow == MapDeviceWindowOwner
+            && MapDeviceWindows.TryGetValue(player, out var state)
             && ReferenceEquals(state.Area, player.Area)
             && state.Instance == player.InstanceNumber)
             (flags ??= []).Add("MapDeviceCurrentlyInteractedWith");

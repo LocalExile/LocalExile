@@ -73,11 +73,74 @@ public static partial class Game
 
     static string? HideoutAccount(Player player, bool instanceOwner)
     {
+        if (instanceOwner && IsGuildHideoutInstance(player)) return null;
         string character = instanceOwner ? player.InstanceOwner ?? CharacterName(player) : CharacterName(player);
         if (string.Equals(character, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return player.Character.Account;
         var store = new SqliteAccountStore(Saves.Db);
         return store.FindCharacter(character) is { } owner ? store.GetAccount(owner.AccountId)?.Name : null;
     }
+
+    /// <summary>Resolves the personal hideout owner's account, league, and character name for the current instance.
+    /// Returns null for guild hideouts or when saves are closed. Never uses the visitor's league.</summary>
+    public static (string Account, string League, string CharacterName)? HideoutOwnerIdentity(Player player)
+    {
+        if (IsGuildHideoutInstance(player) || !Saves.IsOpen) return null;
+        if (OwnHideout(player))
+            return player.Character.Account is { Length: > 0 } ownAcc
+                ? (ownAcc, player.Character.League ?? "", CharacterName(player))
+                : null;
+        if (player.InstanceOwner is not { Length: > 0 } ownerChar) return null;
+        var summary = CharacterSaves.LookupCharacter(ownerChar);
+        var store = new SqliteAccountStore(Saves.Db);
+        if (store.FindCharacter(ownerChar) is not { } owner || store.GetAccount(owner.AccountId) is not { } acc)
+            return null;
+        string league = summary?.League is { Length: > 0 } l ? l : "";
+        return (acc.Name, league, ownerChar);
+    }
+
+    sealed class AreaHideoutProjections
+    {
+        public GameArea? Area;
+        public ulong Instance;
+        public bool GuestOwnerHasFaustus;
+        public bool HasClaimableHideout;
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, AreaHideoutProjections> HideoutProjectionCache = new();
+
+    /// <summary>Refreshes the cached per-instance hideout projection flags read by <see cref="PlayerQuestFlags"/> so
+    /// the pure projection never performs SQLite or JSON I/O inside the cipher gate or combat lock.</summary>
+    public static void RefreshAreaHideoutProjections(Player player)
+    {
+        bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+        bool inOwnHideout = OwnHideout(player);
+        bool guestOwnerHasFaustus = false;
+        if (inHideout && !inOwnHideout && HideoutOwnerIdentity(player) is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
+        {
+            guestOwnerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague), ItemsFor(player))
+                .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
+        }
+        bool hasClaimable = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id) is { } claimable
+            && Saves.IsOpen
+            && AccountUnlockedHideouts(player).Contains(claimable.AreaId);
+        var state = HideoutProjectionCache.GetValue(player, _ => new AreaHideoutProjections());
+        state.Area = player.Area;
+        state.Instance = player.InstanceNumber;
+        state.GuestOwnerHasFaustus = guestOwnerHasFaustus;
+        state.HasClaimableHideout = hasClaimable;
+    }
+
+    static bool CachedGuestOwnerHasFaustus(Player player) =>
+        HideoutProjectionCache.TryGetValue(player, out var state)
+        && ReferenceEquals(state.Area, player.Area)
+        && state.Instance == player.InstanceNumber
+        && state.GuestOwnerHasFaustus;
+
+    static bool CachedHasClaimableHideout(Player player) =>
+        HideoutProjectionCache.TryGetValue(player, out var state)
+        && ReferenceEquals(state.Area, player.Area)
+        && state.Instance == player.InstanceNumber
+        && state.HasClaimableHideout;
 
     static AccountHideoutProfile FromLegacyHideout(string character, CharacterSaves.Save save, string? area = null)
     {
@@ -222,6 +285,16 @@ public static partial class Game
             added = true;
             return p with { UnlockedAreas = list };
         });
+        if (added)
+        {
+            string account = player.Character.Account;
+            foreach (var peer in InGame.Keys)
+                if (!peer.Closed && !peer.LeavingArea
+                    && string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
+                    && HideoutCatalog.ClaimForSpawnArea(peer.Layout.Id) is { } claimable
+                    && string.Equals(claimable.AreaId, areaId, StringComparison.OrdinalIgnoreCase))
+                    RefreshAreaHideoutProjections(peer);
+        }
         return added;
     }
 

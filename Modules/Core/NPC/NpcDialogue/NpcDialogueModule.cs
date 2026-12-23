@@ -71,12 +71,7 @@ public sealed class NpcDialogueModule : IModule
                 string npcName = npc?.Npc.Name is { Length: > 0 } n ? n : talk.Npc;
                 var target = NpcCatalog.HideoutInviteTarget(npcId);
                 string hideoutId = target?.HideoutNpcId ?? npcId;
-                if (!string.IsNullOrEmpty(hideoutId))
-                    PersonalStashOf(talk.Player).InviteHideoutNpc(hideoutId);
-                if (target?.LeagueFlag is int flag && !talk.Player.Character.LeagueQuestFlags.Contains(flag))
-                    await global::Game.SetLeagueQuestFlags(talk.Player, [flag]);
-                else
-                    await global::Game.SendHideoutUnlocks(talk.Player, $"0x02bc hideout unlocks after inviting {hideoutId}");
+                await global::Game.InviteHideoutNpcAsync(talk.Player, hideoutId, target?.LeagueFlag);
                 await talk.ModPlayer.Send(InstanceChat.ChatLine($"{npcName} has been invited to your Hideout."),
                     $"0x0017 {npcName} invited to hideout");
                 if (talk.HasText)

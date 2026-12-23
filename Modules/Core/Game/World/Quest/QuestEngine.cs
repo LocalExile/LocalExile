@@ -248,16 +248,17 @@ public static partial class Game
             await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
             if (type.Id.StartsWith("Metadata/Items/QuestItems/SkillBooks/", StringComparison.OrdinalIgnoreCase))
                 await SendSkillBookUseEffect(player);
-            await SetQuestFlagsHeld(player, [flags.Use!]);
+            var committed = await SetQuestFlagsHeld(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
-            if (QuestStaticRewards.Default.Find(flags.Use!) is { } reward)
+            if (committed is not null && committed.Changed.Contains(flags.Use!) && QuestStaticRewards.Default.Find(flags.Use!) is { } reward)
             {
-                if (reward.PassivePoints > 0)
+                int passivePoints = QuestStaticRewards.BookPoints(reward.PassivePoints);
+                if (passivePoints > 0)
                     await Send(player, InstanceProtocol.GameMessage(
                             InstanceProtocol.GameMessageSource.BackendError,
-                            reward.PassivePoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
-                            numericArgs: reward.PassivePoints == 1 ? null : [(0, reward.PassivePoints)]),
-                        $"0x0018 {type.Name}: +{reward.PassivePoints} passive point(s)");
+                            passivePoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
+                            numericArgs: passivePoints == 1 ? null : [(0, passivePoints)]),
+                        $"0x0018 {type.Name}: +{passivePoints} passive point(s)");
                 if (reward.RefundPoints > 0)
                     await Send(player, InstanceProtocol.GameMessage(
                             InstanceProtocol.GameMessageSource.BackendError,

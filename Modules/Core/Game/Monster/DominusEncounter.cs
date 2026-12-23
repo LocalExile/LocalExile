@@ -552,7 +552,9 @@ public static partial class DominusEncounter
                 }
                 CageId = player.TakeObjectId();
             }
-            bool opened = ClientHasQuestFlag(player, ScionUnlockedFlag);
+            // Retail 3.29 projects ScionUnlocked unconditionally onto every character's Player +0x1b8 flags, so match
+            // the client's projected cage state here using the character's saved flag only if opening the cage itself.
+            bool opened = true;
             var model = QuestObjectTypes.Find(ScionCageType)?.AnimatedModel ?? BirdcageModel;
             var blob = new QuestObject(CageAt.X, CageAt.Y, info.Components, Rotation: cageRotation, Model: model, TransitionState: (byte)(opened ? 2 : 1)).Blob();
             var previousView = Program.ViewOf.Value;
@@ -570,7 +572,7 @@ public static partial class DominusEncounter
         public async Task OpenScionCage(Player player)
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
-                || ClientHasQuestFlag(player, ScionUnlockedFlag)) return;
+                || player.Character.HasQuestFlag(ScionUnlockedFlag)) return;
             await SetQuestFlags(player, [ScionUnlockedFlag]);
             UnlockAccountScion(player);
             var previousView = Program.ViewOf.Value;

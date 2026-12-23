@@ -85,20 +85,6 @@ public static class CommandsFeature
                 InstanceProtocol.BackendErrorId.MonstersRemainingMoreThan50), "0x0018 more than 50 monsters remain");
     }
 
-    public static string DescribeRemaining(Player player)
-    {
-        if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
-            return "0 monsters remain.";
-        int count = LivingMonstersLocked(player);
-        return count switch
-        {
-            <= 0 => "0 monsters remain.",
-            1 => "1 monster remains.",
-            <= 50 => $"{count} monsters remain.",
-            _ => "More than 50 monsters remain.",
-        };
-    }
-
     internal static string DescribeAge(Player player)
     {
         var summary = CharacterSaves.LookupCharacter(CharacterName(player));

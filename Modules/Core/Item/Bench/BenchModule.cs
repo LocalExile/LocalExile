@@ -214,7 +214,6 @@ static class BenchFeature
         public required uint Id;
         public required int RecipeId;
         public required string ObjectType;
-        public required string Description;
         public required int X;
         public required int Y;
         public required int Reach;
@@ -307,7 +306,9 @@ static class BenchFeature
                 lock (player.Character.LeagueQuestFlags)
                     unlocked = player.Character.LeagueQuestFlags.Contains(entry.RecipeId);
                 int reach = Math.Max(3, info.Size);
-                int minimapIconIndex = info.Components.ToList().IndexOf("MinimapIcon");
+                int minimapIconIndex = -1;
+                for (int ci = 0; ci < info.Components.Count; ci++)
+                    if (info.Components[ci] == "MinimapIcon") { minimapIconIndex = ci; break; }
                 var (x, y, rotation) = ResolvePlaquePlacement(layout, reachable, isTown, i, entry.ObjectType, reach, authored, usedAuthored);
 
                 uint id = player.TakeObjectId();
@@ -329,7 +330,6 @@ static class BenchFeature
                     Id = id,
                     RecipeId = entry.RecipeId,
                     ObjectType = entry.ObjectType,
-                    Description = entry.Description,
                     X = x,
                     Y = y,
                     Reach = reach,
@@ -414,6 +414,7 @@ static class BenchFeature
                     $"0x0018 crafting recipe {plaque.RecipeId} already unlocked");
                 return true;
             }
+            if (HardcoreProgressBlocked(player)) return true;
             plaque.Unlocked = true;
             if (plaque.MinimapIconIndex >= 0)
                 await SendWorldRecord(player, plaque.Id, InstanceEntities.HideMinimapIcon(plaque.Id, (byte)plaque.MinimapIconIndex),

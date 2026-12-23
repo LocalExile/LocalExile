@@ -99,8 +99,10 @@ static class TempleRun
             return;
         }
 
+        // Snapshot legacy CharacterData before AccountData.Change to avoid nested SQLite read under stash lock.
+        string? legacyPlan = world.CharacterData.Get(IncursionEncounter.TempleKey);
         bool Reset() => world.AccountData.Change(IncursionEncounter.TempleKey,
-            old => (old ?? world.CharacterData.Get(IncursionEncounter.TempleKey)) == saved ? next.ToJson() : null);
+            old => (old ?? legacyPlan) == saved ? next.ToJson() : null);
         if (!itemise)
         {
             var content = new Dictionary<string, string> { [ContentKey] = JsonSerializer.Serialize(data) };

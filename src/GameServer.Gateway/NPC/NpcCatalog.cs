@@ -660,19 +660,39 @@ public sealed class NpcCatalog
         new("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", 263, 358, 4.0f) { RequiresInvite = true },
         new("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", 256, 365, 4.0f) { RequiresInvite = true },
         new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiredLeagueFlag = 608 },
-        // Ailith (NPCs.dat row 775): HideoutNPCs[16] uses sentinel LQF 1, so she appears once invited.
+        // Ailith (NPCs.dat row 775): HideoutNPCs[16] uses NEVER_SET sentinel LQF 1, so she appears once invited.
         new("Metadata/NPC/League/Chayula/ChayulaFarmerHideout", 256, 351, 4.0f) { RequiresInvite = true },
     ];
 
+    static readonly Lock HideoutLock = new();
     static Placement[]? _hideoutResolved;
-    static Placement[] Hideout => _hideoutResolved ??= [.. HideoutLayout.Select(ResolveHideoutPlacement)];
+    static int _hideoutGeneration = -1;
+    static Placement[] Hideout
+    {
+        get
+        {
+            int gen = HideoutUnlockCatalog.Generation;
+            var cached = Volatile.Read(ref _hideoutResolved);
+            if (cached is not null && Volatile.Read(ref _hideoutGeneration) == gen) return cached;
+            lock (HideoutLock)
+            {
+                gen = HideoutUnlockCatalog.Generation;
+                if (_hideoutResolved is null || _hideoutGeneration != gen)
+                {
+                    _hideoutResolved = [.. HideoutLayout.Select(ResolveHideoutPlacement)];
+                    _hideoutGeneration = gen;
+                }
+                return _hideoutResolved;
+            }
+        }
+    }
 
     static Placement ResolveHideoutPlacement(Placement p)
     {
         if (HideoutUnlockCatalog.HideoutNpcByHideoutId(p.Id) is not { } unlock) return p;
         return p with
         {
-            RequiredLeagueFlag = unlock.LeagueFlag ?? (unlock.QuestFlagRow is not null || p.RequiresInvite ? null : p.RequiredLeagueFlag),
+            RequiredLeagueFlag = unlock.LeagueFlag,
             RequiredQuestFlag = unlock.QuestFlagRow,
             RequiresInvite = unlock.LeagueFlag is null && unlock.QuestFlagRow is null,
         };

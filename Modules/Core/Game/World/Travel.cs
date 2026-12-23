@@ -1217,19 +1217,11 @@ public static partial class Game
         else if (delveHub)
             own.Add(Quests.ThisIsMyHideout);
         // Project CanSeeFaustusInHideout (QF 3509) in hideouts when Faustus is unlocked so alts and guests can use async trade.
-        if (inHideout)
-        {
-            bool ownerHasFaustus = inOwnHideout
-                ? faustusUnlocked
-                : HideoutAccount(player, instanceOwner: true) is { } ownerAcc
-                    && Saves.IsOpen
-                    && AccountStash.For(AccountStash.Key(ownerAcc, player.Character.League), ItemsFor(player))
-                        .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
-            if (ownerHasFaustus) own.Add("CanSeeFaustusInHideout");
-        }
+        // Read cached per-instance booleans only: PlayerQuestFlags runs inside the cipher gate (atGate) and combat lock.
+        if (inHideout && (inOwnHideout ? faustusUnlocked : CachedGuestOwnerHasFaustus(player)))
+            own.Add("CanSeeFaustusInHideout");
         // Project HaveThisHideout (QF 2037) in areas whose discoverable hideout is already unlocked on this account.
-        if (HideoutCatalog.ClaimForSpawnArea(player.Layout.Id) is { } claimable
-            && AccountUnlockedHideouts(player).Contains(claimable.AreaId))
+        if (CachedHasClaimableHideout(player))
             own.Add("HaveThisHideout");
         if (!player.Character.Ssf && (inHideout || InTown(player)))
             own.Add("HideoutAsyncTradeEnabled");

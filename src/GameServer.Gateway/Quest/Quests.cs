@@ -898,7 +898,7 @@ public static partial class Quests
                 if (r.Index < 0 || r.Index > byte.MaxValue) continue;
                 if (r.IntOrNull("QuestFlagComplete") is not int flagRow || !flagNames.TryGetValue(flagRow, out string? flag)) continue;
                 byRow[(byte)r.Index] = flag;
-                // Retail 3.29 (and 3.30 20261217 Z01) AllTutorials skip sets all Tutorial.dat QuestFlagComplete flags,
+                // Retail 3.29 AllTutorials skip sets all Tutorial.dat QuestFlagComplete flags,
                 // including Help Panel ArticleRead* rows (23..76) and HidePopups (77).
                 if (seen.Add(flag))
                     allFlags.Add(flag);

@@ -30,7 +30,6 @@ public static class KaruiShoresIntro
     public const string QfJohanIntroTownSeen = "JohanIntroTownSeen";      // 3233
     public const string QfMetJohan = "Met-Johan";                         // 3271
     public const string QfMetFaustusVillage = "Met-FaustusVillage";       // 3274
-    public const string QfCanSeeFaustusInHideout = "CanSeeFaustusInHideout"; // 3509
 
     // LeagueQuestFlags IDs (1-based client IDs verified from NPCTalk & QuestStates 196/197)
     public const int LqfKingsmarchUnlocked = 608;          // VillageKingsmarchUnlocked
@@ -197,9 +196,6 @@ public static class KaruiShoresIntro
         await VillageTownService.SyncFullAsync(player);
     }
 
-    /// <summary>Johan's hideout spawn is driven by <c>HideoutNPCs.dat</c> (LQF 608) through <c>NpcCatalog</c> + <c>HideoutScene</c>.</summary>
-    public static Task OnHideoutReadyAsync(Player player) => Task.CompletedTask;
-
     /// <summary>Handles <c>InviteToHideout</c>, Johan/Faustus intro flags, and pre-open village state sync on NPC options.</summary>
     public static async Task<bool> OnNpcOptionAsync(NpcOption option)
     {
@@ -220,9 +216,8 @@ public static class KaruiShoresIntro
                     state.TutorialFlags |= VillageTutorialFlags.JohanInvitedToHideout;
                     VillageTownService.SaveLocked(state);
                 }
-                PersonalStashOf(player).InviteHideoutNpc(NpcJohanHideout);
+                await G.InviteHideoutNpcAsync(player, NpcJohanHideout, LqfKingsmarchUnlocked);
                 await G.SetQuestFlags(player, [QfMetJohan]);
-                await G.SetLeagueQuestFlags(player, [LqfKingsmarchUnlocked]);
                 await Program.Send(player, InstanceChat.ChatLine("Johan, the King's Hand has been invited to your Hideout."),
                     "0x0017 Johan invited to hideout");
                 if (option.HasText)
@@ -239,7 +234,7 @@ public static class KaruiShoresIntro
                     state.TutorialFlags |= VillageTutorialFlags.FaustusInvitedToHideout;
                     VillageTownService.SaveLocked(state);
                 }
-                PersonalStashOf(player).InviteHideoutNpc(NpcFaustusHideout);
+                await G.InviteHideoutNpcAsync(player, NpcFaustusHideout, LqfFaustusMet);
                 await G.SetQuestFlags(player, [QfMetFaustusVillage]);
                 await G.SetLeagueQuestFlags(player, [LqfFaustusMetInTown, LqfFaustusMet]);
                 await Program.Send(player, InstanceChat.ChatLine("Faustus has been invited to your Hideout."),
@@ -506,7 +501,6 @@ public static class TownSubsystem
         GameEvents.NpcUsesLeagueFlags.Add(id, KaruiShoresIntro.UsesNpcLeagueFlags);
         GameEvents.AreaGenerated.Add(id, KingsmarchHubWorld.OnAreaGeneratedAsync);
         GameEvents.PlayerEntered.Add(id, KaruiShoresIntro.OnPlayerEnteredAsync);
-        GameEvents.HideoutReady.Add(id, KaruiShoresIntro.OnHideoutReadyAsync);
         GameEvents.ObjectUse.Add(id, KingsmarchHubWorld.OnObjectUseAsync);
         GameEvents.NpcOption.Add(id, KaruiShoresIntro.OnNpcOptionAsync);
         GameEvents.NpcTalkScript.Add(id, KaruiShoresIntro.OnNpcTalkScriptAsync);

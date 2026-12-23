@@ -9,7 +9,7 @@ namespace GameServer.Modules.Blight;
 /// - Spawns wild Cassia beside the pump with <c>HasDialogue = true</c> and <c>InteractionFlags = 1</c> and registers her in
 ///   <c>player.Npcs</c> so players can talk to her to progress "Strange Growths" (Quest 122) and unlock Oil Anointing
 ///   (<c>QuestFlags 2058 CassiaOnAnointingOils</c>).
-/// - Spawns Hideout Cassia via <c>GameEvents.ClientReady</c> with Hideout Editor persistence once unlocked (LQF 372).
+/// - Hideout Cassia is spawned by <c>HideoutNPCs.dat</c> (LQF 372) through <c>NpcCatalog</c> + <c>HideoutScene</c>.
 /// - Plays her authentic <c>NPCTextAudio</c> voice lines (<c>0x01c7</c>) with a fresh packet buffer per party member.
 /// </summary>
 public static class BlightCassia
@@ -18,8 +18,6 @@ public static class BlightCassia
     public const string StartVoice = "BlightBuilderQuest";
     public const string VictoryVoice = "BlightBuilderQuestComplete";
     public const string FailureVoice = "BlightBuilderQuestFailed";
-
-    const string HideoutEditorKey = "npc:" + BlightTables.CassiaHideoutNpcId;
 
     /// <summary>Spawns talkable Sister Cassia beside the pump once per defence and registers her in each member's <c>Npcs</c>.</summary>
     public static async Task SpawnNearPump(Player player, Defence d, Func<Player, IReadOnlyList<Player>> membersOf)
@@ -72,27 +70,6 @@ public static class BlightCassia
     /// by <c>HideoutNPCs.dat</c> (LQF 372) through <c>NpcCatalog</c> + <c>HideoutScene</c>.</summary>
     public static Task SpawnInHideout(Player player) =>
         HideoutFurniture(player) is null ? Task.CompletedTask : SyncAnointingMigration(player);
-
-    static (int X, int Y) FindClearHideoutCell(Player player, (int X, int Y) anchor, List<(int X, int Y)> occupied)
-    {
-        bool IsClear(int px, int py)
-        {
-            if (px < 4 || py < 4) return false;
-            if (player.Layout.GridW > 0 && (px >= player.Layout.GridW - 4 || py >= player.Layout.GridH - 4)) return false;
-            if (player.Layout.Walkable?.Invoke(px, py) == false) return false;
-            foreach (var (ox, oy) in occupied)
-                if (Math.Abs(ox - px) < 9 && Math.Abs(oy - py) < 9) return false;
-            return true;
-        }
-        for (int r = 0; r <= 64; r += 2)
-            for (int dy = -r; dy <= r; dy += 2)
-                foreach (int dx in r == 0 ? new[] { 0 } : new[] { -r, r })
-                {
-                    if (IsClear(anchor.X + dx, anchor.Y + dy)) return (anchor.X + dx, anchor.Y + dy);
-                    if (IsClear(anchor.X + dy, anchor.Y + dx)) return (anchor.X + dy, anchor.Y + dx);
-                }
-        return player.Layout.Near(anchor);
-    }
 
     /// <summary>GameEvents.NpcTalk: syncs LeagueQuestFlag 372 for legacy saves that already unlocked Oil Anointing,
     /// while letting "Strange Growths" (<c>NPCTalk#2183</c>) set LQF 373 naturally via <c>NpcUsesLeagueFlags</c>.</summary>
