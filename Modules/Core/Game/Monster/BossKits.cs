@@ -1524,7 +1524,8 @@ public static class BossKits
             return queen;
         if (Game.DefiledExtractorSawblade.Handles(variety, effect))
             return Game.DefiledExtractorSawblade.Build(player, variety, level, attack);
-        if (variety.Row is 5312 or 5313 && effect == 6655 && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
+        if (((variety.Row is 5312 or 5313 && effect == 6655) || (variety.Row == 5318 && effect == 6660))
+            && catalog.Projectile("Metadata/Projectiles/MatriarchFireMortar1") is { } fireMortar)
         {
             int radius = catalog.ProjectileContactCells(fireMortar.Id) ?? 1;
             var matriarchMortar = new SkillCatalog.MonsterProjectileInfo(fireMortar.Id, fireMortar.Speed, true, radius)
@@ -1637,7 +1638,7 @@ public static class BossKits
         }
         if (effect == MercenaryAshenFissure)
             return attack;
-        if (effect == MercenaryTunnelslam)
+        if (effect is MercenaryTunnelslam or UtulaRemoteSlam)
             return attack with
             {
                 Range = TunnelslamReach,
@@ -2317,7 +2318,9 @@ public static class BossKits
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = shotInfo,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, shotInfo) };
         }
-        if (variety.Id == "Metadata/Monsters/BlacksmithGolem/BlacksmithGolemMap"
+        if (variety.Id is "Metadata/Monsters/BlacksmithGolem/BlacksmithGolem"
+                or "Metadata/Monsters/BlacksmithGolem/BlacksmithGolemStandalone"
+                or "Metadata/Monsters/BlacksmithGolem/BlacksmithGolemMap"
             && effectId is ("AnimatedThrownWeapon" or "MassAnimatedThrownWeapon")
             && catalog.Projectile("Metadata/Projectiles/SpectralThrowUtula") is { } thrownHammer)
         {
@@ -2328,6 +2331,22 @@ public static class BossKits
             };
             return attack with { Ranged = true, Range = Math.Max(attack.Range, 45), Projectile = volley,
                 ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, volley) };
+        }
+        if (effect == 6333 && catalog.Projectile("Metadata/Projectiles/UtulaFireball") is { } utulaMortar)
+        {
+            int count = Math.Max(1, Get(Stat.NumberOfProjectilesOverride));
+            int spread = Math.Max(0, Get(Stat.ProjectileSpreadRadius)) / 23;
+            int minRange = Math.Max(0, Get(Stat.ProjectileMinimumRange)) / 23;
+            var barrage = new SkillCatalog.MonsterProjectileInfo(utulaMortar.Id, utulaMortar.Speed, true,
+                catalog.ProjectileContactCells(utulaMortar.Id) ?? 1)
+            {
+                Count = count,
+                SpreadRadius = spread > 0 ? spread : 12,
+                MinimumRange = minRange,
+                AreaRadius = SkillArea.Radius(10, Get, spell: true),
+            };
+            return attack with { Ranged = true, Range = Math.Max(attack.Range, 50), Projectile = barrage,
+                ReleaseEffect = effect, Release = MonsterReleaseFor(player, variety, effect, level, barrage) };
         }
         if (groundSpec is { Type: "FireOfferingOfJudgement" or "ChaosOfferingOfJudgement" }
             && catalog.Projectile("Metadata/Projectiles/OfferingOfJudgementProjectile"
@@ -2600,6 +2619,7 @@ public static class BossKits
         // ground_tar_art_variation, base_movement_velocity_+% -80, base_skill_effect_duration 2000).
         "SlaveCatcherNetThrow" => new("Tar", Stat.GroundTarArtVariation, ActionClasses.GroundAt.ProjectileEnd),
         "FireElementalMeteor" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
+        "KaruiElderDropArrow" or "KaruiElderDropArrowBlink" => new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
         "OfferingOfJudgement" => new("FireOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),
         "OfferingOfJudgementChaos" or "OfferingOfJudgementChaosMercenary" =>
             new("ChaosOfferingOfJudgement", null, ActionClasses.GroundAt.ProjectileEnd),

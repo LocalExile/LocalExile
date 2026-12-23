@@ -24,6 +24,8 @@ public static partial class InnocenceEncounter
 
     const ushort CannotBeDamagedBuff = 350;  // cannot_be_damaged
     const ushort DivineBeamDebuff = 840;     // avarius_divine_beam_debuff
+    const ushort AvariusSpeakerNpc = 241;    // Metadata/NPC/Act5/Avarius
+    const ushort AvariusIntroAudio = 1446, AvariusTransitionAudio = 1447, AvariusDeathAudio = 1448;
 
     const ushort BeamDamage = 839;
     const string Art = "Metadata/Effects/Spells/monsters_effects/act5/Avarius_Casticus/";
@@ -132,6 +134,9 @@ public static partial class InnocenceEncounter
         readonly List<TimedEffect> effects = [];
         readonly uint[] dormantStatueIds = new uint[4];
         readonly (int X, int Y)?[] statuePlacements = new (int X, int Y)?[4];
+        readonly List<(int X, int Y)>[] meleeMarkers = new List<(int X, int Y)>[5];
+        readonly List<(int X, int Y)>[] rangedMarkers = new List<(int X, int Y)>[5];
+        readonly (int X, int Y)?[] bossMarkers = new (int X, int Y)?[2];
         readonly (int X, int Y)? cachedArenaMiddle;
         readonly HashSet<uint> adds = [];
         readonly HashSet<Player> barViewers = [];
@@ -140,7 +145,8 @@ public static partial class InnocenceEncounter
         (int X, int Y) arenaMiddle;
         SpawnedMonster? currentBoss;
         uint currentId;
-        bool statuesPlaced, cleaned, stopped;
+        bool statuesPlaced, cleaned, stopped, introAudioSent, transitionAudioSent, deathAudioSent;
+        int waveIndex;
         double summonsEnd, nextWave, entranceGraceUntil;
         DivineRay? activeBeam;
         readonly double[] statueEnds = new double[4];
@@ -154,6 +160,21 @@ public static partial class InnocenceEncounter
             if (spawners.Count < 4) spawners = placements.Of(DormantStatue);
             for (int i = 0; i < 4 && i < spawners.Count; i++)
                 statuePlacements[i] = (spawners[i].X, spawners[i].Y);
+            for (int w = 0; w < 5; w++)
+            {
+                int n = w + 1;
+                meleeMarkers[w] = [.. placements.Of($"Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker{n}").Select(p => (p.X, p.Y))];
+                rangedMarkers[w] = [.. placements.Of($"Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker{n}Ranged").Select(p => (p.X, p.Y))];
+            }
+            for (int b = 0; b < 2; b++)
+                bossMarkers[b] = placements.Of($"Metadata/Monsters/AvariusCasticus/AvariusTemplarMarker{b + 1}Boss").FirstOrDefault() is { } bm ? (bm.X, bm.Y) : null;
+        }
+
+        async Task EmitVoiceLine(Player runner, ushort line, string label)
+        {
+            foreach (var peer in ActivePlayers(runner))
+                await Send(peer, InstanceNpcs.TextAudio(currentId, AvariusSpeakerNpc, line),
+                    $"0x01c7 {label} (NPCTextAudio {line})");
         }
 
         public void StopAndClear(InstanceState instance)
@@ -290,6 +311,16 @@ public static partial class InnocenceEncounter
             var target = NearestLivingTarget(runner, pos, now, maxRange: 240, awakeId: bossId);
             if (target is null) return;
             if (!statuesPlaced) await EnsureDormantStatues(runner, bossId, boss.Level);
+            if (!divine && !introAudioSent)
+            {
+                introAudioSent = true;
+                await EmitVoiceLine(runner, AvariusIntroAudio, "AvariusIntro");
+            }
+            else if (divine && !transitionAudioSent)
+            {
+                transitionAudioSent = true;
+                await EmitVoiceLine(runner, AvariusTransitionAudio, "AvariusTransition");
+            }
             boss.Aggro = true;
             boss.Target = target;
             if (activeBeam is null && Act6To8Driver.CanAct(boss, now))
@@ -350,16 +381,31 @@ public static partial class InnocenceEncounter
             if (now < nextWave) return;
             nextWave = now + WaveSeconds;
             int skill = !divine ? SummonTemplars : phases.Completed == 0 ? SummonTemplars2 : SummonTemplars3;
+            int wave = waveIndex++;
+            int markerSet = wave % 5;
+            var meleeSpots = meleeMarkers[markerSet];
+            var rangedSpots = rangedMarkers[markerSet];
+            var bossSpot = divine ? bossMarkers[wave % 2] : null;
             var rng = AreaRng(runner);
             double angle = rng.NextDouble() * Math.Tau;
-            var aim = RingSpot(runner, arenaMiddle, angle, 24);
+            var aim = meleeSpots.Count > 0 ? meleeSpots[0] : RingSpot(runner, arenaMiddle, angle, 24);
             await Cast(runner, boss, skill, aim, WaveSeconds, now, $"{boss.Label} summons Templars (effect {skill})");
             boss.BusyUntil = summonsEnd;
-            for (int i = 0; i < 3; i++)
+            if (divine && bossSpot is { } guardSpot)
             {
-                var spot = i == 0 ? aim : RingSpot(runner, arenaMiddle, angle + i * Math.Tau / 3, 24);
+                await SpawnTimedEffect(runner, effects, guardSpot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
+                await SpawnAdd(runner, PrayerGuard, boss.Level, guardSpot, bossId, adds,
+                    rarity: MonsterRarity.Unique,
+                    ownedCurrent: () => !stopped && !cleaned && phases.Active);
+            }
+            int apostleCount = meleeSpots.Count > 0 || rangedSpots.Count > 0 ? Math.Min(3, meleeSpots.Count + rangedSpots.Count) : 3;
+            for (int i = 0; i < apostleCount; i++)
+            {
+                var spot = i < meleeSpots.Count ? meleeSpots[i]
+                    : (i - meleeSpots.Count) < rangedSpots.Count ? rangedSpots[i - meleeSpots.Count]
+                    : i == 0 ? aim : RingSpot(runner, arenaMiddle, angle + i * Math.Tau / 3, 24);
                 await SpawnTimedEffect(runner, effects, spot, Art + "p2_golden_templar/summon_in/summon_in.ao", now + 1.5);
-                bool guard = divine && i == 0;
+                bool guard = divine && bossSpot is null && i == 0;
                 await SpawnAdd(runner, guard ? PrayerGuard : LightborneApostle, boss.Level, spot, bossId, adds,
                     rarity: guard ? MonsterRarity.Unique : MonsterRarity.Normal,
                     ownedCurrent: () => !stopped && !cleaned && phases.Active);
@@ -509,6 +555,11 @@ public static partial class InnocenceEncounter
         async Task Cleanup(Player runner)
         {
             cleaned = true;
+            if (!deathAudioSent)
+            {
+                deathAudioSent = true;
+                await EmitVoiceLine(runner, AvariusDeathAudio, "AvariusDeath");
+            }
             await EndBeam(runner);
             CancelAttacks();
             if (currentBoss is { LifePhases.Active: true } boss)
