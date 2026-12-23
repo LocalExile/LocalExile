@@ -458,6 +458,7 @@ public static class DoedreSewers
             {
                 var projectile = new SkillCatalog.MonsterProjectileInfo(effect == Wand ? "Metadata/Projectiles/DoedreBloodBall" : "Metadata/Projectiles/DoedreWandStrike", 750, false, 2)
                     { Count = effect == Wand ? 3 : 1, SpreadRadians = Math.PI / 9 };
+                var party = new PartyShot();
                 foreach (var p in Present.Where(Awake))
                 {
                     var session = ProjectilesFor(p);
@@ -465,7 +466,7 @@ public static class DoedreSewers
                     session.Schedule(ProjectileRuntime.Time(now + attack.Seconds * (effect == Wand ? .4 : .5)),
                         () => !stopped && !draining && MonsterActionCurrent(p, id, boss, generation), () =>
                     {
-                        var use = MonsterProjectileUse(session, id, boss, attack with { Projectile = projectile }, projectile, generation, orderedAim: aim);
+                        var use = MonsterProjectileUse(session, id, boss, party.For(attack, p) with { Projectile = projectile }, projectile, generation, orderedAim: aim);
                         return use with { Profile = use.Profile with { Pierce = int.MaxValue,
                             ContactArea = effect == Burst ? new ProjectileAreaRecipe("Doedre bubble burst", 7, 5, 8) : null } };
                     });

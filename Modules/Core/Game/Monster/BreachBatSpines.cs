@@ -47,7 +47,7 @@ public static partial class Game
         int effect = midAir ? 12780 : 12779;
         int geometryRow = midAir ? 1210 : 1209;
         if (ClientTables.TableOrNull("GeometryAttack")?.Row(geometryRow) is not { } geometry) return;
-        var hit = BossKits.TriggeredHit(player, monster, variety, effect, shot.Attack.SkillId);
+        var hit = BossKits.TriggeredHit(player, monster, variety, effect, shot.Attack.SkillId) with { SharedShot = shot.Attack.SharedShot };
         double radius = geometry.Int("__col6") * monster.Effects.AreaScaleFactor;
         var instance = player.Instance;
         foreach (var target in instance.PlayersSnapshot)

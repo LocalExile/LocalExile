@@ -362,6 +362,7 @@ public static partial class Game
                 if (payload.Effect is MercenarySpectralThrowTrap or MercenarySpectralHelixTrap or MercenaryOrbitingBallTrap)
                 {
                     var trapArea = player.Area;
+                    var party = new PartyShot();
                     foreach (var peer in AreaPlayers(player))
                         if (ReferenceEquals(peer.Area, trapArea) && !peer.Closed && !peer.LeavingArea
                             && peer.PendingTransfer is null && !peer.Paused && !peer.Immune && peer.PlayerLife > 0
@@ -369,7 +370,7 @@ public static partial class Game
                             LaunchDetachedMonsterProjectile(peer, trap.Owner, trap.Monster, payload, projectile,
                                 trap.At, () => ReferenceEquals(peer.Area, trapArea)
                                     && ReferenceEquals(trapArea.Monsters.GetValueOrDefault(trap.Owner), trap.Monster)
-                                    && trap.Monster.Hostile, sequence, 0, aim);
+                                    && trap.Monster.Hostile, sequence, 0, aim, party);
                 }
                 else
                     LaunchDetachedMonsterProjectile(target, trap.Owner, trap.Monster, payload, projectile,

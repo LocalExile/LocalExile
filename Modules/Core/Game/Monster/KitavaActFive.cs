@@ -770,9 +770,10 @@ static class KitavaActFive
                     var origin = ModelCell(hand.X, hand.Y);
                     var to = MonsterCombos.ComboMortarTarget((anchor.X, anchor.Y), origin, aim, 0, projectile.SpreadRadius, seq, id, index++);
                     var rock = attack with { Release = new(clip.Animation, release, hand, false) };
+                    var party = new PartyShot();
                     foreach (var p in Present.Where(Awake))
-                        LaunchMonsterProjectile(p, id, body, rock, shot, generation, to, now + attack.Seconds * release,
-                            seq, releasedFrom: origin, hideVisual: p != c);
+                        LaunchPartyMonsterProjectile(p, id, body, rock, shot, generation, to, now + attack.Seconds * release,
+                            seq, releasedFrom: origin, hideVisual: p != c, party: party);
                 }
                 return;
             }

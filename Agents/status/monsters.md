@@ -665,6 +665,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   reachable from the arrival; barrels, pots and urns break when a projectile lands or a swing reaches them.
   Code: `BrineKing.cs`, `CampaignBossHelpers.cs`, `MapStrongboxes.cs`, `EssenceEncased.cs`, `MonsterPacks.cs`,
   `CampaignChests.cs`.
+- A shared monster shot hits a Dark Effigy or observed ally as in solo play. Docs: [11](../docs/protocol/11-skills.md).
 
 ## Not working yet
 

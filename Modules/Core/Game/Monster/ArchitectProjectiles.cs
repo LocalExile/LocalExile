@@ -104,6 +104,7 @@ internal static class ArchitectProjectiles
             .Where(p => Current(p) && InWakeZone(from, p.Walk.Position(AreaTime(p)))).ToArray();
         ProjectileSession? visible = null;
         ObjectProjectileOffense[]? paths = null;
+        var party = new PartyShot();
         foreach (var peer in peers)
         {
             var session = ProjectilesFor(peer);
@@ -111,7 +112,7 @@ internal static class ArchitectProjectiles
             session.Schedule(session.Runtime.Now, () => Current(peer), () =>
             {
                 if (visible?.Active != true) visible = session;
-                var use = MonsterProjectileUse(session, id, monster, attack, shot, action, orderedAim: aim,
+                var use = MonsterProjectileUse(session, id, monster, party.For(attack, peer), shot, action, orderedAim: aim,
                     sequence: sequence, releasedFrom: origin, hideVisual: visible != session);
                 if (shape is not null) use = shape(use);
                 if (peers.Length == 1 || use.Profile is not { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
@@ -132,7 +133,7 @@ internal static class ArchitectProjectiles
         {
             var player = session.Player;
             if (contact.Target.Id != player.Id || contact.Projectile.Use.TargetPierce?.Invoke(contact.Target) == true)
-                return HostileHit(session, contact, shot);
+                return HostileHit(session, contact, CopyFor(shot, player));
             if (InGracePeriod(player)) return ProjectileHitResult.Miss;
             if (earliest is null || contact.At < earliest.At || contact.At == earliest.At && player.Id < earliest.Target.Id)
             {
@@ -140,7 +141,7 @@ internal static class ArchitectProjectiles
                 long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
                 session.ScheduleContact(afterFrame, () => ReferenceEquals(earliest, contact), () =>
                 {
-                    HostileHit(session, contact, shot);
+                    HostileHit(session, contact, CopyFor(shot, player));
                     if (visible != session && visible.Active)
                         visible.ScheduleContact(visible.Runtime.Now, () => true, () =>
                             visible.Runtime.Discard(u => ReferenceEquals(u.Payload, contact.Projectile.Use.Payload)));
