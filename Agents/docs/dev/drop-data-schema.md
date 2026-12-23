@@ -158,7 +158,7 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   party tooltip lists (`PartyModifierInfoHoverLootNoArgs`: armour, jewellery,
   currency, gold, gems, uniques; weapons, flasks, jewels, cards, scarabs and the
   rest drop at the solo rate); +100% currency and gold, 3.26.0 patch notes, never
-  for `IgnoreQuantBonus` items (Cartographer's Chisel, Orb of Horizons);
+  for `IgnoreQuantBonus` items (Orb of Horizons);
   +50% uniques per extra player in total, from the poewiki Partying table's quantity × rarity equivalents;
   a mercenary is not a party member, 3.29.0 patch notes; never maps,
   Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR
