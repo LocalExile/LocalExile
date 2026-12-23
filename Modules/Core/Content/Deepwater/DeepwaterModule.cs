@@ -283,6 +283,7 @@ public sealed partial class DeepwaterModule : IModule
                 enterState.CoastLookupUntil = enterState.CoastValerie == 0 && modPlayer.AreaId == Coast ? AreaTime(player) + 10 : 0;
                 await SpawnDeck(module, player);
                 await StartRun(module, player);
+                await DeepwaterAltars.Restore(module, player);
                 await DeepwaterFairgraves.Enter(module, player);
                 // The Coral Nest, Cursed Treasure and Brinerot Plunder rooms of an ordinary area.
                 string area = PlayerOf(player).AreaId;
@@ -380,7 +381,6 @@ public sealed partial class DeepwaterModule : IModule
         {
             _light.Forget(player);
             DeepwaterBuffs.Forget(player);
-            DeepwaterAltars.Forget(player);
             DeepwaterUpgrades.ForgetAdrenaline(player);
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
@@ -397,8 +397,13 @@ public sealed partial class DeepwaterModule : IModule
                     && transfer.Area == player.Layout.Hash
                     && (transfer.Instance == player.InstanceNumber || transfer.Instance == 0);
             // Same-instance reloads (e.g. choosing a Bloodline) keep their controller and pending lanterns.
-            if (state.SameInstanceReload && player.LeavingArea) return;
+            if (state.SameInstanceReload && player.LeavingArea)
+            {
+                DeepwaterAltars.Carry(player);
+                return;
+            }
             state.SameInstanceReload = false;
+            DeepwaterAltars.Forget(player);
             if (RunOf(player) is { Phase: not DeepwaterRun.RunPhase.Ended }) await RunFailed(module, player, $"left ({reason})");
         });
         // Inventory 113 takes only Dredge items, through an open capsule window; a Dredge item goes nowhere else but the
