@@ -42,6 +42,7 @@ public static class BreachHiveblood
     {
         public int Balance { get; set; }
         public int LifetimeSpent { get; set; }
+        public bool AlmostFullWarned { get; set; }
     }
 
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -168,10 +169,22 @@ public static class BreachHiveblood
             int before = Math.Max(0, state.Balance);
             int next = Math.Min(cap, before + scaled);
             added = next - before;
-            hitCap = before < cap && before + scaled > cap;   // once, when this award reaches the cap
-            int threshold = (int)(cap * 0.9);
-            almostFull = !hitCap && before < threshold && next >= threshold;
-            if (added <= 0) return false;
+            hitCap = before < cap && before + scaled >= cap;   // once, when this award reaches the cap
+            int warnThreshold = (int)(cap * 0.9);
+            int resetThreshold = (int)(cap * 0.8);
+            bool stateDirty = false;
+            if (next < resetThreshold && state.AlmostFullWarned)
+            {
+                state.AlmostFullWarned = false;
+                stateDirty = true;
+            }
+            if (!hitCap && !state.AlmostFullWarned && next >= warnThreshold)
+            {
+                state.AlmostFullWarned = true;
+                almostFull = true;
+                stateDirty = true;
+            }
+            if (added <= 0 && !stateDirty) return false;
             state.Balance = next;
             return true;
         }, out var updated);
@@ -189,10 +202,13 @@ public static class BreachHiveblood
 
     internal static bool TryDebit(Player player, int amount, bool countTowardTreeQuests, out int lifetimeSpent)
     {
+        int resetThreshold = (int)(Capacity(player) * 0.8);
         bool spent = Mutate(player, state =>
         {
             if (state.Balance < amount) return false;
             state.Balance -= amount;
+            if (state.Balance < resetThreshold)
+                state.AlmostFullWarned = false;
             if (countTowardTreeQuests)
                 state.LifetimeSpent = checked(state.LifetimeSpent + amount);
             return true;

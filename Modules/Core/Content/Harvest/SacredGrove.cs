@@ -37,10 +37,10 @@ public static class SacredGrove
         OshabiIntroducedFlag = "HarvestTutorialOshabiIntroduced",
         SeedsHarvestedFlag = "HarvestTutorialSeedsHarvested",
         InGardenFlag = "InMyHarvestGarden";
-    const string OshabiTutorialNpcType = "Metadata/NPC/League/Harvest/HarvestNPCGardenTutorial";
+    internal const string OshabiTutorialNpcType = "Metadata/NPC/League/Harvest/HarvestNPCGardenTutorial";
     const int HarvestTutorialCompleteLqf = 1027;
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, StrongBox<uint>> GroveOshabiIds = new();
-    sealed class StrongBox<T>(T value) { public T Value = value; }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, Dictionary<uint, uint>> GroveOshabiIds = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, SemaphoreSlim> OshabiGates = new();
     public enum Phase { Idle, Running, Done, Withered }
 
     /// <summary>One grove object as it is created: type, place, model, the states set on top of the type's defaults and
@@ -471,18 +471,34 @@ public static class SacredGrove
         if (!ClientHasQuestFlag(player, InGardenFlag)) (toSet ??= []).Add(InGardenFlag);
         if (toSet is not null) await SetQuestFlags(player, toSet);
         uint oshabiId = 0;
-        if (!player.Character.LeagueQuestFlags.Contains(HarvestTutorialCompleteLqf)
-            && !GroveOshabiIds.TryGetValue(player.Area, out _))
+        if (!player.Character.HasLeagueQuestFlag(HarvestTutorialCompleteLqf)
+            && Npcs.Find(OshabiTutorialNpcType) is { Supported: true } oshabiNpc)
         {
-            if (Npcs.Find(OshabiTutorialNpcType) is { Supported: true } oshabiNpc)
+            var gate = OshabiGates.GetValue(player.Area, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
+            try
             {
-                var pos = player.Layout.Near(player.Walk.Position(AreaTime(player)));
-                oshabiId = await SpawnNpc(player, oshabiNpc, pos.X + 8, pos.Y, 0f);
-                if (oshabiId != 0) GroveOshabiIds.AddOrUpdate(player.Area, new StrongBox<uint>(oshabiId));
+                var ids = GroveOshabiIds.GetOrCreateValue(player.Area);
+                bool haveNpc = ids.TryGetValue(player.Id, out oshabiId) && oshabiId != 0;
+                if (haveNpc)
+                    lock (player.Npcs) haveNpc = player.Npcs.ContainsKey(oshabiId);
+                if (!haveNpc)
+                {
+                    var here = player.Walk.Position(AreaTime(player));
+                    var pos = player.Layout.Near((here.X + 8, here.Y));
+                    oshabiId = await SpawnNpc(player, oshabiNpc, pos.X, pos.Y, 0f);
+                    if (oshabiId != 0) ids[player.Id] = oshabiId;
+                }
             }
+            finally { gate.Release(); }
         }
-        else if (GroveOshabiIds.TryGetValue(player.Area, out var box))
-            oshabiId = box.Value;
+        else if (GroveOshabiIds.TryGetValue(player.Area, out var ids))
+        {
+            var gate = OshabiGates.GetValue(player.Area, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
+            try { ids.TryGetValue(player.Id, out oshabiId); }
+            finally { gate.Release(); }
+        }
         if (firstEntry && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))
             await Send(player, InstanceNpcs.TextAudio(oshabiId, npcRow, audioRow),
                 $"0x01c7 Oshabi OshabiIntroduction (NPCs {npcRow}, NPCTextAudio {audioRow})");
@@ -752,7 +768,7 @@ public static class SacredGrove
         {
             if (!ClientHasQuestFlag(member, SeedsHarvestedFlag))
                 await SetQuestFlags(member, [SeedsHarvestedFlag]);
-            if (!member.Character.LeagueQuestFlags.Contains(HarvestTutorialCompleteLqf))
+            if (!member.Character.HasLeagueQuestFlag(HarvestTutorialCompleteLqf))
                 await SetLeagueQuestFlags(member, [HarvestTutorialCompleteLqf]);
         }
         await Hatch(player, instance, area, grove, index);

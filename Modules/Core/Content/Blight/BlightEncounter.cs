@@ -1912,8 +1912,8 @@ public sealed class BlightEncounter
             foreach (var member in members)
             {
                 await BlightCassia.EnsureAnointingLeagueFlag(member);
-                if (!ClientHasQuestFlag(member, BlightTables.QuestFlagIds.Tutorial))
-                    await BlightCassia.GrantFlags(member, [BlightTables.QuestFlagIds.Tutorial]);
+                if (ClientHasQuestFlag(member, BlightTables.QuestFlagIds.Tutorial))
+                    await SetQuestFlags(member, [BlightTables.QuestFlagIds.Tutorial], on: false);
                 await BlightCassia.GrantFlags(member, winFlags);
             }
         }

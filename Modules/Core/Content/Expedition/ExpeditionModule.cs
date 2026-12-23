@@ -238,7 +238,7 @@ public sealed class ExpeditionModule : IModule
                     // ExpeditionTutorialCongrats (2411) completes expedition_tutorial (LQF 1096).
                     if (kind == ExpeditionVendor.VendorKind.Gwennen
                         && talk.Player.Character.HasQuestFlag("ExpeditionTutorialCongrats")
-                        && !talk.Player.Character.LeagueQuestFlags.Contains(ExpeditionTutorialCompleteLqf))
+                        && !talk.Player.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf))
                         await SetLeagueQuestFlags(talk.Player, [ExpeditionTutorialCompleteLqf]);
                     await ExpeditionVendor.OpenAsync(talk.Player, talk.Player.TalkingTo, npc, kind);
                     return true;
@@ -291,13 +291,16 @@ public sealed class ExpeditionModule : IModule
             var online = InGame.Keys.FirstOrDefault(p => !p.Closed
                 && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
             if (online is not null)
-                return !online.Character.LeagueQuestFlags.Contains(ExpeditionTutorialCompleteLqf);
+                return !online.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf);
             if (CharacterSaves.AccountOf(request.Character) is { } account)
                 return !AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
                     .LeagueQuestFlags.Contains(ExpeditionTutorialCompleteLqf);
             return false;
         }
-        catch { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)

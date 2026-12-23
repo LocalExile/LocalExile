@@ -269,15 +269,7 @@ public sealed partial class DelveModule
     }
 
     const string DelveMinerPortalType = "Metadata/NPC/League/Delve/DelveMinerPortal";
-    static ushort _nikoWildNpcRow;
-    static ushort NikoWildNpcRow()
-    {
-        if (_nikoWildNpcRow != 0) return _nikoWildNpcRow;
-        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
-            if (r.TextOrNull("Id") == "Metadata/NPC/League/Delve/DelveMinerWildVein" && r.Index is >= 0 and <= ushort.MaxValue)
-                return _nikoWildNpcRow = (ushort)r.Index;
-        return 0;
-    }
+    static ushort NikoWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Delve/DelveMinerWildVein");
 
     /// <summary>Clears transient <c>NikoMission-Received/Complete/Failed</c> (1940/1941/1942) flags and HUD tracker.</summary>
     static async Task ClearNikoMissionFlags(Player player)
@@ -544,28 +536,44 @@ public sealed partial class DelveModule
         {
             uint portalId = instance.World.TakeObjectId();
             var pObj = new QuestObject(at.X, at.Y, pInfo.Components, rotation, Model: pInfo.AnimatedModel) { TransitionState = 1 };
-            if (await global::Game.SendWorldCreate(modPlayer, portalId,
-                    InstanceEntities.CreateObject(portalId, InstanceEntities.ObjectTypeHash(DelveMinerPortalType), pObj.Blob()),
-                    $"0x02bb DelveMinerPortal 0x{portalId:x} at ({at.X}, {at.Y})"))
+            var pBlob = pObj.Blob();
+            uint portalTypeHash = InstanceEntities.ObjectTypeHash(DelveMinerPortalType);
+            await global::Game.SendToAreaMembers(
+                InGame.Keys.Where(c => ReferenceEquals(c.Instance, instance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
+                m => global::Game.SendWorldCreate(PlayerOf(m), portalId,
+                    InstanceEntities.CreateObject(portalId, portalTypeHash, pBlob),
+                    $"0x02bb DelveMinerPortal 0x{portalId:x} at ({at.X}, {at.Y})"));
+            int transIdx = -1;
+            for (int i = 0; i < pInfo.Components.Count; i++)
+                if (pInfo.Components[i] == "Transitionable") { transIdx = i; break; }
+            if (transIdx >= 0)
             {
-                int transIdx = pInfo.Components.ToList().IndexOf("Transitionable");
-                if (transIdx >= 0)
+                var capturedInstance = instance;
+                SendAfter(player, 0.25, async () =>
                 {
-                    await global::Game.SendWorldRecord(modPlayer, portalId,
-                        InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 2),
-                        $"DelveMinerPortal 0x{portalId:x} state 2");
-                    var capturedInstance = instance;
-                    SendAfter(player, 2.5, async () =>
+                    if (global::Game.LiveAreaPlayer(player, capturedInstance) is not { } live) return;
+                    await global::Game.SendToAreaMembers(
+                        InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
+                        m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
+                            InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 2),
+                            $"DelveMinerPortal 0x{portalId:x} state 2"));
+                    SendAfter(live, 2.5, async () =>
                     {
-                        if (global::Game.LiveAreaPlayer(player, capturedInstance) is { } live)
-                        {
-                            await global::Game.SendWorldRecord(PlayerOf(live), portalId,
+                        if (global::Game.LiveAreaPlayer(live, capturedInstance) is not { } liveClose) return;
+                        await global::Game.SendToAreaMembers(
+                            InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
+                            m => global::Game.SendWorldRecord(PlayerOf(m), portalId,
                                 InstanceEntities.TransitionableUpdate(portalId, (byte)transIdx, 3),
-                                $"DelveMinerPortal 0x{portalId:x} state 3");
-                            await global::Game.SendWorldRemoval(PlayerOf(live), portalId, null);
-                        }
+                                $"DelveMinerPortal 0x{portalId:x} state 3"));
+                        SendAfter(liveClose, 0.8, async () =>
+                        {
+                            if (global::Game.LiveAreaPlayer(liveClose, capturedInstance) is null) return;
+                            await global::Game.SendToAreaMembers(
+                                InGame.Keys.Where(c => ReferenceEquals(c.Instance, capturedInstance) && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed),
+                                m => global::Game.SendWorldRemoval(PlayerOf(m), portalId, null));
+                        });
                     });
-                }
+                });
             }
         }
         // Let Positioned follow the client's ground, as town NPCs do; a fixed Z pins Wild Niko above uneven terrain.
@@ -770,7 +778,7 @@ public sealed partial class DelveModule
         int minedNow = encounter.Deposits.Count(d => player.Instance.HasState(MinedKey(d.Index)));
         int totalNow = encounter.Deposits.Length;
         foreach (var peer in InGame.Keys.Where(c => ReferenceEquals(c.Instance, player.Instance)
-            && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed).Distinct())
+            && c.Connection.PlayerSent && !c.LeavingArea && !c.Closed))
         {
             if (allMined)
             {

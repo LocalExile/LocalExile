@@ -504,15 +504,7 @@ public sealed partial class BetrayalEncounter
         }
     }
 
-    static ushort _junWildNpcRow;
-    static ushort JunWildNpcRow()
-    {
-        if (_junWildNpcRow != 0) return _junWildNpcRow;
-        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
-            if (r.TextOrNull("Id") == "Metadata/NPC/League/Betrayal/BetrayalNinjaCop" && r.Index is >= 0 and <= ushort.MaxValue)
-                return _junWildNpcRow = (ushort)r.Index;
-        return 0;
-    }
+    static ushort JunWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Betrayal/BetrayalNinjaCop");
 
     // ---- the tick ------------------------------------------------------------------------------------------------
 

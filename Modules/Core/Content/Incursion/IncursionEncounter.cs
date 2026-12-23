@@ -526,20 +526,16 @@ public sealed class IncursionEncounter
             finally { live.Gate.Release(); }
         }
         await ClearMissionFlags(player);
-        ushort alvaRow = AlvaWildNpcRow();
-        if (alvaRow != 0)
-            await MissionTrackers.ClearTracker(player, alvaRow, InstanceTimers.TrackerKind.MasterNpc,
-                "0x015f clear Incursion mission tracker");
     }
 
-    static ushort _alvaWildNpcRow;
-    static ushort AlvaWildNpcRow()
+    static ushort AlvaWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Incursion/TreasureHunterWild");
+
+    static Task ClearAlvaTracker(Player player)
     {
-        if (_alvaWildNpcRow != 0) return _alvaWildNpcRow;
-        foreach (var r in GameServer.Core.ClientTables.TableOrEmpty("NPCs"))
-            if (r.TextOrNull("Id") == "Metadata/NPC/League/Incursion/TreasureHunterWild" && r.Index is >= 0 and <= ushort.MaxValue)
-                return _alvaWildNpcRow = (ushort)r.Index;
-        return 0;
+        ushort alvaRow = AlvaWildNpcRow();
+        return alvaRow == 0 ? Task.CompletedTask
+            : MissionTrackers.ClearTracker(player, alvaRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Incursion mission tracker");
     }
 
     public async Task OnDeath(PlayerDiedContext death)
@@ -556,6 +552,7 @@ public sealed class IncursionEncounter
             Persist(player, live);
         }
         finally { live.Gate.Release(); }
+        await ClearAlvaTracker(player);
     }
 
     static async Task LeaveRoom(Player player, Live live)
@@ -1472,8 +1469,13 @@ public sealed class IncursionEncounter
             }
             if (!Current(client) || closeAlva && !await Delivered(client,
                 Send(client, InstanceNpcs.Talk(0), $"0x0084 close finished Alva 0x{finishedAlva:x} dialogue"))) continue;
-            if (spotSuccess && !ClientHasQuestFlag(client, FirstCompleteFlag))
-                await SetEncounterFlag(client, FirstCompleteFlag);
+            if (spotSuccess)
+            {
+                if (!ClientHasQuestFlag(client, FirstCompleteFlag))
+                    await SetEncounterFlag(client, FirstCompleteFlag);
+                if (!client.Character.HasLeagueQuestFlag(IncursionModule.LqfFirstIncursionComplete))
+                    await SetLeagueQuestFlags(client, [IncursionModule.LqfFirstIncursionComplete]);
+            }
             await SyncPlayer(client, live);
         }
         lock (live.Inside) live.Inside.Clear();
@@ -1563,6 +1565,7 @@ public sealed class IncursionEncounter
         await SyncTempleFlags(player, false);
         foreach (string flag in SessionMissionFlags)
             if (ClientHasQuestFlag(player, flag)) await SetEncounterFlag(player, flag, false);
+        await ClearAlvaTracker(player);
     }
 
     // A transfer sets LeavingArea before the leave hook can take the gate. Clear the

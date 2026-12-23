@@ -849,28 +849,33 @@ public static partial class BreachGenesisTree
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {
-        var previous = LastEarnedPoints.TryGetValue(player, out var prev) ? prev : new int[SubTreeCount];
+        if (HardcoreProgressBlocked(player)) return;
+        bool hasPrevious = LastEarnedPoints.TryGetValue(player, out var previous);
         var earned = EarnedPointsBySubTree(player);
-        await SyncStateAsync(player, reason);
-        for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+        await SendStateAsync(player, earned, reason);
+        if (hasPrevious && previous is not null)
         {
-            int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
-            if (delta <= 0) continue;
-            var (one, many) = ReceivedPointStrings[sub];
-            if (delta == 1)
-                await BreachTables.SendClientStringNoticeAsync(player, one);
-            else
-                await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+            for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+            {
+                int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
+                if (delta <= 0) continue;
+                var (one, many) = ReceivedPointStrings[sub];
+                if (delta == 1)
+                    await BreachTables.SendClientStringNoticeAsync(player, one);
+                else
+                    await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+            }
         }
-        LastEarnedPoints.AddOrUpdate(player, earned);
         module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
     }
 
     /// <summary>Syncs the Genesis Tree allocation and sub-tree points to the client via <c>S→C 0x02cf</c>.</summary>
-    public static Task SyncStateAsync(Player player, string reason = "sync")
+    public static Task SyncStateAsync(Player player, string reason = "sync") =>
+        SendStateAsync(player, EarnedPointsBySubTree(player), reason);
+
+    static Task SendStateAsync(Player player, int[] earned, string reason)
     {
         var state = LoadState(player);
-        var earned = EarnedPointsBySubTree(player);
         LastEarnedPoints.AddOrUpdate(player, earned);
         return PlayerOf(player).Send(
             BuildTreeStatePacket(state, earned),

@@ -839,13 +839,13 @@ public sealed class BreachFortress
                     if (members[i].PlayerLife == 0 && memberInside[i]) { deadInside = true; break; }
                 if (deadInside)
                 {
-                    await Fail(runner, members, state, "Ailith's defender has fallen. The Hive Fortress is lost.");
+                    await Fail(runner, members, state);
                     Save(instance, state);
                     return;
                 }
                 if (TeleportedOut(runner, members, state, now))
                 {
-                    await Fail(runner, members, state, "A defender left the Hive Fortress. The Hive Fortress is lost.");
+                    await Fail(runner, members, state);
                     Save(instance, state);
                     return;
                 }
@@ -941,7 +941,7 @@ public sealed class BreachFortress
                             state.NextHitAt = now + BreachHive.AilithImmuneSeconds;
                             if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("number_of_hits", state.HitsTaken));
                             if (state.HitsTaken >= state.MaxHits)
-                                await Fail(runner, members, state, "Failed to Defend Ailith in the Hive Fortress.");
+                                await Fail(runner, members, state);
                             await SendFortressRulesetUpdate(members, state);
                             dirty = true;
                         }
@@ -999,7 +999,7 @@ public sealed class BreachFortress
                 {
                     await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
                         "0x0163 Hive Fortress escape timer cleared");
-                    await Fail(runner, members, state, "You did not escape the collapsing Hive Fortress.");
+                    await Fail(runner, members, state);
                     Save(instance, state);
                     return;
                 }
@@ -1034,7 +1034,7 @@ public sealed class BreachFortress
                 {
                     await Broadcast(members, InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Brequel),
                         "0x0163 Hive Fortress escape timer cleared");
-                    await Fail(runner, members, state, "You did not escape the collapsing Hive Fortress.");
+                    await Fail(runner, members, state);
                     Save(instance, state);
                     return;
                 }
@@ -1162,7 +1162,7 @@ public sealed class BreachFortress
 
     /// <summary>Fails the Fortress (Ailith fell, a player died, or the escape ran out): its monsters' loot stays, the banked
     /// Hiveblood and every completion reward are lost, and the state stays failed, so the Fortress cannot be run again.</summary>
-    async Task Fail(Player runner, List<Player> members, FortressState state, string message)
+    async Task Fail(Player runner, List<Player> members, FortressState state)
     {
         state.PendingKills.Clear();
         state.PayoutPending = !state.WholeArea;

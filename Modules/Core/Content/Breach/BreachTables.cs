@@ -33,7 +33,6 @@ public static class BreachTables
     public const string ChayulaFarmerFirstEncounterType = "Metadata/NPC/League/Chayula/ChayulaFarmerWildFirstEncounter";
     public const string MonasteryPortalType = "Metadata/MiscellaneousObjects/Brequel/MonasteryPortal";
     public const string MudFlatsBlockerType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlocker";
-    public const string MudFlatsTransitionType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsAreaTransition";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
     public const string DialogueControllerType = "Metadata/Monsters/BreachBossFallenKnight/EshTulDialogueTimerController";
@@ -528,10 +527,9 @@ public static class BreachTables
 
     // ---- Ailith wild encounter NPCTextAudio (resolved dynamically by Id from 3.29 client.db) -------------------------
 
-    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWild</c> (1-based row 772, index 771).</summary>
+    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWild</c> monster (index 771; 314 <c>NPCTextAudio</c> rows
+    /// reference 771, 0 reference NPC row 772; <c>ChayulaFarmerWildFirstEncounter</c> is index 773).</summary>
     public static ushort AilithWildNpcRow { get; private set; }
-    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWildFirstEncounter</c> (1-based row 773, index 772).</summary>
-    public static ushort AilithFirstEncounterNpcRow { get; private set; }
     public static ushort[] AilithFirstPortalInVoices { get; private set; } = [];
     public static ushort[] AilithPortalInVoices { get; private set; } = [];
     public static ushort[] AilithBeingHitVoices { get; private set; } = [];
@@ -543,13 +541,14 @@ public static class BreachTables
     static void LoadAilithVoices()
     {
         AilithWildNpcRow = 0;
-        AilithFirstEncounterNpcRow = 0;
         foreach (var r in ClientTables.TableOrEmpty("NPCs"))
         {
             if (r.Index is < 0 or > ushort.MaxValue) continue;
-            string? id = r.TextOrNull("Id");
-            if (id == ChayulaFarmerNpcType) AilithWildNpcRow = (ushort)r.Index;
-            else if (id == ChayulaFarmerFirstEncounterType) AilithFirstEncounterNpcRow = (ushort)r.Index;
+            if (r.TextOrNull("Id") == ChayulaFarmerWildMonsterId)
+            {
+                AilithWildNpcRow = (ushort)r.Index;
+                break;
+            }
         }
         var byPrefix = new List<(string Id, ushort Row)>();
         foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
@@ -581,18 +580,19 @@ public static class BreachTables
     }
 
     /// <summary>Emits a random Ailith <c>S→C 0x01c7</c> <c>NPCTextAudio</c> voice line to each ready member using a fresh
-    /// packet buffer per recipient.</summary>
-    public static async Task EmitAilithVoiceAsync(IReadOnlyList<Player> members, Func<Player, uint> npcObjectId,
-        ushort[] rows, string label)
+    /// packet buffer per recipient (no closure allocation).</summary>
+    public static async Task EmitAilithVoiceAsync(IReadOnlyList<Player> members, IReadOnlyDictionary<uint, uint> npcIdsByPlayer,
+        ushort[] rows, string label, uint fallbackObjectId = 0)
     {
         if (AilithWildNpcRow == 0 || rows.Length == 0 || members.Count == 0) return;
         ushort row = rows[Random.Shared.Next(rows.Length)];
         foreach (var m in members)
         {
             if (m.Closed || m.LeavingArea || !m.Connection.PlayerSent) continue;
+            uint objId = npcIdsByPlayer.TryGetValue(m.Id, out uint id) && id != 0 ? id : fallbackObjectId;
             try
             {
-                await Send(m, InstanceNpcs.TextAudio(npcObjectId(m), AilithWildNpcRow, row),
+                await Send(m, InstanceNpcs.TextAudio(objId, AilithWildNpcRow, row),
                     $"0x01c7 Ailith {label} (NPCs idx {AilithWildNpcRow}, NPCTextAudio idx {row})");
             }
             catch (Exception e) { Console.WriteLine($"[breach] Ailith voice to {m.Character} failed: {e.Message}"); }

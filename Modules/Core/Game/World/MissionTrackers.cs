@@ -7,10 +7,11 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class MissionTrackers
 {
-    sealed record CacheSnapshot(Dictionary<string, ushort> ClientStrings, Dictionary<string, ushort> QuestFlags);
+    sealed record CacheSnapshot(Dictionary<string, ushort> ClientStrings, Dictionary<string, ushort> QuestFlags, Dictionary<string, ushort> Npcs);
 
     static readonly Lock CacheGate = new();
     static volatile CacheSnapshot? _cache;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, HashSet<(ushort Id, byte Kind)>> ActiveTrackers = new();
 
     public static void LoadGameData()
     {
@@ -24,8 +25,13 @@ public static class MissionTrackers
             foreach (var r in ClientTables.Table("QuestFlags"))
                 if (r.TextOrNull("Id") is { Length: > 0 } key && r.Index >= 0 && r.Index < ushort.MaxValue)
                     qf.TryAdd(key, (ushort)(r.Index + 1));
+        var npcs = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        if (ClientTables.Has("NPCs"))
+            foreach (var r in ClientTables.Table("NPCs"))
+                if (r.TextOrNull("Id") is { Length: > 0 } key && r.Index is >= 0 and <= ushort.MaxValue)
+                    npcs.TryAdd(key, (ushort)r.Index);
         lock (CacheGate)
-            _cache = new CacheSnapshot(cs, qf);
+            _cache = new CacheSnapshot(cs, qf, npcs);
     }
 
     static CacheSnapshot EnsureCache()
@@ -42,9 +48,23 @@ public static class MissionTrackers
         return snapshot;
     }
 
+    public static ushort NpcRow0Based(string id) => EnsureCache().Npcs.GetValueOrDefault(id);
+
     public static ushort ClientStringRow1Based(string id) => EnsureCache().ClientStrings.GetValueOrDefault(id);
 
     public static ushort QuestFlagRow1Based(string id) => EnsureCache().QuestFlags.GetValueOrDefault(id);
+
+    static void MarkActive(Player player, ushort trackerId, byte kind)
+    {
+        var set = ActiveTrackers.GetOrCreateValue(player);
+        lock (set) set.Add((trackerId, kind));
+    }
+
+    static bool TakeActive(Player player, ushort trackerId, byte kind)
+    {
+        if (!ActiveTrackers.TryGetValue(player, out var set)) return false;
+        lock (set) return set.Remove((trackerId, kind));
+    }
 
     /// <summary>Sends a hideout discovery tracker (<c>TrackerKind.Hideout</c> = 5) for a claimable hideout, optionally
     /// clearing a prior line (e.g. <c>HideoutFound</c>) in the same <c>0x015f</c> packet.</summary>
@@ -59,6 +79,7 @@ public static class MissionTrackers
             && QuestFlagRow1Based(clr) is ushort clrQf and > 0
                 ? [InstanceTimers.TrackerEntry.ForFlag(0, clrQf, 0), InstanceTimers.TrackerEntry.ForFlag(0, qf, cs)]
                 : [InstanceTimers.TrackerEntry.ForFlag(0, qf, cs)];
+        MarkActive(player, hideoutRow, InstanceTimers.TrackerKind.Hideout);
         return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(hideoutRow, InstanceTimers.TrackerKind.Hideout, entries),
             log ?? $"0x015f hideout tracker row={hideoutRow} {clientStringId}");
     }
@@ -74,25 +95,19 @@ public static class MissionTrackers
         ushort cs = ClientStringRow1Based(clientStringId);
         if (qf == 0 || cs == 0) return Task.CompletedTask;
         var entry = InstanceTimers.TrackerEntry.ForFlag(0, qf, cs, showProgress ? [(0, done), (0, total)] : null);
+        MarkActive(player, npcRow, InstanceTimers.TrackerKind.MasterNpc);
         return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, [entry]),
             log ?? (showProgress
                 ? $"0x015f master tracker npc={npcRow} {clientStringId} ({done}/{total})"
                 : $"0x015f master tracker npc={npcRow} {clientStringId}"));
     }
 
-    /// <summary>Sends a full multi-entry master NPC mission tracker batch (<c>TrackerKind.MasterNpc</c> = 3).</summary>
-    public static Task SendMasterTrackerEntries(Player player, ushort npcRow,
-        IReadOnlyList<InstanceTimers.TrackerEntry> entries, string? log = null)
-    {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0) return Task.CompletedTask;
-        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, entries),
-            log ?? $"0x015f master tracker npc={npcRow} ({entries.Count} entries)");
-    }
-
-    /// <summary>Clears a non-quest HUD tracker (<c>S→C 0x015f</c> with empty entries, matching <c>BestiaryEncounter.cs:343</c>).</summary>
+    /// <summary>Clears a non-quest HUD tracker (<c>S→C 0x015f</c> with empty entries, matching <c>BestiaryEncounter.cs:343</c>)
+    /// when it was previously sent to <paramref name="player"/>.</summary>
     public static Task ClearTracker(Player player, ushort trackerId, byte kind, string? log = null)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || trackerId == 0) return Task.CompletedTask;
+        if (player.Closed || !player.HasClient || !player.Connection.PlayerSent || trackerId == 0) return Task.CompletedTask;
+        if (!TakeActive(player, trackerId, kind)) return Task.CompletedTask;
         return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(trackerId, kind, []),
             log ?? $"0x015f clear tracker id={trackerId} kind={kind}");
     }

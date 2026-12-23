@@ -1369,7 +1369,7 @@ public sealed partial class MercenaryModule
         {
             if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
                 await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
-            if (!member.Character.LeagueQuestFlags.Contains(mercenariesTutorialCompleteLqf))
+            if (!member.Character.HasLeagueQuestFlag(mercenariesTutorialCompleteLqf))
                 await SetLeagueQuestFlags(member, [mercenariesTutorialCompleteLqf]);
         }
 

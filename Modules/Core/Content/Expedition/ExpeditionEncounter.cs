@@ -148,6 +148,7 @@ public sealed class ExpeditionEncounter : IDisposable
         public readonly HashSet<int> UnearthedBoxes = [];
         public readonly Dictionary<uint, Chest> Chests = [];
         public int Blasts;
+        public bool MonstersAppearingSent;
         public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, SpawnedMonster> Monsters = [];
         /// <summary>The faction leader spawned as a monster in this area: 0 when not spawned.</summary>
         public readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Reward> Rewards = [];
@@ -762,7 +763,7 @@ public sealed class ExpeditionEncounter : IDisposable
         ushort npcRow = ExpeditionTables.GwennenTutorial?.NpcRow ?? 0;
         if (npcRow == 0) return Task.CompletedTask;
         if (state is null || state.Stage != Stage.Placing || state.Plan is not { } plan || plan.FactionId != "Faction1"
-            || player.Character.LeagueQuestFlags.Contains(ExpeditionModule.ExpeditionTutorialCompleteLqf))
+            || player.Character.HasLeagueQuestFlag(ExpeditionModule.ExpeditionTutorialCompleteLqf))
             return MissionTrackers.ClearTracker(player, npcRow, InstanceTimers.TrackerKind.MasterNpc,
                 "0x015f clear Expedition tutorial tracker");
         int tagged = Covered(plan, state.Explosives).Count;
@@ -772,18 +773,27 @@ public sealed class ExpeditionEncounter : IDisposable
     }
 
     static bool IsGwennenTutorial(Player player, State state) =>
-        state.Plan is { FactionId: "Faction1" } && !player.Character.LeagueQuestFlags.Contains(ExpeditionModule.ExpeditionTutorialCompleteLqf);
+        state.Plan is { FactionId: "Faction1" } && !player.Character.HasLeagueQuestFlag(ExpeditionModule.ExpeditionTutorialCompleteLqf);
 
-    static async Task SayGwennenTutorial(Player player, State state, Func<ExpeditionTables.GwennenTutorialVoices, ushort[]> select, string what)
+    static async Task SendNpcBarkAsync(Player player, State state, ushort npcRow, ushort[] rows, string label,
+        Func<Player, bool>? filter = null)
     {
-        if (ExpeditionTables.GwennenTutorial is not { } voice || voice.NpcRow == 0) return;
-        var rows = select(voice);
-        if (rows.Length == 0) return;
+        if (npcRow == 0 || rows.Length == 0) return;
         ushort row = rows[Random.Shared.Next(rows.Length)];
         foreach (var peer in Clients(player))
-            await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, voice.NpcRow, row),
-                $"0x01c7 Gwennen tutorial {what} (row {row})");
+        {
+            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            if (filter is not null && !filter(peer)) continue;
+            await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, npcRow, row),
+                $"0x01c7 {label} (row {row})");
+        }
     }
+
+    static Task SayGwennenTutorial(Player player, State state, Func<ExpeditionTables.GwennenTutorialVoices, ushort[]> select, string what) =>
+        ExpeditionTables.GwennenTutorial is { } voice
+            ? SendNpcBarkAsync(player, state, voice.NpcRow, select(voice), $"Gwennen tutorial {what}",
+                peer => !peer.Character.HasLeagueQuestFlag(ExpeditionModule.ExpeditionTutorialCompleteLqf))
+            : Task.CompletedTask;
 
     static async Task SyncTutorialFlagsForAll(Player player, State state)
     {
@@ -791,16 +801,10 @@ public sealed class ExpeditionEncounter : IDisposable
     }
 
     /// <summary>Plays a random <c>NPCTextAudio</c> bark (<c>0x01c7</c>) from this encounter's faction leader to each client.</summary>
-    static async Task SayLeader(Player player, State state, Func<ExpeditionTables.FactionVoice, ushort[]> select, string what)
-    {
-        if (state.Plan is not { } plan || !ExpeditionTables.FactionVoices.TryGetValue(plan.FactionId, out var voice)) return;
-        var rows = select(voice);
-        if (rows.Length == 0 || voice.NpcRow == 0) return;
-        ushort row = rows[Random.Shared.Next(rows.Length)];
-        foreach (var peer in Clients(player))
-            await Send(peer, InstanceNpcs.TextAudio(state.LeaderId, voice.NpcRow, row),
-                $"0x01c7 Expedition {plan.FactionId} {what} (row {row})");
-    }
+    static Task SayLeader(Player player, State state, Func<ExpeditionTables.FactionVoice, ushort[]> select, string what) =>
+        state.Plan is { } plan && ExpeditionTables.FactionVoices.TryGetValue(plan.FactionId, out var voice)
+            ? SendNpcBarkAsync(player, state, voice.NpcRow, select(voice), $"Expedition {plan.FactionId} {what}")
+            : Task.CompletedTask;
     /// <summary>The ruleset's messages for the encounter as it stands, in the captures' entry order: 00 state, 04, 03, 08, and
     /// what the explosives placed add.</summary>
     static IEnumerable<(string Log, byte[] Message)> Replay(State state, Plan plan)
@@ -1405,7 +1409,6 @@ public sealed class ExpeditionEncounter : IDisposable
             if (k < poles.Count) links.Add(poles[k]);
         }
         state.Chains.Add(links);
-        state.Chains.Add(links);
         await SyncTutorialFlagsForAll(player, state);
         if (IsGwennenTutorial(player, state))
         {
@@ -1507,12 +1510,10 @@ public sealed class ExpeditionEncounter : IDisposable
             Schedule(state, t, "blast", k);
         }
         state.Stage = Stage.Fight;
+        state.MonstersAppearingSent = false;
         await SyncTutorialFlagsForAll(player, state);
         if (IsGwennenTutorial(player, state))
-        {
             await SayGwennenTutorial(player, state, v => v.Detonating, "detonating");
-            await SayGwennenTutorial(player, state, v => v.MonstersAppearing, "monsters-appearing");
-        }
         else
             await SayLeader(player, state, v => v.Detonate, "detonate");
     }
@@ -1600,6 +1601,11 @@ public sealed class ExpeditionEncounter : IDisposable
                 continue;
             }
             await Raise(player, state, marker, broken, rng, level);
+            if (!state.MonstersAppearingSent && IsGwennenTutorial(player, state))
+            {
+                state.MonstersAppearingSent = true;
+                await SayGwennenTutorial(player, state, v => v.MonstersAppearing, "monsters-appearing");
+            }
         }
         // The explosive, its poles and its fuses are spent: poles transition to exploded = 1 (scorched visual) before removal,
         // and the explosive stays visible through its detonation blast animation before delayed removal.

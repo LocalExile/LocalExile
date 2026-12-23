@@ -133,11 +133,13 @@ public static class BreachHub
     sealed class PortalState { public uint Id; public (int X, int Y) At; }
     sealed class CoastIntroState
     {
+        public readonly Lock Gate = new();
         public uint NpcId;
         public (int X, int Y) NpcAt;
         public (int X, int Y) BarrierAt;
-        public readonly List<(uint Id, int X, int Y)> Blockers = [];
-        public bool BarrierSpawned;
+        public readonly List<(uint Id, int X, int Y, float Rotation, float? Z, string? Model)> Blockers = [];
+        public readonly HashSet<uint> BlockerSentTo = [];
+        public bool BlockersInitialized;
     }
 
     static readonly ConditionalWeakTable<GameArea, HubAreaState> HubAreas = new();
@@ -161,13 +163,21 @@ public static class BreachHub
         if (request.Map is not null || stats.ContainsKey(Stat.MapFirstBrequelEncounter)) return;
         string? area = AreaTransitionCatalog.IdOf(request.Area);
         if (area != "2_6_4") return;
-        var online = InGame.Keys.FirstOrDefault(p => !p.Closed
-            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
-        bool completed = online is not null
-            ? online.Character.LeagueQuestFlags.Contains(LqfTutorialEncounterComplete)
-            : CharacterSaves.AccountOf(request.Character) is { } account
-                && AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
-                    .LeagueQuestFlags.Contains(LqfTutorialEncounterComplete);
+        bool completed;
+        try
+        {
+            var online = InGame.Keys.FirstOrDefault(p => !p.Closed
+                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+            completed = online is not null
+                ? online.Character.HasLeagueQuestFlag(LqfTutorialEncounterComplete)
+                : CharacterSaves.AccountOf(request.Character) is { } account
+                    && AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
+                        .LeagueQuestFlags.Contains(LqfTutorialEncounterComplete);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            completed = true;
+        }
         if (!completed) stats[Stat.MapFirstBrequelEncounter] = 1;
     }
 
@@ -229,7 +239,10 @@ public static class BreachHub
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         if (!HasLeagueFlag(player, LqfLeagueAreaUnlocked))
+        {
+            Console.WriteLine($"[breach] {PlayerOf(player).Character}: Monastery locked ({why}; requires LQF {LqfLeagueAreaUnlocked})");
             return;
+        }
         if (AreaTransitionCatalog.HashOf(HubAreaId) is { } monastery && player.Layout.Hash != monastery)
             await ChangeArea(player, new PendingTransfer(monastery, 0, false, AtSpawn: true)
             {
@@ -376,63 +389,81 @@ public static class BreachHub
         if (npcLocator is null) return;
 
         // Spawn ChayulaFarmerWildFirstEncounter (NPC #773) at the room's placed locator once per area.
-        if (areaState.NpcId == 0 && Npcs.Find(BreachTables.ChayulaFarmerFirstEncounterType) is { Supported: true } baseNpc)
+        uint existingNpcId;
+        (int X, int Y) existingNpcAt;
+        lock (areaState.Gate)
+        {
+            existingNpcId = areaState.NpcId;
+            existingNpcAt = areaState.NpcAt;
+        }
+        if (existingNpcId == 0 && Npcs.Find(BreachTables.ChayulaFarmerFirstEncounterType) is { Supported: true } baseNpc)
         {
             var npc = baseNpc.StateMachine is { } sm ? baseNpc with { StateMachine = sm.Set("exists", 1) } : baseNpc;
             uint id = await SpawnNpc(player, npc, npcLocator.X, npcLocator.Y, npcLocator.Rotation);
             if (id != 0)
             {
-                areaState.NpcId = id;
-                areaState.NpcAt = (npcLocator.X, npcLocator.Y);
+                lock (areaState.Gate)
+                {
+                    if (areaState.NpcId == 0)
+                    {
+                        areaState.NpcId = id;
+                        areaState.NpcAt = (npcLocator.X, npcLocator.Y);
+                    }
+                    existingNpcId = areaState.NpcId;
+                    existingNpcAt = areaState.NpcAt;
+                }
                 module.Log($"{PlayerOf(player).Character}: spawned Coast Ailith 0x{id:x} at ({npcLocator.X}, {npcLocator.Y})");
             }
         }
-        else if (areaState.NpcId != 0 && Npcs.Find(BreachTables.ChayulaFarmerFirstEncounterType) is { Supported: true } npc)
+        else if (existingNpcId != 0 && Npcs.Find(BreachTables.ChayulaFarmerFirstEncounterType) is { Supported: true } npc)
         {
             lock (player.Npcs)
-                player.Npcs.TryAdd(areaState.NpcId, new SpawnedNpc(npc, areaState.NpcAt.X, areaState.NpcAt.Y));
+                player.Npcs.TryAdd(existingNpcId, new SpawnedNpc(npc, existingNpcAt.X, existingNpcAt.Y));
         }
 
-        // Track MudFlatsBlocker collision cells until ChayulaNPCBarrierBurned is set on the character.
-        var blockerLocators = roomObjects.Where(o => o.Type == BreachTables.MudFlatsBlockerType).ToArray();
-        if (blockerLocators.Length > 0 && areaState.BarrierAt == default)
-            areaState.BarrierAt = (blockerLocators[0].X, blockerLocators[0].Y);
-        if (!areaState.BarrierSpawned && blockerLocators.Length > 0 && !player.Character.HasQuestFlag(QfBarrierBurned))
+        // MudFlatsBlocker has server_only = true: allocate shared locator IDs once per area under lock, then send 0x02bb
+        // privately to every co-op / re-entering player without ChayulaNPCBarrierBurned so no invisible wall occurs.
+        (uint Id, int X, int Y, float Rotation, float? Z, string? Model)[] blockers;
+        bool needSendCreate = false;
+        bool barrierBurned = player.Character.HasQuestFlag(QfBarrierBurned);
+        lock (areaState.Gate)
         {
-            areaState.BarrierSpawned = true;
-            foreach (var b in blockerLocators)
+            if (!areaState.BlockersInitialized)
             {
-                uint bid = player.TakeObjectId();
-                areaState.Blockers.Add((bid, b.X, b.Y));
-                if (QuestObjectTypes.Find(BreachTables.MudFlatsBlockerType) is { } bInfo
-                    && MudFlatsBlockerStates is not null && QuestObject.CanSerialize(bInfo.Components, true))
+                var blockerLocators = roomObjects.Where(o => o.Type == BreachTables.MudFlatsBlockerType).ToArray();
+                if (blockerLocators.Length > 0 && areaState.BarrierAt == default)
+                    areaState.BarrierAt = (blockerLocators[0].X, blockerLocators[0].Y);
+                foreach (var b in blockerLocators)
+                    areaState.Blockers.Add((player.TakeObjectId(), b.X, b.Y, b.Rotation, b.Z, b.Model));
+                areaState.BlockersInitialized = true;
+            }
+            blockers = [.. areaState.Blockers];
+            if (!barrierBurned && blockers.Length > 0 && areaState.BlockerSentTo.Add(player.Id))
+                needSendCreate = true;
+        }
+
+        if (!barrierBurned && blockers.Length > 0)
+        {
+            var bInfo = needSendCreate ? QuestObjectTypes.Find(BreachTables.MudFlatsBlockerType) : null;
+            bool canCreate = bInfo is not null && MudFlatsBlockerStates is not null && QuestObject.CanSerialize(bInfo.Components, true);
+            foreach (var b in blockers)
+            {
+                if (canCreate)
                 {
-                    var blob = new QuestObject(b.X, b.Y, bInfo.Components, b.Rotation, b.Z, b.Model)
+                    var blob = new QuestObject(b.X, b.Y, bInfo!.Components, b.Rotation, b.Z, b.Model)
                     {
                         StateMachine = MudFlatsBlockerStates,
                     }.Blob();
-                    await SendWorldCreate(PlayerOf(player), bid,
-                        InstanceEntities.CreateObject(bid, InstanceEntities.ObjectTypeHash(BreachTables.MudFlatsBlockerType), blob),
-                        $"0x02bb MudFlatsBlocker 0x{bid:x} at ({b.X}, {b.Y})");
+                    await SendWorldCreate(PlayerOf(player), b.Id,
+                        InstanceEntities.CreateObject(b.Id, InstanceEntities.ObjectTypeHash(BreachTables.MudFlatsBlockerType), blob),
+                        $"0x02bb MudFlatsBlocker 0x{b.Id:x} at ({b.X}, {b.Y})");
                 }
-                player.SetObjectBlocker(bid, b.X, b.Y, 5, false, collisionRadius: null,
+                player.SetObjectBlocker(b.Id, b.X, b.Y, 5, false, collisionRadius: null,
                     blocks: () => !player.Character.HasQuestFlag(QfBarrierBurned), phased: false);
             }
         }
-        else if (blockerLocators.Length > 0 && !player.Character.HasQuestFlag(QfBarrierBurned))
-        {
-            foreach (var (bid, bx, by) in areaState.Blockers)
-                player.SetObjectBlocker(bid, bx, by, 5, false, collisionRadius: null,
-                    blocks: () => !player.Character.HasQuestFlag(QfBarrierBurned), phased: false);
-        }
-
-        // Note: MudFlatsAreaTransition is placed by the room itself; ensure it is unblocked once barrier burns.
-        if (!player.Character.HasQuestFlag(QfNpcSeen))
-        {
-            var pos = player.Walk.Position(AreaTime(player));
-            if (double.Hypot(pos.X - npcLocator.X, pos.Y - npcLocator.Y) <= 85)
-                await SetTutorialFlagAsync(player, QfNpcSeen);
-        }
+        // Note: QfNpcSeen is intentionally NOT set here so TickAsync both sets it AND triggers FirstWildCallout even when
+        // the player spawns within 85 units of Ailith.
     }
 
     static async Task<(uint Id, int Reach)?> SpawnObjectAsync(
@@ -464,7 +495,9 @@ public static class BreachHub
     static async Task SetStateAsync(Player player, uint id, string type, StateMachineData? states, string name, int value)
     {
         if (id == 0 || states is null || QuestObjectTypes.Find(type) is not { } info) return;
-        int index = info.Components.ToList().IndexOf("StateMachine");
+        int index = -1;
+        for (int i = 0; i < info.Components.Count; i++)
+            if (info.Components[i] == "StateMachine") { index = i; break; }
         if (index < 0) return;
         await SendWorldRecord(PlayerOf(player), id, InstanceEntities.StateMachineUpdate(id, (byte)index, states.Set(name, value)),
             $"0x02bc {type.Split('/')[^1]} 0x{id:x} {name}={value}");
@@ -534,7 +567,11 @@ public static class BreachHub
                 || HasLeagueFlag(player, LqfMonasteryFirstTreeOpen)
                 || HasLeagueFlag(player, LqfTutorialCompleted)
                 || CountTurnedInBodyParts(player) > 0;
-            if (!treeUnlocked) return true;
+            if (!treeUnlocked)
+            {
+                Console.WriteLine($"[breach] {modPlayer.Character}: TreeTree locked (requires BodyPart1 turn-in)");
+                return true;
+            }
             if (!HasLeagueFlag(player, LqfMonasteryFirstTreeOpen))
                 await SetLeagueQuestFlags(player, [LqfMonasteryFirstTreeOpen]);
             await BreachHiveblood.SyncAsync(player, "open Genesis Tree");
@@ -616,27 +653,36 @@ public static class BreachHub
     {
         if (PlayerOf(player).AreaId == BreachEncounter.CoastAreaId && CoastIntros.TryGetValue(player.Area, out var coast))
         {
+            uint npcId;
+            (int X, int Y) npcAt, barrierAt;
+            uint[] blockerIds;
+            lock (coast.Gate)
+            {
+                npcId = coast.NpcId;
+                npcAt = coast.NpcAt;
+                barrierAt = coast.BarrierAt;
+                blockerIds = [.. coast.Blockers.Select(b => b.Id)];
+            }
             var pos = player.Walk.Position(AreaTime(player));
-            if (coast.NpcId != 0 && !player.Character.HasQuestFlag(QfNpcSeen)
-                && double.Hypot(pos.X - coast.NpcAt.X, pos.Y - coast.NpcAt.Y) <= 85)
+            long ndx = pos.X - npcAt.X, ndy = pos.Y - npcAt.Y;
+            if (npcId != 0 && !player.Character.HasQuestFlag(QfNpcSeen) && ndx * ndx + ndy * ndy <= 85L * 85L)
             {
                 await SetTutorialFlagAsync(player, QfNpcSeen);
-                await BreachTables.CallNpcFunction(player, coast.NpcId, "FirstWildCallout", FunctionArg.Objects(player.Id));
+                await BreachTables.CallNpcFunction(player, npcId, "FirstWildCallout", FunctionArg.Objects(player.Id));
             }
-            if (coast.BarrierAt != default && player.Character.HasQuestFlag(QfPowerGiven)
-                && !player.Character.HasQuestFlag(QfBarrierBurned)
-                && double.Hypot(pos.X - coast.BarrierAt.X, pos.Y - coast.BarrierAt.Y) <= 22)
+            long bdx = pos.X - barrierAt.X, bdy = pos.Y - barrierAt.Y;
+            if (barrierAt != default && player.Character.HasQuestFlag(QfPowerGiven)
+                && !player.Character.HasQuestFlag(QfBarrierBurned) && bdx * bdx + bdy * bdy <= 22L * 22L)
             {
                 await SetTutorialFlagAsync(player, QfBarrierBurned);
                 await SetTutorialFlagAsync(player, QfGraftWildHeard);
-                if (coast.NpcId != 0)
-                    await BreachTables.CallNpcFunction(player, coast.NpcId, "AilithBarrierBurnedComment", FunctionArg.Objects(player.Id));
-                foreach (var (bid, _, _) in coast.Blockers)
+                if (npcId != 0)
+                    await BreachTables.CallNpcFunction(player, npcId, "AilithBarrierBurnedComment", FunctionArg.Objects(player.Id));
+                // MudFlatsBlocker has Functions: [] — setting tutorial_complete=1 privately triggers doodad_firstfade.epk per player.
+                foreach (uint bid in blockerIds)
                 {
                     player.RemoveBlocker(bid);
                     await SetStateAsync(player, bid, BreachTables.MudFlatsBlockerType, MudFlatsBlockerStates, "tutorial_complete", 1);
-                    await BreachTables.CallObjectFunction(player, bid, BreachTables.MudFlatsBlockerType, "ExplodeOut",
-                        FunctionArg.Objects(player.Id));
                 }
             }
         }
@@ -682,27 +728,49 @@ public static class BreachHub
         // 1b. Coast 2_6_2 Ailith (ChayulaFarmerWildFirstEncounter, NPC #773): NPCTalk#3840-3843.
         if (talk.Npc == NpcAilithFirstEncounter)
         {
-            uint npcObjId = CoastIntros.TryGetValue(player.Area, out var ci) ? ci.NpcId : 0;
+            uint npcObjId = 0;
+            if (CoastIntros.TryGetValue(player.Area, out var ci))
+                lock (ci.Gate) npcObjId = ci.NpcId;
             switch (talk.Row)
             {
                 case 3840: // About Power
                     await SetTutorialFlagAsync(player, QfPowerGrantedSeen);
                     break;
-                case 3841: // The Barrier
+                case 3841: // The Barrier — NPCTalk#3841 delays ChayulaNPCIntroductionPowerGiven by 4.0s after GrantPower.
+                {
                     await SetTutorialFlagAsync(player, QfIntroAboutBarrierSeen);
-                    await SetTutorialFlagAsync(player, QfPowerGiven);
                     if (npcObjId != 0)
                         await BreachTables.CallNpcFunction(player, npcObjId, "GrantPower", FunctionArg.Objects(player.Id));
+                    var capturedInstance = player.Instance;
+                    var capturedArea = player.Area;
+                    SendAfter(player, 4.0, async () =>
+                    {
+                        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                            || !ReferenceEquals(player.Instance, capturedInstance) || player.Area != capturedArea) return;
+                        await SetTutorialFlagAsync(player, QfPowerGiven);
+                    });
                     break;
-                case 3842: // Introduction
-                    await SetTutorialFlagAsync(player, QfIntroSeen);
-                    await SetTutorialFlagAsync(player, QfPowerGiven);
+                }
+                case 3842: // Introduction — NPCTalk#3842 delays PowerGiven + IntroductionSeen by 4.0s after GrantPower.
+                {
                     if (npcObjId != 0)
                     {
                         await BreachTables.CallNpcFunction(player, npcObjId, "GrantPower", FunctionArg.Objects(player.Id));
                         await BreachTables.CallNpcFunction(player, npcObjId, "GraftWildCallout", FunctionArg.Objects(player.Id));
                     }
+                    var capturedInstance = player.Instance;
+                    var capturedArea = player.Area;
+                    SendAfter(player, 4.0, async () =>
+                    {
+                        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                            || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                            || !ReferenceEquals(player.Instance, capturedInstance) || player.Area != capturedArea) return;
+                        await SetTutorialFlagAsync(player, QfPowerGiven);
+                        await SetTutorialFlagAsync(player, QfIntroSeen);
+                    });
                     break;
+                }
                 case 3843: // Welcome to the War
                     await SetTutorialFlagAsync(player, QfCoastAfterFlameSeen);
                     break;

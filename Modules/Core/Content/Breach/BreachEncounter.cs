@@ -596,7 +596,7 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
+    /// <summary>The Act 6 Coast area id (<c>2_6_2</c>), where Ailith's first-encounter intro runs before the Monastery unlocks.</summary>
     internal const string CoastAreaId = "2_6_2";
 
     const string DelveAreaId = "Delve_Main", DelveBreachRoom = "/encounter_major_breach.arm",
