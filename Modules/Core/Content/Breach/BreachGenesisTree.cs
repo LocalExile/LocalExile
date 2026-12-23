@@ -40,13 +40,11 @@ public static partial class BreachGenesisTree
     public const string UniqueItemFruitId = "Metadata/Items/Chayula/UniqueItemFruit";
     public const string MiscFruitId = "Metadata/Items/Chayula/MiscFruit";
 
-    // Foulborn & Graft currency BaseItemTypes Ids.
+    // Foulborn currency BaseItemTypes Ids.
     const string FoulbornAugId = "Metadata/Items/Currency/CurrencyMutatedAddModToMagic";
     const string FoulbornRegalId = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
     const string FoulbornExaltId = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
     static readonly string[] FoulbornCurrencyIds = [FoulbornAugId, FoulbornRegalId, FoulbornExaltId];
-    /// <summary>Flesh of Xesht, the only Breach currency left in 3.29: the Blessings and the Graft implants went in 3.28.</summary>
-    const string FleshOfXeshtId = "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral";
     static readonly string[] BreachSpecialUniqueNames =
     [
         "Xoph's Heart", "Xoph's Blood", "Xoph's Inception", "Xoph's Nurture", "The Formless Flame", "The Formless Inferno",
@@ -1427,8 +1425,6 @@ public static partial class BreachGenesisTree
                 .Where(type => type.Supported && type.DropLevel <= ilvl).ToArray()
             : [];
         int mutatedPct = StatVal(stats, Stat.BrequelCurrencyFruitMutatedCurrencyChancePlusPct);
-        bool canGraft = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateGraftCurrency) > 0;
-        int graftPct = StatVal(stats, Stat.BrequelCurrencyFruitGraftCurrencyChancePlusPct);
         int fullStackPct = StatVal(stats, Stat.BrequelCurrencyFruitFullStackChancePct);
         int goldPct = StatVal(stats, Stat.BrequelCurrencyFruitGoldChancePct);
         bool toShards = StatVal(stats, Stat.BrequelCurrencyFruitBasicCurrencyConvertedToShards) > 0;
@@ -1462,17 +1458,6 @@ public static partial class BreachGenesisTree
                 ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
                 rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
                 continue;
-            }
-
-            // Chance to roll Breach / Graft currency (Grasping Flesh).
-            if (canGraft && rng.NextDouble() < Math.Clamp(0.10 * (100 + graftPct) / 100.0, 0.01, 0.65))
-            {
-                if (catalog.ById(FleshOfXeshtId) is { Supported: true } gt)
-                {
-                    ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? gt.MaxStack : (ushort)1;
-                    rawDrops.Add(new(ItemCatalog.Create(gt) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, gt));
-                    continue;
-                }
             }
 
             // Standard currency drop with Fertile Genesis lucky rolls (keep rarest = lowest weight).
