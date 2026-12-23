@@ -1622,7 +1622,7 @@ public static partial class MapStrongboxes
                 && await SpawnAnimatedReward(instance, player, drop, at, (byte)Math.Clamp(level, 1, 100))) continue;
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = instance.Ground.Add(ground, player);
-            groundItems.Add((id, ground, drop.Type.Name));
+            groundItems.Add((id, ground, ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name));
         }
         Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {Label(player, box)} ({type.Kind}, {type.Items} base items) dropped {groundItems.Count} item(s)");
         return groundItems;

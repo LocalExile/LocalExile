@@ -209,8 +209,8 @@ internal static class DeepwaterAltars
         held.Wearer = new(player);
         if (old != 0)
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, old), "0x01c2 Blessing of the Deep replaced");
-        // Cancelled, empowered or gone while the old one was removed.
-        if (held.Icon[i] != icon || player.Closed || player.LeavingArea) return;
+        // Cancelled, empowered, unloaded or gone while the old one was removed.
+        if (Of(player) != held || held.Icon[i] != icon || player.Closed || player.LeavingArea) return;
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
             $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
