@@ -817,17 +817,23 @@ public static partial class Game
         bool Has(string f) => ClientHasQuestFlag(player, f);
         List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> snapshot;
         lock (player.QuestObjects)
-            snapshot = [.. player.QuestObjects.Select(o => (o.Key, o.Value.Rule, o.Value.At, o.Value.Info))];
-        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> objects = [];
-        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> vanished = [];
+        {
+            if (player.QuestObjects.Count == 0) return;
+            snapshot = new(player.QuestObjects.Count);
+            foreach (var o in player.QuestObjects)
+                snapshot.Add((o.Key, o.Value.Rule, o.Value.At, o.Value.Info));
+        }
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)>? objects = null;
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)>? vanished = null;
         foreach (var entry in snapshot)
         {
             if (!quests.Exists(area, entry.Rule.ObjectType, Has))
-                vanished.Add(entry);
+                (vanished ??= []).Add(entry);
             else if (entry.Rule.TransitionedBy is { } f && effective.Contains(f)
                 || entry.Rule.UntransitionedBy is { } u && effective.Contains(u))
-                objects.Add(entry);
+                (objects ??= []).Add(entry);
         }
+        if (vanished is not null)
         foreach (var (id, rule, at, info) in vanished)
         {
             bool removed;
@@ -842,6 +848,7 @@ public static partial class Game
                     $"0x02bd quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} removed (ExistsRule false)");
             });
         }
+        if (objects is not null)
         foreach (var (id, rule, at, info) in objects)
             // The objects are the player's own view: what is written about them is theirs alone (Private).
             await Private(player, async () =>

@@ -883,7 +883,7 @@ public sealed class NpcCatalog
                     || new[] { "Music1", "Music2", "Inventory" }.Any(k => r.Has(k) && r.IntOrNull(k) is >= 0)
                     || HasInts("__col32"), // a JSON list column
                 HasLeagueColumns = new[] { "__col15", "__col16", "__col18" }.Any(k => !r.IsNull(k) && r.Ints(k).Length > 0)
-                    || col17 is not (0x777 or 0 or -1) || col19 is not (0x777 or 0 or -1),
+                    || col17 is > 1 and <= Quests.League.Count || col19 is > 1 and <= Quests.League.Count,
                 RequiredFlags = FlagList("QuestFlag1"), ExcludedFlags = FlagList("QuestFlag2"), HeardFlags = FlagList("QuestFlag3"),
                 HeardLeagueFlags = [.. r.Ints("__col15").Where(i => i is > 0 and < 0x777)],
                 StartFlag = Flag(OptionalInt("QuestFlag4")), FinishFlag = Flag(OptionalInt("QuestFlag5")),

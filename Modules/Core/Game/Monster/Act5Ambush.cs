@@ -205,6 +205,8 @@ public static class Act5Ambush
         await EnsureSpawners(player, state);
         if (!state.Initialized || state.Spawners.Count == 0 || player.PlayerLife == 0) return;
         await PresentSpawners(player, state);
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.PlayerLife == 0)
+            return;
         var pos = player.Walk.Position(AreaTime(player));
         byte level = (byte)Math.Clamp(Packs.For(area)?.AreaLevel ?? 43, 1, 100);
         bool anyPending = false;
@@ -213,7 +215,7 @@ public static class Act5Ambush
             if (sp.Triggered) continue;
             int dx = pos.X - sp.X, dy = pos.Y - sp.Y;
             if (dx * dx + dy * dy > AmbushRange * AmbushRange) { anyPending = true; continue; }
-            if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
+            if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.PlayerLife == 0)
             {
                 anyPending = true;
                 break;
@@ -316,17 +318,18 @@ public static class Act5Ambush
         if (state.TransitionSlot < 0) return;
         byte[] packet = InstanceEntities.TransitionableUpdate(spawnerId, (byte)state.TransitionSlot, 2);
         string log = $"0x02bc StatueFingerMageSpawner 0x{spawnerId:x} awakens";
+        bool framedSent = false;
         if (player.Area.Owned && player.Connection.WorldOutput.Started
             && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
         {
             try
             {
                 await SendWorldRecord(player, spawnerId, packet, log);
-                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent) return;
+                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                    framedSent = true;
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
         }
-        bool framedSent = false;
         foreach (var peer in AreaPlayersIn(player.Instance, player.Area))
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;

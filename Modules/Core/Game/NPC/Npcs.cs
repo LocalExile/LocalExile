@@ -262,8 +262,11 @@ public static partial class Game
         await FlushPendingNpcFinishFlags(player);
         player.NpcWindowOpen = false;
         player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         player.NpcTalkScript = null;
         player.NpcRewardOffer = null;
         player.NpcRewardItems.Clear();
@@ -389,8 +392,11 @@ public static partial class Game
             if (heardQuest.Count > 0) await SetQuestFlags(player, heardQuest);
         }
         await ApplyQuestConversationStart(player, id, npc, talk, applyRowRules: true);
-        player.NpcFinishFlag = talk.FinishFlag;
-        player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = talk.FinishFlag;
+            player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
+        }
         player.NpcTalkScript = null;
         var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
             talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);

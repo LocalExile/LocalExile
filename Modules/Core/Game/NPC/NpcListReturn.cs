@@ -23,8 +23,11 @@ public static partial class Game
         player.NpcWindowOpen = false;
         player.NpcOptionPicked = false;
         player.NpcListReturn = null;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         player.NpcTalkScript = null;
         player.NpcRewardOffer = null;
         player.NpcRewardItems.Clear();

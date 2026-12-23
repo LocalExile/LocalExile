@@ -232,8 +232,11 @@ static class PantheonRules
     {
         player.InNpcTalk = false;
         player.NpcTalkScript = null;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         await Send(player, InstanceChat.ChatLine(message), "0x0017 Pantheon vessel missing");
         if (player.TalkingTo != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
