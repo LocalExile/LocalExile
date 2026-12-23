@@ -8,12 +8,12 @@ namespace GameServer.Modules.Deepwater;
 
 /// <summary>The Offerings to the Brine King: five animal altars (MiscObjects 1735-1739), each with its own Blessing of
 /// the Deep (the client's titles, "Offer Tsoatha's Fodder"...), and the Altar of the Deep (1781) that gives a random one
-/// ("Receive a random Blessing of the Deep"). A click gives the Blessing to every player in the area (3.29.0 patch
-/// notes); the same one a second time empowers it. The values are the Mods <c>DeepwaterAltar*</c> rows', and what an
-/// empowered one adds is the wiki's ("Curse of the Allflame"). Guesses (G): the click costs nothing, where the altars
+/// ("Receive a random Blessing of the Deep"). A click gives the Blessing to every player in the area (3.29.1 patch
+/// notes); the same one a second time empowers it, and a right-click on its icon ends it. The values are the Mods
+/// <c>DeepwaterAltar*</c> rows', and what an empowered one adds is the wiki's ("Curse of the Allflame"). Guesses (G): the click costs nothing, where the altars
 /// stand and how often (world.db <c>deepwater_weight_altar_*</c>), the uniform pick of the Altar of the Deep, and that
-/// death or leaving the area ends the Blessings (a same-instance reload keeps them). The wiki's "certain combinations" that also empower one are unknown and
-/// not done.</summary>
+/// death or leaving the area ends the Blessings (a same-instance reload keeps them). The wiki's "certain combinations"
+/// that also empower one are unknown and not done.</summary>
 internal static class DeepwaterAltars
 {
     const string Objects = "Metadata/Terrain/Leagues/Deepwater/Objects/";
@@ -111,9 +111,10 @@ internal static class DeepwaterAltars
     }
 
     static readonly ConditionalWeakTable<Player, Held> Holders = new();
-    // The Blessings on their way through a same-instance reload, which comes back as a new Player: by instance and
-    // character, with the Player that left.
-    static readonly ConditionalWeakTable<InstanceState, ConcurrentDictionary<string, (Held Held, Player From)>> Reloading = new();
+    // The Blessings on their way through a same-instance reload, which comes back as a new Player: by character, with
+    // the Player and the instance it left. The character's next entry anywhere takes them out.
+    static readonly ConcurrentDictionary<string, (Held Held, Player From, InstanceState Instance)> Reloading =
+        new(StringComparer.OrdinalIgnoreCase);
     // Players holding a Blessing: the per-stat-build and per-tick hooks return at once while none does.
     static int _holders;
 
@@ -158,6 +159,7 @@ internal static class DeepwaterAltars
             if (arriving is null) held.Instance[i] = buff = NewBuff(player);
         }
         if (arriving is not null) return;
+        Changed(player);
         if (old != 0)
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, old), "0x01c2 Blessing of the Deep empowered");
         // Gone or dead while the old one was removed: nothing more to add.
@@ -165,6 +167,13 @@ internal static class DeepwaterAltars
         await Add(player, i, buff, level == 2 ? offering.Buffed : offering.Plain);
         module.Log($"{CharacterName(player)}: {Offerings[i].Buff}{(old != 0 ? " empowered" : "")}");
         await DeepwaterBuffs.SendStats(player, "Blessing of the Deep");
+    }
+
+    /// <summary>The player's Blessings changed: its cached stat sum (<see cref="Modifiers"/>) is out of date.</summary>
+    static void Changed(Player player)
+    {
+        SourceRevisionClock.Bump();
+        InvalidatePlayerStatSources(player);
     }
 
     static ushort NewBuff(Player player)
@@ -178,25 +187,27 @@ internal static class DeepwaterAltars
             InstanceEntities.AddBuff(player.Id, buff, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
             $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
 
+    // A login is a new session, not the reload, even into the instance the player dropped from.
     static Held? Arriving(Player player) =>
-        player.Instance is { } instance && Reloading.TryGetValue(instance, out var waiting)
-        && waiting.TryGetValue(CharacterName(player), out var carried) && carried.From != player ? carried.Held : null;
+        !player.LoggedIn && Reloading.TryGetValue(CharacterName(player), out var carried)
+        && carried.Instance == player.Instance && carried.From != player ? carried.Held : null;
 
     /// <summary>The player reloads the same instance (a chosen Ascendancy or Bloodline): its Blessings wait for the new
     /// connection. The old one keeps them too, in case the reload is refused.</summary>
     public static void Carry(Player player)
     {
         if (Volatile.Read(ref _holders) == 0 || player.Instance is not { } instance || !Holders.TryGetValue(player, out var held)) return;
-        Reloading.GetValue(instance, _ => new(StringComparer.OrdinalIgnoreCase))[CharacterName(player)] = (held, player);
+        Reloading[CharacterName(player)] = (held, player, instance);
     }
 
     /// <summary>The player entered the area: the Blessings carried through its reload, with their icons and stats.</summary>
     public static async Task Restore(IModuleContext module, Player player)
     {
-        if (player.Closed || player.LeavingArea || player.Instance is not { } instance || !Reloading.TryGetValue(instance, out var waiting)
-            || !waiting.TryRemove(CharacterName(player), out var carried) || carried.From == player) return;
+        if (player.Closed || player.LeavingArea || !Reloading.TryRemove(CharacterName(player), out var carried)
+            || carried.From == player) return;
         var held = carried.Held;
-        if (player.PlayerLife == 0)
+        // Dead, or not the reload they waited for: the connection dropped and the character logged in again.
+        if (player.LoggedIn || player.Instance != carried.Instance || player.PlayerLife == 0)
         {
             Take(held);
             return;
@@ -208,9 +219,12 @@ internal static class DeepwaterAltars
                     added.Add((i, held.Instance[i] = NewBuff(player), held.Level[i] == 2 ? offering.Buffed : offering.Plain));
         if (added.Count == 0) return;
         Holders.AddOrUpdate(player, held);
+        Changed(player);
         foreach (var (i, buff, blessing) in added)
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || held.Instance[i] != buff) return;
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+            // Cancelled or empowered while an earlier one was sent.
+            if (held.Instance[i] != buff) continue;
             await Add(player, i, buff, blessing);
         }
         module.Log($"{CharacterName(player)}: {added.Count} Blessing(s) of the Deep kept through the reload");
@@ -224,21 +238,43 @@ internal static class DeepwaterAltars
             || !Holders.TryGetValue(player, out var held)) return;
         var ended = Take(held);
         if (ended.Count == 0) return;
+        Changed(player);
         foreach (ushort buff in ended)
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (died)");
         module.Log($"{CharacterName(player)}: Blessings of the Deep end (died)");
         await DeepwaterBuffs.SendStats(player, "died");
     }
 
+    /// <summary>GameEvents.BuffCancel: a right-click on a Blessing's icon ends that one.</summary>
+    public static async Task<bool> Cancel(IModuleContext module, Player player, ushort buff)
+    {
+        if (Volatile.Read(ref _holders) == 0 || buff == 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || !Holders.TryGetValue(player, out var held)) return false;
+        int i;
+        lock (held)
+        {
+            i = Array.IndexOf(held.Instance, buff);
+            if (i < 0) return false;
+            held.Level[i] = 0;
+            held.Instance[i] = 0;
+            if (held.Level.All(l => l == 0)) Interlocked.Decrement(ref _holders);
+        }
+        Changed(player);
+        await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep cancelled");
+        module.Log($"{CharacterName(player)}: {Offerings[i].Buff} cancelled");
+        await DeepwaterBuffs.SendStats(player, "Blessing of the Deep cancelled");
+        return true;
+    }
+
     /// <summary>The player left the area: its Blessings went with it.</summary>
     public static void Forget(Player player)
     {
         if (Volatile.Read(ref _holders) == 0) return;
-        if (player.Instance is { } instance && Reloading.TryGetValue(instance, out var waiting)
-            && waiting.TryRemove(CharacterName(player), out var carried)) Take(carried.Held);
+        if (Reloading.TryRemove(CharacterName(player), out var carried)) Take(carried.Held);
         if (!Holders.TryGetValue(player, out var held)) return;
         Take(held);
         Holders.Remove(player);
+        Changed(player);
     }
 
     static List<ushort> Take(Held held)
@@ -281,8 +317,10 @@ internal static class DeepwaterAltars
     {
         if (Volatile.Read(ref _holders) == 0 || !Holders.TryGetValue(player, out _)) return item;
         var catalog = ItemsFor(player);
-        if (catalog.ByHash(item.TypeHash) is not { Class: "StackableCurrency" } type
-            || Converted(PlayerStats(player, []), type.Id, AreaRng(player)) is not { } id
+        if (catalog.ByHash(item.TypeHash) is not { Class: "StackableCurrency" } type) return item;
+        var stats = new Dictionary<uint, int>();
+        Modifiers(player, stats);
+        if (Converted(stats, type.Id, AreaRng(player)) is not { } id
             || catalog.Find(id) is not { Supported: true } target) return item;
         return ItemCatalog.Create(target) with
         {
@@ -291,20 +329,20 @@ internal static class DeepwaterAltars
         };
     }
 
-    /// <summary>PlayerStatSources: the held Blessings' stats.</summary>
-    public static Dictionary<uint, int> PlayerStats(Player player, Dictionary<uint, int> sources)
+    /// <summary>GameEvents.PlayerModifiers: the held Blessings' stats, which count like passives' (the empowered
+    /// Octopus's Elusive on kill, the empowered Coral's double damage after a stun).</summary>
+    public static void Modifiers(Player player, Dictionary<uint, int> modifiers)
     {
-        if (Volatile.Read(ref _holders) == 0 || !Holders.TryGetValue(player, out var held)) return sources;
+        if (Volatile.Read(ref _holders) == 0 || !Holders.TryGetValue(player, out var held)) return;
         lock (held)
             for (int i = 0; i < Offerings.Length; i++)
                 if (held.Level[i] != 0 && Find(i, held.HardMode) is { } offering)
                 {
                     var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
                     foreach (var (stat, value) in blessing.Stats)
-                        sources[stat] = sources.GetValueOrDefault(stat) + value;
+                        modifiers[stat] = modifiers.GetValueOrDefault(stat) + value;
                     foreach (var (stat, value) in blessing.Kept)
-                        sources[stat] = sources.GetValueOrDefault(stat) + value;
+                        modifiers[stat] = modifiers.GetValueOrDefault(stat) + value;
                 }
-        return sources;
     }
 }

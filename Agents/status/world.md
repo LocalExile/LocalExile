@@ -352,11 +352,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   Elder Guardian and Conqueror maps add their arena as a secondary record (live check for an Elder map, offline
   for Conqueror; [011](../docs/re/011-level-generation.md)). Those arena records are marked `FeatureWorldArea` so
   map population and transitions stay out of the arena rooms for both map families.
-  Allflame runs scatter the Offerings to the Brine King (Blessings of the Deep for the area's players, twice the same
-  one empowers it), and their common currency drops turn rarer (10%, 20% empowered; none in Ruthless), by the Blessings
-  of the player who owns the drop roll, not of the recipient. The wiki's "certain combinations" that also empower are
-  not built. The free click, placement, weights, the Altar of the Deep's uniform pick and one roll per dropped stack
-  are guesses; not checked in the client.
   The Allflame encounter areas (DeepwaterEncounter, DeepwaterEncounterVoyage) are built from the terrain plugin state
   0x1d sends, or the client's default 2 × 2 grid without one ([011](../docs/re/011-level-generation.md) §3c4).
   Verified live (3.29.3d, 2026-11-18): the client's tile hash equals the port's for a one-room chart and a 3 × 3
@@ -553,6 +548,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   instance; the generator removes the matching `VaalSideArea` pool row. Campaign areas without a Vaal destination
   suppress the shared entrance chance on both the client and server.
   Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
+- **Blessings of the Deep (Allflame):** the Offerings and the Altar of the Deep give them; not checked in the client.
+  Mercenaries get no Blessing (not built) ([league encounters](../docs/game/league-encounters.md)).
 
 ## Not working yet
 
