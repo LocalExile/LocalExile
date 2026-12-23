@@ -722,6 +722,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
 - Burtok hits stack Bone Roil and Inflicts Grasping Vines rares put on Thorned Vines, not yet seen on the client.
 - Burtok hits stack Bone Roil and Inflicts Grasping Vines rares put on Thorned Vines; the client shows both icons and counts.
+- Burtok hits put on Bone Roil, Grasping Vines rares put on Thorned Vines; the client shows both icons.
 
 ## Not working yet
 
