@@ -500,7 +500,9 @@ the cast; with no player in the area it lobs nothing.
 ## Buried Sentinels
 
 The map roll uses the Sentinel row of CoreLeagues. The map owner's cache pickup sets `interacted` on component 2,
-clears InteractionAction on 3 and records one open attempt on HeistRewardDisplay at 7.
+clears InteractionAction on 3 and records one open attempt on HeistRewardDisplay at 7. The state update must carry
+the server override flag (`0x02`, supplied by `StateMachineData.Set`); a flag-less value lets the client retain its
+own default state, leaving the interaction looking as if nothing happened.
 `SentinelRandomEncounterRules` accepts deployment (mode 0) and dismissal (mode 1) through C→S `0x02ca`. Its 3.29 reader (`0x14175b630`)
 takes S→C `0x02c9` mode 0 with two bytes for availability and state, or mode 1 with a little-endian u32 drone ID.
 Modes 2 and 3 clear the ID and set state to spent and idle respectively.
