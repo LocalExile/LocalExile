@@ -32,6 +32,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MonsterCascades.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
+- Monsters whose mods give Burning or Caustic Ground on death leave it (`ExecuteDeathSkills`); those that give no
+  rewards or experience (three summoned minions among the Caustic ones) do not yet.
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
 - The Goddess of Purity, Asphyxia and the Torrent of Fear summon Pure Water elementals, the Mother of the Hive and the
   Mutated Winterclaw sand spitters, as many as their skills say (`MonsterMinions.cs`).
