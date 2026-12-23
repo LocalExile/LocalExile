@@ -28,6 +28,11 @@ public static class BrineKing
     const string ArenaExitModel = "/BrineKingArena_area_transition.ao";
     const string IntroKey = "BrineKing.Nessa";
     const double DialogueSeconds = 20, RushSpeed = 0.59;
+    // Storm strikes (BrineKingFloodArena, 6361): three every two seconds (user's live tuning against retail,
+    // 2026-12-23: one per second was too few, two per second too many), each warned by buildup.ao for StrikeWarning
+    // seconds, so up to two warnings overlap. The skill has no radius stat, so StrikeRadius is the hit radius the
+    // fight has always used for the strike.
+    const double StrikeInterval = 2.0 / 3, StrikeWarning = 0.9, StrikeRadius = 5;
     static readonly int[] PhaseThresholds = [75, 50, 25];
     public const int MeleeEffect = 406;
     static readonly int[] Effects = [6354, 6359, 6670, 6668, 6361, MeleeEffect, 4365, 6759, 6761, 6360, 6355];
@@ -894,24 +899,27 @@ public static class BrineKing
         {
             int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
             if (stage == 0 || (Phases.Active && floodStep == 0)) return;
-            // The first storm includes water bolts; the second flood has neither; the last keeps lightning.
-            if ((stage == 3 || stage == 1 && Phases.Active) && now >= nextStorm)
+            // Lightning falls during every flood (75%, 50%, 25%) and on through the last stage until the king dies
+            // (user's retail read, 2026-12-23); only the first flood adds water bolts.
+            if ((Phases.Active || stage == 3) && now >= nextStorm)
             {
-                nextStorm = now + 3;
-                var strike = Attack(player, boss.Variety!, boss.Level, 6361);
-                // The first strike follows the player only inside the arena bound (twice its radius, as the flood and
-                // the boss bar); a player resurrected at the checkpoint gets a fifth strike in the arena instead.
-                var target = player.Walk.Position(now);
-                bool inArena = Distance(target, center) <= radius * 2;
-                for (int i = 0; i < 5; i++)
+                nextStorm = now + StrikeInterval;
+                // One strike at a random spot in the dry middle, never aimed at a player: its centre stays inside the
+                // opening both while it warns and when it lands (the opening shrinks while the tide rises), while the
+                // circle may reach over the water (user's retail read, 2026-12-23). One cell is left so the rounded
+                // centre cell (up to 0.71 off) is still dry.
+                double dry = Math.Min(OpeningRadius(now), OpeningRadius(now + StrikeWarning)) - 1;
+                if (dry > 0)
                 {
                     double angle = AreaRng(player).NextDouble() * Math.Tau;
-                    double reach = radius * 0.45 * Math.Sqrt(AreaRng(player).NextDouble());
-                    var at = i == 0 && inArena ? target
-                        : ((int)Math.Round(center.X + Math.Cos(angle) * reach), (int)Math.Round(center.Y + Math.Sin(angle) * reach));
-                    await Effect(player, at, Art + "lightning_strike/buildup.ao", now + 0.9);
-                    hits.Add(new(now + 0.9, at, 5, strike, null));
+                    double reach = dry * Math.Sqrt(AreaRng(player).NextDouble());
+                    var at = ((int)Math.Round(center.X + Math.Cos(angle) * reach), (int)Math.Round(center.Y + Math.Sin(angle) * reach));
+                    await Effect(player, at, Art + "lightning_strike/buildup.ao", now + StrikeWarning);
+                    hits.Add(new(now + StrikeWarning, at, StrikeRadius, Attack(player, boss.Variety!, boss.Level, 6361), null));
+                    Console.WriteLine($"[gateway] Brine King: storm strike at {at}, stage {stage}, dry {dry + 1:0.0}, "
+                        + $"{player.Character.Name} {Distance(player.Walk.Position(now), center):0} from the arena center, life {player.PlayerLife}");
                 }
+                else Console.WriteLine($"[gateway] Brine King: storm strike skipped, dry middle {dry + 1:0.0} too small");
             }
             double opening = OpeningRadius(now);
             if (stage == 1 && now >= nextOrb)
