@@ -349,9 +349,9 @@ public static partial class Game
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
-        var state = TargetStateSnapshot.From(target, now, player.Id,
+        var state = TargetStateSnapshot.From(target, now, player, player.Id,
             blinded: Blinded(player, id, now),
-            onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id), attacker: player) with { League = LeagueFor(player) };
+            onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
         var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
             includeFullLifeCritIncrease: includeFullLifeIncrease);
