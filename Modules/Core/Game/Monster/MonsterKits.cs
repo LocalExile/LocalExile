@@ -1009,13 +1009,20 @@ public static class MonsterKits
         if (m.DeathSkillsTriggered) return;
         m.DeathSkillsTriggered = true;
         if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || !m.Hostile || m.CreatedAsCorpse || m.CorpseConsumed || m.Variety is not { } variety)
+            || !m.Hostile || m.CreatedAsCorpse || m.Variety is not { } variety)
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         if (BossMods.NoRewards(variety)) return;
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+        // Read before the first await: a corpse taken by the killing blow, not one used up while the cloud is placed.
+        bool corpseGone = m.CorpseConsumed;
+
+        // A killing blow that destroys or consumes the corpse does not take the caustic cloud with it.
+        await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
+        if (corpseGone || !Still()) return;
 
         if (m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
             && RandomRolls.Chance(chilledChance, 100, AreaRng(player))
@@ -1045,8 +1052,6 @@ public static class MonsterKits
 
         await LeaveDeathGround(Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute,
             Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius, "Fire", Stat.BaseFireDamageTakenPerMinute);
-        await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
-            Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
 
         if (variety.Row == 10658)
             await LaunchPitWalkerDeathMortar(player, id, m, at);
