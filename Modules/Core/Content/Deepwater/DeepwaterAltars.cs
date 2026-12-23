@@ -90,6 +90,7 @@ internal static class DeepwaterAltars
                     [.. stats], plain, buffed);
             }
         Rows = loaded;
+        Ended = false;
     }
 
     static int IndexOf(string type) => Array.FindIndex(Offerings, o => type.Length == Objects.Length + o.Name.Length
@@ -109,12 +110,25 @@ internal static class DeepwaterAltars
     {
         readonly WeakReference<InstanceState> _instance = new(instance);
         public readonly byte[] Level = new byte[5];
-        // The icons the character's connection shows, and that connection (for the module's unload).
-        public readonly ushort[] Icon = new ushort[5];
-        public WeakReference<Player>? Wearer;
+        // The latest connection to show them; guarded by lock(this).
+        public Worn? Worn;
         public bool In(InstanceState at) => _instance.TryGetTarget(out var mine) && mine == at;
         public bool Any => Level.Any(level => level != 0);
     }
+
+    /// <summary>The icons one connection shows. <see cref="Sends"/> orders every icon send to it (wear, cancel, unload):
+    /// <see cref="Icon"/> is written only while holding it, so no call acts on an icon another one is still sending.
+    /// Nothing else is taken or awaited under it but the send itself.</summary>
+    sealed class Worn(Player wearer)
+    {
+        readonly WeakReference<Player> _wearer = new(wearer);
+        public readonly SemaphoreSlim Sends = new(1, 1);
+        public readonly ushort[] Icon = new ushort[5];
+        public Player? Wearer => _wearer.TryGetTarget(out var player) ? player : null;
+    }
+
+    // The module has unloaded: no Blessing is given and no icon added any more.
+    static volatile bool Ended;
 
     // By character name, one small entry each; the character's next arrival elsewhere or login replaces it.
     static readonly ConcurrentDictionary<string, Held> Holdings = new(StringComparer.OrdinalIgnoreCase);
@@ -127,11 +141,8 @@ internal static class DeepwaterAltars
     public static void Arrive(Player player)
     {
         if (!player.LoggedIn && Of(player) is { } held)
-        {
-            Array.Clear(held.Icon);
-            // An unload before Show still refreshes this connection's stats.
-            held.Wearer = new(player);
-        }
+            // A new connection shows no icons yet; an unload before Show still refreshes its stats.
+            lock (held) held.Worn = new(player);
         else Holdings[CharacterName(player)] = new(player.Instance);
         // Its stats may have been summed from what a login has just dropped.
         if (player.LoggedIn) Changed(player);
@@ -140,33 +151,49 @@ internal static class DeepwaterAltars
     /// <summary>The module unloads: the Blessings end, with their icons and stats.</summary>
     internal static void ClearCache(IModuleContext module)
     {
+        // Before the icons are looked up: a Wear not listed here sees it and adds nothing.
+        Ended = true;
         var all = Holdings.Values.ToList();
         Holdings.Clear();
         foreach (var held in all)
         {
-            if (held.Wearer is not { } wearer || !wearer.TryGetTarget(out var player) || player.Closed) continue;
-            var icons = held.Icon.Where(icon => icon != 0).ToList();
+            Worn? worn;
+            lock (held) worn = held.Worn;
+            if (worn?.Wearer is not { Closed: false } player) continue;
             // The unload runs off the area's thread.
             var area = player.Instance.World.Area;
-            void Run(GameArea world) => _ = EndUnloaded(module, player, icons);
+            void Run(GameArea world) => _ = EndUnloaded(module, player, worn);
             if (area.Driven && !area.Owned) area.Defer(Run);
             else Run(area);
         }
     }
 
-    static async Task EndUnloaded(IModuleContext module, Player player, List<ushort> icons)
+    static async Task EndUnloaded(IModuleContext module, Player player, Worn worn)
     {
-        try { await End(module, player, icons, "module unload"); }
+        try { await End(module, player, worn, "module unload"); }
         catch (Exception e) { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }
     }
 
-    static async Task End(IModuleContext module, Player player, List<ushort> icons, string why)
+    static async Task End(IModuleContext module, Player player, Worn worn, string why)
     {
         if (player.Closed) return;
         Changed(player);
-        foreach (ushort icon in icons)
-            try { await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, icon), $"0x01c2 Blessing of the Deep ends ({why})"); }
-            catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep icon not removed: {e.Message}"); }
+        // After any send under way, so that an icon it adds is removed too.
+        await worn.Sends.WaitAsync();
+        try
+        {
+            for (int i = 0; i < Offerings.Length; i++)
+            {
+                if (worn.Icon[i] == 0) continue;
+                try
+                {
+                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]), $"0x01c2 Blessing of the Deep ends ({why})");
+                    worn.Icon[i] = 0;
+                }
+                catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep icon not removed: {e.Message}"); }
+            }
+        }
+        finally { worn.Sends.Release(); }
         try { await DeepwaterBuffs.SendStats(player, why); }
         catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
     }
@@ -188,6 +215,7 @@ internal static class DeepwaterAltars
     /// the area, also one between the two connections of its reload.</summary>
     public static async Task Offer(IModuleContext module, Player player, string type)
     {
+        if (Ended) return;
         int i = type == AltarOfTheDeep ? DeepPick(player) : IndexOf(type);
         if (i < 0 || Find(i, LeagueFor(player).HardMode) is null) return;
         var members = DeepwaterLoot.Members(player).ToList();
@@ -217,29 +245,52 @@ internal static class DeepwaterAltars
         }
     }
 
+    /// <summary>The record of <paramref name="player"/>'s icons, new for another connection than the last; null once it
+    /// is gone, so that it cannot take the record from the connection after it.</summary>
+    static Worn? WornBy(Held held, Player player)
+    {
+        lock (held)
+        {
+            if (player.Closed || player.LeavingArea) return null;
+            if (held.Worn?.Wearer != player) held.Worn = new(player);
+            return held.Worn;
+        }
+    }
+
     /// <summary>One Blessing's icon on this connection, in place of the one it shows.</summary>
     static async Task Wear(Player player, Held held, int i)
     {
-        if (player.Closed || player.LeavingArea || held.Level[i] == 0
-            || Find(i, LeagueFor(player).HardMode) is not { } offering) return;
-        ushort old = held.Icon[i];
-        held.Wearer = new(player);
-        if (old != 0)
+        if (WornBy(held, player) is not { } worn || Find(i, LeagueFor(player).HardMode) is not { } offering) return;
+        // A cancel, the unload or an area change does not wait for Sends.
+        bool Wanted() => !Ended && held.Level[i] != 0 && !player.Closed && !player.LeavingArea;
+        await worn.Sends.WaitAsync();
+        try
         {
-            // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps it.
-            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, old), "0x01c2 Blessing of the Deep replaced");
-            // Replaced by another call meanwhile (a cancel only clears it).
-            if (held.Icon[i] != old && held.Icon[i] != 0) return;
-            held.Icon[i] = 0;
+            if (!Wanted()) return;
+            if (worn.Icon[i] != 0)
+            {
+                // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps it.
+                await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, worn.Icon[i]), "0x01c2 Blessing of the Deep replaced");
+                worn.Icon[i] = 0;
+                if (!Wanted()) return;
+            }
+            // Read after the removal: the Blessing may have been empowered meanwhile.
+            var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
+            // Recorded before the send, so that a right-click finds it at once.
+            ushort icon = worn.Icon[i] = NewBuff(player);
+            try
+            {
+                await global::Game.SendWorldRecord(player, player.Id,
+                    InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
+                    $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
+            }
+            catch
+            {
+                worn.Icon[i] = 0;
+                throw;
+            }
         }
-        // Cancelled, unloaded or gone meanwhile: the removal above, or an earlier icon of Show's, was awaited.
-        if (held.Level[i] == 0 || Of(player) != held || player.Closed || player.LeavingArea) return;
-        // Read after the removal: the Blessing may have been empowered meanwhile.
-        var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
-        ushort icon = held.Icon[i] = NewBuff(player);
-        await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
-            $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
+        finally { worn.Sends.Release(); }
     }
 
     /// <summary>The icons and stats of what the player holds here, for a client that does not show them yet.</summary>
@@ -272,16 +323,27 @@ internal static class DeepwaterAltars
     public static async Task<bool> Cancel(IModuleContext module, Player player, ushort buff)
     {
         if (buff == 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0 || Of(player) is not { } held) return false;
-        int i = Array.IndexOf(held.Icon, buff);
+        Worn? worn;
+        lock (held) worn = held.Worn;
+        if (worn?.Wearer != player) return false;
+        int i = Array.IndexOf(worn.Icon, buff);
         if (i < 0) return false;
         held.Level[i] = 0;
         Changed(player);
         module.Log($"{CharacterName(player)}: {Offerings[i].Buff} cancelled");
         try
         {
-            // As in Wear: the record keeps the icon until it is gone, so a failed send leaves it to right-click again.
-            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (cancelled)");
-            if (held.Icon[i] == buff) held.Icon[i] = 0;
+            await worn.Sends.WaitAsync();
+            try
+            {
+                // A replacement under way may have removed it. As in Wear, a failed send keeps the record.
+                if (worn.Icon[i] == buff)
+                {
+                    await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (cancelled)");
+                    worn.Icon[i] = 0;
+                }
+            }
+            finally { worn.Sends.Release(); }
         }
         finally { await DeepwaterBuffs.SendStats(player, "cancelled"); }
         return true;
