@@ -2572,10 +2572,8 @@ public static partial class Game
             totalExtra += (Int128)perSpectre * livingSpectres;
         }
         int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
-        if (extraBaseCrit != 0 && spellBase is >= 0)
-            spellBase = ActorScale.Saturate((long)spellBase.Value + extraBaseCrit);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
-            Player, Own, ClampLong((Int128)player.Pools.SpellCriticalStrikeChancePct + totalExtra)), Player);
+            Player, Own, ClampLong((Int128)player.Pools.SpellCriticalStrikeChancePct + totalExtra), extraBaseCrit), Player);
     }
 
     // "<Curse> has no Reservation if Cast as an Aura" (Impresence's despair_no_reservation, the other hex uniques and

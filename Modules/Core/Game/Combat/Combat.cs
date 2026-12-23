@@ -346,7 +346,7 @@ public static partial class Game
         if (AlwaysCritShockedTarget(target, playerStats, skillStats, now)
             && !CriticalProhibitedBy(playerStats, attack, skillStats))
             return 10_000;
-        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
+        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, attack && melee, includeFullLifeIncrease)
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
@@ -361,9 +361,12 @@ public static partial class Game
         if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
             return chance;
         bool prohibited = CriticalProhibitedBy(playerStats, attack, skillStats);
-        if (projectChance is not null && (effects.CritChanceIncreased != 0 || effects.BaseCritPermyriad != 0))
+        if (prohibited) return 0;
+        if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0)
+            return chance <= 0 ? chance
+                : (int)Math.Clamp(Math.Round(chance * effects.CritChanceMoreFactor), 0, 10_000);
+        if (projectChance is not null)
         {
-            if (prohibited) return 0;
             int projected = projectChance(id, effects.CritChanceIncreased, ActorScale.Saturate(effects.BaseCritPermyriad));
             return effects.CritChanceMoreFactor == 1.0 ? projected
                 : (int)Math.Clamp(Math.Round(projected * effects.CritChanceMoreFactor), 0, 10_000);
