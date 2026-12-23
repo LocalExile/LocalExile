@@ -25,6 +25,11 @@ internal sealed class BetrayalQuests : Quests.Act
     internal static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
     {
         var town = player.Layout.Hash switch { 0x23f3 => Highgate, 0xf580 => Oriath, 0xb4e7 => KaruiShores, _ => null };
-        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        if (town is null) return [];
+        if (player.Layout.Hash != 0xb4e7
+            && !player.Character.HasLeagueQuestFlag(592)
+            && !player.Character.HasLeagueQuestFlag(588))
+            return [];
+        return town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
     }
 }

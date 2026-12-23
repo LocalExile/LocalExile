@@ -189,6 +189,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Hideout NPCs use HideoutNPCs.dat (Eagon 1493), unified scenes, plaque 0x0018/icon, 0x015f trackers (live pending).
+
 - Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
 - World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).

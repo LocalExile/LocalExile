@@ -68,63 +68,10 @@ public static class BlightCassia
         lock (player.Npcs) player.Npcs[entityId] = new SpawnedNpc(npc, x, y);
     }
 
-    /// <summary>GameEvents.ClientReady: places Sister Cassia in the player's hideout once unlocked (LQF 372),
-    /// using her saved Hideout Editor placement or a clear spot that avoids all reserved hideout NPCs and stations.</summary>
-    public static async Task SpawnInHideout(Player player)
-    {
-        if (Npcs.Find(BlightTables.CassiaHideoutNpcId) is not { Supported: true } npc) return;
-        if (HideoutFurniture(player) is not { } scene) return;
-        await SyncAnointingMigration(player);
-        if (!player.Character.LeagueQuestFlags.Contains(BlightTables.AnointingLeagueQuestFlag))
-            return;
-        lock (player.Npcs)
-        {
-            if (player.Npcs.Values.Any(n => n.Npc.Row == BlightTables.CassiaHideoutNpcRow))
-                return;
-        }
-        int x, y;
-        float rotation;
-        if (scene.Saved?.TryGetValue(HideoutEditorKey, out var moved) == true)
-        {
-            x = moved.X;
-            y = moved.Y;
-            rotation = moved.Rotation;
-        }
-        else
-        {
-            // Place on walkable hideout floor clear of existing NPCs, stations, and stash.
-            var occupied = new List<(int X, int Y)>
-            {
-                (scene.Stash.X, scene.Stash.Y),
-                scene.Guild,
-                (scene.Bench.X, scene.Bench.Y),
-                (scene.Device.X, scene.Device.Y),
-                scene.LargeStation,
-                scene.SmallStation,
-                scene.SmallStation2,
-            };
-            if (player.Layout.Waypoint is { } wp) occupied.Add((wp.GridX, wp.GridY));
-            foreach (var reserved in scene.Npcs)
-                occupied.Add((reserved.X, reserved.Y));
-            foreach (var (_, entry) in player.HideoutEditor.All())
-                occupied.Add((entry.Position.X, entry.Position.Y));
-            if (scene.Saved is not null)
-                foreach (var (key, pos) in scene.Saved)
-                    if (key != HideoutEditorKey) occupied.Add((pos.X, pos.Y));
-            lock (player.Npcs)
-                foreach (var existing in player.Npcs.Values)
-                    occupied.Add((existing.X, existing.Y));
-            lock (player.QuestNpcs)
-                foreach (var q in player.QuestNpcs)
-                    occupied.Add((q.X, q.Y));
-            var anchor = (X: scene.Stash.X + 8, Y: scene.Stash.Y - 12);
-            var cell = FindClearHideoutCell(player, anchor, occupied);
-            x = cell.X;
-            y = cell.Y;
-            rotation = 4.0f;
-        }
-        await SpawnNpc(player, npc, x, y, rotation);
-    }
+    /// <summary>GameEvents.ClientReady: migrates legacy anointing unlock state; Cassia's hideout spawn itself is driven
+    /// by <c>HideoutNPCs.dat</c> (LQF 372) through <c>NpcCatalog</c> + <c>HideoutScene</c>.</summary>
+    public static Task SpawnInHideout(Player player) =>
+        HideoutFurniture(player) is null ? Task.CompletedTask : SyncAnointingMigration(player);
 
     static (int X, int Y) FindClearHideoutCell(Player player, (int X, int Y) anchor, List<(int X, int Y)> occupied)
     {

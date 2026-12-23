@@ -164,6 +164,8 @@ static partial class QuestobjectsRules
             // LivingHostilesInBounds counts both live monsters and HeldBackMonsters, and CheckHideoutClaimCleared waits
             // until PopulateArea has settled before clearing the claim.
             await CheckHideoutClaimCleared(player, state);
+            if (!state.Cleared && !AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
+                await MissionTrackers.SendHideoutTracker(player, (ushort)state.Claim.Row, Quests.HideoutFound, "HideoutMissionQuest");
         }
         if (state.Cleared)
         {
@@ -171,6 +173,7 @@ static partial class QuestobjectsRules
                 await SetQuestFlags(player, [Quests.HideoutCleared]);
             if (!AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
                 await UnlockHideoutForPlayer(player, state.Claim.AreaId, $"cleared {state.Claim.Name}");
+            await MissionTrackers.SendHideoutTracker(player, (ushort)state.Claim.Row, Quests.HideoutCleared, "HideoutMissionComplete");
         }
     }
 
@@ -213,6 +216,7 @@ static partial class QuestobjectsRules
             if (!ClientHasQuestFlag(peer, Quests.HideoutCleared))
                 await SetQuestFlags(peer, [Quests.HideoutCleared]);
             await UnlockHideoutForPlayer(peer, state.Claim.AreaId, $"cleared {state.Claim.Name}");
+            await MissionTrackers.SendHideoutTracker(peer, (ushort)state.Claim.Row, Quests.HideoutCleared, "HideoutMissionComplete");
         }
     }
 

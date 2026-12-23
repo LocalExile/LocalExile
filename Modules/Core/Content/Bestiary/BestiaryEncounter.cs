@@ -198,13 +198,7 @@ public sealed partial class BestiaryEncounter
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Bestiary row, as <see cref="LeagueChances"/> reads it for the
     /// rows it rolls.</summary>
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Bestiary", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Bestiary");
 
     // ---- the area ------------------------------------------------------------------------------------------------
 

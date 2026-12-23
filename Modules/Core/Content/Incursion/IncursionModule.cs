@@ -31,7 +31,12 @@ public sealed class IncursionModule : IModule
             0xb4e7 => KaruiShores,
             _ => null,
         };
-        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        if (town is null) return [];
+        if (player.Layout.Hash != 0xb4e7
+            && !player.Character.HasLeagueQuestFlag(606)
+            && !player.Character.HasQuestFlag("AlvaFirstIncursionComplete"))
+            return [];
+        return town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
     }
 
     readonly IncursionEncounter encounter = new();
