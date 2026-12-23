@@ -898,9 +898,9 @@ public static partial class Quests
                 if (r.Index < 0 || r.Index > byte.MaxValue) continue;
                 if (r.IntOrNull("QuestFlagComplete") is not int flagRow || !flagNames.TryGetValue(flagRow, out string? flag)) continue;
                 byRow[(byte)r.Index] = flag;
-                // Rows without a UIFile are the tutorial completion flags (0..18) and HidePopups (77); rows with a UIFile
-                // are Help Panel articles (23..76, ArticleRead*), which stay unread individually when tutorials are skipped.
-                if (string.IsNullOrEmpty(r.TextOrNull("UIFile")) && seen.Add(flag))
+                // Retail 3.29 (and 3.30 20261217 Z01) AllTutorials skip sets all Tutorial.dat QuestFlagComplete flags,
+                // including Help Panel ArticleRead* rows (23..76) and HidePopups (77).
+                if (seen.Add(flag))
                     allFlags.Add(flag);
             }
             if (seen.Add(CompletedAllTutorials)) allFlags.Add(CompletedAllTutorials);

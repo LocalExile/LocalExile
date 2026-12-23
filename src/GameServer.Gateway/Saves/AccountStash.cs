@@ -647,6 +647,14 @@ public sealed partial class AccountStash
         return now;
     }
 
+    /// <summary>Snapshot of all hideout NPC metadata ids invited for this account &amp; league.</summary>
+    public HashSet<string> InvitedHideoutNpcs()
+    {
+        var raw = ModuleData(InvitedHideoutNpcsKey);
+        if (string.IsNullOrEmpty(raw)) return new(StringComparer.OrdinalIgnoreCase);
+        return raw.Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>Whether the given hideout NPC metadata id has been invited to this league's Hideout.</summary>
     public bool IsHideoutNpcInvited(string hideoutNpcId)
     {

@@ -861,11 +861,18 @@ public static class InstanceProtocol
         public const ushort NotEnoughRoomForItem = 95;
         public const ushort EnteredArea = 138;
         public const ushort FailedToApplyCurrency = 150;
+        public const ushort MonsterRemaining1 = 172;
+        public const ushort MonstersRemainingN = 173;
+        public const ushort MonstersRemainingMoreThan50 = 174;
         public const ushort PlayerSlain = 198;
         public const ushort ReceivedRespecPoint1 = 216;
+        public const ushort ReceivedRespecPointN = 217;
+        public const ushort ReceivedPassivePoint1 = 218;
+        public const ushort ReceivedPassivePointN = 219;
         public const ushort TradeAccepted = 224;
         public const ushort TradeCancelled = 225;
         public const ushort FullAtlasPassiveSkillRefund = 236;
+        public const ushort IncursionRecipeUnlockRejected = 488;
         public const ushort ReceivedAtlasRespecPoint1 = 549;
         public const ushort ReceivedAtlasRespecPointN = 550;
         public const ushort ReceivedAtlasPassivePoint1 = 551;
@@ -959,7 +966,8 @@ public static class InstanceProtocol
 
     public const ushort AwardDisplayId = 0x01d5, CraftAwardId = 0x01d6, ClientStringNoticeId = 0x02cc;
 
-    /// <summary>0-based <c>AwardDisplay.dat</c> rows for <see cref="AwardDisplay"/> (S→C 0x01d5).</summary>
+    /// <summary>0-based <c>AwardDisplay.dat</c> rows for <see cref="AwardDisplay"/> (S→C 0x01d5).
+    /// Prefer resolving dynamically by <c>Id</c> via <c>HideoutUnlockCatalog</c> so callers stay resilient to table row shifts.</summary>
     public static class AwardDisplayRow
     {
         public const byte LegionMapDeviceAward = 0;
@@ -967,9 +975,15 @@ public static class InstanceProtocol
         public const byte FavouredMapSlotUnlocked = 6;
         public const byte HarvestCraftingBenchUnlocked = 7;
         public const byte HeistStashUnlocked = 9;
+        public const byte ExpeditionStashUnlocked = 10;
+        public const byte SanctumRelicLockerUnlocked = 32;
+        public const byte HeistTrinketSlotUnlocked = 35;
         public const byte AtlasPassiveAllocationSetUnlock1 = 37;
         public const byte AtlasPassiveAllocationSetUnlock2 = 38;
         public const byte SixthMapDeviceSlotUnlocked = 40;
+        public const byte RecombinatorUnlocked = 41;
+        public const byte GraftLockerUnlocked = 42;
+        public const byte MercenaryHideoutMarkersUnlocked = 43;
     }
 
     /// <summary>S→C 0x01d5 (3 bytes, read 0x140e27980, dispatcher case 0x86 at 0x142157206):
