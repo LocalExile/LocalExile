@@ -277,6 +277,11 @@ public static class BrineKing
         bool rightClaw;
         readonly double wallDps;
         int floodStep;
+        // The flood of the active phase is cast (Step's floodStep 1 at the cast): from Phases.Begin until then floodAt is
+        // NaN while a swing ends, or a time the walk back to the middle may still pass, so the water stays as it was.
+        bool FloodCast => Phases.Active && floodStep > 0;
+        // The water's stage: the floods completed, plus the one being cast.
+        int Stage => Phases.Completed + (FloodCast ? 1 : 0);
         uint waveId, middleId, rushRing;
         byte waveState;
         ushort? immunity;
@@ -658,6 +663,7 @@ public static class BrineKing
                     Phases.Finish();
                     CampaignBossHelpers.PublishBossBarProtection(area, id, boss, false);
                     floodAt = double.NaN;
+                    floodStep = 0;
                     nextSlam = now + 1; nextRush = now + 8; nextCharge = now + 5;
                     nextUpheaval = now + 4; nextCleave = now + 2;
                     Console.WriteLine($"[gateway] Brine King: flood {Phases.Completed} finished, damage unlocked");
@@ -985,8 +991,8 @@ public static class BrineKing
 
         async Task Hazards(Player player, double now)
         {
-            int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
-            if (stage == 0 || (Phases.Active && floodStep == 0)) return;
+            int stage = Stage;
+            if (stage == 0 || (Phases.Active && !FloodCast)) return;
             // Lightning falls during every flood (75%, 50%, 25%) and on through the last stage until the king dies
             // (user's retail read, 2026-12-23); only the first flood adds water bolts.
             if ((Phases.Active || stage == 3) && now >= nextStorm)
@@ -1022,7 +1028,7 @@ public static class BrineKing
             if (now < nextWaveHit) return;
             nextWaveHit = now + 0.5;
             // No water before the first flood is cast (stage 0): the opening is the whole arena then.
-            int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
+            int stage = Stage;
             double opening = OpeningRadius(now);
             foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
             {
@@ -1036,7 +1042,7 @@ public static class BrineKing
         double OpeningRadius(double now)
         {
             double open = 1 - 0.25 * Phases.Completed;
-            if (Phases.Active)
+            if (FloodCast)
                 open += (0.25 - open) * Math.Clamp((now - floodAt) / 3, 0, 1);
             else if (expandUntil > now)
                 open = 0.25 + (open - 0.25) * (1 - (expandUntil - now) / 3);
