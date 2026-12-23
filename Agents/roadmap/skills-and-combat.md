@@ -101,6 +101,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
   Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
   and from devices.
+  Spark), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
+  slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
+  Live-check Vaal Power Siphon's trap and totem beams and both Vaal Lightning Arrow's and Power Siphon's mines.
 - Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
   while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,
