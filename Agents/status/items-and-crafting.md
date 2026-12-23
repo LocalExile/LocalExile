@@ -109,8 +109,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   maximum Endurance Charges instead of their own, higher or lower. Eternal Damnation's 0 stays 0, and two wearers
   each keep their own. Hired mercenaries and minions get nothing; a wearer whose own maximum is 0 shares 0.
 
-- NPC divination card exchange supports all 451 active 3.29.3d card definitions and keeps the 14 client-disabled
-  and five retired cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
+- NPC divination card exchange supports all 456 active 3.29.3d card definitions and keeps the 14 client-disabled
+  cards, including all Grand Spectrum bases and corruption implicits; local weights are not official probabilities.
   The reward is taken out of the slot by click or drag. Docs: [17](../docs/protocol/17-npcs.md).
 - Heist enchantment magnitudes and implicit-modifier magnitudes apply through Core Game, including the doubled and
   tripled implicits of The Grey Spire and String of Servitude (live check pending).

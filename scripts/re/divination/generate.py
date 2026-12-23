@@ -282,7 +282,6 @@ def equipment_rewards(db, world, base_sql):
                         sql.append('INSERT INTO divination_reward_implicit_mods VALUES ('+', '.join(map(q,[r['card_id'],mod]))+');')
             enabled.append(dict(card=r['card_name'],members=len(members),rule=rule))
         else:remaining.append(dict(card=r['card_name'],kind=r['reward_kind'],label=label,unknown=unknown))
-    sql.append('UPDATE divination_card_rewards SET enabled=0 WHERE card_id IN ('+', '.join(q(x) for x in sorted(RETIRED_MEMBERS) if '/DivinationCards/' in x)+');')
     seed.executescript("\n".join(sql))
     return seed, remaining
 

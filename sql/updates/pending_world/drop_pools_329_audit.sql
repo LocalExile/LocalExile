@@ -39,12 +39,9 @@ UPDATE drop_item_weights SET enabled = 0 WHERE enabled = 1 AND category = 'essen
     'Metadata/Items/Currency/CurrencyEssenceSuffering5', 'Metadata/Items/Currency/CurrencyEssenceTorment6',
     'Metadata/Items/Currency/CurrencyEssenceWoe7', 'Metadata/Items/Currency/CurrencyEssenceWrath5',
     'Metadata/Items/Currency/CurrencyEssenceZeal4');
--- Birth of the Three (3.0.0), Blessing of God (3.15.0), and three cards that were never in the game.
+-- Birth of the Three (3.0.0), Blessing of God (3.15.0), and three cards that were never in the game. Only their drops
+-- stop: a set that a player already holds can still be exchanged.
 UPDATE drop_item_weights SET enabled = 0 WHERE enabled = 1 AND category = 'card' AND item_id IN (
-    'Metadata/Items/DivinationCards/DivinationCardBirthOfTheThree', 'Metadata/Items/DivinationCards/DivinationCardBlessingOfGod',
-    'Metadata/Items/DivinationCards/DivinationCardLuckOfTheVaal', 'Metadata/Items/DivinationCards/DivinationCardTheDevastator',
-    'Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal');
-UPDATE divination_card_rewards SET enabled = 0 WHERE enabled = 1 AND card_id IN (
     'Metadata/Items/DivinationCards/DivinationCardBirthOfTheThree', 'Metadata/Items/DivinationCards/DivinationCardBlessingOfGod',
     'Metadata/Items/DivinationCards/DivinationCardLuckOfTheVaal', 'Metadata/Items/DivinationCards/DivinationCardTheDevastator',
     'Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal');
@@ -70,7 +67,7 @@ UPDATE drop_currency_sources SET enabled = 0 WHERE enabled = 1 AND source_kind =
 UPDATE drop_currency_sources SET enabled = 0 WHERE enabled = 1 AND source_kind = 'league' AND source_id = 'Ritual' AND currency_id IN (
     'Metadata/Items/Currency/AncestralOmenOnCriticalLifeRecoupLife', 'Metadata/Items/Currency/AncestralOmenOnDeathGemsGainExperience',
     'Metadata/Items/Currency/AncestralOmenOnDeathNearbyEnemiesMoreDamage', 'Metadata/Items/Currency/AncestralOmenOnLevelingUpSpawnAccelerationShrine');
--- Delirium Orbs whose reward type is gone (3.16.0-3.29.0).
+-- Retired Delirium Orbs (3.16.0-3.29.0).
 UPDATE drop_currency_sources SET enabled = 0 WHERE enabled = 1 AND source_kind = 'league' AND source_id = 'Delirium' AND currency_id IN (
     'Metadata/Items/Currency/CurrencyAfflictionOrbAbyss', 'Metadata/Items/Currency/CurrencyAfflictionOrbBreach',
     'Metadata/Items/Currency/CurrencyAfflictionOrbFossils', 'Metadata/Items/Currency/CurrencyAfflictionOrbIncubators',
