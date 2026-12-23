@@ -37,13 +37,13 @@ public static class Act5Ambush
         public readonly string? Model = model;
         public readonly float Scale = scale;
         public readonly bool Flipped = flipped;
-        public bool Triggered;
+        public volatile bool Triggered;
     }
 
     sealed class AreaState
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
-        public bool Initialized, AllTriggered, UtulaRuinedAudioSent, UtulaIntroAudioSent;
+        public volatile bool Initialized, AllTriggered, UtulaRuinedAudioSent, UtulaIntroAudioSent;
         public int TransitionSlot = -1;
         public uint UtulaId;
         public SpawnedMonster? Utula;
@@ -175,7 +175,13 @@ public static class Act5Ambush
         foreach (var sp in state.Spawners)
         {
             if (seen.Contains(sp.Id)) continue;
-            if (player.Area.Objects.Has(sp.Id)) { seen.Add(sp.Id); continue; }
+            if (player.Connection.WorldOutput.Has(sp.Id)
+                || (player.Area.Owned && player.Area.Delta.HasCreateFor(sp.Id, player))
+                || player.Area.Objects.HasDirectRecipient(sp.Id, player))
+            {
+                seen.Add(sp.Id);
+                continue;
+            }
             if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
                 return false;
             byte transitionState = sp.Triggered ? (byte)2 : (byte)1;
@@ -218,35 +224,39 @@ public static class Act5Ambush
                 sp.Triggered = true;
                 continue;
             }
-            bool spawned = false;
+            uint spawnedId = 0;
+            bool admitted = false;
             try
             {
                 if (Monsters.Find(StatueMonster) is { Supported: true } variety && variety.Id == StatueMonster)
                 {
                     var (sx, sy) = player.Layout.Walkable is { } walks && !walks(sp.X, sp.Y)
                         ? player.Layout.Near((sp.X, sp.Y)) : (sp.X, sp.Y);
-                    await SpawnMonster(player, variety, level, MonsterRarity.Normal, sx, sy,
-                        rotation: sp.Rotation, owned: (_, m) => m.Aggro = true);
-                    spawned = true;
+                    spawnedId = await SpawnMonster(player, variety, level, MonsterRarity.Normal, sx, sy,
+                        rotation: sp.Rotation,
+                        ownedAdmission: () => !sp.Triggered && !player.Instance.HasState(flag),
+                        owned: (_, m) =>
+                        {
+                            m.Aggro = true;
+                            admitted = true;
+                            sp.Triggered = true;
+                            player.Instance.SetState(flag);
+                        });
                 }
-                if (!spawned)
+                if (spawnedId == 0 && !admitted)
                 {
-                    anyPending = true;
+                    if (player.Instance.HasState(flag)) sp.Triggered = true;
+                    else anyPending = true;
                     continue;
                 }
-                sp.Triggered = true;
-                player.Instance.SetState(flag);
-                if (state.TransitionSlot >= 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-                    await SendWorldRecord(player, sp.Id, InstanceEntities.TransitionableUpdate(sp.Id, (byte)state.TransitionSlot, 2),
-                        $"0x02bc StatueFingerMageSpawner 0x{sp.Id:x} awakens");
+                await BroadcastSpawnerAwaken(player, state, sp.Id);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException)
             {
-                if (!spawned)
-                {
-                    sp.Triggered = false;
+                if (admitted)
+                    await BroadcastSpawnerAwaken(player, state, sp.Id);
+                else
                     anyPending = true;
-                }
             }
         }
         if (!anyPending) state.AllTriggered = true;
@@ -292,11 +302,47 @@ public static class Act5Ambush
             state.UtulaRuinedAudioSent = true;
             await EmitUtulaAudio(player, utulaId, UtulaRuinedSquareAudio, "UtulaRuinedSquare");
         }
+        if (!CurrentGameWork || player.PlayerLife == 0 || player.Closed || player.LeavingArea) return;
         if (!state.UtulaIntroAudioSent && (utula.Aggro || utula.Life < utula.MaxLife)
             && player.Instance.SetState(UtulaIntroAudioFlag))
         {
             state.UtulaIntroAudioSent = true;
             await EmitUtulaAudio(player, utulaId, UtulaFightIntroAudio, "UtulaFightIntro");
+        }
+    }
+
+    static async Task BroadcastSpawnerAwaken(Player player, AreaState state, uint spawnerId)
+    {
+        if (state.TransitionSlot < 0) return;
+        byte[] packet = InstanceEntities.TransitionableUpdate(spawnerId, (byte)state.TransitionSlot, 2);
+        string log = $"0x02bc StatueFingerMageSpawner 0x{spawnerId:x} awakens";
+        if (player.Area.Owned && player.Connection.WorldOutput.Started
+            && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+        {
+            try
+            {
+                await SendWorldRecord(player, spawnerId, packet, log);
+                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent) return;
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+        }
+        bool framedSent = false;
+        foreach (var peer in AreaPlayersIn(player.Instance, player.Area))
+        {
+            if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            bool framed = peer.Area.Owned && peer.Connection.WorldOutput.Started;
+            if (framed && framedSent) continue;
+            if (!framed && !peer.Connection.WorldOutput.Has(spawnerId)
+                && !peer.Area.Objects.HasDirectRecipient(spawnerId, peer)
+                && !(Presented.TryGetValue(peer, out var pSeen) && pSeen.Contains(spawnerId)))
+                continue;
+            try
+            {
+                await SendWorldRecord(peer, spawnerId, packet, log);
+                if (framed && !peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent)
+                    framedSent = true;
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
         }
     }
 

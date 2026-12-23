@@ -54,9 +54,9 @@ public static partial class Game
         player.NpcOptionPicked = false;
         player.NpcListReturn = null;
         NpcWalkOffAt.Remove(player);
-        await FlushPendingTalk534OnTeardown(player);
         await GameEvents.RunNpcDialogueClosing(player);
         await FlushPendingNpcFinishFlags(player);
+        await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         lock (player.Npcs) player.Shop = null;
         if (!hadSale) await Send(player, InstanceNpcs.Talk(0), log);

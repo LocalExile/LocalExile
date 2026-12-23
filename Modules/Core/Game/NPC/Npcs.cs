@@ -346,15 +346,18 @@ public static partial class Game
     // Commits any pending QuestFlag5 / FinishLeagueFlag before overwriting or tearing down an active talk so it is never dropped.
     static async Task FlushPendingNpcFinishFlags(Player player)
     {
-        if (player.NpcFinishFlag is null && player.NpcFinishLeagueFlag is null) return;
-        uint talkingTo = player.TalkingTo;
-        if (talkingTo != 0)
-            lock (player.Npcs)
-                if (player.Npcs.GetValueOrDefault(talkingTo)?.Npc.Id == TutorialObjects.Exile) return;
-        string? finish = player.NpcFinishFlag;
-        int? finishLeague = player.NpcFinishLeagueFlag;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        string? finish;
+        int? finishLeague;
+        lock (player.Npcs)
+        {
+            if (player.NpcFinishFlag is null && player.NpcFinishLeagueFlag is null) return;
+            uint talkingTo = player.TalkingTo;
+            if (talkingTo != 0 && player.Npcs.GetValueOrDefault(talkingTo)?.Npc.Id == TutorialObjects.Exile) return;
+            finish = player.NpcFinishFlag;
+            finishLeague = player.NpcFinishLeagueFlag;
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         if (finish is not null)
             await SetQuestFlags(player, [finish]);
         if (finishLeague is int fl && !player.Character.HasLeagueQuestFlag(fl))
@@ -402,6 +405,9 @@ public static partial class Game
             else
             {
                 await FlushPendingNpcFinishFlags(player);
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.TalkingTo != id) return false;
+                lock (player.Npcs)
+                    if (!player.Npcs.ContainsKey(id)) return false;
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
                 if (await GameEvents.AnyNpcOption(option)) return true;
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch

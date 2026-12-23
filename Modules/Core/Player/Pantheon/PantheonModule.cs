@@ -165,6 +165,12 @@ static class PantheonRules
         }
         // The god's panel league flags, when the kill that unlocked it happened in this area (no entry since).
         await SyncPanelLeagueFlags(player);
+        if (player.Closed || player.LeavingArea) return;
+        if (global::Game.HardcoreProgressBlocked(player))
+        {
+            await SendGods(player, "refused (dead hardcore)");
+            return;
+        }
         var god = PantheonCatalog.Default.ByWire(wire);
         if (god is null || !PantheonCatalog.Unlocked(god, f => ClientHasQuestFlag(player, f)))
         {

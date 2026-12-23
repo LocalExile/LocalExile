@@ -94,7 +94,10 @@ public static partial class Game
                 // Encryption mutates the bytes. Construct plaintext independently for every recipient.
                 byte[] bytes = InstanceProtocol.MonstersRemaining(living);
                 if (own)
-                    await Send(player, bytes, $"0x01a0 monsters remaining {living}");
+                {
+                    try { await Send(player, bytes, $"0x01a0 monsters remaining {living}"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { continue; }
+                }
                 else if (recipient.Connection.Outbox is { } outbox)
                 {
                     try { await outbox(bytes, null); }
@@ -109,15 +112,18 @@ public static partial class Game
                     && QuestsOf(recipient).OnCleared(recipient.Layout.Id, f => ClientHasQuestFlag(recipient, f))
                         .Any(f => !ClientHasQuestFlag(recipient, f)))
                 {
+                    byte[] msg = living == 1
+                        ? InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                            InstanceProtocol.BackendErrorId.MonsterRemaining1)
+                        : InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                            InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, living)]);
+                    string log = living == 1 ? "0x0018 1 monster remains" : $"0x0018 {living} monsters remain";
                     try
                     {
-                        if (living == 1)
-                            await Send(recipient, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                                InstanceProtocol.BackendErrorId.MonsterRemaining1), "0x0018 1 monster remains");
-                        else
-                            await Send(recipient, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
-                                InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, living)]),
-                                $"0x0018 {living} monsters remain");
+                        if (own)
+                            await Send(recipient, msg, log);
+                        else if (recipient.Connection.Outbox is { } outbox)
+                            await outbox(msg, null);
                     }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
                 }

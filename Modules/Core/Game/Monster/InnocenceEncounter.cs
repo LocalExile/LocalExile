@@ -617,7 +617,7 @@ public static partial class InnocenceEncounter
             foreach (var p in ActivePlayers(runner))
                 await ClearBeamDebuffs(p);
             await ClearAllEffects(runner, effects);
-            if (!deathAudioSent && deathSpeakerId != 0 && runner.Instance.SetState(DeathAudioFlag))
+            if (!stopped && !deathAudioSent && deathSpeakerId != 0 && runner.Instance.SetState(DeathAudioFlag))
             {
                 deathAudioSent = true;
                 await EmitVoiceLine(runner, deathSpeakerId, AvariusDeathAudio, "AvariusDeath");
