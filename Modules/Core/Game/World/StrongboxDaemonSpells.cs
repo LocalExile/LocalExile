@@ -253,12 +253,13 @@ public static partial class MapStrongboxes
         bool needsLife = skill != "StrongboxCorpseExplode";
         Player? Runner()
         {
+            // Nobody acts for an unloaded module: RetireZones() has run, so a late step would leave its ground behind.
+            if (stopping.IsCancellationRequested) return null;
             if (world is not null)
-                return stopping.IsCancellationRequested ? null
-                    : instance.PlayersExcept(player.Id).Prepend(player)
-                        .Where(p => (shared || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
-                            && p.PlayerLife > 0 && p.Connection.PlayerSent)
-                        .FirstOrDefault();
+                return instance.PlayersExcept(player.Id).Prepend(player)
+                    .Where(p => (shared || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
+                        && p.PlayerLife > 0 && p.Connection.PlayerSent)
+                    .FirstOrDefault();
             if (InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
             return shared
                 ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && (!needsLife || p.PlayerLife > 0)
@@ -1000,6 +1001,9 @@ public static partial class MapStrongboxes
     /// fires the clip's SoundEvents (an effect created by the server does not play them by itself).</summary>
     static async Task ShowArt(Player player, (int X, int Y) at, string art, double seconds, bool playClip = false, float scale = 1f)
     {
+        // A caller resuming after the module's unload creates nothing.
+        CancellationToken stopping = CombatLifetime?.Stopping ?? default;
+        if (stopping.IsCancellationRequested) return;
         uint id = player.TakeObjectId();
         var shownIn = player.Instance;
         var area = player.Area;
@@ -1011,7 +1015,6 @@ public static partial class MapStrongboxes
                 ? [InstanceProtocol.EnterWakeZone(id), InstanceProtocol.AnimationUpdate(id, 0, 0, 1)]
                 : [InstanceProtocol.EnterWakeZone(id)]);
         // Ends on a module reload too: the wait is the one that used to hang, leaving the body in the area.
-        CancellationToken stopping = CombatLifetime?.Stopping ?? default;
         try
         {
             await AreaDelay(player, seconds, stopping);
@@ -1026,6 +1029,7 @@ public static partial class MapStrongboxes
     /// at 0.5 s played at 0.5/delay lands after the storm's drop delay.</summary>
     static async Task FallingArt(Player player, (int X, int Y) at, string art, double life, float speed = 1)
     {
+        if (CombatLifetime?.Stopping.IsCancellationRequested == true) return;
         uint id = player.TakeObjectId();
         var shownIn = player.Instance;
         var area = player.Area;
@@ -1043,6 +1047,8 @@ public static partial class MapStrongboxes
 
     static void AddZone(Player player, Area area, Zone zone, string art)
     {
+        // The caustic cloud lays its ground after its awaited hit, which an unload can overtake.
+        if (CombatLifetime?.Stopping.IsCancellationRequested == true) return;
         uint id = player.TakeObjectId();
         _ = SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(zone.At.X, zone.At.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = Math.Max(1f, zone.Radius / 5f) }.Blob()), null,
