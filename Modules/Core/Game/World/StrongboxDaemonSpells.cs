@@ -1020,7 +1020,15 @@ public static partial class MapStrongboxes
             afterCreation: () => playClip
                 ? [InstanceProtocol.EnterWakeZone(id), InstanceProtocol.AnimationUpdate(id, 0, 0, 1)]
                 : [InstanceProtocol.EnterWakeZone(id)]);
-        // Ends on a module reload too: the wait is the one that used to hang, leaving the body in the area.
+        await RemoveEffectAfter(player, shownIn, area, id, seconds, stopping);
+    }
+
+    /// <summary>Takes an effect object away after <paramref name="seconds"/> of area time, or at once when the module
+    /// unloads first: the unload drops the area's timers, so a wait without <paramref name="stopping"/> would never
+    /// end and the object would stay.</summary>
+    static async Task RemoveEffectAfter(Player player, InstanceState? shownIn, GameArea area, uint id, double seconds,
+        CancellationToken stopping)
+    {
         try
         {
             await AreaDelay(player, seconds, stopping);
@@ -1053,7 +1061,8 @@ public static partial class MapStrongboxes
     /// at 0.5 s played at 0.5/delay lands after the storm's drop delay.</summary>
     static async Task FallingArt(Player player, (int X, int Y) at, string art, double life, float speed = 1)
     {
-        if (CombatLifetime?.Stopping.IsCancellationRequested == true) return;
+        CancellationToken stopping = CombatLifetime?.Stopping ?? default;
+        if (stopping.IsCancellationRequested) return;
         uint id = player.TakeObjectId();
         var shownIn = player.Instance;
         var area = player.Area;
@@ -1062,7 +1071,8 @@ public static partial class MapStrongboxes
             $"{art} at ({at.X}, {at.Y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
         await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, speed), null);
-        SendAfter(player, life, () => RemoveEffect(shownIn is null ? null : Survivor(shownIn, player), area, id));
+        // Not awaited: the caller's hit lands now. It runs in the frame, as SendAfter's work does.
+        _ = AreaFrames.Start(() => RemoveEffectAfter(player, shownIn, area, id, life, stopping));
     }
 
     static void AddZone(Player player, Area area, Zone zone, string art)
