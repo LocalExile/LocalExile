@@ -148,6 +148,18 @@ UPDATE drop_reward_pools SET enabled = 0 WHERE enabled = 1 AND pool_id = 'karui_
 UPDATE drop_reward_pools SET enabled = 0 WHERE enabled = 1 AND pool_id = 'sanctum_relics' AND entry_id IN (
     'Metadata/Items/Relics/SanctumSpecialRelic1', 'Metadata/Items/Relics/SanctumSpecialRelic2',
     'Metadata/Items/Relics/SanctumSpecialRelic3');
+-- Port quotas of Riben Fell, Pondium and Kalguur: the random-unique cards of section 6 were the only source of Ynda's
+-- Stand, and Cadigan's Authority had none. The rates are the wiki's 3.28 samples (11 of 165 and 7 of 144 quotas).
+INSERT OR IGNORE INTO drop_reward_pools
+    (pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence, entry_kind)
+VALUES ('settlers_shipping_special_uniques', 'Ynda''s Stand', 6.6, 52, 1, 1, 1,
+    'poewiki Ynda''s Stand: 11 of 165 completed quotas to Riben Fell, Pondium and Kalguur in 3.28',
+    'ports=RibenFell,Pondium,Kalguuran' || char(59) || 'quota=1', 'estimated', 'unique');
+INSERT OR IGNORE INTO drop_reward_pools
+    (pool_id, entry_id, weight, min_level, min_stack, max_stack, enabled, source, notes, confidence, entry_kind)
+VALUES ('settlers_shipping_special_uniques', 'Cadigan''s Authority', 5, 62, 1, 1, 1,
+    'poewiki Cadigan''s Authority: 7 of 144 completed quotas to Riben Fell, Pondium and Kalguur in 3.28',
+    'ports=RibenFell,Pondium,Kalguuran' || char(59) || 'quota=1', 'estimated', 'unique');
 
 -- 4. Breachlords no longer drop Blessings (3.28.0).
 UPDATE drop_boss_pools SET enabled = 0 WHERE enabled = 1 AND pool_group = 'guaranteed_currency' AND item_id IN (

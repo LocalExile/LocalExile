@@ -132,6 +132,11 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 | Boss drops with no published rate: Apex Mode (The Unbreakable), Elixir of the Unbroken Circle (Medved) | — | 2 | unknown-source |
 | Unclear wiki acquisition: Apparitions; Combat Focus (a vendor recipe since 3.20.0, not built) | — | 2 | unknown-source |
 
+The 2026-12-23 drop-pool audit took encounter-only uniques off the random-unique cards. Six lost their only source, and
+their 3.29 one is not built: Natural Hierarchy and Night's Hold (Spirit Beasts, The Black Mórrigan's beastcraft), Screams
+of the Desiccated (Saresh), The Hateful Accuser (Ritual), The Retch (vendor recipe) and Angler's Plait (rare monsters
+with a corrupted Slitherpinch equipped, Baited Expectations at an unpublished rate).
+
 Boss rows: a `drop_boss_items` unique with no chance rolls only for a boss without `drop_boss_pools` uniques
 (`ItemDrops.BossDrops`). The 30 such rows on bosses with a pool (Elder 12, Shaper 10, Lycia 4, Uber Neglect 3, Uber
 Elder 1) never rolled: they are `enabled = 0`. The fights' wiki tables do not list them, except Impresence on the
