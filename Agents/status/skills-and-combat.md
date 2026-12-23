@@ -709,6 +709,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Added projectiles lengthen the spiral, one projectile per release.
   Vaal skill duration also lengthens the shocked ground of Vaal Lightning Trap.
+  Vaal skill duration also lengthens the life of Vaal Spark's projectiles.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
