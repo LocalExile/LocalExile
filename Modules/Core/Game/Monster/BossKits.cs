@@ -263,6 +263,8 @@ public static class BossKits
             || variety.Row == TowerPair.Bazur && effect == 6710
             || JeineiCloneArrows.Handles(variety, effect) || CellsGhostBrutus(variety, effect) || StrandBladeFlurry(variety, effect))
             return true;
+        // Dario's "Daemon" skill is the summon of his storm daemon (MaelstromCellStormDaemon.cs).
+        if (effect == MaelstromCellStormSummon) return true;
         if (id is not null && (id.Contains("Teleport", StringComparison.Ordinal)
             || (!forSummon && id.Contains("Daemon", StringComparison.Ordinal))
             || id.Contains("MemoryGame", StringComparison.Ordinal)

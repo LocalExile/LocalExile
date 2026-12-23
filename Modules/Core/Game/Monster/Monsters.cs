@@ -5459,6 +5459,7 @@ public static partial class Game
                 continue;
             }
             var spawnedAt = spot;
+            bool stormDaemon = member.Id == MaelstromCellStormDaemon;
             bool hurricane = IsIncursionHurricane(member.Row);
             bool healing = member.Row == 2634 && m.Variety?.GrantedEffects?.Contains(ArchitectTotems) == true;
             SpawnedMonster? summonBody = null;
@@ -5467,10 +5468,11 @@ public static partial class Game
                     && player.Layout.WalkableFor(spot.X, spot.Y, 0) && !player.Barrier.Contains(spot)
                     ? MonsterPlacement.Established : MonsterPlacement.Proposed,
                 extraMods: modifiers,
+                extraStats: stormDaemon ? [(Stat.HideMiniLifeBar, 1), (Stat.BaseCannotBeDamaged, 1)] : null,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
-                extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
+                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || stormDaemon || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 || stormDaemon ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane || stormDaemon, instanceOwned: hurricane || healing || stormDaemon,
+                extraKit: holyRelic is not null || summon.Effect >= 0 || stormDaemon || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (spawnedId, summoned) =>
                 {
@@ -5480,8 +5482,15 @@ public static partial class Game
                     if (summon.Effect == MercenaryHolyFlameTotem && summoned.Hostile)
                         PlaceMonsterHolyFlameGroundLocked(player, summoned);
                     if (acts is not null) summoned.Attack = acts;
+                    if (stormDaemon)
+                    {
+                        // No target of hits, curses or minions, and not one of the area's monsters left.
+                        summoned.NonTargetable = summoned.ProjectileUntargetable = true;
+                        summoned.DamageImmune = summoned.ExcludedFromRemaining = true;
+                        summoned.Attack = null;
+                    }
                     spawnedAt = summoned.Walk.Position(now);
-                    if (ringBallista || falling is not null || hurricane || healing) summonBody = summoned;
+                    if (ringBallista || falling is not null || hurricane || healing || stormDaemon) summonBody = summoned;
                     if (decoy && acts is not null) RegisterMercenaryDecoyLocked(player.Area, spawnedId, summoned, acts);
                     if (holyRelic is not null)
                         RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
@@ -5493,6 +5502,7 @@ public static partial class Game
                 if (ringBallista && acts?.Projectile is { } bolt)
                     StartMercenaryRingBallista(player, spawnedId, summonBody, acts, bolt, at);
                 else if (falling is not null) StartFallingMercenaryZombie(player, spawnedId, summonBody, falling);
+                else if (stormDaemon) StartMaelstromCellStorm(player, spawnedId, summonBody, member);
                 else if (healing) StartArchitectHealingBeam(player, spawnedId, summonBody, id, m);
                 else await StartIncursionHurricane(player, spawnedId, summonBody, member, spawnedAt, aim ?? playerAt);
             }
