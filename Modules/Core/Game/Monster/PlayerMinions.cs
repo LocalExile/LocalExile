@@ -86,6 +86,7 @@ public static partial class Game
         if (!Current()) return;
         await TickMonsterModBeaconBlasts(player);
         if (!Current()) return;
+        TickThornedVines(player);
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);

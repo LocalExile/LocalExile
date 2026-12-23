@@ -2331,6 +2331,14 @@ public static class BossKits
             Debuffs = nativeDebuffs.Count > 0 ? nativeDebuffs : SkillDebuffs(catalog, effect, kind, Get, names),
             AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0,
         };
+        // Burtok's Bone Roil: a hit of the skill adds one stack of BuffDefinitions talisman_degen for the skill's duration.
+        if (Get(Stat.BasePhysicalDamageTakenPerMinutePerTalismanDegenStack) is > 0 and var boneRoil
+            && Get(Stat.BaseSkillEffectDuration) is > 0 and var boneRoilMs)
+            attack = attack with
+            {
+                HitDebuffs = [.. attack.HitDebuffs, new(BoneRoilBuffRow,
+                    new Dictionary<uint, int> { [Stat.BasePhysicalDamageTakenPerMinute] = boneRoil }, boneRoilMs / 1000d)],
+            };
 
         string? namedProjectile = effectId switch
         {

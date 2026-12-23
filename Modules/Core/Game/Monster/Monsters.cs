@@ -5914,10 +5914,14 @@ public static partial class Game
         return outcome is not null;
     }
 
+    public const ushort BoneRoilBuffRow = 598; // BuffDefinitions talisman_degen
+    const int BoneRoilMaxStacks = 20; // max_talisman_degen_stacks
+
     static Task ApplyMonsterDebuff(Player player, uint caster, MonsterDebuffSpec spec) =>
-        spec.Row == 0 || BuffRows.Of(spec.Row) is not null
-            ? AddPlayerDebuff(player, spec.Row, caster, spec.Stats, spec.Seconds)
-            : Task.CompletedTask;
+        spec.Row != 0 && BuffRows.Of(spec.Row) is null ? Task.CompletedTask
+        : spec.Row == BoneRoilBuffRow
+            ? AddCountedPlayerDebuff(player, spec.Row, caster, spec.Stats, spec.Seconds, BoneRoilMaxStacks)
+            : AddPlayerDebuff(player, spec.Row, caster, spec.Stats, spec.Seconds);
 
     /// <summary>A skill that deals no damage (Wither): the player standing in its area at its contact gets its debuffs,
     /// with no hit.</summary>

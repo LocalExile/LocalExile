@@ -720,6 +720,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Checked live on 3.29.3d (`d68d54dcdc`, 2026-12-25: Brutus kit vs skeletons, Sentinel of Purity `SentinelHolySlam`,
   clean aggro handoff back to player; taunt-cooldown expiry edge verified by code/metadata audit).
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
+- Burtok hits stack Bone Roil and Inflicts Grasping Vines rares put on Thorned Vines, not yet seen on the client.
 
 ## Not working yet
 
