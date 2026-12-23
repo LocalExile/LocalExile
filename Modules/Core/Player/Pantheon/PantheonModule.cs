@@ -175,6 +175,7 @@ static class PantheonRules
         }
         if (god.Major) player.Character.PantheonMajor = god.Id; else player.Character.PantheonMinor = god.Id;
         CharacterSaves.SetPantheon(CharacterName(player), player.Character.PantheonMajor, player.Character.PantheonMinor);
+        global::Game.MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: {(god.Major ? "major" : "minor")} Pantheon god {god.Name} ({god.Id})");
@@ -210,7 +211,15 @@ static class PantheonRules
         }
         uint vesselHash = InstanceEntities.ObjectTypeHash(soul.VesselItemId);
         var vessel = ItemsOf(player).Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Item.TypeHash == vesselHash);
-        return vessel is not null && await ApplyCapturedSoul(player, PlayerInventories.MainInventory, vessel, soul, direct: false);
+        if (vessel is null)
+        {
+            await Send(player, InstanceChat.ChatLine("You do not have the required captured Divine Vessel in your inventory."),
+                "0x0017 Pantheon vessel missing");
+            if (player.TalkingTo != 0)
+                await Send(player, InstanceNpcs.Talk(player.TalkingTo), "0x0084 refresh Sin dialogue");
+            return false;
+        }
+        return await ApplyCapturedSoul(player, PlayerInventories.MainInventory, vessel, soul, direct: false);
     }
 
     internal static Task<bool> UseCapturedSoul(Player player, byte row, InventoryItem item, ItemCatalog.BaseType type) =>
