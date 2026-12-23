@@ -48,6 +48,9 @@ static class Act6Objects
     // The Reef's fight replays on every entry: Weylam's throne and the Black Crest wait for the king's death in this
     // instance, whatever the character's flags.
     public static readonly string BrineKingSlain = Quests.InstanceFlag("BrineKingSlain");
+    // Set on entering the Reef while the character has never killed the king: Sin comes only to that first kill (the
+    // Pantheon power is granted once; a later kill in a new instance has no Sin, as in the real game).
+    public static readonly string BrineKingFirstKill = Quests.InstanceFlag("BrineKingFirstKill");
     // Nothing sets it: the arena's layout exit to the Bridge Encampment (entrance 2) never stands, as in the real game,
     // where only Weylam's 1010 sails there. An exit with no rule would stand from the start.
     public static readonly string ReefExitNeverOpens = Quests.InstanceFlag("ReefExitNeverOpens");
@@ -89,9 +92,9 @@ sealed class Act6 : Act
             // player escorts both fuel carts (Rules.Beacon), pulls the ignition lever, then burns the flag. That
             // brings Weylam ashore (WeylamBeacon is hidden until a6q1-DeliveredFlag) and his 1006 sails to the Reef (its
             // EndQuestFlags a6q1-DeliveredFlag). Tsoagoth's death sets KilledBoss (the Brine King's Pantheon unlock); Weylam
-            // takes his throne (WeylamReef2 state 2) and Sin appears where the king fell (1003: the Pantheon). WeylamReef2's
-            // 1010 sails to the Bridge Encampment (EndQuestFlags a6q1-KilledBoss), the only way there: the arena's layout
-            // exit (entrance 2) stays hidden.
+            // takes his throne (WeylamReef2 state 2) and, on the character's first kill only (BrineKingFirstKill), Sin
+            // appears where the king fell (1003: the Pantheon). WeylamReef2's 1010 sails to the Bridge Encampment
+            // (EndQuestFlags a6q1-KilledBoss), the only way there: the arena's layout exit (entrance 2) stays hidden.
             new Quest("a6q1")
             {
                 On.Npc(MudFlatsAct6, Act6Npcs.NessaMudFlats, null, transitionedBy: "a6q1-SeenNessa1"),
@@ -116,6 +119,8 @@ sealed class Act6 : Act
                 On.Seen(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-SeenBoss"),
                 On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss", Act6Objects.BrineKingSlain),
                 On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.ReefExitNeverOpens, entrance: 2),
+                new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
+                On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.NessaBrineKing, "a6q1-Congratulated", stayAfterReward: true),
             },
