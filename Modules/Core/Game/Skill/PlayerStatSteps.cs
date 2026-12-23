@@ -77,8 +77,10 @@ public static partial class Game
         /// published together with the clock/revision they were built at in one immutable snapshot.</summary>
         internal sealed record SourcesSnapshot(IReadOnlyDictionary<uint, int> Sources, long Revision, long Clock,
             int TattooRevision, HashSet<ushort> Clusters, int Level, PlayerInventories Items, long ItemChanges,
-            long GemContent, int Thread, long OutsideRuns);
+            long GemContent, long FlaskUses, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
+        /// <summary>The player's flask uses (<see cref="FlaskUsed"/>): the sources read the flask conditions.</summary>
+        internal long FlaskUses;
         internal IReadOnlyDictionary<uint, int>? PlainSources;
         public IReadOnlyDictionary<uint, int>? Sources => PlainSources ?? Volatile.Read(ref SourcesState)?.Sources;
         internal sealed record TailHands(
@@ -103,14 +105,14 @@ public static partial class Game
             int level = player.Pools.Level;
             var items = ItemsOfUnread(player);
             long itemChanges = items.Changes, gemContent = items.GemContent;
-            long outsideRuns = GameEventOwners.OutsideRuns;
+            long flaskUses = Volatile.Read(ref outputs.FlaskUses), outsideRuns = GameEventOwners.OutsideRuns;
             var sources = CharacterStatSources(player).Stats;
             if (SourceRevisionClock.Value == beforeClock && PlayerSourceInputRevision(player) == beforeRevision
                 && player.Character.TattooRevision == beforeTattoo && player.PassiveRevision == passives)
             {
                 Volatile.Write(ref outputs.SourcesState,
                     new PlayerStepOutputs.SourcesSnapshot(sources, beforeRevision, beforeClock, beforeTattoo, clusters, level,
-                        items, itemChanges, gemContent, Environment.CurrentManagedThreadId, outsideRuns));
+                        items, itemChanges, gemContent, flaskUses, Environment.CurrentManagedThreadId, outsideRuns));
                 return sources;
             }
             if (attempt >= 2)
