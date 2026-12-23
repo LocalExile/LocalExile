@@ -835,6 +835,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     While parked it uses the native DelveMapViewer interaction type with the Crawler model and robot map icon,
     highlights on hover and opens the chart on a real mouse click. Moving carts use DelveRobot with native turning
     wheels; separate stationary chart pads carry the circular start/destination markers and original floor model.
+    The mine entrance and opened pads remain usable on return trips, including after a reload.
     Repeated creation is idempotent; client/server blockers follow relocation and chart use checks walk-up range.
     Hub wheel meshes and the powered torch use the original body bones; explicit looping idle runs the engine.
     The user confirmed the engine animation after restarting the client.

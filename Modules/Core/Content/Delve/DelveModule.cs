@@ -95,13 +95,12 @@ public sealed partial class DelveModule : IModule
 
     sealed class State
     {
-        public uint Crawler;
+        public volatile uint Crawler;
         public byte? CrawlerMinimapIndex;
         public uint CrawlerLight;
         public (int X, int Y) CrawlerCell;
         public readonly List<uint> Blockers = [];
         public readonly List<uint> Attachments = [];
-        public readonly Dictionary<uint, (int X, int Y)> Checkpoints = [];
         public uint Generator;
         public bool GeneratorOpen;
         public (int X, int Y) GeneratorCell = GeneratorAt;
@@ -620,10 +619,15 @@ public sealed partial class DelveModule : IModule
                     && Available()) await OpenChart(module, PlayerOf(player));
                 return true;
             }
-            if (state.MineNodes.ContainsKey(use.TargetId))
+            if (ChartTarget(state, use.TargetId) is { } cell)
             {
-                var node = state.MineNodes[use.TargetId];
-                if (await world.WalkUpTo(node.X, node.Y, ObjectReach, at))
+                // The walk can outlive the node's scene or a Crawler replacement.
+                var instance = player.Instance;
+                if (await world.WalkUpTo(cell.X, cell.Y, ObjectReach, at)
+                    && module.Lifetime.IsActive && Current(player) && player.PlayerLife > 0
+                    && ReferenceEquals(player.Instance, instance)
+                    && _states.TryGetValue(PlayerOf(player), out var current) && ReferenceEquals(current, state)
+                    && ChartTarget(state, use.TargetId) == cell)
                     await OpenChart(module, PlayerOf(player));
                 return true;
             }
@@ -633,12 +637,6 @@ public sealed partial class DelveModule : IModule
                     && await world.WalkUpTo(vault.Cell.X, vault.Cell.Y, ObjectReach, at)
                     && ReferenceEquals(state.Vault, vault) && vault.Current())
                     vault.Started.TrySetResult(true);
-                return true;
-            }
-            if (state.Checkpoints.TryGetValue(use.TargetId, out var checkpoint))
-            {
-                if (await world.WalkUpTo(checkpoint.X, checkpoint.Y, ObjectReach, at))
-                    await OpenChart(module, PlayerOf(player));
                 return true;
             }
             if (state.Generator != 0 && use.TargetId == state.Generator)
@@ -652,13 +650,6 @@ public sealed partial class DelveModule : IModule
                     await PlayerOf(player).Send(DelveData(PlayerOf(player)), "Voltaxic Generator resources");
                     await PlayerOf(player).Send(InstanceWaypoints.OpenUi(InstanceDelve.UpgradesUi, 1), "Open Delve equipment upgrades");
                 }
-                return true;
-            }
-            if (state.Crawler != 0 && use.TargetId == state.Crawler)
-            {
-                // Walk there, then the Subterranean Chart (S→C 0x7b kind 0x1c with 1).
-                if (await world.WalkUpTo(state.CrawlerCell.X, state.CrawlerCell.Y, ObjectReach, at))
-                    await OpenChart(module, PlayerOf(player));
                 return true;
             }
             return false;
@@ -760,20 +751,38 @@ public sealed partial class DelveModule : IModule
         if (args.Length == 3 && int.TryParse(args[0], out int x) && int.TryParse(args[1], out int y) && float.TryParse(args[2],
                 System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float degrees))
         {
+            float radians = degrees * (MathF.PI / 180);
+            var layout = PlayerOf(player).Layout;
+            if (!float.IsFinite(radians) || x < 0 || y < 0 || x >= layout.GridW || y >= layout.GridH) return;
             if (state.Crawler == 0) await SpawnCrawler(module, player);
-            float radians = degrees * MathF.PI / 180;
+            uint crawler = state.Crawler;
+            bool Valid() => crawler != 0 && state.Crawler == crawler && module.Lifetime.IsActive && Current(PlayerOf(player));
+            if (!Valid()) return;
             state.CrawlerCell = (x, y);
             if (world.AreaHash == InstanceDelve.MineArea && state.Rail?.Points[^1] == (x, y) && Mine(module, player).Pending is null)
                 PlayerOf(player).Instance.SetState(DestinationFlag(player));
-            await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Teleport(state.Crawler, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), $"Delve Crawler to ({x}, {y})");
-            await global::Game.SendWorldRecord(player, state.Crawler, InstanceHideoutEditing.Rotation(state.Crawler, radians), $"Delve Crawler turned {degrees}°");
-            foreach (uint part in state.Attachments)
+            await global::Game.SendWorldRecord(player, crawler, InstanceProtocol.Teleport(crawler, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), $"Delve Crawler to ({x}, {y})");
+            if (!Valid()) return;
+            await global::Game.SendWorldRecord(player, crawler, InstanceHideoutEditing.Rotation(crawler, radians), $"Delve Crawler turned {degrees}°");
+            uint[] parts;
+            lock (state.Attachments)
+            {
+                if (!Valid()) return;
+                parts = [.. state.Attachments];
+            }
+            foreach (uint part in parts)
+            {
+                if (!Valid()) return;
                 await global::Game.SendWorldRecord(player, part, InstanceProtocol.Teleport(part, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
+            }
+            if (!Valid()) return;
             await BlockCrawler(module, player, state, x, y, radians);
+            if (!Valid()) return;
             await player.Tell($"Delve Crawler at ({x}, {y}), {degrees}°");
             return;
         }
         await SpawnCrawler(module, player);
+        if (state.Crawler == 0 || !module.Lifetime.IsActive) return;
         await player.Tell($"Delve Crawler 0x{state.Crawler:x} at {state.CrawlerCell}");
     }
 
@@ -878,17 +887,19 @@ public sealed partial class DelveModule : IModule
         var world = WorldOf(player);
         var state = StateFor(player);
         if (world.AreaHash is not (Hub or InstanceDelve.MineArea) || state.Crawler != 0 || state.RailUnavailable) return;
+        var owner = PlayerOf(player);
+        if (!module.Lifetime.IsActive || owner.Instance.ContentState.ContainsKey(SceneKey(owner) + ":swap")) return;
         var rails = world.AreaHash == InstanceDelve.MineArea ? DelveRailRoute.Load(player.AreaId, PlayerOf(player).Seed) : null;
         state.Rail = rails;
         if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
         bool savedDestination = world.AreaHash == InstanceDelve.MineArea && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
         await ResetPresentation(player, state);
-        state.CrawlerCell = (x, y);
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
         var pending = mine ? Mine(module, player).Pending : null;
-        await CreateCrawlerBody(player, state, x, y, rotation, robot: mine);
+        await CreateCrawlerBody(module, player, state, x, y, rotation, robot: mine);
+        if (state.Crawler == 0 || !module.Lifetime.IsActive) return;
         if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
         // Mine nodes replace the old DelveMapViewer checkpoint pads: DelveNodeNoEncounter at the entrance,
         // DelveNode (with its StateMachine) at the destination; SpawnMineNodes creates them once.
@@ -905,6 +916,12 @@ public sealed partial class DelveModule : IModule
         if (minimapIconComponent is byte mi)
             await global::Game.SendWorldRecord(modPlayer, id, InstanceEntities.HideMinimapIcon(id, mi));
         await global::Game.SendWorldRemoval(player, id);
+    }
+
+    static (int X, int Y)? ChartTarget(State state, uint id)
+    {
+        if (state.MineNodes.TryGetValue(id, out var node)) return (node.X, node.Y);
+        return id != 0 && id == state.Crawler ? state.CrawlerCell : null;
     }
 
     async Task OpenChart(IModuleContext module, IPlayer player)
@@ -1044,29 +1061,83 @@ public sealed partial class DelveModule : IModule
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
     }
 
-    static Task CreateCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool robot) =>
-        global::Game.Private(PlayerOf(player), () => SendCrawlerBody(player, state, x, y, rotation, robot));
+    static Task CreateCrawlerBody(IModuleContext module, IPlayer player, State state, int x, int y, float rotation, bool robot) =>
+        global::Game.Private(PlayerOf(player), () => SendCrawlerBody(module, player, state, x, y, rotation, robot));
 
-    static async Task SendCrawlerBody(IPlayer player, State state, int x, int y, float rotation, bool robot)
+    static async Task SendCrawlerBody(IModuleContext module, IPlayer player, State state, int x, int y, float rotation, bool robot)
     {
         var world = WorldOf(player);
         var crawlerPlayer = PlayerOf(player);
-        ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
-        state.CrawlerLight = 0;
-        if (state.Crawler != 0)
-            await RemoveSceneObject(player, state.Crawler, state.CrawlerMinimapIndex ?? 4);
-        foreach (uint part in state.Attachments)
-            await RemoveSceneObject(player, part);
-        state.Attachments.Clear();
-        // Allocate fresh entity ids whenever the Crawler body swaps forms: 0x02bd defers awake object removal to tick
-        // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
-        uint id = world.NewObjectId();
-        state.Crawler = id;
-        state.CrawlerMinimapIndex = robot ? (byte)8 : (byte)4;
-        await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
-            InstanceEntities.ObjectTypeHash(robot ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
-            robot ? (new DelveRobotObject(x, y, rotation) { LightRadius = state.CrawlerLightRadius }).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
-            $"0x02bb create the Delve Crawler 0x{id:x} at ({x}, {y})");
+        var instance = crawlerPlayer.Instance;
+        bool Here() => !crawlerPlayer.Closed && !crawlerPlayer.LeavingArea && ReferenceEquals(instance, crawlerPlayer.Instance);
+        // Stopping does not drain asynchronous hooks. The next generation retries on its area tick
+        // once the retiring generation has finished removing its private objects.
+        string key = SceneKey(crawlerPlayer) + ":swap";
+        if (!instance.ContentState.TryAdd(key, "")) return;
+        try
+        {
+            uint previous;
+            lock (state.Attachments)
+            {
+                if (!module.Lifetime.IsActive || !Here()) return;
+                previous = state.Crawler;
+                state.Crawler = 0;
+            }
+            ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
+            state.CrawlerLight = 0;
+            if (previous != 0)
+                await RemoveSceneObject(player, previous, state.CrawlerMinimapIndex ?? 4);
+            await RemoveAttachments();
+            if (!module.Lifetime.IsActive || !Here()) return;
+            // Allocate fresh entity ids whenever the Crawler body swaps forms: 0x02bd defers awake object removal to tick
+            // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
+            uint id = world.NewObjectId();
+            bool created = await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(robot ? DelveRobotObject.MetadataPath : DelveMapViewerObject.MetadataPath),
+                robot ? (new DelveRobotObject(x, y, rotation) { LightRadius = state.CrawlerLightRadius }).Blob() : new DelveMapViewerObject(x, y, rotation).Blob()),
+                $"0x02bb create the Delve Crawler 0x{id:x} at ({x}, {y})");
+            if (!created) return;
+            byte minimap = robot ? (byte)8 : (byte)4;
+            try
+            {
+                if (!module.Lifetime.IsActive || !Here()) return;
+                await WakeCrawler(player, state, x, y, id, robot);
+                lock (state.Attachments)
+                {
+                    if (!module.Lifetime.IsActive || !Here()) return;
+                    state.CrawlerCell = (x, y);
+                    state.CrawlerMinimapIndex = minimap;
+                    state.Crawler = id;
+                }
+            }
+            finally
+            {
+                if (state.Crawler != id && Here())
+                {
+                    ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
+                    state.CrawlerLight = 0;
+                    await RemoveSceneObject(player, id, minimap);
+                    await RemoveAttachments();
+                }
+            }
+        }
+        finally { instance.ContentState.TryRemove(key, out _); }
+
+        // The swap owns creation until cleanup finishes. Never hold the list lock across a send.
+        async Task RemoveAttachments()
+        {
+            uint[] parts;
+            lock (state.Attachments) parts = [.. state.Attachments];
+            foreach (uint part in parts)
+                await RemoveSceneObject(player, part);
+            lock (state.Attachments) state.Attachments.Clear();
+        }
+    }
+
+    static async Task WakeCrawler(IPlayer player, State state, int x, int y, uint id, bool robot)
+    {
+        var world = WorldOf(player);
+        var crawlerPlayer = PlayerOf(player);
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 Delve Crawler 0x{id:x} enters wake zone");
         // DelveMapViewer's own transition callbacks select clips for its waypoint model, not this two-clip rig.
         // Explicitly select idle_01 (rig index 0), which loops the running engine's shake and sound.
@@ -1079,10 +1150,10 @@ public sealed partial class DelveModule : IModule
             // The real robot's Wheels component creates and rotates its own meshes from actual displacement.
             if (robot && !light) continue;
             uint part = world.NewObjectId();
-            state.Attachments.Add(part);
             string type = light ? DelveCrawlerAttachmentObject.LightType : EffectObject.TypePath;
-            await global::Game.SendWorldCreate(player, part, InstanceEntities.CreateObject(part, InstanceEntities.ObjectTypeHash(type),
-                new DelveCrawlerAttachmentObject(x, y, id, model, bone, light).Blob()), $"Crawler attachment 0x{part:x}: {bone}");
+            if (!await global::Game.SendWorldCreate(player, part, InstanceEntities.CreateObject(part, InstanceEntities.ObjectTypeHash(type),
+                new DelveCrawlerAttachmentObject(x, y, id, model, bone, light).Blob()), $"Crawler attachment 0x{part:x}: {bone}")) continue;
+            lock (state.Attachments) state.Attachments.Add(part);
             await global::Game.SendWorldRecord(player, part, InstanceProtocol.EnterWakeZone(part));
             // The parked DelveMapViewer has no Buffs component. Its powered DelveLight torch
             // and the roaming DelveRobot both have one, so only those can host the aura records.
