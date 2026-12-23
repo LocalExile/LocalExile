@@ -629,7 +629,7 @@ public static partial class Game
         // A blast on a golem is its owner's minion kill (the golem as the killer, as CommitAcceptedKillLocked credits
         // the golem's own kills), not the owner's personal kill.
         bool playerKill = killerMinion == 0;
-        if (credited && ReferenceEquals(recipient, player))
+        if (credited && !peerCredited)
             await MonsterKilledBy(recipient, id, insect, playerKill: playerKill, byHit: false, killerId: killerMinion);
         else if (credited)
             // Queued on the recipient's own connection; checked again when the queue drains, as the party shares are.
