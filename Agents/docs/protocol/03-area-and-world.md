@@ -407,3 +407,6 @@ The elemental Void Constructs stand in, chosen by name.
 
 The Grandmaster's Trove and Corrupted Cache take their counts from `Mods`.
 The equipment base of the Trove's rares is our own choice.
+
+The Maelström Cell's `display_strongbox_drops_additional_shaper_or_elder_cards` is not applied:
+the client tables give it no count, weight or card list.

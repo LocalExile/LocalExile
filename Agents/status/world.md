@@ -234,6 +234,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Strongboxes: the Vaalsmithed and Of the Vaal daemons act ([03](../docs/protocol/03-area-and-world.md)).
 - Strongboxes: the Maelström Cell's daemon summons Void Constructs ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: the Maelström Cell drops its divination cards ([03](../docs/protocol/03-area-and-world.md)).
 - Strongboxes: Grandmaster's Trove and Corrupted Cache extras drop ([03](../docs/protocol/03-area-and-world.md)).
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
   player's walk, attacks, spells (holds, repeats, channels, instant skills), pick-ups and object uses, monsters'
@@ -550,6 +551,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
+- Strongboxes: the Maelström Cell drops no extra Shaper or Elder cards ([03](../docs/protocol/03-area-and-world.md)).
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are mostly not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back)
   are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens
