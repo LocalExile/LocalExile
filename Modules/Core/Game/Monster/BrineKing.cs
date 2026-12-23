@@ -23,6 +23,9 @@ public static class BrineKing
     const string Wave = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/tidal_wave/tidal_wave";
     const string Art = "Metadata/Effects/Spells/monsters_effects/act6/Brine_King/";
     const string PhaseKey = "BrineKing";
+    /// <summary>The arena's teleport pad back to the island's landing (boss_1.arm, at its "telepad" point): the arena is an
+    /// island no walkable cell joins, so this pad is the only way out on foot.</summary>
+    const string ArenaExitModel = "/BrineKingArena_area_transition.ao";
     const string IntroKey = "BrineKing.Nessa";
     const double DialogueSeconds = 20, RushSpeed = 0.59;
     static readonly int[] PhaseThresholds = [75, 50, 25];
@@ -62,6 +65,13 @@ public static class BrineKing
     {
         if (!player.Closed) player.Area.Buffs.Clear(player.Id, row);
     }
+    /// <summary>The arena's pad refuses the player from the fight's start until the king dies (retail keeps the player in
+    /// the arena). The island's pad into the arena stays open, and resurrecting at the checkpoint does not use the pad.</summary>
+    public static bool ArenaGateLocked(Player player, AreaTransitionObject transition) =>
+        player.Layout.Id == Area && transition.TeleportTo is not null
+        && transition.Model?.EndsWith(ArenaExitModel, StringComparison.OrdinalIgnoreCase) == true
+        && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey)
+        && Fights.TryGetValue(instance, out var fight) && fight.Holds;
     public static Task Leaving(Player player)
     {
         if (Fights.TryGetValue(player.Instance, out var fight))
@@ -255,6 +265,8 @@ public static class BrineKing
         ushort? immunity;
         bool cleaned;
         bool stopped;
+        /// <summary>The fight is on: the king lives and the encounter still runs (see <see cref="ArenaGateLocked"/>).</summary>
+        public bool Holds => !stopped && !cleaned && !boss.Dead && boss.Life > 0;
         LifePhaseGate Phases => boss.LifePhases!;
 
         public Fight(uint objectId, SpawnedMonster monster, Player player)

@@ -206,7 +206,8 @@ public static partial class Game
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
-            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition)
+            || BrineKing.ArenaGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
                 $"(quest flag {TransitionFlag(player, transition)})");
@@ -231,7 +232,8 @@ public static partial class Game
         dest = transition.DestinationHash16;
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
-            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition)
+            || BrineKing.ArenaGateLocked(player, transition))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)} closed while walking");
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
