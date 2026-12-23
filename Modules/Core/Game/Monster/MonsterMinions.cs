@@ -125,6 +125,12 @@ public static partial class Game
         string? effectId = catalog.EffectId(effect);
         switch (effectId)
         {
+            case "MaelstromCellSummonClockworkGolems":
+                return MaelstromGolemSummon(catalog, effect, level, "UniqueDivStrongboxFire");
+            case "MaelstromCellSummonClockworkGolems2":
+                return MaelstromGolemSummon(catalog, effect, level, "UniqueDivStrongboxIce");
+            case "MaelstromCellSummonClockworkGolems3":
+                return MaelstromGolemSummon(catalog, effect, level, "UniqueDivStrongboxLightning");
             case "BrutusUniqueMapCloneStrike":
                 return BrutusCloneSummon(catalog, effect, level);
             case "SummonSpawn":
@@ -154,6 +160,29 @@ public static partial class Game
             Limit = definition.LimitStat == 0 ? 0 : Math.Max(0, Get(definition.LimitStat)),
             Lifetime = definition.Persistent || ms <= 0 ? double.PositiveInfinity : ms / 1000.0,
             AtTarget = true,
+        };
+    }
+
+    /// <summary>The Maelström Cell boss's golems: SummonedSpecificMonsters 305-307 name no monster. Their
+    /// GameObjectRegisterKeys (68-70) are those of the Cell daemon's 290, 292 and 294 (fire, cold, lightning), so that
+    /// element's Void Constructs stand in (OUR choice, as for the daemon's waves).</summary>
+    static SkillCatalog.MonsterSummonInfo? MaelstromGolemSummon(SkillCatalog catalog, int effect, byte level, string daemonSkill)
+    {
+        var stats = catalog.EffectStats(effect, level);
+        int Get(uint key) => stats.FirstOrDefault(stat => stat.Item1 == key).Item2;
+        int[] rows = [.. MapStrongboxes.SummonStandIns[daemonSkill]
+            .Select(id => Monsters.Find(id) is { Supported: true } golem ? golem.Row : -1).Where(row => row >= 0)];
+        int count = Get(Stat.NumberOfMonstersToSummon);
+        if (rows.Length == 0 || count <= 0) return null;
+        return new(rows[0], count, 0, Get(Stat.MonsterNoDropsOrExperience) != 0, catalog.CastTimeMs(effect) / 1000d,
+            catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, level)) / 1000d)
+        {
+            Groups = [new(count, rows)],
+            AtCaster = true, // their active skill is summon_specific_monsters_on_self
+            PlacementRadiusPercent = Get(Stat.SummonSpecificMonstersRadiusPlusPct),
+            LifeMorePct = Get(Stat.ActiveSkillMinionLifePlusPctFinal),
+            DiesWithParent = Get(Stat.MinionDiesWhenParentDies) != 0,
+            DiesWhenParentDeleted = Get(Stat.MinionDiesWhenParentDeleted) != 0,
         };
     }
 

@@ -225,6 +225,18 @@ Part of [Status](../Status.md); what to build next in this area is in
   Rogue Exiles spawn on ambush.
   The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`;
   on 3.29.3d Volcanic Fissure's eruptions seen live, a continuous crack along its legs not clearly).
+  The Vaalsmithed Firestorm, Caustic Arrow, Flameblast, Thrown Weapon, Spark and Volcanic Fissure daemons and the Of
+  the Vaal suffix's Blade Vortex daemon act (`StrongboxDaemonSpells.cs`; what Thrown Weapon, Spark and Volcanic
+  Fissure draw was checked in the client).
+  The Maelström Cell's daemon summons Void Constructs, chosen by name (seen appearing in the client).
+  Its final Dario summons them too: element from the summon rows' register keys, variant 1 or 2 at random.
+  The Maelström Cell drops its divination cards, not the Shaper or Elder ones (cards seen dropping in the client,
+  not which ones).
+  The Grandmaster's Trove drops its same-base rares (checked in the client) and the Corrupted Cache its Sacrifice
+  fragments (not checked in the client).
+  The client draws the Thrown Weapon's 26 weapons as two mirrored spirals of 13 from the contact, half way
+  through the cast, and the server releases the same (counted in the client; their hits on a player were not
+  checked there). One cast hits a target at most once every 225 ms.
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
