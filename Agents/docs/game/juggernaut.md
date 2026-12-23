@@ -70,7 +70,8 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 ## Not applied
 
 - A stun during a running recovery grants on-stun gains but neither restarts nor extends the recovery.
-- Minions use plain damage and the 0.35 s base. Neither their hits nor `ApplyCorpseExplosion`'s count as
+- Minions use plain damage and the 0.35 s base, except Shaper Memory's clone, whose slams use the owner's
+  stun rules. Neither minion hits nor `ApplyCorpseExplosion`'s count as
   "you stun", except the player's own Detonate Dead of Scavenging. Nor do the totem,
   trap, mine and mirage hits that stun by their owner's rules, or the hits of item-triggered bursts and
   novas, Stalking Pustule's orbs, Death Wish and Barnacle snaps.
