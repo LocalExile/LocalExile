@@ -260,6 +260,14 @@ public static partial class Game
                     { evict = i; break; }
                 }
             }
+            if (evict < 0)
+            {
+                for (int i = 0; i < slot.Pending.Count; i++)
+                {
+                    if (slot.Pending[i].Id != InstanceProtocol.ChannelEndId)
+                    { evict = i; break; }
+                }
+            }
             slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
         }
         slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
@@ -357,7 +365,7 @@ public static partial class Game
                             || p.ActionInterruptionGeneration != interruption)
                             return;
                     }
-                    return;
+                    if (cur.Pending.Count == 0) return;
                 }
                 for (int qi = 0; qi < batch.Length; qi++)
                 {

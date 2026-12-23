@@ -1651,9 +1651,10 @@ public static partial class Game
         {
             if (!player.Connection.LockstepClient && whirlingBlades)
             {
-                double wbAt = Math.Max(requestedAt, ProjectileWorldTime(player));
+                double t = ProjectileWorldTime(player);
+                double wbAt = Math.Max(requestedAt, t);
                 var wbFrom = player.Walk.Position(wbAt);
-                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, m.Walk.Position(wbAt), use.SkillId, use.Flags);
+                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, m.Walk.Position(t), use.SkillId, use.Flags);
                 seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom, wbLanding);
                 return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt, seconds);
             }
@@ -1738,7 +1739,7 @@ public static partial class Game
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
             castAction = Interlocked.Increment(ref player.ActionCount);
             double walkAt = (flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
-            aim = m.Walk.Position(whirlingBlades && !lockstep ? walkAt : actionAt);
+            aim = m.Walk.Position(actionAt);
             stand = player.Walk.Position(walkAt);
             if (chargeBonus == 0)
             {
@@ -1773,7 +1774,7 @@ public static partial class Game
             else if (moves && chargeBonus == 0)
             {
                 landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
-                player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : castAt);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : whirlingBlades ? walkAt : castAt);
             }
         }
         CooldownUseTicket? spellUse;
@@ -1817,7 +1818,7 @@ public static partial class Game
                     double t = ProjectileWorldTime(player);
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
                     return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(walkAt),
-                        m.Walk.Position(walkAt), atObject: true);
+                        m.Walk.Position(t), atObject: true);
                 } : null);
         if (!admitted)
         {

@@ -16,7 +16,7 @@ public static partial class Game
     // perform the in-place end attack with +30% attack time (shield_charge_attack_time_+30%_if_no_charge, 0x2720).
     sealed class ShieldChargeRun
     {
-        public int Percent, Token, ActionToken, MoveCancelActionToken;
+        public int Percent, Token, ActionToken, MoveCancelActionToken, InterruptionGeneration;
         public ushort SkillId;
         public (byte[]? Ground, InstanceTransfer.UseSkillOnObject? Target)? FollowUp;
         public double AttackSpeedMultiplier = 1, EndAttackSeconds;
@@ -188,6 +188,7 @@ public static partial class Game
         && ShieldChargeRuns.TryGetValue(player, out var run)
         && (run.Arrived || run.LengthSq == 0)
         && !run.Interrupted && !run.FollowUpDisabled && !run.Traveling
+        && run.InterruptionGeneration == player.ActionInterruptionGeneration
         && !player.Paused && player.PlayerLife > 0
         && ChargeActionCurrent(player, run);
 
@@ -195,6 +196,7 @@ public static partial class Game
     {
         if (player.Connection.LockstepClient || !ShieldChargeRuns.TryGetValue(player, out var run)
             || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || run.Traveling
+            || run.InterruptionGeneration != player.ActionInterruptionGeneration
             || player.Paused || player.PlayerLife == 0
             || !(previousActionToken == run.ActionToken
                 || (run.MoveCancelActionToken != 0 && previousActionToken == run.MoveCancelActionToken)))
@@ -207,7 +209,8 @@ public static partial class Game
         if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run))
             return false;
         ShieldChargeTraveling(player, AreaTime(player));
-        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || !ChargeActionCurrent(player, run))
+        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled
+            || run.InterruptionGeneration != player.ActionInterruptionGeneration || !ChargeActionCurrent(player, run))
             return false;
         double left = player.NextAttackAt - AreaTime(player);
         if (left <= 0 || left > run.EndAttackSeconds) return false;
@@ -225,6 +228,7 @@ public static partial class Game
                 run.FollowUp = null;
                 if (next is not null && player.ProjectileActive(epoch) && !player.Paused && !player.Connection.LockstepClient
                     && player.ActionInterruptionGeneration == interruption
+                    && run.InterruptionGeneration == player.ActionInterruptionGeneration
                     && ChargeActionCurrent(player, run) && !run.Interrupted && !run.FollowUpDisabled
                     && ShieldChargeRuns.TryGetValue(player, out var current) && current == run)
                 {
@@ -323,7 +327,7 @@ public static partial class Game
             hadBonus |= previous.Traveling || previous.Percent != 0;
             nextToken = previous.Token + 1;
         }
-        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId };
+        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId, InterruptionGeneration = player.ActionInterruptionGeneration };
         ShieldChargeRuns.AddOrUpdate(player, run);
         var supported = SupportedSkill(player, skillId);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);

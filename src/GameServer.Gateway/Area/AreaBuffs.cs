@@ -82,18 +82,17 @@ public sealed class AreaBuffs(GameArea area)
     readonly Dictionary<Key, Entry?> pending = [];
     readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
-    long clearRevision;
     volatile bool publishing;
     Dictionary<uint, RowChanges>? rowObservers;
-
-    /// <summary>Monotonically increases whenever <see cref="ClearAll"/> or <see cref="Removed"/> runs.</summary>
-    public long ClearRevision => Volatile.Read(ref clearRevision);
 
     /// <summary>Changes to an observed entity's active buff rows, including countdown expiry.</summary>
     public sealed class RowChanges
     {
         internal long Revision;
+        internal long ClearRevision;
         public long Version => Volatile.Read(ref Revision);
+        /// <summary>Monotonically increases whenever <see cref="ClearAll"/> or <see cref="Removed"/> runs for this entity.</summary>
+        public long ClearVersion => Volatile.Read(ref ClearRevision);
     }
 
     public RowChanges ObserveRows(uint entity)
@@ -450,7 +449,8 @@ public sealed class AreaBuffs(GameArea area)
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
                     if (which(key)) Stage(key, null);
-            if (bumpClearRevision) Interlocked.Increment(ref clearRevision);
+            if (bumpClearRevision && rowObservers?.TryGetValue(entity, out var changes) == true)
+                Interlocked.Increment(ref changes.ClearRevision);
         }
     }
 
@@ -459,7 +459,11 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (rowObservers?.Remove(entity, out var changes) == true) Interlocked.Increment(ref changes.Revision);
+            if (rowObservers?.Remove(entity, out var changes) == true)
+            {
+                Interlocked.Increment(ref changes.Revision);
+                Interlocked.Increment(ref changes.ClearRevision);
+            }
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
                 foreach (var key in wKeys) RemoveWrittenLocked(key);
@@ -467,7 +471,6 @@ public sealed class AreaBuffs(GameArea area)
             }
             if (pendingByEntity.Remove(entity, out var pKeys))
                 foreach (var key in pKeys) pending.Remove(key);
-            Interlocked.Increment(ref clearRevision);
         }
     }
 
