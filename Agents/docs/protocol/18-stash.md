@@ -100,9 +100,12 @@ connection. Later opens send b = 0x16: the panel keeps its own tab while the con
     with `"Got an inventory set change for an inventory that isn't in the set"`
     ([#605](https://github.com/LocalExile/LocalExile/issues/605), [#710](https://github.com/LocalExile/LocalExile/issues/710)).
   - Before an ordinary chest reopens, the Gateway sends a tab list with the ordinary visited pages detached
-    (inventory id 0 and loaded bit clear). Their inventory manager entries keep accepting item changes. Currency
-    sources used by vendors and the Map and Unique collection bindings retain their inventory ids. The guild chest
+    (loaded bit clear, inventory id kept). Their inventory manager entries keep accepting item changes. Currency
+    sources used by vendors and the Map and Unique collection bindings stay loaded. The guild chest
     applies the same rule to its own catalog. No tab positions or saved items change.
+  - `0x140a88d70` (from the list handler `0x140a87e90`) rebuilds a kept page only when its record's loaded bit is set.
+    Ctrl + click out of an ordinary tab (`0x140312da0`) sends `0xe3` only when the page's inventory id equals the
+    record's (`+0x28`), so a detached record keeps its id.
   - Regular uncapped 3.29.3d, 1,503 entries across Currency, Essence, Fragment, Gem and Divination. On three
     physical chest reopens showing a small grid tab, the largest main-loop gap per open was 180–181 ms with the
     original Lockstep handler, 14–19 ms with the fix in Lockstep and 14–19 ms in Predictive. A reopen showing
