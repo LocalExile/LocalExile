@@ -545,9 +545,7 @@ public static partial class Game
                 $"0x01c7 Merveil area entry dialogue {merveilLine}");
         }
         if (QuestsOf(player).OnEntered(area, f => ClientHasQuestFlag(player, f)) is { Count: > 0 } entered)
-            // An entered instance flag is set where its Until is first set instead (CommitQuestFlags, OwnInstanceFlag).
-            if (entered.Where(f => !Quests.IsInstanceFlag(f)).ToArray() is { Length: > 0 } characterFlags)
-                await SetQuestFlags(player, characterFlags);
+            await SetQuestFlags(player, entered);
         var chests = QuestsOf(player).Chests(area);
         var near = QuestsOf(player).NearObjects(area);
         var blockers = QuestsOf(player).Blockers(area);

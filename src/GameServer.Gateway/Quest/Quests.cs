@@ -510,10 +510,22 @@ public static partial class Quests
         public IReadOnlyList<NearExitRule> NearExits(string areaId) => In<NearExitRule>(areaId);
 
         public IReadOnlyList<string> OnEntered(string areaId) =>
-            [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags).Distinct()];
+            [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
 
         public IReadOnlyList<string> OnEntered(string areaId, Func<string, bool> has) =>
-            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags).Distinct()];
+            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
+
+        /// <summary>The instance flags of the area's <see cref="EnteredRule"/>s with an <see cref="EnteredRule.Until"/> among
+        /// <paramref name="setFlags"/> (the flags the character has just set for the first time): such a flag is not set on
+        /// entry but marks the instance where the character first set its Until.</summary>
+        public IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags)
+        {
+            var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
+            return [.. In<EnteredRule>(areaId).Where(r => r.Until is { } until && set.Contains(until))
+                .SelectMany(r => r.Flags.Where(f => !SetOnEntry(r, f))).Distinct()];
+        }
+
+        static bool SetOnEntry(EnteredRule rule, string flag) => rule.Until is null || !IsInstanceFlag(flag);
 
         public IReadOnlyList<string> ClearedWhenSet(IEnumerable<string> setFlags)
         {
@@ -712,6 +724,7 @@ public static partial class Quests
     public static IReadOnlyList<NearRule> NearObjects(string areaId) => Everything.NearObjects(areaId);
     public static IReadOnlyList<NearExitRule> NearExits(string areaId) => Everything.NearExits(areaId);
     public static IReadOnlyList<string> OnEntered(string areaId) => Everything.OnEntered(areaId);
+    public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) => Everything.MarkedWhenSet(areaId, setFlags);
     public static IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) => Everything.OnUsed(areaId, objectType, has);
     public static IReadOnlyList<string> UseMissing(string areaId, string objectType, Func<string, bool> has) => Everything.UseMissing(areaId, objectType, has);
     public static IReadOnlyList<NearSpawnRule> NearSpawns(string areaId) => Everything.NearSpawns(areaId);

@@ -82,12 +82,21 @@ public sealed class QuestSimulator
 
     public QuestSimulator Set(IEnumerable<string> flags, bool on = true)
     {
+        List<string> firstSet = [];
         foreach (var f in flags)
         {
             // A session flag, or an instance's own state (Quests.IsInstanceFlag): both go with the area.
             var target = QuestStates.Default.IsSession(f) || Quests.IsInstanceFlag(f) ? SessionFlags : Flags;
-            if (on ? target.Add(f) | Unearned.Remove(f) : target.Remove(f)) Log.Add($"{(on ? "+" : "-")}{f}");
+            if (on ? target.Add(f) | Unearned.Remove(f) : target.Remove(f))
+            {
+                Log.Add($"{(on ? "+" : "-")}{f}");
+                if (on) firstSet.Add(f);
+            }
         }
+        // The instance marks set with a first-set flag, as the server's CommitQuestFlags (Quests.MarkedWhenSet).
+        if (Area is { } here && firstSet.Count > 0)
+            foreach (var mark in Quests.MarkedWhenSet(here, firstSet))
+                if (SessionFlags.Add(mark)) Log.Add($"+{mark}");
         var (points, due) = rewards.NewRefunds(Flags, credited);
         RefundPoints += points;
         credited.UnionWith(due);

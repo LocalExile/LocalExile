@@ -398,15 +398,11 @@ public static partial class Game
         if (on && changed.Count > 0)
         {
             var retiredFlags = QuestsOf(player).ClearedWhenSet(changed);
-            // An entered instance flag is the character's mark of the instance where they first set its Until (see
-            // OwnInstanceFlag): set here, in this area's instance, rather than on entry.
+            // An entered instance flag with an Until is the character's mark of the instance where they first set the
+            // Until (Quests.MarkedWhenSet, OwnInstanceFlag): set here, in this area's instance, rather than on entry.
             if (player.Instance is { } markInstance)
-            {
-                var enteredHere = QuestsOf(player).OnEntered(player.Layout.Id);
-                foreach (string mark in retiredFlags)
-                    if (Quests.IsInstanceFlag(mark) && enteredHere.Contains(mark))
-                        markInstance.SetState(OwnInstanceFlag(player, mark));
-            }
+                foreach (string mark in QuestsOf(player).MarkedWhenSet(player.Layout.Id, changed))
+                    markInstance.SetState(OwnInstanceFlag(player, mark));
             lock (player.Character.QuestFlagsLock)
             {
                 foreach (string retired in retiredFlags)
