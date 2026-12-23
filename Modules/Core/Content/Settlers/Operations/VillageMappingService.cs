@@ -750,7 +750,8 @@ public sealed class VillageMappingService(IOperationsHost host)
     {
         var catalog = ItemsFor(player);
         var rolls = RollsFor(player);
-        var uniques = LeagueFor(player).HardMode ? HardModeUniques : Uniques;
+        var uniques = UniquesFor(player);
+        var drops = DropsFor(player);
         var results = new List<Item>();
 
         int areaLevel = Math.Clamp(67 + tier, 68, 84);
@@ -784,7 +785,7 @@ public sealed class VillageMappingService(IOperationsHost host)
         int scarabRolls = tier >= 11 ? 2 : 1;
         for (int i = 0; i < scarabRolls; i++)
         {
-            if (rng.NextDouble() < 0.45 * factor && MapScarab(Drops, rng, areaLevel, null) is { } scarab && scarab.Type.Supported)
+            if (rng.NextDouble() < 0.45 * factor && MapScarab(drops, rng, areaLevel, null) is { } scarab && scarab.Type.Supported)
                 results.Add(scarab.Item);
         }
 
@@ -799,11 +800,11 @@ public sealed class VillageMappingService(IOperationsHost host)
             && OperationsData.IsRecombinableClass(t.Class)).ToList();
         var gearIds = gearBases.Select(t => t.Id).ToHashSet(StringComparer.Ordinal);
         var eligibleUniques = uniques.All
-            .Where(u => gearIds.Contains(u.BaseTypeId) && Drops.IsDropEligibleUnique(u, areaLevel)).ToList();
+            .Where(u => gearIds.Contains(u.BaseTypeId) && drops.IsDropEligibleUnique(u, areaLevel)).ToList();
 
         for (int i = 0; i < gearRolls && gearBases.Count > 0; i++)
         {
-            if (rng.NextDouble() < 0.08 && Drops.PickUnique(eligibleUniques, rng) is { } def)
+            if (rng.NextDouble() < 0.08 && drops.PickUnique(eligibleUniques, rng) is { } def)
             {
                 if (uniques.Create(def, rng) is { } unique && catalog.ByHash(unique.TypeHash) is { Supported: true })
                 {
