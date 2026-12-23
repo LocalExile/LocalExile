@@ -73,10 +73,18 @@ public static class BrineKing
     /// <summary>The arena's pad refuses the player from the fight's start until the king dies (retail keeps the player in
     /// the arena). The island's pad into the arena stays open, and resurrecting at the checkpoint does not use the pad.</summary>
     public static bool ArenaGateLocked(Player player, AreaTransitionObject transition) =>
-        player.Layout.Id == Area && transition.TeleportTo is not null
-        && transition.Model?.EndsWith(ArenaExitModel, StringComparison.OrdinalIgnoreCase) == true
+        player.Layout.Id == Area && IsArenaPad(transition)
         && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey)
         && Fights.TryGetValue(instance, out var fight) && fight.Holds;
+    /// <summary>A locked arena pad shows disabled on the client (the model stays; no label, click or map icon), as in retail;
+    /// Quests.TransitionDisabled.</summary>
+    static async Task ArenaGateChanged(Player runner, string why)
+    {
+        foreach (var p in CampaignBossHelpers.ActivePlayers(runner))
+            await UpdateDisabledTransitions(p, IsArenaPad, why);
+    }
+    static bool IsArenaPad(AreaTransitionObject transition) =>
+        transition.TeleportTo is not null && transition.Model?.EndsWith(ArenaExitModel, StringComparison.OrdinalIgnoreCase) == true;
     public static Task Leaving(Player player)
     {
         if (Fights.TryGetValue(player.Instance, out var fight))
@@ -425,6 +433,7 @@ public static class BrineKing
                     if (rushRing != 0) await All(rushRing, [], remove: true);
                     await ClearHits();
                     foreach (var participant in players) await TideAt(participant, false, 0);
+                    await ArenaGateChanged(runner, "Brine King slain: arena pad open");
                 }
                 await Expire(now);
                 return;
@@ -456,6 +465,7 @@ public static class BrineKing
                         boss.EntranceGrace = false;
                         CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
                         CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+                        await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
                         nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
                         graceAt = 0;
                         if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
@@ -502,6 +512,7 @@ public static class BrineKing
                 boss.EntranceGrace = false;
                 graceAt = 0;
                 CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+                await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
                 // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
                 // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
                 nextSlam = now + 1.2;
@@ -916,10 +927,7 @@ public static class BrineKing
                     var at = ((int)Math.Round(center.X + Math.Cos(angle) * reach), (int)Math.Round(center.Y + Math.Sin(angle) * reach));
                     await Effect(player, at, Art + "lightning_strike/buildup.ao", now + StrikeWarning);
                     hits.Add(new(now + StrikeWarning, at, StrikeRadius, Attack(player, boss.Variety!, boss.Level, 6361), null));
-                    Console.WriteLine($"[gateway] Brine King: storm strike at {at}, stage {stage}, dry {dry + 1:0.0}, "
-                        + $"{player.Character.Name} {Distance(player.Walk.Position(now), center):0} from the arena center, life {player.PlayerLife}");
                 }
-                else Console.WriteLine($"[gateway] Brine King: storm strike skipped, dry middle {dry + 1:0.0} too small");
             }
             double opening = OpeningRadius(now);
             if (stage == 1 && now >= nextOrb)

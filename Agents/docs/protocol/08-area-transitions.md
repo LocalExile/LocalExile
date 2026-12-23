@@ -16,7 +16,8 @@ Code: `AreaTransitionObject` (`src/GameServer.Core/Protocol/Instance/InstanceEnt
 
 A server object of type **`Metadata/MiscellaneousObjects/AreaTransition`** (MurmurHash2 key, see
 [04](04-player-entity.md#1-object-types-need-no-registration-message); the type is in the client's register, and live it
-was created without "Unknown object type"). Its `.ot` file:
+was created without "Unknown object type"; the register, `0x141ec8170`, holds the types its dat tables such as MiscObjects
+name plus the ones the area's level places, and a create of any other type closes the client). Its `.ot` file:
 
 | Component | Notes |
 |---|---|
@@ -374,7 +375,10 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
   prefix if that exists, else the reskinned name).
 - The AreaTransition component (debug dump `0x141e60470`): the flags' low nibble +0xb2 is the transition type (0
   Normal, 1 Teleport, 2 SideArea, 3 SideAreaReturn, 4 LastTownReturn, 5 Labyrinth, 6 Menagerie, 7 SynthesisVoid, 8
-  Respawn; table `0x1435afbf0`), bit 4 +0xb5 disabled (`0x141e60280`; enabled later by the delta `0x141e60010`), bit 6
+  Respawn; table `0x1435afbf0`), bit 4 +0xb5 disabled (`0x141e60280`; set or cleared live by the delta `0x141e60010`: flags bit 0 + u8 disabled,
+  `InstanceEntities.AreaTransitionDisabled`; `0x14166eaa0` then turns Targetable off, so no label or click, and keeps the
+  model; the minimap (`0x142191200`) draws no icon for a disabled exit unless its type's config byte +0x13 is set,
+  whatever its MinimapIcon holds), bit 6
   +0xb7 and bit 7 +0xb8 Necropolis data (`0x1424d9b40`). The destination variant: 0 = ClientStrings row + 1, 1 =
   ClientStrings HASH32, 2 = WorldAreas HASH16; the label is the area's name, or the ClientStrings text
   (`0x14166ee90`), "Area Transition" without one. For type 1 the dump calls +0xa4 the telepad index.

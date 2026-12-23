@@ -882,6 +882,28 @@ public static partial class Game
         return player.Connection.ScriptShownTransitions.Contains(id) || TransitionFlag(player, transition) is not { } flag || ClientHasQuestFlag(player, flag);
     }
 
+    /// <summary>Whether the client shows this exit disabled: it keeps its model but has no label and no map icon and cannot be
+    /// clicked (AreaTransition flags bit 4). The server still refuses a disabled exit in Travel.</summary>
+    public static bool TransitionDisabled(Player player, AreaTransitionObject transition) =>
+        BrineKing.ArenaGateLocked(player, transition);
+
+    /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each exit it has and
+    /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its flags).</summary>
+    public static async Task UpdateDisabledTransitions(Player player, Func<AreaTransitionObject, bool> match, string why)
+    {
+        if (player.Closed || !player.Connection.PlayerSent) return;
+        foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition)).Where(t => match(t.Transition)).ToList())
+        {
+            bool created;
+            lock (player.Connection.ShownTransitions) created = player.Connection.ShownTransitions.Contains(id);
+            int index = QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("AreaTransition") ?? -1;
+            if (!created || index < 0) continue;
+            bool disabled = TransitionDisabled(player, transition);
+            await Private(player, () => SendWorldRecord(player, id, InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
+                $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
+        }
+    }
+
     // The area transitions whose shown state changed (a quest flag, an NPC script): created on the client or removed.
     public static async Task UpdateShownTransitions(Player player, string why)
     {
