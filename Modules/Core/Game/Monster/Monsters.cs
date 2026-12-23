@@ -49,7 +49,7 @@ public static partial class Game
             if (version != area.MonstersVersion) RetireDeaths(area);
             if (version == area.MonstersVersion && members.Count - retired.Count == area.Monsters.Count)
             {
-                if (dormant != area.DormantMonsters.Version) SyncDormant(area);
+                if (dormant != area.DormantRoster.Version) SyncDormant(area);
                 return;
             }
             Atlas.Clear();
@@ -92,9 +92,9 @@ public static partial class Game
 
         void SyncDormant(GameArea area)
         {
-            dormant = area.DormantMonsters.Version;
+            dormant = area.DormantRoster.Version;
             DormantLiving.Clear();
-            foreach (var (id, m) in area.DormantMonsters)
+            foreach (var (id, m) in area.DormantRoster)
             {
                 Player.TrackMonsterLife(id, m, Changed);
                 if (MonsterLiving(m)) DormantLiving.Add(id);
@@ -109,8 +109,8 @@ public static partial class Game
                 Add(id, m);
                 version++;
             }
-            else if (version == area.MonstersVersion && dormant + 1 == area.DormantMonsters.Version
-                && ReferenceEquals(area.DormantMonsters.GetValueOrDefault(id), m))
+            else if (version == area.MonstersVersion && dormant + 1 == area.DormantRoster.Version
+                && ReferenceEquals(area.DormantRoster.GetValueOrDefault(id), m))
             {
                 dormant++;
                 Player.TrackMonsterLife(id, m, Changed);
@@ -1720,7 +1720,7 @@ public static partial class Game
                 if (!friendly) GameHooks.RunMonsterSpawned(player, id, added);
                 register?.Invoke(id);
             }
-            else if (!friendly && player.Area.DormantMonsters.TryGetValue(id, out var dormantMonster))
+            else if (!friendly && player.Area.DormantRoster.TryGetValue(id, out var dormantMonster))
                 GameHooks.RunMonsterSpawned(player, id, dormantMonster);
             // Owned callbacks and league hooks can change allegiance, expiry, exclusions and mods.
             if (Rosters.TryGetValue(player.Area, out var current))
@@ -1735,7 +1735,7 @@ public static partial class Game
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
             // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
-            var live = addedMonster ?? (player.Area.DormantMonsters.TryGetValue(id, out var dormant) ? dormant : made);
+            var live = addedMonster ?? (player.Area.DormantRoster.TryGetValue(id, out var dormant) ? dormant : made);
             var originMonster = monster with
             {
                 ActorStance = live.ActorStance,
@@ -1747,7 +1747,7 @@ public static partial class Game
             {
                 player.Instance.World.MonsterOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
                 if (soulPack is not null
-                    && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
+                    && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantRoster.GetValueOrDefault(id)) is { } packmate)
                     RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);
             }
         }

@@ -972,7 +972,7 @@ public static class EldritchAltars
         var node = AtlasProgress.OfArea(player.Layout.Id);
         bool knownBossNode = node is { Bosses.Count: > 0 } && node.Bosses.Any(b => !string.IsNullOrEmpty(b));
         bool addsEnergyShield = isBoss && stats.GetValueOrDefault(Stat.MaximumLifePctToAddAsMaximumEnergyShield) != 0;
-        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters))
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantRoster))
         {
             if (!m.Hostile || m.Dead || m.Life <= 0) continue;
             bool match = isBoss

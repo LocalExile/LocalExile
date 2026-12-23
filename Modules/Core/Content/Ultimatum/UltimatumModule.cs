@@ -1506,7 +1506,7 @@ public sealed partial class UltimatumModule : IModule
     static bool ExpectLootRoll(Player p, uint id)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return false;
-        var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
+        var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantRoster.GetValueOrDefault(id);
         if (body is null) return false;
         if (global::Game.MonsterGivesNoItems(body)) return false;
         if (global::Game.MapModsOf(p)?.Get(Stat.MapMonsterNoDrops) > 0) return false;
@@ -1688,7 +1688,7 @@ public sealed partial class UltimatumModule : IModule
         var removed = new List<uint>();
         foreach (uint id in members)
         {
-            var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantMonsters.GetValueOrDefault(id);
+            var body = p.Area.Monsters.GetValueOrDefault(id) ?? p.Area.DormantRoster.GetValueOrDefault(id);
             if (body is null || body.Dead || body.Life == 0) continue;
             // The last challenger can leave after their world output has closed.
             // A cosmetic state change must not interrupt authoritative cleanup.
@@ -1698,7 +1698,7 @@ public sealed partial class UltimatumModule : IModule
                 catch (Exception e) when (Disconnected(viewer, e)) { }
             }
             body.NoRewards = true; body.Dead = true; body.Life = 0; body.ActionGeneration++;
-            p.Area.Monsters.Remove(id); p.Area.DormantMonsters.Remove(id);
+            p.Area.Monsters.Remove(id); p.Area.DormantRoster.Remove(id);
             p.Instance.World.MonsterOrigins.TryRemove(id, out _);
             removed.Add(id);
         }

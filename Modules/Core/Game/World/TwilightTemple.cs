@@ -175,7 +175,7 @@ internal static class TwilightTemple
                 room.Orb = await Spawn(player, branch.Side.Orb, room.Plate.Point, MonsterRarity.Unique, level, current, scripted: true);
         }
         if (room.Enemies.Any(id => (player.Area.Monsters.TryGetValue(id, out var monster)
-            || player.Area.DormantMonsters.TryGetValue(id, out monster)) && MonsterLiving(monster))) return;
+            || player.Area.DormantRoster.TryGetValue(id, out monster)) && MonsterLiving(monster))) return;
         room.Cleared = true;
         if (room.Orb != 0) await CampaignBossHelpers.RetireMonsters(player, [room.Orb]);
     }

@@ -1485,7 +1485,7 @@ public static partial class MapStrongboxes
             foreach (var waiting in area.Boxes!.Where(b => b.Phase == 1).ToArray())
             {
                 bool weylamCleared = waiting.WeylamGuards is { } pirates && !pirates.Any(id =>
-                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
+                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantRoster.TryGetValue(id, out monster))
                     && !monster.Dead && monster.Life > 0);
                 var prior = ReleaseWaves(waiting, DateTime.UtcNow, weylamCleared);
                 if (!ReferenceEquals(prior, waiting))

@@ -38,7 +38,7 @@ static class Omnitect
 
     static Fight Find(GameArea area)
     {
-        foreach (var (id, monster) in area.Monsters.Concat(area.DormantMonsters))
+        foreach (var (id, monster) in area.Monsters.Concat(area.DormantRoster))
         {
             if (monster.Variety?.Id != Boss || monster.Dead) continue;
             monster.LifePhases ??= new([50]);
@@ -72,7 +72,7 @@ static class Omnitect
             if (spot.Type != Atziri && !IsArchitect(spot.Type)) continue;
             string key = $"Incursion.resident.{spot.X}.{spot.Y}";
             if (Monsters.Find(spot.Type) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(key, "1")) continue;
-            if (player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values).Any(m => m.Variety?.Id == spot.Type
+            if (player.Area.Monsters.Values.Concat(player.Area.DormantRoster.Values).Any(m => m.Variety?.Id == spot.Type
                 && m.Walk.Position(AreaTime(player)) == (spot.X, spot.Y))) continue;
             uint id = await SpawnMonster(player, variety, (byte)run.Area.Level, MonsterRarity.Unique,
                 spot.X, spot.Y, alone: false, rotation: spot.Rotation, placement: MonsterPlacement.Established);
@@ -92,7 +92,7 @@ static class Omnitect
             return Task.CompletedTask;
         if (FightFor(player) is not { } fight) return Task.CompletedTask;
         if (!player.Area.Monsters.TryGetValue(fight.BossId, out var boss))
-            return player.Area.DormantMonsters.ContainsKey(fight.BossId) ? Task.CompletedTask : fight.Turrets.Stop(player);
+            return player.Area.DormantRoster.ContainsKey(fight.BossId) ? Task.CompletedTask : fight.Turrets.Stop(player);
         var turrets = fight.Turrets.Tick(player, fight.BossId, boss);
         if (!turrets.IsCompletedSuccessfully) return AfterTurrets(player, fight, boss, turrets);
         return Phase(player, fight, boss);

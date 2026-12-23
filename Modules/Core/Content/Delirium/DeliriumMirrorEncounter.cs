@@ -1068,7 +1068,7 @@ public sealed class DeliriumMirrorEncounter
                     state.Retire.Clear();
                     foreach (uint id in state.Monsters)
                     {
-                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m))
+                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantRoster.TryGetValue(id, out m))
                             || m.Dead || m.Life == 0)
                         {
                             state.Retire.Add(id);
@@ -1722,12 +1722,12 @@ public sealed class DeliriumMirrorEncounter
             bool dormant = false;
             if (!player.Area.Monsters.TryGetValue(id, out var m))
             {
-                if (!player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                if (!player.Area.DormantRoster.TryGetValue(id, out m)) continue;
                 dormant = true;
             }
             if (m.Dead || m.Life == 0) continue;
             m.Life = 0; m.Dead = true; m.Aggro = false; m.ActionGeneration++;
-            if (dormant) player.Area.DormantMonsters.Remove(id);
+            if (dormant) player.Area.DormantRoster.Remove(id);
             else player.Area.Monsters.Remove(id);
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             gone.Add(id);

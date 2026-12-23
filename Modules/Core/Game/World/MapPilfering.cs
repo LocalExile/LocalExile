@@ -96,7 +96,7 @@ public static class MapPilfering
                 alive = true;
             }
         }
-        foreach (var (id, monster) in world.DormantMonsters)
+        foreach (var (id, monster) in world.DormantRoster)
         {
             if (IsLivingDefaultBoss(monster, bosses, except))
             {
@@ -148,7 +148,7 @@ public static class MapPilfering
         var world = player.Area;
         if (!world.Driven || world.Owned)
             return world.Monsters.Values.Any(m => m.Variety?.Id == varietyId && !m.Dead && m.Life > 0)
-                || world.DormantMonsters.Values.Any(m => m.Variety?.Id == varietyId && !m.Dead && m.Life > 0);
+                || world.DormantRoster.Values.Any(m => m.Variety?.Id == varietyId && !m.Dead && m.Life > 0);
         foreach (var monster in state.TrackedBosses.Values)
             if (monster.Variety?.Id == varietyId && !monster.Dead && monster.Life > 0) return true;
         return false;
@@ -209,7 +209,7 @@ public static class MapPilfering
         }
         foreach (var (id, monster) in world.Monsters)
             SeedOneBoss(monster, id, bosses, state, preReloadStolen);
-        foreach (var (id, monster) in world.DormantMonsters)
+        foreach (var (id, monster) in world.DormantRoster)
             SeedOneBoss(monster, id, bosses, state, preReloadStolen);
         state.BossesObserved = true;
     }
@@ -412,7 +412,7 @@ public static class MapPilfering
             state.TrackedBosses[id] = monster;
             if (stolen > 0) Apply(actor, world, id, monster, stolen, toughnessPerCard, damagePerCard);
         }
-        foreach (var (id, monster) in world.DormantMonsters)
+        foreach (var (id, monster) in world.DormantRoster)
         {
             if (!IsLivingDefaultBoss(monster, bosses, except: null)) continue;
             state.TrackedBosses[id] = monster;

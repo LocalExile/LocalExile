@@ -83,7 +83,7 @@ public static partial class Game
             progress.Track(id, m);
             if (m.Binding is not null && progress.Version + 1 == area.MonstersVersion)
                 progress.Version++;
-            else if (m.Binding is null && progress.DormantVersion + 1 == area.DormantMonsters.Version)
+            else if (m.Binding is null && progress.DormantVersion + 1 == area.DormantRoster.Version)
                 progress.DormantVersion++;
         }
     }
@@ -196,14 +196,14 @@ public static partial class Game
         if (progress.Bosses.Count == 0) return false;
         var area = player.Area;
         double now = AreaTime(player);
-        if (area.MonstersVersion != progress.Version || area.DormantMonsters.Version != progress.DormantVersion
+        if (area.MonstersVersion != progress.Version || area.DormantRoster.Version != progress.DormantVersion
             || now >= progress.ReconcileAt)
         {
             progress.Tracked.Clear();
             foreach (var (id, m) in area.Monsters) progress.Track(id, m);
-            foreach (var (id, m) in area.DormantMonsters) progress.Track(id, m);
+            foreach (var (id, m) in area.DormantRoster) progress.Track(id, m);
             progress.Version = area.MonstersVersion;
-            progress.DormantVersion = area.DormantMonsters.Version;
+            progress.DormantVersion = area.DormantRoster.Version;
             progress.ReconcileAt = now + 2;
         }
         bool alive = false;

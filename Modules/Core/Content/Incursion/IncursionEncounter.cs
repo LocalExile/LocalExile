@@ -1633,7 +1633,7 @@ public sealed class IncursionEncounter
     {
         bool alive = false;
         if (player.Area.Monsters.Remove(id, out var m)) { alive = !m.Dead; m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-        else if (player.Area.DormantMonsters.Remove(id, out _)) alive = true;
+        else if (player.Area.DormantRoster.Remove(id, out _)) alive = true;
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
         return alive;
     }
