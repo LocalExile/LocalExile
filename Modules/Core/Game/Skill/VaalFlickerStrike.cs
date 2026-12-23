@@ -50,6 +50,7 @@ public static partial class Game
         bool cleared;
         public readonly GameArea Area = player.Area;
         public readonly Dictionary<SpawnedMonster, Wounds> Targets = [];
+        public List<Task>? CritFlasks;   // critical cuts' flask charges still waiting for the flask bar
 
         public sealed class Wounds(uint id)
         {
@@ -171,6 +172,8 @@ public static partial class Game
             if (CanRepeat() && start > AreaTime(player)) await AreaDelay(player, start - AreaTime(player));
             await WhilePaused(player);
             if (SourceCurrent()) await SettleVaalFlickerCuts(player, world, gem, source, cuts, sequence, SourceCurrent);
+            // After the release: a busy or failing flask bar must not cost the damage the cuts have stored.
+            if (cuts.CritFlasks is { } critFlasks) await Task.WhenAll(critFlasks);
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
         finally

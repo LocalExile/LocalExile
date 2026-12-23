@@ -1809,7 +1809,7 @@ public static partial class Game
                     }
                     continue;
                 }
-                if (outcome.CriticalCut) StartCritFlaskCharges(player, ref state.CritFlasks);
+                if (outcome.CriticalCut && overlay.FlickerCuts is { } cuts) StartCritFlaskCharges(player, ref cuts.CritFlasks);
                 if (outcome.Applied is not { } hit) continue;
 
                 if (!state.WildStrike || !isSplashVictim) overlay.OnHit?.Invoke(id);

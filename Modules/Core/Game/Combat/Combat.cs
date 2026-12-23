@@ -771,6 +771,9 @@ public static partial class Game
         // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
         bool fortified = false, raged = false, primaryCharged = false;
         var splashOrigins = weapon.Melee ? new List<(uint SourceId, (int X, int Y) At)>(1) : null;
+        // Waited for once every target of the swing is hit: a busy or failing flask bar holds up none of them.
+        List<Task>? critFlasks = null;
+        Task CritFlasks() => critFlasks is null ? Task.CompletedTask : Task.WhenAll(critFlasks);
         if (!await HitTarget(use.TargetId, m, target)) return;
         List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
         double now2 = AreaTime(player);
@@ -785,7 +788,7 @@ public static partial class Game
             .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
             extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
         foreach (var (extraId, extra, at) in extras)
-            if (!await HitTarget(extraId, extra, at)) return;
+            if (!await HitTarget(extraId, extra, at)) { await CritFlasks(); return; }
         if (weapon.Melee && splashOrigins is { Count: > 0 })
         {
             var merged = SkillAreaStats(player, ownPenetration ?? new Dictionary<uint, int>(), attackEffect);
@@ -801,9 +804,10 @@ public static partial class Game
                             && MeleeArcSight(player, splashAt, smAt))
                             splashTargets.Add((sid, sm, smAt));
                 foreach (var (sid, sm, smAt) in splashTargets)
-                    if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) return;
+                    if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) { await CritFlasks(); return; }
             }
         }
+        await CritFlasks();
 
         // One hit of this swing on one monster: accuracy, block, impale, crit and on-hit as the target's own. False when a
         // later action replaced the swing.
@@ -1276,7 +1280,6 @@ public static partial class Game
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
-            List<Task>? critFlasks = null;
             if (critical) StartCritFlaskCharges(player, ref critFlasks);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
             // At 0 the client's Life tick (0x141e70730) stops notifying its listeners, so the mini life bar would keep the last
@@ -1314,7 +1317,6 @@ public static partial class Game
             if (life == 0) await MonsterKilled(player, targetId, m, byMinion: false, byHit: true, skillStats: null, meleeKill: weapon.Melee);
             if (stageStarts) _ = RunBossStage(player, targetId, m);
             if (m.ThresholdReached) await QuestThreshold(player, targetId, m);
-            if (critFlasks is not null) await Task.WhenAll(critFlasks);
             return true;
         }
     }
