@@ -483,8 +483,8 @@ public partial class Program
                         {
                             // An area change closes it too; otherwise the client went away by itself: a crash (or a closed
                             // game), whose cause is usually in the last packets (PacketHistory).
-                            vanished = player.Connection.CloseReason is null && !player.LeavingArea && player.PendingTransfer is null
-                                && !player.PendingCharacterSelectExit;
+                            vanished = !Volatile.Read(ref player.PendingCharacterSelectExit) && player.Connection.CloseReason is null
+                                && !player.LeavingArea && player.PendingTransfer is null;
                             reason = player.Connection.CloseReason ?? (vanished
                                 ? "the client closed the connection (no area change or exit: a client crash or a closed game?)"
                                 : "the client closed the connection (area change)");
@@ -697,7 +697,7 @@ public partial class Program
             if (id == InstanceProtocol.ExitToLoginId && Interlocked.Exchange(ref player.ExitToLoginHandled, 1) == 0)
             {
                 Console.WriteLine($"[gateway] {remote} <= 0x001a exit to log in screen: closing login and instance connections");
-                player.Connection.CloseReason = "exit to log in screen (0x001a)";
+                player.Connection.SetCloseReasonIfUnset("exit to log in screen (0x001a)");
                 if (player.Ticket != 0)
                     await InstanceControl.CallAsync(new ControlRequest { Op = "logout", Ticket = player.Ticket });
                 player.Closed = true;
