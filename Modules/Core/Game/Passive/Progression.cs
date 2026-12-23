@@ -1546,7 +1546,7 @@ public static partial class Game
                 }
             }
         }
-        foreach (var add in GameEvents.PlayerModifiers.For(player)) add(player, passives);
+        GameEvents.AddPlayerModifiers(player, passives);
         var rawAttributes = RawAttributes(active, forbiddenGranted, extraPassives);
         // Qualification for this exact build is now known. Re-evaluate reservation-only conditions from that active set,
         // so an item's first action after a requirement change cannot use the previous inactive cache.

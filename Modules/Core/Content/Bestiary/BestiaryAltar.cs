@@ -1525,7 +1525,7 @@ public static class BestiaryAltar
         var cell = player.Layout.Near((altar.X + (int)Math.Round(Math.Cos(angle) * radius), altar.Y + (int)Math.Round(Math.Sin(angle) * radius)));
         var ground = new WorldItemObject(cell.X, cell.Y, item);
         uint id = player.Instance.Ground.Add(ground, player);
-        await SendGroundItem(player, id, ground, $"{label}: drops {item.StackSize}x {ItemsFor(player).ByHash(item.TypeHash)?.Name} at ({cell.X}, {cell.Y})",
+        await SendGroundItem(player, id, ground, $"{label}: drops {ground.Item.StackSize}x {ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name} at ({cell.X}, {cell.Y})",
             justDropped: true);
     }
 

@@ -154,7 +154,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      (Pantheon rare mods, rare fracture-on-death, highly fishy),
      and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
-     Presentation left: dynamic placement weights for barnacle/sea-mine traps, altars, shrines, and brine coral
+     Blessing altars left: a live client check, calibrating their guessed spawn weights and placement, the
+     combinations that also empower, and mercenaries' Blessings.
+     Presentation left: dynamic placement weights for barnacle/sea-mine traps, shrines, and brine coral
      (server-only spawn weights), miniboss burrow states, rowboat animation, encounter chest open-clip loot waits,
      and live checks of Cressie's pool leap, lantern handoff on death and cleanup on reload.
   3. Deferred niche crafting orbs: Resonator leftovers.

@@ -1707,6 +1707,17 @@ public static class GameEvents
     /// which <see cref="PlayerStatSources"/> is too late for. The sum is cached: when a subscriber's answer changes, it
     /// bumps <see cref="SourceRevisionClock"/> and invalidates the player's stat sources.</summary>
     public static readonly GameEvent<Action<Player, Dictionary<uint, int>>> PlayerModifiers = new();
+    /// <summary>Runs <see cref="PlayerModifiers"/> on the sum being built; a subscriber that throws is skipped.</summary>
+    public static void AddPlayerModifiers(Player player, Dictionary<uint, int> modifiers)
+    {
+        var subscribers = PlayerModifiers.SubscribersArray(player);
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var (owner, run) = subscribers[i];
+            try { run(player, modifiers); }
+            catch (Exception ex) { GameEventOwners.Failed(owner, nameof(PlayerModifiers), ex); }
+        }
+    }
     /// <summary>The stat sources the player's pools (life, mana, energy shield) are about to be built from, with the final
     /// attributes: a module turns its own per-attribute stats into the ordinary pool stats they are, on the sources. Only the
     /// pools take the change.</summary>

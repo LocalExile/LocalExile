@@ -204,13 +204,21 @@ internal static class DeepwaterAltars
     {
         if (player.Closed || player.LeavingArea || held.Level[i] == 0
             || Find(i, LeagueFor(player).HardMode) is not { } offering) return;
-        var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
-        ushort old = held.Icon[i], icon = held.Icon[i] = NewBuff(player);
+        ushort old = held.Icon[i];
         held.Wearer = new(player);
         if (old != 0)
+        {
+            // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps it.
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, old), "0x01c2 Blessing of the Deep replaced");
-        // Cancelled, empowered, unloaded or gone while the old one was removed.
-        if (Of(player) != held || held.Icon[i] != icon || player.Closed || player.LeavingArea) return;
+            // Cancelled or replaced by another call meanwhile.
+            if (held.Icon[i] != old) return;
+            held.Icon[i] = 0;
+            // Unloaded or gone meanwhile.
+            if (Of(player) != held || player.Closed || player.LeavingArea) return;
+        }
+        // Read after the removal: the Blessing may have been empowered meanwhile.
+        var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
+        ushort icon = held.Icon[i] = NewBuff(player);
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
             $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
