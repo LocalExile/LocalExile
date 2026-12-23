@@ -24,6 +24,9 @@ public static class StrongboxLoot
     static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
     static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
+    // Our own bound on the same-base rares and the Sacrifice fragments of one box (the client's mods give at most 10 and 5).
+    const int MaxGrandmasterExtras = 64;
+
     /// <summary>The scarab stats of the "of Scarabs" suffixes (chest_drop_additional_&lt;word&gt;_scarabs) and the
     /// BaseItemTypes family (Metadata/Items/Scarabs/Scarab&lt;family&gt;…) each names.</summary>
     static readonly Dictionary<string, string> ScarabFamilies = new(StringComparer.Ordinal)
@@ -235,6 +238,14 @@ public static class StrongboxLoot
         for (int i = 0; i < normal; i++) if (ExtraItem(ItemRarity.Normal) is { } d) result.Add(d);
         for (int i = 0; i < magic; i++) if (ExtraItem(ItemRarity.Magic) is { } d) result.Add(d);
         for (int i = 0; i < rare; i++) if (ExtraItem(ItemRarity.Rare) is { } d) result.Add(d);
+        // "Additional Rare Items of the same type" (Grandmaster's Trove): one base, picked once for the box.
+        if (boxStat("chest_drops_extra_rare_items_of_same_base_type") is int sameBaseCount and > 0
+            && Bases(_ => true) is { Length: > 0 } anyBase)
+        {
+            ItemCatalog.BaseType[] sameBase = [ItemDrops.PickLevelWeighted(anyBase, level, rng)];
+            for (int i = 0; i < Math.Min(sameBaseCount, MaxGrandmasterExtras); i++)
+                if (Equipment(sameBase, ItemRarity.Rare) is { } d) result.Add(d);
+        }
         int uniques = boxStat("chest_drop_additional_unqiue_items"), poolUniques = boxStat("chest_drop_additional_number_of_uniques_of_drop_pool_types");
         for (int i = 0; i < uniques; i++) if (Unique(_ => true) is { } d) result.Add(d);
         for (int i = 0; i < poolUniques; i++) if (Unique(KindClass) is { } d) result.Add(d);
@@ -274,6 +285,10 @@ public static class StrongboxLoot
             var type = vaal[rng.Next(vaal.Length)];
             result.Add(new(ItemCatalog.Create(type) with { ItemLevel = 1, Corrupted = true }, type));
         }
+        // Sacrifice fragments, each of the four at an equal chance (as Izaro's chests give them).
+        for (int i = 0; i < Math.Min(boxStat("chest_drops_extra_vaal_fragments"), MaxGrandmasterExtras); i++)
+            if (catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{rng.Next(1, 5)}") is { Supported: true } sacrifice)
+                result.Add(new(ItemCatalog.Create(sacrifice), sacrifice));
         foreach (var (word, family) in ScarabFamilies)
             for (int i = 0; i < boxStat($"chest_drop_additional_{word}_scarabs"); i++)
                 if (Scarab(family) is { } d) result.Add(d);

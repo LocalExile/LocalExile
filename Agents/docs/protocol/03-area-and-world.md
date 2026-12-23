@@ -404,3 +404,6 @@ which are created as corrupted Vaal Vessels.
 
 No client table links the Maelström Cell's wave skills to monsters.
 The elemental Void Constructs stand in, chosen by name.
+
+The Grandmaster's Trove and Corrupted Cache take their counts from `Mods`.
+The equipment base of the Trove's rares is our own choice.
