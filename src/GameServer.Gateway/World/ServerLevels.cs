@@ -726,9 +726,16 @@ public static class ServerLevels
             int level = areaLevel > 0 ? areaLevel : AreaLevel(areaId);
             bool exact = AreaLayouts.Recording || Environment.GetEnvironmentVariable("Game_SEED") is { Length: > 0 };
             if (!exact && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement) seed = seedOneReplacement;
-            uint Reserve(uint candidate)
+            // Delve_Main's seed is the module's: it registers the mine terrain window under that seed before the
+            // transfer (RegisterDelveTerrain), and its AreaHeader.Level overrides the area level on entry (the mine's
+            // monster level, e.g. 36, instead of WorldAreas' camp level 10), which PlayAtLevel records in
+            // PlayedContexts. A second entry at the camp level then looks like a context collision; replacing the seed
+            // would leave it without its registered terrain and make the module fall back to a stub window (whose
+            // vertical 1x2 form has no connected rails, so no Crawler). Keep the module's seed and refresh its context.
+            bool keepSeed = areaId == "Delve_Main" && DelveTerrains.ContainsKey(seed);
+            uint Reserve(uint candidate, bool replaceOnMismatch = true)
             {
-                while (PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
+                while (replaceOnMismatch && PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
                     candidate = Replacements(candidate).First();
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
@@ -742,7 +749,7 @@ public static class ServerLevels
                 BumpCacheVersion();
                 return candidate;
             }
-            seed = Reserve(seed);
+            seed = Reserve(seed, !keepSeed);
             if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null)
             {
                 if (TrimPlayedLocked((areaId, seed))) BumpCacheVersion();
