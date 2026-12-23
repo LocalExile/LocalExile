@@ -1809,15 +1809,7 @@ public static partial class Game
                     }
                     continue;
                 }
-                if (outcome.CriticalCut)
-                {
-                    // Whoever holds the flask bar's gate may be waiting to send, so the batch gives up the send gate first.
-                    if (wireBatch is not null) await wireBatch.PauseAsync();
-                    await GainFlaskChargesOnCrit(player);
-                    wireBatch?.Resume();
-                    needsAdvance = overlay.ScheduledSession is null;
-                    continue;
-                }
+                if (outcome.CriticalCut) StartCritFlaskCharges(player, ref state.CritFlasks);
                 if (outcome.Applied is not { } hit) continue;
 
                 if (!state.WildStrike || !isSplashVictim) overlay.OnHit?.Invoke(id);
@@ -1853,6 +1845,7 @@ public static partial class Game
                     }
                     else pauseTask.GetAwaiter().GetResult();
                 }
+                if (outcome.Critical) StartCritFlaskCharges(player, ref state.CritFlasks);
                 var deliverTask = DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
                 if (!deliverTask.IsCompleted)
                 {
@@ -1922,7 +1915,6 @@ public static partial class Game
         var overlay = state.Overlay;
         var gem = state.Gem;
         var snap = state.Snapshot!;
-        if (outcome.Critical) _ = GainFlaskChargesOnCrit(player);
         if (outcome.Critical && snap.HasProfaneGroundChance)
             await MaybeCreateProfaneGround(player, m.Walk.Position(ProjectileWorldTime(player)));
         string hitLabel = snap.BaseHitLabel;

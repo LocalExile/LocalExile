@@ -66,6 +66,8 @@ public static partial class Game
             await ExecuteSweepLoopAsync(state);
             await SettleSweepAsync(state);
             await FinalizeAreaHitAsync(state);
+            // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
+            if (state.CritFlasks is { } critFlasks) await Task.WhenAll(critFlasks);
         }
         finally
         {

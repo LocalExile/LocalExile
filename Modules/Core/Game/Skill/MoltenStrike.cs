@@ -710,9 +710,10 @@ public static partial class Game
         }
 
         var supportedStats = SupportedSkill(player, skillId).Stats;
+        List<Task>? critFlasks = null;
         foreach (var r in results)
         {
-            if (r.Critical) _ = GainFlaskChargesOnCrit(player);
+            if (r.Critical) StartCritFlaskCharges(player, ref critFlasks);
             if (r.Critical) await MaybeCreateProfaneGround(player, r.Monster.Walk.Position(ProjectileWorldTime(player)));
             await NotifyMonsterHit(player, r.Id, r.Monster, r.Hit, r.Damage,
                 $"{gem.Name}{(r.Critical ? " (critical)" : "")}{(r.Resistance is null ? "" : $", {r.Resistance}")}",
@@ -729,6 +730,7 @@ public static partial class Game
         string contactNote = contactClip is null ? "the attack1 fallback" : contactClip;
         Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee hit {hitTargets}/{totalTargets} monster(s), "
             + $"launched {emitted} molten projectile(s), contact {contactFraction:0.###} of the attack ({contactNote}) (t={AreaTime(player):0.000})");
+        if (critFlasks is not null) await Task.WhenAll(critFlasks);
     }
 
     /// <summary>Distributes and releases Molten Strike's balls across struck targets. Call in the area's frame.</summary>

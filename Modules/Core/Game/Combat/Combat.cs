@@ -1259,7 +1259,8 @@ public static partial class Game
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
-            if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
+            List<Task>? critFlasks = null;
+            if (critical) StartCritFlaskCharges(player, ref critFlasks);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
             // At 0 the client's Life tick (0x141e70730) stops notifying its listeners, so the mini life bar would keep the last
             // value: hide it with the stat its listener watches (hide_mini_life_bar) and mark Stat.IsDead = 1 as on retail.
@@ -1296,6 +1297,7 @@ public static partial class Game
             if (life == 0) await MonsterKilled(player, targetId, m, byMinion: false, byHit: true, skillStats: null, meleeKill: weapon.Melee);
             if (stageStarts) _ = RunBossStage(player, targetId, m);
             if (m.ThresholdReached) await QuestThreshold(player, targetId, m);
+            if (critFlasks is not null) await Task.WhenAll(critFlasks);
             return true;
         }
     }
