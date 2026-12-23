@@ -353,7 +353,7 @@ public sealed partial class DelveModule
         bool completed = !forceStart && (state.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer)));
         var start = completed ? rail.Points[^1] : rail.Points[0];
         if (completed) await EnsureDestinationLight(modPlayer, state, start);
-        foreach (uint id in new[] { state.Crawler }.Concat(state.Attachments))
+        foreach (uint id in CrawlerObjects(state))
             await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.Teleport(id, start.X, start.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         state.CrawlerCell = start;
         var pos = player.Walk.Position(AreaTime(player));

@@ -126,7 +126,7 @@ public sealed partial class DelveModule
             GeneratorOpen = player.ModuleWindow == GeneratorWindowOwner,
             ResetNeeded = scene.ResetNeeded, DiscardMonsters = scene.DiscardMonsters, DiscardObjects = scene.DiscardObjects
         };
-        state.Attachments.AddRange(scene.Parts);
+        lock (state.Attachments) state.Attachments.AddRange(scene.Parts);
         state.Blockers.AddRange(scene.Blockers);
         foreach (var (id, node) in scene.Nodes) state.MineNodes[id] = node;
         state.AzuriteSpawners.AddRange(scene.Spawners);
@@ -135,13 +135,22 @@ public sealed partial class DelveModule
         return state;
     });
 
+    static uint[] CrawlerObjects(State state)
+    {
+        lock (state.Attachments)
+            return state.Crawler == 0 ? [] : [state.Crawler, .. state.Attachments];
+    }
+
     static void ResetSceneRefs(State state)
     {
-        state.Crawler = 0;
-        state.CrawlerMinimapIndex = null;
-        state.CrawlerLight = 0;
-        state.CrawlerLightRadius = 60;
-        state.Attachments.Clear();
+        lock (state.Attachments)
+        {
+            state.Crawler = 0;
+            state.CrawlerMinimapIndex = null;
+            state.CrawlerLight = 0;
+            state.CrawlerLightRadius = 60;
+            state.Attachments.Clear();
+        }
         state.Blockers.Clear();
         state.Generator = 0;
 

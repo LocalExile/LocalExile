@@ -764,7 +764,13 @@ public sealed partial class DelveModule : IModule
             await global::Game.SendWorldRecord(player, crawler, InstanceProtocol.Teleport(crawler, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), $"Delve Crawler to ({x}, {y})");
             if (!Valid()) return;
             await global::Game.SendWorldRecord(player, crawler, InstanceHideoutEditing.Rotation(crawler, radians), $"Delve Crawler turned {degrees}°");
-            foreach (uint part in state.Attachments.ToArray())
+            uint[] parts;
+            lock (state.Attachments)
+            {
+                if (!Valid()) return;
+                parts = [.. state.Attachments];
+            }
+            foreach (uint part in parts)
             {
                 if (!Valid()) return;
                 await global::Game.SendWorldRecord(player, part, InstanceProtocol.Teleport(part, x, y, 0x7fffffff, InstanceProtocol.FollowTerrainZ));
@@ -1081,9 +1087,7 @@ public sealed partial class DelveModule : IModule
             state.CrawlerLight = 0;
             if (previous != 0)
                 await RemoveSceneObject(player, previous, state.CrawlerMinimapIndex ?? 4);
-            foreach (uint part in state.Attachments)
-                await RemoveSceneObject(player, part);
-            state.Attachments.Clear();
+            await RemoveAttachments();
             if (!module.Lifetime.IsActive || !Here()) return;
             // Allocate fresh entity ids whenever the Crawler body swaps forms: 0x02bd defers awake object removal to tick
             // end in the 3.29 client (FUN_14218ddf0), so reusing the removed id in the same tick logs "Replacing awake object".
@@ -1113,13 +1117,21 @@ public sealed partial class DelveModule : IModule
                     ClearLightSourceAuras(crawlerPlayer, state.CrawlerLight);
                     state.CrawlerLight = 0;
                     await RemoveSceneObject(player, id, minimap);
-                    foreach (uint part in state.Attachments)
-                        await RemoveSceneObject(player, part);
-                    state.Attachments.Clear();
+                    await RemoveAttachments();
                 }
             }
         }
         finally { instance.ContentState.TryRemove(key, out _); }
+
+        // The swap owns creation until cleanup finishes. Never hold the list lock across a send.
+        async Task RemoveAttachments()
+        {
+            uint[] parts;
+            lock (state.Attachments) parts = [.. state.Attachments];
+            foreach (uint part in parts)
+                await RemoveSceneObject(player, part);
+            lock (state.Attachments) state.Attachments.Clear();
+        }
     }
 
     static async Task WakeCrawler(IPlayer player, State state, int x, int y, uint id, bool robot)
@@ -1141,7 +1153,7 @@ public sealed partial class DelveModule : IModule
             string type = light ? DelveCrawlerAttachmentObject.LightType : EffectObject.TypePath;
             if (!await global::Game.SendWorldCreate(player, part, InstanceEntities.CreateObject(part, InstanceEntities.ObjectTypeHash(type),
                 new DelveCrawlerAttachmentObject(x, y, id, model, bone, light).Blob()), $"Crawler attachment 0x{part:x}: {bone}")) continue;
-            state.Attachments.Add(part);
+            lock (state.Attachments) state.Attachments.Add(part);
             await global::Game.SendWorldRecord(player, part, InstanceProtocol.EnterWakeZone(part));
             // The parked DelveMapViewer has no Buffs component. Its powered DelveLight torch
             // and the roaming DelveRobot both have one, so only those can host the aura records.
