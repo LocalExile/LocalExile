@@ -927,18 +927,24 @@ public static class AtlasFeature
         }
         await global::Game.SendWorldRecord(player, player.Id,
             InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
-        if (!hadSlot5 && hasSlot5)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.LegionMapDeviceAward),
-                "0x01d5 award display: 5th Map Device slot unlocked");
-        if (!hadSlot6 && hasSlot6)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.SixthMapDeviceSlotUnlocked),
-                "0x01d5 award display: 6th Map Device slot unlocked");
-        if (!hadTree2 && hasTree2)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock1),
-                "0x01d5 award display: Atlas tree II unlocked");
-        if (!hadTree3 && hasTree3)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock2),
-                "0x01d5 award display: Atlas tree III unlocked");
+        // Persist newly unlocked Atlas slots/trees through the unified AccountStash + raw9 + AwardDisplay path.
+        var newAwards = new List<int>();
+        if (!hadSlot5 && hasSlot5) newAwards.Add(Quests.League.Unlocked5thMapDeviceSlot);
+        if (!hadSlot6 && hasSlot6) newAwards.Add(Quests.League.Unlocked6thMapDeviceSlot);
+        if (!hadTree2 && hasTree2) newAwards.Add(TreeFlags[1].Unlocked);
+        if (!hadTree3 && hasTree3) newAwards.Add(TreeFlags[2].Unlocked);
+        if (newAwards.Count > 0)
+        {
+            var stash = PersonalStashOf(player);
+            var unsaved = newAwards.Where(f => !stash.LeagueQuestFlags.Contains(f)).ToList();
+            if (unsaved.Count > 0) stash.ChangeLeagueQuestFlags(unsaved, on: true);
+            HashSet<byte>? sent = null;
+            foreach (int lqf in newAwards)
+                foreach (var award in HideoutUnlockCatalog.AwardsForLeagueFlag(lqf))
+                    if ((sent ??= []).Add(award.Row))
+                        await Send(player, InstanceProtocol.AwardDisplay(award.Row),
+                            $"0x01d5 award display: {award.Id} (row {award.Row}, LQF {lqf})");
+        }
     }
 
     public sealed record AtlasSkillBook(string ItemId, int LeagueFlag, string? GrantFlag, int PassivePoints, int RespecPoints);

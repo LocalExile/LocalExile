@@ -230,7 +230,8 @@ public sealed class QuestObjectsModule : IModule
                 or "Metadata/Monsters/Doedre/Doedre"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossLeader"
-                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite";
+                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite"
+                || kill.Monster.Rarity == MonsterRarity.Unique;
             if (kill.CommittedOutput is not null)
             {
                 CommitAcceptedQuestKill(kill);

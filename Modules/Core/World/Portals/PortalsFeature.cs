@@ -648,17 +648,29 @@ static class PortalsFeature
         }
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
-        var activation = MapDevice.ActivateTracked(CharacterName(player), area,
-            opening.Mods, opening.ItemRow,
-            // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
-            campaign || endgameTown || request.ReturnToSource ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
-            entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
-            bossOption: resolvedBossOption,
-            pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
-            portalVariation: opening.PortalVariation, contentData: opening.ContentData);
-        var open = MapDevice.SetMapDeviceType(CharacterName(player), activation.Map, MapDeviceTypeOf(player, device.Value.Id));
-        await NotifyReplaced(player, activation.Closed);
-        foreach (var activated in request.OnActivated) await activated(player, open);
+        MapDeviceOpeningPlayers.AddOrUpdate(player, new object());
+        await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening on");
+        MapDevice.OpenMap open;
+        try
+        {
+            var activation = MapDevice.ActivateTracked(CharacterName(player), area,
+                opening.Mods, opening.ItemRow,
+                // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
+                campaign || endgameTown || request.ReturnToSource ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
+                entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
+                bossOption: resolvedBossOption,
+                pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
+                portalVariation: opening.PortalVariation, contentData: opening.ContentData);
+            open = MapDevice.SetMapDeviceType(CharacterName(player), activation.Map, MapDeviceTypeOf(player, device.Value.Id));
+            await NotifyReplaced(player, activation.Closed);
+            foreach (var activated in request.OnActivated) await activated(player, open);
+        }
+        finally
+        {
+            MapDeviceOpeningPlayers.Remove(player);
+            if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening off");
+        }
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
         else
@@ -761,16 +773,33 @@ static class PortalsFeature
         state.Area = player.Area;
         state.DeviceId = deviceId;
         state.Instance = player.InstanceNumber;
+        _ = global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceCurrentlyInteractedWith on");
     }
 
     internal static void ClearMapDeviceWindow(Player player)
     {
-        MapDeviceWindows.Remove(player);
+        bool had = MapDeviceWindows.Remove(player);
         if (player.ModuleWindow == MapDeviceWindowOwner)
         {
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
+        if (had && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            _ = global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceCurrentlyInteractedWith off");
+    }
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object> MapDeviceOpeningPlayers = new();
+
+    internal static IReadOnlyList<string> TransientMapDeviceFlags(Player player)
+    {
+        List<string>? flags = null;
+        if (MapDeviceWindows.TryGetValue(player, out var state)
+            && ReferenceEquals(state.Area, player.Area)
+            && state.Instance == player.InstanceNumber)
+            (flags ??= []).Add("MapDeviceCurrentlyInteractedWith");
+        if (MapDeviceOpeningPlayers.TryGetValue(player, out _))
+            (flags ??= []).Add("MapDeviceOpening");
+        return flags is null ? [] : flags;
     }
 
     // C→S 0x00e6: the map device window's selection (u16 BE area HASH16, u8 slot/option, u8 mode 0x0d). Client-side

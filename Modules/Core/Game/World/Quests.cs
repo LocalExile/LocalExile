@@ -7,23 +7,111 @@ using GameServer.Core.Diagnostics;
 public static partial class Game
 {
     // Sets or clears league quest flags (Quests.League ids, such as a Trial of Ascendancy's): saved with the account's stash
-    // in the character's league, so every character of the league has them, then sent as the player's league flag set.
+    // in the character's league, so every character of the league has them, then sent atomically with Player +0x1e8
+    // hideout-unlock bits (raw9), AwardDisplay (0x01d5) banners on first 0 -> 1 transitions, and pushed to any other
+    // online sessions on the same (account, league).
     public static async Task SetLeagueQuestFlags(Player player, IEnumerable<int> flags, bool on = true)
     {
-        List<int> wanted = [.. flags], all;
-        if (HardcoreProgressBlocked(player)) return;
-        PersonalStashOf(player).ChangeLeagueQuestFlags(wanted, on);
+        List<int> wanted = [.. flags.Distinct()], all, newlySet;
+        if (wanted.Count == 0 || HardcoreProgressBlocked(player)) return;
+        var stash = PersonalStashOf(player);
+        var beforeLqfs = stash.LeagueQuestFlags.ToHashSet();
+        newlySet = on ? [.. wanted.Where(f => !beforeLqfs.Contains(f))] : [];
+        var qfRows = PlayerQuestFlagRowsSet(player);
+        var invited = stash.InvitedHideoutNpcs();
+        byte[] oldRaw9 = HideoutUnlockCatalog.ComputeRaw9(beforeLqfs, qfRows, invited);
+        stash.ChangeLeagueQuestFlags(wanted, on);
         lock (player.Character.LeagueQuestFlags)
         {
             if (on) player.Character.LeagueQuestFlags.UnionWith(wanted); else player.Character.LeagueQuestFlags.ExceptWith(wanted);
             all = [.. player.Character.LeagueQuestFlags.Order()];
         }
+        byte[] newRaw9 = HideoutUnlockCatalog.ComputeRaw9(all.ToHashSet(), qfRows, invited);
+        bool raw9Changed = !oldRaw9.AsSpan().SequenceEqual(newRaw9);
         player.RefreshBlockers();
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
-        if (!player.Connection.PlayerSent) return;
-        await SendWorldRecord(player, player.Id, InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(all)),
-            $"0x02bc player league quest flags: {string.Join(", ", all)}");
-        await UpdateQuestNpcs(player, $"league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
+        if (player.Connection.PlayerSent)
+        {
+            await SendWorldRecord(player, player.Id,
+                InstanceEntities.PlayerProgressUpdate(player.Id, leagueQuestFlags: Quests.League.Bits(all),
+                    hideoutUnlocks: newRaw9, includeHideoutUnlocks: raw9Changed),
+                $"0x02bc player league quest flags: {string.Join(", ", all)}" + (raw9Changed ? " (+raw9)" : ""));
+            if (newlySet.Count > 0)
+                await EmitLeagueAwards(player, newlySet);
+            await UpdateQuestNpcs(player, $"league quest flag(s) {string.Join(", ", wanted)} {(on ? "set" : "cleared")}");
+        }
+        await PushLeagueFlagsToSiblings(player, wanted, on, newlySet);
+    }
+
+    static HashSet<int> PlayerQuestFlagRowsSet(Player player) =>
+        [.. Quests.Rows(player.Character.QuestFlagsSnapshot())];
+
+    static async Task EmitLeagueAwards(Player player, IEnumerable<int> newlySetLqfs)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        HashSet<byte>? sent = null;
+        foreach (int lqf in newlySetLqfs)
+            foreach (var award in HideoutUnlockCatalog.AwardsForLeagueFlag(lqf))
+                if ((sent ??= []).Add(award.Row))
+                    await Send(player, InstanceProtocol.AwardDisplay(award.Row),
+                        $"0x01d5 award display: {award.Id} (row {award.Row}, LQF {lqf})");
+    }
+
+    static async Task EmitQuestAwards(Player player, IEnumerable<string> newlySetFlags)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        HashSet<byte>? sent = null;
+        foreach (string flag in newlySetFlags)
+        {
+            foreach (int qfRow in Quests.Rows([flag]))
+                foreach (var award in HideoutUnlockCatalog.AwardsForQuestFlag(qfRow))
+                    if ((sent ??= []).Add(award.Row))
+                        await Send(player, InstanceProtocol.AwardDisplay(award.Row),
+                            $"0x01d5 award display: {award.Id} (row {award.Row}, QF {flag})");
+        }
+    }
+
+    static async Task PushLeagueFlagsToSiblings(Player source, List<int> wanted, bool on, List<int> newlySet)
+    {
+        if (source.Character.Account is not { Length: > 0 } account) return;
+        string? league = source.Character.League;
+        foreach (var peer in InGame.Keys)
+        {
+            if (ReferenceEquals(peer, source) || peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
+            if (!string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(peer.Character.League, league, StringComparison.OrdinalIgnoreCase)) continue;
+            List<int> peerAll;
+            lock (peer.Character.LeagueQuestFlags)
+            {
+                if (on) peer.Character.LeagueQuestFlags.UnionWith(wanted); else peer.Character.LeagueQuestFlags.ExceptWith(wanted);
+                peerAll = [.. peer.Character.LeagueQuestFlags.Order()];
+            }
+            var peerStash = PersonalStashOf(peer);
+            byte[] peerRaw9 = HideoutUnlockCatalog.ComputeRaw9(peerAll.ToHashSet(), PlayerQuestFlagRowsSet(peer), peerStash.InvitedHideoutNpcs());
+            peer.RefreshBlockers();
+            try
+            {
+                await SendWorldRecord(peer, peer.Id,
+                    InstanceEntities.PlayerProgressUpdate(peer.Id, leagueQuestFlags: Quests.League.Bits(peerAll),
+                        hideoutUnlocks: peerRaw9, includeHideoutUnlocks: true),
+                    $"0x02bc sibling league quest flags sync (+raw9)");
+                if (newlySet.Count > 0)
+                    await EmitLeagueAwards(peer, newlySet);
+                await UpdateQuestNpcs(peer, "sibling league quest flags sync");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+        }
+    }
+
+    /// <summary>Sends the player's current Player +0x1e8 hideout-unlock bitset (0x02bc flag 0x0200).</summary>
+    public static Task SendHideoutUnlocks(Player player, string log = "0x02bc player hideout unlocks (raw9)")
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        var stash = PersonalStashOf(player);
+        HashSet<int> lqfs;
+        lock (player.Character.LeagueQuestFlags) lqfs = [.. player.Character.LeagueQuestFlags];
+        byte[] raw9 = HideoutUnlockCatalog.ComputeRaw9(lqfs, PlayerQuestFlagRowsSet(player), stash.InvitedHideoutNpcs());
+        return SendWorldRecord(player, player.Id, InstanceEntities.PlayerHideoutUnlocksUpdate(player.Id, raw9), log);
     }
 
     // Sets or clears quest flags for the character (saved at once) and sends the player's flag set again; one change at a
@@ -188,6 +276,10 @@ public static partial class Game
         {
             await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, change.Effective);
             await CheckQuestFlagAchievements(player, change.Changed);
+            await EmitQuestAwards(player, change.Changed);
+            // Refresh Player +0x1e8 if a HideoutNPCs.QuestFlag (e.g. Helena QF 242) was just set.
+            if (change.Changed.Any(f => Quests.Rows([f]).Any(qfRow => HideoutUnlockCatalog.Npcs.Any(n => n.QuestFlagRow == qfRow))))
+                await SendHideoutUnlocks(player, "0x02bc hideout unlocks after quest flag");
         }
     }
 

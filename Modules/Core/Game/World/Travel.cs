@@ -1113,6 +1113,8 @@ public static partial class Game
         ClearLocalGateCheckpoint(player);
         CharacterSaves.AddWaypoints(CharacterName(player), [entry.Id]);
         await SendWaypointList(player, $"waypoint of {entry.Name} ({entry.Id}) activated: {why}");
+        // Retail briefly asserts AchievementCheckWaypoints (QF 643) when activating a waypoint.
+        await CheckQuestFlagAchievements(player, ["AchievementCheckWaypoints"]);
     }
 
     /// <summary>Activates all valid waypoint area IDs in <paramref name="areaIds"/>, persists them once, and sends
@@ -1183,10 +1185,23 @@ public static partial class Game
         var own = player.Character.QuestFlagsSnapshot();
         BanditChoices.AddDialogueFlags(player, own);
         // Hideout session/UI flags are projected dynamically only once the account has a hideout (HaveHideout LQF 200).
-        bool hasHideout;
+        bool hasHideout, faustusUnlocked;
+        HashSet<int> lqfs;
         lock (player.Character.LeagueQuestFlags)
-            hasHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+        {
+            lqfs = [.. player.Character.LeagueQuestFlags];
+            hasHideout = lqfs.Contains(Quests.League.HaveHideout);
+            faustusUnlocked = lqfs.Contains(Quests.League.VillageFaustusMet);
+        }
+        // Retail 3.29 permanently unlocks Scion at character creation and projects QF 531 (ScionUnlocked) onto every
+        // character's Player +0x1b8 flags so Upper Sceptre cage / NPCTalk 705 stay coherent.
+        own.Add("ScionUnlocked");
+        // Project league-completed Labyrinth trials (QF 2564..2581) from LeagueQuestFlags onto alts in the same league.
+        foreach (var trial in LabyrinthTrials.Trials)
+            if (trial.LeagueFlag > 0 && lqfs.Contains(trial.LeagueFlag) && !string.IsNullOrEmpty(trial.Flag))
+                own.Add(trial.Flag);
         bool inOwnHideout = OwnHideout(player);
+        bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
         var granted = GameEvents.RunAreaQuestFlags(player);
         // Delve_Main's embedded Hub sub-area (and the legacy Delve_Hub) is the player's own, like a hideout, via
@@ -1201,7 +1216,22 @@ public static partial class Game
         }
         else if (delveHub)
             own.Add(Quests.ThisIsMyHideout);
-        if (!player.Character.Ssf && (HideoutCatalog.ByArea(player.Layout.Hash) is not null || InTown(player)))
+        // Project CanSeeFaustusInHideout (QF 3509) in hideouts when Faustus is unlocked so alts and guests can use async trade.
+        if (inHideout)
+        {
+            bool ownerHasFaustus = inOwnHideout
+                ? faustusUnlocked
+                : HideoutAccount(player, instanceOwner: true) is { } ownerAcc
+                    && Saves.IsOpen
+                    && AccountStash.For(AccountStash.Key(ownerAcc, player.Character.League), ItemsFor(player))
+                        .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
+            if (ownerHasFaustus) own.Add("CanSeeFaustusInHideout");
+        }
+        // Project HaveThisHideout (QF 2037) in areas whose discoverable hideout is already unlocked on this account.
+        if (HideoutCatalog.ClaimForSpawnArea(player.Layout.Id) is { } claimable
+            && AccountUnlockedHideouts(player).Contains(claimable.AreaId))
+            own.Add("HaveThisHideout");
+        if (!player.Character.Ssf && (inHideout || InTown(player)))
             own.Add("HideoutAsyncTradeEnabled");
         // The client requires IsMapOwner (QuestFlags row 2020) for map-owner HUD controls such as the Delirium and
         // Blight skip-delay (>>) buttons, regardless of which side encounters spawned in the map.

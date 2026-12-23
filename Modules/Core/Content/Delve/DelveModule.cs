@@ -288,13 +288,27 @@ public sealed partial class DelveModule : IModule
         await GrantBonusSulphite(player, yield, "Sulphite Infusion");
     }
 
+    static int ReadSavedDepth(IPlayerWorld world)
+    {
+        int acc = int.TryParse(world.AccountData.Get(DepthKey), out int a) ? a : 0;
+        int chr = int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
+        return Math.Max(acc, chr);
+    }
+
+    static void RecordDeepestDepth(IPlayerWorld world, int depth)
+    {
+        int legacy = int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
+        world.AccountData.Change(DepthKey,
+            text => Math.Max(Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, legacy), depth).ToString());
+    }
+
     static byte[] DelveData(IPlayer player, byte flag = 0)
     {
         var world = WorldOf(player);
         var equipment = Equipment(world.AccountData);
         var mine = DelveMine.Load(world.AccountData);
         var current = mine.Current;
-        int savedDepth = int.TryParse(world.CharacterData.Get(DepthKey), out int d) ? d : 0;
+        int savedDepth = ReadSavedDepth(world);
         int maxOpened = mine.Opened.Count > 0 ? mine.Opened.Max(p => p.Depth) : 0;
         ushort deepest = (ushort)Math.Clamp(Math.Max(savedDepth, maxOpened), 0, ushort.MaxValue);
         ushort mineshaft = (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);
@@ -333,7 +347,15 @@ public sealed partial class DelveModule : IModule
 
     static VendorStock.Window OpenAzuriteShop(VendorStock.NpcWindowContext ctx)
     {
-        int depth = int.TryParse(CharacterSaves.ModuleData(ctx.Character, DepthKey), out int d) ? d : 0;
+        int accDepth = 0;
+        if (CharacterSaves.AccountOf(ctx.Character) is { Length: > 0 } acc
+            && CharacterSaves.LookupCharacter(ctx.Character)?.League is { Length: > 0 } lg)
+        {
+            var raw = AccountStash.For(AccountStash.Key(acc, lg), Program.Items).ModuleData(DepthKey);
+            if (int.TryParse(raw, out int ad)) accDepth = ad;
+        }
+        int chrDepth = int.TryParse(CharacterSaves.ModuleData(ctx.Character, DepthKey), out int d) ? d : 0;
+        int depth = Math.Max(accDepth, chrDepth);
         var stock = new List<(Item Item, int Price)>();
         int total = 0;
         (Item Item, int Price)? fossil = null;

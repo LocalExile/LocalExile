@@ -73,6 +73,14 @@ public static partial class Game
                     : player.Character.HasLeagueQuestFlag(reqLqf);
                 if (!hasFlag) continue;
             }
+            if (p.RequiredQuestFlag is int reqQf && !invited && hideoutOwnerStash is not null)
+            {
+                // Helena (QF 242 a2q6-RescuedHelena): always shown once the account owns a hideout as well.
+                bool hasQf = Quests.Names([reqQf]).Any(f => ClientHasQuestFlag(player, f))
+                    || (OwnHideout(player) && player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout))
+                    || (!OwnHideout(player) && hideoutOwnerStash.LeagueQuestFlags.Contains(Quests.League.HaveHideout));
+                if (!hasQf) continue;
+            }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
             var at = furniture is null ? TownNpcCell(player.Layout, p) : (p.X, p.Y);
             if (at != (p.X, p.Y))

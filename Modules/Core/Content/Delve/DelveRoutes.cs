@@ -469,8 +469,7 @@ public sealed partial class DelveModule
                 return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };
             }, accountKey);
             if (cleared && depthToApply > 0)
-                WorldOf(modPlayer).CharacterData.Change(DepthKey,
-                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, depthToApply).ToString());
+                RecordDeepestDepth(WorldOf(modPlayer), depthToApply);
             return cleared;
         });
 

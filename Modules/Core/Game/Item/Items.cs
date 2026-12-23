@@ -2348,7 +2348,17 @@ public static partial class Game
         if (unlocked) await SendUsedCurrencies(player);
         if (type.Name == RegretBook) await SendSkillBookUseEffect(player);
         await SendPassives(player);
-        if (type.Id == Regret) await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
+        if (type.Id == Regret)
+            await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
+        else if (type.Name == RegretBook)
+        {
+            int bookRefunds = QuestStaticRewards.BookPoints(2);
+            await Send(player, InstanceProtocol.GameMessage(
+                    InstanceProtocol.GameMessageSource.BackendError,
+                    bookRefunds == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                    numericArgs: bookRefunds == 1 ? null : [(0, bookRefunds)]),
+                $"0x0018 {type.Name}: +{bookRefunds} respec point(s)");
+        }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return Result(true, inventoryId, taken.Left?.Id);
     }
@@ -2783,6 +2793,11 @@ public static partial class Game
         await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
         await SendSkillBookUseEffect(player);
         await SendPassives(player);
+        await Send(player, InstanceProtocol.GameMessage(
+                InstanceProtocol.GameMessageSource.BackendError,
+                points == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
+                numericArgs: points == 1 ? null : [(0, points)]),
+            $"0x0018 {type.Name}: +{points} passive skill point(s)");
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({item.Id}, {type.Id}): +{points} passive point(s), {extra} extra in all");
         return true;
     }

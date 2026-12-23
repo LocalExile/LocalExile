@@ -1140,13 +1140,6 @@ public static partial class Game
                 }
                 return;
             }
-            else if (id == InstanceProtocol.TutorialCompleteId)
-            {
-                byte code = bytes.Length >= 3 ? bytes[2] : (byte)0;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020a tutorial complete (0x{code:x2})");
-                if (code == InstanceProtocol.TutorialSkipAll)
-                    await SetQuestFlagsHeld(player, [Quests.CompletedAllTutorials]);
-            }
             else if (id == InstanceProtocol.ResurrectId)
                 _ = Resurrect(player, InstanceProtocol.ReadResurrectInTown(bytes));
             else if (id == InstanceNpcs.DialogueClosedId)

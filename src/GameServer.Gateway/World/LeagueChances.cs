@@ -19,7 +19,7 @@ public sealed class LeagueChances
     /// <summary>CoreLeagues rows, by index.</summary>
     public const int Anarchy = 0, Shrine = 1, VaalSideArea = 2, Ambush = 3, Beyond = 4, Torment = 5, Essence = 6, Breach = 7,
         Harbinger = 8, Abyss = 9, Legion = 15, Blight = 16, Delirium = 17, Harvest = 18, Heist = 19, Ritual = 20, Expedition = 21,
-        Ultimatum = 24, Settlers = 27, Mercenaries = 28;
+        Ultimatum = 24, Azmeri = 25, Settlers = 27, Mercenaries = 28;
 
     /// <summary><c>0x141ea8800</c>'s jump table: per CoreLeagues row, the WorldAreaLeagueChances byte offsets of its chance
     /// and its repeat chance (0: none). Rows 4 and 8 (Beyond, Harbinger) read stats only; 10 and 29 nothing.</summary>
@@ -81,11 +81,16 @@ public sealed class LeagueChances
     }
 
     /// <summary>The chance Game_LEAGUE_CHANCES gives the CoreLeagues row by its Id (a test's override), or null.</summary>
-    public static int? Forced(string league)
+    public static int? Forced(string league) => Forced(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"), league);
+
+    /// <summary>Parses a <c>Game_LEAGUE_CHANCES</c> string for the given league Id(s) (e.g. <c>Azmeri=100</c>).</summary>
+    public static int? Forced(string? setting, params string[] leagues)
     {
-        foreach (var entry in (Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES") ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals(league, StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
+        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
+            if (entry.Split('=') is [var id, var value] && int.TryParse(value, out int c))
+                foreach (string league in leagues)
+                    if (id.Equals(league, StringComparison.OrdinalIgnoreCase))
+                        return c;
         return null;
     }
 

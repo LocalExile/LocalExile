@@ -250,6 +250,21 @@ public static partial class Game
                 await SendSkillBookUseEffect(player);
             await SetQuestFlagsHeld(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
+            if (QuestStaticRewards.Default.Find(flags.Use!) is { } reward)
+            {
+                if (reward.PassivePoints > 0)
+                    await Send(player, InstanceProtocol.GameMessage(
+                            InstanceProtocol.GameMessageSource.BackendError,
+                            reward.PassivePoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
+                            numericArgs: reward.PassivePoints == 1 ? null : [(0, reward.PassivePoints)]),
+                        $"0x0018 {type.Name}: +{reward.PassivePoints} passive point(s)");
+                if (reward.RefundPoints > 0)
+                    await Send(player, InstanceProtocol.GameMessage(
+                            InstanceProtocol.GameMessageSource.BackendError,
+                            reward.RefundPoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                            numericArgs: reward.RefundPoints == 1 ? null : [(0, reward.RefundPoints)]),
+                        $"0x0018 {type.Name}: +{reward.RefundPoints} respec point(s)");
+            }
             return true;
         }
         finally { player.Character.QuestGate.Release(); }

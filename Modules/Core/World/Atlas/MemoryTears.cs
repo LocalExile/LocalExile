@@ -65,8 +65,8 @@ public static partial class MemoryTears
     // LeagueQuestFlags for ThreadsOfTheOriginator Part A
     public const int LqfEagonWildSpotted = 1480;
     public const int LqfMemoryTearUsed = 1481;
-    public const int LqfEagonHideoutUnlocked = 1492;
-    public const int LqfEagonWildIntro = 1493;
+    public const int LqfEagonCoordinatesGiven = 1492;
+    public const int LqfEagonHideoutUnlocked = 1493;
     public const int LqfEagonMemoryQuestStartSeen = 1494;
 
     public const int LqfMemoryLineZana1 = 1474;
@@ -594,7 +594,7 @@ public static partial class MemoryTears
     {
         if (!player.Character.HasQuestFlag(Quests.EndGameAvailable)) return 0;
         var lqfs = player.Character.LeagueQuestFlagsSnapshot();
-        if (tier >= 14 && !lqfs.Contains(LqfEagonHideoutUnlocked) && !lqfs.Contains(LqfNeglectDefeated))
+        if (tier >= 14 && !lqfs.Contains(LqfEagonCoordinatesGiven) && !lqfs.Contains(LqfNeglectDefeated))
             return 1;
         if (tier >= 15 && lqfs.Contains(LqfNeglectDefeated) && !lqfs.Contains(LqfFearDefeated)
             && !lqfs.Contains(LqfMemoryLineZana2Quest) && !lqfs.Contains(LqfSecondMinibossDefeated))
@@ -959,7 +959,7 @@ public static partial class MemoryTears
 
     static bool NeedsCoordinates(Player player, TearInstanceState tear) => tear.Stage == 1
         && player.Character.HasLeagueQuestFlag(LqfMemoryTearUsed)
-        && !player.Character.HasLeagueQuestFlag(LqfEagonHideoutUnlocked);
+        && !player.Character.HasLeagueQuestFlag(LqfEagonCoordinatesGiven);
 
     static StateMachineData WildStates(WildPhase phase) => new(
         [
@@ -1199,6 +1199,8 @@ public static partial class MemoryTears
         {
             if (!player.Character.HasLeagueQuestFlag(LqfEagonWildSpotted))
                 await SetLeagueQuestFlags(player, [LqfEagonWildSpotted]);
+            if (talk.Row == 3670 && !player.Character.HasLeagueQuestFlag(LqfEagonHideoutUnlocked))
+                await SetLeagueQuestFlags(player, [LqfEagonHideoutUnlocked]);
             if (talk.Row == 3671 && Speakers.TryGetValue(player, out var introSpeaker))
             {
                 await introSpeaker.Tear.Gate.WaitAsync();
@@ -1210,14 +1212,14 @@ public static partial class MemoryTears
                 finally { introSpeaker.Tear.Gate.Release(); }
             }
         }
-        // EagonWild NPCTalk 3672 ("Thread Coordinates"): unlocks EagonHideout (LQF 1492) and ensures Chain 1 exists.
+        // EagonWild NPCTalk 3672 ("Thread Coordinates"): sets LQF 1492 and ensures Chain 1 exists.
         if (talk.Row == 3672)
         {
             var data = WorldOf(PlayerOf(player)).AccountData;
             if (LoadLines(data).Count == 0 && !player.Character.HasLeagueQuestFlag(LqfNeglectDefeated))
                 await ActivateMemoryTearChain(player, 1);
-            if (!player.Character.HasLeagueQuestFlag(LqfEagonHideoutUnlocked))
-                await SetLeagueQuestFlags(player, [LqfEagonHideoutUnlocked]);
+            if (!player.Character.HasLeagueQuestFlag(LqfEagonCoordinatesGiven))
+                await SetLeagueQuestFlags(player, [LqfEagonCoordinatesGiven]);
             if (Speakers.TryGetValue(player, out var speaker))
             {
                 await speaker.Tear.Gate.WaitAsync();

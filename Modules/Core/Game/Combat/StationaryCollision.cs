@@ -40,7 +40,7 @@ public static class StationaryCollision
         ["VillageKingsmarchUnlocked"] = Quests.League.VillageKingsmarchUnlocked,
         ["ChayulaLeagueAreaUnlocked"] = Quests.League.ChayulaLeagueAreaUnlocked,
         ["BlightEncounterComplete"] = 372, ["NecropolisAreaUnlocked"] = 419, ["FirstBetrayalEncounterComplete"] = 592,
-        ["FirstIncursionComplete"] = 606, ["EagonUnlocked"] = 635, ["TaneOctaviusEncountered"] = 660,
+        ["FirstIncursionComplete"] = 606, ["EagonUnlocked"] = 1493, ["TaneOctaviusEncountered"] = 660,
         ["ExpeditionDannigMet"] = 1092, ["ExpeditionGwennenMet"] = 1093, ["ExpeditionTujenMet"] = 1094,
         ["ExpeditionRogMet"] = 1095, ["HellscapeNPCUnlocked"] = 1155, ["VillageKingsmarchRecombinatorUnlocked"] = 1578,
         ["ChayulaTreeJuiced1"] = 1594, ["ChayulaTreeJuiced3"] = 1596, ["ChayulaTreeJuiced7"] = 1600,
