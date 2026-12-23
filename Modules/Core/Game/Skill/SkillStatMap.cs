@@ -18,6 +18,8 @@ public static partial class Game
         RecentShatteredEnemy,
         RecentConsumedCorpse,
         RecentDetonatedMine,
+        RecentTriggeredTrap,
+        TotemShield,
         RecentChangedStance,
         RecentVaalUses,
         ElementalOverloadWindows,
@@ -48,6 +50,10 @@ public static partial class Game
         TraumaStacks,
         PlayerBurning,
         AuraSummary,
+        LifetapActive,
+        ArcaneSurge,
+        FireDotInspiration,
+        TotemShieldAndFire,
         Count
     }
 
@@ -200,12 +206,18 @@ public static partial class Game
             SkillDynamicKey.RecentShatteredEnemy => player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentConsumedCorpse => player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentDetonatedMine => player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.RecentTriggeredTrap => player.RecentEvents.Happened(TriggeredTrapEvent, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.TotemShield => PreviewTotemDefences(player, AreaTime(player)).MaxEnergyShield,
+            SkillDynamicKey.TotemShieldAndFire => TotemPreviewKey(PreviewTotemDefences(player, AreaTime(player))),
             SkillDynamicKey.RecentChangedStance => player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentVaalUses => RecentVaalUseCount(player),
             SkillDynamicKey.ElementalOverloadWindows => player.RecentEvents.ActiveSkillCritFingerprint(AreaTime(player)),
             SkillDynamicKey.CombatRush => CombatRushToken(player, AreaTime(player)),
             SkillDynamicKey.Bladestorm => BladestormToken(player),
             SkillDynamicKey.InspirationCharges => player.SupportGems.InspirationCharges,
+            SkillDynamicKey.LifetapActive => Lifetap.ActiveAt(player, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.ArcaneSurge => ArcaneSurgeActive(player, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.FireDotInspiration => ActiveInspirationCharges(player, AreaTime(player)),
             SkillDynamicKey.ElusiveActive => ElusiveFactor(player) > 0 ? 1 : 0,
             SkillDynamicKey.NightbladeElusive => NightbladeElusiveMultiplier(player),
             SkillDynamicKey.LivingSpectres => LivingSummons(player, "Spectre", AreaTime(player)),
@@ -290,6 +302,7 @@ public static partial class Game
             map = stats as Dictionary<uint, int>;
         }
         public IReadOnlyDictionary<uint, int> Inner => stats;
+        public SkillStatMap Overlay() => new(stats, tracker);
         public int this[uint key] { get { tracker.Read(key); return map is not null ? map[key] : stats[key]; } }
         public bool TryGetValue(uint key, out int value)
         {
