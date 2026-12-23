@@ -61,6 +61,13 @@ public static partial class MapStrongboxes
     /// <summary>The most meteors one daemon Vaal Firestorm lays out (MonsterVolleyCount's bound).</summary>
     const int MaxVaalFirestormMeteors = 256;
 
+    /// <summary>The most ticks one daemon Vaal Blade Vortex runs: the tables give 25 (5000 ms every 200 ms), and an
+    /// overridden duration or hit rate would otherwise loop without end.</summary>
+    const int MaxVaalBladeVortexTicks = 256;
+
+    /// <summary>The most waves and sandstorms per wave of one Deshret's Storm: the tables give 6 waves of 3.</summary>
+    const int MaxSandstormWaves = 32, MaxSandstormsPerWave = 16;
+
     /// <summary>The official art of a strongbox's corpse explosion (MiscAnimated <c>StrongboxExplosion</c>): its one-shot
     /// "animate" clip (1000 ms) carries Audio/…/Chests/Strongbox/NewStrongBoxExplode.ogg.</summary>
     const string StrongboxExplodeAo = "Metadata/Effects/Spells/monsters_effects/strongbox_explode/rig.ao";
@@ -469,7 +476,8 @@ public static partial class MapStrongboxes
                         Spell = true, Effect = row,
                         ProjectileFormCriticalIncreasePct = Get("critical_strike_chance_+%"),
                     };
-                    int ticks = (int)Math.Round(duration / stepSeconds);
+                    // Clamped before the cast to int; the step is at least 1 ms.
+                    int ticks = (int)Math.Min(Math.Round(duration / stepSeconds), MaxVaalBladeVortexTicks);
                     if (GameServer.Core.Diagnostics.ServerTrace.Combat)
                         Console.WriteLine($"[map-content] vaal blade vortex radius {radius} every {interval} ms for {(int)Math.Round(duration)} s, {ticks} ticks");
                     // The vortex's spot, with its fraction of a cell; it hits and is drawn at the nearest cell.
@@ -974,7 +982,8 @@ public static partial class MapStrongboxes
         int level = AreaLevel(first);
         if (catalog.MonsterSummon(row, level) is not { } summon || Monsters.Find(summon.Variety.ToString()) is not { } storm) return;
         var stats = catalog.EffectStats(row, level).ToDictionary(s => s.Item1, s => s.Item2);
-        int repeats = stats.GetValueOrDefault(Stat.SkillRepeatCount);
+        int repeats = Math.Min(stats.GetValueOrDefault(Stat.SkillRepeatCount), MaxSandstormWaves - 1);
+        int perWave = Math.Min(summon.Count, MaxSandstormsPerWave);
         int effect = (storm.GrantedEffects ?? []).FirstOrDefault(-1);
         var own = effect < 0 ? new Dictionary<uint, int>() : GolemData.Skill(catalog, effect, level).Stats;
         int Own(uint key) => own.GetValueOrDefault(key);
@@ -986,7 +995,7 @@ public static partial class MapStrongboxes
         // Each wave asks again: the opener's death or departure ends the cast.
         for (int wave = 0; wave <= repeats && runner() is { } player; wave++)
         {
-            for (int i = 0; i < summon.Count; i++)
+            for (int i = 0; i < perWave; i++)
             {
                 double angle = random.NextDouble() * Math.Tau, d = 6 + random.NextDouble() * 14;
                 var spot = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * d), box.Y + (int)Math.Round(Math.Sin(angle) * d)));
