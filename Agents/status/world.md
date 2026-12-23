@@ -9,6 +9,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Burrows near the start portal (~75 cells), awake and clickable, that open on approach, enter `AzmeriLeagueArea`,
   burn Sacred Wisp fuel, collect wisps, trigger clearing phenomena, seal one-way on exit, and disperse wisps into
   `MapWisps` (verified live in Predictive and Lockstep; [wildwood.md](../docs/game/wildwood.md)).
+  Fallen Split joins the Vivid clearing pool.
 - Daresso's Dream (`1_4_5_1`): pits create their `PitGate` gates and clickable Arena `PitGateTransition` portals
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
