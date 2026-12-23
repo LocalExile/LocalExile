@@ -1131,7 +1131,7 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x5e` (3 bytes, writer `0x140e27920`, sender `0x140213f10`): u8 mode (0 reclaims all custom decorations, 1 also
     resets saved station placements; refused while any Item Display Case holds a stored item).
   - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0` or `0xffff` = default);
-    persisted in the hideout save and reported by `/save_hideout`. Selecting a new row in `0x140bb7f20` only updates
+    persisted in the hideout save and reported by `/save_hideout`. Selecting a new row in `0x140bb7f10` only updates
     UI highlight and sends `0x255` (only re-clicking the already-selected `Random` row, `HASH16 0xb027`, calls
     `0x14102d540` directly). Playback is driven by `World::UpdateMusic` (`0x141658e10`, ticked from `0x141659a87`),
     which reads primary area stat `map_music_override` (`0x21e5` / `8677`, `Stat.MapMusicOverride`) from `[rdi + 0x120]`,
