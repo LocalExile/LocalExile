@@ -111,6 +111,7 @@ public sealed partial class PlayerInventories
     CharacterSaves.OpeningTutorial? newTutorial;
     private bool _stale;  // dropped after a failed save: the database has the items as they are
     private bool _unsaved;  // ChangeUnsaved changed something the database doesn't have yet
+    private bool _unsavedContent;  // ... and it was more than flask charges or within-level gem experience
     // Items offered to an NPC while the sell window is open (id → its cell in the offer). As in 3.29 an offered item stays
     // in its inventory cell, a greyed imprint that keeps its size and collision, until the sale ends: nothing can take its
     // cell, so a cancel always puts every item back where it was. In memory only: a sale that ends any other way (a
@@ -152,8 +153,9 @@ public sealed partial class PlayerInventories
     (byte Row, InventoryItem Item)[]? _equipmentSnapshot;
     long _equipmentSnapshotMutation = -1;
 
-    /// <summary>How many saved changes the items had (each Persist): a reader that saw the count sees whether they changed.
-    /// Unsaved gem experience is not counted.</summary>
+    /// <summary>How many times the items' content changed: a reader that saw the count sees whether they changed. A charge
+    /// count changed by <see cref="ChangeUnsaved"/> is not counted, not even when <see cref="SaveUnsaved()"/> writes it:
+    /// charges are read live, never from an answer kept for this count. Its other changes count when they are saved.</summary>
     public long Changes => Interlocked.Read(ref _changes);
 
     /// <summary>Monotonic count of all inventory mutations (saved and unsaved).</summary>
@@ -199,9 +201,14 @@ public sealed partial class PlayerInventories
         Interlocked.Increment(ref _gemLayout);
     }
 
-    void Persist(bool saveWeaponSet = false)
+    void Persist(bool saveWeaponSet = false, bool contentChanged = true)
     {
-        Interlocked.Increment(ref _changes);
+        if (contentChanged)
+            lock (_lock)
+            {
+                _unsavedContent = false;   // counted here
+                Interlocked.Increment(ref _changes);
+            }
         Interlocked.Increment(ref _mutations);
         RefreshGemHosts(saveWeaponSet);
         if (_owner is not { } owner) return;
@@ -222,7 +229,10 @@ public sealed partial class PlayerInventories
             byte weaponSet;
             lock (_lock)
             {
-                _unsaved = false;   // this copy has it (a rollback drops the whole object)
+                // This copy also has a content change that landed after the count above (or after SaveUnsaved looked):
+                // count it too, or a reader keeps an answer from before it.
+                if (_unsavedContent) Interlocked.Increment(ref _changes);
+                _unsaved = _unsavedContent = false;   // this copy has it (a rollback drops the whole object)
                 saved = _items.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key,
                     kv => kv.Value.Select(i => new CharacterSaves.SavedPlacement(i.Id, i.X, i.Y, CharacterSaves.ToSaved(i.Item, _mods))).ToList());
                 weapon = _startWeapon is null ? null : CharacterSaves.ToSaved(_startWeapon, _mods);
@@ -924,15 +934,30 @@ public sealed partial class PlayerInventories
             int count = 0;
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items)) count += items.Count;
+            _equipmentSnapshotMutation = version;
+            // A change in another row (flask charges, the backpack) keeps the array: readers remember their answers by it.
+            // Compared in place, so such a change allocates nothing.
+            if (_equipmentSnapshot is { } known && known.Length == count && SameEquipmentLocked(known)) return known;
             var snapshot = new (byte Row, InventoryItem Item)[count];
             int at = 0;
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items))
                     foreach (var item in items) snapshot[at++] = (row, item);
-            _equipmentSnapshot = snapshot;
-            _equipmentSnapshotMutation = version;
-            return snapshot;
+            return _equipmentSnapshot = snapshot;
         }
+    }
+
+    bool SameEquipmentLocked((byte Row, InventoryItem Item)[] known)
+    {
+        int at = 0;
+        foreach (byte row in ItemModStats.EquipmentRows)
+            if (_items.TryGetValue(row, out var items))
+                foreach (var item in items)
+                {
+                    if (known[at].Row != row || !ReferenceEquals(known[at].Item, item)) return false;
+                    at++;
+                }
+        return true;
     }
 
     /// <summary>The rows a skill-bar bind finds its gem's host in: the equipment rows (which are the skill sources) and
@@ -1063,6 +1088,7 @@ public sealed partial class PlayerInventories
                     if (finishHost is not null) updated = finishHost(host, updated);
                     if (layoutChanged) GemContentChanged();
                     _unsaved = true;
+                    if (layoutChanged) _unsavedContent = true;
                     Interlocked.Increment(ref _mutations);
                     items[at] = original with { Item = updated };
                     // Plain gains replace the host record without changing any socket. Advance the
@@ -1591,10 +1617,12 @@ public sealed partial class PlayerInventories
     }
 
     /// <summary>
-    /// <see cref="Change"/> without saving it now: for flask charges from kills, which come by the hundred per second. It
-    /// is saved with the character's next save, or by <see cref="SaveUnsaved()"/> within
-    /// <see cref="CharacterSaves.ExperienceSaveInterval"/>; a crash loses at most those seconds of charges. Never for an
-    /// item's existence, place or mods.
+    /// <see cref="Change"/> without saving it now: for flask charges, gained by the hundred per second and spent several
+    /// times a second, and the Legion crystal's charge. It is saved with the next save of these inventories, or by
+    /// <see cref="SaveUnsaved()"/> at the next save checkpoint (<c>Program.SaveCheckpointInterval</c>); a session flush
+    /// alone does not save it. Never for an item's existence or place; a caller that changes more than a charge (an
+    /// enchantment that decays with use) calls <see cref="SaveUnsaved()"/> right after. A change that returns the same
+    /// item (a refused spend) changes nothing.
     /// </summary>
     public InventoryItem? ChangeUnsaved(byte row, uint itemId, Func<Item, Item> change)
     {
@@ -1604,19 +1632,23 @@ public sealed partial class PlayerInventories
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
+            var before = items[at].Item;
+            var after = change(before);
+            if (ReferenceEquals(after, before)) return items[at];
             _unsaved = true;
             Interlocked.Increment(ref _mutations);
             if (GemExperienceRows.Contains(row)) GemContentChanged();
-            return items[at] = items[at] with { Item = change(items[at].Item) };
+            if ((after with { Charges = before.Charges }) != before) _unsavedContent = true;
+            return items[at] = items[at] with { Item = after };
         }
     }
 
     /// <summary>Saves what <see cref="ChangeUnsaved"/> changed, if anything.</summary>
     public void SaveUnsaved()
     {
-        bool unsaved;
-        lock (_lock) unsaved = _unsaved;
-        if (unsaved && !_stale) Persist();
+        bool unsaved, content;
+        lock (_lock) (unsaved, content) = (_unsaved, _unsavedContent);
+        if (unsaved && !_stale) Persist(contentChanged: content);
     }
 
     /// <summary>Saves every loaded character's unsaved changes (the Gateway's timer, its shutdown). One that can't be

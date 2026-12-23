@@ -544,18 +544,19 @@ public static class CharacterSaves
     /// <summary>The character's portal cosmetic, 0 (the base effect) when none is saved.</summary>
     public static ushort PortalCosmetic(string character) => Look(character)?.PortalCosmetic ?? 0;
 
-    /// <summary>How long experience may wait in memory before it is saved (<see cref="SaveExperience()"/>).</summary>
+    /// <summary>Kept for compiled mods; the Gateway does not use it. Experience waits in memory at most until the next save
+    /// checkpoint (<c>Program.SaveCheckpointInterval</c>).</summary>
     public static readonly TimeSpan ExperienceSaveInterval = TimeSpan.FromSeconds(5);
 
     // The character's experience total gained since it was last saved. Kills come by the hundred per second, and a
-    // committed write per kill would queue the Gateway behind the disk; a crash or a power cut loses at most the last few
-    // seconds of it. Shared by every connection of the character, so an older connection's gains still count.
+    // committed write per kill would queue the Gateway behind the disk; a crash or a power cut loses at most what
+    // came after the last save checkpoint. Shared by every connection of the character, so an older connection's gains still count.
     static readonly ConcurrentDictionary<string, uint> UnsavedExperience = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Adds experience to the character's total (<paramref name="add"/>: the total before → after) and returns both. The
     /// total is the character's, not a connection's copy: gains from an older connection still running (an area change) or
-    /// from several tasks at once all count. It is kept in memory and saved within <see cref="ExperienceSaveInterval"/>,
+    /// from several tasks at once all count. It is kept in memory and saved at the next save checkpoint,
     /// at a level-up, when the connection ends, or with any other write of the character's save. A save without
     /// experience starts from <paramref name="start"/>.
     /// </summary>
