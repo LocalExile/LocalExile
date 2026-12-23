@@ -845,28 +845,36 @@ public static partial class BreachGenesisTree
     ];
 
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, int[]> LastEarnedPoints = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> MilestoneGates = new();
 
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {
         if (HardcoreProgressBlocked(player)) return;
-        bool hasPrevious = LastEarnedPoints.TryGetValue(player, out var previous);
-        var earned = EarnedPointsBySubTree(player);
-        await SendStateAsync(player, earned, reason);
-        if (hasPrevious && previous is not null)
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
         {
-            for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+            if (HardcoreProgressBlocked(player) || player.Closed || player.LeavingArea) return;
+            bool hasPrevious = LastEarnedPoints.TryGetValue(player, out var previous);
+            var earned = EarnedPointsBySubTree(player);
+            await SendStateAsync(player, earned, reason);
+            if (hasPrevious && previous is not null)
             {
-                int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
-                if (delta <= 0) continue;
-                var (one, many) = ReceivedPointStrings[sub];
-                if (delta == 1)
-                    await BreachTables.SendClientStringNoticeAsync(player, one);
-                else
-                    await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+                for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+                {
+                    int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
+                    if (delta <= 0) continue;
+                    var (one, many) = ReceivedPointStrings[sub];
+                    if (delta == 1)
+                        await BreachTables.SendClientStringNoticeAsync(player, one);
+                    else
+                        await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+                }
             }
+            module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
         }
-        module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        finally { gate.Release(); }
     }
 
     /// <summary>Syncs the Genesis Tree allocation and sub-tree points to the client via <c>S→C 0x02cf</c>.</summary>

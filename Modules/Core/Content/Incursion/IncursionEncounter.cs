@@ -610,6 +610,9 @@ public sealed class IncursionEncounter
         {
             if (complete)
                 await MissionTrackers.SendMasterTracker(player, alvaRow, MissionCompleteFlag, "IncursionMissionComplete");
+            else if (failed)
+                await MissionTrackers.ClearTracker(player, alvaRow, InstanceTimers.TrackerKind.MasterNpc,
+                    "0x015f clear failed Incursion tracker");
             else if (inRun)
                 await MissionTrackers.SendMasterTracker(player, alvaRow, MissionProgressedFlag, "IncursionMissionProgressed");
             else if (seen)

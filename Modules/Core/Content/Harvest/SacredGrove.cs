@@ -470,6 +470,7 @@ public static class SacredGrove
         if (!ClientHasQuestFlag(player, OshabiIntroducedFlag)) (toSet ??= []).Add(OshabiIntroducedFlag);
         if (!ClientHasQuestFlag(player, InGardenFlag)) (toSet ??= []).Add(InGardenFlag);
         if (toSet is not null) await SetQuestFlags(player, toSet);
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         uint oshabiId = 0;
         if (!player.Character.HasLeagueQuestFlag(HarvestTutorialCompleteLqf)
             && Npcs.Find(OshabiTutorialNpcType) is { Supported: true } oshabiNpc)
@@ -478,6 +479,7 @@ public static class SacredGrove
             await gate.WaitAsync();
             try
             {
+                if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
                 var ids = GroveOshabiIds.GetOrCreateValue(player.Area);
                 bool haveNpc = ids.TryGetValue(player.Id, out oshabiId) && oshabiId != 0;
                 if (haveNpc)
@@ -496,7 +498,11 @@ public static class SacredGrove
         {
             var gate = OshabiGates.GetValue(player.Area, _ => new SemaphoreSlim(1, 1));
             await gate.WaitAsync();
-            try { ids.TryGetValue(player.Id, out oshabiId); }
+            try
+            {
+                if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+                ids.TryGetValue(player.Id, out oshabiId);
+            }
             finally { gate.Release(); }
         }
         if (firstEntry && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))

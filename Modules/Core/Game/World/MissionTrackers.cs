@@ -68,47 +68,55 @@ public static class MissionTrackers
 
     /// <summary>Sends a hideout discovery tracker (<c>TrackerKind.Hideout</c> = 5) for a claimable hideout, optionally
     /// clearing a prior line (e.g. <c>HideoutFound</c>) in the same <c>0x015f</c> packet.</summary>
-    public static Task SendHideoutTracker(Player player, ushort hideoutRow, string questFlagId, string clientStringId,
+    public static async Task SendHideoutTracker(Player player, ushort hideoutRow, string questFlagId, string clientStringId,
         string? clearQuestFlagId = null, string? log = null)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
         ushort qf = QuestFlagRow1Based(questFlagId);
         ushort cs = ClientStringRow1Based(clientStringId);
-        if (qf == 0 || cs == 0) return Task.CompletedTask;
+        if (qf == 0 || cs == 0) return;
         List<InstanceTimers.TrackerEntry> entries = clearQuestFlagId is { Length: > 0 } clr
             && QuestFlagRow1Based(clr) is ushort clrQf and > 0
                 ? [InstanceTimers.TrackerEntry.ForFlag(0, clrQf, 0), InstanceTimers.TrackerEntry.ForFlag(0, qf, cs)]
                 : [InstanceTimers.TrackerEntry.ForFlag(0, qf, cs)];
-        MarkActive(player, hideoutRow, InstanceTimers.TrackerKind.Hideout);
-        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(hideoutRow, InstanceTimers.TrackerKind.Hideout, entries),
+        await Program.Send(player, InstanceTimers.NonQuestTrackerRecord(hideoutRow, InstanceTimers.TrackerKind.Hideout, entries),
             log ?? $"0x015f hideout tracker row={hideoutRow} {clientStringId}");
+        if (!player.Closed) MarkActive(player, hideoutRow, InstanceTimers.TrackerKind.Hideout);
     }
 
     /// <summary>Sends a master NPC mission tracker (<c>TrackerKind.MasterNpc</c> = 3) with optional <c>{0}/{1}</c>
     /// progress counters. Both numeric arguments strictly use format byte <c>0</c> (matching <c>BestiaryEncounter.cs:360</c>;
     /// format <c>1</c> displays an unwanted leading <c>+</c> sign).</summary>
-    public static Task SendMasterTracker(Player player, ushort npcRow, string questFlagId, string clientStringId,
+    public static async Task SendMasterTracker(Player player, ushort npcRow, string questFlagId, string clientStringId,
         int done = 0, int total = 0, bool showProgress = false, string? log = null)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0) return Task.CompletedTask;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0) return;
         ushort qf = QuestFlagRow1Based(questFlagId);
         ushort cs = ClientStringRow1Based(clientStringId);
-        if (qf == 0 || cs == 0) return Task.CompletedTask;
+        if (qf == 0 || cs == 0) return;
         var entry = InstanceTimers.TrackerEntry.ForFlag(0, qf, cs, showProgress ? [(0, done), (0, total)] : null);
-        MarkActive(player, npcRow, InstanceTimers.TrackerKind.MasterNpc);
-        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, [entry]),
+        await Program.Send(player, InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, [entry]),
             log ?? (showProgress
                 ? $"0x015f master tracker npc={npcRow} {clientStringId} ({done}/{total})"
                 : $"0x015f master tracker npc={npcRow} {clientStringId}"));
+        if (!player.Closed) MarkActive(player, npcRow, InstanceTimers.TrackerKind.MasterNpc);
     }
 
     /// <summary>Clears a non-quest HUD tracker (<c>S→C 0x015f</c> with empty entries, matching <c>BestiaryEncounter.cs:343</c>)
     /// when it was previously sent to <paramref name="player"/>.</summary>
-    public static Task ClearTracker(Player player, ushort trackerId, byte kind, string? log = null)
+    public static async Task ClearTracker(Player player, ushort trackerId, byte kind, string? log = null)
     {
-        if (player.Closed || !player.HasClient || !player.Connection.PlayerSent || trackerId == 0) return Task.CompletedTask;
-        if (!TakeActive(player, trackerId, kind)) return Task.CompletedTask;
-        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(trackerId, kind, []),
-            log ?? $"0x015f clear tracker id={trackerId} kind={kind}");
+        if (player.Closed || !player.HasClient || !player.Connection.PlayerSent || trackerId == 0) return;
+        if (!TakeActive(player, trackerId, kind)) return;
+        try
+        {
+            await Program.Send(player, InstanceTimers.NonQuestTrackerRecord(trackerId, kind, []),
+                log ?? $"0x015f clear tracker id={trackerId} kind={kind}");
+        }
+        catch
+        {
+            MarkActive(player, trackerId, kind);
+            throw;
+        }
     }
 }

@@ -797,9 +797,7 @@ public sealed class BreachHive
                     {
                         await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialHiveCentreSpotted);
                         uint wildId = await EnsureWildAilithAsync(m, hive, portalIn: true);
-                        bool tutorialDone;
-                        lock (m.Character.LeagueQuestFlags)
-                            tutorialDone = m.Character.LeagueQuestFlags.Contains(BreachHub.LqfTutorialEncounterComplete);
+                        bool tutorialDone = m.Character.HasLeagueQuestFlag(BreachHub.LqfTutorialEncounterComplete);
                         if (wildId != 0 && !tutorialDone)
                         {
                             var capturedMember = m;
