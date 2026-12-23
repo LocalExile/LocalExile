@@ -351,11 +351,38 @@ public static partial class Game
         + (weapons.Dagger ? get(Stat.DaggerAttackSpeedPlusPct) : 0)
         + (weapons.Wand ? get(Stat.WandAttackSpeedPlusPct) : 0);
 
-    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
-        (long)get(Stat.CriticalStrikeChancePlusPct) + get(Stat.SpellCriticalStrikeChancePlusPct)
+    public static long GlobalCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.CriticalStrikeChancePlusPct)
         + (weapons.Shield ? get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
+
+    static long ClampLong(Int128 value) => (long)Int128.Clamp(value, long.MinValue, long.MaxValue);
+
+    public static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill = null, bool herald = false, long extraIncrease = 0,
+        int extraBaseCrit = 0) =>
+        SecondaryCriticalChance(basePerMyriad, weapons, player, skill, herald, (Int128)extraIncrease, extraBaseCrit);
+
+    static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill, bool herald, Int128 extraIncrease, int extraBaseCrit)
+    {
+        int Own(uint name) => skill?.Invoke(name) ?? 0;
+        if (basePerMyriad is null or < 0
+            || player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0
+            || player(Stat.VirtualGlobalCannotCrit) != 0 || Own(Stat.VirtualGlobalCannotCrit) != 0)
+            return 0;
+        long basis = (long)basePerMyriad.Value + extraBaseCrit
+            + player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
+            + (herald ? player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0);
+        if (basis <= 0) return 0;
+        Int128 increased = (Int128)GlobalCriticalIncrease(weapons, player)
+            + Own(Stat.CriticalStrikeChancePlusPct) + extraIncrease;
+        return CriticalChanceFinal.Project(basis, ClampLong(increased), player, skill);
+    }
+
+    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        GlobalCriticalIncrease(weapons, get) + get(Stat.SpellCriticalStrikeChancePlusPct);
 
     public static long AttackCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus) + get(Stat.AttackCriticalStrikeMultiplierPlus)
@@ -368,11 +395,15 @@ public static partial class Game
         + (weapons.Staff ? (long)get(Stat.StaffCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
         + (get(Stat.TinctureApplied) != 0 ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
 
-    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+    public static long GlobalCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus)
-        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus)
+        + Slayer.CritMultiplierFromNearby(get)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
+
+    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        GlobalCriticalMultiplierBonus(weapons, get)
+        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus);
 
     static long AttackFamilyCriticalMultiplier(WeaponProfile weapons, Func<uint, int> get) =>
         (weapons.Axe ? (long)get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)

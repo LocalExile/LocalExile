@@ -1440,6 +1440,15 @@ public static partial class Game
             if (attack)
                 damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
                     accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
+            else if (IsSecondaryCriticalSkill(skills, effect, finalPlan))
+            {
+                bool stable = CriticalStrikePolicy.IsUnexciting(characterInputs, own);
+                damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
+                    bifurcate: false, stable: stable);
+                stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] =
+                    CriticalStrikePolicy.EffectiveChance(criticalChance, luck, bifurcate: false, stable);
+                stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical] = 0;
+            }
             else
             {
                 int finalChance = criticalChance;
