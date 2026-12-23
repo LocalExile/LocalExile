@@ -715,11 +715,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   A mercenary's Vaal Lightning Trap shocked ground takes Vaal skill duration too.
   Vaal skill duration also lengthens Vaal Cleave's executioner and stolen-modifier buffs.
   Vaal skill duration also applies to Vaal Lightning Warp's delay, cast directly or by a proxy.
+  Added projectiles lengthen the spiral; skill duration modifiers reach Vaal effects and delays.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
   instance, and Tailwind for four seconds while the used skill's source remains equipped.
-  Vaal skill duration also lengthens soul gain prevention where skill duration modifiers apply to it.
   Vaal Sacrifice leaves up to one life and energy shield per use. Vaal Temptation replaces that use's prevention with
   stacking physical damage over time.
   Docs: [27](../docs/protocol/27-vaal-souls.md),
@@ -997,7 +997,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   discharges, and Life held at 1 while the buff runs. Docs: [11](../docs/protocol/11-skills.md) Â§11, Â§12.
 - Vaal Molten Shell: soul-paid armour and hit absorption, fire reflection each second and on removal, and a single
   active guard buff with separate Vaal and regular cooldowns.
-  Skill, guard skill and Vaal skill duration modifiers change how long the buff lasts.
 - Vaal Sweep repeats its attack and knocks back eligible enemies. Vaal Lightning Warp damages and moves nearby
   enemies without moving its caster. Vaal Ancestral Warchief slams, leaps and grants its owner more melee damage
   while active. Offline checks cover the server's timing, damage and movement.
