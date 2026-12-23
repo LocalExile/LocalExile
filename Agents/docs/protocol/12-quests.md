@@ -614,7 +614,7 @@ Details in [act 6](../game/campaign/act6.md):
   (the fuel carts, a Movement object, are left out) and the statue takes the flag → `a6q1-DeliveredFlag`, which shows
   WeylamBeacon; his 1006 sails to the Reef. The Brine King's death sets `a6q1-KilledBoss` and the instance flag
   `BrineKingSlain`: WeylamReef2 takes his throne (`transitionedBy`) and BlackCrest_Reef transitions, on every kill.
-  SinBrineKing appears only for a first killer (`BrineKingFirstKill` set on entry while `a6q1-KilledBoss` is missing).
+  SinBrineKing appears only for a first killer (`BrineKingFirstKill`, set where `a6q1-KilledBoss` is first set).
   WeylamReef2's 1010 sails to The Bridge Encampment; the Reef's own exit there never stands. NessaBrineKing's marker
   stands at `mapboss` from the start.
 - **a6q2**: Shavronne's death sets `a6q2-KilledBoss` (the data does not say whose). **a6q3**: the Dishonoured Queen

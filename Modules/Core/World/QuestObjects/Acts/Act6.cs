@@ -48,8 +48,8 @@ static class Act6Objects
     // The Reef's fight replays on every entry: Weylam's throne and the Black Crest wait for the king's death in this
     // instance, whatever the character's flags.
     public static readonly string BrineKingSlain = Quests.InstanceFlag("BrineKingSlain");
-    // Set on entering the Reef while the character has never killed the king: Sin comes only to that first kill (the
-    // Pantheon power is granted once; a later kill in a new instance has no Sin, as in the real game).
+    // The character's own mark of the Reef instance where they first killed the king: Sin comes only to that first kill
+    // (the Pantheon power is granted once; a later kill in a new instance has no Sin, as in the real game).
     public static readonly string BrineKingFirstKill = Quests.InstanceFlag("BrineKingFirstKill");
     // Nothing sets it: the arena's layout exit to the Bridge Encampment (entrance 2) never stands, as in the real game,
     // where only Weylam's 1010 sails there. An exit with no rule would stand from the start.
@@ -119,9 +119,9 @@ sealed class Act6 : Act
                 On.Seen(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-SeenBoss"),
                 On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss", Act6Objects.BrineKingSlain),
                 On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.ReefExitNeverOpens, entrance: 2),
-                // Sin stands for whoever entered this instance before their first kill (the entry flag is the character's
-                // own, OwnInstanceFlag) and has the kill: not a repeat killer, nor someone joining after the king fell. The
-                // entry flag stays after the kill, so the first killer still finds Sin on re-entering this instance.
+                // Sin stands for whoever made their first kill in this instance (the mark is set with a6q1-KilledBoss, in
+                // the instance where it is first set, OwnInstanceFlag): not a repeat killer, nor someone joining after the
+                // king fell, nor a first kill made in another instance. The first killer still finds Sin on re-entry.
                 new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
                 On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
                 On.Exists(Act6Npcs.SinBrineKing, from: "a6q1-KilledBoss", until: null, to: null, area: BrineKingsReef),

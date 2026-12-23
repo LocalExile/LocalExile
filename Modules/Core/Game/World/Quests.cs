@@ -398,6 +398,15 @@ public static partial class Game
         if (on && changed.Count > 0)
         {
             var retiredFlags = QuestsOf(player).ClearedWhenSet(changed);
+            // An entered instance flag is the character's mark of the instance where they first set its Until (see
+            // OwnInstanceFlag): set here, in this area's instance, rather than on entry.
+            if (player.Instance is { } markInstance)
+            {
+                var enteredHere = QuestsOf(player).OnEntered(player.Layout.Id);
+                foreach (string mark in retiredFlags)
+                    if (Quests.IsInstanceFlag(mark) && enteredHere.Contains(mark))
+                        markInstance.SetState(OwnInstanceFlag(player, mark));
+            }
             lock (player.Character.QuestFlagsLock)
             {
                 foreach (string retired in retiredFlags)
@@ -974,9 +983,10 @@ public static partial class Game
         }
     }
 
-    // An instance flag an area's entry sets (Quests.EnteredRule) belongs to the entering character in that instance, keyed
-    // like DelveRoutes' DestinationFlag: the Reef's BrineKingFirstKill marks who came in before their first kill, so a
-    // peer's entry gives no Sin to a repeat killer.
+    // An instance flag of an area's Quests.EnteredRule belongs to one character in that instance, keyed like DelveRoutes'
+    // DestinationFlag. With an Until it marks the instance where the character first set the Until (CommitQuestFlags),
+    // not their entry: the Reef's BrineKingFirstKill stands only where the character's first kill fell, so an instance
+    // entered earlier and left gives no Sin, and neither does a peer's kill to a repeat killer.
     public static string OwnInstanceFlag(Player player, string flag) => $"{flag}.{CharacterName(player)}";
 
     // A quest flag as the client has it: the character's own, or one the World panel's access flags carry (an activated
