@@ -42,7 +42,8 @@ public static partial class Game
         [Stat.BaseDamageTakenPlusPctFromShock] = 20,
     };
 
-    // The mod's daemon (DeadeyeDaemon) casts GrantedEffects 1182, 1213 and 4049; the stats below are theirs.
+    // Warlord's, Assassin's and Poacher's stats are from GrantedEffects 1182, 1213 and 4049, which the mod's daemon
+    // (DeadeyeDaemon) casts. The daemon has no Sniper's Mark; that row's value is not from those effects.
     static readonly MonsterMarkDefinition[] RandomMarkPool =
     [
         new(MonsterWarlordsMarkBuffRow, "curse_warlords_mark", new Dictionary<uint, int>
