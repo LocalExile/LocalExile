@@ -32,11 +32,11 @@ public static partial class Game
 
     public static IReadOnlyDictionary<string, bool> ItemConditionFlags(Player player, double now,
         IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot) =>
-        ItemConditionFlags(player, now, activeItems, out reservationSnapshot, wardNow: now);
+        ItemConditionFlags(player, now, activeItems, out reservationSnapshot, now, null, out _);
 
     static IReadOnlyDictionary<string, bool> ItemConditionFlags(Player player, double now,
         IEnumerable<Item>? activeItems, out LifeReservationConditionSnapshot reservationSnapshot, double wardNow,
-        IReadOnlySet<string>? recent = null)
+        IReadOnlySet<string>? recent, out ElusiveQualification? elusive)
     {
         // The active items are worked out once: every check below would otherwise ask each worn item again.
         var equipment = EquipmentForStats(player);
@@ -218,7 +218,7 @@ public static partial class Game
         }
         foreach (var (key, value) in gear.Conditions) flags[key] = value;
         var avatarFlags = RequalifyAvatarOfFire(player, RequalifyElusive(player,
-            RequalifyHerEmbrace(player, flags, activeItems, lowLifeSources), lowLifeSources, activeItems), lowLifeSources, activeItems);
+            RequalifyHerEmbrace(player, flags, activeItems, lowLifeSources), lowLifeSources, activeItems, out elusive), lowLifeSources, activeItems);
         var result = RequalifySourcePhasing(player, avatarFlags, lowLifeSources, recent,
             StatConditions.AuraSet(AffectingAuras(player).Select(a => a.EffectId)), now);
         return result is ConditionFlags own ? cache.Seal(own) : result;
