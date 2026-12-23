@@ -142,6 +142,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   carts, route encounters, staged refuelling and separate ignition/flag use (live 2026-11-06); the escort uses the payload's displayed ring and current rail leg. Encounter counts still need comparison with the original server. The Brine King now has a separate staged controller
    (75/50/25% life gates, flood, tide, storm, defensive stance, minions and boss life bar): all three floods,
    tide buff entry/exit, combat and the post-kill Act 7 transition were verified live 2026-11-06.
+   Flood, lightning and life bar stay at the arena, whose exit is locked until the king dies.
+   Weylam and the Black Crest appear after each kill in a new instance, Sin only after the first.
    A party member can finish while the instance host stays at the entrance or dies; late joins retain valid packets.
   The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
