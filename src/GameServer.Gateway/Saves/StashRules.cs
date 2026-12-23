@@ -153,6 +153,9 @@ public sealed class StashRules
             ? [.. Enumerable.Range(a.StartX, a.Width).Select(x => ((byte)x, (byte)a.Y))] : [];
 
     readonly Dictionary<byte, List<int>> _overflowSlots = [];   // StashType row → spare slots, in screen order
+    // Slotted tabs whose visible slots can also hold a supported item that has no drawn slot of its own. The
+    // divination tab supplies these so cards whose layout row is hidden remain visible in the tab.
+    readonly Dictionary<byte, List<int>> _sharedVisibleSlots = [];
 
     /// <summary>
     /// The spare slots of a tab type, left to right and top to bottom on screen: the currency tab's 14 cells under the
@@ -164,7 +167,8 @@ public sealed class StashRules
     /// <summary>Slots available to <see cref="AccountStash.AddStacked"/> when an item belongs in this tab but lacks a
     /// dedicated slot: its <see cref="OverflowSlots"/> (Currency/Essence/Delirium) or Ultimatum's GenericSlot.</summary>
     public IReadOnlyList<int> OverflowFallbackSlots(byte tabType) =>
-        _overflowSlots.TryGetValue(tabType, out var s) && s.Count > 0 ? s
+        _sharedVisibleSlots.TryGetValue(tabType, out var shared) && shared.Count > 0 ? shared
+        : _overflowSlots.TryGetValue(tabType, out var s) && s.Count > 0 ? s
         : tabType == Ultimatum && _anySlots.TryGetValue(tabType, out var any) ? [.. any.Order()] : [];
 
     public bool IsOverflowSlot(byte tabType, int x, int y) => y == 0 && _overflowSlots.TryGetValue(tabType, out var s) && s.Contains(x);
@@ -401,16 +405,23 @@ public sealed class StashRules
             if (byId.TryGetValue(extraCatalyst, out uint catHash)) Give(catHash, UltimatumItems);
         Layout("DeliriumStashTabLayout", Delirium, DeliriumItems);
         // Divination cards: the table lists the cards in order, without slot numbers; a card's slot is its row.
-        // Only rows the client actually draws take a card. A row with IsInGame or IsEnabled clear is a hidden slot:
-        // putting an item there stores it invisibly (Luck of the Vaal is row 154, IsInGame=0 in 3.29.3c).
+        // Only rows the client actually draws are dedicated slots: a row with IsInGame or IsEnabled clear is a
+        // hidden slot (Luck of the Vaal is row 154, IsInGame=0 in 3.29.3c). Those cards still belong in the tab:
+        // they borrow the first free visible slot instead of being stored at an undrawn coordinate.
         var cards = rules._slots[Divination] = [];
+        var drawnCards = new List<int>();
         foreach (var r in ClientTables.Table("DivinationCardStashTabLayout"))
-            if (r.BoolOrNull("IsInGame") == true && r.BoolOrNull("IsEnabled") == true
-                && r.IntOrNull("StoredItem") is int c && HashOfRow(c) is uint card)
+            if (r.IntOrNull("StoredItem") is int c && HashOfRow(c) is uint card)
             {
-                cards.TryAdd(card, r.Index);
                 Give(card, DivinationCards);
+                if (r.BoolOrNull("IsInGame") == true && r.BoolOrNull("IsEnabled") == true)
+                {
+                    cards.TryAdd(card, r.Index);
+                    drawnCards.Add(r.Index);
+                }
             }
+        drawnCards.Sort();
+        rules._sharedVisibleSlots[Divination] = drawnCards;
 
         if (ClientTables.Has("BlightCraftingItems"))
             foreach (var r in ClientTables.Table("BlightCraftingItems"))
