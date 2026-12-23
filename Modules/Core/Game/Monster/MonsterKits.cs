@@ -1030,18 +1030,23 @@ public static class MonsterKits
             await PlaceHostileGround(player, id, lightning,
                 new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, lightning.ArtCells, 3);
 
-        if (!Still()) return;
-        if (m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] is > 0 and var rate
-            && m.Effects[Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius] is > 0 and var fireRadius
-            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var fireMs
-            && GroundKindOf("Fire") is { } fireGround && m.Attack is { } baseAttack)
+        // Burning and Caustic Ground on death: the mod's damage is a share of the monster's maximum hit.
+        async Task LeaveDeathGround(uint rateStat, uint radiusStat, string type, uint takenStat)
         {
+            if (!Still() || m.Effects[rateStat] is not (> 0 and var rate) || m.Effects[radiusStat] is not (> 0 and var radius)
+                || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
+                || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
+                return;
             int damagePerMinute = (int)Math.Clamp(baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
             if (damagePerMinute > 0)
-                await PlaceHostileGround(player, id, fireGround,
-                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damagePerMinute },
-                    at, fireRadius, fireMs / 1000d);
+                await PlaceHostileGround(player, id, ground,
+                    new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);
         }
+
+        await LeaveDeathGround(Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius, "Fire", Stat.BaseFireDamageTakenPerMinute);
+        await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
 
         if (variety.Row == 10658)
             await LaunchPitWalkerDeathMortar(player, id, m, at);
