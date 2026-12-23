@@ -854,7 +854,7 @@ public static class DeepwaterCrafting
     {
         if (VatDisplayIndex < 0) return;
         var display = new RewardDisplayData(vat.Copy, vat.Original, vat.OpenAttempts);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), vat.Id, member =>
             global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.RewardDisplayUpdate(vat.Id, (byte)VatDisplayIndex, display),
                 $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} display: {what}, open {vat.OpenAttempts}"));
     }
@@ -866,7 +866,7 @@ public static class DeepwaterCrafting
         int index = info.Components.ToList().IndexOf("StateMachine");
         if (index < 0) return;
         var update = states.Set("has_item", vat.Copy is not null && vat.Revealed ? 1 : 0).Set("take", take ?? vat.TakeState).Set(name, value);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), vat.Id, member =>
             global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.StateMachineUpdate(vat.Id, (byte)index, update),
                 $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} {name} = {value}"));
     }
@@ -1077,11 +1077,9 @@ public static class DeepwaterCrafting
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
             member.RemoveBlocker(oldId);
-        await global::Game.SendToAreaMembers(members, async member =>
-        {
-            await global::Game.SendWorldRemoval(PlayerOf(member), oldId, $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}");
-            await CreateVat(member, vat);
-        });
+        await DeepwaterLoot.SendAbout(members, oldId, member =>
+            global::Game.SendWorldRemoval(PlayerOf(member), oldId, $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}"));
+        await global::Game.SendToAreaMembers(members, member => CreateVat(member, vat));
         if (VatInfo is { Blocking: true } info)
             foreach (var member in members)
                 member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest,

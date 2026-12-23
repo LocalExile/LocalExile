@@ -279,6 +279,30 @@ internal static class DeepwaterLoot
         .Prepend(player)
         .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
 
+    /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that member's
+    /// own copy, and one area send reaches only the first framed member's, so it goes to each under that view. A shared
+    /// object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
+    internal static async Task SendAbout(IEnumerable<Player> members, uint id, Func<Player, Task> send)
+    {
+        var list = members.ToArray();
+        if (!list.Any(m => m.Area.Delta.ViewerOf(id, m) is not null))
+        {
+            await global::Game.SendToAreaMembers(list, send);
+            return;
+        }
+        var previousView = Program.ViewOf.Value;
+        try
+        {
+            foreach (var member in list)
+            {
+                if (member.Closed || member.LeavingArea) continue;
+                Program.ViewOf.Value = member;
+                await send(member);
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     // ---- the plan ----
 
     /// <summary>The run's nodes and objects: the rooms' own chests (Level.RoomObjects), then per cell (not Kishara's Rest,
@@ -661,11 +685,9 @@ internal static class DeepwaterLoot
             total = run.Sulphur;
         }
         var members = Members(player).ToList();
-        await global::Game.SendToAreaMembers(members, async member =>
-        {
-            await DeepwaterLanterns.Flare(member, lantern);
-            foreach (var node in due) await SendStates(member, node);
-        });
+        await global::Game.SendToAreaMembers(members, member => DeepwaterLanterns.Flare(member, lantern));
+        foreach (var node in due)
+            await SendAbout(members, node.Id, member => SendStates(member, node));
         foreach (var member in members)
             await SendGauge(member, run);
         await CollectionBeams(player, run, lantern, due, members);
@@ -793,7 +815,7 @@ internal static class DeepwaterLoot
         {
             // Picked by the clicker's own Blessings, before a send during which the clicker may leave.
             int blessing = thing.Kind == Kind.Altar ? DeepwaterAltars.Choose(player, thing.Type) : -1;
-            await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
+            await SendAbout(Members(player), thing.Id, member => SendStates(member, thing));
             // A member still here stands in for a user who left (by character: a reload replaces the connection). With
             // nobody here the departed one is passed on, for the ground and the run's counts.
             string user = CharacterName(player);
@@ -808,7 +830,7 @@ internal static class DeepwaterLoot
         // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
         // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
         var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
-        await global::Game.SendToAreaMembers(Members(player), async member =>
+        await SendAbout(Members(player), thing.Id, async member =>
         {
             await SendStates(member, thing);
             if (open is { } clip)
@@ -826,11 +848,8 @@ internal static class DeepwaterLoot
             }
             var members = Members(ticking).ToList();
             foreach (var member in members) member.RemoveBlocker(was);
-            await global::Game.SendToAreaMembers(members, async member =>
-            {
-                await global::Game.SendWorldRemoval(PlayerOf(member), was);
-                await Create(member, thing, thing.Id);
-            });
+            await SendAbout(members, was, member => global::Game.SendWorldRemoval(PlayerOf(member), was));
+            await global::Game.SendToAreaMembers(members, member => Create(member, thing, thing.Id));
             if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
                 foreach (var member in members)
                     member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest,

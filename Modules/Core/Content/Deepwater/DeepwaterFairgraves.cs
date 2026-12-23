@@ -461,7 +461,7 @@ public static class DeepwaterFairgraves
             {
                 corpse.Spawning = 2;
                 spot = player.Layout.Near((corpse.X, corpse.Y));
-                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendSpawnerState(member, corpse));
+                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), corpse.Id, member => SendSpawnerState(member, corpse));
             }
             else
             {
@@ -557,7 +557,7 @@ public static class DeepwaterFairgraves
                 await DropAllflame(module, member, kill.Monster.X, kill.Monster.Y, level);
         }
         if (state.BarrierId != 0)
-            await global::Game.SendToAreaMembers(members, async member =>
+            await DeepwaterLoot.SendAbout(members, state.BarrierId, async member =>
             {
                 if (transIndex >= 0)
                     await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
@@ -616,7 +616,7 @@ public static class DeepwaterFairgraves
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
             ApplyBarrierBlocking(member, state, blocked: false);
-        await global::Game.SendToAreaMembers(members, async member =>
+        await DeepwaterLoot.SendAbout(members, state.BarrierId, async member =>
         {
             if (transIndex >= 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,

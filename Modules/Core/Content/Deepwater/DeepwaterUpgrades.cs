@@ -889,7 +889,7 @@ public static class DeepwaterUpgrades
         int smIndex = IndexOfComponent(components, "StateMachine");
         if (smIndex < 0) return;
         var update = BenchStageStateMachine(1).Set("disable_targetable", disableTargetable ? 1 : 0);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), prop.Id, member =>
             global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
                 InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
                 $"0x02bc GhostflameCraftingBenchProps_Stage1 0x{prop.Id:x} disable_targetable={(disableTargetable ? 1 : 0)}"));
@@ -910,7 +910,7 @@ public static class DeepwaterUpgrades
         var update = BenchStageStateMachine(stage)
             .Set("visible", visible ? 1 : 0)
             .Set("animate", animate ? 1 : 0);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), prop.Id, member =>
             global::Game.SendWorldRecord(PlayerOf(member), prop.Id,
                 InstanceEntities.StateMachineUpdate(prop.Id, (byte)smIndex, update),
                 $"0x02bc GhostflameCraftingBenchProps_Stage{stage} 0x{prop.Id:x} visible={(visible ? 1 : 0)}, animate={(animate ? 1 : 0)}"));
@@ -938,9 +938,10 @@ public static class DeepwaterUpgrades
         }
         if (pulsedMask == 0)
         {
-            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
-                PlayerOf(member).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
-                    "0x01c9 Deepwater Stage 1 bench craft cue"));
+            // Not about an entity, so it goes to one connection: an area send would reach only the first framed member.
+            foreach (var member in DeepwaterLoot.Members(player).ToArray())
+                await PlayerOf(member).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
+                    "0x01c9 Deepwater Stage 1 bench craft cue");
             return;
         }
         ScheduleBenchAnimateReset(player, pulsedMask);

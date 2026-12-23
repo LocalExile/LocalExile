@@ -271,7 +271,7 @@ internal static class DeepwaterSpawners
         }
         if (due is null) return;
         module.Log($"{CharacterName(player)}: Allflame seabed spawner {due.Type.Split('/')[^1]} at ({due.X}, {due.Y}) triggered");
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendTriggered(member, due));
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), due.Id, member => SendTriggered(member, due));
         if (due.Kind == Kind.DrownedBarrel)
         {
             var random = AreaRng(player);
