@@ -398,3 +398,6 @@ first leg it still hits, erupts and throws the molten projectiles at the box. Th
 daemon's action who have not started an area move since. A leg and its eruption hit, and the next leg seeks, only those
 that leg was sent to (for a first leg with no way, all sent the action who have started no area move since). The molten
 projectiles go to every member in the area: the server draws them.
+
+The Allflame Lost Ruins rooms (`CoralForest_VaalRuins_01` and `_02`) each name seven `VaalTempleChest` points,
+which are created as corrupted Vaal Vessels.

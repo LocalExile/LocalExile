@@ -297,9 +297,21 @@ internal static class DeepwaterLoot
         var monoliths = new List<MapEssences.DetailedMonolithRequest>();
         var notes = new List<string>();
         var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
+        var vessels = new List<MapStrongboxes.SpawnRequest>();
 
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
+            // Lost Ruins' rooms (CoralForest_VaalRuins_01 / _02) place seven Vaal Vessels each (the wiki: "Contains many
+            // Vaal Vessel strongboxes"), corrupted as a map's (their type's dropped_items_are_corrupted).
+            if (o.Type == MapStrongboxes.VaalVessel)
+            {
+                if (run.Board.CellAt((o.X, o.Y)) is not { } ruins) continue;
+                vessels.Add(new MapStrongboxes.SpawnRequest(o.X, o.Y, null, run.Level,
+                    new MapMods(run.Plan?.Effective(ruins.Index) ?? []), ruins.BiomeArea)
+                    { TypeId = o.Type, Corrupted = true });
+                taken.Add((o.X, o.Y));
+                continue;
+            }
             Kind kind;
             string type = o.Type;
             if (o.Type == RotmothersStashType) kind = Kind.RotmothersStash;
@@ -434,6 +446,11 @@ internal static class DeepwaterLoot
             run.Things.AddRange(things);
             run.SulphurCap = things.Where(t => t.Kind == Kind.Node).Sum(t => t.Sulphur);
         }
+        // After the chart's boxes, so those still roll their rarity and mods first. The vessels' places are taken from the
+        // start and `random` is one stream for every cell: once a spot they block is drawn again, everything drawn after it,
+        // later cells' too, can differ from a plan without them (node and object counts, kinds and places, chart box places,
+        // the Sulphur total).
+        strongboxes.AddRange(vessels);
         log($"Allflame loot: {things.Count(t => t.Kind == Kind.Node)} Sulphur nodes ({run.SulphurCap} Sulphur at level {run.Level}, balance {BalanceAt(run.Level)}), "
             + string.Join(", ", things.Where(t => t.Kind != Kind.Node).GroupBy(t => t.Kind).Select(g => $"{g.Count()} {g.Key}"))
             + (strongboxes.Count > 0 ? $", {strongboxes.Count} strongboxes" : "")
