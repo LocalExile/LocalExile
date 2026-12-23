@@ -78,7 +78,7 @@ public static partial class Game
         pack.Deaths = Math.Min(ushort.MaxValue, pack.Deaths + 1);
         foreach (var (allyId, ally) in pack.Members)
             if (MonsterLiving(ally.Monster) && ReferenceEquals(ally.Monster,
-                    area.Monsters.GetValueOrDefault(allyId) ?? area.DormantMonsters.GetValueOrDefault(allyId)))
+                    area.Monsters.GetValueOrDefault(allyId) ?? area.DormantRoster.GetValueOrDefault(allyId)))
                 ApplyUnionOfSouls(area, pack, allyId, ally);
     }
 

@@ -967,7 +967,7 @@ public static partial class Game
     {
         if (player.Area is not { } area) return;
         foreach (var (id, m) in area.Monsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
-        foreach (var (id, m) in area.DormantMonsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
+        foreach (var (id, m) in area.DormantRoster) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
     }
 
     // Only Profane Proxy Skitterbots (Reservations.Fighters) share the player's curse limit;

@@ -403,7 +403,7 @@ public sealed partial class DeliriumModule : IModule
         List<uint> cleared = [.. player.Area.Monsters
             .Where(pair => pair.Value.OriginallyHostile && !pair.Value.Dead && pair.Value.Life > 0)
             .Select(pair => pair.Key)];
-        List<uint> dormant = [.. player.Area.DormantMonsters
+        List<uint> dormant = [.. player.Area.DormantRoster
             .Where(pair => pair.Value.OriginallyHostile && !pair.Value.Dead && pair.Value.Life > 0)
             .Select(pair => pair.Key)];
         foreach (uint id in cleared)
@@ -414,7 +414,7 @@ public sealed partial class DeliriumModule : IModule
         }
         foreach (uint id in dormant)
         {
-            if (player.Area.DormantMonsters.Remove(id, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
+            if (player.Area.DormantRoster.Remove(id, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             run.Monsters.Remove(id); run.Bodies.Remove(id); run.MonsterPoints.Remove(id);
             cleared.Add(id);

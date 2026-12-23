@@ -132,7 +132,7 @@ public sealed class BreachBosses
                 // A runner who walks out of range can leave Vruun dormant. He still owns his adds,
                 // and a sleeping boss has neither been defeated nor earned his party payout.
                 if (!runner.Area.Monsters.TryGetValue(rec.BossId, out var boss)
-                    && runner.Area.DormantMonsters.TryGetValue(rec.BossId, out boss) && !boss.Dead && boss.Life > 0) continue;
+                    && runner.Area.DormantRoster.TryGetValue(rec.BossId, out boss) && !boss.Dead && boss.Life > 0) continue;
                 if (boss is null || boss.Dead || boss.Life == 0)
                 {
                     await CleanupWildBoss(runner, rec, state.Atlas ?? BreachAtlas.From(runner));
@@ -165,7 +165,7 @@ public sealed class BreachBosses
                 rec.NextMechanicAt = now + 7.5;
                 dirty = true;
                 rec.Adds.RemoveAll(id => !(runner.Area.Monsters.TryGetValue(id, out var m)
-                    || runner.Area.DormantMonsters.TryGetValue(id, out m)) || m.Dead || m.Life == 0);
+                    || runner.Area.DormantRoster.TryGetValue(id, out m)) || m.Dead || m.Life == 0);
                 if (rec.Adds.Count >= 3) continue;
                 await SpawnAdd(rng.Next(2) == 0 ? WildBossBellId : WildBossHandId);
             }
@@ -180,7 +180,7 @@ public sealed class BreachBosses
         var members = Members(runner);
         foreach (uint addId in rec.Adds)
         {
-            if (runner.Area.Monsters.Remove(addId, out var m) || runner.Area.DormantMonsters.Remove(addId, out m))
+            if (runner.Area.Monsters.Remove(addId, out var m) || runner.Area.DormantRoster.Remove(addId, out m))
             {
                 m.Dead = true;
                 m.Life = 0;
@@ -228,7 +228,7 @@ public sealed class BreachBosses
             var members = Members(runner);
             foreach (uint addId in rec.Adds)
             {
-                if (runner.Area.Monsters.Remove(addId, out var add) || runner.Area.DormantMonsters.Remove(addId, out add))
+                if (runner.Area.Monsters.Remove(addId, out var add) || runner.Area.DormantRoster.Remove(addId, out add))
                 {
                     add.Dead = true;
                     add.Life = 0;

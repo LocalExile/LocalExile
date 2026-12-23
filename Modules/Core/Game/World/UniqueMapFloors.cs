@@ -267,7 +267,7 @@ public static class UniqueMapFloors
     {
         bool Counts(MonsterCatalog.Variety? v) => !(player.Layout.Id == ObasTrove && v?.Id.Contains("Spider", StringComparison.Ordinal) == true);
         int n = 0;
-        foreach (var (id, m) in player.Area.Monsters.Concat(player.Area.DormantMonsters).ToArray())
+        foreach (var (id, m) in player.Area.Monsters.Concat(player.Area.DormantRoster).ToArray())
         {
             if (!m.Hostile || m.Dead || m.Life == 0 || !Counts(m.Variety)) continue;
             if (onlySpawned ? floor.Spawned.Contains(id) : floor.Contains(m.Walk.Position(now).X)) n++;

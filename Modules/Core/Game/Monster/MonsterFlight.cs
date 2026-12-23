@@ -8,7 +8,7 @@ public static partial class Game
     // A shared monster, minion or companion the area runs is never private to an ambient quest view.
     internal static bool IsSharedMonsterEntity(GameArea area, InstanceState? instance, uint objectId)
     {
-        if (area.Monsters.ContainsKey(objectId) || area.DormantMonsters.ContainsKey(objectId)) return true;
+        if (area.Monsters.ContainsKey(objectId) || area.DormantRoster.ContainsKey(objectId)) return true;
         if (instance?.World.MonsterOrigins.ContainsKey(objectId) == true) return true;
         if (instance is not null)
             foreach (var peer in instance.PlayersSnapshot)

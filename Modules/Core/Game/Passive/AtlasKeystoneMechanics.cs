@@ -341,7 +341,7 @@ public static class AtlasKeystoneMechanics
                 if (remaining.Variety is { } rv && Array.IndexOf(finalRows, rv.Row) >= 0)
                     return false;
             }
-            foreach (var remaining in area.DormantMonsters.Values)
+            foreach (var remaining in area.DormantRoster.Values)
             {
                 if (!MonsterLiving(remaining)) continue;
                 if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;

@@ -874,7 +874,7 @@ public static partial class Game
                         }
                         bool aliveInArea = !target.Dead && target.Life > 0
                             && (area.Monsters.Values.Contains(target)
-                                || area.DormantMonsters.Values.Contains(target)
+                                || area.DormantRoster.Values.Contains(target)
                                 || (players is not null && players.Any(p => LivingMinions(p).Any(lm => ReferenceEquals(lm.Monster, target)))));
                         if (!aliveInArea)
                         {
@@ -944,7 +944,7 @@ public static partial class Game
                     grantState.StandingPlayers.Clear();
                     foreach (var (_, m) in area.Monsters)
                         StripPrefix(m);
-                    foreach (var (_, m) in area.DormantMonsters)
+                    foreach (var (_, m) in area.DormantRoster)
                         StripPrefix(m);
                 }
                 if (area.Owned || !area.Driven) Strip();

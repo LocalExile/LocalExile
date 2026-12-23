@@ -64,7 +64,7 @@ public static partial class Game
     {
         if (player.Closed || player.LeavingArea
             || player.Area.Monsters.Values.Any(m => m.Variety?.Row == row)
-            || player.Area.DormantMonsters.Values.Any(m => m.Variety?.Row == row)
+            || player.Area.DormantRoster.Values.Any(m => m.Variety?.Row == row)
             || HeldBackLocked(player).Any(m => m.Variety == row)
             || Monsters.Find(row.ToString(CultureInfo.InvariantCulture)) is not { Supported: true, GrantedEffects: { Count: > 0 } effects } variety)
             return;
