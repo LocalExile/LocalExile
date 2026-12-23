@@ -377,7 +377,7 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
   Respawn; table `0x1435afbf0`), bit 4 +0xb5 disabled (`0x141e60280`; set or cleared live by the delta `0x141e60010`: flags bit 0 + u8 disabled,
   `InstanceEntities.AreaTransitionDisabled`; `0x14166eaa0` then turns Targetable off, so no label or click, and keeps the
   model; the minimap (`0x142191200`) draws no icon for a disabled exit unless its type's config byte +0x13 is set,
-  whatever its MinimapIcon holds), bit 6
+  whatever its MinimapIcon holds; 3.29.3d reads it alike: these functions keep their addresses and code, [tooling §11](../re/tooling.md#11-porting-to-a-new-client-build-scriptsreport)), bit 6
   +0xb7 and bit 7 +0xb8 Necropolis data (`0x1424d9b40`). The destination variant: 0 = ClientStrings row + 1, 1 =
   ClientStrings HASH32, 2 = WorldAreas HASH16; the label is the area's name, or the ClientStrings text
   (`0x14166ee90`), "Area Transition" without one. For type 1 the dump calls +0xa4 the telepad index.
