@@ -119,8 +119,12 @@ sealed class Act6 : Act
                 On.Seen(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-SeenBoss"),
                 On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss", Act6Objects.BrineKingSlain),
                 On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.ReefExitNeverOpens, entrance: 2),
+                // Sin stands for whoever entered this instance before their first kill (the entry flag is the character's
+                // own, OwnInstanceFlag) and has the kill: not a repeat killer, nor someone joining after the king fell. The
+                // entry flag stays after the kill, so the first killer still finds Sin on re-entering this instance.
                 new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
                 On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
+                On.Exists(Act6Npcs.SinBrineKing, from: "a6q1-KilledBoss", until: null, to: null, area: BrineKingsReef),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
                 // Nessa's marker (no model, no dialogue: the mermaid is drawn on the king's own model) stands at the king's
                 // room point from the start and stays there after the kill.

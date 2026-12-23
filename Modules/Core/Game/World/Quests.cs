@@ -974,13 +974,19 @@ public static partial class Game
         }
     }
 
+    // An instance flag an area's entry sets (Quests.EnteredRule) belongs to the entering character in that instance, keyed
+    // like DelveRoutes' DestinationFlag: the Reef's BrineKingFirstKill marks who came in before their first kill, so a
+    // peer's entry gives no Sin to a repeat killer.
+    public static string OwnInstanceFlag(Player player, string flag) => $"{flag}.{CharacterName(player)}";
+
     // A quest flag as the client has it: the character's own, or one the World panel's access flags carry (an activated
     // waypoint's area, 16-waypoints.md §4: the Submerged Passage's waypoint brings a1q4-PlacedGlyphs). The client opens
     // its ways by these, so the server's checks follow them.
     public static bool ClientHasQuestFlag(Player player, string flag)
     {
         if (Quests.IsInstanceFlag(flag))
-            return flag == LabyrinthDay.PlazaDoorOpen ? player.LabyrinthEntry is not null : player.Instance.HasState(flag);
+            return flag == LabyrinthDay.PlazaDoorOpen ? player.LabyrinthEntry is not null
+                : player.Instance.HasState(flag) || player.Instance.HasState(OwnInstanceFlag(player, flag));
         if (player.Character.HasQuestFlag(flag)) return true;
         if (GameEvents.HasAreaQuestFlag(player, flag)) return true;
         if (Quests.Rows([flag]) is not [int row]) return false;
