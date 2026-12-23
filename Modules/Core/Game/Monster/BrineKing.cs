@@ -66,7 +66,11 @@ public static class BrineKing
     {
         if (Fights.TryGetValue(player.Instance, out var fight))
             fight.DropViewer(player);
-        return TideAt(player, false, 0);
+        if (!player.Closed) return TideAt(player, false, 0);
+        // A closed connection cannot take the stat snapshot: only drop the tide's state.
+        if (Tides.TryGetValue(player, out var tide)) player.Degens[tide] = 0;
+        Tides.Remove(player);
+        return Task.CompletedTask;
     }
     static async Task TideAt(Player player, bool active, double rawDps)
     {
@@ -857,10 +861,12 @@ public static class BrineKing
             if (now >= nextWaveHit)
             {
                 nextWaveHit = now + 0.5;
-                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0))
+                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
-                    var at = peer.Walk.Position(now);
-                    await TideAt(peer, Distance(at, center) > opening, wallDps);
+                    // The water fills the arena only, so a checkpoint elsewhere on the map stays dry, and a dead
+                    // player's tide ends at once instead of ticking on after the resurrection.
+                    double reach = Distance(peer.Walk.Position(now), center);
+                    await TideAt(peer, peer.PlayerLife > 0 && reach > opening && reach <= radius * 2, wallDps);
                 }
             }
         }
