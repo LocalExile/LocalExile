@@ -505,9 +505,14 @@ public static partial class Game
 
     // SpawnQuestRoomObjects creates private BlockerObjects. Transitionable dissolves the wall, but the
     // client's TriggerableBlockage keeps its footprint until explicitly opened alongside the animation.
-    public static Task ReleaseQuestRoomObject(Player player, uint id, string? flag) => Private(player, async () =>
+    public static Task ReleaseQuestRoomObject(Player player, uint id, string? flag) =>
+        ReleaseQuestRoomObject(player, id, flag, null);
+
+    static Task ReleaseQuestRoomObject(Player player, uint id, string? flag, Func<bool>? tryConsume) => Private(player, async () =>
     {
         bool Gone() => !player.Closed && !player.LeavingArea && !player.QuestRoomObjects.ContainsKey(id);
+        // Claim queued output at the send gate, even when a respawn now suppresses the release.
+        bool Release() => (tryConsume is null || tryConsume()) && Gone();
         string? type = flag is null ? null : QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag);
         if (type is not null && QuestObjectTypes.Find(type) is { } info)
         {
@@ -519,7 +524,7 @@ public static partial class Game
                 string opcodes = blockage ? "0x02bc/0x01c6" : "0x02bc";
                 await SendWorldRecords(player, id, () =>
                 {
-                    if (!Gone()) return null;
+                    if (!Release()) return null;
                     var dissolve = InstanceEntities.TransitionableUpdate(id, (byte)tr, 2);
                     return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
                 }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}");
@@ -527,7 +532,7 @@ public static partial class Game
             }
         }
         await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)",
-            atGate: () => Gone() ? InstanceProtocol.RemoveObject(id) : null);
+            atGate: () => Release() ? InstanceProtocol.RemoveObject(id) : null);
     });
 
     // Whole flag sets are projections, not snapshots: combat can commit while a normal setter awaits the cipher gate.

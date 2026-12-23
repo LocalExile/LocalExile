@@ -420,7 +420,8 @@ public static partial class Game
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
-            foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
+            foreach (uint id in quest.Removed)
+                state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id)));
             state.StatRevision++;
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
@@ -609,12 +610,23 @@ public static partial class Game
                 }, output.Log, wake: true);
                 continue;
             }
+            bool TryConsume()
+            {
+                if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
+                    || !ReferenceEquals(state.OutputQueue[0], output)) return false;
+                state.OutputQueue.RemoveAt(0);
+                return true;
+            }
+            if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
+            {
+                await ReleaseQuestRoomObject(player, output.TargetId!.Value,
+                    (output as PlayerMinions.QuestRoomRelease)?.Flag, TryConsume);
+                continue;
+            }
             byte[][]? actionRecords = null;
             byte[]? Project()
             {
-                if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
-                    || !ReferenceEquals(state.OutputQueue[0], output)) return null;
-                state.OutputQueue.RemoveAt(0);
+                if (!TryConsume()) return null;
                 if (output.RemovesObject)
                     return InstanceProtocol.RemoveObject(output.WorldId!.Value);
                 if (output.Kind == PlayerMinions.OutputKind.Remove)
@@ -630,8 +642,6 @@ public static partial class Game
                 if (output.Kind == PlayerMinions.OutputKind.QuestFlags) return QuestFlagPresentation(player);
                 if (output.Kind == PlayerMinions.OutputKind.QuestTransition)
                     return []; // The declared transition records are built in the same admission below.
-                if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
-                    return player.QuestRoomObjects.ContainsKey(output.TargetId!.Value) ? null : InstanceProtocol.RemoveObject(output.TargetId.Value);
                 if (output.Kind == PlayerMinions.OutputKind.Passives) return PassivesMessage(player).Bytes;
                 if (output.Kind == PlayerMinions.OutputKind.GemInventory)
                 {
@@ -693,7 +703,7 @@ public static partial class Game
                 if (output.Private) await Private(player, () => SendWorldCreate(player, output.WorldId!.Value, Project, output.Log));
                 else await SendWorldCreate(player, output.WorldId!.Value, Project, output.Log);
             }
-            else if (output.RemovesObject || output.Kind is PlayerMinions.OutputKind.Remove or PlayerMinions.OutputKind.QuestRoomRemove)
+            else if (output.RemovesObject || output.Kind == PlayerMinions.OutputKind.Remove)
             {
                 uint id = output.WorldId ?? output.TargetId!.Value;
                 Task Remove() => SendWorldRemoval(player, id, output.Log, atGate: () =>
@@ -702,7 +712,7 @@ public static partial class Game
                     if (records is not null) player.UntrackProjectileObject(id);
                     return records;
                 });
-                if (output.Private || output.Kind == PlayerMinions.OutputKind.QuestRoomRemove) await Private(player, Remove);
+                if (output.Private) await Private(player, Remove);
                 else await Remove();
             }
             else if (output.Kind is PlayerMinions.OutputKind.GolemAction or PlayerMinions.OutputKind.EnergyShield)
