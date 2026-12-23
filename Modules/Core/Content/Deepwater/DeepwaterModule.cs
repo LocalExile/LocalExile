@@ -59,6 +59,7 @@ public sealed partial class DeepwaterModule : IModule
         DeepwaterLanterns.LoadGameData();
         DeepwaterLocker.LoadGameData();
         DeepwaterMonsters.LoadGameData();
+        DeepwaterAltars.LoadGameData();
         DeepwaterLoot.LoadGameData();
         DeepwaterEncounters.LoadGameData();
         DeepwaterExtraction.LoadGameData();
@@ -165,6 +166,7 @@ public sealed partial class DeepwaterModule : IModule
             _hubOwners.Clear();
             _light.Clear();
             DeepwaterBuffs.ClearCache();
+            DeepwaterAltars.ClearCache();
             DeepwaterLanterns.ClearCache();
             DeepwaterClientCalls.Log = static _ => { };
         }));
@@ -311,6 +313,7 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.Always(async (player, _) =>
         {
             await DeepwaterBuffs.Tick(module, player);
+            await DeepwaterAltars.Tick(module, player);
             await DeepwaterUpgrades.TickAdrenaline(module, player);
             await DeepwaterProgression.TickQuestPickups(player);
             await DeepwaterFairgraves.Tick(module, player);
@@ -377,6 +380,7 @@ public sealed partial class DeepwaterModule : IModule
         {
             _light.Forget(player);
             DeepwaterBuffs.Forget(player);
+            DeepwaterAltars.Forget(player);
             DeepwaterUpgrades.ForgetAdrenaline(player);
             DeepwaterProgression.ForgetQuestPickups(player);
             DeepwaterLanterns.ForgetAuto(player);
@@ -417,7 +421,8 @@ public sealed partial class DeepwaterModule : IModule
         });
         // The Drowning slow; the encounter buffs' chances (Craiceann's Call, Sailor's Lantern); final-lantern Adrenaline.
         GameEvents.PlayerStatSources.Add(id, (player, sources) =>
-            DeepwaterUpgrades.PlayerStats(player, DeepwaterBuffs.PlayerStats(player, _light.WithSlow(player, sources))));
+            DeepwaterUpgrades.PlayerStats(player, DeepwaterBuffs.PlayerStats(player,
+                DeepwaterAltars.PlayerStats(player, _light.WithSlow(player, sources)))));
         // Craiceann's Call crabs; Act 1 Deepwater Fairgraves (1_1_9); Kishara's Rest Velka & Cressie (#30);
         // chart_rare_monsters_drop_dead_mans_sulphur (0-alloc when inactive).
         GameEvents.MonsterKilled.Add(id, async kill =>
