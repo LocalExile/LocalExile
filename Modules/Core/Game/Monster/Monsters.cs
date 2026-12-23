@@ -1321,6 +1321,9 @@ public static partial class Game
         var baseDamage = !kingActor && !brine && !atlas && spell
             ? MonsterSpellBaseDamage(nativeStats, baseMin, baseMax, 1.0)
             : DamagePacket.Of(DamageType.Physical, baseMin, baseMax);
+        // A monster whose own strike is a splash skill (the Animated Sword) deals that much less with every hit.
+        if (NativeMonsterStat(nativeStats, Stat.SupportMeleeSplashDamagePlusPctFinal) is var splashMore and not 0)
+            baseDamage = baseDamage.Scale(Math.Max(0, 1 + splashMore / 100d));
         if (NativeMonsterStat(nativeStats, Stat.SkillLightningDamagePctToConvertToChaos) is > 0 and var lightningToChaos)
             baseDamage = baseDamage.Convert(new DamageConversion().AddSkill(DamageType.Lightning, DamageType.Chaos, lightningToChaos));
         if (NativeMonsterStat(nativeStats, Stat.DaressoAttackComboPhysicalDamagePctToAddAsCold) is > 0 and var comboCold)
