@@ -532,6 +532,13 @@ public static class MonsterKits
                 continue;
             }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
+            // Granted to the client, never chosen: the variety's corpse skill casts it (MonsterSkills.CastOnConsume).
+            if (MonsterSkills.CastOnConsume(catalog, effects, effect))
+            {
+                var triggered = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                primaries.Add((5, new MonsterKitSkill(effect, triggered, 0) { ContinuationOnly = true }));
+                continue;
+            }
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
             {

@@ -1179,6 +1179,15 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
     unmodified Normal spawns, and expose module-agnostic `MonsterKitHooks` (`AddEffectFilter`, `AddComboBindings`,
     `AddClipEventObserver`, `AddActionLifecycleObserver`, `AddStateTransitions`).
 
+### Monster skills cast on a consumed corpse
+
+A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it.
+An ordinary (non-unique) monster whose variety also has a `corpse_skill_has_triggers` skill keeps it in the kit,
+and casts its summons when that skill takes a corpse.
+Its other effects are not cast (the Bestiary Kiweth minion's geyser).
+Unique boss, summoned and spectre kits do not hold it.
+The pairing of the two stats is inferred; no AI script was read.
+
 ## 7. The death screen
 
 The client's `death_screen` panel (constructor `0x140290210`, setup `0x140290db0`) does not open by itself when the

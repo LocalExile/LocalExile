@@ -140,7 +140,7 @@ public static partial class Game
     static bool ComputeSpectreEffectPlayable(SkillCatalog catalog, MonsterCatalog.Variety? variety, int effect)
     {
         if (catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
-            || BossKits.IsUnsafeGenericTarget(effect)
+            || BossKits.IsUnsafeGenericTarget(effect) || MonsterSkills.WaitsForCorpseConsume(catalog, effect)
             || (catalog.IsAura(effect) && !catalog.IsAttack(effect))
             || (variety is not null && BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
             || catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "RemoteMined"))

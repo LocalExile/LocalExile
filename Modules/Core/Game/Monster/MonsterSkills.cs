@@ -328,6 +328,35 @@ public static partial class MonsterSkills
     // The encounter variant shares the gem's corpse target type but explicitly waives the corpse cost.
     public static bool IsCorpseSkill(int effect) => effect != MercenaryGigaRaiseZombie && CorpseSkills.Contains(effect);
 
+    static bool HasFlag(SkillCatalog skills, int effect, uint stat)
+    {
+        foreach (var (key, value) in skills.EffectStats(effect, 1))
+            if (key == stat) return value != 0;
+        return false;
+    }
+
+    /// <summary>Whether the effect waits for a consumed corpse (cast_on_corpse_consume): no kit picks it.</summary>
+    public static bool WaitsForCorpseConsume(SkillCatalog skills, int effect) => HasFlag(skills, effect, Stat.CastOnCorpseConsume);
+
+    /// <summary>A skill cast when its user's corpse skill takes a corpse (cast_on_corpse_consume beside a
+    /// corpse_skill_has_triggers skill in the same variety: the Stationary Abyss Grub's brood, the Bestiary Kiweth
+    /// minion's geyser). It is no move of its own. Only summons are cast: the client draws nothing for a geyser cast
+    /// this way (real-client bench, 3.29.3c), so the Kiweth one would be unseen damage.</summary>
+    public static bool CastOnConsume(SkillCatalog skills, IReadOnlyList<int> effects, int effect) =>
+        WaitsForCorpseConsume(skills, effect)
+        && effects.Any(other => HasFlag(skills, other, Stat.CorpseSkillHasTriggers));
+
+    static async Task CastConsumeTriggers(Player player, uint id, SpawnedMonster m, (int X, int Y) at)
+    {
+        var skills = SkillsFor(player);
+        foreach (var entry in m.Kit)
+        {
+            if (!entry.ContinuationOnly || !HasFlag(skills, entry.Effect, Stat.CastOnCorpseConsume)) continue;
+            if (entry.Attack.Summon is { } summon && SummonReadyLocked(player, id, m, entry.Attack, AreaTime(player)))
+                await MonsterSummon(player, id, m, summon, at);
+        }
+    }
+
     const int MercenaryBodyswap = 8868, ExileCorpseWarp = 8874;
 
     static bool CanSwapToLivingTarget(int? effect) => effect is MercenaryBodyswap or ExileCorpseWarp;
@@ -1647,6 +1676,11 @@ public static partial class MonsterSkills
         }
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
+        if (a.Effect is int consumer && HasFlag(skills, consumer, Stat.CorpseSkillHasTriggers))
+        {
+            await CastConsumeTriggers(player, id, m, corpses[0].At);
+            if (player.Closed || m.Dead) return true;
+        }
         bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);
         MonsterAttack AttackForCorpse(uint corpseMaxLife) => hasCorpseLife && a.Effect is int eff
             ? a with
