@@ -210,8 +210,9 @@ public static partial class MapStrongboxes
             await AreaDelay(player, cast, stopping);
             if (Runner() is not { } runner || !Current()) return;
             await EndAction(runner, shown);
-            int hit = PlayersNear(runner, at, radius).Count();
-            await HitPlayers(runner, at, radius, DamageType.Physical, packet);
+            if (Runner() is not { } striker) return;
+            int hit = PlayersNear(striker, at, radius).Count();
+            await HitPlayers(striker, at, radius, DamageType.Physical, packet);
             Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {AreaLevel(player)}, radius {radius}, players hit {hit}");
             if (Runner() is { } waiter) await AreaDelay(waiter, 1, stopping);
         }
@@ -317,6 +318,9 @@ public static partial class MapStrongboxes
             await Delay(player, cast);
             if (Runner() is not { } runner) return;
             await EndAction(runner, shown);
+            // Every step below asks again after an await: the opener can die or leave during it.
+            if (Runner() is not { } ready) return;
+            runner = ready;
             switch (skill)
             {
                 case "ChestIceNova":
@@ -328,7 +332,8 @@ public static partial class MapStrongboxes
                     // The box's own explosion art: MiscAnimated StrongboxExplosion, its "animate" clip carrying
                     // NewStrongBoxExplode (the Unstable mod's hit had no visual at all before).
                     await FallingArt(runner, at, StrongboxExplodeAo, 1.2);
-                    await HitPlayers(runner, at, radius, DamageType.Fire, Hit("secondary"));
+                    if (Runner() is not { } struck) break;
+                    await HitPlayers(struck, at, radius, DamageType.Fire, Hit("secondary"));
                     break;
                 case "ChestFirestorm" or "ChestLightningStorm":
                 {
@@ -408,7 +413,8 @@ public static partial class MapStrongboxes
                 }
                 case "ChestCausticCloud":
                     await HitPlayers(runner, at, radius, DamageType.Chaos, Hit("spell"));
-                    AddZone(runner, area, new(at, radius, AreaTime(runner) + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
+                    if (Runner() is not { } cloud) break;
+                    AddZone(cloud, area, new(at, radius, AreaTime(cloud) + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
                         $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
                     break;
                 case "ChestVaalCausticArrow":
@@ -505,6 +511,8 @@ public static partial class MapStrongboxes
                             catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                             { Console.WriteLine($"[map-content] strongbox daemon {skill} vortex move on {current.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
                         }
+                        if (Runner() is not { } mover) break;
+                        current = mover;
                         double wait = deadline - AreaTime(current);
                         if (wait > 0) await Delay(current, wait);
                         if (!SourceLive()) break;
@@ -548,13 +556,13 @@ public static partial class MapStrongboxes
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
-                            await ExplodeCorpses(runner, at, radius, explosion.Damage);
+                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
                         }
                     }
                     finally { area.Gate.Release(); }
                     break;
                 case "ChestReviveAllWithOnslaught":
-                    await Revive(runner, area, box, radius);
+                    await Revive(Runner, area, box, radius);
                     break;
                 case "ChestSummonSandstormDaemon":
                     await Sandstorms(Runner, area, box, catalog, row, random, stopping);
@@ -625,7 +633,7 @@ public static partial class MapStrongboxes
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
             }
-            await Delay(runner, 1);
+            if (Runner() is { } waiter) await Delay(waiter, 1);
             // No normal-end RemoveDaemon: the finally retires the tracked body for both paths
             // (the standalone trap and the box), and both would send a removal for the same id.
         }
@@ -814,9 +822,11 @@ public static partial class MapStrongboxes
     /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).</summary>
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
     {
+        // Read once: the source can leave between two hits, and the others are still where they were.
+        var instance = source.Instance;
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
-            try { await HitPlayer(source.Instance, player, type, packet); }
+            try { await HitPlayer(instance, player, type, packet); }
             catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
             { Console.WriteLine($"[map-content] strongbox daemon hit on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
         }
@@ -919,19 +929,24 @@ public static partial class MapStrongboxes
         }
         if (corpses.Count == 0) return;
         Console.WriteLine($"[map-content] strongbox corpse explosion: {corpses.Count} corpse(s) within {radius} cells of ({at.X}, {at.Y})");
+        var instance = player.Instance;
         var world = player.Area;
         foreach (var (id, spot, remove) in corpses)
         {
-            if (remove) await RemoveEffect(player, world, id);
-            _ = ShowArt(player, spot, StrongboxExplodeAo, 1.5, playClip: true);
-            await HitPlayers(player, spot, radius, DamageType.Fire, damage);
+            // The sends and hits before this one can outlast the player: a peer still there carries on.
+            if (remove) await RemoveEffect(LiveAreaPlayer(player, instance), world, id);
+            if (LiveAreaPlayer(player, instance) is not { } viewer) continue;
+            _ = ShowArt(viewer, spot, StrongboxExplodeAo, 1.5, playClip: true);
+            await HitPlayers(viewer, spot, radius, DamageType.Fire, damage);
         }
     }
 
     /// <summary>The monsters that died near the box rise again with Onslaught (20% more attack, cast and movement speed),
     /// as the box's guards: its loot waits for them too.</summary>
-    static async Task Revive(Player player, Area area, Box box, int radius)
+    static async Task Revive(Func<Player?> runner, Area area, Box box, int radius)
     {
+        if (runner() is not { } player) return;
+        var instance = player.Instance;
         var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
             MonsterModSet Mods, (int X, int Y) At, bool Remove)>();
         double now = AreaTime(player);
@@ -953,7 +968,10 @@ public static partial class MapStrongboxes
         {
             foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
             {
+                // The opener can die or leave between two corpses; a revival after that would follow them.
+                if (runner() is null) break;
                 if (remove) await RemoveEffect(player, world, id);
+                if (runner() is null) break;
                 // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
                 uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught, bulk: true);
                 if (again != 0) risen.Add(again);
@@ -966,7 +984,7 @@ public static partial class MapStrongboxes
             if (area.Boxes is { } boxes && boxes[box.Index] is { Phase: 1 } current && current.Id == box.Id)
             {
                 lock (current.Guards) current.Guards.AddRange(risen);
-                Keep(player, area);
+                if (LiveAreaPlayer(player, instance) is { } keeper) Keep(keeper, area);
             }
         }
         finally { area.Gate.Release(); }
