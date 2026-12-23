@@ -1000,6 +1000,8 @@ Allflame runs scatter the five Offerings to the Brine King and the Altar of the 
 - While held, currency a holder's drop roll makes can turn rarer (10%, 20% empowered; none in Ruthless).
   The owner of the drop roll decides, not the recipient.
 - Their `BuffDefinitions` rows have `CancelOnDeath` 0: death and a checkpoint resurrection keep them.
-- Guesses: the free click, placement, weights, the Altar of the Deep's uniform pick, one roll per dropped stack,
-  and that leaving the area ends the Blessings.
+- The Altar of the Deep picks uniformly among the Blessings the clicker does not yet hold empowered, or among all
+  five when they hold them all so.
+- Guesses: the free click, placement, weights, the Altar of the Deep's uniform pick and its narrowing, one roll per
+  dropped stack, and that leaving the area ends the Blessings.
 - Not built: the wiki's "certain combinations" that also empower, and the mercenaries' Blessing rows.

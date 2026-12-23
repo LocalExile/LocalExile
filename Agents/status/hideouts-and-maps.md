@@ -789,9 +789,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
   In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
-  Blessings of the Deep from the five Offerings and the Altar of the Deep, which picks uniformly (a guess) among the
-  Blessings the clicker does not yet hold empowered, or among all five when it holds them all so (none of it checked in
-  the client, [league encounters](../docs/game/league-encounters.md)).
+  Blessings of the Deep from the five Offerings and the Altar of the Deep (none of it checked in the client,
+  [league encounters](../docs/game/league-encounters.md)).
   Verified live (3.29.3d, 2026-11-19): a Chart's six lanterns, its collapse and ride up, a Voyage's Bathysphere called
   from a capsule and its three-stage descent, the haul on the deck and in the inventory on The Sovereign after a relog,
   the corpses without a GEAL error.
