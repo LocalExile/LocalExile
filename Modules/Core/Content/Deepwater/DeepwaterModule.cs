@@ -166,7 +166,7 @@ public sealed partial class DeepwaterModule : IModule
             _hubOwners.Clear();
             _light.Clear();
             DeepwaterBuffs.ClearCache();
-            DeepwaterAltars.ClearCache();
+            DeepwaterAltars.ClearCache(module);
             DeepwaterLanterns.ClearCache();
             DeepwaterClientCalls.Log = static _ => { };
         }));

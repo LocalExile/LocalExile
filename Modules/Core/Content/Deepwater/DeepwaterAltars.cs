@@ -111,18 +111,56 @@ internal static class DeepwaterAltars
     }
 
     static readonly ConditionalWeakTable<Player, Held> Holders = new();
-    // The Blessings on their way through a same-instance reload, which comes back as a new Player: by character, with
-    // the Player and the instance it left. The character's next entry anywhere takes them out.
-    static readonly ConcurrentDictionary<string, (Held Held, Player From, InstanceState Instance)> Reloading =
+    // Every player on its way through a same-instance reload, which comes back as a new Player: by character, with the
+    // Blessings it holds (maybe none yet: an altar used meanwhile adds to them), the Player and the instance it left,
+    // and when. The character's next entry anywhere takes them out; a client that never comes back is dropped by Prune.
+    static readonly ConcurrentDictionary<string, (Held Held, Player From, InstanceState Instance, long Since)> Reloading =
         new(StringComparer.OrdinalIgnoreCase);
+    // G: a reload takes seconds. Too short, a slow loader loses its Blessings; too long, the closed connection's Player
+    // and instance only stay in memory that much longer.
+    const long ReloadKeptMs = 10 * 60_000;
+    static long _nextPrune;
     // Players holding a Blessing: the per-stat-build and per-tick hooks return at once while none does.
     static int _holders;
 
-    internal static void ClearCache()
+    /// <summary>The module unloads: the Blessings end, with their icons and stats.</summary>
+    internal static void ClearCache(IModuleContext module)
     {
+        foreach (var (player, held) in Holders.ToList())
+        {
+            var ended = Take(held);
+            Holders.Remove(player);
+            if (ended.Count == 0 || player.Closed || player.LeavingArea) continue;
+            // The unload runs off the area's thread.
+            var area = player.Instance.World.Area;
+            void End(GameArea world) => _ = EndUnloaded(module, player, ended);
+            if (area.Driven && !area.Owned) area.Defer(End);
+            else End(area);
+        }
         Holders.Clear();
         Reloading.Clear();
         Volatile.Write(ref _holders, 0);
+    }
+
+    static async Task EndUnloaded(IModuleContext module, Player player, List<ushort> ended)
+    {
+        try
+        {
+            if (player.Closed || player.LeavingArea) return;
+            Changed(player);
+            foreach (ushort buff in ended)
+                await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (module unload)");
+            await DeepwaterBuffs.SendStats(player, "module unload");
+        }
+        catch (Exception e) { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }
+    }
+
+    static void Prune(long now)
+    {
+        Volatile.Write(ref _nextPrune, now + 60_000);
+        foreach (var entry in Reloading)
+            if (entry.Value.From.Closed && now - entry.Value.Since >= ReloadKeptMs && Reloading.TryRemove(entry))
+                Take(entry.Value.Held);
     }
 
     /// <summary>The strength a Blessing goes to from <paramref name="level"/> (0 none, 1 plain, 2 empowered), or the same
@@ -134,13 +172,45 @@ internal static class DeepwaterAltars
     {
         int i = type == AltarOfTheDeep ? AreaRng(player).Next(Offerings.Length) : IndexOf(type);
         if (i < 0) return;
-        foreach (var member in DeepwaterLoot.Members(player).ToList())
-            await Grant(module, member, i);
+        var members = DeepwaterLoot.Members(player).ToList();
+        // Members still loading their reload are in the area too. Before any await, so none arrives in between.
+        var present = members.Select(CharacterName).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (name, carried) in Reloading)
+            if (carried.Instance == player.Instance && (carried.From.LeavingArea || carried.From.Closed) && !present.Contains(name))
+                Join(carried.Held, carried.From, i);
+        foreach (var member in members)
+            try { await Grant(module, member, i); }
+            catch (Exception e) { module.Log($"{CharacterName(member)}: {Offerings[i].Buff} not sent: {e.Message}"); }
+    }
+
+    /// <summary>A Blessing for a player between two connections: Restore sends it.</summary>
+    static void Join(Held held, Player from, int i)
+    {
+        bool hardMode = LeagueFor(from).HardMode;
+        if (from.PlayerLife == 0 || Find(i, hardMode) is null) return;
+        lock (held) Raise(held, i, hardMode);
+    }
+
+    /// <summary>One step up, under the lock on <paramref name="held"/>; false when it is already empowered.</summary>
+    static bool Raise(Held held, int i, bool hardMode)
+    {
+        byte level = Next(held.Level[i]);
+        if (level == held.Level[i]) return false;
+        if (held.Level.All(l => l == 0)) Interlocked.Increment(ref _holders);
+        held.HardMode = hardMode;
+        held.Level[i] = level;
+        return true;
     }
 
     static async Task Grant(IModuleContext module, Player player, int i)
     {
-        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        if (player.Closed || player.LeavingArea)
+        {
+            // It began its reload while an earlier member was sent.
+            if (Reloading.TryGetValue(CharacterName(player), out var gone) && gone.From == player) Join(gone.Held, player, i);
+            return;
+        }
+        if (player.PlayerLife == 0) return;
         bool hardMode = LeagueFor(player).HardMode;
         if (Find(i, hardMode) is not { } offering) return;
         // Still arriving from a reload: the Blessing joins the carried ones, and Restore sends them.
@@ -150,11 +220,8 @@ internal static class DeepwaterAltars
         byte level;
         lock (held)
         {
-            level = Next(held.Level[i]);
-            if (level == held.Level[i]) return;
-            if (held.Level.All(l => l == 0)) Interlocked.Increment(ref _holders);
-            held.HardMode = hardMode;
-            held.Level[i] = level;
+            if (!Raise(held, i, hardMode)) return;
+            level = held.Level[i];
             old = held.Instance[i];
             if (arriving is null) held.Instance[i] = buff = NewBuff(player);
         }
@@ -196,8 +263,11 @@ internal static class DeepwaterAltars
     /// connection. The old one keeps them too, in case the reload is refused.</summary>
     public static void Carry(Player player)
     {
-        if (Volatile.Read(ref _holders) == 0 || player.Instance is not { } instance || !Holders.TryGetValue(player, out var held)) return;
-        Reloading[CharacterName(player)] = (held, player, instance);
+        if (player.Instance is not { } instance) return;
+        long now = Environment.TickCount64;
+        Prune(now);
+        // The same object in both: a refused reload goes on holding what was added meanwhile.
+        Reloading[CharacterName(player)] = (Holders.GetValue(player, _ => new()), player, instance, now);
     }
 
     /// <summary>The player entered the area: the Blessings carried through its reload, with their icons and stats.</summary>
@@ -234,6 +304,8 @@ internal static class DeepwaterAltars
     /// <summary>Each tick: at life 0 the Blessings end (G).</summary>
     public static async Task Tick(IModuleContext module, Player player)
     {
+        long now = Environment.TickCount64;
+        if (now >= Volatile.Read(ref _nextPrune)) Prune(now);
         if (Volatile.Read(ref _holders) == 0 || player.PlayerLife != 0 || player.Closed || player.LeavingArea
             || !Holders.TryGetValue(player, out var held)) return;
         var ended = Take(held);
@@ -269,8 +341,8 @@ internal static class DeepwaterAltars
     /// <summary>The player left the area: its Blessings went with it.</summary>
     public static void Forget(Player player)
     {
-        if (Volatile.Read(ref _holders) == 0) return;
         if (Reloading.TryRemove(CharacterName(player), out var carried)) Take(carried.Held);
+        if (Volatile.Read(ref _holders) == 0) return;
         if (!Holders.TryGetValue(player, out var held)) return;
         Take(held);
         Holders.Remove(player);

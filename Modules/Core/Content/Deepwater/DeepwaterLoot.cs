@@ -1194,7 +1194,9 @@ internal static class DeepwaterLoot
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
             if (id == 0) continue;
-            placed.Add((id, ground, $"{label} drops {drops[i].Type.Name} ×{drops[i].Item.StackSize}"));
+            // The add may have turned a currency drop into another (GroundItemPreparing).
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name;
+            placed.Add((id, ground, $"{label} drops {name} ×{ground.Item.StackSize}"));
         }
         await global::Game.PresentDrops(player, placed, delaySeconds, staggerSeconds);
     }
