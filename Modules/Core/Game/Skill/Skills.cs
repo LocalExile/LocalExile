@@ -1002,6 +1002,85 @@ public static partial class Game
         public readonly SupportedGem? Supported = supported;
     }
 
+    static TotemDefences PreviewTotemDefences(Player player, double now) => HasAnyDefensiveSharedAura(player)
+        ? TotemDefensiveAuras(player, player.Walk.Position(now), now) : default;
+
+    // Poll both inputs in one peer scan. Shield is capped at int.MaxValue (31 bits), leaving
+    // 33 bits for the difference of two signed resistance values, including negative margins.
+    static long TotemPreviewKey(TotemDefences defences) =>
+        (TotemFireMargin(defences) << 31) | defences.MaxEnergyShield;
+
+    // These burns only need the damage restrictions from TotemCasterStats. Enumerating the
+    // character here would make every stat a dependency of the gem, even on a cache hit.
+    static SkillStatMap FireDotProxy(IReadOnlyDictionary<uint, int> owner)
+    {
+        var proxy = owner is TrackedStatMap tracked ? tracked.Overlay() : new SkillStatMap(owner);
+        proxy[Stat.KeystoneAncestralBond] = 0;
+        proxy[Stat.DealNoDamageYourself] = 0;
+        return proxy;
+    }
+
+    // The skill popup reads the per-minute burn separately from the hit. Scorching Ray shows one stage.
+    static void AddFireDotDisplay(Player player, ushort id, SupportedGem gem, string? effect,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
+    {
+        if (!IsScorchingRay(effect) && !IsRighteousFireEffect(effect) && effect is not ("FireTrap" or "FireTrapAltX")) return;
+        bool totem = own.GetValueOrDefault(Stat.IsTotem) != 0;
+        double now = AreaTime(player);
+        uint key = Stat.IntermediaryFireSkillDotAreaDamageToDealPerMinute;
+        double dps;
+        if (IsScorchingRay(effect))
+        {
+            key = Stat.IntermediaryFireSkillDotDamageToDealPerMinute;
+            if (totem)
+            {
+                var proxy = FireDotProxy(caster);
+                var merged = new SkillStatMap(proxy);
+                MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
+                dps = TotemScorchingRayDps(player, own, proxy, merged, 1, 1, now);
+            }
+            else
+                dps = ScorchingRayDps(caster, own, stats, duration: 1, elapsed: 0, pact: 1)
+                    * ScorchingRaySupportFactor(player, now, caster, own, stats);
+        }
+        else if (totem && IsRighteousFireEffect(effect))
+        {
+            if (!IsRighteousFireTotem(effect) || TotemVariety(player, gem.Effect, own) is not { } variety) return;
+            // Before placement, evaluate defensive auras at the caster's position.
+            var at = player.Walk.Position(now);
+            var defences = PreviewTotemDefences(player, now);
+            var supported = SupportedStats(player, id);
+            var placement = TotemPlacementStats(player, gem.Effect, gem.Level, variety, at, own, supported, defences);
+            if (supported.GetValueOrDefault(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+                SkillDynamic.Record(SkillDynamicKey.TotemShieldAndFire, TotemPreviewKey(defences));
+            else
+                SkillDynamic.Record(SkillDynamicKey.TotemShield, defences.MaxEnergyShield);
+            var proxy = FireDotProxy(caster);
+            proxy[Stat.DamagePlusPct] = RighteousFireTotemIncrease(proxy);
+            dps = RighteousFireTotemDamage(proxy, own, placement.Life, defences.MaxEnergyShield, 1).DamagePerSecond;
+        }
+        else if (IsRighteousFireEffect(effect))
+        {
+            var rates = RighteousFireDamageRates(stats, effect == "RighteousFireAltX");
+            double basis = ((double)stats.GetValueOrDefault(Stat.MaximumLife) * rates.Life
+                + (double)stats.GetValueOrDefault(Stat.MaximumEnergyShield) * rates.Shield
+                + (double)stats.GetValueOrDefault(Stat.MaximumMana) * rates.Mana) / 6000d;
+            double scaled = RighteousFireEnemyDps(player, basis, caster, own) * FireDotSupportFactor(player, now, own);
+            dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, scaled, 1)).DamagePerSecond;
+        }
+        else
+        {
+            if (!HasPlacedBurn(own)) return;
+            var proxy = FireDotProxy(caster);
+            double skitterMore = Math.Max(0, 1 + proxy.GetValueOrDefault(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
+            bool mine = PlacedKind(gem).Mine;
+            double more = HazardBeltMore(player, mine, own, proxy, now, preview: true);
+            dps = PlacedBurnDamage(player, own, proxy, proxy, mine, fireTrap: true,
+                skitterMore, more, now).DamagePerSecond;
+        }
+        if (dps > 0) stats[key] = (int)Math.Min(int.MaxValue, Math.Round(dps * 60));
+    }
+
     static GrantedSkill? BuildGemSkill(Player player, GemSkillInfo gemInfo,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> basePlayerStats,
         IReadOnlyDictionary<uint, int> characterInputs, PanelSourceSnapshot panelSources, bool freeManaFromRecovery,
@@ -1023,6 +1102,7 @@ public static partial class Game
         var stats = new SkillStatMap(basePlayerStats, tracker);
         MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
             LightningCostShock(player, costScope, playerStats, own));
+        AddFireDotDisplay(player, id, supported, skills.EffectId(effect), characterInputs, own, stats);
         // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
         // read off_hand_total_base_weapon_attack_duration_ms 0, and Shield Charge's end-of-charge attack never finished
         // (Frida 2026-11-01, 11-skills.md "Shield Charge"). Its base time is the gem's own AttackTime.
