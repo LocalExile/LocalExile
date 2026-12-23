@@ -1230,10 +1230,13 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
 
     public byte[] Blob() => Blob(default);
 
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false) => Blob(magicProperties, allowCurrency, false);
+
     /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present. <paramref name="disabled"/>
     /// sets the AreaTransition flags' bit 4 (+0xb5): the client keeps the model but drops the label and the click
     /// (0x14166eaa0 turns the Targetable component off) and draws no map icon for it (0x142191200).</summary>
-    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false, bool disabled = false)
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency, bool disabled)
     {
         var w = new BlobWriter();
         w.U8(Wake ? (byte)0x02 : (byte)0); // object flags (0x02 wakes on create)
