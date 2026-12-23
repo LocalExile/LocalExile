@@ -72,7 +72,8 @@ public static partial class Game
                 cast.Next = now + catalog.CooldownMs(effect, catalog.MaxLevelAt(effect, monster.Level)) / 1000d;
                 (state.Area, state.NextAllowed) = (area, time + ThornedVinesGlobalCooldown);
                 uint source = id;
-                SendAfter(peer, 0, () => BindThornedVines(peer, area, source, vines, slow, chaos));
+                // Not under the runner's output guard: the vines stay on this player when the runner leaves.
+                StagedAttack.After(peer, 0, () => BindThornedVines(peer, area, source, vines, slow, chaos));
             }
         }
     }
@@ -87,6 +88,12 @@ public static partial class Game
         if (state.Held) return;
         state.Held = true;
         var holder = new object();
+        bool released = false;
+        // A module reload drops the area's timers, so the finally below never runs: the icon is taken off here.
+        using var unload = new StagedAttack(area, world =>
+        {
+            if (!released) world.Buffs.ClearRow(player.Id, ThornedVinesBuffRow);
+        });
         try
         {
             int shown = 0;
@@ -110,6 +117,7 @@ public static partial class Game
         }
         finally
         {
+            released = true;
             state.Held = false;
             await ReleasePlayerDebuff(player, holder);
         }
