@@ -513,9 +513,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (full-stack conversion and full-orb upgrades), all four Harbinger scarabs, and composed Atlas/Idol map stats.
   Under a Massive Shrine the encounter still uses 10,000 points. One wave death left 9,802 points,
   displayed as 15,684 of 16,000 life and restored to 9,802 of 10,000 when the aura ended on 3.29.3d.
-  Not yet: the sky beam, flameblast and upheaval land once instead of as their trigger cascade, the ball lightning
-  hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
-  assembly.
+  Not yet: the flameblast lands once instead of as its trigger cascade, the ball lightning hits once instead of
+  zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece assembly.
 
 - Map owners can collect and deploy a [buried Sentinel](../docs/game/league-encounters.md#buried-sentinels).
 - Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,

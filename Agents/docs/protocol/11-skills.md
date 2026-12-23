@@ -983,6 +983,11 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   path reads the virtual base when the action starts. (The King crash first put down to this, `0xc0000005` at
   `0x19e37bf`, is `GeometryChannelBase::StartChannelling` reading a missing GeometryChannel row:
   [king-in-the-mists](../game/king-in-the-mists.md).)
+- **Harbinger trigger cascades** (Storm Call, Upheaval).
+  The actor's `0x1ab` aims at its target, and each spike, the first included, is a triggered `0x1ce` with its cell.
+  When the `0x1ab` is not sent, the skill lands once, as without a cascade.
+  The 3.29.3c client executes the repeats but draws no Upheaval line of its own (it reads a spike count of 0).
+  The King casts the first skill of its list that is off cooldown, so Upheaval and flameblast seldom come up.
 - **AI** (`StartMonsterAi`, `MonsterAiCadence`): decisions run at 50 ms intervals of elapsed game time.
   A late wake runs one decision and schedules the next from the current time; it never replays missed steps.
   Pause freezes game time, and disabled AI or a dead player does not accumulate work to replay afterward.
