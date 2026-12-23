@@ -27,6 +27,10 @@ public static partial class Game
             // An NPC no room line places takes another object's place (Quests.NpcRule.AtObject: Dialla on the tower top).
             string where = QuestsOf(player).Npcs(area).FirstOrDefault(r => r.NpcType == type && r.AtObject is not null)?.AtObject ?? type;
             var at = placed.Of(where);
+            // Or a named room point of the generated level (AtObject "mapboss": where the area's boss stands).
+            if (at.Count == 0 && where != type && player.Layout.Level?.Records is { Count: > 0 } records)
+                at = [.. AreaPopulation.LayoutRoomPoints(records).MonsterPoints.Where(p => p.Name == where)
+                    .Select(p => new GlyphQuest.Placement(where, "", p.X, p.Y, p.Angle, null, 0))];
             if (at.Count == 0)
             {
                 if (QuestsOf(player).Npcs(area).Any(r => r.NpcType == type)) Console.WriteLine($"[gateway] {player.Connection.Remote} {type}: no room places {(where == type ? "it" : where)}");

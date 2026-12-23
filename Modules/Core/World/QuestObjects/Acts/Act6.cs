@@ -122,7 +122,9 @@ sealed class Act6 : Act
                 new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
                 On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
-                On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.NessaBrineKing, "a6q1-Congratulated", stayAfterReward: true),
+                // Nessa's marker (no model, no dialogue: the mermaid is drawn on the king's own model) stands at the king's
+                // room point from the start and stays there after the kill.
+                On.Npc(BrineKingsReef, Act6Npcs.NessaBrineKing, goneWith: null, atObject: "mapboss"),
             },
             // a6q2 "Essence of Umbra": Shavronne the Returned and Reassembled Brutus in her tower (boss1.arm
             // mapboss1/mapboss2); both must fall for KilledBoss (the gate of Prisoner's Gate and the forests). Sin harvests
