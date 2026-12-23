@@ -72,7 +72,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Sentinel's shield modifier doubles hits from compatible triggered socketed skills. Triple damage takes precedence.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
-  The repeat damage bonus of Lightning Strike and Molten Strike projectiles applies when their hit is resolved on a target.
+  The repeat damage bonus of Lightning Strike and Molten Strike projectiles applies when their hit
+  is resolved on a target.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
   The mirage approaches its target and repeats the attack under the shared trigger cooldown. Its own
   position anchors knockback and returning projectiles. Double Strike, the slam waves, the Boneshatter
