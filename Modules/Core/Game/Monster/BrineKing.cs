@@ -448,7 +448,8 @@ public static class BrineKing
                     if (middleId != 0) await All(middleId, [], remove: true);
                     if (rushRing != 0) await All(rushRing, [], remove: true);
                     await ClearHits();
-                    foreach (var participant in players) await TideAt(participant, false, 0);
+                    // A closed or leaving player's tide is Leaving's to drop (a closed connection cannot take the stat snapshot).
+                    foreach (var participant in players.Where(p => !p.Closed && !p.LeavingArea).ToArray()) await TideAt(participant, false, 0);
                     await ArenaGateChanged(runner, "Brine King slain: arena pad open");
                 }
                 await Expire(now);
@@ -895,11 +896,11 @@ public static class BrineKing
                 await SendWorldCreate(runner, waveId, () => InstanceEntities.CreateObject(waveId, InstanceEntities.ObjectTypeHash(Wave),
                     new QuestObject(center.X, center.Y, ["Positioned", "BaseEvents", "Animated", "Transitionable"], TransitionState: waveState).Blob()),
                     $"[Brine King] tidal wall {waveState} at {center}", wake: true, awaitBirth: false);
-                foreach (var peer in players)
+                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
                     RegisterWaveObject(peer);
-                    // Leaving (DropViewer) runs on the leaving player's own task, outside the fight's Gate.
-                    lock (bound) waveViews.Add(peer);
+                    // Leaving (DropViewer) runs on the leaving player's own task, outside the fight's Gate: ask again under the lock.
+                    lock (bound) if (!peer.Closed && !peer.LeavingArea) waveViews.Add(peer);
                 }
             }
             else await All(waveId, InstanceEntities.TransitionableUpdate(waveId, 3, state));
