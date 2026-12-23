@@ -1012,6 +1012,14 @@ public static partial class Game
     // and carry the righteous_fire_aura buff (row 13). It ends at death or on leaving the area; casting it again does nothing.
     public static bool IsRighteousFire(int effect) => IsRighteousFireEffect(Skills.EffectId(effect));
 
+    static (int Life, int Shield, int Mana) RighteousFireDamageRates(IReadOnlyDictionary<uint, int> stats, bool scalesWithMana)
+    {
+        int fallback = scalesWithMana ? 0 : 4200;
+        return (stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, fallback),
+            stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, fallback),
+            stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute));
+    }
+
     static bool IsRighteousFireEffect(string? effect) => effect is "RighteousFire" or "RighteousFireAltX";
 
     static bool RighteousFireRequiresMana(Player player, int effect) =>
@@ -1305,8 +1313,9 @@ public static partial class Game
                 at = player.Walk.Position(AreaTime(player));
                 area = player.Instance;
                 bool scalesWithMana = SkillsFor(player).EffectId(supported.Effect) == "RighteousFireAltX";
+                var rates = RighteousFireDamageRates(stats, scalesWithMana);
                 state = new RighteousFireState(buff, aura, skillId,
-                    DamagePctPerMinute: Get(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, scalesWithMana ? 0 : 4200),
+                    DamagePctPerMinute: rates.Life,
                     BurnPctPerMinute: Get(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, scalesWithMana ? 0 : 5400))
                 {
                     Ring = ring,
@@ -1318,9 +1327,9 @@ public static partial class Game
                     CastSpeedMore = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal),
                     AuraVisual = auraVisual,
                     EnergyShieldBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, scalesWithMana ? 0 : 4200),
-                    EnergyShieldDamagePctPerMinute = Get(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, scalesWithMana ? 0 : 4200),
+                    EnergyShieldDamagePctPerMinute = rates.Shield,
                     ManaBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumManaTakenPerMinute, 0),
-                    ManaDamagePctPerMinute = Get(Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute, 0),
+                    ManaDamagePctPerMinute = rates.Mana,
                     SourceLifetime = lifetime,
                     Instance = player.Instance,
                 };
@@ -2650,9 +2659,9 @@ public static partial class Game
             + player.Pools.Mana * (double)mana) / 6000d;
     }
 
-    static double RighteousFireEnemyDps(Player player, RighteousFireState rf,
+    static double RighteousFireEnemyDps(Player player, double basis,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own) =>
-        ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own)
+        ScaleRighteousFireDps(basis, playerStats, own)
             * Slayer.DamageMore(playerStats.GetValueOrDefault, uniqueTarget: false)
             * UnboundAvatarElementalMore(player, playerStats);
 
@@ -2698,7 +2707,7 @@ public static partial class Game
             var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
             var supported = CurrentRighteousFireSkillLocked(player, rf);
             double perSecond = supported is { } gem
-                ? RighteousFireEnemyDps(player, rf, stats, gem.Stats)
+                ? RighteousFireEnemyDps(player, RighteousFireBaseDps(player, rf, gem.Stats, self: false), stats, gem.Stats)
                     * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds, consume)
                 : 0;
             return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)),
