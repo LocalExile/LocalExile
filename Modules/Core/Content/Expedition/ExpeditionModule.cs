@@ -70,7 +70,13 @@ public sealed class ExpeditionModule : IModule
             0xb4e7 => KaruiShores,
             _ => null,
         };
-        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        if (town is null) return [];
+        var placements = town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        // Gate campaign town Expedition NPCs on their HideoutNPCs.dat met/unlock LQF (1092..1095) so un-met leaders do not
+        // appear prematurely before encountering them in the field. Keep Karui Shores populated for endgame convenience.
+        if (player.Layout.Hash == 0xb4e7) return placements;
+        var lqfs = player.Character.LeagueQuestFlagsSnapshot();
+        return [.. placements.Where(p => HideoutUnlockCatalog.HideoutNpcByRegularId(p.Id)?.LeagueFlag is not int req || lqfs.Contains(req))];
     }
 
     sealed class HideoutState { public uint Locker; }

@@ -387,13 +387,7 @@ public sealed class ExpeditionEncounter : IDisposable
     }
 
     /// <summary>Game_LEAGUE_CHANCES=Expedition=100: a test's chance, as LeagueChances.Count reads it for the rolled rows.</summary>
-    static int? ForcedChance()
-    {
-        foreach (var entry in (Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES") ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Expedition", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    static int? ForcedChance() => LeagueChances.Forced("Expedition");
 
     /// <summary>The faction the instance's ExpeditionPlugin state names, or −1 when the area is played without one.</summary>
     static int DeclaredFaction(Player player) =>

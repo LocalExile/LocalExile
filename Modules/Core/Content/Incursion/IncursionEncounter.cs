@@ -50,8 +50,44 @@ public sealed class IncursionEncounter
     [
         MissionReceivedFlag, MissionProgressedFlag, MissionCompleteFlag, MissionFailedFlag,
     ];
-    /// <summary>Where the character's temple plan is saved (<c>IPlayerWorld.CharacterData</c>).</summary>
+    /// <summary>Where the league's temple plan is saved (<c>IPlayerWorld.AccountData</c>, falling back to legacy <c>CharacterData</c>).</summary>
     public const string TempleKey = "Incursion.temple.v1";
+
+    public static string? ReadTemplePlan(Player player)
+    {
+        var world = WorldOf(player);
+        return world.AccountData.Get(TempleKey) ?? ReadBestLegacyTemplePlan(CharacterName(player), player.Character.League);
+    }
+
+    public static string? ReadTemplePlanForOwner(string ownerCharacter, string? league)
+    {
+        string? resolvedLeague = league;
+        if (Saves.IsOpen && CharacterSaves.AccountOf(ownerCharacter) is { Length: > 0 } account)
+        {
+            if (CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague)
+                resolvedLeague = ownerLeague;
+            if (resolvedLeague is { Length: > 0 }
+                && AccountStash.For(AccountStash.Key(account, resolvedLeague), global::Game.ItemsForLeague(resolvedLeague)).ModuleData(TempleKey) is { } accPlan)
+                return accPlan;
+        }
+        return ReadBestLegacyTemplePlan(ownerCharacter, resolvedLeague);
+    }
+
+    /// <summary>Returns the highest-progress legacy per-character temple plan across all characters on the same
+    /// account and league (null when saves are closed).</summary>
+    internal static string? ReadBestLegacyTemplePlan(string ownerCharacter, string? league)
+    {
+        if (!Saves.IsOpen) return null;
+        string? bestJson = CharacterSaves.ModuleData(ownerCharacter, TempleKey);
+        int bestDone = IncursionTemple.FromJson(bestJson)?.Done ?? -1;
+        foreach (string chName in global::Game.SameLeagueAccountCharacters(ownerCharacter, league))
+        {
+            if (CharacterSaves.ModuleData(chName, TempleKey) is not { } json) continue;
+            int done = IncursionTemple.FromJson(json)?.Done ?? -1;
+            if (done > bestDone) { bestDone = done; bestJson = json; }
+        }
+        return bestJson;
+    }
     const string FleshMerchant = "Metadata/Monsters/VaalWraith/VaalWraithChampionTreasurer";
     const string PassageStone = "Metadata/Items/Incursion/IncursionKey";
 
@@ -257,13 +293,7 @@ public sealed class IncursionEncounter
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Incursion row, as <see cref="LeagueChances"/> reads it for
     /// the rows it rolls.</summary>
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Incursion", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Incursion");
 
     /// <summary>The roll for an instance, pure in its area's stats and its population seed
     /// (<see cref="AreaPopulation.PopulationSeed"/>), so the entry can tell before the monsters are placed; the draws go on
@@ -304,7 +334,7 @@ public sealed class IncursionEncounter
 
         int level = request.Map is { Area.Level: > 0 } map ? Math.Clamp(map.Area.Level, 1, 100) : ServerLevels.AreaLevel(areaId);
         string templeOwner = request.Map?.Owner ?? request.Character;
-        var saved = CharacterSaves.ModuleData(templeOwner, TempleKey);
+        var saved = ReadTemplePlanForOwner(templeOwner, request.League);
         var temple = saved is null ? IncursionTemple.Create(templeOwner, level) : IncursionTemple.FromJson(saved);
         if (temple is null) return null;
 
@@ -401,7 +431,7 @@ public sealed class IncursionEncounter
             if (!RolledFor(player, area.Seed, out rng)) return Task.CompletedTask;
             var owner = MapOwnerOf(player) ?? CharacterName(player);
             maxSpots = SpotCount(MapDevices.IsMapArea(layout.Hash) ? AreaLeagueStats(player) : null,
-                IncursionTemple.FromJson(CharacterSaves.ModuleData(owner, TempleKey))?.Done ?? 0);
+                IncursionTemple.FromJson(ReadTemplePlanForOwner(owner, player.Character.League))?.Done ?? 0);
             if (maxSpots == 0) return Task.CompletedTask;
         }
         var taken = area.Taken.ToList();
@@ -930,15 +960,21 @@ public sealed class IncursionEncounter
         lock (live.Inside) live.Inside.Clear();
     }
 
-    /// <summary>Save the character's first plan once. A malformed save must never be overwritten by viewing it.</summary>
+    /// <summary>Save the league's first plan once (migrating any legacy CharacterData plan). A malformed save must never be overwritten by viewing it.</summary>
     static async Task<string?> PlanFor(Player player, int level)
     {
-        var saves = WorldOf(player).CharacterData;
+        var world = WorldOf(player);
+        var saves = world.AccountData;
         if (saves.Get(TempleKey) is { } saved) return saved;
+        if (ReadBestLegacyTemplePlan(CharacterName(player), player.Character.League) is { } legacy)
+        {
+            if (saves.Change(TempleKey, old => old is null ? legacy : null)) return legacy;
+            if (saves.Get(TempleKey) is { } racedLegacy) return racedLegacy;
+        }
         var plan = IncursionTemple.Create(CharacterName(player), level)?.ToJson();
         if (plan is not null && saves.Change(TempleKey, old => old is null ? plan : null)) return plan;
         if (saves.Get(TempleKey) is { } raced) return raced;
-        await PlayerOf(player).Tell("Incursion: the temple plan could not be saved for this character.");
+        await PlayerOf(player).Tell("Incursion: the temple plan could not be saved for this league.");
         return null;
     }
 
@@ -1350,10 +1386,12 @@ public sealed class IncursionEncounter
         var killed = run.KilledArchitects;
         ApplyRoom(owner, run, temple, pick, killed, run.Used);
         string updated = temple.ToJson();
-        var saves = WorldOf(owner).CharacterData;
-        if (!saves.Change(TempleKey, old => old == live.InitialPlan ? updated : null))
+        // Snapshot best legacy CharacterData plan BEFORE entering AccountData.Change (avoids nested SQLite read under stash lock).
+        string? ownerLegacy = ReadBestLegacyTemplePlan(CharacterName(owner), owner.Character.League);
+        var saves = WorldOf(owner).AccountData;
+        if (!saves.Change(TempleKey, old => (old ?? ownerLegacy) == live.InitialPlan ? updated : null))
         {
-            live.Temple = IncursionTemple.FromJson(saves.Get(TempleKey)) ?? temple;
+            live.Temple = IncursionTemple.FromJson(saves.Get(TempleKey) ?? ownerLegacy) ?? temple;
             await Abandon(player, live);
             await PlayerOf(owner).Tell("Incursion: your temple changed during the encounter. Your current plan was kept.");
             return;
@@ -1461,7 +1499,7 @@ public sealed class IncursionEncounter
 
     static bool OwnsMap(Player player) => MapOwnerOf(player) is not { } owner || owner == CharacterName(player);
     static bool CanStart(Player player) => OwnsMap(player) && player.PlayerLife > 0
-        && (WorldOf(player).CharacterData.Get(TempleKey) is not { } saved || IncursionTemple.FromJson(saved) is { IsOpen: false });
+        && (ReadTemplePlan(player) is not { } saved || IncursionTemple.FromJson(saved) is { IsOpen: false });
 
     // Isolate only the publication. A failed quest save must still propagate to the caller.
     static async Task SetEncounterFlag(Player player, string flag, bool on = true)
@@ -1477,8 +1515,10 @@ public sealed class IncursionEncounter
 
     internal static async Task SyncTempleFlags(Player player, bool standing, bool finished = false, bool started = false)
     {
-        bool ready = IncursionTemple.FromJson(WorldOf(player).CharacterData.Get(TempleKey)) is { IsOpen: true };
-        bool owner = ready || ((standing || finished) && OwnsMap(player));
+        var temple = IncursionTemple.FromJson(ReadTemplePlan(player));
+        bool ready = temple is { IsOpen: true };
+        bool inOwnHideoutWithPlan = OwnHideout(player) && temple is not null;
+        bool owner = ready || ((standing || finished || inOwnHideoutWithPlan) && OwnsMap(player));
         bool viewOnly = finished && owner && !ready;
         bool opened = started && owner && !ready;
         if (ClientHasQuestFlag(player, StartedFlag) != opened) await SetEncounterFlag(player, StartedFlag, opened);

@@ -30,8 +30,8 @@ public static partial class Game
     public static byte[] UsedCurrencyBits(Player player)
     {
         var bits = new byte[9];
-        if (player.Character.Account is { } account)
-            foreach (int bit in ParseUsedCurrencies(AccountStash.For(account, ItemsFor(player)).ModuleData(UsedCurrenciesKey)))
+        if (Saves.IsOpen && player.Character.Account is { } account)
+            foreach (int bit in ParseUsedCurrencies(AccountStash.For(account, Items ?? ItemsFor(player)).ModuleData(UsedCurrenciesKey)))
                 bits[bit >> 3] |= (byte)(1 << (bit & 7));
         if (Volatile.Read(ref _usedCurrencyBitsHook) is { } hook)
         {
@@ -44,13 +44,15 @@ public static partial class Game
         return bits;
     }
 
-    /// <summary>S→C 0x2bc of the account's used-currency bits; nothing when none is set (the creation blob's zeros stand).</summary>
+    /// <summary>S→C 0x2bc of the player's merged +0x1e8 bitset (hideout unlocks + used currencies); nothing when no
+    /// used-currency bit is set (the creation blob already carries the hideout unlocks).</summary>
     public static Task SendUsedCurrencies(Player player)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
-        var bits = UsedCurrencyBits(player);
-        if (bits.All(b => b == 0)) return Task.CompletedTask;
-        return SendOwnWorldRecord(player, PlayerUsedCurrencyUpdate(player.Id, bits), "0x02bc player used currencies");
+        var used = UsedCurrencyBits(player);
+        if (used.All(b => b == 0)) return Task.CompletedTask;
+        var merged = ComputePlayerRaw9(player, usedCurrencies: used);
+        return SendOwnWorldRecord(player, PlayerUsedCurrencyUpdate(player.Id, merged), "0x02bc player +0x1e8 (used currencies + hideout unlocks)");
     }
 
     /// <summary>Runs in the same save transaction as consumption. Only a new unlock needs a private update.</summary>
@@ -58,7 +60,7 @@ public static partial class Game
     {
         if (player.Character.Account is not { } account || ItemsFor(player).ByHash(currencyTypeHash)?.Name is not { } name
             || CosmeticEffects.CurrencyUseBit(name) is not int bit) return false;
-        return AccountStash.For(account, ItemsFor(player)).ChangeModuleData(UsedCurrenciesKey, text =>
+        return AccountStash.For(account, Items ?? ItemsFor(player)).ChangeModuleData(UsedCurrenciesKey, text =>
         {
             var used = ParseUsedCurrencies(text);
             return used.Add(bit) ? string.Join(",", used) : null;

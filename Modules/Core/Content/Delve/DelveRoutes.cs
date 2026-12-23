@@ -456,6 +456,8 @@ public sealed partial class DelveModule
         if (pendingCharacter is not null && !string.Equals(pendingCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase))
             return;
         string accountKey = PendingIntroAccountKey(player);
+        int legacyDepth = int.TryParse(WorldOf(modPlayer).AccountData.Get(DepthKey), out _)
+            ? 0 : ReadBestLegacyDepth(currentCharacter, player.Character.League);
         Saves.Atomically(() =>
         {
             int depthToApply = 0;
@@ -469,8 +471,7 @@ public sealed partial class DelveModule
                 return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };
             }, accountKey);
             if (cleared && depthToApply > 0)
-                WorldOf(modPlayer).CharacterData.Change(DepthKey,
-                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, depthToApply).ToString());
+                RecordDeepestDepthWithLegacy(WorldOf(modPlayer), depthToApply, legacyDepth);
             return cleared;
         });
 
