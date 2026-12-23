@@ -439,6 +439,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
   Mace Mastery gives Culling Strike to the stunning hits of many skill paths, not all of them yet (some proxy,
   reservation and minion hits, for example).
+  Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
+  stun chance, threshold and duration modifiers, with or without the mastery.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
