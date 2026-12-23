@@ -7,7 +7,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         // A burst can roll charges thousands of times with the same equipped items. Re-read the
-        // immutable inventory snapshot for each event. Transforms, inactive requirements, formula
+        // immutable inventory snapshot for each event. Transforms, manifested weapons, inactive requirements, formula
         // hooks and unarmed passives can change independently of that snapshot.
         sealed record ChargeWeapon(object Equipment, ItemCatalog Catalog, long Revision, object? Rules, WeaponProfile Profile);
         ChargeWeapon? chargeWeapon;
@@ -15,6 +15,7 @@ public static partial class Game
         internal WeaponProfile ChargeWeaponForHit()
         {
             if (Quantities.HasOverrides || GameEvents.ItemExtraMods.Any || CurrentEnergyBlade(Player) is not null
+                || DancingDervishManifested(Player)
                 || InactiveItems.GetValueOrDefault(CharacterName(Player)) is { Count: > 0 })
                 return WeaponProfileFor(Player);
             var items = ItemsOf(Player).EquipmentSnapshot();
