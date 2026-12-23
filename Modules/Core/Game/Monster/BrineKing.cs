@@ -230,6 +230,8 @@ public static class BrineKing
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly HashSet<Player> waveViews = [];
+        // Players outside the arena whose client was told boss_life_bar 0: retail shows the bar only near the fight.
+        readonly HashSet<Player> barHidden = [];
         readonly List<(uint Id, double Ends)> effects = [];
         readonly record struct Hit(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation,
             WaterLeg? Water = null);
@@ -291,6 +293,7 @@ public static class BrineKing
             {
                 bound.Remove(player);
                 waveViews.Remove(player);
+                barHidden.Remove(player);
             }
         }
 
@@ -327,6 +330,7 @@ public static class BrineKing
             {
                 bound.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
                 waveViews.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
+                barHidden.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
                 needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && bound.Add(player);
             }
             // A joining client's first tick precedes SyncInstanceMonsters. Never update an Actor it has not
@@ -342,7 +346,7 @@ public static class BrineKing
                     "[Brine King] full actor skill list"));
                 if (boss.States is { } states && boss.Variety is { StateMachineComponentIndex: >= 0 and int smIdx }
                     && (boss.BossBarShown || !boss.EntranceGrace))
-                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, states),
+                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(player, states)),
                         "[Brine King] sync state machine"));
                 if (rushRing != 0 || Phases.Active && floodStep >= 2)
                     await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
@@ -360,6 +364,34 @@ public static class BrineKing
                 }
                 else RegisterWaveObject(player);
             }
+            await SyncBar(player);
+        }
+
+        StateMachineData ViewStates(Player player, StateMachineData states)
+        {
+            lock (bound) return barHidden.Contains(player) ? Hidden(states) : states;
+        }
+
+        // BossLifeBar.ot keeps the bar on boss_life_bar 0; only disable_life_bar 1 takes it down (Kitava, Sirus).
+        static StateMachineData Hidden(StateMachineData states) => states.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
+
+        // The bar shows only while the player is within the arena bound (twice its radius, as the flood): a player
+        // resurrected at the checkpoint or walking away loses it, and gets it back with the current life on return.
+        async Task SyncBar(Player player)
+        {
+            if (!boss.BossBarShown || boss.Dead || boss.Life == 0 || boss.States is not { } states
+                || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx } || !Awake(player)) return;
+            double reach = Distance(player.Walk.Position(AreaTime(player)), center);
+            bool near = reach <= radius * 2;
+            lock (bound)
+            {
+                if (near != barHidden.Contains(player)) return;
+                if (near) barHidden.Remove(player); else barHidden.Add(player);
+            }
+            if (near) BossBars(player).Add(id); else BossBars(player).Remove(id);
+            await Private(player, () => SendWorldRecord(player, id,
+                InstanceEntities.StateMachineUpdate(id, (byte)smIdx, near ? states.Set("disable_life_bar", 0) : Hidden(states)),
+                $"[Brine King] boss bar {(near ? "shown" : "hidden")} for {player.Character.Name}, {reach:0} from the arena (bound {radius * 2:0}), disable_life_bar at {states.IndexOf("disable_life_bar")}"));
         }
 
         public async Task Step(Player runner, double now)
@@ -757,7 +789,13 @@ public static class BrineKing
             if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                 player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
             int component = boss.Variety!.ComponentsOrBase.ToList().IndexOf("StateMachine");
-            if (component >= 0) await All(id, InstanceEntities.StateMachineUpdate(id, (byte)component, boss.States), monster: true);
+            if (component < 0) return;
+            await All(id, InstanceEntities.StateMachineUpdate(id, (byte)component, boss.States), monster: true);
+            // The broadcast carries boss_life_bar 1: put it back to 0 for whoever is outside the arena.
+            Player[] hidden;
+            lock (bound) hidden = [.. barHidden];
+            foreach (var p in hidden.Where(p => !p.Closed && !p.LeavingArea && Awake(p)))
+                await Private(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)component, Hidden(boss.States)), null));
         }
 
         void RegisterWaveObject(Player player)
