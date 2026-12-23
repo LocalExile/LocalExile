@@ -492,6 +492,7 @@ public static class BrineKing
                 return;
             }
             await Expire(now);
+            await Tide(now);
             var pos = boss.Walk.Position(now);
             // The runner owns the update loop, not the fight's target. A party can keep fighting while its
             // first entrant waits at the entrance or lies dead; only a client with the boss awake gets actions.
@@ -1014,16 +1015,23 @@ public static class BrineKing
                 var path = WavePath(center, player.Walk.Position(now), opening, AreaRng(player).NextDouble() * Math.Tau);
                 await Upheaval(player, path.Start, path.End, now, 6360, null);
             }
-            if (now >= nextWaveHit)
+        }
+
+        // The tide, per player, on every tick the fight lives: Step returns early while the king walks back to the
+        // middle or waits out a swing, and the water and a resurrection at the checkpoint must not wait for that.
+        async Task Tide(double now)
+        {
+            if (now < nextWaveHit) return;
+            nextWaveHit = now + 0.5;
+            // No water before the first flood is cast (stage 0): the opening is the whole arena then.
+            int stage = Phases.Completed + (Phases.Active && now >= floodAt ? 1 : 0);
+            double opening = OpeningRadius(now);
+            foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
             {
-                nextWaveHit = now + 0.5;
-                foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
-                {
-                    // The water fills the arena only, so a checkpoint elsewhere on the map stays dry, and a dead
-                    // player's tide ends at once instead of ticking on after the resurrection.
-                    double reach = Distance(peer.Walk.Position(now), center);
-                    await TideAt(peer, peer.PlayerLife > 0 && reach > opening && reach <= radius * 2, wallDps);
-                }
+                // The water fills the arena only, so a checkpoint elsewhere on the map stays dry, and a dead
+                // player's tide ends at once instead of ticking on after the resurrection.
+                double reach = Distance(peer.Walk.Position(now), center);
+                await TideAt(peer, stage > 0 && peer.PlayerLife > 0 && reach > opening && reach <= radius * 2, wallDps);
             }
         }
 
