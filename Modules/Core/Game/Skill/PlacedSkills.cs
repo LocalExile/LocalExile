@@ -2223,6 +2223,19 @@ public static partial class Game
             SupportedCriticalChanceVsGround(player, placed.Skill, release: true, weaponCritical: null, extraIncrease: extra, extraBaseCrit: extraBaseCrit));
         var normalCritical = currentSkill ? CriticalChances(extraCriticalIncrease) : default;
         Dictionary<(long Increased, int BaseCrit), (int Chance, int? VsBlinded, GroundCritical? VsGround)>? projectedCriticalCache = null;
+        Func<uint, long, int, int>? projectTargetCritical = currentSkill
+            ? (victimId, targetIncreased, targetBaseCrit) =>
+            {
+                var key = (targetIncreased, targetBaseCrit);
+                if (projectedCriticalCache is null || !projectedCriticalCache.TryGetValue(key, out var projected))
+                {
+                    projected = CriticalChances(ClampLong((Int128)extraCriticalIncrease + targetIncreased), targetBaseCrit);
+                    (projectedCriticalCache ??= new())[key] = projected;
+                }
+                return CriticalChanceOn(player, victimId, projected.Chance, projected.VsBlinded, projected.VsGround,
+                    applyTargetStateFactors: false);
+            }
+            : null;
         int multiplier = currentSkill ? ActorScale.Saturate((long)SupportedCriticalMultiplier(player, placed.Skill) + extraCriticalMultiplier) : 100;
         var criticalRoll = currentSkill ? sharedCritical ?? new SkillCriticalRoll(CriticalExtraRollsFor(player, owner, placed.Own)) : null;
         bool Critical(uint id, SpawnedMonster monster, out bool twiceCritical)
@@ -2234,17 +2247,7 @@ public static partial class Game
                     applyTargetStateFactors: false),
                 owner, placed.Own, spell, includeFullLifeIncrease: true, at: now, targetId: id,
                 melee: attack && skills.IsMelee(placed.Effect), secondary: secondary,
-                projectChance: (targetIncreased, targetBaseCrit) =>
-                {
-                    var key = (targetIncreased, targetBaseCrit);
-                    if (projectedCriticalCache is null || !projectedCriticalCache.TryGetValue(key, out var projected))
-                    {
-                        projected = CriticalChances(extraCriticalIncrease + targetIncreased, targetBaseCrit);
-                        (projectedCriticalCache ??= new())[key] = projected;
-                    }
-                    return CriticalChanceOn(player, id, projected.Chance, projected.VsBlinded, projected.VsGround,
-                        applyTargetStateFactors: false);
-                });
+                projectChance: projectTargetCritical);
             return RollCriticalStrikeCore(player, chance, out twiceCritical, placed.Own, attack, spell,
                 criticalRoll, owner, forced: false, random: null);
         }

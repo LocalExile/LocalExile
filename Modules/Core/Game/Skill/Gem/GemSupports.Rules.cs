@@ -2488,13 +2488,13 @@ public static partial class Game
             : gem.Stats.GetValueOrDefault(name);
         int Player(uint name) => release && IsCriticalProhibition(name) ? 0
             : playerStats.GetValueOrDefault(name);
-        extraIncrease += SkillTypeCriticalIncrease(player, gem, Player, Own);
+        Int128 totalExtra = (Int128)extraIncrease + SkillTypeCriticalIncrease(player, gem, Player, Own);
         bool isAttack = skills.IsAttack(gem.Effect);
         if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
         if (isAttack)
         {
             if (Own(Stat.CriticalStrikeChancePlusPctPerEnduranceCharge) is int perEndurance and not 0)
-                extraIncrease += (long)perEndurance * Player(Stat.CurrentEnduranceCharges);
+                totalExtra += (Int128)perEndurance * Player(Stat.CurrentEnduranceCharges);
             if (weaponCritical is null && !skills.RequiresShield(gem.Effect) && Player(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
                 return DisplayedCriticalChance(player, Player(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink), Player);
             var weapon = WeaponProfileFor(player, activeSet: true);
@@ -2528,12 +2528,12 @@ public static partial class Game
                 weaponCritical is null ? WeaponFor(player) : HandWeapon(player, AttackHand.Off));
             long familyIncrease = selected == weapon ? 0 : AttackBaseCriticalStrike.IncreasedSum(selected, key => Player(key))
                 - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Player(key));
-            long increased = attackIncrease + extraIncrease + familyIncrease
+            Int128 increased = (Int128)attackIncrease + totalExtra + familyIncrease
                 + AttackBaseCriticalStrike.IncreasedSum(selected, name => Own(name))
                 + (weaponCritical is null && !skills.RequiresShield(gem.Effect)
                     ? JewelRound5AttackCriticalChanceBonusPct(playerStats, AttackHand.Main) : 0);
             if (skills.IsProjectile(gem.Effect))
-                increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
+                increased += (Int128)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
             int meleeMore = SecondSightCriticalMore(player, playerStats, !projectileContact && skills.IsMelee(gem.Effect));
             int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
@@ -2543,11 +2543,11 @@ public static partial class Game
             {
                 captureAttackChance(additional =>
                 {
-                    int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, increased + additional, Player, Own, meleeMore);
+                    int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, ClampLong(increased + additional), Player, Own, meleeMore);
                     return siphonPerCharge == 0 ? captured : (int)Math.Clamp(captured * siphonFactor, 0, 10_000);
                 });
             }
-            int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own, meleeMore);
+            int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, ClampLong(increased), Player, Own, meleeMore);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (siphonPerCharge != 0)
                 chance = (int)Math.Clamp(chance * siphonFactor, 0, 10_000);
@@ -2559,23 +2559,23 @@ public static partial class Game
             int? baseCrit = skills.SpellCritChance(gem.Effect, gem.Level);
             var weapons = WeaponProfileFor(player, activeSet: true);
             int chance = SecondaryCriticalChance(baseCrit, weapons, Player, Own, herald: herald,
-                extraIncrease: extraIncrease, extraBaseCrit: extraBaseCrit);
+                extraIncrease: totalExtra, extraBaseCrit: extraBaseCrit);
             return DisplayedCriticalChance(player, chance, Player);
         }
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)
-            extraIncrease += Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
+            totalExtra += (Int128)Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
         if (Player(Stat.SpellCriticalStrikeChancePlusPctPerRaisedSpectre) is int perSpectre and not 0)
         {
             int livingSpectres = LivingSummons(player, "Spectre", AreaTime(player));
             if (SkillDynamic.Tracker is not null)
                 SkillDynamic.RecordInt(SkillDynamicKey.LivingSpectres, livingSpectres);
-            extraIncrease += (long)perSpectre * livingSpectres;
+            totalExtra += (Int128)perSpectre * livingSpectres;
         }
         int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
         if (extraBaseCrit != 0 && spellBase is >= 0)
             spellBase = ActorScale.Saturate((long)spellBase.Value + extraBaseCrit);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
-            Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
+            Player, Own, ClampLong((Int128)player.Pools.SpellCriticalStrikeChancePct + totalExtra)), Player);
     }
 
     // "<Curse> has no Reservation if Cast as an Aura" (Impresence's despair_no_reservation, the other hex uniques and
