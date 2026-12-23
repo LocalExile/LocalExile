@@ -346,12 +346,13 @@ public static partial class Game
             return range > 0 ? Math.Clamp(flight.Distance / range, 0, 1) : 0;
         }
 
-        ProjectileHitResult ContactTornado(TornadoOrb orb, ProjectileDamage contact, ProjectileOffense shot)
+        // A projectile's own hit on a skill object (Tornado, Hydrosphere). It takes the projectile's per-hit damage rolls
+        // and exerted damage multiplier. It is not the whole hit on an enemy: what that hit changes by the enemy's state
+        // is never applied here. Double and triple damage are already applied; the caller applies the strike damage
+        // modifiers and the returned critical multiplier.
+        DamagePacket SkillObjectHit(ProjectileDamage contact, ProjectileOffense shot, IReadOnlyDictionary<uint, int> stats,
+            out bool critical, out int criticalMultiplier)
         {
-            if (!orb.Absorbs(contact.At) || !orb.Current() || !contact.IsDirectContact || shot.ActualCaster is not null
-                || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
-                return ProjectileHitResult.Miss;
-
             var rng = contact.Projectile.RandomSource;
             // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here, and ends with its streak.
             if (shot.RampageEpoch is long epoch)
@@ -376,8 +377,6 @@ public static partial class Game
             double more = contact.Multiplier;
             if (shot.FreezingPulseFalloff)
                 more *= 1 - FreezingPulseFlightProgress(contact.Projectile) * .5;
-            // The absorbed hit takes the projectile's per-hit damage rolls and exerted damage multiplier. It is not the whole
-            // hit on an enemy: what that hit changes by the enemy's state is never applied here.
             var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
             baseHit = ProjectileChainChaos(baseHit, stats, contact.Projectile.CompletedChains);
             var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
@@ -398,13 +397,24 @@ public static partial class Game
             if (exertedAttack && shot.CriticalRoll?.MirageWarcryExerted != true)
                 packet = WithExertedAttackDamage(packet, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
                     shot.RallyingDamage, stats, ambush: shot.CriticalRoll?.AmbushExerted == true);
-            bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
+            critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
                 !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
             packet = damageRoll.CompleteCriticalMultiplier(packet, rng, critical, criticalDoubleDamage, lightningLuck);
+            criticalMultiplier = !critical ? 100 : BifurcatedCriticalMultiplier(shot.NoExtraCriticalDamage ? 100
+                : Math.Max(100, shot.CriticalMultiplier), twiceCritical);
+            return packet;
+        }
+
+        ProjectileHitResult ContactTornado(TornadoOrb orb, ProjectileDamage contact, ProjectileOffense shot)
+        {
+            if (!orb.Absorbs(contact.At) || !orb.Current() || !contact.IsDirectContact || shot.ActualCaster is not null
+                || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
+                return ProjectileHitResult.Miss;
+
+            var stats = CharacterPlayerStats(Player);
+            var packet = SkillObjectHit(contact, shot, stats, out bool critical, out int multiplier);
             packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);
-            if (critical)
-                packet = packet.Scale(BifurcatedCriticalMultiplier(shot.NoExtraCriticalDamage ? 100
-                    : Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
+            packet = packet.Scale(multiplier / 100d);
             return AbsorbIntoTornado(orb, packet, contact);
         }
 

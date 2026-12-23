@@ -1262,6 +1262,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpses on death in their area.
 - Hydrosphere recasts move one sphere per player.
   It drenches enemies along its path, applies cold and lightning Exposure, and pulses using its current ailments.
+  A projectile hitting the sphere takes its per-hit damage rolls and exerted damage into the ailment check.
+  Rampage daemons' and animated weapons' shots pass through it, as minions' hits cannot reach the sphere.
 - Tornado absorbs projectiles while travelling, then chases enemies and reflects part of the absorbed damage.
   Elemental Turbulence chases from release and can keep three tornadoes active.
   An absorbed hit takes the projectile's per-hit damage rolls and exerted damage.
