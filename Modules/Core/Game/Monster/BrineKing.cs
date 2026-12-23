@@ -376,13 +376,16 @@ public static class BrineKing
                 var skills = SkillsFor(player, boss.Variety!, boss.Level,
                     boss.Attack ?? Attack(player, boss.Variety!, boss.Level, MeleeEffect))!;
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                    player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { Skills = skills, StateMachine = boss.States } };
+                    player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { Skills = skills, StateMachine = OriginStates() } };
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, skills, []),
                     "[Brine King] full actor skill list"));
                 if (boss.States is { } states && boss.Variety is { StateMachineComponentIndex: >= 0 and int smIdx }
                     && (boss.BossBarShown || !boss.EntranceGrace))
+                {
+                    if (boss.BossBarShown) MarkBar(player);
                     await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(player, states)),
                         "[Brine King] sync state machine"));
+                }
                 bool known;
                 lock (bound) known = viewStance.ContainsKey(player);
                 if (!known)
@@ -415,6 +418,35 @@ public static class BrineKing
         StateMachineData ViewStates(Player player, StateMachineData states)
         {
             lock (bound) return barHidden.Contains(player) ? Hidden(states) : states;
+        }
+
+        // A joining client's create carries the bar hidden (SharedMonsters' create reads MonsterOrigins for every viewer
+        // alike); Bind's sync then shows it to a client within the bound.
+        StateMachineData? OriginStates() => boss.BossBarShown && boss.States is { } states ? Hidden(states) : boss.States;
+
+        // Where SyncBar would leave the bar for this player, without a send: the caller's own send carries ViewStates.
+        void MarkBar(Player player)
+        {
+            bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= radius * 2;
+            lock (bound)
+            {
+                if (near) barHidden.Remove(player); else barHidden.Add(player);
+            }
+            if (near) BossBars(player).Add(id); else BossBars(player).Remove(id);
+        }
+
+        // The fight's first bar, per viewer: ShowBossLifeBar's record goes to the whole area, so a client outside the
+        // bound would see it for a moment before SyncBar hides it.
+        async Task ShowBar()
+        {
+            if (boss.States is not { } states || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx }) return;
+            boss.States = states = states.Set("boss_life_bar", 1).Set("aggro", 1);
+            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p)).ToArray())
+            {
+                MarkBar(p);
+                await Private(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(p, states)),
+                    $"0x02bc monster 0x{id:x} ({boss.Label}) StateMachine: boss_life_bar 1, aggro 1 for {p.Character.Name}"));
+            }
         }
 
         // BossLifeBar.ot keeps the bar on boss_life_bar 0; only disable_life_bar 1 takes it down (Kitava, Sirus).
@@ -492,11 +524,7 @@ public static class BrineKing
                         if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
                         {
                             boss.BossBarShown = true;
-                            if (hasTarget)
-                            {
-                                BossBars(player).Add(id);
-                                await ShowBossLifeBar(id, boss, player);
-                            }
+                            if (hasTarget) await ShowBar();
                             SyncOriginStates(player);
                         }
                         Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
@@ -542,16 +570,16 @@ public static class BrineKing
                 nextRush = now + 12.0;
                 if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
                 {
-                    boss.BossBarShown = true; BossBars(player).Add(id);
-                    await ShowBossLifeBar(id, boss, player);
+                    boss.BossBarShown = true;
+                    await ShowBar();
                     SyncOriginStates(player);
                 }
                 return;
             }
             if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
             {
-                boss.BossBarShown = true; BossBars(player).Add(id);
-                await ShowBossLifeBar(id, boss, player);
+                boss.BossBarShown = true;
+                await ShowBar();
                 SyncOriginStates(player);
             }
             if (Phases.Begin(boss.Life, boss.MaxLife))
@@ -739,7 +767,7 @@ public static class BrineKing
         void SyncOriginStates(Player player)
         {
             if (boss.States is not null && player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
+                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = OriginStates() } };
         }
 
         async Task EndRush(Player player, double now)
@@ -872,7 +900,7 @@ public static class BrineKing
             if (boss.States is not { } states) return;
             boss.States = states.Set(name, value);
             if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = boss.States } };
+                player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = OriginStates() } };
             int component = boss.Variety!.ComponentsOrBase.ToList().IndexOf("StateMachine");
             if (component < 0) return;
             if (stopped) return;
