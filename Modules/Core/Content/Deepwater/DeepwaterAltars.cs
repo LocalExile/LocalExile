@@ -156,17 +156,19 @@ internal static class DeepwaterAltars
 
     static async Task EndUnloaded(IModuleContext module, Player player, List<ushort> icons)
     {
-        try { await End(player, icons, "module unload"); }
+        try { await End(module, player, icons, "module unload"); }
         catch (Exception e) { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }
     }
 
-    static async Task End(Player player, List<ushort> icons, string why)
+    static async Task End(IModuleContext module, Player player, List<ushort> icons, string why)
     {
         if (player.Closed) return;
         Changed(player);
         foreach (ushort icon in icons)
-            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, icon), $"0x01c2 Blessing of the Deep ends ({why})");
-        await DeepwaterBuffs.SendStats(player, why);
+            try { await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, icon), $"0x01c2 Blessing of the Deep ends ({why})"); }
+            catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep icon not removed: {e.Message}"); }
+        try { await DeepwaterBuffs.SendStats(player, why); }
+        catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
     }
 
     /// <summary>The strength a Blessing goes to from <paramref name="level"/> (0 none, 1 plain, 2 empowered), or the same
