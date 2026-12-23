@@ -693,6 +693,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
   instance, and Tailwind for four seconds while the used skill's source remains equipped.
+  Vaal skill duration also lengthens soul gain prevention where skill duration modifiers apply to it.
   Vaal Sacrifice leaves up to one life and energy shield per use. Vaal Temptation replaces that use's prevention with
   stacking physical damage over time.
   Docs: [27](../docs/protocol/27-vaal-souls.md),
