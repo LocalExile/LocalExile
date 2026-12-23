@@ -612,8 +612,11 @@ Details in [act 6](../game/campaign/act6.md):
 - **a6q1**: Nessa is seen three times (coming near sets `a6q1-SeenNessa1`–`3` and she transitions away); the Black
   Flag chest is a point line of her room in Merveil's cavern; at the Beacon the ignition lever → `a6q1-RefueledBeacon`
   (the fuel carts, a Movement object, are left out) and the statue takes the flag → `a6q1-DeliveredFlag`, which shows
-  WeylamBeacon; his 1006 sails to the Reef. The Brine King's death sets `a6q1-KilledBoss`, WeylamReef2 takes his throne
-  (`transitionedBy`) and SinBrineKing appears; WeylamReef2's 1010 sails to The Bridge Encampment.
+  WeylamBeacon; his 1006 sails to the Reef. The Brine King's death sets `a6q1-KilledBoss` and the instance flag
+  `BrineKingSlain`: WeylamReef2 takes his throne (`transitionedBy`) and BlackCrest_Reef transitions, on every kill.
+  SinBrineKing appears only for a first killer (`BrineKingFirstKill` set on entry while `a6q1-KilledBoss` is missing).
+  WeylamReef2's 1010 sails to The Bridge Encampment; the Reef's own exit there never stands. NessaBrineKing's marker
+  stands at `mapboss` from the start.
 - **a6q2**: Shavronne's death sets `a6q2-KilledBoss` (the data does not say whose). **a6q3**: the Dishonoured Queen
   drops the Eye of Conquest for the Mud Flats' totem door; Tukohama's death opens The Ridge and Lilly's ship leaves
   town (`serialisation_stop_flag`). **a6q4**: The Twilight Strand cleared after Lilly's task (`On.Cleared`). **a6q5**:

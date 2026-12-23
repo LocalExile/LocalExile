@@ -90,9 +90,9 @@ Not created by any room data: `Metadata/NPC/Act6/NessaBrineKing`, `SinTukohama`,
 | 12 | Talk to Weylam | `2_6_14` | NPCTalk 1005 "Introduction" | `WeylamBeaconIntro` (QF4+QF5) | |
 | 13 | Sail to the Reef | `2_6_14` → `2_6_15` | NPCTalk 1006 "Sail to the Brine King's Reef": Script `triggerer.AreaTransitionTo(2_6_15, 1, 0.5); triggerer.FinishNPCChat();`, Script2 `triggerer.FadeToBlack( 500, 5000, 1000);` | `Visited-6_15` on entry | NPC script transport (new) |
 | 14 | Weylam at the landing | `2_6_15` | NPCTalk 1007 "The Brine King's Reef" (`WeylamReef1`) | `WeylamReefIntro` | optional |
-| 15 | Find Nessa / the Brine King | `2_6_15` | see Tsoagoth (MV 5493) | `a6q1-SeenBoss` | `OnMonsterSeen`; real game also spawns `NessaBrineKing` (server-only NPC, not in room data) |
+| 15 | Find Nessa / the Brine King | `2_6_15` | see Tsoagoth (MV 5493) | `a6q1-SeenBoss` | `OnMonsterSeen`; `NessaBrineKing` (server-only marker, not in room data) stands at `mapboss` from the start |
 | 16 | Kill the Brine King | `2_6_15` | kill MV 5493 `Metadata/Monsters/BrineKing/BrineKing` | `a6q1-KilledBoss` | scripted fight (below); Pantheon: unlocks major god TheBrineKing |
-| 17 | Ship and Weylam appear, Sin appears | `2_6_15` | on the kill: `BlackCrest_Reef` transitions, `WeylamReef2` 1 → 2, spawn `SinBrineKing` at the corpse | — | server script |
+| 17 | Ship and Weylam appear, Sin appears | `2_6_15` | on every kill (instance flag `BrineKingSlain`): `BlackCrest_Reef` transitions, `WeylamReef2` 1 → 2; `SinBrineKing` at the corpse only for a first killer (`BrineKingFirstKill`, set on entry without `a6q1-KilledBoss`) | `BrineKingSlain` | server script |
 | 18 | Sin's Pantheon gift | `2_6_15` | NPCTalk 1003 "The Brine King" (`SinBrineKing`): Script `triggerer.SetSessionQuestFlag(CanChangePantheon); triggerer.FinishNPCChat(); triggerer.SendOpenScreen(PantheonScreen);` (fallback: SinTown 971) | `SinBrineKingReward` | Pantheon section (coordinator) |
 | 19 | Sail to act 7 | `2_6_15` → `2_7_town` | NPCTalk 1010 "Sail to the Bridge Encampment" (`WeylamReef2`, needs `a6q1-KilledBoss`): Script `triggerer.AreaTransitionTo(2_7_town, 0, 0.5); triggerer.FinishNPCChat();`, Script2 FadeToBlack | `Visited-7_town` on entry (`2_7_town` gate `a6q1-KilledBoss`) | **act 6 → 7 transition** |
 | 20 | (optional) Tarkleigh | `2_6_town` | NPCTalk 897 "Nessa" | `a6q1-Congratulated` | no reward |
@@ -113,16 +113,17 @@ Not created by any room data: `Metadata/NPC/Act6/NessaBrineKing`, `SinTukohama`,
 | The Black Crest (beacon) | `BlackCrest_Beacon` (Transitionable) | `lighthouse.arm` (479, 867) | implemented | transition on `DeliveredFlag` |
 | Weylam (beacon) | `WeylamBeacon` (NPC, Transitionable: hidden/untargetable until transitioned) | `lighthouse.arm` (421, 890) | implemented | transitioned when `a6q1-DeliveredFlag`; NPCTalk 1005/1006 transport |
 | Weylam (landing) | `WeylamReef1` (NPC) | `Act6/Area15/Rooms/entrance_1.arm` (106, 164) | not created | create (gossip only) |
-| Weylam (throne) | `WeylamReef2` (NPC, Transitionable states 1/2) | `boss_1.arm` (305, 210) | not created | create; state 2 when `a6q1-KilledBoss`; NPCTalk 1010 transport |
-| The Black Crest (reef) | `BlackCrest_Reef` (Transitionable) | `boss_1.arm` (380, 254) | not created | transition on the kill |
+| Weylam (throne) | `WeylamReef2` (NPC, Transitionable states 1/2) | `boss_1.arm` (305, 210) | implemented | state 2 when the instance flag `BrineKingSlain` is set; NPCTalk 1010 transport |
+| The Black Crest (reef) | `BlackCrest_Reef` (Transitionable) | `boss_1.arm` (380, 254) | implemented | transition on `BrineKingSlain` |
 | Brine King | MV 5493 `Metadata/Monsters/BrineKing/BrineKing` | WorldAreas Bosses, `boss_1.arm` mapboss (211, 278) | placed (spawnable, boss bar) if the room is fitted | kill trigger → `a6q1-KilledBoss`; `a6q1-SeenBoss` on sight |
-| Nessa (reef) | `Metadata/NPC/Act6/NessaBrineKing` (server_only NPC, MinimapIcon; no model line) | not in room data | not created | optional (story only) |
-| Sin (reef) | `Metadata/NPC/Act6/SinBrineKing` (NPC, Transitionable entrance; Positioned `unblock_quest_flag = "Visitedminus7_town"`) | spawned by script | not created | spawn at the corpse on the kill; NPCTalk 1003 script (Pantheon) |
+| Nessa (reef) | `Metadata/NPC/Act6/NessaBrineKing` (server_only NPC, MinimapIcon; no model line) | not in room data | implemented | marker at `mapboss` from the start (story only) |
+| Sin (reef) | `Metadata/NPC/Act6/SinBrineKing` (NPC, Transitionable entrance; Positioned `unblock_quest_flag = "Visitedminus7_town"`) | spawned by script | implemented | at the corpse only on a character's first kill; NPCTalk 1003 script (Pantheon) |
 
 ### Gates
 - `2_6_15` EndQuestFlags `a6q1-DeliveredFlag`; `2_7_town`, `2_7_1`…`2_7_5_map` EndQuestFlags `a6q1-KilledBoss`.
 - The only way to the Reef and to act 7 is the two Weylam NPC scripts (`AreaTransitionTo`). WorldAreas also lists the
-  connections `2_6_14`↔`2_6_15` and `2_6_15`→`2_7_town`; after the first visit the Reef waypoint works.
+  connections `2_6_14`↔`2_6_15` and `2_6_15`→`2_7_town`; after the first visit the Reef waypoint works. The Reef's
+  layout exit to `2_7_town` (entrance 2) never stands (`ReefExitNeverOpens`, set by nothing).
 - Cavern of Anger exit to The Beacon: `Metadata/QuestObjects/MerveilExitTransition` (AreaTransition with
   `disable_auto = true`, untargetable until transitioned) beside `MerveilExit` x2 (TriggerableBlockage start_blocked,
   3 states). In act 6 the server-only `Metadata/Terrain/Cave/Objects/Part2MerveilExit` (room line, `NPC` component) is
