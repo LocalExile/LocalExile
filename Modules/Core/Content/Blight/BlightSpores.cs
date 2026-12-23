@@ -41,7 +41,8 @@ public static class BlightSpores
     static readonly ConcurrentDictionary<Player, PlayerSporeState> PlayerSporeStates = new();
     static readonly object SporeRegeneration = new();
     // Per-player equipment scan cache: 0 allocations & 0 PlayerStatValues calls on kills for players without Breathstealer.
-    sealed record EquipSporeCache(IReadOnlyList<(byte Row, InventoryItem Item)> Snapshot, bool HasBreathstealer);
+    sealed record EquipSporeCache(IReadOnlyList<(byte Row, InventoryItem Item)> Snapshot,
+        ModCatalog Mods, long ModsRevision, bool HasBreathstealer);
     static readonly Store<Player, EquipSporeCache> EquipCaches = new();
     // Per-monster applied debuff mask (bit 1 = SporeSlow, bit 2 = FungalGround) so SetTemporaryStats only runs on enter/exit.
     sealed class DebuffMask { public byte Mask; }
@@ -53,9 +54,11 @@ public static class BlightSpores
     static bool HasBreathstealerEquipment(Player player)
     {
         var snapshot = ItemsOf(player).EquipmentSnapshot();
-        if (EquipCaches.TryGetValue(player, out var cached) && ReferenceEquals(cached.Snapshot, snapshot))
-            return cached.HasBreathstealer;
         var mods = ItemsFor(player).Mods;
+        long modsRevision = mods.Revision;
+        if (EquipCaches.TryGetValue(player, out var cached) && ReferenceEquals(cached.Snapshot, snapshot)
+            && ReferenceEquals(cached.Mods, mods) && cached.ModsRevision == modsRevision)
+            return cached.HasBreathstealer;
         bool found = false;
         for (int i = 0; i < snapshot.Count && !found; i++)
         {
@@ -75,7 +78,7 @@ public static class BlightSpores
                 if (found) break;
             }
         }
-        EquipCaches.AddOrUpdate(player, new EquipSporeCache(snapshot, found));
+        EquipCaches.AddOrUpdate(player, new EquipSporeCache(snapshot, mods, modsRevision, found));
         return found;
     }
 

@@ -377,6 +377,7 @@ public static partial class EffectRules
         public IReadOnlyDictionary<string, Rule> ById { get; init; } = new Dictionary<string, Rule>(StringComparer.Ordinal);
         public IReadOnlyDictionary<string, Rule> ByStat { get; init; } = new Dictionary<string, Rule>(StringComparer.Ordinal);
         public bool HasPhasingOnKillRule { get; init; }
+        public bool HasAfterKillRules { get; } = Rules.Any(r => r.When == What.KillAfterRecovery);
         public bool HasIntervalRules { get; init; }
         public bool HasDuringFlaskWorn { get; init; }
         public bool HasAreaTargetGrants { get; init; }
@@ -410,7 +411,7 @@ public static partial class EffectRules
     static int _nextTableIdentity;
     [ThreadStatic] static HashSet<Player>? _configuring;
     static readonly Store<Player, Live> Lives = new();
-    sealed record EquippedRules(PlayerInventories Items, long Changes);
+    sealed record EquippedRules(PlayerInventories Items, long Changes, long FlaskUses);
     static readonly RuleTable<Player, EquippedRules> ConfiguredEquipment = new();
     static readonly Dictionary<string, Kind> Kinds = new(StringComparer.Ordinal);
     static readonly object Gate = new();
@@ -1441,9 +1442,10 @@ public static partial class EffectRules
         if (!Enabled) return;
         var table = CurrentFor(player);
         var items = Game.ItemsOf(player);
-        long changes = items.Changes;
-        if (!ConfiguredEquipment.TryGetValue(player, out var equipped) || !ReferenceEquals(equipped.Items, items) || equipped.Changes != changes)
-            ConfiguredEquipment.AddOrUpdate(player, new(items, changes));
+        long changes = items.Changes, flaskUses = Game.FlaskUsesOf(player);
+        if (!ConfiguredEquipment.TryGetValue(player, out var equipped) || !ReferenceEquals(equipped.Items, items)
+            || equipped.Changes != changes || equipped.FlaskUses != flaskUses)
+            ConfiguredEquipment.AddOrUpdate(player, new(items, changes, flaskUses));
         List<LiveRule>?[]? lists = null;
         int nextSeq = 0;
         void Add(Rule rule, int own, Source? source, int[]? terms = null, bool fromSkill = false)
@@ -1848,10 +1850,12 @@ public static partial class EffectRules
     internal static void RunAfterKillRecovery(Player player, ChargeEvent.Kill kill)
     {
         if (!Enabled) return;
-        // A projectile can land between an equipment swap and the next stat frame.
+        // A projectile can land between an equipment swap or a flask use and the next stat frame. Spent flask charges are
+        // not in PlayerInventories.Changes; the uses count is read before Configure builds, so a use during it still counts.
         var items = Game.ItemsOf(player);
         if (ConfiguredEquipment.TryGetValue(player, out var equipped)
-            && (!ReferenceEquals(equipped.Items, items) || equipped.Changes != items.Changes))
+            && (!ReferenceEquals(equipped.Items, items) || equipped.Changes != items.Changes
+                || equipped.FlaskUses != Game.FlaskUsesOf(player) && CurrentFor(player).HasAfterKillRules))
         {
             var fresh = Game.CharacterPlayerStatsSnapshot(player, out _, out _);
             Configure(player, fresh.GetValueOrDefault, Game.RuleSources(player), Game.SkillHasChanceStatFor(player));
