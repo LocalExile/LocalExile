@@ -529,9 +529,8 @@ public static partial class MapStrongboxes
                     {
                         // The effect retires once the vortex stops, as the player's own does when the skill ends. A module
                         // reload refuses the old module's sends, so it goes off the shared delta then.
-                        if (!stopping.IsCancellationRequested && shownIn is not null && Survivor(shownIn, runner) is { } viewer)
-                            await SendWorldRemoval(viewer, effectId, null);
-                        else ArenaHazards.RetireObjects(originalArea, [effectId]);
+                        await RemoveEffect(stopping.IsCancellationRequested || shownIn is null ? null : Survivor(shownIn, runner),
+                            originalArea, effectId);
                     }
                     break;
                 }
@@ -576,9 +575,7 @@ public static partial class MapStrongboxes
                         if (marker == 0) return;
                         uint gone = marker;
                         marker = 0;
-                        if (!stopping.IsCancellationRequested && Survivor(instance, runner) is { } viewer)
-                            await SendWorldRemoval(viewer, gone, null);
-                        else ArenaHazards.RetireObjects(originalArea, [gone]);
+                        await RemoveEffect(stopping.IsCancellationRequested ? null : Survivor(instance, runner), originalArea, gone);
                     }
                     try
                     {
@@ -1029,8 +1026,26 @@ public static partial class MapStrongboxes
             await AreaDelay(player, seconds, stopping);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { ArenaHazards.RetireObjects(area, [id]); return; }
-        if (shownIn is not null && Survivor(shownIn, player) is { } viewer) await SendWorldRemoval(viewer, id, null);
-        else ArenaHazards.RetireObjects(area, [id]);
+        await RemoveEffect(shownIn is null ? null : Survivor(shownIn, player), area, id);
+    }
+
+    /// <summary>Takes an effect object away through <paramref name="viewer"/>; with none, or when that send throws (the
+    /// viewer disconnecting, the module unloading), off the area's shared delta.</summary>
+    static async Task RemoveEffect(Player? viewer, GameArea area, uint id)
+    {
+        if (viewer is not null)
+        {
+            try
+            {
+                await SendWorldRemoval(viewer, id, null);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[map-content] strongbox effect 0x{id:x} removal on {viewer.Id} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        ArenaHazards.RetireObjects(area, [id]);
     }
 
     /// <summary>An effect object that starts its first clip — what fires its SoundEvents — and is removed after
@@ -1047,11 +1062,7 @@ public static partial class MapStrongboxes
             $"{art} at ({at.X}, {at.Y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
         await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, speed), null);
-        SendAfter(player, life, async () =>
-        {
-            if (shownIn is not null && Survivor(shownIn, player) is { } viewer) await SendWorldRemoval(viewer, id, null);
-            else ArenaHazards.RetireObjects(area, [id]);
-        });
+        SendAfter(player, life, () => RemoveEffect(shownIn is null ? null : Survivor(shownIn, player), area, id));
     }
 
     static void AddZone(Player player, Area area, Zone zone, string art)
