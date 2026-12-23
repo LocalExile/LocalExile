@@ -287,6 +287,7 @@ public static partial class Game
     /// <see cref="Stat.LightningTrapProjectilesLeaveShockingGround"/> (Vaal Lightning Trap).
     /// </summary>
     public static ProjectileUse MaybeAttachTrapShockedGround(Player player, ProjectileUse use,
+    public static ProjectileUse MaybeAttachTrapShockedGround(Player player, ProjectileUse use,
         IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> casterStats) =>
         MaybeAttachTrapShockedGround(player, use, skillStats, casterStats, SkillDurationModifiers.Kinds.None);
 
