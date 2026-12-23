@@ -235,7 +235,7 @@ public static partial class Game
 
             long NextInterval()
             {
-                // Without a usable attack time the storm keeps its last rate. Clamping to a tick first would hide a zero.
+                // Without a usable attack time the storm keeps its last rate. Weapon timing is never below a tick.
                 if (interval() is var live && double.IsFinite(live) && live > 0) lastInterval = Math.Max(TickSeconds, live);
                 return Math.Max(1, ProjectileRuntime.Time(lastInterval));
             }
