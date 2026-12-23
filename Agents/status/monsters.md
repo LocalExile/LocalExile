@@ -250,7 +250,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
-- Monsters whose mods give Burning or Caustic Ground on death leave it; Burning needs an intact corpse.
+- Monsters whose mods give Burning or Caustic Ground on death leave it; Burning skips consumed corpses.
   Docs: [14](../docs/protocol/14-monster-packs.md).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
