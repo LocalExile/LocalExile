@@ -708,6 +708,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
   Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Added projectiles lengthen the spiral, one projectile per release.
+  Added projectiles lengthen the spiral, one projectile per release. The client draws the spiral itself from the skill
+  record's final projectile count, which includes the spiral's own projectiles (live 2026-12-24).
   Vaal skill duration also lengthens the shocked ground of Vaal Lightning Trap.
   Vaal skill duration also lengthens the life of Vaal Spark's projectiles.
   A mercenary's Vaal Lightning Trap shocked ground takes Vaal skill duration too.
