@@ -34,7 +34,7 @@ public static partial class Game
         double speedFactor = Math.Max(1.0, 1 + Own(Stat.Of("rage_slash_vortex_attack_speed_+%_final")) / 100d);
 
         // The storm follows the player's attack speed as it changes, so every hit times the next one.
-        double Cadence() => Math.Max(TickSeconds, WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor);
+        double Cadence() => WeaponStormAttackSeconds(player, gem.Id, hand) / speedFactor;
 
         int baseRadius;
         double duration;
@@ -235,8 +235,8 @@ public static partial class Game
 
             long NextInterval()
             {
-                // Without a usable weapon there is no attack time; the storm keeps its last rate.
-                if (interval() is var live && double.IsFinite(live) && live > 0) lastInterval = live;
+                // Without a usable attack time the storm keeps its last rate. Clamping to a tick first would hide a zero.
+                if (interval() is var live && double.IsFinite(live) && live > 0) lastInterval = Math.Max(TickSeconds, live);
                 return Math.Max(1, ProjectileRuntime.Time(lastInterval));
             }
 
