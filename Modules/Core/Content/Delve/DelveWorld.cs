@@ -76,7 +76,17 @@ public sealed partial class DelveModule
         foreach (var (modPlayer, state) in _states)
         {
             var player = PlayerOf(modPlayer);
-            if (player.Layout.Id is not (HubId or MineId) || !Current(player) || state.Crawler == 0) continue;
+            if (player.Layout.Id is not (HubId or MineId) || !Current(player)) continue;
+            // Mine nodes and the rest of the scene outlive a Crawler swap. Only a fully
+            // published body transfers its light and attachments to the next generation.
+            uint crawler, light;
+            uint[] parts;
+            lock (state.Attachments)
+            {
+                crawler = state.Crawler;
+                light = crawler == 0 ? 0 : state.CrawlerLight;
+                parts = crawler == 0 ? [] : [.. state.Attachments];
+            }
             (uint, int, int, uint, bool)[] shards;
             lock (state.AzuriteShards) shards = [.. state.AzuriteShards];
             // The trip itself is cancelled on unload. The next area tick owns the world mutations.
@@ -87,8 +97,8 @@ public sealed partial class DelveModule
                 lock (trip.EncounterMonsters) monsters = [.. trip.EncounterMonsters];
                 objects = [.. state.Trail, state.StartTrigger, state.Vault?.Id ?? 0];
             }
-            var scene = new Scene(state.Crawler, state.CrawlerMinimapIndex, state.CrawlerLight, state.CrawlerCell,
-                [.. state.Attachments], [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
+            var scene = new Scene(crawler, state.CrawlerMinimapIndex, light, state.CrawlerCell,
+                parts, [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
                 state.HubViewerCell, state.Exclamation, state.MinerHubNpc, state.MinerMineNpc, state.MineNodes,
                 state.AzuriteController, state.AzuriteControllerCell, state.AzuriteState, state.AzuriteNode,
                 [.. state.AzuriteSpawners], [.. state.AzuriteVeins], shards,
@@ -116,7 +126,7 @@ public sealed partial class DelveModule
             GeneratorOpen = player.ModuleWindow == GeneratorWindowOwner,
             ResetNeeded = scene.ResetNeeded, DiscardMonsters = scene.DiscardMonsters, DiscardObjects = scene.DiscardObjects
         };
-        state.Attachments.AddRange(scene.Parts);
+        lock (state.Attachments) state.Attachments.AddRange(scene.Parts);
         state.Blockers.AddRange(scene.Blockers);
         foreach (var (id, node) in scene.Nodes) state.MineNodes[id] = node;
         state.AzuriteSpawners.AddRange(scene.Spawners);
@@ -125,15 +135,23 @@ public sealed partial class DelveModule
         return state;
     });
 
+    static uint[] CrawlerObjects(State state)
+    {
+        lock (state.Attachments)
+            return state.Crawler == 0 ? [] : [state.Crawler, .. state.Attachments];
+    }
+
     static void ResetSceneRefs(State state)
     {
-        state.Crawler = 0;
-        state.CrawlerMinimapIndex = null;
-        state.CrawlerLight = 0;
-        state.CrawlerLightRadius = 60;
-        state.Attachments.Clear();
+        lock (state.Attachments)
+        {
+            state.Crawler = 0;
+            state.CrawlerMinimapIndex = null;
+            state.CrawlerLight = 0;
+            state.CrawlerLightRadius = 60;
+            state.Attachments.Clear();
+        }
         state.Blockers.Clear();
-        state.Checkpoints.Clear();
         state.Generator = 0;
 
         state.GeneratorOpen = false;
@@ -320,7 +338,9 @@ public sealed partial class DelveModule
         if (terrain is null) return false;
         static bool InCell(int px, int py, (int X, int Y) origin) =>
             px >= origin.X && px < origin.X + 25 * 23 && py >= origin.Y && py < origin.Y + 25 * 23;
-        if (mine.Pending is { } pending
+        // Returning along an opened route leaves its pad complete in the loaded scene.
+        // A reload must only suppress the destination of a new encounter.
+        if (mine.Pending is { Reward: true } pending
             && DelveTerrain.CellOrigin(terrain, pending.To) is { } pendingOrigin
             && InCell(x, y, pendingOrigin))
             return false;
@@ -342,7 +362,8 @@ public sealed partial class DelveModule
         {
             if (state.MineNodes.Values.Any(n => Math.Abs(n.X - o.X) <= 12 && Math.Abs(n.Y - o.Y) <= 12)) continue;
             bool isNode = o.Type == DelveNodeObject.NodePath;
-            byte complete = isNode && IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
+            // Both pad types inherit DelveNodeBase, which enables targeting on encounter_complete.
+            byte complete = IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
             uint id = player.TakeObjectId();
             var blob = new DelveNodeObject(o.X, o.Y, o.Rotation, NoEncounter: !isNode, EncounterComplete: complete).Blob();
             string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
@@ -361,7 +382,10 @@ public sealed partial class DelveModule
                 if (!atStart && terrain is not null)
                     feature = DelveTerrain.FeatureAt(terrain, target);
                 bool isNode = !atStart && feature != 0 && feature != 1;
-                byte complete = isNode && mine.Pending is null && mine.Opened.Contains(target) ? (byte)1 : (byte)0;
+                bool completed = isNode
+                    ? mine.Pending is not { Reward: true } && mine.Opened.Contains(target)
+                    : IsNodeCellCompleted(mine, terrain, point.X, point.Y);
+                byte complete = completed ? (byte)1 : (byte)0;
                 uint id = player.TakeObjectId();
                 string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
                 var blob = new DelveNodeObject(point.X, point.Y, 0, NoEncounter: !isNode,

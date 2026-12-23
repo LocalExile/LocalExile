@@ -1245,6 +1245,16 @@ public static partial class Game
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
                 if (!pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution")
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
+                if (newlySummoned && !arrival && !pools.Fatal && definition.Id is "RaiseZombie" or "SummonSkeletons"
+                    && Emerges.SkillId is ushort emerge && Emerges.ClipIndex(variety) is not null)
+                {
+                    var at = monster.Walk.Position(committed);
+                    double seconds = Emerges.Seconds(variety);
+                    monster.BusyUntil = Math.Max(monster.BusyUntil, committed + seconds);
+                    EmergeStartsLocked(player, monster, seconds);
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y,
+                        emerge, monster.NextSequence(), 0x0800, id), "Summon emergence", id, monster, WorldId: id));
+                }
                 player.Minions.StatRevision++;
                 SkillDynamic.MarkChanged(player, (1UL << (int)SkillDynamicKey.LivingSpectres) | (1UL << (int)SkillDynamicKey.VaalMinionRoster));
                 MarkPlayerStats(player, PlayerStatStep.Sources);

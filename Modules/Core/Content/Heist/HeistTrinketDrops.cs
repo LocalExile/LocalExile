@@ -109,11 +109,9 @@ static partial class HeistTrinket
         [OrbOfFusing] = [(Stat.HeistCurrencyFusingDropsAsChromaticPct, ChromaticOrb)],
     };
 
-    // The ordinary chisel is in drop_currency_weights but has only the
-    // quality_currency tag, shared with the Maven-exclusive chisels.
     internal static bool BasicCurrency(ItemCatalog.BaseType type) =>
         type.Class == "StackableCurrency" && type.Id.StartsWith("Metadata/Items/Currency/", StringComparison.Ordinal)
-        && (type.Id == CartographersChisel || type.Tags.Contains("very_low_tier_currency") || type.Tags.Contains("low_tier_currency")
+        && (type.Tags.Contains("very_low_tier_currency") || type.Tags.Contains("low_tier_currency")
             || type.Tags.Contains("mid_tier_currency") || type.Tags.Contains("high_tier_currency")
             || type.Tags.Contains("extreme_tier_currency"));
 

@@ -27,7 +27,7 @@ public static partial class Game
 
     public sealed partial class ProjectileSession
     {
-        sealed record FlameWall(GameArea Area, uint Id, uint CapacityOwner, DamageGround Primary, DamageGround Secondary,
+        sealed record FlameWall(GameArea Area, uint[] Objects, uint CapacityOwner, DamageGround Primary, DamageGround Secondary,
             ProjectileInteraction Surface)
         {
             public bool Ended;
@@ -122,12 +122,19 @@ public static partial class Game
             };
             var surfaces = ProjectileSurfaces.GetOrCreateValue(area);
             lock (surfaces) surfaces.Add(surface);
-            var wall = new FlameWall(area, id, capacityOwner, primary, secondary, surface);
+            // Each Firewall rig covers one patch. Tile the single damage segment at its diameter.
+            int count = Math.Clamp((int)Math.Ceiling(length / (2d * FlameWallHalfWidth)), 1, 32);
+            var wall = new FlameWall(area, new uint[count], capacityOwner, primary, secondary, surface);
             flameWalls.Add(wall);
 
-            Player.TrackProjectileObject(wall.Id);
-            Create(wall.Id, () => wall.Ended ? null : FlameWallObject(wall.Id, actor, at, direction, length),
-                wake: true, log: "Flame Wall");
+            for (int i = 0; i < count; i++)
+            {
+                var cell = RoundCell(centre + half * ((2d * i + 1) / count - 1));
+                uint part = wall.Objects[i] = i == 0 ? id : Player.TakeObjectId();
+                Player.TrackProjectileObject(part);
+                Create(part, () => wall.Ended ? null : FlameWallObject(part, actor, cell, direction, length),
+                    wake: true, log: "Flame Wall");
+            }
             Runtime.Schedule(primary.End, () => EndFlameWall(wall, primary.End));
             return primary.End;
         }
@@ -159,7 +166,7 @@ public static partial class Game
                 lock (surfaces) surfaces.Remove(wall.Surface);
             wall.Primary.End = Math.Min(wall.Primary.End, at);
             wall.Secondary.End = Math.Min(wall.Secondary.End, at);
-            RemoveTemporaryWallObject(wall.Area, wall.Id);
+            foreach (uint part in wall.Objects) RemoveTemporaryWallObject(wall.Area, part);
         }
 
         void ClearFlameWalls()

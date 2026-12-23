@@ -131,6 +131,10 @@ public static class MonsterCandidateCues
     internal static bool IsMaliceDeathPayload(MonsterCatalog.Variety? variety, int? effect) =>
         effect == 4503 && IsMalice(variety);
 
+    // HarvestHellionOnDeathGroundFire has no cast_on_death_% stat on either Wild Hellion grant.
+    internal static bool IsHarvestHellionDeathGround(MonsterCatalog.Variety? variety, int? effect) =>
+        effect == 11214 && variety?.Row is 8527 or 8528;
+
     internal static bool IsLycia(MonsterCatalog.Variety? variety) => variety?.Row is 9780 or 9782 or 9783;
 
     internal static bool IsInternalPayload(MonsterCatalog.Variety? variety, int? effect) =>
@@ -156,6 +160,7 @@ public static class MonsterCandidateCues
         || variety?.Row == 7750 && effect is int arrow && RocMortarMarker.IsPayload(arrow)
         || variety?.Row == 7777 && effect is int beam && SinPurgerGroundBeams.IsPayload(beam)
         || IsDisgustMortar(variety, effect) || IsMaliceDeathPayload(variety, effect)
+        || IsHarvestHellionDeathGround(variety, effect)
         || (variety?.Row, effect) is (6534, 1689 or 1691 or 1692)
             or (>= 6962 and <= 6964, Game.IncursionPipeGround)
             or (10450, 12732) or (10457, 12764 or 12765 or 12767)

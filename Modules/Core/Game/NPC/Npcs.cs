@@ -53,25 +53,75 @@ public static partial class Game
         if (StashCatalog.FromArrival(player.Layout.Hash))
             placements = [.. placements.Select(p => p with { X = player.Layout.SpawnX + p.X, Y = player.Layout.SpawnY + p.Y })];
         var quests = QuestsOf(player);
-        AccountStash? hideoutOwnerStash = null;
-        if (furniture is not null)
+        const string helenaHideoutId = "Metadata/NPC/Missions/Hideout/Helena";
+        bool isGuildHideout = furniture is not null && IsGuildHideoutInstance(player);
+        bool inOwnHideout = furniture is not null && !isGuildHideout && OwnHideout(player);
+        bool sameOwnerLeague = inOwnHideout;
+        HashSet<string>? invitedSet = null;
+        HashSet<int>? ownerLqfs = null;
+        HashSet<int>? ownerQfRows = null;
+        if (furniture is not null && !isGuildHideout)
         {
-            hideoutOwnerStash = !OwnHideout(player) && HideoutAccount(player, instanceOwner: true) is { } ownerAccount
-                ? AccountStash.For(AccountStash.Key(ownerAccount, player.Character.League), ItemsFor(player))
-                : PersonalStashOf(player);
+            if (Saves.IsOpen && HideoutOwnerIdentity(player) is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague, CharacterName: var ownerChar })
+            {
+                sameOwnerLeague = string.Equals(ownerAccount, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
+                var ownerStash = sameOwnerLeague
+                    ? PersonalStashOf(player)
+                    : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), ItemsForLeague(ownerLeague));
+                invitedSet = ownerStash.InvitedHideoutNpcs();
+                if (!sameOwnerLeague)
+                {
+                    ownerLqfs = ownerStash.LeagueQuestFlags.ToHashSet();
+                    if (CharacterSaves.Load(ownerChar)?.QuestFlags is { } savedQfs)
+                        ownerQfRows = [.. Quests.Rows(savedQfs)];
+                }
+            }
+            if (sameOwnerLeague)
+            {
+                lock (player.Character.LeagueQuestFlags) ownerLqfs = new HashSet<int>(player.Character.LeagueQuestFlags);
+                ownerQfRows = [.. Quests.Rows(player.Character.QuestFlagsSnapshot())];
+            }
         }
         foreach (var p in placements)
         {
             // A town NPC a quest stages (DiallaTown / DiallaTownWithered, Lilly shipside / sitting …) comes with the quest NPCs (World/Quest/QuestNpcs.cs).
             if (quests.ManagesNpc(player.Layout.Id, p.Id) || p.ShownBy is not null || p.GoneWith is not null) continue;
-            bool invited = hideoutOwnerStash is not null && hideoutOwnerStash.IsHideoutNpcInvited(p.Id);
-            if (p.RequiresInvite && !invited) continue;
-            if (p.RequiredLeagueFlag is int reqLqf && !invited)
+            bool invited = false;
+            if (invitedSet is not null)
             {
-                bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
-                    ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
-                    : player.Character.HasLeagueQuestFlag(reqLqf);
-                if (!hasFlag) continue;
+                if (HideoutUnlockCatalog.HideoutNpcByHideoutId(p.Id) is { } unlock)
+                {
+                    for (int i = 0; i < unlock.HideoutNpcIds.Count; i++)
+                        if (invitedSet.Contains(unlock.HideoutNpcIds[i])) { invited = true; break; }
+                }
+                else
+                {
+                    invited = invitedSet.Contains(p.Id);
+                }
+            }
+            // Note: 3.29 client FUN_14091aec0 checks raw9 AND ((lqf in 1..1910 && hasLqf(lqf-1)) || hasQf(qf)); server-side
+            // hideout spawning still honours explicit invitations and Helena's HaveHideout fallback below.
+            if (furniture is not null && isGuildHideout)
+            {
+                // Guild hideouts do not inherit a visitor's personal league unlocks: only Helena stands by default.
+                if (p.Id != helenaHideoutId) continue;
+            }
+            else if (furniture is not null)
+            {
+                if (p.RequiresInvite && !invited) continue;
+                if (p.RequiredLeagueFlag is int reqLqf && !invited && ownerLqfs?.Contains(reqLqf) != true)
+                    continue;
+                if (p.RequiredQuestFlag is int reqQf && !invited)
+                {
+                    bool helenaFallback = p.Id == helenaHideoutId && ownerLqfs?.Contains(Quests.League.HaveHideout) == true;
+                    if (!helenaFallback && ownerQfRows?.Contains(reqQf) != true) continue;
+                }
+            }
+            else
+            {
+                if (p.RequiresInvite) continue;
+                if (p.RequiredLeagueFlag is int reqLqf && !player.Character.HasLeagueQuestFlag(reqLqf)) continue;
             }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
             var at = furniture is null ? TownNpcCell(player.Layout, p) : (p.X, p.Y);

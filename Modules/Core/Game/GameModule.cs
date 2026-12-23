@@ -138,6 +138,7 @@ public sealed class GameModule : IModule, IDisposable
         Rules.LoadDeathPenaltyData();
         Rules.LoadModuleWorldData();
         LeagueLockers.LoadGameData();
+        global::MissionTrackers.LoadGameData();
         Rules.LoadMonsterModsData();
         Rules.LoadPassiveGrantedSkillsRulesData();
         // Combat, skills and projectiles.

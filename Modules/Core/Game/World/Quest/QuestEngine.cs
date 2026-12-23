@@ -248,8 +248,27 @@ public static partial class Game
             await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
             if (type.Id.StartsWith("Metadata/Items/QuestItems/SkillBooks/", StringComparison.OrdinalIgnoreCase))
                 await SendSkillBookUseEffect(player);
-            await SetQuestFlagsHeld(player, [flags.Use!]);
+            ushort beforeRefunds = player.Character.RefundPoints;
+            var committed = await SetQuestFlagsHeldWithResult(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
+            if (committed is not null && committed.Changed.Contains(flags.Use!) && QuestStaticRewards.Default.Find(flags.Use!) is { } reward)
+            {
+                int passivePoints = QuestStaticRewards.BookPoints(reward.PassivePoints);
+                if (passivePoints > 0)
+                    await Send(player, InstanceProtocol.GameMessage(
+                            InstanceProtocol.GameMessageSource.BackendError,
+                            passivePoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
+                            numericArgs: passivePoints == 1 ? null : [(0, passivePoints)]),
+                        $"0x0018 {type.Name}: +{passivePoints} passive point(s)");
+                // Only report refund points that were actually credited (respects QuestRefundsCredited & cap).
+                int refundDelta = player.Character.RefundPoints - beforeRefunds;
+                if (refundDelta > 0)
+                    await Send(player, InstanceProtocol.GameMessage(
+                            InstanceProtocol.GameMessageSource.BackendError,
+                            refundDelta == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                            numericArgs: refundDelta == 1 ? null : [(0, refundDelta)]),
+                        $"0x0018 {type.Name}: +{refundDelta} respec point(s)");
+            }
             return true;
         }
         finally { player.Character.QuestGate.Release(); }
@@ -672,6 +691,9 @@ public static partial class Game
         if (rule.GoneWhenTransitioned && QuestObjectTransitioned(player, rule)) return;
         if (!QuestsOf(player).Exists(rule.ObjectType, f => ClientHasQuestFlag(player, f))) return;
         uint id = player.TakeObjectId();
+        // The summit room's fixed heights put the Resonator, lever and exit effect above the platform.
+        // Let Positioned follow the terrain, as for the exit in ApplyCampaignTransitionState.
+        if (rule.ObjectType is ResonatorDeviceType or ResonatorLeverType) at = at with { Z = null };
         lock (player.QuestObjects) player.QuestObjects[id] = (rule, at, info);
         bool done = QuestObjectTransitioned(player, rule);
         if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
