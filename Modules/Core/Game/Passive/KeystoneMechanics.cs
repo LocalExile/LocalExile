@@ -232,8 +232,9 @@ public static partial class Game
             if (NodeHasStat(tree, node, statId)) return true;
         if (player.Character.ClusterPassives.Count > 0)
         {
+            var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
             foreach (var (key, value) in ClusterJewelStats.For(
-                player, ItemsOf(player).Items(PlayerInventories.PassiveJewels), ItemsFor(player).Mods, Stats))
+                player, jewels, ItemsFor(player).Mods, Stats))
                 if (key == statId && value != 0) return true;
         }
         return false;

@@ -45,6 +45,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   A jewel nested in another cluster jewel keeps its passives on relog.
   A medium cluster jewel in an outer large socket opens its small socket for ordinary and small cluster jewels.
   Docs: [cluster jewels](../docs/game/cluster-jewels.md).
+- Atlas cluster jewel support (mod-supplied tables, themes and also-grant mappings) is wired
+  (live PoE 3.29.3d verified on paired LECE #106).
+  Docs: [cluster jewels](../docs/game/cluster-jewels.md).
 - Timeless jewel items, alternate nodes and Devotion mods, including shield defences and channelled hits.
   Divine Orbs reroll Brutal Restraint's seed and conqueror while retaining the Maraketh tree.
   See [timeless jewels](../docs/game/timeless-jewels.md).

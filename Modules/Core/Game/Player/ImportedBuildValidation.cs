@@ -34,6 +34,8 @@ public static partial class Game
             }
             if (Items.ByHash(item.TypeHash) is not { } type || type.Class is not ("Jewel" or "AbyssJewel"))
                 throw new InvalidDataException($"Imported passive jewel {placement.Id} is not a jewel.");
+            if (Passives.IsAtlasJewelSlot(x))
+                throw new InvalidDataException($"Imported jewel {placement.Id} is in Atlas passive jewel socket {x}, which is not part of a character build import.");
             bool expansion = Passives.ClusterNodeForSlot(x) is not null;
             if (!expansion && (Passives.JewelNodeForSlot(x) is not ushort socket || !allocated.Contains(socket)))
                 throw new InvalidDataException($"Imported jewel {placement.Id} is in an unallocated or unknown passive jewel socket.");
