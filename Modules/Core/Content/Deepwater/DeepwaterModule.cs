@@ -190,6 +190,7 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.BeforeEnterMessages.Add(id, player =>
         {
             var modPlayer = PlayerOf(player);
+            DeepwaterAltars.Arrive(player);
             string area = modPlayer.AreaId;
             bool isEncounter = DeepwaterGrid.IsEncounter(area);
             if (area != HubId && !isEncounter) return [];
@@ -274,6 +275,7 @@ public sealed partial class DeepwaterModule : IModule
             Program.ViewOf.Value = player;
             try
             {
+                await DeepwaterAltars.Show(player);
                 await SpawnRowboat(module, player);
                 await SpawnCoastBathysphere(module, player);
                 var modPlayer = PlayerOf(player);
@@ -283,7 +285,6 @@ public sealed partial class DeepwaterModule : IModule
                 enterState.CoastLookupUntil = enterState.CoastValerie == 0 && modPlayer.AreaId == Coast ? AreaTime(player) + 10 : 0;
                 await SpawnDeck(module, player);
                 await StartRun(module, player);
-                await DeepwaterAltars.Restore(module, player);
                 await DeepwaterFairgraves.Enter(module, player);
                 // The Coral Nest, Cursed Treasure and Brinerot Plunder rooms of an ordinary area.
                 string area = PlayerOf(player).AreaId;
@@ -397,13 +398,8 @@ public sealed partial class DeepwaterModule : IModule
                     && transfer.Area == player.Layout.Hash
                     && (transfer.Instance == player.InstanceNumber || transfer.Instance == 0);
             // Same-instance reloads (e.g. choosing a Bloodline) keep their controller and pending lanterns.
-            if (state.SameInstanceReload && player.LeavingArea)
-            {
-                DeepwaterAltars.Carry(player);
-                return;
-            }
+            if (state.SameInstanceReload && player.LeavingArea) return;
             state.SameInstanceReload = false;
-            DeepwaterAltars.Forget(player);
             if (RunOf(player) is { Phase: not DeepwaterRun.RunPhase.Ended }) await RunFailed(module, player, $"left ({reason})");
         });
         // Inventory 113 takes only Dredge items, through an open capsule window; a Dredge item goes nowhere else but the
@@ -430,6 +426,8 @@ public sealed partial class DeepwaterModule : IModule
         // The Blessings of the Deep: modifiers like passives', and right-click removable.
         GameEvents.PlayerModifiers.Add(id, DeepwaterAltars.Modifiers);
         GameEvents.BuffCancel.Add(id, (player, buff) => DeepwaterAltars.Cancel(module, player, buff));
+        // A refused move leaves the player here: an icon an altar changed meanwhile is sent again.
+        GameEvents.TransferFailed.Add(id, DeepwaterAltars.Show);
         // The Blessings of the Deep turn common currency into rarer as it drops.
         GameEvents.GroundItemPreparing.Add(id, DeepwaterAltars.Convert);
         // Craiceann's Call crabs; Act 1 Deepwater Fairgraves (1_1_9); Kishara's Rest Velka & Cressie (#30);
