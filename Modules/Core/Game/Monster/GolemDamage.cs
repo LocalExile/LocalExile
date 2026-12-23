@@ -137,9 +137,7 @@ public static partial class Game
         long bestDistSq = long.MaxValue;
         if (enemy.AggroRange < 0) return default;
         var attack = enemy.Attack;
-        double aggroRangeSq = (double)enemy.AggroRange * enemy.AggroRange;
         bool nanOwnerDistance = double.IsNaN(ownerDistance);
-        double ownerDistSq = ownerDistance > 0 ? ownerDistance * ownerDistance : 0;
         for (int i = 0; i < list.Count; i++)
         {
             var entry = list[i];
@@ -148,9 +146,10 @@ public static partial class Game
                 || attack is not null && !MonsterAttackCanReach(g.Monster, attack)) continue;
             long dx = (long)here.X - entry.X, dy = (long)here.Y - entry.Y;
             long distSq = dx * dx + dy * dy;
-            if (distSq > aggroRangeSq) continue;
+            double d = Math.Sqrt(distSq);
+            if (d > enemy.AggroRange) continue;
             bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
-            if (!nanOwnerDistance && !taunted && (ownerDistance <= 0 || distSq >= ownerDistSq)) continue;
+            if (!nanOwnerDistance && !taunted && (ownerDistance <= 0 || d >= ownerDistance)) continue;
             if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && distSq < bestDistSq))
             {
                 bestG = g;

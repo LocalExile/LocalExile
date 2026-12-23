@@ -82,8 +82,12 @@ public sealed class AreaBuffs(GameArea area)
     readonly Dictionary<Key, Entry?> pending = [];
     readonly Dictionary<uint, HashSet<Key>> pendingByEntity = [];
     readonly Lock gate = new();
+    long clearRevision;
     volatile bool publishing;
     Dictionary<uint, RowChanges>? rowObservers;
+
+    /// <summary>Monotonically increases whenever <see cref="ClearAll"/> or <see cref="Removed"/> runs.</summary>
+    public long ClearRevision => Volatile.Read(ref clearRevision);
 
     /// <summary>Changes to an observed entity's active buff rows, including countdown expiry.</summary>
     public sealed class RowChanges
@@ -434,9 +438,9 @@ public sealed class AreaBuffs(GameArea area)
 
     /// <summary>Every buff the entity has ends (a player's combat retired: its death, a reload); the systems state theirs
     /// again.</summary>
-    public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true);
+    public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
-    void ClearEntityWhere(uint entity, Func<Key, bool> which)
+    void ClearEntityWhere(uint entity, Func<Key, bool> which, bool bumpClearRevision = false)
     {
         lock (gate)
         {
@@ -446,6 +450,7 @@ public sealed class AreaBuffs(GameArea area)
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
                     if (which(key)) Stage(key, null);
+            if (bumpClearRevision) Interlocked.Increment(ref clearRevision);
         }
     }
 
@@ -462,6 +467,7 @@ public sealed class AreaBuffs(GameArea area)
             }
             if (pendingByEntity.Remove(entity, out var pKeys))
                 foreach (var key in pKeys) pending.Remove(key);
+            Interlocked.Increment(ref clearRevision);
         }
     }
 

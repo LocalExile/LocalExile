@@ -107,13 +107,16 @@ public static partial class Game
         var peers = instance.PlayersSnapshot;
         if (peers.Length == 0) return player.Id;
         ulong xor = 0, sum = 0;
+        int count = 0;
         for (int i = 0; i < peers.Length; i++)
         {
+            if (!InstancePresence.IsInGame(peers[i])) continue;
             ulong z = MixStatPair(peers[i].Id, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(peers[i]));
             xor ^= z;
             sum += z;
+            count++;
         }
-        return xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)peers.Length;
+        return xor ^ (sum * 0x9e3779b97f4a7c15UL) ^ (ulong)count;
     }
 
     static ulong HashAbilityNativeStats(Player player, GolemState.Ability ability)
@@ -344,9 +347,9 @@ public static partial class Game
         var currentPlayer = playerStats ?? (dotScope is null ? g.Player : CharacterPlayerStats(player));
         // The half-second source cadence is too slow for an exact eight-second window. Re-evaluate only this golem's
         // timed modifier; the input hash leaves an unchanged actor and its ability objects untouched.
-        ExpireMinionChargesLocked(player, g, now);
-        ExpireMinionLifetap(player, g, now);
-        if (!refreshed) RefreshGolemLocked(player, g, currentPlayer, now);
+        bool expired = ExpireMinionChargesLocked(player, g, now);
+        expired |= ExpireMinionLifetap(player, g, now);
+        if (!refreshed || expired) RefreshGolemLocked(player, g, currentPlayer, now);
         if (m.Dead || m.Life == 0) return;
         // BuffDefinitions#6 (grace_period): minions_take_no_actions, minions_deal_no_damage, minions_cannot_be_damaged.
         if (InGracePeriod(player))

@@ -391,7 +391,7 @@ public static partial class Game
             for (int pi = 0; pi < peers.Length; pi++)
             {
                 var p = peers[pi];
-                if (p.Id == player.Id || p.PlayerLife == 0 || p.SharedAuras.Count == 0) continue;
+                if (p.Id == player.Id || !InstancePresence.IsInGame(p) || p.PlayerLife == 0 || p.SharedAuras.Count == 0) continue;
                 foreach (var a in p.SharedAuras)
                 {
                     if (!Reaches(p.Id, a.Aura.SkillId)) continue;

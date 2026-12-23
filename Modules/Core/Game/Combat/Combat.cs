@@ -1642,13 +1642,14 @@ public static partial class Game
         bool leapSkill = gem.Name is not null && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
         int chargeBonus = gem.Name is null ? 0 : ShieldChargeBonusPct(player, use.SkillId, gem.Effect);
         bool shieldCharge = chargeBonus != 0;
+        bool whirlingBlades = gem.Name is not null && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect));
         bool immediateAttack = !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
-                || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
+                || shieldCharge || whirlingBlades || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
         bool ImmediateAttackReady(out double seconds)
         {
-            if (!player.Connection.LockstepClient && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect)))
+            if (!player.Connection.LockstepClient && whirlingBlades)
             {
                 double wbAt = Math.Max(requestedAt, ProjectileWorldTime(player));
                 var wbFrom = player.Walk.Position(wbAt);
@@ -1736,13 +1737,13 @@ public static partial class Game
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
             castAction = Interlocked.Increment(ref player.ActionCount);
-            aim = m.Walk.Position(actionAt);
-            double walkAt = flicker && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
+            double walkAt = (flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
+            aim = m.Walk.Position(whirlingBlades && !lockstep ? walkAt : actionAt);
             stand = player.Walk.Position(walkAt);
             if (chargeBonus == 0)
             {
                 if (lockstep) player.Walk.Cancel(actionAt);
-                else player.Walk.Order(stand.X, stand.Y, flicker ? walkAt : castAt);
+                else player.Walk.Order(stand.X, stand.Y, flicker || whirlingBlades ? walkAt : castAt);
                 player.Walk.Face(stand, aim);
             }
             // A movement skill aimed at a monster travels as one aimed at the ground does.

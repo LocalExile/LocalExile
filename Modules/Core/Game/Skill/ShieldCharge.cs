@@ -20,7 +20,7 @@ public static partial class Game
         public ushort SkillId;
         public (byte[]? Ground, InstanceTransfer.UseSkillOnObject? Target)? FollowUp;
         public double AttackSpeedMultiplier = 1, EndAttackSeconds;
-        public bool Traveling, Arrived, Interrupted, EndCompleted;
+        public bool Traveling, Arrived, Interrupted, FollowUpDisabled, EndCompleted;
         public (int X, int Y) Start, End, ArrivedAtCell;
         public double StartedAt, ArrivedAt, MaxDistance, LastHitDist;
         public long LengthSq;
@@ -177,15 +177,27 @@ public static partial class Game
     {
         if (ShieldChargeRuns.TryGetValue(player, out var run))
         {
+            run.FollowUpDisabled = true;
             run.MoveCancelActionToken = 0;
             run.FollowUp = null;
         }
     }
 
-    internal static void MarkShieldChargeMoveCancel(Player player, int actionToken)
+    internal static bool CanContinueShieldChargeMoveCancel(Player player) =>
+        !player.Connection.LockstepClient
+        && ShieldChargeRuns.TryGetValue(player, out var run)
+        && (run.Arrived || run.LengthSq == 0)
+        && !run.Interrupted && !run.FollowUpDisabled && !run.Traveling
+        && !player.Paused && player.PlayerLife > 0
+        && ChargeActionCurrent(player, run);
+
+    internal static void MarkShieldChargeMoveCancel(Player player, int previousActionToken, int actionToken)
     {
         if (player.Connection.LockstepClient || !ShieldChargeRuns.TryGetValue(player, out var run)
-            || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.Traveling || player.Paused || player.PlayerLife == 0)
+            || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || run.Traveling
+            || player.Paused || player.PlayerLife == 0
+            || !(previousActionToken == run.ActionToken
+                || (run.MoveCancelActionToken != 0 && previousActionToken == run.MoveCancelActionToken)))
             return;
         run.MoveCancelActionToken = actionToken;
     }
@@ -195,7 +207,7 @@ public static partial class Game
         if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run))
             return false;
         ShieldChargeTraveling(player, AreaTime(player));
-        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || !ChargeActionCurrent(player, run))
+        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || !ChargeActionCurrent(player, run))
             return false;
         double left = player.NextAttackAt - AreaTime(player);
         if (left <= 0 || left > run.EndAttackSeconds) return false;
@@ -213,7 +225,7 @@ public static partial class Game
                 run.FollowUp = null;
                 if (next is not null && player.ProjectileActive(epoch) && !player.Paused && !player.Connection.LockstepClient
                     && player.ActionInterruptionGeneration == interruption
-                    && ChargeActionCurrent(player, run) && !run.Interrupted
+                    && ChargeActionCurrent(player, run) && !run.Interrupted && !run.FollowUpDisabled
                     && ShieldChargeRuns.TryGetValue(player, out var current) && current == run)
                 {
                     if (next.Value.Target is { } use)
@@ -283,7 +295,13 @@ public static partial class Game
         if (!run.Arrived && !run.EndCompleted && !stationaryBashMoveCancel) run.Interrupted = true;
         if (run.Traveling || run.Percent != 0 || player.Walk.ChargesThrough)
             EndShieldChargeMovement(player, run);
-        if (!isMove || player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || wasTraveling)
+        if (!isMove)
+        {
+            run.FollowUpDisabled = true;
+            run.FollowUp = null;
+            run.MoveCancelActionToken = 0;
+        }
+        else if (player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || wasTraveling)
             run.MoveCancelActionToken = 0;
     }
 

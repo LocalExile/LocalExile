@@ -454,6 +454,7 @@ public static partial class Game
     sealed class AuraBuffPublishCache
     {
         public GameArea? Area;
+        public long BuffClearRevision;
         public int AuraAreaPct;
         public int FleshAreaPct;
         public AuraCatalog.Aura[] Auras = [];
@@ -606,11 +607,13 @@ public static partial class Game
             }
         }
         FlushTemporaryAuraRenewalsLocked(player);
+        long buffClearRevision = player.Area.Buffs.ClearRevision;
         var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
         bool buffsMatch = !mutated && !replay && !player.AuraStatsDirty && receivedRecords.Length == 0
             && !hasTempDue
             && buffPub.Valid
             && ReferenceEquals(buffPub.Area, player.Area)
+            && buffPub.BuffClearRevision == buffClearRevision
             && buffPub.AuraAreaPct == auraAreaPct
             && buffPub.FleshAreaPct == fleshAreaPct
             && buffPub.Auras.Length == player.Auras.Count;
@@ -637,6 +640,7 @@ public static partial class Game
                 player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
                     auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))));
             buffPub.Area = player.Area;
+            buffPub.BuffClearRevision = buffClearRevision;
             buffPub.AuraAreaPct = auraAreaPct;
             buffPub.FleshAreaPct = fleshAreaPct;
             buffPub.Auras = player.Auras.Count == 0 ? [] : [.. player.Auras.Values];
