@@ -253,6 +253,10 @@ public static class BrineKing
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
         readonly HashSet<Player> waveViews = [];
+        // The stance each viewer's client was last sent (true = stance2). A stance change sent while the boss sleeps for
+        // a viewer (dead, out of the wake zone) never reaches it, and its client keeps the old stance after waking.
+        readonly Dictionary<Player, bool> viewStance = [];
+        bool stance2;
         // Players outside the arena whose client was told boss_life_bar 0: retail shows the bar only near the fight.
         readonly HashSet<Player> barHidden = [];
         readonly List<(uint Id, double Ends)> effects = [];
@@ -319,6 +323,7 @@ public static class BrineKing
                 bound.Remove(player);
                 waveViews.Remove(player);
                 barHidden.Remove(player);
+                viewStance.Remove(player);
             }
         }
 
@@ -334,7 +339,7 @@ public static class BrineKing
                 emergeUntil = 0;
                 boss.States = boss.States?.Set("rock_mode", 1);
             }
-            lock (bound) bound.Clear();
+            lock (bound) { bound.Clear(); viewStance.Clear(); }
         }
 
         public async Task Bind(Player player)
@@ -356,6 +361,7 @@ public static class BrineKing
                 bound.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
                 waveViews.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
                 barHidden.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
+                foreach (var gone in viewStance.Keys.Where(p => p.Closed || p.LeavingArea || p.Layout.Id != Area).ToList()) viewStance.Remove(gone);
                 needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && bound.Add(player);
             }
             // A joining client's first tick precedes SyncInstanceMonsters. Never update an Actor it has not
@@ -373,9 +379,19 @@ public static class BrineKing
                     && (boss.BossBarShown || !boss.EntranceGrace))
                     await Private(player, () => SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(player, states)),
                         "[Brine King] sync state machine"));
-                if (rushRing != 0 || Phases.Active && floodStep >= 2)
-                    await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
+                bool known;
+                lock (bound) known = viewStance.ContainsKey(player);
+                if (!known)
+                {
+                    if (stance2) await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
+                    else lock (bound) viewStance[player] = false;
+                }
             }
+            bool? seen = null;
+            if (!boss.Dead && Awake(player))
+                lock (bound) seen = viewStance.TryGetValue(player, out var was) ? was : null;
+            if (seen is { } shown && shown != stance2)
+                await Basic(player, stance2 ? "ChangeToStance2" : "ChangeToStance1", AreaTime(player), viewer: player);
             bool needWaveBind;
             lock (bound) needWaveBind = waveId != 0 && waveViews.Add(player);
             if (needWaveBind)
@@ -578,6 +594,10 @@ public static class BrineKing
                 {
                     if (now < floodAt || now < boss.Walk.ArrivesAt) return;
                     floodAt = now;
+                    // The return to ArenaMiddle started the looping run clip. Replace it with siren_song before the
+                    // cast: 6361's own clip covers it when the client plays it, and the run never loops in place.
+                    const uint sirenSong = 18; // BrineKingBody/rig.amd
+                    await All(id, MonsterNativeCombatCues.StartRigClip(id, sirenSong, 1, center, playerAt), monster: true);
                     await Cast(player, 6361, center, now);
                     await WaveState(runner, (byte)(2 + 4 * Phases.Completed));
                     // The siren_song clip has contact at 1.333s and an upheaval event at 4s.
@@ -814,8 +834,22 @@ public static class BrineKing
             var actor = CampaignBossHelpers.ActionActor(player);
             var at = boss.Walk.Position(now);
             var record = InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, actor.NextActionSequence(), 0x0800, id);
-            if (viewer is null) await All(id, record, monster: true);
-            else await Private(viewer, () => SendWorldRecord(viewer, id, record, "[Brine King] restore defensive stance"));
+            bool? stance = action switch { "ChangeToStance2" => true, "ChangeToStance1" => false, _ => null };
+            if (viewer is null)
+            {
+                if (stance is { } next)
+                {
+                    stance2 = next;
+                    lock (bound)
+                        foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p))) viewStance[p] = next;
+                }
+                await All(id, record, monster: true);
+            }
+            else
+            {
+                if (stance is { } next) lock (bound) viewStance[viewer] = next;
+                await Private(viewer, () => SendWorldRecord(viewer, id, record, $"[Brine King] resync {action}"));
+            }
         }
 
         async Task State(Player player, string name, int value)
