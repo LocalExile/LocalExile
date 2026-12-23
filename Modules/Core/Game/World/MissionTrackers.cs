@@ -58,15 +58,20 @@ public static class MissionTrackers
         return map.GetValueOrDefault(id);
     }
 
-    /// <summary>Sends a hideout discovery tracker (<c>TrackerKind.Hideout</c> = 5) for a claimable hideout.</summary>
-    public static Task SendHideoutTracker(Player player, ushort hideoutRow, string questFlagId, string clientStringId, string? log = null)
+    /// <summary>Sends a hideout discovery tracker (<c>TrackerKind.Hideout</c> = 5) for a claimable hideout, optionally
+    /// clearing a prior line (e.g. <c>HideoutFound</c>) in the same <c>0x015f</c> packet.</summary>
+    public static Task SendHideoutTracker(Player player, ushort hideoutRow, string questFlagId, string clientStringId,
+        string? clearQuestFlagId = null, string? log = null)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
         ushort qf = QuestFlagRow1Based(questFlagId);
         ushort cs = ClientStringRow1Based(clientStringId);
         if (cs == 0) return Task.CompletedTask;
-        var entry = InstanceTimers.TrackerEntry.ForFlag(0, qf, cs);
-        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(hideoutRow, InstanceTimers.TrackerKind.Hideout, [entry]),
+        List<InstanceTimers.TrackerEntry> entries = clearQuestFlagId is { Length: > 0 } clr
+            && QuestFlagRow1Based(clr) is ushort clrQf and > 0
+                ? [InstanceTimers.TrackerEntry.ForFlag(0, clrQf, 0), InstanceTimers.TrackerEntry.ForFlag(0, qf, cs)]
+                : [InstanceTimers.TrackerEntry.ForFlag(0, qf, cs)];
+        return Program.Send(player, InstanceTimers.NonQuestTrackerRecord(hideoutRow, InstanceTimers.TrackerKind.Hideout, entries),
             log ?? $"0x015f hideout tracker row={hideoutRow} {clientStringId}");
     }
 }

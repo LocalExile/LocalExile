@@ -649,7 +649,8 @@ static class PortalsFeature
         var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
         MapDevice.OpenMap open;
-        MapDeviceOpeningPlayers.AddOrUpdate(player, new object());
+        var openingCounter = MapDeviceOpeningPlayers.GetValue(player, _ => new OpeningCounter());
+        Interlocked.Increment(ref openingCounter.Count);
         try
         {
             await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening on");
@@ -667,9 +668,15 @@ static class PortalsFeature
         }
         finally
         {
-            MapDeviceOpeningPlayers.Remove(player);
-            if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
-                await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening off");
+            if (Interlocked.Decrement(ref openingCounter.Count) <= 0)
+            {
+                MapDeviceOpeningPlayers.Remove(player);
+                if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+                {
+                    try { await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening off"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+                }
+            }
         }
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
@@ -750,12 +757,8 @@ static class PortalsFeature
                 { TransitionType = InstanceTransfer.TransitionMapPortal }, "map portal back to town");
     }
 
-    sealed class MapDeviceWindow
-    {
-        public GameArea? Area;
-        public uint DeviceId;
-        public ulong Instance;
-    }
+    sealed record MapDeviceWindow(GameArea? Area, uint DeviceId, ulong Instance);
+    sealed class OpeningCounter { public int Count; }
 
     static readonly ConditionalWeakTable<Player, MapDeviceWindow> MapDeviceWindows = new();
 
@@ -769,10 +772,7 @@ static class PortalsFeature
         player.BenchOpen = false;
         player.ModuleWindow = MapDeviceWindowOwner;
         player.ModuleWindowAnchor = (MapDeviceWindowOwner, x, y);
-        var state = MapDeviceWindows.GetValue(player, _ => new MapDeviceWindow());
-        state.Area = player.Area;
-        state.DeviceId = deviceId;
-        state.Instance = player.InstanceNumber;
+        MapDeviceWindows.AddOrUpdate(player, new MapDeviceWindow(player.Area, deviceId, player.InstanceNumber));
         SendMapDeviceFlagsSafe(player, "0x02bc MapDeviceCurrentlyInteractedWith on");
     }
 
@@ -798,12 +798,14 @@ static class PortalsFeature
     {
         _ = global::Game.SendPlayerQuestFlags(player, log).ContinueWith(t =>
         {
-            if (t.Exception?.InnerException is { } ex and not (IOException or ObjectDisposedException or SocketException))
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {log} failed: {ex.Message}");
-        }, TaskScheduler.Default);
+            if (t.Exception is not null)
+                foreach (var ex in t.Exception.Flatten().InnerExceptions)
+                    if (ex is not (IOException or ObjectDisposedException or SocketException))
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} {log} failed: {ex.Message}");
+        }, TaskContinuationOptions.OnlyOnFaulted);
     }
 
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, object> MapDeviceOpeningPlayers = new();
+    static readonly ConditionalWeakTable<Player, OpeningCounter> MapDeviceOpeningPlayers = new();
 
     internal static IReadOnlyList<string> TransientMapDeviceFlags(Player player)
     {
@@ -813,7 +815,7 @@ static class PortalsFeature
             && ReferenceEquals(state.Area, player.Area)
             && state.Instance == player.InstanceNumber)
             (flags ??= []).Add("MapDeviceCurrentlyInteractedWith");
-        if (MapDeviceOpeningPlayers.TryGetValue(player, out _))
+        if (MapDeviceOpeningPlayers.TryGetValue(player, out var opening) && Volatile.Read(ref opening.Count) > 0)
             (flags ??= []).Add("MapDeviceOpening");
         return flags is null ? [] : flags;
     }

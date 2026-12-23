@@ -975,15 +975,9 @@ public static class InstanceProtocol
         public const byte FavouredMapSlotUnlocked = 6;
         public const byte HarvestCraftingBenchUnlocked = 7;
         public const byte HeistStashUnlocked = 9;
-        public const byte ExpeditionStashUnlocked = 10;
-        public const byte SanctumRelicLockerUnlocked = 32;
-        public const byte HeistTrinketSlotUnlocked = 35;
         public const byte AtlasPassiveAllocationSetUnlock1 = 37;
         public const byte AtlasPassiveAllocationSetUnlock2 = 38;
         public const byte SixthMapDeviceSlotUnlocked = 40;
-        public const byte RecombinatorUnlocked = 41;
-        public const byte GraftLockerUnlocked = 42;
-        public const byte MercenaryHideoutMarkersUnlocked = 43;
     }
 
     /// <summary>S→C 0x01d5 (3 bytes, read 0x140e27980, dispatcher case 0x86 at 0x142157206):

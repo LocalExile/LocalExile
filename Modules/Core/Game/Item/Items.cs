@@ -2322,12 +2322,12 @@ public static partial class Game
         var result = Saves.Atomically(() =>
         {
             ushort held = CharacterSaves.Load(CharacterName(player))?.RefundPoints ?? 0;
-            if (held == ushort.MaxValue) return (Points: held, Taken: (PlayerInventories.Consumption?)null);
+            if (held == ushort.MaxValue) return (Points: held, Added: 0, Taken: (PlayerInventories.Consumption?)null);
             // An Orb of Regret gives one refund point; a Book of Regrets two (ClientStrings ItemFunction2RespecPoints).
             ushort points = (ushort)Math.Min(ushort.MaxValue, held + (type.Name == RegretBook ? 2 : 1));
             var used = ItemMoves.UseForRefundPoint(items, CharacterName(player), r, use.ItemId, points, freshId: type.Id == Regret);
             if (used is not null) unlocked = RecordCurrencyUse(player, item.Item.TypeHash);
-            return (Points: points, Taken: used);
+            return (Points: points, Added: points - held, Taken: used);
         });
         if (result.Taken is not { } taken)
         {
@@ -2350,15 +2350,13 @@ public static partial class Game
         await SendPassives(player);
         if (type.Id == Regret)
             await SendRespecNotice(player, InstanceProtocol.BackendErrorId.ReceivedRespecPoint1, type.Name);
-        else if (type.Name == RegretBook)
+        else if (type.Name == RegretBook && result.Added > 0)
         {
-            // Matches the literal 2 refund points credited above (ClientStrings ItemFunction2RespecPoints).
-            const int bookRefunds = 2;
             await Send(player, InstanceProtocol.GameMessage(
                     InstanceProtocol.GameMessageSource.BackendError,
-                    InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
-                    numericArgs: [(0, bookRefunds)]),
-                $"0x0018 {type.Name}: +{bookRefunds} respec point(s)");
+                    result.Added == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                    numericArgs: result.Added == 1 ? null : [(0, result.Added)]),
+                $"0x0018 {type.Name}: +{result.Added} respec point(s)");
         }
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Name} ({use.ItemId}): {refunds} refund point(s)");
         return Result(true, inventoryId, taken.Left?.Id);

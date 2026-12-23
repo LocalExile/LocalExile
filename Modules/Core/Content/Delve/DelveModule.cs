@@ -288,26 +288,21 @@ public sealed partial class DelveModule : IModule
         await GrantBonusSulphite(player, yield, "Sulphite Infusion");
     }
 
-    static int ReadSavedDepth(IPlayerWorld world)
+    static int ReadSavedDepth(IPlayerWorld world, string? characterName = null)
     {
         int acc = int.TryParse(world.AccountData.Get(DepthKey), out int a) ? a : 0;
-        int chr = int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
+        int chr = characterName is { Length: > 0 } ch
+            ? ReadBestLegacyDepth(ch, null)
+            : int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
         return Math.Max(acc, chr);
     }
 
     static int ReadBestLegacyDepth(string characterName, string? league)
     {
+        if (!Saves.IsOpen) return 0;
         int best = int.TryParse(CharacterSaves.ModuleData(characterName, DepthKey), out int c) ? c : 0;
-        if (!Saves.IsOpen || CharacterSaves.AccountOf(characterName) is not { Length: > 0 } account) return best;
-        string targetLeague = CharacterSaves.LookupCharacter(characterName)?.League is { Length: > 0 } ol ? ol : league ?? "";
-        if (targetLeague.Length == 0) return best;
-        var store = new GameServer.Storage.SqliteAccountStore(Saves.Db);
-        if (store.FindAccount(account) is not { } acc) return best;
-        foreach (var ch in store.CharactersOf(acc.Id))
-        {
-            if (!string.Equals(ch.League, targetLeague, StringComparison.OrdinalIgnoreCase)) continue;
-            if (int.TryParse(CharacterSaves.ModuleData(ch.Name, DepthKey), out int d) && d > best) best = d;
-        }
+        foreach (string chName in global::Game.SameLeagueAccountCharacters(characterName, league))
+            if (int.TryParse(CharacterSaves.ModuleData(chName, DepthKey), out int d) && d > best) best = d;
         return best;
     }
 
@@ -328,9 +323,12 @@ public sealed partial class DelveModule : IModule
         int legacy = characterName is { Length: > 0 } ch
             ? ReadBestLegacyDepth(ch, null)
             : int.TryParse(world.CharacterData.Get(DepthKey), out int c) ? c : 0;
+        RecordDeepestDepthWithLegacy(world, depth, legacy);
+    }
+
+    static void RecordDeepestDepthWithLegacy(IPlayerWorld world, int depth, int legacy) =>
         world.AccountData.Change(DepthKey,
             text => Math.Max(Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, legacy), depth).ToString());
-    }
 
     static byte[] DelveData(IPlayer player, byte flag = 0)
     {
@@ -338,7 +336,7 @@ public sealed partial class DelveModule : IModule
         var equipment = Equipment(world.AccountData);
         var mine = DelveMine.Load(world.AccountData);
         var current = mine.Current;
-        int savedDepth = ReadSavedDepth(world);
+        int savedDepth = ReadSavedDepth(world, CharacterName(PlayerOf(player)));
         int maxOpened = mine.Opened.Count > 0 ? mine.Opened.Max(p => p.Depth) : 0;
         ushort deepest = (ushort)Math.Clamp(Math.Max(savedDepth, maxOpened), 0, ushort.MaxValue);
         ushort mineshaft = (ushort)Math.Clamp(mine.NikoDepth, 0, ushort.MaxValue);

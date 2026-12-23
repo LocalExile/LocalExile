@@ -56,7 +56,7 @@ public sealed class IncursionEncounter
     public static string? ReadTemplePlan(Player player)
     {
         var world = WorldOf(player);
-        return world.AccountData.Get(TempleKey) ?? world.CharacterData.Get(TempleKey);
+        return world.AccountData.Get(TempleKey) ?? ReadBestLegacyTemplePlan(CharacterName(player), player.Character.League);
     }
 
     public static string? ReadTemplePlanForOwner(string ownerCharacter, string? league)
@@ -73,22 +73,15 @@ public sealed class IncursionEncounter
     }
 
     /// <summary>Returns the highest-progress legacy per-character temple plan across all characters on the same
-    /// account and league (falling back to <paramref name="ownerCharacter"/> alone when saves are closed).</summary>
+    /// account and league (null when saves are closed).</summary>
     internal static string? ReadBestLegacyTemplePlan(string ownerCharacter, string? league)
     {
-        string? own = CharacterSaves.ModuleData(ownerCharacter, TempleKey);
-        if (!Saves.IsOpen || CharacterSaves.AccountOf(ownerCharacter) is not { Length: > 0 } account)
-            return own;
-        string targetLeague = CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ol ? ol : league ?? "";
-        if (targetLeague.Length == 0) return own;
-        var store = new GameServer.Storage.SqliteAccountStore(Saves.Db);
-        if (store.FindAccount(account) is not { } acc) return own;
-        string? bestJson = own;
-        int bestDone = IncursionTemple.FromJson(own)?.Done ?? -1;
-        foreach (var ch in store.CharactersOf(acc.Id))
+        if (!Saves.IsOpen) return null;
+        string? bestJson = CharacterSaves.ModuleData(ownerCharacter, TempleKey);
+        int bestDone = IncursionTemple.FromJson(bestJson)?.Done ?? -1;
+        foreach (string chName in global::Game.SameLeagueAccountCharacters(ownerCharacter, league))
         {
-            if (!string.Equals(ch.League, targetLeague, StringComparison.OrdinalIgnoreCase)) continue;
-            if (CharacterSaves.ModuleData(ch.Name, TempleKey) is not { } json) continue;
+            if (CharacterSaves.ModuleData(chName, TempleKey) is not { } json) continue;
             int done = IncursionTemple.FromJson(json)?.Done ?? -1;
             if (done > bestDone) { bestDone = done; bestJson = json; }
         }

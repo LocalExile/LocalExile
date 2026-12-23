@@ -248,7 +248,8 @@ public static partial class Game
             await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
             if (type.Id.StartsWith("Metadata/Items/QuestItems/SkillBooks/", StringComparison.OrdinalIgnoreCase))
                 await SendSkillBookUseEffect(player);
-            var committed = await SetQuestFlagsHeld(player, [flags.Use!]);
+            ushort beforeRefunds = player.Character.RefundPoints;
+            var committed = await SetQuestFlagsHeldWithResult(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
             if (committed is not null && committed.Changed.Contains(flags.Use!) && QuestStaticRewards.Default.Find(flags.Use!) is { } reward)
             {
@@ -259,12 +260,14 @@ public static partial class Game
                             passivePoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
                             numericArgs: passivePoints == 1 ? null : [(0, passivePoints)]),
                         $"0x0018 {type.Name}: +{passivePoints} passive point(s)");
-                if (reward.RefundPoints > 0)
+                // Only report refund points that were actually credited (respects QuestRefundsCredited & cap).
+                int refundDelta = player.Character.RefundPoints - beforeRefunds;
+                if (refundDelta > 0)
                     await Send(player, InstanceProtocol.GameMessage(
                             InstanceProtocol.GameMessageSource.BackendError,
-                            reward.RefundPoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
-                            numericArgs: reward.RefundPoints == 1 ? null : [(0, reward.RefundPoints)]),
-                        $"0x0018 {type.Name}: +{reward.RefundPoints} respec point(s)");
+                            refundDelta == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                            numericArgs: refundDelta == 1 ? null : [(0, refundDelta)]),
+                        $"0x0018 {type.Name}: +{refundDelta} respec point(s)");
             }
             return true;
         }

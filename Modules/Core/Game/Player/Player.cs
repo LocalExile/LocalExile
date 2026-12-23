@@ -3215,7 +3215,8 @@ public static partial class Game
             leagueSet = [.. player.Character.LeagueQuestFlags];
             leagueBits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
         }
-        int[] unlockBits = HideoutUnlockCatalog.ComputeRaw9Bits(
+        int[] unlockBits = ComputePlayerRaw9Bits(
+            player,
             leagueSet,
             Quests.Rows(player.Character.QuestFlagsSnapshot()).ToHashSet(),
             Saves.IsOpen ? PersonalStashOf(player).InvitedHideoutNpcs() : null);

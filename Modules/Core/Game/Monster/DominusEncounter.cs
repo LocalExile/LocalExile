@@ -552,18 +552,17 @@ public static partial class DominusEncounter
                 }
                 CageId = player.TakeObjectId();
             }
-            // Retail 3.29 projects ScionUnlocked unconditionally onto every character's Player +0x1b8 flags, so match
-            // the client's projected cage state here using the character's saved flag only if opening the cage itself.
-            bool opened = true;
+            // Retail 3.29 projects ScionUnlocked unconditionally onto every character's Player +0x1b8 flags, so spawn
+            // the cage opened while OpenScionCage still checks the character's saved flag.
             var model = QuestObjectTypes.Find(ScionCageType)?.AnimatedModel ?? BirdcageModel;
-            var blob = new QuestObject(CageAt.X, CageAt.Y, info.Components, Rotation: cageRotation, Model: model, TransitionState: (byte)(opened ? 2 : 1)).Blob();
+            var blob = new QuestObject(CageAt.X, CageAt.Y, info.Components, Rotation: cageRotation, Model: model, TransitionState: 2).Blob();
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = player;
             try
             {
                 if (await SendWorldCreate(player, CageId,
                     () => InstanceEntities.CreateObject(CageId, InstanceEntities.ObjectTypeHash(CageWireType), blob),
-                    $"0x02bb ScionCage 0x{CageId:x} at ({CageAt.X}, {CageAt.Y}), opened={opened}", wake: true, awaitBirth: false))
+                    $"0x02bb ScionCage 0x{CageId:x} at ({CageAt.X}, {CageAt.Y}), opened=true", wake: true, awaitBirth: false))
                     PresentedCages.AddOrUpdate(player, this);
             }
             finally { Program.ViewOf.Value = previousView; }

@@ -4,7 +4,7 @@ internal sealed class BetrayalQuests : Quests.Act
 {
     const string Jun = "Metadata/NPC/League/Betrayal/BetrayalNinjaCop";
     const int LqfFirstBetrayalEncounterComplete = 592;
-    const int LqfBetrayalMet = 588;
+    const int LqfCompletedBetrayalSiege = 588;
 
     public override int Number => 9;
     public override IReadOnlyList<Quests.Quest> Table { get; } =
@@ -30,7 +30,7 @@ internal sealed class BetrayalQuests : Quests.Act
         if (town is null) return [];
         if (player.Layout.Hash != 0xb4e7
             && !player.Character.HasLeagueQuestFlag(LqfFirstBetrayalEncounterComplete)
-            && !player.Character.HasLeagueQuestFlag(LqfBetrayalMet))
+            && !player.Character.HasLeagueQuestFlag(LqfCompletedBetrayalSiege))
             return [];
         return town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
     }

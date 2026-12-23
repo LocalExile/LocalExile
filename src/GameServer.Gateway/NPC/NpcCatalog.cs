@@ -648,21 +648,25 @@ public sealed class NpcCatalog
         // Last, and two steps past Helena on screen: on every hideout's floor this moves nothing placed before or after him.
         new("Metadata/NPC/League/Kalguur/VillageFaustusHideout", 284, 323, 4.0f) { RequiredLeagueFlag = Quests.League.VillageFaustusMet },
         // Eagon Caeserius (Secrets of the Atlas): HideoutNPCs[15] requires LQF 1493 (NPCTalk 3670 "Introduction").
-        new("Metadata/NPC/Epilogue/EagonHideout", 291, 316, 4.0f) { RequiredLeagueFlag = 1493 },
+        new("Metadata/NPC/Epilogue/EagonHideout", 291, 316, 4.0f) { RequiredLeagueFlag = LqfEagonIntroductionSeen },
         // League & endgame NPCs: unlocked automatically by their HideoutNPCs.dat LQF or when invited via "Invite to Hideout".
-        new("Metadata/NPC/League/Expedition/HagglerHideout", 256, 330, 4.0f) { RequiredLeagueFlag = 1094 },
-        new("Metadata/NPC/League/Expedition/GamblerHideout", 249, 337, 4.0f) { RequiredLeagueFlag = 1093 },
-        new("Metadata/NPC/League/Expedition/DealerHideout", 242, 344, 4.0f) { RequiredLeagueFlag = 1095 },
-        new("Metadata/NPC/League/Expedition/SagaHideout", 235, 351, 4.0f) { RequiredLeagueFlag = 1092 },
-        new("Metadata/NPC/League/Incursion/TreasureHunterHideout", 277, 330, 4.0f) { RequiredLeagueFlag = 606 },
-        new("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", 277, 344, 4.0f) { RequiredLeagueFlag = 592 },
-        new("Metadata/NPC/League/Blight/BlightBuilderHideout", 270, 351, 4.0f) { RequiredLeagueFlag = 372 },
+        new("Metadata/NPC/League/Expedition/HagglerHideout", 256, 330, 4.0f) { RequiredLeagueFlag = LqfExpeditionTujenMet },
+        new("Metadata/NPC/League/Expedition/GamblerHideout", 249, 337, 4.0f) { RequiredLeagueFlag = LqfExpeditionGwennenMet },
+        new("Metadata/NPC/League/Expedition/DealerHideout", 242, 344, 4.0f) { RequiredLeagueFlag = LqfExpeditionRogMet },
+        new("Metadata/NPC/League/Expedition/SagaHideout", 235, 351, 4.0f) { RequiredLeagueFlag = LqfExpeditionDannigMet },
+        new("Metadata/NPC/League/Incursion/TreasureHunterHideout", 277, 330, 4.0f) { RequiredLeagueFlag = LqfFirstIncursionComplete },
+        new("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", 277, 344, 4.0f) { RequiredLeagueFlag = LqfFirstBetrayalEncounterComplete },
+        new("Metadata/NPC/League/Blight/BlightBuilderHideout", 270, 351, 4.0f) { RequiredLeagueFlag = LqfBlightEncounterComplete },
         new("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", 263, 358, 4.0f) { RequiresInvite = true },
         new("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", 256, 365, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiredLeagueFlag = 608 },
+        new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiredLeagueFlag = Quests.League.VillageKingsmarchUnlocked },
         // Ailith (NPCs.dat row 775): HideoutNPCs[16] uses NEVER_SET sentinel LQF 1, so she appears once invited.
         new("Metadata/NPC/League/Chayula/ChayulaFarmerHideout", 256, 351, 4.0f) { RequiresInvite = true },
     ];
+
+    const int LqfEagonIntroductionSeen = 1493, LqfExpeditionDannigMet = 1092, LqfExpeditionGwennenMet = 1093,
+        LqfExpeditionTujenMet = 1094, LqfExpeditionRogMet = 1095, LqfFirstIncursionComplete = 606,
+        LqfFirstBetrayalEncounterComplete = 592, LqfBlightEncounterComplete = 372;
 
     static readonly Lock HideoutLock = new();
     static Placement[]? _hideoutResolved;
@@ -679,10 +683,10 @@ public sealed class NpcCatalog
                 gen = HideoutUnlockCatalog.Generation;
                 if (_hideoutResolved is null || _hideoutGeneration != gen)
                 {
-                    _hideoutResolved = [.. HideoutLayout.Select(ResolveHideoutPlacement)];
-                    _hideoutGeneration = gen;
+                    Volatile.Write(ref _hideoutResolved, [.. HideoutLayout.Select(ResolveHideoutPlacement)]);
+                    Volatile.Write(ref _hideoutGeneration, gen);
                 }
-                return _hideoutResolved;
+                return _hideoutResolved!;
             }
         }
     }
@@ -740,12 +744,7 @@ public sealed class NpcCatalog
     public static (string HideoutNpcId, int? LeagueFlag)? HideoutInviteTarget(string npcId)
     {
         if (HideoutUnlockCatalog.HideoutNpcByRegularId(npcId) is { } direct)
-        {
-            string targetId = direct.HideoutNpcId == "Metadata/NPC/League/Expedition/Saga"
-                ? "Metadata/NPC/League/Expedition/SagaHideout"
-                : direct.HideoutNpcId;
-            return (targetId, direct.LeagueFlag);
-        }
+            return (HideoutUnlockCatalog.CanonicalHideoutNpcId(direct.HideoutNpcId), direct.LeagueFlag);
         if (ExtraInviteAliases.TryGetValue(npcId, out string? hoId))
             return (hoId, HideoutUnlockCatalog.HideoutNpcByHideoutId(hoId)?.LeagueFlag);
         return null;

@@ -8,12 +8,15 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class HideoutUnlockCatalog
 {
-    public const int NoLeagueFlag = 1911;
-    public const int NeverSetLeagueFlag = 1;
-    public const int AlwaysUnlockedRaw9Bit = 66;
-    const string HelenaHideoutId = "Metadata/NPC/Missions/Hideout/Helena";
+    const int NoLeagueFlag = 1911;
+    const int NeverSetLeagueFlag = 1;
+    const int AlwaysUnlockedRaw9Bit = 66;
     const string DannigClientDbId = "Metadata/NPC/League/Expedition/Saga";
     const string DannigHideoutDoodadId = "Metadata/NPC/League/Expedition/SagaHideout";
+
+    /// <summary>Normalizes client.db hideout NPC ids whose HideoutDoodads entry uses a different id (e.g. Dannig).</summary>
+    public static string CanonicalHideoutNpcId(string id) =>
+        id == DannigClientDbId ? DannigHideoutDoodadId : id;
 
     public sealed record HideoutNpcUnlock(
         int Row,
@@ -92,21 +95,11 @@ public static class HideoutUnlockCatalog
     public static bool AffectsHideoutUnlockByQuestFlag(int questFlagRow) =>
         Current.HideoutQuestFlags.Contains(questFlagRow);
 
-    public static IReadOnlyList<HideoutNpcUnlock> Npcs => Current.Npcs;
-    public static IReadOnlyList<FixedDoodadUnlock> FixedDoodads => Current.Doodads;
-    public static IReadOnlyList<AwardEntry> Awards => Current.Awards;
-
     public static HideoutNpcUnlock? HideoutNpcByHideoutId(string hideoutNpcId) =>
         Current.NpcsByHideoutId.GetValueOrDefault(hideoutNpcId);
 
     public static HideoutNpcUnlock? HideoutNpcByRegularId(string regularNpcId) =>
         Current.NpcsByRegularId.GetValueOrDefault(regularNpcId);
-
-    public static FixedDoodadUnlock? FixedDoodadById(string id) =>
-        Current.DoodadsById.GetValueOrDefault(id);
-
-    public static AwardEntry? AwardById(string id) =>
-        Current.AwardsById.GetValueOrDefault(id);
 
     public static IReadOnlyList<AwardEntry> AwardsForLeagueFlag(int leagueFlag) =>
         Current.AwardsByLeagueFlag.TryGetValue(leagueFlag, out var list) ? list : [];
@@ -116,12 +109,14 @@ public static class HideoutUnlockCatalog
 
     /// <summary>
     /// Computes the 9-byte Player +0x1e8 hideout-unlock bitset (<c>0..65</c>) from the character's league flags,
-    /// quest flags, and invited hideout NPC ids.
+    /// quest flags, and invited hideout NPC ids. Callers may supply <paramref name="extraUnlocked"/> for game-rule
+    /// fallbacks kept in <c>Modules/Core/</c>.
     /// </summary>
     public static byte[] ComputeRaw9(
         IReadOnlySet<int> leagueFlags,
         IReadOnlySet<int> questFlags,
-        IReadOnlySet<string>? invitedHideoutNpcs = null)
+        IReadOnlySet<string>? invitedHideoutNpcs = null,
+        Func<HideoutNpcUnlock, IReadOnlySet<int>, IReadOnlySet<int>, bool>? extraUnlocked = null)
     {
         var raw = new byte[PlayerObject.HideoutUnlockByteLength];
         var data = Current;
@@ -136,8 +131,7 @@ public static class HideoutUnlockCatalog
                 (npc.LeagueFlag is int lqf && leagueFlags.Contains(lqf))
                 || (npc.QuestFlagRow is int qf && questFlags.Contains(qf))
                 || invited
-                // Match Npcs.cs: Helena (raw9 bit 3) is also available once the account/league owns a hideout (LQF 200).
-                || (npc.HideoutNpcId == HelenaHideoutId && leagueFlags.Contains(Quests.League.HaveHideout));
+                || (extraUnlocked is not null && extraUnlocked(npc, leagueFlags, questFlags));
             if (unlocked) SetBit(raw, npc.Raw9Bit);
         }
         foreach (var doodad in data.Doodads)
@@ -147,20 +141,6 @@ public static class HideoutUnlockCatalog
                 SetBit(raw, doodad.Raw9Bit);
         }
         return raw;
-    }
-
-    /// <summary>Computes the set of 0-based bit indices (<c>0..65</c>) for <see cref="PlayerObject.HideoutUnlockBits"/>.</summary>
-    public static int[] ComputeRaw9Bits(
-        IReadOnlySet<int> leagueFlags,
-        IReadOnlySet<int> questFlags,
-        IReadOnlySet<string>? invitedHideoutNpcs = null)
-    {
-        var raw = ComputeRaw9(leagueFlags, questFlags, invitedHideoutNpcs);
-        var bits = new List<int>(24);
-        for (int i = 0; i <= PlayerObject.MaxHideoutUnlockBit; i++)
-            if ((raw[i >> 3] & (1 << (i & 7))) != 0)
-                bits.Add(i);
-        return [.. bits];
     }
 
     static void SetBit(byte[] buf, int bit) => buf[bit >> 3] |= (byte)(1 << (bit & 7));
@@ -179,7 +159,7 @@ public static class HideoutUnlockCatalog
         var awardsById = new Dictionary<string, AwardEntry>(StringComparer.Ordinal);
         var awardsByLqf = new Dictionary<int, List<AwardEntry>>();
         var awardsByQf = new Dictionary<int, List<AwardEntry>>();
-        var hideoutLqfs = new HashSet<int> { Quests.League.HaveHideout };
+        var hideoutLqfs = new HashSet<int>();
         var hideoutQfs = new HashSet<int>();
 
         if (ClientTables.Has("HideoutNPCs") && ClientTables.Has("NPCs"))

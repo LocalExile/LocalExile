@@ -415,7 +415,20 @@ static class BenchFeature
                 return true;
             }
             if (HardcoreProgressBlocked(player)) return true;
-            plaque.Unlocked = true;
+            bool alreadyUnlocked;
+            lock (plaque)
+            {
+                alreadyUnlocked = plaque.Unlocked;
+                if (!alreadyUnlocked) plaque.Unlocked = true;
+            }
+            if (alreadyUnlocked)
+            {
+                await Send(player, InstanceProtocol.GameMessage(
+                        InstanceProtocol.GameMessageSource.BackendError,
+                        InstanceProtocol.BackendErrorId.IncursionRecipeUnlockRejected),
+                    $"0x0018 crafting recipe {plaque.RecipeId} already unlocked");
+                return true;
+            }
             if (plaque.MinimapIconIndex >= 0)
                 await SendWorldRecord(player, plaque.Id, InstanceEntities.HideMinimapIcon(plaque.Id, (byte)plaque.MinimapIconIndex),
                     $"0x02bc crafting recipe plaque 0x{plaque.Id:x} hide minimap icon");

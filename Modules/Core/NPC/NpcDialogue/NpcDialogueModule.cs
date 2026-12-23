@@ -65,6 +65,7 @@ public sealed class NpcDialogueModule : IModule
             // Kirac, Einhar, Niko, Alva, Jun, Cassia, Lilly, Helena, Tane, Arimor, Ailith, etc.).
             case "InviteToHideout":
             {
+                if (HardcoreProgressBlocked(talk.Player)) return true;
                 SpawnedNpc? npc;
                 lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
                 string npcId = npc?.Npc.Id ?? "";

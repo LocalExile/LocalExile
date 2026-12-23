@@ -515,9 +515,9 @@ public sealed partial class AccountStash
     public sealed record LeagueQuestFlagTransition(
         bool Changed,
         List<int> NewlySet,
-        HashSet<int> Before,
-        HashSet<int> After,
-        HashSet<string> InvitedHideoutNpcs);
+        HashSet<int>? Before,
+        HashSet<int>? After,
+        HashSet<string>? InvitedHideoutNpcs);
 
     /// <summary>The league quest flags saved for the account's characters in this stash's league.</summary>
     public IReadOnlyList<int> LeagueQuestFlags { get { lock (_lock) return [.. _leagueQuestFlags]; } }
@@ -529,32 +529,31 @@ public sealed partial class AccountStash
         LeagueQuestFlagTransition result;
         lock (_lock)
         {
-            var before = new HashSet<int>(_leagueQuestFlags);
-            var newlySet = new List<int>();
-            bool changed = false;
+            List<int>? changedFlags = null;
             foreach (int flag in flags)
             {
                 if (on)
                 {
                     if (_leagueQuestFlags.Add(flag))
-                    {
-                        newlySet.Add(flag);
-                        changed = true;
-                    }
+                        (changedFlags ??= []).Add(flag);
                 }
                 else if (_leagueQuestFlags.Remove(flag))
                 {
-                    changed = true;
+                    (changedFlags ??= []).Add(flag);
                 }
             }
+            if (changedFlags is null)
+                return new LeagueQuestFlagTransition(false, [], null, null, null);
+            var before = new HashSet<int>(_leagueQuestFlags);
+            if (on) before.ExceptWith(changedFlags); else before.UnionWith(changedFlags);
             result = new LeagueQuestFlagTransition(
-                changed,
-                newlySet,
+                true,
+                on ? changedFlags : [],
                 before,
                 new HashSet<int>(_leagueQuestFlags),
                 InvitedHideoutNpcsLocked());
         }
-        if (result.Changed) Persist();
+        Persist();
         return result;
     }
 

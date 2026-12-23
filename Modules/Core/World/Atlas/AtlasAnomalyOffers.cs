@@ -226,6 +226,8 @@ public static partial class AtlasAnomalies
         if (!ActiveOffers.TryGetValue(player, out var active)
             || player.Instance is not { } instance || !Instances.TryGetValue(instance, out var state)) return;
         await active.Gate.WaitAsync();
+        bool gateReleased = false;
+        void ReleaseGateOnce() { if (!gateReleased) { gateReleased = true; active.Gate.Release(); } }
         try
         {
             if (!ActiveOffers.TryGetValue(player, out var still) || !ReferenceEquals(still, active) || state.Cleared
@@ -281,6 +283,7 @@ public static partial class AtlasAnomalies
             if (!await ClaimNpcItemAt(player, item, row, x, y, Claim) && !taken) return;
             ActiveOffers.Remove(player);
             state.Cleared = true;
+            ReleaseGateOnce();
             if (taken)
             {
                 await PlayerOf(player).Tell("This Anomaly is no longer open on its owner's Atlas.");
@@ -298,6 +301,6 @@ public static partial class AtlasAnomalies
             await ClearInstanceAnomaly(player, state);
             await PlayerOf(player).Tell(active.Corrupted ? "Ipaatiki grants you a twice corrupted Vaal gift." : "The Nameless Seer grants you a gift.");
         }
-        finally { active.Gate.Release(); }
+        finally { ReleaseGateOnce(); }
     }
 }

@@ -915,7 +915,7 @@ public static class AtlasFeature
             hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
             hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
         }
-        if (!ApplyTreeFlags(player) || !player.Connection.PlayerSent) return;
+        if (!ApplyTreeFlags(player)) return;
         int[] bits;
         bool hasSlot5, hasSlot6, hasTree2, hasTree3;
         lock (player.Character.LeagueQuestFlags)
@@ -933,7 +933,7 @@ public static class AtlasFeature
         if (!hadTree3 && hasTree3) newlyUnlocked.Add(TreeFlags[2].Unlocked);
         if (newlyUnlocked.Count > 0 && !HardcoreProgressBlocked(player))
             await global::Game.SetLeagueQuestFlags(player, newlyUnlocked);
-        else
+        else if (player.Connection.PlayerSent)
             await global::Game.SendWorldRecord(player, player.Id,
                 InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
     }

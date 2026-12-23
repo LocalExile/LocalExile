@@ -210,6 +210,7 @@ public static class KaruiShoresIntro
         {
             if (npc.Npc.Id is NpcJohanTown or NpcJohanKingsmarch)
             {
+                if (HardcoreProgressBlocked(player)) return true;
                 var state = VillageTownService.GetState(player);
                 lock (state.Gate)
                 {
@@ -228,15 +229,15 @@ public static class KaruiShoresIntro
             }
             if (npc.Npc.Id is NpcFaustusTown or NpcFaustusKingsmarch)
             {
+                if (HardcoreProgressBlocked(player)) return true;
                 var state = VillageTownService.GetState(player);
                 lock (state.Gate)
                 {
                     state.TutorialFlags |= VillageTutorialFlags.FaustusInvitedToHideout;
                     VillageTownService.SaveLocked(state);
                 }
-                await G.InviteHideoutNpcAsync(player, NpcFaustusHideout, LqfFaustusMet);
+                await G.InviteHideoutNpcAsync(player, NpcFaustusHideout, [LqfFaustusMetInTown, LqfFaustusMet]);
                 await G.SetQuestFlags(player, [QfMetFaustusVillage]);
-                await G.SetLeagueQuestFlags(player, [LqfFaustusMetInTown, LqfFaustusMet]);
                 await Program.Send(player, InstanceChat.ChatLine("Faustus has been invited to your Hideout."),
                     "0x0017 Faustus invited to hideout");
                 if (option.HasText)

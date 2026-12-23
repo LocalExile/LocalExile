@@ -84,7 +84,7 @@ public sealed class LeagueChances
     public static int? Forced(string league) => Forced(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"), league);
 
     /// <summary>Parses a <c>Game_LEAGUE_CHANCES</c> string for the given league Id(s) (e.g. <c>Azmeri=100</c>).</summary>
-    public static int? Forced(string? setting, params string[] leagues)
+    public static int? Forced(string? setting, params ReadOnlySpan<string> leagues)
     {
         foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
             if (entry.Split('=') is [var id, var value] && int.TryParse(value, out int c))

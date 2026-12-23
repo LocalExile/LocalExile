@@ -67,8 +67,6 @@ public static partial class MemoryTears
     public const int LqfMemoryTearUsed = 1481;
     public const int LqfEagonCoordinatesGiven = 1492;
     public const int LqfEagonHideoutUnlocked = 1493;
-    [Obsolete("Use LqfEagonHideoutUnlocked (1493) for NPCTalk 3670 / HideoutNPCs[15] or LqfEagonCoordinatesGiven (1492) for NPCTalk 3672.")]
-    public const int LqfEagonWildIntro = LqfEagonHideoutUnlocked;
     public const int LqfEagonMemoryQuestStartSeen = 1494;
 
     public const int LqfMemoryLineZana1 = 1474;

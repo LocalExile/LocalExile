@@ -173,7 +173,8 @@ static partial class QuestobjectsRules
                 await SetQuestFlags(player, [Quests.HideoutCleared]);
             if (!AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
                 await UnlockHideoutForPlayer(player, state.Claim.AreaId, $"cleared {state.Claim.Name}");
-            await MissionTrackers.SendHideoutTracker(player, (ushort)state.Claim.Row, Quests.HideoutCleared, "HideoutMissionComplete");
+            await MissionTrackers.SendHideoutTracker(player, (ushort)state.Claim.Row, Quests.HideoutCleared, "HideoutMissionComplete",
+                clearQuestFlagId: Quests.HideoutFound);
         }
     }
 
@@ -187,6 +188,8 @@ static partial class QuestobjectsRules
             state.Entered = true;
             if (!ClientHasQuestFlag(player, Quests.HideoutFound))
                 await SetQuestFlags(player, [Quests.HideoutFound]);
+            if (!AccountUnlockedHideouts(player).Contains(state.Claim.AreaId))
+                await MissionTrackers.SendHideoutTracker(player, (ushort)state.Claim.Row, Quests.HideoutFound, "HideoutMissionQuest");
         }
         if (state.Entered)
             await CheckHideoutClaimCleared(player, state);
@@ -216,7 +219,8 @@ static partial class QuestobjectsRules
             if (!ClientHasQuestFlag(peer, Quests.HideoutCleared))
                 await SetQuestFlags(peer, [Quests.HideoutCleared]);
             await UnlockHideoutForPlayer(peer, state.Claim.AreaId, $"cleared {state.Claim.Name}");
-            await MissionTrackers.SendHideoutTracker(peer, (ushort)state.Claim.Row, Quests.HideoutCleared, "HideoutMissionComplete");
+            await MissionTrackers.SendHideoutTracker(peer, (ushort)state.Claim.Row, Quests.HideoutCleared, "HideoutMissionComplete",
+                clearQuestFlagId: Quests.HideoutFound);
         }
     }
 
