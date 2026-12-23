@@ -276,10 +276,11 @@ public static partial class Game
 
     // As DotKilled, whoever's hit landed last on the summoner, else the runner; but with no such hitter a living player
     // comes before a dead one. A dead Hardcore character is passed over: its kill gives nobody experience, items or
-    // quests (MonsterKilledBy).
+    // quests (MonsterKilledBy). Another player still loading into the area is passed over too, as in SharedKills.
     static Player LifeShareKillOwner(Player runner, SpawnedMonster body)
     {
-        bool Can(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, runner.Area) && !HardcoreProgressBlocked(p);
+        bool Can(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, runner.Area) && !HardcoreProgressBlocked(p)
+            && (p == runner || p.Connection.PlayerSent);
         if (body.LastHitBy is { } by && Can(by)) return by;
         IEnumerable<Player> others = runner.Instance?.PlayersExcept(runner.Id) ?? [];
         return others.Prepend(runner).Where(Can).OrderByDescending(p => p.PlayerLife > 0).FirstOrDefault() ?? runner;
