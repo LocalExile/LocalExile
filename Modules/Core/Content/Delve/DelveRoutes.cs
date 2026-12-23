@@ -456,7 +456,8 @@ public sealed partial class DelveModule
         if (pendingCharacter is not null && !string.Equals(pendingCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase))
             return;
         string accountKey = PendingIntroAccountKey(player);
-        int legacyDepth = ReadBestLegacyDepth(currentCharacter, null);
+        int legacyDepth = int.TryParse(WorldOf(modPlayer).AccountData.Get(DepthKey), out _)
+            ? 0 : ReadBestLegacyDepth(currentCharacter, player.Character.League);
         Saves.Atomically(() =>
         {
             int depthToApply = 0;

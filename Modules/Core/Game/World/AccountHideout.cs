@@ -204,7 +204,7 @@ public static partial class Game
                 ?? throw new InvalidDataException("The guild hideout profile is empty.");
         }
         if (HideoutAccount(player, instanceOwner) is not { } account) return null;
-        var stash = AccountStash.For(account, ItemsFor(player));
+        var stash = AccountStash.For(account, Items ?? ItemsFor(player));
         string? text = stash.ModuleData(AccountHideoutKey);
         if (text is null)
         {
@@ -327,15 +327,23 @@ public static partial class Game
                     && HideoutCatalog.ClaimForSpawnArea(peer.Layout.Id) is { } claimable
                     && string.Equals(claimable.AreaId, areaId, StringComparison.OrdinalIgnoreCase))
                 {
-                    RefreshAreaHideoutProjections(peer);
-                    if (peer.Connection.PlayerSent)
-                        _ = SendPlayerQuestFlags(peer, "0x02bc HaveThisHideout refresh").ContinueWith(t =>
-                        {
-                            if (t.Exception is not null)
-                                foreach (var ex in t.Exception.Flatten().InnerExceptions)
-                                    if (ex is not (System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException))
-                                        Console.WriteLine($"[gateway] {peer.Connection.Remote} HaveThisHideout refresh failed: {ex.Message}");
-                        }, TaskContinuationOptions.OnlyOnFaulted);
+                    try
+                    {
+                        RefreshAreaHideoutProjections(peer);
+                        if (peer.Connection.PlayerSent)
+                            _ = SendPlayerQuestFlags(peer, "0x02bc HaveThisHideout refresh").ContinueWith(t =>
+                            {
+                                if (t.Exception is not null)
+                                    foreach (var ex in t.Exception.Flatten().InnerExceptions)
+                                        if (ex is not (System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException))
+                                            Console.WriteLine($"[gateway] {peer.Connection.Remote} HaveThisHideout refresh failed: {ex.Message}");
+                            }, TaskContinuationOptions.OnlyOnFaulted);
+                    }
+                    catch (Exception ex) when (ex is System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Console.WriteLine($"[gateway] {peer.Connection.Remote} HaveThisHideout refresh failed: {ex.Message}");
+                    }
                 }
         }
         return added;
@@ -412,7 +420,7 @@ public static partial class Game
         }
         var profile = SharedHideout(player, create: true);
         if (profile is null || player.Character.Account is not { } account) return;
-        AccountStash.For(account, ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
+        AccountStash.For(account, Items ?? ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
             JsonSerializer.Serialize(change(text is null ? profile : JsonSerializer.Deserialize<AccountHideoutProfile>(text)!)));
         foreach (var peer in InGame.Keys.Where(c => string.Equals(c.Character.Account, account, StringComparison.OrdinalIgnoreCase)))
             peer.Furniture = null;
@@ -664,7 +672,7 @@ public static partial class Game
         {
             string key = AccountStash.Key(account, ch.League);
             if (seen.Add(key) && Saves.LoadStash(key) is not null)
-                yield return (AccountStash.For(key, ItemsFor(player)), true);
+                yield return (AccountStash.For(key, ItemsForLeague(ch.League)), true);
         }
     }
 

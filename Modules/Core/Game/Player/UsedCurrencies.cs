@@ -31,7 +31,7 @@ public static partial class Game
     {
         var bits = new byte[9];
         if (Saves.IsOpen && player.Character.Account is { } account)
-            foreach (int bit in ParseUsedCurrencies(AccountStash.For(account, ItemsFor(player)).ModuleData(UsedCurrenciesKey)))
+            foreach (int bit in ParseUsedCurrencies(AccountStash.For(account, Items ?? ItemsFor(player)).ModuleData(UsedCurrenciesKey)))
                 bits[bit >> 3] |= (byte)(1 << (bit & 7));
         if (Volatile.Read(ref _usedCurrencyBitsHook) is { } hook)
         {
@@ -60,7 +60,7 @@ public static partial class Game
     {
         if (player.Character.Account is not { } account || ItemsFor(player).ByHash(currencyTypeHash)?.Name is not { } name
             || CosmeticEffects.CurrencyUseBit(name) is not int bit) return false;
-        return AccountStash.For(account, ItemsFor(player)).ChangeModuleData(UsedCurrenciesKey, text =>
+        return AccountStash.For(account, Items ?? ItemsFor(player)).ChangeModuleData(UsedCurrenciesKey, text =>
         {
             var used = ParseUsedCurrencies(text);
             return used.Add(bit) ? string.Join(",", used) : null;

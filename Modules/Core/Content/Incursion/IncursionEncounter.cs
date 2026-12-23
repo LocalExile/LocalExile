@@ -61,13 +61,16 @@ public sealed class IncursionEncounter
 
     public static string? ReadTemplePlanForOwner(string ownerCharacter, string? league)
     {
+        string? resolvedLeague = league;
         if (Saves.IsOpen && CharacterSaves.AccountOf(ownerCharacter) is { Length: > 0 } account)
         {
-            if (CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague
-                && AccountStash.For(AccountStash.Key(account, ownerLeague), global::Game.ItemsForLeague(ownerLeague)).ModuleData(TempleKey) is { } accPlan)
+            if (CharacterSaves.LookupCharacter(ownerCharacter)?.League is { Length: > 0 } ownerLeague)
+                resolvedLeague = ownerLeague;
+            if (resolvedLeague is { Length: > 0 }
+                && AccountStash.For(AccountStash.Key(account, resolvedLeague), global::Game.ItemsForLeague(resolvedLeague)).ModuleData(TempleKey) is { } accPlan)
                 return accPlan;
         }
-        return ReadBestLegacyTemplePlan(ownerCharacter, null);
+        return ReadBestLegacyTemplePlan(ownerCharacter, resolvedLeague);
     }
 
     /// <summary>Returns the highest-progress legacy per-character temple plan across all characters on the same

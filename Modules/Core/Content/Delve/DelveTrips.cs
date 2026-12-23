@@ -483,7 +483,7 @@ public sealed partial class DelveModule
         if (!valid() || player.PlayerLife == 0 || trip.Completed || !trip.Finished
             || !trip.DestinationCleared(id => DefenderAlive(player.Area, id))) return;
         if (!DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m.Finish(attempt.Plan.Id) : null)) return;
-        RecordDeepestDepth(WorldOf(modPlayer), trip.Depth, CharacterName(player));
+        RecordDeepestDepth(WorldOf(modPlayer), trip.Depth, CharacterName(player), player.Character.League);
         if (!trip.TryComplete(false)) return;
             // shortcut: exact tier factors are unpublished, replace these estimates when measured.
             double chamberFactor = attempt.Plan.DestinationFeature switch

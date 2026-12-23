@@ -421,13 +421,29 @@ static class BenchFeature
                 await RejectRecipeAlreadyUnlocked(player, plaque);
                 return true;
             }
-            if (plaque.MinimapIconIndex >= 0)
-                await SendWorldRecord(player, plaque.Id, InstanceEntities.HideMinimapIcon(plaque.Id, (byte)plaque.MinimapIconIndex),
-                    $"0x02bc crafting recipe plaque 0x{plaque.Id:x} hide minimap icon");
-            if (plaque.TransitionableIndex >= 0)
-                await SendWorldRecord(player, plaque.Id, InstanceEntities.TransitionableUpdate(plaque.Id, (byte)plaque.TransitionableIndex, 2),
-                    $"0x02bc crafting recipe plaque 0x{plaque.Id:x} -> state 2");
-            await UnlockRecipes(player, [plaque.RecipeId]);
+            bool completed = false;
+            try
+            {
+                await UnlockRecipes(player, [plaque.RecipeId]);
+                if (plaque.MinimapIconIndex >= 0)
+                    await SendWorldRecord(player, plaque.Id, InstanceEntities.HideMinimapIcon(plaque.Id, (byte)plaque.MinimapIconIndex),
+                        $"0x02bc crafting recipe plaque 0x{plaque.Id:x} hide minimap icon");
+                if (plaque.TransitionableIndex >= 0)
+                    await SendWorldRecord(player, plaque.Id, InstanceEntities.TransitionableUpdate(plaque.Id, (byte)plaque.TransitionableIndex, 2),
+                        $"0x02bc crafting recipe plaque 0x{plaque.Id:x} -> state 2");
+                completed = true;
+            }
+            finally
+            {
+                if (!completed)
+                {
+                    bool persisted = false;
+                    try { persisted = PersonalStashOf(player).LeagueQuestFlags.Contains(plaque.RecipeId); }
+                    catch { }
+                    if (!persisted)
+                        lock (plaque) plaque.Unlocked = false;
+                }
+            }
         }
         finally
         {

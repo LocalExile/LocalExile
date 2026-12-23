@@ -215,9 +215,16 @@ public static partial class Game
             if (HideoutOwnerIdentity(peer) is not { Account: var peerOwnerAcc, League: var peerOwnerLeague }) continue;
             if (!string.Equals(peerOwnerAcc, ownerAccount, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(peerOwnerLeague, ownerLeague, StringComparison.OrdinalIgnoreCase)) continue;
-            RefreshAreaHideoutProjections(peer);
-            try { await SendPlayerQuestFlags(peer, "0x02bc guest CanSeeFaustusInHideout refresh"); }
+            try
+            {
+                RefreshAreaHideoutProjections(peer);
+                await SendPlayerQuestFlags(peer, "0x02bc guest CanSeeFaustusInHideout refresh");
+            }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[gateway] {peer.Connection.Remote} guest CanSeeFaustusInHideout refresh failed: {ex.Message}");
+            }
         }
     }
 
@@ -258,23 +265,23 @@ public static partial class Game
                 || HardcoreProgressBlocked(peer)) continue;
             if (!string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(peer.Character.League, league, StringComparison.OrdinalIgnoreCase)) continue;
-            // Read committed stash freshly for each sibling so concurrent toggles never overwrite newer state.
-            var committed = stash.LeagueQuestFlags.ToHashSet();
-            var invited = stash.InvitedHideoutNpcs();
-            var (peerBefore, peerAll, peerAfter) = ReconcileCharacterLeagueFlags(peer, committed, touchedFlags);
-            bool peerRaw9Changed = false;
-            byte[] peerRaw9 = [];
-            if (anyHideoutFlag)
-            {
-                var peerQfRows = PlayerQuestFlagRowsSet(peer);
-                byte[] used = UsedCurrencyBits(peer);
-                byte[] oldRaw9 = ComputePlayerRaw9(peer, peerBefore, peerQfRows, invited, used);
-                peerRaw9 = ComputePlayerRaw9(peer, peerAfter, peerQfRows, invited, used);
-                peerRaw9Changed = !oldRaw9.AsSpan().SequenceEqual(peerRaw9);
-            }
-            peer.RefreshBlockers();
             try
             {
+                // Read committed stash freshly for each sibling so concurrent toggles never overwrite newer state.
+                var committed = stash.LeagueQuestFlags.ToHashSet();
+                var invited = stash.InvitedHideoutNpcs();
+                var (peerBefore, peerAll, peerAfter) = ReconcileCharacterLeagueFlags(peer, committed, touchedFlags);
+                bool peerRaw9Changed = false;
+                byte[] peerRaw9 = [];
+                if (anyHideoutFlag)
+                {
+                    var peerQfRows = PlayerQuestFlagRowsSet(peer);
+                    byte[] used = UsedCurrencyBits(peer);
+                    byte[] oldRaw9 = ComputePlayerRaw9(peer, peerBefore, peerQfRows, invited, used);
+                    peerRaw9 = ComputePlayerRaw9(peer, peerAfter, peerQfRows, invited, used);
+                    peerRaw9Changed = !oldRaw9.AsSpan().SequenceEqual(peerRaw9);
+                }
+                peer.RefreshBlockers();
                 await SendWorldRecord(peer, peer.Id,
                     InstanceEntities.PlayerProgressUpdate(peer.Id, leagueQuestFlags: Quests.League.Bits(peerAll),
                         hideoutUnlocks: peerRaw9, includeHideoutUnlocks: peerRaw9Changed),
@@ -290,6 +297,10 @@ public static partial class Game
                     await UpdateQuestNpcs(peer, "sibling league quest flags sync");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[gateway] {peer.Connection.Remote} sibling league quest flags sync failed: {ex.Message}");
+            }
         }
     }
 
@@ -303,13 +314,17 @@ public static partial class Game
                 || HardcoreProgressBlocked(peer)) continue;
             if (!string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(peer.Character.League, league, StringComparison.OrdinalIgnoreCase)) continue;
-            byte[] peerRaw9 = ComputePlayerRaw9(peer, committed, PlayerQuestFlagRowsSet(peer), invited);
             try
             {
+                byte[] peerRaw9 = ComputePlayerRaw9(peer, committed, PlayerQuestFlagRowsSet(peer), invited);
                 await SendWorldRecord(peer, peer.Id, InstanceEntities.PlayerHideoutUnlocksUpdate(peer.Id, peerRaw9),
                     "0x02bc sibling hideout unlocks sync (raw9)");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Console.WriteLine($"[gateway] {peer.Connection.Remote} sibling hideout unlocks sync failed: {ex.Message}");
+            }
         }
     }
 
