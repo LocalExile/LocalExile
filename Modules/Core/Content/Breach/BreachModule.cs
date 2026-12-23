@@ -44,6 +44,7 @@ public sealed class BreachModule : IModule
         module.Lifetime.Own(new Cleanup(() =>
         {
             BreachHub.Clear();
+            BreachGenesisTree.Clear();
             BreachGenesisTree.AttachFruitComponent = null;
             BreachGenesisTree.ReadFruitLevel = null;
             BreachGenesisTree.MarkFoulbornItem = null;
@@ -53,6 +54,9 @@ public sealed class BreachModule : IModule
 
         // Map Unstable Breaches, Established Hives, Hive Fortresses, Wild/Pinnacle Bosses, Atlas & Scarabs.
         _world.Register(module);
+
+        // Guarantee the first Established Hive in Act 6 Mud Flats (2_6_4) until ChayulaCompletedTutorialEncounter (LQF 694).
+        GameHooks.AreaStatsComposed.Add(id, BreachHub.PlanTerrainStats);
 
         // Flesh of Xesht: a Breach unique into its alternate form.
         BreachFlesh.Register(id);

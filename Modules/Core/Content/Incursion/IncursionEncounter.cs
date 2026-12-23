@@ -528,6 +528,16 @@ public sealed class IncursionEncounter
         await ClearMissionFlags(player);
     }
 
+    static ushort AlvaWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Incursion/TreasureHunterWild");
+
+    static Task ClearAlvaTracker(Player player)
+    {
+        ushort alvaRow = AlvaWildNpcRow();
+        return alvaRow == 0 ? Task.CompletedTask
+            : MissionTrackers.ClearTracker(player, alvaRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Incursion mission tracker");
+    }
+
     public async Task OnDeath(PlayerDiedContext death)
     {
         var player = death.Player;
@@ -542,6 +552,7 @@ public sealed class IncursionEncounter
             Persist(player, live);
         }
         finally { live.Gate.Release(); }
+        await ClearAlvaTracker(player);
     }
 
     static async Task LeaveRoom(Player player, Live live)
@@ -594,6 +605,26 @@ public sealed class IncursionEncounter
         if (ClientHasQuestFlag(player, MissionProgressedFlag) != inRun) await SetEncounterFlag(player, MissionProgressedFlag, inRun);
         if (ClientHasQuestFlag(player, MissionCompleteFlag) != complete) await SetEncounterFlag(player, MissionCompleteFlag, complete);
         if (ClientHasQuestFlag(player, MissionFailedFlag) != failed) await SetEncounterFlag(player, MissionFailedFlag, failed);
+        ushort alvaRow = AlvaWildNpcRow();
+        if (alvaRow != 0)
+        {
+            if (complete)
+                await MissionTrackers.SendMasterTracker(player, alvaRow, MissionCompleteFlag, "IncursionMissionComplete");
+            else if (failed)
+                await MissionTrackers.ClearTracker(player, alvaRow, InstanceTimers.TrackerKind.MasterNpc,
+                    "0x015f clear failed Incursion tracker");
+            else if (inRun)
+                await MissionTrackers.SendMasterTracker(player, alvaRow, MissionProgressedFlag, "IncursionMissionProgressed");
+            else if (seen)
+            {
+                int done = live.Run.Used;
+                int total = live.Run.Total > 0 ? live.Run.Total : done + (live.Alva != 0 ? 1 : 0);
+                bool showProgress = total > 1;
+                await MissionTrackers.SendMasterTracker(player, alvaRow, MissionReceivedFlag,
+                    showProgress ? "IncursionMissionReceivedN" : "IncursionMissionReceived",
+                    done, total, showProgress);
+            }
+        }
     }
 
     // NPCTalk 1632 requires IncursionFinished. Row 1633 excludes both a spent
@@ -1441,8 +1472,13 @@ public sealed class IncursionEncounter
             }
             if (!Current(client) || closeAlva && !await Delivered(client,
                 Send(client, InstanceNpcs.Talk(0), $"0x0084 close finished Alva 0x{finishedAlva:x} dialogue"))) continue;
-            if (spotSuccess && !ClientHasQuestFlag(client, FirstCompleteFlag))
-                await SetEncounterFlag(client, FirstCompleteFlag);
+            if (spotSuccess)
+            {
+                if (!ClientHasQuestFlag(client, FirstCompleteFlag))
+                    await SetEncounterFlag(client, FirstCompleteFlag);
+                if (!client.Character.HasLeagueQuestFlag(IncursionModule.LqfFirstIncursionComplete))
+                    await SetLeagueQuestFlags(client, [IncursionModule.LqfFirstIncursionComplete]);
+            }
             await SyncPlayer(client, live);
         }
         lock (live.Inside) live.Inside.Clear();
@@ -1532,6 +1568,7 @@ public sealed class IncursionEncounter
         await SyncTempleFlags(player, false);
         foreach (string flag in SessionMissionFlags)
             if (ClientHasQuestFlag(player, flag)) await SetEncounterFlag(player, flag, false);
+        await ClearAlvaTracker(player);
     }
 
     // A transfer sets LeavingArea before the leave hook can take the gate. Clear the
