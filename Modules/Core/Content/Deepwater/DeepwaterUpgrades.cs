@@ -936,10 +936,8 @@ public static class DeepwaterUpgrades
         }
         if (pulsedMask == 0)
         {
-            // Not about an entity, so it goes to one connection: an area send would reach only the first framed member.
-            foreach (var member in DeepwaterLoot.Members(player).ToArray())
-                await PlayerOf(member).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
-                    "0x01c9 Deepwater Stage 1 bench craft cue");
+            await PlayerOf(player).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
+                "0x01c9 Deepwater Stage 1 bench craft cue");
             return;
         }
         ScheduleBenchAnimateReset(player, pulsedMask);
