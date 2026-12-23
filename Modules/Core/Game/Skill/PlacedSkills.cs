@@ -2405,9 +2405,11 @@ public static partial class Game
             double flameSurgeGroundDps = flameSurgeExistingIgnite > 0
                 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
             // Before the hit is applied: its stun can give it Culling Strike.
+            // Only an attack takes the weapon's stun modifiers; the hit is still taken as it was dealt.
             StunHit stun = OwnerStun(player, placed.Effect, m, StunDamage(player, m, damage), mitigated, melee: false,
-                spell, critical, playerStats, placed.Own,
-                localStunReduction: offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0)
+                spell: !attack, critical, playerStats, placed.Own,
+                localStunReduction: offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+                takenOverride: MonsterTakenComponents(m, mitigated, spell))
                 // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
                 with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
             cull = StunCullsLocked(ref stun, cull, m, playerStats, placed.Own, now, AreaRng(player));

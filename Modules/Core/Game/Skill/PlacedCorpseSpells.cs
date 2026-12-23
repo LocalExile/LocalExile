@@ -252,8 +252,10 @@ public static partial class Game
                 void LeechFromHit() => LeechOnHitTargetLocked(Player, monster,
                     MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id, critical: critical);
                 // Before the hit is applied: its stun can give it Culling Strike.
+                // Secondary damage, not an attack: no weapon stun modifiers. It is still taken as a non-spell hit.
                 StunHit stun = OwnerStun(Player, supported.Effect, monster, StunDamage(Player, monster, damage), resisted, melee: false,
-                    spell: !scavenging, critical, caster, own, localStunReduction: 0) with
+                    spell: true, critical, caster, own, localStunReduction: 0,
+                    takenOverride: MonsterTakenComponents(monster, resisted, spell: false)) with
                     { Owner = scavenging && playerHit ? Player : null };
                 if (!playerHit) stun = stun with { AggravateBleedChance = 0, OnStunAt = null };
                 var stunCull = StunCullsLocked(ref stun, cull, monster, caster, own, now, rng);
