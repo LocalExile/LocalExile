@@ -35,6 +35,7 @@ public static partial class Game
             ? radius : MonsterMortarRadiusCells;
 
     const int MercenarySpark = 939;
+    const int ChestVaalSpark = 908;
     internal static bool IsMercenaryBarrage(int? effect) => effect is 3160 or 3161;
 
     /// <summary>The switch for a monster turning to a shot it aims afresh (MonsterProjectileUse).</summary>
@@ -335,7 +336,7 @@ public static partial class Game
             SpeedVariationPercent = greustBarrage ? 0 : Math.Clamp(SkillStat(Stat.ProjectileSpeedVariationPlusPct), 0, 99),
             HideVisual = profile.HideVisual || hideVisual,
         };
-        if (nativeEffect == MercenarySpark)
+        if (nativeEffect is MercenarySpark or ChestVaalSpark)
         {
             origin = from;
             target = aim;

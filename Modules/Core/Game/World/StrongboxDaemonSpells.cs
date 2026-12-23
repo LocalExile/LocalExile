@@ -15,6 +15,8 @@ using static Program;
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
 /// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the player casting it)
 /// as the daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
+/// <item>ChestVaalSpark: the skill's sparks from the box toward the opener as the daemon's projectiles: they wander
+/// for the skill's duration and hit with its lightning damage.</item>
 /// <item>ChestFreeze, ChestIgnite: freezes or ignites (its damage per minute over its duration) the players near the box.</item>
 /// <item>StrongboxCorpseExplode: every corpse near the box explodes, each an area hit.</item>
 /// <item>ChestReviveAllWithOnslaught: the monsters that died near the box rise again with Onslaught, as its guards.</item>
@@ -119,7 +121,8 @@ public static partial class MapStrongboxes
 
     /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
     static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
-        or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow" or "ChestVaalThrownWeapon";
+        or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow" or "ChestVaalThrownWeapon"
+        or "ChestVaalSpark";
 
     /// <summary>The opener's character back on a new connection. It does not take over the casts it left, so a player alone
     /// who leaves gets nothing more; the other members do, and it is a target like any of them.</summary>
@@ -176,7 +179,7 @@ public static partial class MapStrongboxes
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
         or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex"
-        or "ChestVaalFlameblast" or "ChestVaalThrownWeapon";
+        or "ChestVaalFlameblast" or "ChestVaalThrownWeapon" or "ChestVaalSpark";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -332,7 +335,7 @@ public static partial class MapStrongboxes
             double sent = AreaTime(player);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
-                ? "" : $"radius {radius}, ";
+                or "ChestVaalSpark" ? "" : $"radius {radius}, ";
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
@@ -564,6 +567,28 @@ public static partial class MapStrongboxes
                     if (Runner() is { } last) await Delay(last, SpectralThrowLegs.UndeceleratedLifetime);
                     break;
                 }
+                case "ChestVaalSpark":
+                    {
+                        // As the Caustic Arrow daemon's arrows: a monster's action draws no spark, so the server's
+                        // projectiles are the sparks the client shows.
+                        if (body is null || catalog.ActionHash(row) is not ushort hash
+                            || BossKits.ArtShot(catalog, row, (byte)AreaLevel(runner)) is not { } shot
+                            || Monsters.Find(daemon) is not { } variety) return;
+                        var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                        if (own.Damage.IsZero) return;
+                        // Effect names the skill whose base critical strike chance the sparks roll.
+                        var attack = own with { Ranged = true, Projectile = shot, ReleaseEffect = row, Effect = row };
+                        var aim = runner.Walk.Position(AreaTime(runner));
+                        var toward = new ProjectileVector(aim.X - box.X, aim.Y - box.Y);
+                        toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                        // A spark's first heading is read from the cell its aim lies in: an aim one cell out would turn the
+                        // fan by up to 90 degrees, so it is put far out.
+                        ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
+                            MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
+                        // The daemon stays while its sparks fly: their hits name it.
+                        await Delay(runner, seconds);
+                        break;
+                    }
                 case "ChestVaalBladeVortex":
                 {
                     int vortexRateMs = Get("base_blade_vortex_hit_rate_ms");
