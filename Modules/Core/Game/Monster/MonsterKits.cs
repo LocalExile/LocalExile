@@ -993,6 +993,8 @@ public static class MonsterKits
             ? new(parasite.Row, count, Offset: 0, NoRewards: true, CastSeconds: catalog.CastMs(effect) / 1000.0, CooldownSeconds: 0)
             : null;
 
+    public static bool HasDeathDaemon(string? varietyId) => varietyId is not null && DeathDaemons.ContainsKey(varietyId);
+
     /// <summary>Executes all <c>CastsOnDeath</c> skills carried by <paramref name="m"/> (Porcupine Goliath spine nova,
     /// death explosions, chilled/caustic ground, on-death curses) once on death, safely guarded against retired/invalid
     /// states and running on the area clock.</summary>
@@ -1004,7 +1006,8 @@ public static class MonsterKits
             || !m.Hostile || m.CreatedAsCorpse || m.CorpseConsumed || m.Variety is not { } variety)
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
-        if (BossMods.NoRewards(variety)) return;
+        // A type with a death daemon still leaves it: its no-rewards mod says nothing about the daemon.
+        if (BossMods.NoRewards(variety) && !HasDeathDaemon(variety.Id)) return;
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
