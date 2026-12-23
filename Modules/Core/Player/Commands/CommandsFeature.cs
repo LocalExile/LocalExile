@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modules.M_commands;
 
 /// <summary>The chat commands GGG's servers have. The development and testing commands are the gm-commands mod
@@ -70,11 +71,21 @@ public static class CommandsFeature
 
     internal static async Task ReplyRemaining(Player player)
     {
-        string reply = DescribeRemaining(player);
         await SendRemainingMonsters(player, force: true);
-        await player.Commands!.Reply(reply);
+        int count = InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null ? 0 : LivingMonstersLocked(player);
+        if (count == 1)
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.MonsterRemaining1), "0x0018 1 monster remains");
+        else if (count <= 50)
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, Math.Max(0, count))]),
+                $"0x0018 {Math.Max(0, count)} monsters remain");
+        else
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.MonstersRemainingMoreThan50), "0x0018 more than 50 monsters remain");
     }
 
+    [Obsolete("ReplyRemaining now sends localized BackendErrorId 0x0018 notices directly.")]
     public static string DescribeRemaining(Player player)
     {
         if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null)

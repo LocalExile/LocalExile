@@ -512,8 +512,6 @@ public sealed class BreachEncounter
         if (!PlacesUnstable(player)) return "a campaign Hive area (the Hive defence runs instead of Unstable Breaches)";
         if (layout.Walkable is null) return "no walk map";
         var (count, roll) = Count(player, unchecked((uint)seed));
-        if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
-            (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
@@ -598,8 +596,8 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
-    const string CoastAreaId = "2_6_2";
+    /// <summary>The Act 6 Coast area id (<c>2_6_2</c>), where Ailith's first-encounter intro runs before the Monastery unlocks.</summary>
+    internal const string CoastAreaId = "2_6_2";
 
     const string DelveAreaId = "Delve_Main", DelveBreachRoom = "/encounter_major_breach.arm",
         DelveBreachSpot = "Metadata/Terrain/Leagues/Delve/Objects/EncounterControlObjects/BreachEncounterController";
@@ -629,12 +627,11 @@ public sealed class BreachEncounter
     /// (those run the Hive defence instead; the area tick still binds there).</summary>
     static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsRoomHive(player.Layout);
 
-    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
-    /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
+    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some.</summary>
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
         if (player.Instance is not { } instance || RulesetRow is not { } row || !PlacesUnstable(player)) return null;
-        return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
+        return Of(instance) is { Breaches.Count: > 0 }
             || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
     }
 
@@ -697,8 +694,6 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
-            if (player.Layout.Id == CoastAreaId)
-                await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
             // Every index gets a line, a finished Breach its closed one (its hand stays in state 4): the reader
             // (0x141686ef0) sizes its slots to the highest index and leaves the others null, and the HUD getter
             // (0x141686d90) reads each slot without a null check, so a gap (re-entering after Breach 3 of 0..5 closed)
@@ -1402,7 +1397,8 @@ public sealed class BreachEncounter
             // One member's failed payout (a peer disconnecting) does not cost the others theirs.
             try
             {
-                await BreachHub.UnlockMonasteryForAsync(member);
+                if (runner.Layout.Id != CoastAreaId)
+                    await BreachHub.UnlockMonasteryForAsync(member);
                 await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood, enragedBonus: stabilised));
                 if (stabilised)
                 {

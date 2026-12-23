@@ -3209,8 +3209,18 @@ public static partial class Game
             && TutorialObjects.ShouldStartWashedUp(layout.Id, ItemsOf(player).StartWeapon is not null,
                 () => CharacterSaves.Load(CharacterName(player))?.Tutorial);
         int[] leagueBits;
+        HashSet<int> leagueSet;
         lock (player.Character.LeagueQuestFlags)
+        {
+            leagueSet = [.. player.Character.LeagueQuestFlags];
             leagueBits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+        }
+        int[] unlockBits = ComputePlayerRaw9Bits(
+            player,
+            leagueSet,
+            Quests.Rows(player.Character.QuestFlagsSnapshot()).ToHashSet(),
+            Saves.IsOpen ? PersonalStashOf(player).InvitedHideoutNpcs() : null);
+        RefreshAreaHideoutProjections(player);
         var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
             Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: manaWire.Flat,
             LifeReserved: lifeWire.Flat,
@@ -3221,6 +3231,7 @@ public static partial class Game
             QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: leagueBits,
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
+            HideoutUnlockBits = unlockBits,
             LifeReservedBp = lifeWire.PercentBp,
             ManaReservedBp = manaWire.PercentBp,
             // Ground labels compare the WorldItem's owner with this key.

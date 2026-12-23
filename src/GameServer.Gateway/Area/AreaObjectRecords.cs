@@ -252,6 +252,12 @@ public sealed class AreaObjectRecords(GameArea area)
 
     public bool Has(uint id) { lock (objects) return objects.ContainsKey(id); }
 
+    /// <summary>Whether <paramref name="player"/> has already been sent <paramref name="id"/> via <see cref="RecordDirect"/>.</summary>
+    public bool HasDirectRecipient(uint id, Player player)
+    {
+        lock (objects) return directRecipients.TryGetValue(id, out var sent) && sent.Contains(player);
+    }
+
     /// <summary>Replaces the retained create packet for <paramref name="entity"/> and strips component updates now folded
     /// into that create (keeping non-component records such as <c>EnterWakeZone</c>), so later joiners and returning
     /// players instantiate the entity directly in its current state without replaying one-shot transitions.</summary>

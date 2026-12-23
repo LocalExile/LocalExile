@@ -53,25 +53,75 @@ public static partial class Game
         if (StashCatalog.FromArrival(player.Layout.Hash))
             placements = [.. placements.Select(p => p with { X = player.Layout.SpawnX + p.X, Y = player.Layout.SpawnY + p.Y })];
         var quests = QuestsOf(player);
-        AccountStash? hideoutOwnerStash = null;
-        if (furniture is not null)
+        const string helenaHideoutId = "Metadata/NPC/Missions/Hideout/Helena";
+        bool isGuildHideout = furniture is not null && IsGuildHideoutInstance(player);
+        bool inOwnHideout = furniture is not null && !isGuildHideout && OwnHideout(player);
+        bool sameOwnerLeague = inOwnHideout;
+        HashSet<string>? invitedSet = null;
+        HashSet<int>? ownerLqfs = null;
+        HashSet<int>? ownerQfRows = null;
+        if (furniture is not null && !isGuildHideout)
         {
-            hideoutOwnerStash = !OwnHideout(player) && HideoutAccount(player, instanceOwner: true) is { } ownerAccount
-                ? AccountStash.For(AccountStash.Key(ownerAccount, player.Character.League), ItemsFor(player))
-                : PersonalStashOf(player);
+            if (Saves.IsOpen && HideoutOwnerIdentity(player) is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague, CharacterName: var ownerChar })
+            {
+                sameOwnerLeague = string.Equals(ownerAccount, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
+                var ownerStash = sameOwnerLeague
+                    ? PersonalStashOf(player)
+                    : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), ItemsForLeague(ownerLeague));
+                invitedSet = ownerStash.InvitedHideoutNpcs();
+                if (!sameOwnerLeague)
+                {
+                    ownerLqfs = ownerStash.LeagueQuestFlags.ToHashSet();
+                    if (CharacterSaves.Load(ownerChar)?.QuestFlags is { } savedQfs)
+                        ownerQfRows = [.. Quests.Rows(savedQfs)];
+                }
+            }
+            if (sameOwnerLeague)
+            {
+                lock (player.Character.LeagueQuestFlags) ownerLqfs = new HashSet<int>(player.Character.LeagueQuestFlags);
+                ownerQfRows = [.. Quests.Rows(player.Character.QuestFlagsSnapshot())];
+            }
         }
         foreach (var p in placements)
         {
             // A town NPC a quest stages (DiallaTown / DiallaTownWithered, Lilly shipside / sitting …) comes with the quest NPCs (World/Quest/QuestNpcs.cs).
             if (quests.ManagesNpc(player.Layout.Id, p.Id) || p.ShownBy is not null || p.GoneWith is not null) continue;
-            bool invited = hideoutOwnerStash is not null && hideoutOwnerStash.IsHideoutNpcInvited(p.Id);
-            if (p.RequiresInvite && !invited) continue;
-            if (p.RequiredLeagueFlag is int reqLqf && !invited)
+            bool invited = false;
+            if (invitedSet is not null)
             {
-                bool hasFlag = hideoutOwnerStash is not null && !OwnHideout(player)
-                    ? hideoutOwnerStash.LeagueQuestFlags.Contains(reqLqf)
-                    : player.Character.HasLeagueQuestFlag(reqLqf);
-                if (!hasFlag) continue;
+                if (HideoutUnlockCatalog.HideoutNpcByHideoutId(p.Id) is { } unlock)
+                {
+                    for (int i = 0; i < unlock.HideoutNpcIds.Count; i++)
+                        if (invitedSet.Contains(unlock.HideoutNpcIds[i])) { invited = true; break; }
+                }
+                else
+                {
+                    invited = invitedSet.Contains(p.Id);
+                }
+            }
+            // Note: 3.29 client FUN_14091aec0 checks raw9 AND ((lqf in 1..1910 && hasLqf(lqf-1)) || hasQf(qf)); server-side
+            // hideout spawning still honours explicit invitations and Helena's HaveHideout fallback below.
+            if (furniture is not null && isGuildHideout)
+            {
+                // Guild hideouts do not inherit a visitor's personal league unlocks: only Helena stands by default.
+                if (p.Id != helenaHideoutId) continue;
+            }
+            else if (furniture is not null)
+            {
+                if (p.RequiresInvite && !invited) continue;
+                if (p.RequiredLeagueFlag is int reqLqf && !invited && ownerLqfs?.Contains(reqLqf) != true)
+                    continue;
+                if (p.RequiredQuestFlag is int reqQf && !invited)
+                {
+                    bool helenaFallback = p.Id == helenaHideoutId && ownerLqfs?.Contains(Quests.League.HaveHideout) == true;
+                    if (!helenaFallback && ownerQfRows?.Contains(reqQf) != true) continue;
+                }
+            }
+            else
+            {
+                if (p.RequiresInvite) continue;
+                if (p.RequiredLeagueFlag is int reqLqf && !player.Character.HasLeagueQuestFlag(reqLqf)) continue;
             }
             if (Npcs.Place(p) is not { Supported: true } npc) { Console.WriteLine($"[gateway] {player.Connection.Remote} npc {p.Id}: unknown or unsupported components"); continue; }
             var at = furniture is null ? TownNpcCell(player.Layout, p) : (p.X, p.Y);
@@ -144,8 +194,16 @@ public static partial class Game
         player.ModuleWindowAnchor = null;
         await RefreshBenchBalance(player, clear: true);
         player.AutomaticNpcTalkRows.Clear();
+        await GameEvents.RunNpcDialogueClosing(player);
+        await FlushPendingNpcFinishFlags(player);
         await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        lock (player.Npcs)
+        {
+            if (!player.Npcs.TryGetValue(id, out var current)) return;
+            npc = current;
+        }
         player.TalkingTo = id;
         await CharacterVoiceLines.OnNpcTalked(player, npc.Npc.Id);
         if (await GameEvents.AnyNpcTalk(player, id, npc)) return;
@@ -184,16 +242,7 @@ public static partial class Game
         {
             player.InNpcTalk = false;
             player.NpcListReturn = null;
-            if (player.NpcFinishFlag is { } finish)
-            {
-                player.NpcFinishFlag = null;
-                await SetQuestFlags(player, [finish]);
-            }
-            if (player.NpcFinishLeagueFlag is int finishLeague)
-            {
-                player.NpcFinishLeagueFlag = null;
-                if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
-            }
+            await FlushPendingNpcFinishFlags(player);
             // NPCTalk 534's world transitions (DiallaRapture -> 3, RaptureDevice/BeastSkinDoor* -> 2) run on this close
             // only for the original speaker NPC.
             await RunPendingTalk534(player, id);
@@ -210,20 +259,14 @@ public static partial class Game
                 await Send(player, InstanceNpcs.Talk(id), $"0x0084 npc 0x{id:x}: back to the options (0x85 after a talk)");
             return;
         }
-        if (player.NpcFinishFlag is { } pendingFinish)
-        {
-            player.NpcFinishFlag = null;
-            await SetQuestFlags(player, [pendingFinish]);
-        }
-        if (player.NpcFinishLeagueFlag is int pendingFinishLeague)
-        {
-            player.NpcFinishLeagueFlag = null;
-            if (!player.Character.HasLeagueQuestFlag(pendingFinishLeague)) await SetLeagueQuestFlags(player, [pendingFinishLeague]);
-        }
+        await FlushPendingNpcFinishFlags(player);
         player.NpcWindowOpen = false;
         player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         player.NpcTalkScript = null;
         player.NpcRewardOffer = null;
         player.NpcRewardItems.Clear();
@@ -303,6 +346,27 @@ public static partial class Game
             await RunNpcOption(player, id, npc, talk, usesLeagueFlags, onClick);
     }
 
+    // Commits any pending QuestFlag5 / FinishLeagueFlag before overwriting or tearing down an active talk so it is never dropped.
+    static async Task FlushPendingNpcFinishFlags(Player player)
+    {
+        string? finish;
+        int? finishLeague;
+        lock (player.Npcs)
+        {
+            if (player.NpcFinishFlag is null && player.NpcFinishLeagueFlag is null) return;
+            uint talkingTo = player.TalkingTo;
+            if (talkingTo != 0 && player.Npcs.GetValueOrDefault(talkingTo)?.Npc.Id == TutorialObjects.Exile) return;
+            finish = player.NpcFinishFlag;
+            finishLeague = player.NpcFinishLeagueFlag;
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
+        if (finish is not null)
+            await SetQuestFlags(player, [finish]);
+        if (finishLeague is int fl && !player.Character.HasLeagueQuestFlag(fl))
+            await SetLeagueQuestFlags(player, [fl]);
+    }
+
     // An available NPCTalk row takes effect: picked from the list (0x82), next in a quest's talk, or the click's
     // shortcut (onClick: no talk is open). False when the option is refused or nothing answers it.
     static async Task<bool> RunNpcOption(Player player, uint id, SpawnedNpc npc, NpcCatalog.Talk talk,
@@ -312,6 +376,10 @@ public static partial class Game
         if (!await GameEvents.AllowNpcOption(player, talk)) return player.TalkingTo != id || player.InNpcTalk;
         // A row that sets a quest item's remove_flag takes the item (Nessa's Medicine Chest, Fairgraves' Allflame).
         if (!await HandInQuestItems(player, talk, npc.Npc.Id)) return false;
+        await FlushPendingNpcFinishFlags(player);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.TalkingTo != id) return false;
+        lock (player.Npcs)
+            if (!player.Npcs.ContainsKey(id)) return false;
         if (usesLeagueFlags)
         {
             var toSet = talk.LeagueFlagsSet.Where(f => f is > 1 and <= Quests.League.Count).ToList();
@@ -324,8 +392,11 @@ public static partial class Game
             if (heardQuest.Count > 0) await SetQuestFlags(player, heardQuest);
         }
         await ApplyQuestConversationStart(player, id, npc, talk, applyRowRules: true);
-        player.NpcFinishFlag = talk.FinishFlag;
-        player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = talk.FinishFlag;
+            player.NpcFinishLeagueFlag = usesLeagueFlags ? talk.FinishLeagueFlag : null;
+        }
         player.NpcTalkScript = null;
         var option = new NpcOption(player, npc.Npc.Name, talk.Category, talk.Option,
             talk.Script, talk.TextAudio.Count > 0, talk.Index, talk.Row, talk.OpensGuildHideouts, talk.RewardOffer);
@@ -339,12 +410,10 @@ public static partial class Game
             if (talk.TextAudio.Count > 0) player.NpcTalkScript = talk;
             else
             {
-                if (player.NpcFinishFlag is { } finish) { player.NpcFinishFlag = null; await SetQuestFlags(player, [finish]); }
-                if (player.NpcFinishLeagueFlag is int finishLeague)
-                {
-                    player.NpcFinishLeagueFlag = null;
-                    if (!player.Character.HasLeagueQuestFlag(finishLeague)) await SetLeagueQuestFlags(player, [finishLeague]);
-                }
+                await FlushPendingNpcFinishFlags(player);
+                if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.TalkingTo != id) return false;
+                lock (player.Npcs)
+                    if (!player.Npcs.ContainsKey(id)) return false;
                 // Let the owning module execute its no-audio script before generic FinishNPCChat consumes it.
                 if (await GameEvents.AnyNpcOption(option)) return true;
                 if (onClick && talk.NextChat is null && talk.AreaTransition is null && !talk.GoToKingsmarch

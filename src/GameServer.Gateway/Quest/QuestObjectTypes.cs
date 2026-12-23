@@ -60,6 +60,7 @@ public static class QuestObjectTypes
         "Metadata/Terrain/Labyrinth/Objects/LabyrinthAirlockDoor"
         or "Metadata/QuestObjects/Library/HiddenDoor"
         or "Metadata/QuestObjects/Act5/InnocenceShortcutDoor"
+        or "Metadata/QuestObjects/Act5/BloodWingBlockingDoor"
         or "Metadata/Terrain/Act5/Area6/Objects/Ossuary_HiddenDoor"
         or "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge"
         or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner"
