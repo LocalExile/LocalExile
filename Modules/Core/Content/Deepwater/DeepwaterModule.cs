@@ -275,7 +275,7 @@ public sealed partial class DeepwaterModule : IModule
             Program.ViewOf.Value = player;
             try
             {
-                await DeepwaterAltars.Show(player);
+                await DeepwaterAltars.Show(module, player);
                 await SpawnRowboat(module, player);
                 await SpawnCoastBathysphere(module, player);
                 var modPlayer = PlayerOf(player);
@@ -426,7 +426,7 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.PlayerModifiers.Add(id, DeepwaterAltars.Modifiers);
         GameEvents.BuffCancel.Add(id, (player, buff) => DeepwaterAltars.Cancel(module, player, buff));
         // A refused move leaves the player here: an icon an altar changed meanwhile is sent again.
-        GameEvents.TransferFailed.Add(id, DeepwaterAltars.Show);
+        GameEvents.TransferFailed.Add(id, player => DeepwaterAltars.Show(module, player));
         // The Blessings of the Deep turn common currency into rarer as it drops.
         GameEvents.GroundItemPreparing.Add(id, DeepwaterAltars.Convert);
         // Craiceann's Call crabs; Act 1 Deepwater Fairgraves (1_1_9); Kishara's Rest Velka & Cressie (#30);

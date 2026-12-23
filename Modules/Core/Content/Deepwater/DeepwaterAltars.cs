@@ -210,12 +210,12 @@ internal static class DeepwaterAltars
         {
             // The record keeps the old icon until it is gone: a right-click still ends it, and a failed send keeps it.
             await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, old), "0x01c2 Blessing of the Deep replaced");
-            // Cancelled or replaced by another call meanwhile.
-            if (held.Icon[i] != old) return;
+            // Replaced by another call meanwhile (a cancel only clears it).
+            if (held.Icon[i] != old && held.Icon[i] != 0) return;
             held.Icon[i] = 0;
-            // Unloaded or gone meanwhile.
-            if (Of(player) != held || player.Closed || player.LeavingArea) return;
         }
+        // Cancelled, unloaded or gone meanwhile: the removal above, or an earlier icon of Show's, was awaited.
+        if (held.Level[i] == 0 || Of(player) != held || player.Closed || player.LeavingArea) return;
         // Read after the removal: the Blessing may have been empowered meanwhile.
         var blessing = held.Level[i] == 2 ? offering.Buffed : offering.Plain;
         ushort icon = held.Icon[i] = NewBuff(player);
@@ -225,12 +225,16 @@ internal static class DeepwaterAltars
     }
 
     /// <summary>The icons and stats of what the player holds here, for a client that does not show them yet.</summary>
-    public static async Task Show(Player player)
+    public static async Task Show(IModuleContext module, Player player)
     {
         if (Of(player) is not { Any: true } held) return;
         Changed(player);
-        for (int i = 0; i < Offerings.Length; i++) await Wear(player, held, i);
-        await DeepwaterBuffs.SendStats(player, "Blessing of the Deep");
+        // A failed send loses neither the other icons and the stats nor what the caller does next.
+        for (int i = 0; i < Offerings.Length; i++)
+            try { await Wear(player, held, i); }
+            catch (Exception e) { module.Log($"{CharacterName(player)}: {Offerings[i].Buff} not sent: {e.Message}"); }
+        try { await DeepwaterBuffs.SendStats(player, "Blessing of the Deep"); }
+        catch (Exception e) { module.Log($"{CharacterName(player)}: Blessing of the Deep stats not sent: {e.Message}"); }
     }
 
     /// <summary>The player's Blessings changed: its cached stat sum (<see cref="Modifiers"/>) is out of date.</summary>
@@ -253,9 +257,15 @@ internal static class DeepwaterAltars
         int i = Array.IndexOf(held.Icon, buff);
         if (i < 0) return false;
         held.Level[i] = 0;
-        held.Icon[i] = 0;
+        Changed(player);
         module.Log($"{CharacterName(player)}: {Offerings[i].Buff} cancelled");
-        await End(player, [buff], "cancelled");
+        try
+        {
+            // As in Wear: the record keeps the icon until it is gone, so a failed send leaves it to right-click again.
+            await global::Game.SendWorldRecord(player, player.Id, InstanceEntities.RemoveBuff(player.Id, buff), "0x01c2 Blessing of the Deep ends (cancelled)");
+            if (held.Icon[i] == buff) held.Icon[i] = 0;
+        }
+        finally { await DeepwaterBuffs.SendStats(player, "cancelled"); }
         return true;
     }
 
