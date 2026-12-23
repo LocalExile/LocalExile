@@ -1189,6 +1189,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Tornado absorbs projectiles while travelling, then chases enemies and reflects part of the absorbed damage.
   Elemental Turbulence chases from release and can keep three tornadoes active.
   An absorbed hit takes the projectile's per-hit damage rolls and exerted damage.
+  An absorbed Rampage daemon shot rolls as its enemy hit does, with no player damage roll, and not after its streak.
 - Galvanic Field grants a buff that the player's next Shock consumes.
   Its attached field fires timed beams with per-enemy cooldowns.
   The base gem scales from the triggering Shock.

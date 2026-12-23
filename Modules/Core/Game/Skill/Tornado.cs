@@ -352,8 +352,23 @@ public static partial class Game
                 || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
                 return ProjectileHitResult.Miss;
 
-            var stats = CharacterPlayerStats(Player);
             var rng = contact.Projectile.RandomSource;
+            // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here, and ends with its streak.
+            if (shot.RampageEpoch is long epoch)
+            {
+                if (!RampageEffectCurrent(Player, epoch)) return ProjectileHitResult.Miss;
+                var daemonHit = shot.Hit;
+                var wallFire = FlameWallAddedFire(contact.Projectile);
+                if (!wallFire.IsZero)
+                    daemonHit = daemonHit.Add(DamageType.Fire, wallFire.Scale(shot.RampageAddedEffectiveness));
+                var daemonPacket = daemonHit.Scale(contact.Multiplier).Roll(rng);
+                if (rng.Next(10000) < shot.CriticalChance)
+                    daemonPacket = daemonPacket.Scale(CriticalHitMultiplier(Math.Max(100, shot.CriticalMultiplier),
+                        shot.NoExtraCriticalDamage, shot.TargetCritical.FixedMultiplier) / 100d);
+                return AbsorbIntoTornado(orb, daemonPacket, contact);
+            }
+
+            var stats = CharacterPlayerStats(Player);
             // Also resolves the contact's random-element gains, as for a target in no particular state.
             shot = shot.Against(false, 0, false, false, false, false,
                 contact: new TargetContact { AddedFire = FlameWallAddedFire(contact.Projectile) },
@@ -370,10 +385,7 @@ public static partial class Game
             bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
             int warcries = !exertedAttack ? 0
                 : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);
-            // A Rampage shot is its daemon's hit, which takes none of the player's damage rolls (RampageOwnedDamage).
-            // The default modifiers are the plain range roll.
-            bool daemonShot = shot.RampageEpoch is not null;
-            var damageRoll = daemonShot ? default : WithExertedAttackRollModifiers(HitRollsFor(stats).WithoutDamageScaling()
+            var damageRoll = WithExertedAttackRollModifiers(HitRollsFor(stats).WithoutDamageScaling()
                     .ForSkill(name => shot.SkillStats.GetValueOrDefault(name), shot.Spell,
                         finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
                         elementalSkill: IsElementalSkill(Player, shot.Effect), effectId: SkillsFor(Player).EffectId(shot.Effect),
@@ -381,7 +393,7 @@ public static partial class Game
                     shot.IntimidatingCryExerted,
                     shot.CriticalRoll?.MirageWarcryExerted == true ? Math.Max(1, warcries) : warcries, stats, shot.SkillStats)
                 .ForWeapon(shot.WeaponLocal);
-            long criticalDoubleDamage = daemonShot ? 0 : HitRollModifiers.CriticalDoubleDamageOf(stats, shot.SkillStats);
+            long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(stats, shot.SkillStats);
             var packet = damageRoll.RollBeforeCritical(hit, rng, criticalDoubleDamage, out var lightningLuck);
             if (exertedAttack && shot.CriticalRoll?.MirageWarcryExerted != true)
                 packet = WithExertedAttackDamage(packet, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
@@ -393,6 +405,11 @@ public static partial class Game
             if (critical)
                 packet = packet.Scale(BifurcatedCriticalMultiplier(shot.NoExtraCriticalDamage ? 100
                     : Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
+            return AbsorbIntoTornado(orb, packet, contact);
+        }
+
+        static ProjectileHitResult AbsorbIntoTornado(TornadoOrb orb, DamagePacket packet, ProjectileDamage contact)
+        {
             orb.Absorbed = orb.Absorbed.Add(packet.Scale(orb.Absorb / 100d));
             orb.Hits++;
             if (ServerTrace.Projectiles)
