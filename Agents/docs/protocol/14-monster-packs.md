@@ -539,7 +539,7 @@ These code addresses also hold for 3.29.3c; the disassembly used the allowed d e
 
 Other monsters run at their target and explode the same way; `EssenceDeathEffects.cs` `ChasingSuicideEffectFor` lists them and says why.
 The Incinerators and Hazarat fight with their own skills until they are on low life, then run at their target and explode once (`EssenceDeathEffects.cs` `LowLifeSuicideEffectFor` lists them).
-A blast whose skill grants the kill to its target gives the kill to the player it ran at, or to a golem's owner as a minion kill; the others give none.
+A blast whose skill grants the kill to its target gives the kill to the player it ran at, or to a golem's or other summon's owner as a minion kill; the others give none.
 
 ### The imprisoned monsters and the essence panel (2026-11-20)
 
