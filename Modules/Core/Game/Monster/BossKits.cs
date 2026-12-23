@@ -2261,7 +2261,11 @@ public static class BossKits
         bool nativeTrap = Get(Stat.IsTrap) != 0;
         string? effectId = catalog.EffectId(effect);
         var groundSpec = ActionGround(effectId, kind) ?? (Get(Stat.IceNovaPlacesGroundIce) != 0
-            ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.Landing) : null);
+            ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.Landing)
+            // A spit that leaves chilled ground where it ends (the Primal Viper's), for the projectile's own duration.
+            : Get(Stat.ProjectilesDropGroundIce) != 0
+                ? new("Ice", Stat.GroundIceArtVariation, ActionClasses.GroundAt.ProjectileEnd, Stat.BaseProjectileGroundEffectDuration)
+                : null);
         if (variety.Row == 4557 && effect == 4256)
         {
             int radius = SkillArea.Radius(SkillArea.BaseRadius(catalog.EffectId(effect), Get), Get, spell: true);

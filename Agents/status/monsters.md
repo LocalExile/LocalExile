@@ -249,6 +249,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §6.
 
 - Yorishi raises blocking ice walls on hit, Neglect's beams track then lock, and Palace totem links slow on contact.
+- The Primal Viper's spit leaves chilled ground where it ends ([11](../docs/protocol/11-skills.md) §6).
 
 ## Partly working
 
