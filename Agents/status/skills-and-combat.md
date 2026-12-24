@@ -299,6 +299,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal Power Siphon draws by trap and totem (mine unchecked); totems release Vaal volleys once. [Doc](../docs/game/projectile-skills.md)
 - Vaal Power Siphon draws by trap/totem (mine unchecked); totems fire Vaal volleys once. [Doc](../docs/game/projectile-skills.md)
 - Trap/totem Vaal Power Siphon draws (mine unchecked); totems fire once. [Doc](../docs/game/projectile-skills.md)
+- Vaal Power Siphon/Lightning Arrow totems fire once; Siphon mines unchecked. [Doc](../docs/game/projectile-skills.md)
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
   have server timing, repath and deadzone tiers, buff refresh and beam chaining.
   Held aim reaches release skills before the next frame.
