@@ -823,22 +823,25 @@ sealed partial class VendorRecipes
         // to the type with the cheapest ring, and the cheapest ring of each (lowest rarity, then identified, then
         // lowest item id).
         static (ItemRarity, bool, uint) Cost(Ingredient i) => (i.Item.Rarity, !i.Item.Identified, i.Id);
-        static Ingredient Cheapest(IEnumerable<Ingredient> rings) => rings.MinBy(Cost)!;
         bool FocusRing(Ingredient i) => i.Left > 0 && !i.Item.Mirrored
             && i.Type.Name is "Ruby Ring" or "Sapphire Ring" or "Topaz Ring";
-        while (pool.Where(i => i.Left > 0 && i.Item.Quality >= 20 && !i.Item.Corrupted && !i.Item.Mirrored
-                   && _catalog.Gem(i.Type) is { } gem && _gemFamilies.HasTag(i.Type.Row, gem.Variant(i.Item.GemVariant).Index, "random_element"))
-                   .OrderBy(i => _catalog.Gem(i.Type)!.Level(i.Item.GemExperience)).ThenBy(i => i.Item.GemExperience)
-                   .ThenBy(i => i.Item.Quality).FirstOrDefault() is { } prismatic
-            && pool.Where(FocusRing).GroupBy(i => i.Type.Name)
-                   .OrderByDescending(g => g.Count()).ThenBy(g => Cost(Cheapest(g))).Take(2).ToArray() is [var a, var b]
-            && Award("Combat Focus", [Cheapest(a), Cheapest(b), prismatic], (a.Key, b.Key) switch
-            {
-                ("Ruby Ring", "Topaz Ring") or ("Topaz Ring", "Ruby Ring") => "Metadata/Items/Jewels/JewelStr", // Crimson Jewel
-                ("Sapphire Ring", "Topaz Ring") or ("Topaz Ring", "Sapphire Ring") => "Metadata/Items/Jewels/JewelInt", // Cobalt Jewel
-                _ => "Metadata/Items/Jewels/JewelDex", // Viridian Jewel
-            }))
+        var prismatics = pool.Where(i => i.Left > 0 && i.Item.Quality >= 20 && !i.Item.Corrupted && !i.Item.Mirrored)
+            .Select(i => (Item: i, Gem: _catalog.Gem(i.Type)))
+            .Where(p => p.Gem is { } gem && _gemFamilies.HasTag(p.Item.Type.Row, gem.Variant(p.Item.Item.GemVariant).Index, "random_element"))
+            .OrderBy(p => p.Gem!.Level(p.Item.Item.GemExperience)).ThenBy(p => p.Item.Item.GemExperience)
+            .ThenBy(p => p.Item.Item.Quality).Select(p => p.Item);
+        foreach (var prismatic in prismatics)
         {
+            var pair = pool.Where(FocusRing)
+                .GroupBy(i => i.Type.Name, (type, rings) => (Type: type, Count: rings.Count(), Ring: rings.MinBy(Cost)!))
+                .OrderByDescending(g => g.Count).ThenBy(g => Cost(g.Ring)).Take(2).ToArray();
+            if (pair is not [var a, var b] || !Award("Combat Focus", [a.Ring, b.Ring, prismatic], (a.Type, b.Type) switch
+                {
+                    ("Ruby Ring", "Topaz Ring") or ("Topaz Ring", "Ruby Ring") => "Metadata/Items/Jewels/JewelStr", // Crimson Jewel
+                    ("Sapphire Ring", "Topaz Ring") or ("Topaz Ring", "Sapphire Ring") => "Metadata/Items/Jewels/JewelInt", // Cobalt Jewel
+                    _ => "Metadata/Items/Jewels/JewelDex", // Viridian Jewel
+                }))
+                break;
         }
 
         if (offered.Length < 2) return;
