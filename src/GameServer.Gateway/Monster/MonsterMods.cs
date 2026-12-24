@@ -1528,6 +1528,8 @@ public sealed class MonsterModCatalog
         foreach (var m in list)
             if (mods.ByHash(m.Hash) is { } mod)
             {
+                // Berserking's stats grow with the Life lost (MonsterBerserking.cs): none of them at spawn.
+                if (mod.Id == "MonsterModBerserker") continue;
                 bool temporal = mod.Id == "MonsterModTemporalAura";
                 for (int i = 0; i < mod.Stats.Count && i < m.Values.Count; i++)
                 {

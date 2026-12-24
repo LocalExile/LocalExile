@@ -300,6 +300,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Necromancers revive fallen monsters that they can raise (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6.
 - Monster Melee Splash hits the players and minions around the struck target (headless checks only).
+- Berserking monsters now grow faster, tougher, bigger and stronger as they lose Life (headless checks only).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client

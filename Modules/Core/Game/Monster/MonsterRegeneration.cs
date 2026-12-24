@@ -42,6 +42,7 @@ public static class MonsterRegeneration
                     Game.StepMonsterAegisLocked(a, id, m, now);
                 }
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
+                Game.StepMonsterBerserkingLocked(a, frames, living);
 
                 int NearbyPct(SpawnedMonster monster)
                 {
