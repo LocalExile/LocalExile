@@ -41,6 +41,7 @@ public static partial class Game
         (int X, int Y)? centre = null;
         HashSet<uint>? targets = null;
         MonsterHitOutcome? direct = null;
+        (int X, int Y) struckAt = default;
         bool sent = await SendMonsterAction(player, id, source, action, () =>
         {
             double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
@@ -60,6 +61,7 @@ public static partial class Game
             if (player.PlayerLife > 0 && !InGracePeriod(player) && Dist(from, aim) <= melee.Range + 2)
             {
                 direct = CommitMonsterMeleeContact(player, id, source, melee, now, aim, aim, sequence);
+                struckAt = aim;
                 if (direct is { Blocked: false }) hitLanded = true;
             }
             return direct?.HitPacket;
@@ -68,6 +70,8 @@ public static partial class Game
         {
             await PresentMonsterHit(player, id, direct);
             MapEssences.MiseryOnAttack(player, source, player);
+            if (!direct.Blocked)
+                await MonsterMeleeSplash(player, area, id, source, melee, struckAt, player.Id, sequence);
         }
         if (centre is { } at && targets is not null)
         {

@@ -480,11 +480,16 @@ public static partial class Game
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                if (landed)
+                    QueueMonsterMeleeSplash(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
+                        companion.EntityId, hit.Sequence);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
                 ally.Hit(hit.Enemy, now);
                 GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                QueueMonsterMeleeSplash(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
+                    hit.Target.EntityId, hit.Sequence);
             }
         }
     }
