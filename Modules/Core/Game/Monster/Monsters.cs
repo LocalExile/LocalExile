@@ -7399,7 +7399,7 @@ public static partial class Game
         }, wither));
         if (maim) list.Add(new(MaimedBuffRow, MonsterHitMaimStats, MaimSeconds));
         if (hinder) list.Add(new(HinderedBuffRow, HinderAuraPlayerStats, HinderSeconds));
-        if (temporalChains)
+        if (temporalChains && !list.Exists(x => x.Row == MonsterHitRandomHexes[0].Buff))
         {
             var curse = ItemCurseStats(SkillsFor(player), "TemporalChains", 1);
             if (curse.GetValueOrDefault(Stat.BaseSkillEffectDuration) is > 0 and var duration)
@@ -7423,8 +7423,8 @@ public static partial class Game
                 list.Add(new(hex.Buff, curseStats, duration));
             }
         }
-        if (vulnerabilityLevel > 0) AddMonsterLevelHex(list, player, "Vulnerability", vulnerabilityLevel);
-        if (enfeebleLevel > 0) AddMonsterLevelHex(list, player, "Enfeeble", enfeebleLevel);
+        if (vulnerabilityLevel > 0) AddMonsterLevelHex(list, SkillsFor(player), "Vulnerability", vulnerabilityLevel);
+        if (enfeebleLevel > 0) AddMonsterLevelHex(list, SkillsFor(player), "Enfeeble", enfeebleLevel);
         if (petrifySeconds > 0)
             list.Add(new(PetrifiedPlayerBuffRow, MonsterHitPetrifiedStats, petrifySeconds));
         if (debilitate) list.Add(new(DebilitateBuffRow, DebilitateStats, 1));
@@ -7434,9 +7434,9 @@ public static partial class Game
         return list;
     }
 
-    static void AddMonsterLevelHex(List<MonsterDebuffSpec> list, Player player, string effect, int level)
+    internal static void AddMonsterLevelHex(List<MonsterDebuffSpec> list, SkillCatalog catalog, string effect, int level)
     {
-        var native = ItemCurseStats(SkillsFor(player), effect, level);
+        var native = ItemCurseStats(catalog, effect, level);
         if (native.GetValueOrDefault(Stat.BaseSkillEffectDuration) is not (> 0 and var duration)) return;
         var hex = Array.Find(MonsterHitRandomHexes, h => h.Effect == effect);
         var stats = MonsterSkills.CursePlayerStats(native);

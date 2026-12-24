@@ -2696,6 +2696,13 @@ public static class BossKits
 
     internal static IReadOnlyList<MonsterDebuffSpec> NativeHitDebuffs(SkillCatalog catalog, int effect, Func<uint, int> get)
     {
+        // A skill's own curse_on_hit_level_temporal_chains (BansheeScreechMapBoss): its hits apply that hex.
+        if (get(Stat.CurseOnHitLevelTemporalChains) is > 0 and var chains)
+        {
+            List<MonsterDebuffSpec> hex = [];
+            AddMonsterLevelHex(hex, catalog, "TemporalChains", chains);
+            return hex;
+        }
         if (get(Stat.RainOfArrowsPin) != 0 && get(Stat.BaseSkillEffectDuration) is > 0 and var time
             && BuffRows.Find("pinned") is > 0 and var pinRow)
             return [new(pinRow, new Dictionary<uint, int> { [Stat.NoMovementSpeed] = 1 }, time / 1000.0)];
