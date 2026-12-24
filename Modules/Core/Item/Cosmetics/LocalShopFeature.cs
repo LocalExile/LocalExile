@@ -426,7 +426,7 @@ public static class LocalShopFeature
     }
 
     static AccountStash AccountStorage(Player player) =>
-        AccountStash.For(player.Character.Account ?? CharacterName(player), ItemsFor(player));
+        AccountStash.For(player.Character.Account ?? CharacterName(player), Program.Items ?? ItemsFor(player));
 
     static LocalGrantSave ReadSave(AccountStash stash) => Deserialize(stash.ModuleData(LocalGrantsKey));
 

@@ -23,6 +23,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   missing or whose manifest version changed (stamps in `data/extract-stamps.json`); `live.ps1` runs its `-Servers`
   entries (`game-files.zip`, the GGPK root hash) on every start (`-NoExtract` to skip), the full manifest is the
   maintainer's input to `client-sql.ps1 diff`, and the Gateway warns once at startup about any missing file.
+  Each game pack build uses its own temporary archive, so an interrupted build cannot block the next one.
   Code: `scripts/dev/extract-data.ps1`, `GameDataFiles.cs`.
   Docs: [GettingStarted](../GettingStarted.md) step 7.
 - The servers run without `Client/`: level generation and the Phrecia graph check read `data/game-files.zip` (every file

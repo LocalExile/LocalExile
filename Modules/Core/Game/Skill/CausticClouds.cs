@@ -326,7 +326,6 @@ public static partial class Game
             bool desecrated = false, int tarSlow = 0, int oilSlow = 0, SpawnedMonster? motionAnchor = null, string? groundArt = null)
         {
             if (radius <= 0 || seconds <= 0 || dps <= 0 && chillStats is null && tarSlow <= 0 && oilSlow <= 0) return;
-            Visual? visual = null;
             var kind = GroundKindOf(groundArt ?? (oilSlow > 0 ? "Oil" : tarSlow > 0 ? "Tar" : desecrated ? "Desecration" : type switch
             {
                 DamageType.Fire => "Fire",
@@ -334,6 +333,16 @@ public static partial class Game
                 DamageType.Physical => "Blood",
                 _ => "CausticCloud",
             }), artVariation);
+            var visual = CreateDamageGroundVisual(centre, radius, seconds, kind);
+            var placed = AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
+                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem, motionAnchor: motionAnchor);
+            placed.TarSlow = tarSlow;
+            placed.OilSlow = oilSlow;
+        }
+
+        Visual? CreateDamageGroundVisual(ProjectileVector centre, double radius, double seconds, GroundKind? kind)
+        {
+            Visual? visual = null;
             if (kind is { Art.Length: > 0 })
             {
                 uint id = Player.TakeObjectId();
@@ -352,10 +361,7 @@ public static partial class Game
                             new GroundEffectObject(x, y, kind.ArtRow, kind.Art, (float)seconds) { Scale = scale, Team = 0 }.Blob());
                 }, wake: true);
             }
-            var placed = AddDamageGround(centre, radius, seconds, type, dps, start, visual, chillStats,
-                desecrated: desecrated, linger: ProjectileRuntime.Time(linger), loot: loot, proxy: proxy, totem: totem, motionAnchor: motionAnchor);
-            placed.TarSlow = tarSlow;
-            placed.OilSlow = oilSlow;
+            return visual;
         }
 
         internal static (int Tar, int Oil) GroundSlow(GameArea area, SpawnedMonster monster, double now)
@@ -387,10 +393,14 @@ public static partial class Game
                 AddDamageGround(Vector(centre), radius, seconds, DamageType.Cold, dps: 0, Runtime.Now, chillStats: stats, proxy: proxy);
         }
 
-        // The placed object already renders the ground. Only its damage joins the area-wide burning ground group.
-        internal void AddPlacedBurningGround(PlacedSkills.Ground placement) =>
-            AddDamageGround(Vector(placement.At), placement.Radius, placement.Until - placement.Created, DamageType.Fire,
-                placement.DamagePerSecond, ProjectileRuntime.Time(placement.Created), placement: placement);
+        internal void AddPlacedBurningGround(PlacedSkills.Ground placement, GroundKind? kind)
+        {
+            var centre = Vector(placement.At);
+            double seconds = placement.Until - placement.Created;
+            var visual = CreateDamageGroundVisual(centre, placement.Radius, seconds, kind);
+            AddDamageGround(centre, placement.Radius, seconds, DamageType.Fire, placement.DamagePerSecond,
+                ProjectileRuntime.Time(placement.Created), visual, placement: placement);
+        }
 
         DamageGround AddDamageGround(ProjectileVector centre, double radius, double seconds, DamageType type,
             double dps, long start, Visual? visual = null, IReadOnlyDictionary<uint, int>? chillStats = null,

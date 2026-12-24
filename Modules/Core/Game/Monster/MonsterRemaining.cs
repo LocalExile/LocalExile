@@ -22,9 +22,9 @@ public static partial class Game
         {
             if (area.Monsters.TryGetValue(id, out var m) && MonsterLiving(m)) roster.Counted.Add(id);
             else roster.Counted.Remove(id);
-            if (area.DormantMonsters.Count > 0)
+            if (area.DormantRoster.Count > 0)
             {
-                if (area.DormantMonsters.TryGetValue(id, out var dormant) && MonsterLiving(dormant)) roster.DormantLiving.Add(id);
+                if (area.DormantRoster.TryGetValue(id, out var dormant) && MonsterLiving(dormant)) roster.DormantLiving.Add(id);
                 else roster.DormantLiving.Remove(id);
             }
         }
@@ -63,7 +63,8 @@ public static partial class Game
     public static async Task SendRemainingMonsters(Player player, bool force = false)
     {
         var delivery = RemainingOf(player);
-        // Concurrent deaths and arrivals share this gate, so an older snapshot cannot overwrite a newer count.
+        // Concurrent deaths and arrivals share this gate, so an older snapshot cannot overwrite a newer count
+        // and countdown messages stay strictly ordered ("5" before "4" before "0").
         List<Player>? cleared = null;
         int totalLiving = -1;
         await delivery.Gate.WaitAsync();
@@ -93,14 +94,39 @@ public static partial class Game
                 // Encryption mutates the bytes. Construct plaintext independently for every recipient.
                 byte[] bytes = InstanceProtocol.MonstersRemaining(living);
                 if (own)
-                    await Send(player, bytes, $"0x01a0 monsters remaining {living}");
+                {
+                    try { await Send(player, bytes, $"0x01a0 monsters remaining {living}"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { continue; }
+                }
                 else if (recipient.Connection.Outbox is { } outbox)
                 {
                     try { await outbox(bytes, null); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { continue; }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { continue; }
                 }
                 else continue;
                 recipient.SentMonstersRemaining = living;
+                // Retail clear areas (e.g. Fetid Pool) count down automatically through 0 when their clear flag is unset.
+                if (previousLiving > living && living is >= 0 and <= 5
+                    && !recipient.Closed && !recipient.LeavingArea && recipient.Connection.PlayerSent
+                    && QuestsOf(recipient).WatchesClear(recipient.Layout.Id)
+                    && QuestsOf(recipient).OnCleared(recipient.Layout.Id, f => ClientHasQuestFlag(recipient, f))
+                        .Any(f => !ClientHasQuestFlag(recipient, f)))
+                {
+                    byte[] msg = living == 1
+                        ? InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                            InstanceProtocol.BackendErrorId.MonsterRemaining1)
+                        : InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                            InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, living)]);
+                    string log = living == 1 ? "0x0018 1 monster remains" : $"0x0018 {living} monsters remain";
+                    try
+                    {
+                        if (own)
+                            await Send(recipient, msg, log);
+                        else if (recipient.Connection.Outbox is { } outbox)
+                            await outbox(msg, null);
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+                }
                 if (previousLiving > 0 && living == 0) (cleared ??= []).Add(recipient);
             }
         }

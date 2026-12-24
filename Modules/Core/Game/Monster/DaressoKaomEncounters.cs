@@ -882,8 +882,10 @@ public static class DaressoKaomEncounters
             {
                 var spot = pit.Spawners[rng.Next(pit.Spawners.Count)];
                 string variety = waveVarieties[i % waveVarieties.Length];
+                // The wave releases every cage at once. A buried gladiator waits for proximity
+                // and misses the ownership callback that tracks the fight and suppresses loot.
                 uint id = await SpawnAdd(runner, variety, level, spot, 0, pit.WaveMonsters,
-                    ownedCurrent: () => !stopped && pit.Wave == wave);
+                    ownedCurrent: () => !stopped && pit.Wave == wave, unrisen: false);
                 if (id != 0) admitted++;
             }
             return admitted;
@@ -1146,7 +1148,7 @@ public static class DaressoKaomEncounters
                     if (await CreateOrAdoptGate(runner, ColosseumDoorsType, p, startLocked: startTrioLocked, ColosseumDoorLockedState, ColosseumDoorUnlockedState, oneWay: true) is { } g)
                         trioDoors.Add(g);
                 bool hasDaressoPending = runner.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == DaressoBoss && Alive(m))
-                    || runner.Area.DormantMonsters.Values.Any(m => m.Variety?.Id == DaressoBoss && Alive(m))
+                    || runner.Area.DormantRoster.Values.Any(m => m.Variety?.Id == DaressoBoss && Alive(m))
                     || (runner.Instance.World.HeldBackMonsters is { Count: > 0 } heldDaresso
                         && heldDaresso.Any(h => h.Life > 0 && Monsters.Find(h.Variety.ToString())?.Id == DaressoBoss));
                 bool startDaressoLocked = !daressoDefeated && hasDaressoPending;
@@ -1252,7 +1254,7 @@ public static class DaressoKaomEncounters
                 else lock (trioKillLock) confirmedChanged |= confirmedDeadTrioVarieties.Add(v.Id);
             }
             bool hasPendingDormantOrHeld = false;
-            foreach (var m in runner.Area.DormantMonsters.Values)
+            foreach (var m in runner.Area.DormantRoster.Values)
             {
                 if (m.Variety is { } v && GladiatorTrio.Contains(v.Id) && Alive(m))
                 {

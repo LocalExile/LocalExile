@@ -779,3 +779,33 @@ public sealed class HeistCurioRollContext(
     public Random Random { get; } = random;
     public IList<HeistCurioOffer> Offers { get; } = offers;
 }
+
+/// <summary>A currency use on a supported world object whose carried and usable open-stash lookup found no matching
+/// stack (<see cref="GameEvents.WorldObjectCurrencySources"/>). The requested fields name the client's use: 0x74 names
+/// an exact inventory and item, 0x79 names the currency type for a repeat. Ventor's Strongbox is not asked.</summary>
+public sealed class WorldObjectCurrencySourceContext(
+    Player player,
+    uint targetObjectId,
+    uint requestedInventoryId,
+    uint requestedItemId,
+    uint currencyTypeHash)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public uint TargetObjectId { get; } = targetObjectId;
+    public uint InventoryId { get; } = requestedInventoryId;
+    public uint ItemId { get; } = requestedItemId;
+    public uint CurrencyTypeHash { get; } = currencyTypeHash;
+}
+
+/// <summary>A stack that can pay for a world-object currency use. <see cref="Consume"/> runs while the target serializes
+/// its state, after the change is known to be valid and outside persistence locks on supported paths; it spends one unit
+/// or returns null, then the returned action publishes that debit. Both callbacks run under the winning subscriber's
+/// owner guard: a throwing lookup or Consume is skipped, and a throwing publish action is logged without aborting the
+/// target's remaining post-commit sends.</summary>
+public sealed class WorldObjectCurrencySource
+{
+    public required uint InventoryId { get; init; }
+    public required GameServer.Core.Protocol.Instance.InventoryItem Stack { get; init; }
+    public required Func<string, Func<Task>?> Consume { get; init; }
+}

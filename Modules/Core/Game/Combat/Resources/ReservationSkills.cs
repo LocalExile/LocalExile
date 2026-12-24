@@ -453,14 +453,12 @@ public static partial class Game
         bool herald = IsHeraldAura(aura.EffectId);
         int Player(uint n) => GolemStat(playerStats, n);
         int Own(uint n) => GolemStat(skill.Stats, n);
+        var weapons = spell ? default : WeaponProfileFor(player, activeSet: true);
         int baseCritChance = spell ? SupportedCriticalChance(player, aura.SkillId)
-            : Player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0 ? 0
-            : CriticalChanceFinal.Project((long)Player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
-                + (herald ? Player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0),
-                (long)Player(Stat.CriticalStrikeChancePlusPct) + Own(Stat.CriticalStrikeChancePlusPct), Player, Own);
-        int baseCritMult = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
-            : CriticalHitMultiplier(150L + Player(Stat.BaseCriticalStrikeMultiplierPlus)
-                + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, skill.Stats);
+            : SecondaryCriticalChance(SkillsFor(player).SpellCritChance(aura.Effect, aura.Level), weapons, Player, Own,
+                herald: herald, extraIncrease: SkillTypeCriticalIncrease(player, skill, Player, Own));
+        int baseCritMultiplier = spell ? SupportedCriticalMultiplier(player, aura.SkillId)
+            : SupportedCriticalMultiplier(player, skill, hitWeapon: null, playerStats, weapons: weapons, forceSecondary: true);
         int hypothermia = Own(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
         bool neverAnyAilment = Own(Stat.NeverAnyAilment) != 0;
         int cannotPenOrIgnore = Math.Max(Player(Stat.CannotPenetrateOrIgnoreElementalResistances), Own(Stat.CannotPenetrateOrIgnoreElementalResistances));
@@ -498,7 +496,7 @@ public static partial class Game
                 return;
             ailmentCtx = BuildHitAilmentContext(player, playerStats, skill.Stats, ailmentSkillStats,
                 blindInput, 0, spell, 0, ailmentArea,
-                false, 0, aura.EffectId);
+                false, 0, aura.EffectId, secondaryHit: !spell);
             (ailmentGalvanicChance, ailmentGalvanicDuration, ailmentFxRev, ailmentFxConfigureVer,
                 ailmentCombatRev, ailmentMonstersVer, ailmentCorruptingFever) =
                 (galvanic.Chance, galvanic.Duration, fxRev, fxConfigureVer, combatRev, monstersVer, corruptingFever);
@@ -535,14 +533,16 @@ public static partial class Game
                 }
                 else
                 {
-                    burst.Blind = BlindHitInput.Capture(playerStats, ailmentSkillStats);
+                    burst.Blind = spell ? BlindHitInput.Capture(playerStats, ailmentSkillStats)
+                        : BlindHitInput.CaptureSecondary(playerStats, ailmentSkillStats);
                     blindInput = burst.Blind;
                 }
                 EnsureCurrentAilmentContext();
             }
             else
             {
-                blindInput = BlindHitInput.Capture(playerStats, ailmentSkillStats);
+                blindInput = spell ? BlindHitInput.Capture(playerStats, ailmentSkillStats)
+                    : BlindHitInput.CaptureSecondary(playerStats, ailmentSkillStats);
                 EnsureCurrentAilmentContext();
             }
         }
@@ -568,10 +568,12 @@ public static partial class Game
                 if (m is null)
                 {
                     var random = AreaRng(player);
-                    bool boltCrit = RandomRolls.Chance(baseCritChance, 10000, random);
+                    bool boltCrit = RollCriticalStrikeCore(player, baseCritChance, out bool boltTwiceCritical, skill.Stats,
+                        attack: false, spell, skillRoll: null, playerStats, forced: false, random: random);
                     var normalProfile = targetProfile(0, 0, false, false, false, default);
+                    int boltMultiplier = boltCrit ? BifurcatedCriticalMultiplier(baseCritMultiplier, boltTwiceCritical) : 100;
                     var rolledBolt = hitRolls.RollBeforeDamageMultiplier(normalProfile.Hit, random)
-                        .Scale(boltCrit ? baseCritMult / 100.0 : 1);
+                        .Scale(boltCrit ? boltMultiplier / 100.0 : 1);
                     rolledBolt = hitRolls.ForCriticalStrike(boltCrit, playerStats, skill.Stats)
                         .ApplyDamageMultiplier(rolledBolt, random);
                     if (neverAnyAilment) rolledBolt = DamagePacket.Empty;
@@ -610,7 +612,7 @@ public static partial class Game
                 bool critical = CanCritTarget(m, playerStats, now)
                     && RollCriticalStrikeCore(player, criticalChance, out twiceCritical, skill.Stats, attack: false,
                         spell, skillRoll: null, playerStats, forced: false, random: AreaRng(player));
-                int multiplier = BifurcatedCriticalMultiplier(baseCritMult, twiceCritical);
+                int multiplier = critical ? BifurcatedCriticalMultiplier(baseCritMultiplier, twiceCritical) : 100;
                 var rolled = hitRolls.RollBeforeDamageMultiplier(targetPacket, AreaRng(player)).Scale(critical ? multiplier / 100.0 : 1);
                 rolled = hitRolls.Against(m, now).ForCriticalStrike(critical, playerStats, skill.Stats)
                     .ApplyDamageMultiplier(rolled, AreaRng(player));
@@ -624,9 +626,9 @@ public static partial class Game
                     elementalUsesLowestResistance: elementalUsesLowest,
                     invertElemental: invertElemental, hitMods: tempestResistMods, strike: new(Critical: tempest && critical, Attack: false));
                 int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
-                var takenRules = new HitTakenRules(0, witheredElemental, false);
+                var takenRules = new HitTakenRules(0, witheredElemental, false, Secondary: !spell);
                 int damage = MonsterTakesMitigated(m, mitigated, spell, now, random: AreaRng(player),
-                    additionalElementalTakenPct: witheredElemental);
+                    additionalElementalTakenPct: witheredElemental, secondary: !spell);
                 int chaosDamage = MonsterHitChaosDamage(m, mitigated, spell, now, damage, takenRules);
                 uint lifeBefore = m.Life;
                 var cull = critical ? cullCrit : cullNormal;
@@ -692,7 +694,8 @@ public static partial class Game
                     EnsureCurrentAilmentContext();
                     AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, 100, playerStats, ailmentSkillStats, now,
                         AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
-                        sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx);
+                        sourceEffect: skill.Effect, poison: profile.Poison, blind: blindInput, context: ailmentCtx,
+                        secondaryHit: !spell);
                     if (thunder)
                         CursesOnHitLocked(player, m, aura.SkillId, spell: false, now, ailmentSkillStats, playerStats,
                             playerHit: false, ownHit: false, random: AreaRng(player), allowSecondaryHextouch: true);

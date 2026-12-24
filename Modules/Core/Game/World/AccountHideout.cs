@@ -73,11 +73,107 @@ public static partial class Game
 
     static string? HideoutAccount(Player player, bool instanceOwner)
     {
+        if (instanceOwner && IsGuildHideoutInstance(player)) return null;
         string character = instanceOwner ? player.InstanceOwner ?? CharacterName(player) : CharacterName(player);
         if (string.Equals(character, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return player.Character.Account;
         var store = new SqliteAccountStore(Saves.Db);
         return store.FindCharacter(character) is { } owner ? store.GetAccount(owner.AccountId)?.Name : null;
     }
+
+    /// <summary>Resolves the personal hideout owner's account, league, and character name for the current instance.
+    /// Returns null for guild hideouts or when saves are closed. Always resolves <see cref="Player.InstanceOwner"/>'s
+    /// own league when visiting another character's hideout, even on the same account.</summary>
+    public static (string Account, string League, string CharacterName)? HideoutOwnerIdentity(Player player)
+    {
+        if (IsGuildHideoutInstance(player) || !Saves.IsOpen) return null;
+        string self = CharacterName(player);
+        if (player.InstanceOwner is not { Length: > 0 } ownerChar
+            || string.Equals(ownerChar, self, StringComparison.OrdinalIgnoreCase))
+            return player.Character.Account is { Length: > 0 } ownAcc
+                ? (ownAcc, player.Character.League ?? "", self)
+                : null;
+        var summary = CharacterSaves.LookupCharacter(ownerChar);
+        var store = new SqliteAccountStore(Saves.Db);
+        if (store.FindCharacter(ownerChar) is not { } owner || store.GetAccount(owner.AccountId) is not { } acc)
+            return null;
+        string league = summary?.League is { Length: > 0 } l ? l : "";
+        return (acc.Name, league, ownerChar);
+    }
+
+    /// <summary>Lists all character names belonging to the same account and league as <paramref name="characterName"/>
+    /// (empty when saves are closed or the account/league cannot be resolved).</summary>
+    public static IReadOnlyList<string> SameLeagueAccountCharacters(string characterName, string? fallbackLeague = null)
+    {
+        if (!Saves.IsOpen || CharacterSaves.AccountOf(characterName) is not { Length: > 0 } account)
+            return [];
+        string targetLeague = CharacterSaves.LookupCharacter(characterName)?.League is { Length: > 0 } ol
+            ? ol
+            : fallbackLeague ?? "";
+        if (targetLeague.Length == 0) return [];
+        var store = new SqliteAccountStore(Saves.Db);
+        if (store.FindAccount(account) is not { } acc) return [];
+        var result = new List<string>();
+        foreach (var ch in store.CharactersOf(acc.Id))
+            if (string.Equals(ch.League, targetLeague, StringComparison.OrdinalIgnoreCase))
+                result.Add(ch.Name);
+        return result;
+    }
+
+    internal sealed record AreaHideoutProjections(
+        GameArea? Area,
+        ulong Instance,
+        bool InOwnHideout,
+        bool SameOwnerLeague,
+        bool OwnerHasFaustus,
+        bool HasClaimableHideout);
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, AreaHideoutProjections> HideoutProjectionCache = new();
+
+    /// <summary>Returns the item catalog matching <paramref name="league"/>'s dataset (HardMode vs default) so
+    /// cross-league <see cref="AccountStash.For"/> reads never bind the wrong catalog to a cached stash.</summary>
+    public static ItemCatalog ItemsForLeague(string? league)
+    {
+        if (league is { Length: > 0 } && GameServer.Core.Accounts.LeagueCatalog.Startup.ResolveSavedLeague(league)?.DataSet == "HardMode")
+        {
+            LoadHardModeData();
+            return HardModeItems;
+        }
+        return Items;
+    }
+
+    /// <summary>Refreshes the immutable cached per-instance hideout projection flags read by <see cref="PlayerQuestFlags"/>
+    /// so the pure projection never performs SQLite or JSON I/O inside the cipher gate or combat lock.</summary>
+    public static void RefreshAreaHideoutProjections(Player player)
+    {
+        var area = player.Area;
+        var layout = player.Layout;
+        ulong instance = player.InstanceNumber;
+        bool inHideout = HideoutCatalog.ByArea(layout.Hash) is not null;
+        bool isGuildHideout = inHideout && IsGuildHideoutInstance(player);
+        bool inOwnHideout = inHideout && !isGuildHideout && OwnHideout(player);
+        bool sameOwnerLeague = inOwnHideout;
+        bool ownerHasFaustus = false;
+        if (inHideout && !isGuildHideout && HideoutOwnerIdentity(player) is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
+        {
+            sameOwnerLeague = string.Equals(ownerAcc, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
+            if (!sameOwnerLeague)
+                ownerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague), ItemsForLeague(ownerLeague))
+                    .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
+        }
+        bool hasClaimable = HideoutCatalog.ClaimForSpawnArea(layout.Id) is { } claimable
+            && Saves.IsOpen
+            && AccountUnlockedHideouts(player).Contains(claimable.AreaId);
+        HideoutProjectionCache.AddOrUpdate(player,
+            new AreaHideoutProjections(area, instance, inOwnHideout, sameOwnerLeague, ownerHasFaustus, hasClaimable));
+    }
+
+    static AreaHideoutProjections? CachedHideoutProjection(Player player) =>
+        HideoutProjectionCache.TryGetValue(player, out var state)
+        && ReferenceEquals(state.Area, player.Area)
+        && state.Instance == player.InstanceNumber
+            ? state
+            : null;
 
     static AccountHideoutProfile FromLegacyHideout(string character, CharacterSaves.Save save, string? area = null)
     {
@@ -108,7 +204,7 @@ public static partial class Game
                 ?? throw new InvalidDataException("The guild hideout profile is empty.");
         }
         if (HideoutAccount(player, instanceOwner) is not { } account) return null;
-        var stash = AccountStash.For(account, ItemsFor(player));
+        var stash = AccountStash.For(account, Items ?? ItemsFor(player));
         string? text = stash.ModuleData(AccountHideoutKey);
         if (text is null)
         {
@@ -222,7 +318,34 @@ public static partial class Game
             added = true;
             return p with { UnlockedAreas = list };
         });
-        lock (player.Character.LeagueQuestFlags) player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
+        if (added)
+        {
+            string account = player.Character.Account;
+            foreach (var peer in InGame.Keys)
+                if (!peer.Closed && !peer.LeavingArea
+                    && string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
+                    && HideoutCatalog.ClaimForSpawnArea(peer.Layout.Id) is { } claimable
+                    && string.Equals(claimable.AreaId, areaId, StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        RefreshAreaHideoutProjections(peer);
+                        if (peer.Connection.PlayerSent)
+                            _ = SendPlayerQuestFlags(peer, "0x02bc HaveThisHideout refresh").ContinueWith(t =>
+                            {
+                                if (t.Exception is not null)
+                                    foreach (var ex in t.Exception.Flatten().InnerExceptions)
+                                        if (ex is not (System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException))
+                                            Console.WriteLine($"[gateway] {peer.Connection.Remote} HaveThisHideout refresh failed: {ex.Message}");
+                            }, TaskContinuationOptions.OnlyOnFaulted);
+                    }
+                    catch (Exception ex) when (ex is System.IO.IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Console.WriteLine($"[gateway] {peer.Connection.Remote} HaveThisHideout refresh failed: {ex.Message}");
+                    }
+                }
+        }
         return added;
     }
 
@@ -237,11 +360,6 @@ public static partial class Game
         if (string.IsNullOrWhiteSpace(area)) return null;
         if (player.Character.Account is not null) UnlockAccountHideout(player, area);
         SelectAccountHideout(player, area);
-        lock (player.Character.LeagueQuestFlags)
-        {
-            player.Character.LeagueQuestFlags.Add(Quests.League.UnlockedHideouts);
-            player.Character.LeagueQuestFlags.Add(Quests.League.HaveHideout);
-        }
         return area;
     }
 
@@ -302,7 +420,7 @@ public static partial class Game
         }
         var profile = SharedHideout(player, create: true);
         if (profile is null || player.Character.Account is not { } account) return;
-        AccountStash.For(account, ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
+        AccountStash.For(account, Items ?? ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
             JsonSerializer.Serialize(change(text is null ? profile : JsonSerializer.Deserialize<AccountHideoutProfile>(text)!)));
         foreach (var peer in InGame.Keys.Where(c => string.Equals(c.Character.Account, account, StringComparison.OrdinalIgnoreCase)))
             peer.Furniture = null;
@@ -554,7 +672,7 @@ public static partial class Game
         {
             string key = AccountStash.Key(account, ch.League);
             if (seen.Add(key) && Saves.LoadStash(key) is not null)
-                yield return (AccountStash.For(key, ItemsFor(player)), true);
+                yield return (AccountStash.For(key, ItemsForLeague(ch.League)), true);
         }
     }
 

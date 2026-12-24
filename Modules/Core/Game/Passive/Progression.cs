@@ -131,9 +131,15 @@ public static partial class Game
         var accountAtlas = RecoverAccountAtlas(player);
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
-            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
+            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(player, atlasPresets[i]))]);
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
-            player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
+        {
+            if (i >= atlasPresets.Count) { player.Character.AtlasPassives[i] = []; continue; }
+            var activeClusters = AtlasClusterPassives.ActiveJewels(player, atlasPresets[i]);
+            player.Character.AtlasPassives[i] = [.. atlasPresets[i]
+                .Where(n => AtlasPassiveNodes.Find(n) is not null || AtlasClusterPassives.ContainsClusterNode(activeClusters, n))
+                .Distinct().Order()];
+        }
         player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;
 
         // The Atlas layout picked on the map device follows the account+league Atlas; fall back to the character save or starting node.
@@ -333,7 +339,8 @@ public static partial class Game
                 EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
             }
 
-            if (player.Character.HasQuestFlag("a6q4-AreaCleared") || player.Character.HasQuestFlag("a6q4-QuestRewardTaken"))
+            if (player.Character.HasQuestFlag(GemVendorStock.LillyUnlock)
+                || player.Character.HasQuestFlag("a6q4-QuestRewardSeen"))
                 EnsureLqf(Quests.League.LillyHideoutUnlocked);
 
             if (player.Character.HasQuestFlag(Quests.EndGameAvailable)
@@ -551,6 +558,7 @@ public static partial class Game
         foreach (var jewel in orderedJewels)
         {
             if (!jewel.Item.Identified) continue;
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             if (IsCharm(jewel.Item))
             {
                 if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
@@ -621,7 +629,7 @@ public static partial class Game
             (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
-            wardNow: ResourceEffectsTime(player), recent: recentEvents);
+            ResourceEffectsTime(player), recentEvents, out var elusiveQualification);
         if (conditionFlags.GetValueOrDefault("cursed_by_vulnerability"))
             auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability")
                 .Select(a => a.EffectId).Append("Vulnerability"));
@@ -659,6 +667,8 @@ public static partial class Game
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
             player.RecentEvents.RecordDependencies(cached.RecentDependencies);
+            // What ItemConditionFlags above derived for these inputs.
+            if (cached.HasElusiveStat) cached.Elusive = elusiveQualification;
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
@@ -2471,6 +2481,8 @@ public static partial class Game
         internal bool HasAvatarOfFireStat { get; init; }
         internal bool HasHerEmbraceStat { get; init; }
         internal bool HasElusiveStat { get; init; }
+        // What the last full key match qualified the Elusive state as. Null until one has run for this result.
+        internal ElusiveQualification? Elusive { get; set; }
         internal bool HasSourcePhasingStat { get; init; }
         internal bool HasBaseOnslaught { get; init; }
         internal bool HasConditionalOnslaught { get; init; }
@@ -2735,7 +2747,12 @@ public static partial class Game
             case "_while_you_have_elusive":
             {
                 if (player.LeavingArea) return 0;
-                if (cached.HasElusiveStat) return -2;
+                // The sources and grant depend only on inputs the fast path has already matched, so the state needs no new
+                // qualification while it still holds what the last full match gave it.
+                if (cached.HasElusiveStat && (!alive || !activeOwner || cached.Elusive is not { } qualified
+                    || player.ResourceEffectsState is not ResourceEffectsState resources || !ResourceEffectsCurrent(player, resources)
+                    || !ElusiveStillQualified(player, qualified)))
+                    return -2;
                 if (alive && activeOwner)
                 {
                     // Must requalify on area/epoch/rule change so ElusiveState.Epoch tracks the new area for Nightblade/Withering Step.
@@ -3883,10 +3900,9 @@ public static partial class Game
         long spellCriticalChance = SpellCriticalIncrease(weapons, Get);
         int criticalMultiplier = ActorScale.Saturate(AttackCriticalMultiplierBonus(weapons, Get));
         int spellCriticalMultiplier = ActorScale.Saturate(SpellCriticalMultiplierBonus(weapons, Get));
-        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks and spells.
-        int nearbyMultiplier = (int)Slayer.CritMultiplierFromNearby(Get);
-        criticalMultiplier += nearbyMultiplier;
-        spellCriticalMultiplier += nearbyMultiplier;
+        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks, spells and
+        // secondary hits (GlobalCriticalMultiplierBonus already includes it for spells and secondary hits).
+        criticalMultiplier += (int)Slayer.CritMultiplierFromNearby(Get);
         // Accuracy passives: generic flat and increased, the weapon-specific flat and increased stats, and the Accuracy
         // Mastery's conversions, plus its two target-conditional "more" effects (below; TargetAccuracy applies them to
         // the hit's own target at the roll). Other conditional accuracy stays unmodelled. Unarmed attacks count as dual
@@ -4582,7 +4598,7 @@ public static partial class Game
         var layouts = new Dictionary<int, ClusterJewelLayout.Layout>();
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
-            if (ClusterSize(jewel.Item) is null) continue;
+            if (Passives.IsAtlasJewelSlot(jewel.X) || ClusterSize(jewel.Item) is null) continue;
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
                 layouts[jewel.X] = layout;
         }

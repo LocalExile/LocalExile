@@ -185,7 +185,8 @@ public static class JewelPathEffects
         var links = family == AscendancyFamily.Normal ? Graph : AscendancyPolicies.Tree(family)?.Links ?? [];
         foreach (int n in allocated.Where(n => n < Expansion))
             foreach (ushort adjacent in links.GetValueOrDefault((ushort)n) ?? []) Edge(n, adjacent);
-        var layouts = jewels.Select(j => (j.X, Layout: ClusterJewelLayout.For(j.X, j.Item)))
+        var layouts = jewels.Where(j => !tree.IsAtlasJewelSlot(j.X))
+            .Select(j => (j.X, Layout: ClusterJewelLayout.For(j.X, j.Item)))
             .Where(p => p.Layout is not null).ToDictionary(p => (int)p.X, p => p.Layout!);
         foreach (var (cell, layout) in layouts)
         {
@@ -204,6 +205,7 @@ public static class JewelPathEffects
                 if (distance.TryAdd(next, distance[n] + 1)) queue.Enqueue(next);
         foreach (var jewel in jewels)
         {
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             int? socket = tree.JewelNodeForSlot(jewel.X) is ushort root ? root
                 : ClusterJewelLayout.TryFindParent(tree, layouts, jewel.X, out var layout, out int offset)
                     ? Expansion + layout.Base + offset : null;

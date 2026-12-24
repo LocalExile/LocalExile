@@ -214,10 +214,11 @@ public static partial class Game
             var ignite = RepeatAilment(IgniteSettingsFrom(ailmentRows, "secondary", Get, Player), multiplier);
             if (playerHit) ignite = VoraciousFlame(ignite, Get);
             var poison = RepeatAilment(PoisonSettingsFrom(ailmentRows, "secondary", Get, player: Player), multiplier);
-            var blind = BlindHitInput.Capture(caster, own);
+            var blind = BlindHitInput.CaptureSecondary(caster, own);
             bool scavenging = SkillsFor(Player).EffectId(supported.Effect) == "DetonateDeadAltX";
             var criticalRoll = scavenging ? new SkillCriticalRoll(CriticalExtraRollsFor(Player, caster, own)) : null;
             int criticalChance = scavenging ? SupportedCriticalChance(Player, skill) : 0;
+            int baseCritMultiplier = scavenging ? SupportedCriticalMultiplier(Player, skill) : 100;
             var cull = (playerHit ? Cull.Of(null, own, critical: false, spell: false) : default)
                 with { OnlyKillsFrozen = caster.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 };
             var leech = playerHit ? SecondaryHitLeechSources(caster, own) : null;
@@ -232,8 +233,8 @@ public static partial class Game
                 var contact = added.IsZero ? hit : ResolveHit(packet.Add(poacherType, added));
                 if (contact.IsZero) continue;
                 bool critical = scavenging && CanCritTarget(monster, caster, now)
-                    && RollCriticalStrike(Player, CriticalChanceOn(Player, id, criticalChance, null),
-                        own, attack: false, skillRoll: criticalRoll, playerStats: caster);
+                    && RollCriticalStrikeCore(Player, CriticalChanceOn(Player, id, criticalChance, null), out _,
+                        own, attack: false, spell: false, skillRoll: criticalRoll, playerStats: caster, forced: false, random: null);
                 var rolled = hitRolls.RollWithExtraRolls(contact, rng, hitRolls.DamageExtraRolls);
                 if (scavenging)
                 {
@@ -246,14 +247,21 @@ public static partial class Game
                 var (damage, _, resisted, takenRules) = ResolveMonsterHit(monster,
                     rolled, critical, attack: false, now, mods, PenetrationAgainst(Player, id, now, penetration),
                     invert, rng, trapOrMine: device is not null, spell: false);
-                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, SupportedCriticalMultiplier(Player, skill), now, caster, own, Player) : 100;
+                int criticalMultiplier = critical ? CriticalMultiplierOn(monster, baseCritMultiplier, now, caster, own, Player) : 100;
                 if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                 int chaos = MonsterHitChaosDamage(monster, resisted, spell: false, now, damage, takenRules);
                 uint lifeBefore = monster.Life;
                 void LeechFromHit() => LeechOnHitTargetLocked(Player, monster,
                     MonsterTakenComponents(monster, resisted, spell: false, now, takenRules), damage, leech!, id, critical: critical);
+                // Before the hit is applied: its stun can give it Culling Strike.
+                // Secondary damage, not an attack: no weapon stun modifiers. It is still taken as a non-spell hit.
+                StunHit stun = OwnerStun(Player, supported.Effect, monster, StunDamage(Player, monster, damage), resisted, melee: false,
+                    spell: true, critical, caster, own, localStunReduction: 0,
+                    takenOverride: MonsterTakenComponents(monster, resisted, spell: false));
+                if (!(scavenging && playerHit)) stun = stun.NotThePlayers();
+                var stunCull = StunCullsLocked(ref stun, cull, monster, caster, own, now, rng);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
-                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: cull, critical: critical,
+                        playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: stunCull, critical: critical,
                         onAccepted: leech is null ? null : LeechFromHit, breakdown: resisted) is not { } accepted) continue;
                 if (playerHit && monster.Rarity is MonsterRarity.Rare or MonsterRarity.Unique)
                     QueueFlaskTrigger(Player, FlaskEnchantments.Trigger.RareHit);
@@ -263,7 +271,7 @@ public static partial class Game
                         level: supported.Level, melee: false, skillStats: own);
                     CrueltyOnHitLocked(Player, skill, damage, lifeBefore, monster.MaxLife, own, now);
                 }
-                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id);
+                if (device?.Mine == true) LeechPlacedMineHitLocked(Player, monster, resisted, spell: false, damage, now, owner, critical, id, rules: takenRules);
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(this, id, monster, Runtime.Now);
@@ -279,16 +287,14 @@ public static partial class Game
                             caster, own, now, rng, sourceEffect: supported.Effect, poison: poison, sourceSkill: skill, blind: blind,
                             hitOrigin: at, playerHit: playerHit, attackerHasReversedStat: playerHit,
                             decay: totem ? new(DecayActor.Totem)
-                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default);
+                                : device is not null ? new(device.Mine ? DecayActor.Mine : DecayActor.Trap) : default,
+                            secondaryHit: true);
                         IgniteOnHitLocked(this, id, monster, ignite, critical, now, playerIgnite: playerHit);
                     }
                     finally { Player.Reservations.Secondary = previousSecondary; }
                 }
                 if (!playerHit) OwnedKillLocked(monster, accepted.Life);
                 else if (accepted.Life == 0) DevourOnKill(Player, monster, own);
-                StunHit? stun = scavenging ? OwnerStun(Player, supported.Effect, monster, damage, resisted, melee: false,
-                    spell: false, critical, caster, own, lifeBefore, localStunReduction: 0) with
-                    { Owner = playerHit ? Player : null } : null;
                 CommitAcceptedHitLocked(Player, id, monster, accepted, damage, now,
                     minionExplosion ? "Bodyswap minion explosion" : "corpse explosion", playerKill: playerHit, skill: own, stun: stun);
                 if (playerHit && accepted.Life == 0 && ConsumeDevouredCorpseLocked(Player, id, monster, now))

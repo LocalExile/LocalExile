@@ -902,8 +902,9 @@ public static class AtlasFeature
         return changed;
     }
 
-    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, emitting
-    /// S→C 0x01d5 award toasts when Atlas trees II or III unlock.</summary>
+    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, persisting
+    /// newly unlocked Atlas slots/trees through <see cref="Game.SetLeagueQuestFlags"/> so AccountStash, raw9, siblings,
+    /// and AwardDisplay (0x01d5) stay unified.</summary>
     internal static async Task SyncTreeFlags(Player player)
     {
         bool hadSlot5, hadSlot6, hadTree2, hadTree3;
@@ -914,31 +915,30 @@ public static class AtlasFeature
             hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
             hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
         }
-        if (!ApplyTreeFlags(player) || !player.Connection.PlayerSent) return;
-        int[] bits;
+        if (!ApplyTreeFlags(player)) return;
         bool hasSlot5, hasSlot6, hasTree2, hasTree3;
         lock (player.Character.LeagueQuestFlags)
         {
-            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
             hasSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
             hasSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
             hasTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
             hasTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
         }
-        await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
-        if (!hadSlot5 && hasSlot5)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.LegionMapDeviceAward),
-                "0x01d5 award display: 5th Map Device slot unlocked");
-        if (!hadSlot6 && hasSlot6)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.SixthMapDeviceSlotUnlocked),
-                "0x01d5 award display: 6th Map Device slot unlocked");
-        if (!hadTree2 && hasTree2)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock1),
-                "0x01d5 award display: Atlas tree II unlocked");
-        if (!hadTree3 && hasTree3)
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock2),
-                "0x01d5 award display: Atlas tree III unlocked");
+        var newlyUnlocked = new List<int>();
+        if (!hadSlot5 && hasSlot5) newlyUnlocked.Add(Quests.League.Unlocked5thMapDeviceSlot);
+        if (!hadSlot6 && hasSlot6) newlyUnlocked.Add(Quests.League.Unlocked6thMapDeviceSlot);
+        if (!hadTree2 && hasTree2) newlyUnlocked.Add(TreeFlags[1].Unlocked);
+        if (!hadTree3 && hasTree3) newlyUnlocked.Add(TreeFlags[2].Unlocked);
+        if (newlyUnlocked.Count > 0 && !HardcoreProgressBlocked(player))
+            await global::Game.SetLeagueQuestFlags(player, newlyUnlocked);
+        else if (player.Connection.PlayerSent)
+        {
+            int[] bits;
+            lock (player.Character.LeagueQuestFlags)
+                bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+            await global::Game.SendWorldRecord(player, player.Id,
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
+        }
     }
 
     public sealed record AtlasSkillBook(string ItemId, int LeagueFlag, string? GrantFlag, int PassivePoints, int RespecPoints);
@@ -1465,6 +1465,31 @@ public static class AtlasFeature
         await Send(player, AtlasTreeNamesMessage(player), $"0x003c Atlas tree names (preset {rename.Preset})");
     }
 
+    static bool HasSocketedAtlasJewel(Player player, IReadOnlyCollection<ushort> nodes)
+    {
+        if (Passives.AtlasJewelSlots.Count == 0) return false;
+        foreach (var i in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (!Passives.IsAtlasJewelSlot(i.X)) continue;
+            if (Passives.AtlasJewelNodeForSlot(i.X) is ushort socket)
+            {
+                if (nodes.Contains(socket)) return true;
+                continue;
+            }
+            int cur = i.X;
+            for (int depth = 0; depth < 8 && Passives.ClusterParent(cur) is int parent && parent != cur; depth++)
+            {
+                if (Passives.AtlasJewelNodeForSlot(parent) is ushort rootSocket)
+                {
+                    if (nodes.Contains(rootSocket)) return true;
+                    break;
+                }
+                cur = parent;
+            }
+        }
+        return false;
+    }
+
     static async Task<bool> RefuseIncompleteAtlasPreset(Player player, byte preset)
     {
         if (!global::Game.AtlasPresetsNeedingReload(player).Contains(preset)) return false;
@@ -1488,6 +1513,12 @@ public static class AtlasFeature
         if (nodes.Count == 0)
         {
             await SendAtlasSlots(player, "Atlas refund all (empty)");
+            return;
+        }
+        if (HasSocketedAtlasJewel(player, nodes))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset} refused: remove socketed jewels first");
+            await SendAtlasSlots(player, "Atlas refund all refused: remove socketed jewels first");
             return;
         }
         var links = AtlasPassiveNodes.Links;
@@ -1549,6 +1580,12 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas free reset (empty)");
             return;
         }
+        if (HasSocketedAtlasJewel(player, nodes))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset} refused: remove socketed jewels first");
+            await SendAtlasSlots(player, "Atlas free reset refused: remove socketed jewels first");
+            return;
+        }
         var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? new List<ushort>() : p).ToArray();
         Saves.Atomically(() =>
         {
@@ -1570,17 +1607,34 @@ public static class AtlasFeature
         byte preset, uint node, bool allocate, bool gold = false)
     {
         if (await RefuseIncompleteAtlasPreset(player, preset)) return;
-        if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue
-            || AtlasPassiveNodes.Find((ushort)node) is not { } passive || passive.Id == "atlas_start_node")
+        if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas passive {(allocate ? "allocate" : "refund")} {node} refused: " +
                 (preset < player.Character.AtlasPassives.Length && !TreeUnlocked(player, preset) ? $"preset {preset} locked" : "preset or node unknown"));
             await SendAtlasSlots(player, "Atlas refused");
             return;
         }
-        player.Character.AtlasPreset = preset;
         var nodes = player.Character.AtlasPassives[preset];
-        var links = AtlasPassiveNodes.Links;
+        var activeClusters = AtlasClusterPassives.ActiveJewels(player, nodes);
+        var passive = AtlasPassiveNodes.Find((ushort)node) ?? AtlasClusterPassives.FindClusterNode(activeClusters, (ushort)node, ItemsFor(player), LeagueFor(player));
+        if (passive is null || passive.Id == "atlas_start_node")
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas passive {(allocate ? "allocate" : "refund")} {node} refused: preset or node unknown");
+            await SendAtlasSlots(player, "Atlas refused");
+            return;
+        }
+        var jewelItems = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        if (!allocate && (Passives.AtlasSlotForJewelNode((ushort)node) is int jewelSlot
+                && jewelItems.Any(i => i.X == jewelSlot)
+            || activeClusters.Any(c => c.SocketNode == (ushort)node
+                || c.Layout.ChildSockets.Any(child => (ushort)(c.Layout.Base + child.Value) == (ushort)node
+                    && jewelItems.Any(i => i.X == child.Key)))))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: remove the socketed jewel first");
+            await SendAtlasSlots(player, "Atlas jewel socket occupied");
+            return;
+        }
+        var links = AtlasClusterPassives.BuildClusterLinks(AtlasPassiveNodes.Links, activeClusters);
         bool hardMode = LeagueFor(player).HardMode;
         ushort respec = AtlasRespecPoints(player);
         if (links.Count > 0 && (allocate
@@ -1629,19 +1683,24 @@ public static class AtlasFeature
             }
             // A refund spends one respec point (0x141ef3710) or gold (0x141ef5ad0), and may not take away the points
             // that the remaining nodes use (a node granting points, such as Unwavering Vision).
-            // A stale node (icon-only, off the graph or cut off from the start) is refunded free.
+            // A stale node (icon-only, off the graph or cut off from the start) and cluster small/notable nodes are refunded free.
             var rest = nodes.Where(n => n != node).ToList();
             bool stale = links.Count > 0 && (passive.IsJustIcon || !links.ContainsKey((ushort)node)
                 || !AtlasPassives.IsReached(nodes, (ushort)node, links, AtlasPassives.StartGraphId));
-            if ((!gold && respec == 0 && !stale) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
+            bool freeCluster = activeClusters.Any(c =>
+                (ushort)node >= c.Layout.Base && (ushort)node < c.Layout.Base + c.Layout.Total
+                && c.Layout.ByOffset.GetValueOrDefault((ushort)node - c.Layout.Base)
+                    is ClusterJewelLayout.Kind.Small or ClusterJewelLayout.Kind.Notable);
+            bool free = stale || freeCluster;
+            if ((!gold && respec == 0 && !free) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: " +
-                    (!gold && respec == 0 && !stale ? "no respec points" : "the remaining nodes need its points"));
+                    (!gold && respec == 0 && !free ? "no respec points" : "the remaining nodes need its points"));
                 await SendAtlasSlots(player, "Atlas refund refused");
                 return;
             }
             var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? rest : p).ToArray();
-            if (gold && !stale)
+            if (gold && !free)
             {
                 goldCost = AtlasGoldRespecCost;
                 string? error = Saves.Atomically(() =>
@@ -1661,17 +1720,18 @@ public static class AtlasFeature
             }
             else
             {
-                ushort nextRespec = stale ? respec : (ushort)(respec - 1);
+                ushort nextRespec = free ? respec : (ushort)(respec - 1);
                 Saves.Atomically(() =>
                 {
                     global::Game.SaveAccountAtlasPassives(player, nextPresets, player.Character.AtlasPassivePoints);
-                    if (!stale) SetAtlasRespecPoints(player, nextRespec);
+                    if (!free) SetAtlasRespecPoints(player, nextRespec);
                 });
                 respec = nextRespec;
             }
             nodes.Remove((ushort)node);
             if (nodes.Count == 0) await SyncTreeFlags(player);
         }
+        player.Character.AtlasPreset = preset;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas preset {preset} {(allocate ? "allocate" : "refund")} " +
             $"{passive.Name} ({node}), {nodes.Count}/{AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode)} " +
             $"points, {(goldCost > 0 ? $"{goldCost} gold paid" : $"{respec} respec")}");

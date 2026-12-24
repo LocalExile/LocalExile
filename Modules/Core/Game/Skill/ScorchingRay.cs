@@ -90,12 +90,9 @@ public static partial class Game
     internal static bool HasScorchingRayDamage(GameArea area) =>
         ScorchingRayAreas.TryGetValue(area, out var rays) && rays.Targets.Count != 0;
 
-    static void PayScorchingRayPulse(Player player, AimedPulseChannel channel, int effect, int action,
-        double interval, double elapsed, double pact)
+    static double ScorchingRayDps(IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> stats, double duration, double elapsed, double pact)
     {
-        var own = SupportedSkill(player, channel.Skill).Stats;
-        var playerStats = CharacterPlayerStats(player);
-        var stats = MergeSkillStats(playerStats, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
@@ -111,13 +108,35 @@ public static partial class Game
         more *= pact * FocusedChannelMore(elapsed, Get(Stat.SupportFocusChannelDamagePlusPctFinalPerSecondChannellingUpTo60Pct));
         double multiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
-        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            playerStats.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
             * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
-        dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration),
+        return new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration),
             channellingSpellModifiers: Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0).DamagePerSecond;
+    }
+
+    static double ScorchingRaySupportFactor(Player player, double now, IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> stats)
+    {
+        double more = FireDotSupportFactor(player, now, own);
+        int surge = own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge);
+        if (surge != 0 && stats.GetValueOrDefault(Stat.SpellDamageModifiersApplyToSkillDot) != 0
+            && (caster.GetValueOrDefault(Stat.HasArcaneSurge) != 0
+                || SkillDynamic.RecordBool(SkillDynamicKey.ArcaneSurge, ArcaneSurgeActive(player, now))))
+            more *= Math.Max(0, 1 + surge / 100d);
+        return more;
+    }
+
+    static void PayScorchingRayPulse(Player player, AimedPulseChannel channel, int effect, int action,
+        double interval, double elapsed, double pact)
+    {
+        var own = SupportedSkill(player, channel.Skill).Stats;
+        var playerStats = CharacterPlayerStats(player);
+        var stats = MergeSkillStats(playerStats, own);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            playerStats.GetValueOrDefault, own.GetValueOrDefault);
+        double dps = ScorchingRayDps(playerStats, own, stats, duration, elapsed, pact);
         int exposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         double unmodified = SkillsFor(player).CastMs(effect) / 1000d;
 
@@ -126,11 +145,7 @@ public static partial class Game
             double now = ProjectileWorldTime(player);
             if (!ChannelCurrent(player, channel.Skill, action, channel.Generation) || PlayerActionBlocked(player, now, now))
                 return;
-            dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault)
-                * InspirationElementalDamageFactor(player, own);
-            if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0
-                && (playerStats.GetValueOrDefault(Stat.HasArcaneSurge) != 0 || ArcaneSurgeActive(player, now)))
-                dps *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportArcaneSurgeSpellDamagePlusPctFinalWhileYouHaveArcaneSurge) / 100d);
+            dps *= ScorchingRaySupportFactor(player, now, playerStats, own, stats);
             var area = ScorchingRayAreas.GetOrCreateValue(player.Area);
             if (!area.Beams.TryGetValue(player, out var beam) || !ReferenceEquals(beam.Channel, channel))
             {

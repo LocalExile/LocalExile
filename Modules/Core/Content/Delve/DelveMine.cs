@@ -106,14 +106,16 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
     public Plan? Select(IReadOnlyList<InstanceDelve.RoutePoint> selected, Func<int, int> price, out string why)
     {
         why = "";
-        if (selected.Count < 2) { why = "Choose a destination connected to an opened checkpoint."; return null; }
+        if (selected.Count is 0 or > byte.MaxValue) { why = "Choose a destination connected to an opened checkpoint."; return null; }
         Point[] route;
         try { route = selected.Select(Point.Read).ToArray(); }
         catch (Exception e) when (e is OverflowException or ArgumentException) { why = "Invalid mine coordinates."; return null; }
         // Older builds could save a corridor cell. Resume the selected native path from that cell, without a loop.
         int currentIndex = Array.IndexOf(route, Current);
         if (currentIndex > 0) route = route[currentIndex..];
-        if (route.Length < 2) { why = "Choose another destination."; return null; }
+        // Clicking an opened checkpoint can send just that point. Only completed links may supply its path.
+        if (route.Length == 1 && (route[0] == Current || !Opened.Contains(route[0])))
+        { why = "Choose another destination."; return null; }
         if (route[0] != Current)
         {
             // The native chart chooses the opened node nearest the requested branch. Rejoin it from the actual
@@ -132,7 +134,13 @@ sealed record DelveMine(int Version, uint Seed, DelveMine.Point Current, IReadOn
                     if (previous.TryAdd(n, p)) queue.Enqueue(n);
             if (!previous.ContainsKey(route[0])) { why = "Choose a route connected to the last completed checkpoint."; return null; }
             var prefix = new List<Point>();
-            for (var p = route[0]; p != Current; p = previous[p]) prefix.Add(previous[p]);
+            for (var p = route[0]; p != Current; p = previous[p])
+            {
+                // RouteConfirmed has a one-byte count. Never start a trip the client would see truncated.
+                if (prefix.Count + route.Length >= byte.MaxValue)
+                { why = "Choose a nearer checkpoint."; return null; }
+                prefix.Add(previous[p]);
+            }
             prefix.Reverse(); route = [.. prefix, .. route];
         }
         if (route.Distinct().Count() != route.Length) { why = "A route cannot loop back on itself."; return null; }

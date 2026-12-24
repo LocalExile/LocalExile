@@ -133,8 +133,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `CraftBench` validates the unlock server-side.
   Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
-  Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
-  Nightmare map and *Maven's Invitation: The Atlas* (LQF `983`), enforced server-side on placement and activation.
+  Eagon `1493`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock
+  from completing a non-Valdo T17 Nightmare map and *Maven's Invitation: The Atlas*
+  (LQF `983`), enforced server-side on placement and activation.
   On area entry, both map inventories use the restored Atlas progress to block only the slots still locked.
   Currency Exchange (`/exchange` and Faustus, 10 default order slots) unlocks per-league from Act 6 (`2_6_town`).
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
@@ -188,6 +189,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
 
 ## Partly working
+
+- Hideout NPCs use HideoutNPCs.dat (Eagon 1493), unified scenes, plaque 0x0018/icon, 0x015f trackers (live pending).
 
 - Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
@@ -656,9 +659,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
   Hideout objects whose type has shared timers (the Djinn map devices, the Arcane and Kalguuran crafting benches) are
   sent with them, so placing one no longer ends the client with "Buffer Underflow" (#2031, live 2026-12-08).
-  `/save_hideout` (command 50), music box persistence (`0x255`, saved and reported in `/save_hideout`; no re-entry replay packet),
-  league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting Ctrl + click (`0xf9`),
-  and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live client checks pending).
+  `/save_hideout` (command 50), league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting
+  Ctrl + click (`0xf9`), and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live
+  client checks pending).
+  Hideout music box (`0x255`, saved and reported in `/save_hideout`, broadcast and replayed via `S→C 0x019e`
+  `map_music_override`) is live client verified for track selection, default reset, and re-entry playback (visitor,
+  guild hideout, and layout-import music checks pending).
   The dev `/statue` command places a saved stone Monster Statue of a chosen MonsterVarieties row (live client verified:
   no life bar or name, idle animation, survives leaving and re-entering).
   See [21](../docs/protocol/21-hideouts.md), Monster Statue and Moving installed furniture and NPCs.
@@ -835,6 +841,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     While parked it uses the native DelveMapViewer interaction type with the Crawler model and robot map icon,
     highlights on hover and opens the chart on a real mouse click. Moving carts use DelveRobot with native turning
     wheels; separate stationary chart pads carry the circular start/destination markers and original floor model.
+    The mine entrance and opened pads remain usable on return trips, including after a reload.
     Repeated creation is idempotent; client/server blockers follow relocation and chart use checks walk-up range.
     Hub wheel meshes and the powered torch use the original body bones; explicit looping idle runs the engine.
     The user confirmed the engine animation after restarting the client.

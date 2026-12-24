@@ -93,10 +93,10 @@ public sealed class NpcCatalog
         public int? StartLeagueFlag { get; init; }
         /// <summary>NPCTalk <c>__col19</c>: league quest flag set when finished (1 is the sentinel, 1911 is none).</summary>
         public int? FinishLeagueFlag { get; init; }
-        /// <summary>NPCTalk <c>__col15</c>: the LeagueQuestFlags rows the row sets when chosen. Data only: 1168 rows of
-        /// many leagues use these three columns (1911 is the "none" sentinel of <c>__col17/__col19</c>), and the server
-        /// applies them only for NPCs that opt in via <see cref="GameEvents.NpcUsesLeagueFlags"/>. The client already
-        /// filters what it shows by them.</summary>
+        /// <summary>NPCTalk <c>__col15</c>: the LeagueQuestFlags rows the row sets when chosen. NPCs whose talk rows
+        /// reference league columns auto-opt in via <c>GameModule</c>'s <see cref="GameEvents.NpcUsesLeagueFlags"/>
+        /// subscriber (and content modules may opt in additional NPCs); 1911 is the "none" sentinel of
+        /// <c>__col17/__col19</c>. The client already filters what it shows by them.</summary>
         public IReadOnlyList<int> LeagueFlagsSet { get; init; } = [];
         /// <summary>NPCTalk <c>__col16</c>: the LeagueQuestFlags rows the row requires (see <see cref="LeagueFlagsSet"/>).</summary>
         public IReadOnlyList<int> LeagueFlagsRequired { get; init; } = [];
@@ -227,8 +227,10 @@ public sealed class NpcCatalog
     {
         /// <summary>A town room's own line (TownNpcs): it may stand on a cell the walk map blocks (a stall, a pier).</summary>
         public bool FromRoom { get; init; }
-        /// <summary>League quest flag id required for this placement to appear (e.g. EagonHideout requires 1492).</summary>
+        /// <summary>League quest flag id required for this placement to appear (from <c>HideoutNPCs.dat</c> via <c>HideoutUnlockCatalog</c>).</summary>
         public int? RequiredLeagueFlag { get; init; }
+        /// <summary>Optional <c>QuestFlags.dat</c> row required for this placement to appear (e.g. Helena QF 242).</summary>
+        public int? RequiredQuestFlag { get; init; }
         /// <summary>When true, appears in the hideout once invited via <c>InviteToHideout</c> (saved on the league stash).</summary>
         public bool RequiresInvite { get; init; }
     }
@@ -262,6 +264,8 @@ public sealed class NpcCatalog
         Dictionary<int, Npc> ByRow,
         Dictionary<string, Npc> ById,
         Dictionary<(int Npc, int Index), Talk> Talk,
+        HashSet<int> TalkOwners,
+        HashSet<int> LeagueTalkSources,
         long LocalRevision,
         long SharedRevision);
 
@@ -481,7 +485,14 @@ public sealed class NpcCatalog
         }
         ApplyTalk(sharedTalk);
         ApplyTalk(localTalk);
-        return new(rows, byRow, byId, talk, localRev, sharedRev);
+        var talkOwners = new HashSet<int>();
+        var leagueTalkSources = new HashSet<int>();
+        foreach (var t in talk.Values)
+        {
+            talkOwners.Add(t.Npc);
+            if (t.HasLeagueColumns) leagueTalkSources.Add(t.Npc);
+        }
+        return new(rows, byRow, byId, talk, talkOwners, leagueTalkSources, localRev, sharedRev);
     }
 
     sealed class Undo(Action undo) : IDisposable
@@ -497,6 +508,13 @@ public sealed class NpcCatalog
         {
             return new([], $"NPCs: {ex.Message}");
         }
+    }
+
+    /// <summary>Whether any NPCTalk row of this NPC (its talk source's) references league quest flag columns.</summary>
+    public bool UsesLeagueFlags(Npc npc)
+    {
+        var snap = CurrentSnapshot();
+        return snap.LeagueTalkSources.Contains(TalkSource(npc, snap).Row);
     }
 
     /// <summary>The NPCTalk row an NPC's option index (C→S 0x82) stands for.</summary>
@@ -623,19 +641,20 @@ public sealed class NpcCatalog
 
     static Npc TalkSource(Npc npc, CatalogSnapshot snap)
     {
-        if (snap.Talk.Keys.Any(k => k.Npc == npc.Row)) return npc;
+        if (snap.TalkOwners.Contains(npc.Row)) return npc;
         if (npc.TalkSourceRow is int parent && snap.ByRow.TryGetValue(parent, out var linked)
-            && snap.Talk.Keys.Any(k => k.Npc == linked.Row)) return linked;
+            && snap.TalkOwners.Contains(linked.Row)) return linked;
         if (TalkSources.TryGetValue(npc.Row, out int source) && snap.ByRow.TryGetValue(source, out var filed)
-            && snap.Talk.Keys.Any(k => k.Npc == filed.Row)) return filed;
+            && snap.TalkOwners.Contains(filed.Row)) return filed;
         if (!snap.ByRow.ContainsKey(npc.Row))
-            return snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.Talk.Keys.Any(k => k.Npc == r.Row)) ?? npc;
+            return snap.Rows.FirstOrDefault(r => r.Name == npc.Name && snap.TalkOwners.Contains(r.Row)) ?? npc;
         return npc;
     }
 
     /// <summary>The town's NPCs, or none.</summary>
-    // Hideout masters and utility NPCs: each appears once unlocked via its retail league quest flag.
-    static readonly Placement[] Hideout =
+    // Hideout masters and utility NPCs: positions are the hideout floor layout; unlock LQFs/QFs come from
+    // HideoutNPCs.dat via HideoutUnlockCatalog (falling back to constants only if client.db lacks the table).
+    static readonly Placement[] HideoutLayout =
     [
         new("Metadata/NPC/League/Delve/DelveMinerHideout", 263, 344, 4.0f) { RequiredLeagueFlag = Quests.League.DelveEncounterComplete },
         new("Metadata/NPC/Missions/Hideout/Helena", 270, 337, 4.0f),
@@ -644,64 +663,106 @@ public sealed class NpcCatalog
         new("Metadata/NPC/League/Bestiary/EinharHideout", 242, 365, 4.0f) { RequiredLeagueFlag = Quests.League.EinharMissionComplete },
         // Last, and two steps past Helena on screen: on every hideout's floor this moves nothing placed before or after him.
         new("Metadata/NPC/League/Kalguur/VillageFaustusHideout", 284, 323, 4.0f) { RequiredLeagueFlag = Quests.League.VillageFaustusMet },
-        // Eagon Caeserius (Secrets of the Atlas): appears once unlocked via EagonWild (LQF 1492 EagonUnlocked).
-        new("Metadata/NPC/Epilogue/EagonHideout", 291, 316, 4.0f) { RequiredLeagueFlag = 1492 },
-        // Invited league & endgame NPCs (appear once invited via "Invite to Hideout"):
-        new("Metadata/NPC/League/Expedition/HagglerHideout", 256, 330, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Expedition/GamblerHideout", 249, 337, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Expedition/DealerHideout", 242, 344, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Expedition/SagaHideout", 235, 351, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Incursion/TreasureHunterHideout", 277, 330, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", 277, 344, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Blight/BlightBuilderHideout", 270, 351, 4.0f) { RequiresInvite = true },
+        // Eagon Caeserius (Secrets of the Atlas): HideoutNPCs[15] requires LQF 1493 (NPCTalk 3670 "Introduction").
+        new("Metadata/NPC/Epilogue/EagonHideout", 291, 316, 4.0f) { RequiredLeagueFlag = LqfEagonIntroductionSeen },
+        // League & endgame NPCs: unlocked automatically by their HideoutNPCs.dat LQF or when invited via "Invite to Hideout".
+        new("Metadata/NPC/League/Expedition/HagglerHideout", 256, 330, 4.0f) { RequiredLeagueFlag = LqfExpeditionTujenMet },
+        new("Metadata/NPC/League/Expedition/GamblerHideout", 249, 337, 4.0f) { RequiredLeagueFlag = LqfExpeditionGwennenMet },
+        new("Metadata/NPC/League/Expedition/DealerHideout", 242, 344, 4.0f) { RequiredLeagueFlag = LqfExpeditionRogMet },
+        new("Metadata/NPC/League/Expedition/SagaHideout", 235, 351, 4.0f) { RequiredLeagueFlag = LqfExpeditionDannigMet },
+        new("Metadata/NPC/League/Incursion/TreasureHunterHideout", 277, 330, 4.0f) { RequiredLeagueFlag = LqfFirstIncursionComplete },
+        new("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", 277, 344, 4.0f) { RequiredLeagueFlag = LqfFirstBetrayalEncounterComplete },
+        new("Metadata/NPC/League/Blight/BlightBuilderHideout", 270, 351, 4.0f) { RequiredLeagueFlag = LqfBlightEncounterComplete },
         new("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", 263, 358, 4.0f) { RequiresInvite = true },
         new("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", 256, 365, 4.0f) { RequiresInvite = true },
-        new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiresInvite = true },
-        // Ailith (NPCs.dat row 775): HideoutInviteTarget already maps the Monastery's ChayulaFarmerHub to her, so without
-        // this placement inviting her resolved a hideout NPC that was never created. The cell (256, 351) is the free one
-        // between Kirac (249, 358) and Niko (263, 344) on the hideout's own row.
+        new("Metadata/NPC/League/Kalguur/VillageMayorHideout", 291, 330, 4.0f) { RequiredLeagueFlag = Quests.League.VillageKingsmarchUnlocked },
+        // Ailith (NPCs.dat row 775): HideoutNPCs[16] uses NEVER_SET sentinel LQF 1, so she appears once invited.
         new("Metadata/NPC/League/Chayula/ChayulaFarmerHideout", 256, 351, 4.0f) { RequiresInvite = true },
     ];
 
-    /// <summary>Maps any invitable town/wild/hub NPC id to its hideout NPC id and optional native league unlock flag.</summary>
-    public static (string HideoutNpcId, int? LeagueFlag)? HideoutInviteTarget(string npcId) => npcId switch
+    const int LqfEagonIntroductionSeen = 1493, LqfExpeditionDannigMet = 1092, LqfExpeditionGwennenMet = 1093,
+        LqfExpeditionTujenMet = 1094, LqfExpeditionRogMet = 1095, LqfFirstIncursionComplete = 606,
+        LqfFirstBetrayalEncounterComplete = 592, LqfBlightEncounterComplete = 372;
+
+    sealed record HideoutCache(int Generation, Placement[] Placements);
+
+    static readonly Lock HideoutLock = new();
+    static HideoutCache? _hideoutCache;
+    static Placement[] Hideout
     {
-        "Metadata/NPC/Act2/HelenaTown" or "Metadata/NPC/Act7/Helena" or "Metadata/NPC/Epilogue/Helena"
-            => ("Metadata/NPC/Missions/Hideout/Helena", null),
-        "Metadata/NPC/Act6/Lilly" or "Metadata/NPC/Act10/Lilly" or "Metadata/NPC/Epilogue/Lilly" or "Metadata/NPC/Epilogue/Lilly2"
-            => ("Metadata/NPC/Epilogue/LillyHideout", Quests.League.LillyHideoutUnlocked),
-        "Metadata/NPC/Epilogue/Kirac"
-            => ("Metadata/NPC/Epilogue/KiracHideout", Quests.League.KiracUnlocked),
-        "Metadata/NPC/League/Bestiary/Einhar" or "Metadata/NPC/League/Bestiary/EinharMenagerie"
-            => ("Metadata/NPC/League/Bestiary/EinharHideout", Quests.League.EinharMissionComplete),
-        "Metadata/NPC/League/Delve/DelveMiner" or "Metadata/NPC/League/Delve/DelveMinerHub"
-            => ("Metadata/NPC/League/Delve/DelveMinerHideout", Quests.League.DelveEncounterComplete),
-        "Metadata/NPC/League/Incursion/TreasureHunter" or "Metadata/NPC/League/Incursion/TreasureHunterWild"
-            => ("Metadata/NPC/League/Incursion/TreasureHunterHideout", null),
-        "Metadata/NPC/League/Betrayal/BetrayalNinjaCop"
-            => ("Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout", null),
-        "Metadata/NPC/League/Blight/BlightBuilder" or "Metadata/Monsters/Masters/BlightBuilderWild"
-            => ("Metadata/NPC/League/Blight/BlightBuilderHideout", null),
-        "Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHub" or "Metadata/NPC/League/Metamorphosis/MetamorphosisNPCWild"
-            => ("Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout", null),
-        "Metadata/NPC/League/Expedition/Haggler" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen"
-            => ("Metadata/NPC/League/Expedition/HagglerHideout", null),
-        "Metadata/NPC/League/Expedition/Gambler" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_"
-            => ("Metadata/NPC/League/Expedition/GamblerHideout", null),
-        "Metadata/NPC/League/Expedition/Dealer" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog"
-            => ("Metadata/NPC/League/Expedition/DealerHideout", null),
-        "Metadata/NPC/League/Expedition/Saga" or "Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig"
-            => ("Metadata/NPC/League/Expedition/SagaHideout", null),
-        "Metadata/NPC/League/Necropolis/GraveyardKeeperNecropolis"
-            => ("Metadata/NPC/League/Necropolis/GraveyardKeeperHideout", null),
-        "Metadata/NPC/League/Kalguur/VillageFaustus" or "Metadata/NPC/League/Kalguur/VillageFaustusTown"
-            => ("Metadata/NPC/League/Kalguur/VillageFaustusHideout", Quests.League.VillageFaustusMet),
-        "Metadata/NPC/League/Kalguur/VillageMayorTown" or "Metadata/NPC/League/Kalguur/VillageMayor"
-            => ("Metadata/NPC/League/Kalguur/VillageMayorHideout", null),
-        "Metadata/NPC/League/Chayula/ChayulaFarmerHub"
-            => ("Metadata/NPC/League/Chayula/ChayulaFarmerHideout", null),
-        _ => null,
+        get
+        {
+            int gen = HideoutUnlockCatalog.Generation;
+            var cached = Volatile.Read(ref _hideoutCache);
+            if (cached is not null && cached.Generation == gen) return cached.Placements;
+            lock (HideoutLock)
+            {
+                gen = HideoutUnlockCatalog.Generation;
+                if (_hideoutCache is null || _hideoutCache.Generation != gen)
+                    Volatile.Write(ref _hideoutCache, new HideoutCache(gen, [.. HideoutLayout.Select(ResolveHideoutPlacement)]));
+                return _hideoutCache.Placements;
+            }
+        }
+    }
+
+    static Placement ResolveHideoutPlacement(Placement p)
+    {
+        if (HideoutUnlockCatalog.HideoutNpcByHideoutId(p.Id) is not { } unlock) return p;
+        return p with
+        {
+            RequiredLeagueFlag = unlock.LeagueFlag,
+            RequiredQuestFlag = unlock.QuestFlagRow,
+            RequiresInvite = unlock.LeagueFlag is null && unlock.QuestFlagRow is null,
+        };
+    }
+
+    static readonly Dictionary<string, string> ExtraInviteAliases = new(StringComparer.Ordinal)
+    {
+        ["Metadata/NPC/Act2/HelenaTown"] = "Metadata/NPC/Missions/Hideout/Helena",
+        ["Metadata/NPC/Act7/Helena"] = "Metadata/NPC/Missions/Hideout/Helena",
+        ["Metadata/NPC/Epilogue/Helena"] = "Metadata/NPC/Missions/Hideout/Helena",
+        ["Metadata/NPC/Act6/Lilly"] = "Metadata/NPC/Epilogue/LillyHideout",
+        ["Metadata/NPC/Act10/Lilly"] = "Metadata/NPC/Epilogue/LillyHideout",
+        ["Metadata/NPC/Epilogue/Lilly"] = "Metadata/NPC/Epilogue/LillyHideout",
+        ["Metadata/NPC/Epilogue/Lilly2"] = "Metadata/NPC/Epilogue/LillyHideout",
+        ["Metadata/NPC/Epilogue/Kirac"] = "Metadata/NPC/Epilogue/KiracHideout",
+        ["Metadata/NPC/Epilogue/Eagon"] = "Metadata/NPC/Epilogue/EagonHideout",
+        ["Metadata/NPC/League/Bestiary/Einhar"] = "Metadata/NPC/League/Bestiary/EinharHideout",
+        ["Metadata/NPC/League/Bestiary/EinharMenagerie"] = "Metadata/NPC/League/Bestiary/EinharHideout",
+        ["Metadata/NPC/League/Delve/DelveMiner"] = "Metadata/NPC/League/Delve/DelveMinerHideout",
+        ["Metadata/NPC/League/Delve/DelveMinerHub"] = "Metadata/NPC/League/Delve/DelveMinerHideout",
+        ["Metadata/NPC/League/Incursion/TreasureHunter"] = "Metadata/NPC/League/Incursion/TreasureHunterHideout",
+        ["Metadata/NPC/League/Incursion/TreasureHunterWild"] = "Metadata/NPC/League/Incursion/TreasureHunterHideout",
+        ["Metadata/NPC/League/Betrayal/BetrayalNinjaCop"] = "Metadata/NPC/League/Betrayal/BetrayalNinjaCopHideout",
+        ["Metadata/NPC/League/Blight/BlightBuilder"] = "Metadata/NPC/League/Blight/BlightBuilderHideout",
+        ["Metadata/Monsters/Masters/BlightBuilderWild"] = "Metadata/NPC/League/Blight/BlightBuilderHideout",
+        ["Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHub"] = "Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout",
+        ["Metadata/NPC/League/Metamorphosis/MetamorphosisNPCWild"] = "Metadata/NPC/League/Metamorphosis/MetamorphosisNPCHideout",
+        ["Metadata/NPC/League/Expedition/Haggler"] = "Metadata/NPC/League/Expedition/HagglerHideout",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionTujen"] = "Metadata/NPC/League/Expedition/HagglerHideout",
+        ["Metadata/NPC/League/Expedition/Gambler"] = "Metadata/NPC/League/Expedition/GamblerHideout",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionGwennen_"] = "Metadata/NPC/League/Expedition/GamblerHideout",
+        ["Metadata/NPC/League/Expedition/Dealer"] = "Metadata/NPC/League/Expedition/DealerHideout",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionRog"] = "Metadata/NPC/League/Expedition/DealerHideout",
+        ["Metadata/NPC/League/Expedition/Saga"] = "Metadata/NPC/League/Expedition/SagaHideout",
+        ["Metadata/Monsters/LeagueExpedition/NPC/ExpeditionDannig"] = "Metadata/NPC/League/Expedition/SagaHideout",
+        ["Metadata/NPC/League/Necropolis/GraveyardKeeperNecropolis"] = "Metadata/NPC/League/Necropolis/GraveyardKeeperHideout",
+        ["Metadata/NPC/League/Kalguur/VillageFaustus"] = "Metadata/NPC/League/Kalguur/VillageFaustusHideout",
+        ["Metadata/NPC/League/Kalguur/VillageFaustusTown"] = "Metadata/NPC/League/Kalguur/VillageFaustusHideout",
+        ["Metadata/NPC/League/Kalguur/VillageMayorTown"] = "Metadata/NPC/League/Kalguur/VillageMayorHideout",
+        ["Metadata/NPC/League/Kalguur/VillageMayor"] = "Metadata/NPC/League/Kalguur/VillageMayorHideout",
+        ["Metadata/NPC/League/Chayula/ChayulaFarmerHub"] = "Metadata/NPC/League/Chayula/ChayulaFarmerHideout",
     };
+
+    /// <summary>Maps any invitable town/wild/hub NPC id to its hideout NPC id and HideoutNPCs.dat league unlock flag.</summary>
+    public static (string HideoutNpcId, int? LeagueFlag)? HideoutInviteTarget(string npcId)
+    {
+        if (HideoutUnlockCatalog.HideoutNpcByRegularId(npcId) is { } direct)
+            return (HideoutUnlockCatalog.CanonicalHideoutNpcId(direct.HideoutNpcId), direct.LeagueFlag);
+        if (ExtraInviteAliases.TryGetValue(npcId, out string? hoId))
+            return (hoId, HideoutUnlockCatalog.HideoutNpcByHideoutId(hoId)?.LeagueFlag);
+        return null;
+    }
 
     public static IReadOnlyList<Placement> HideoutNpcs => Hideout;
 
@@ -822,7 +883,7 @@ public sealed class NpcCatalog
                     || new[] { "Music1", "Music2", "Inventory" }.Any(k => r.Has(k) && r.IntOrNull(k) is >= 0)
                     || HasInts("__col32"), // a JSON list column
                 HasLeagueColumns = new[] { "__col15", "__col16", "__col18" }.Any(k => !r.IsNull(k) && r.Ints(k).Length > 0)
-                    || col17 is not (0x777 or 0 or -1) || col19 is not (0x777 or 0 or -1),
+                    || col17 is > 1 and <= Quests.League.Count || col19 is > 1 and <= Quests.League.Count,
                 RequiredFlags = FlagList("QuestFlag1"), ExcludedFlags = FlagList("QuestFlag2"), HeardFlags = FlagList("QuestFlag3"),
                 HeardLeagueFlags = [.. r.Ints("__col15").Where(i => i is > 0 and < 0x777)],
                 StartFlag = Flag(OptionalInt("QuestFlag4")), FinishFlag = Flag(OptionalInt("QuestFlag5")),

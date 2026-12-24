@@ -163,6 +163,7 @@ public static partial class AtlasAnomalies
         PerandusWindows.Remove(player);
         player.ModuleWindow = null;
         player.ModuleWindowAnchor = null;
+        await global::Game.SyncLeagueQuestFlagsFromStash(player, [flag]);
         await Send(player, InstanceInventories.RemoveInventory(PerandusTab, NpcShops.Manager), "0x00c1 end Cadiro offer");
         await SetQuestFlags(player, bytes[4] == 0 ? ["CadiroOfferSeen", "CadiroOfferAccepted"] : ["CadiroOfferSeen"]);
         await TransitionAnomalyDealerAsync(player, CadiroPath);

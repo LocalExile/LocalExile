@@ -456,12 +456,16 @@ public static partial class Game
     /// <summary>Whether a hit intimidates and unnerves: chance_to_intimidate_on_hit_% (and attacks_intimidate_on_hit_%
     /// for an attack), chance_to_unnerve_on_hit_% (and chance_to_unnerve_on_hit_with_spells_% for a spell), and Grattus
     /// Signet's crits: spells_inflict_intimidate_on_crit, attacks_inflict_unnerve_on_crit.</summary>
-    public static (bool Intimidate, bool Unnerve) HitDebuffRolls(Func<uint, int> get, bool spell, bool critical, Random random)
+    public static (bool Intimidate, bool Unnerve) HitDebuffRolls(Func<uint, int> get, bool spell, bool critical, Random random) =>
+        HitDebuffRolls(get, spell, critical, random, secondaryHit: false);
+
+    internal static (bool Intimidate, bool Unnerve) HitDebuffRolls(Func<uint, int> get, bool spell, bool critical, Random random, bool secondaryHit)
     {
+        bool attack = !spell && !secondaryHit;
         bool intimidate = spell && critical && get(Stat.SpellsInflictIntimidateOnCrit) != 0
             || RandomRolls.Chance(ActorScale.Saturate((long)get(Stat.ChanceToIntimidateOnHitPct)
-                + (spell ? 0 : (long)get(Stat.AttacksIntimidateOnHitPct) + get(Stat.LocalChanceToIntimidateOnHitPct))), 100, random);
-        bool unnerve = !spell && critical && get(Stat.AttacksInflictUnnerveOnCrit) != 0
+                + (attack ? (long)get(Stat.AttacksIntimidateOnHitPct) + get(Stat.LocalChanceToIntimidateOnHitPct) : 0)), 100, random);
+        bool unnerve = attack && critical && get(Stat.AttacksInflictUnnerveOnCrit) != 0
             || RandomRolls.Chance(get(Stat.ChanceToUnnerveOnHitPct) + (spell ? get(Stat.ChanceToUnnerveOnHitWithSpellsPct) : 0), 100, random);
         return (intimidate, unnerve);
     }
@@ -532,9 +536,9 @@ public static partial class Game
         HitDebuffsOnHitLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack: false);
 
     internal static void HitDebuffsOnHitLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife, bool minionAttack, bool chaosSpell = false)
+        Random random, bool targetWasFullLife, bool minionAttack, bool chaosSpell = false, bool secondaryHit = false)
     {
-        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack, chaosSpell);
+        if (m.Hostile) ApplyContactDebuffsLocked(m, get, spell, critical, now, random, targetWasFullLife, minionAttack, chaosSpell, secondaryHit: secondaryHit);
     }
 
     /// <summary>The debuffs the effect rules' "debuff" can put on the monster of a hit.</summary>
@@ -593,7 +597,8 @@ public static partial class Game
     }
 
     static void ApplyContactDebuffsLocked(SpawnedMonster m, Func<uint, int> get, bool spell, bool critical, double now,
-        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false, bool hostileSource = false)
+        Random random, bool targetWasFullLife = false, bool minionAttack = false, bool chaosSpell = false, bool hostileSource = false,
+        bool secondaryHit = false)
     {
         if (m.Dead || m.Life == 0) return;
         bool fullLife = targetWasFullLife || ConsumeFullLifeHitMark(m, now);
@@ -610,18 +615,19 @@ public static partial class Game
             m.CoveredInAshUntil = Math.Max(m.CoveredInAshUntil, now + 10.0 / m.RecipientDebuffRate);
             m.PresentationChanged?.Invoke();
         }
-        var (intimidate, unnerve) = HitDebuffRolls(get, spell, critical, random);
+        bool attack = !spell && !secondaryHit;
+        var (intimidate, unnerve) = HitDebuffRolls(get, spell, critical, random, secondaryHit);
         if (intimidate)
             ApplyIntimidateLocked(m, now, now + HitDebuffSeconds / m.RecipientDebuffRate, get(Stat.EnemiesYouIntimidateHaveStunDurationOnSelfPlusPct), get);
         if (unnerve) { m.UnnervedUntil = Math.Max(m.UnnervedUntil, now + HitDebuffSeconds / m.RecipientDebuffRate); m.PresentationChanged?.Invoke(); }
         if (RandomRolls.Chance(get(Stat.ChanceToCrushOnHitPct), 100, random))
             { m.CrushedUntil = Math.Max(m.CrushedUntil, now + CrushSeconds / m.RecipientDebuffRate); m.PresentationChanged?.Invoke(); }
         int maim = get(Stat.GlobalMaimOnHit) != 0
-            || !spell && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
+            || attack && (get(Stat.LocalMaimOnHit) != 0 || critical && get(Stat.CauseMaimOnCriticalStrikeAttack) != 0) ? 100
             : ActorScale.Saturate((long)get(Stat.MaimOnHitPct)
-                + (spell ? 0 : (long)get(Stat.LocalMaimOnHitPct) + (minionAttack ? get(Stat.MinionMaimOnHitPct) : 0)
+                + (attack ? (long)get(Stat.LocalMaimOnHitPct) + (minionAttack ? get(Stat.MinionMaimOnHitPct) : 0)
                     + (critical ? get(Stat.MaimOnCritPctWithAttacks) : 0)
-                    + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0)));
+                    + (m.Poisons.Stacks(now) > 0 ? get(Stat.MaimOnHitPctVsPoisonedEnemies) : 0) : 0));
         TryApplyMaimLocked(m, maim, Math.Max(0, get(Stat.SupportMaimedEnemiesPhysicalDamageTakenPlusPct)),
             now, random, get(Stat.EnemiesYouMaimHaveDamageTakenOverTimePlusPct), get: get);
         int spellHinder = spell ? ActorScale.Saturate((long)get(Stat.SpellsChanceToHinderOnHitPct)

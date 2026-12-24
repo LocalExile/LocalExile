@@ -745,7 +745,7 @@ public static partial class Game
             double forgetNow = Math.Max(ProjectileWorldTime(player), area.Time);
             ClearAreaRuleGrantsByPrefix(area, prefix);
             Forget(area.Monsters, followLife: true, endHinderAt: forgetNow);
-            Forget(area.DormantMonsters, followLife: false, endHinderAt: forgetNow);
+            Forget(area.DormantRoster, followLife: false, endHinderAt: forgetNow);
         }
         foreach (var minion in LivingMinions(player))
         {
