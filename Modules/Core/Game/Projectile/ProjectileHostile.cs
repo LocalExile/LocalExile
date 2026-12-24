@@ -622,7 +622,9 @@ public static partial class Game
             && SkillStat(Stat.VaalBurningArrowExplodeOnHit) != 0)
         {
             int Own(uint key) => NativeMonsterStat(skill, key);
-            double blastRadius = SkillArea.Radius(SkillArea.BaseRadius("VaalBurningArrow", Own), Own, spell: false)
+            // Not the player's 16: these rows carry no radius stat and nothing shows the enemy's, so it stays 12.
+            int basis = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is > 0 and var listed ? listed : 12;
+            double blastRadius = SkillArea.Radius(basis, Own, spell: false)
                 * (effects.AreaScaleFactor > 0 ? effects.AreaScaleFactor : 1);
             System.Diagnostics.Debug.Assert(blastRadius > 0);
             profile = profile with

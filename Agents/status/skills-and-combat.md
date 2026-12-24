@@ -32,7 +32,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   its aura radius. Docs: [11](../docs/protocol/11-skills.md).
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
 - Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
-- Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.
+- Vaal Glacial Hammer raises an ice ring on hit, which area of effect widens. [11](../docs/protocol/11-skills.md)
+  Vaal Volcanic Fissure releases projectiles at each of six eruptions.
 - Vaal Lightning Arrow's volley draws from direct, trap and totem use. [Doc](../docs/game/projectile-skills.md)
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)
 - Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge
@@ -366,6 +367,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Unarmed melee attacks apply Rigwald's Curse's claw-speed increase and Seven Teachings' final multiplier. The default
   attack's skill record uses the same speed as the server. Live attack timing remains to be checked.
 - Vaal Immortal Call protects the last point of Life from on-kill Life loss while active.
+- The player's Vaal Burning Arrow explosion has base radius 16. [11](../docs/protocol/11-skills.md)
 - Aura-dependent recovery, mana-spent charges and the wearer's Withered hit modifiers resolve on the server.
 - The equipped weapon and the target's pre-hit ailments govern qualified hit recovery and debuffs.
 - Recent critical strikes can grant Tailwind. Glacial Cage counts a player's applied chill intervals once, including
