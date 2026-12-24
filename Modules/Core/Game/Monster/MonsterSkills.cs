@@ -2657,8 +2657,11 @@ public static partial class MonsterSkills
                 if (area.Driven && !area.Owned) area.Defer(Remove);
                 else Remove(area);
             }
+            bool webbed = buffs.Active.Exists(b => b.Effect == AtlasSpiderWebEffect);
             buffs.Active.Clear();
             monster.BuffStats = null;
+            if (webbed && monster.ActiveArea is { } webArea && monster.ObjectId != 0)
+                SyncSpiderWebPhasing(webArea, monster.ObjectId, monster);
         }
         MonsterBuffs.Clear();
         AnyMonsterBuffs = false;
@@ -2745,7 +2748,7 @@ public static partial class MonsterSkills
         BuffNearbyAllies(player, id, source, cryUse, MercenaryBattlemagesCry, radius);
     }
 
-    static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
+    static ushort ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
         AnyMonsterBuffs = true;
         var buffs = MonsterBuffs.GetValue(m, _ => new());
@@ -2766,6 +2769,7 @@ public static partial class MonsterSkills
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
         if (double.IsFinite(use.Seconds))
             _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
+        return buff;
     }
 
     static void BuffNearbyAllies(Player player, uint casterId, SpawnedMonster caster, MonsterSkillUse use, int? effect, double radius)
