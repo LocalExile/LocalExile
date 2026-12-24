@@ -161,17 +161,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   two steps past the cadence ([07](../docs/protocol/07-latency-visibility-movement.md) §6).
   A ranged chaser stands off one cell inside its reach (MonsterVarieties `MaximumAttackDistance`: the Sand Spitter's
   30), moving inward only when that ring is full, instead of taking a melee contact cell (`MonsterSurround.Asker.Ranged`;
-  live 2026-10-29: Spitters came in close). A straight projectile shooter inside range approaches instead when the
-  projectile grid blocks its shot. `MinimumAttackDistance` is not read yet.
+  live 2026-10-29: Spitters came in close).
   Stand, then act: an in-place action or a summon (a shot, a cast) is ordered only once the actor's walk has ended,
   for every hostile monster, minion and Rampage weapon chase; in reach it gets no new walk (`StandsToAct`). Before, a
   Brittle Poacher shot while it walked and teleported back at each order. Checked live 2026-11-16.
-  live 2026-10-29: Spitters came in close).
   A straight projectile shooter or non-lobbed ranged spellcaster inside range approaches instead when the sight grid
   blocks its shot.
   Ordinary monster spells use level-scaled `GrantedEffectStatSets` elemental/chaos base damage, native cast-speed
   modifiers and cooldowns, and on-screen reach capped by `spell_maximum_action_distance_+%`.
-  `MinimumAttackDistance` is not read yet.
+  A ranged monster whose attack uses no skill shape steps back from a player inside its `MinimumAttackDistance`.
   A monster notices at its MinAgroRange and gives up past its MaxAgroRange (twice the aggro range for a row
   without a MinAgroRange); a give-up ends the client's chase action with S→C 0x1ac before its Move (GGG's server
   does the same: 925 of 1166 live give-ups carried one, 3.29 capture; a predictive client needs it, a lockstep one
@@ -344,7 +342,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   one unique item.
   Atlas Mercenary notables apply in maps: chance, Infamous, supports, Rucksack, wager, drops, scarabs, House and
   alignment class weights, unique chance, aura effect, cooldown and Onslaught on map-found Mercenaries, and Contract
-  Killers on allied Mercenaries (not verified live). Faith in Arms' shrine and Civil War's league chance are not read.
+  Killers on allied Mercenaries (not verified live). Civil War's league chance is not read.
   A lost duel (death or leaving the area) keeps the wager; the Mercenary plays its failed state (3) and leaves with
   its Scarab of Infamy escorts, none of them dropping items. Rematch is offered only in maps. Their
   `EASMercenaryPortalOut` exit (`portal_out_01`) is sent before removal; its portal is not yet confirmed visible live.
@@ -372,7 +370,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
   (not spell or lesser shrines) and every player aura reaching it (Defence panel included).
   It notices enemies at MinAgroRange 105, chases to 200 and moves closer when a wall blocks targeted attacks.
-  It rotates attacks and uses cooldown skills when ready. Cyclone is not in its kit.
+  It rotates attacks and uses cooldown skills when ready.
   Its strikes release their follow-ups (Frost Blades, Lightning Strike, Molten Strike, Wild Strike, Elemental Hit),
   its projectiles fly at their row's speed, Frost Bomb is a pulsing crystal and spells are cast in place; its other
   spells use the generic area and projectile shapes. Companion auras apply gear aura area, per-aura effect, pool
@@ -412,7 +410,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
-  variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
+  variant-0 fallback, ahead of the shared-skill borrow); a hostile, unscripted default attack gets it too.
 - `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
 - Suicide chasers, low-life Incinerators and Hazarat explode on a player or targetable summon, not a decoy or ally
   ([14](../docs/protocol/14-monster-packs.md)).
@@ -557,10 +555,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
   Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
-  `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards on the player's own melee and area kills,
-  not yet on projectile or party-share kills; `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act
-  bosses); `CannotBeSlowedBelowValueBosses` floors Temporal Chains at half speed. `BossHealOnPlayerDeath` is not
-  read. Code: `BossMods.cs`.
+  `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards from the killer and the party;
+  `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act bosses); `CannotBeSlowedBelowValueBosses` floors
+  Temporal Chains at half speed; `BossHealOnPlayerDeath` heals a nearby boss when a player dies.
+  Code: `BossMods.cs`, `KillRewards.cs`, `CampaignBossHelpers.cs`.
 - The King in the Mists' Crux of Nothingness encounter: `An Audience With The King` alone opens the area in the map
   device; the humanoid form fights with the default attack, spell projectile, Vine Slam and Vine Cascade, spawns the three
   Mystic Fetishes as visible shrines, teleports next to them and channels its `0x400e` ritual into one (the fetish is
