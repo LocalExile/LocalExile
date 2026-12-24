@@ -40,15 +40,17 @@ public static partial class Game
         int durationMs = Get(Stat.BaseSkillEffectDuration) + (count - 1) * Get(Stat.OfferingSkillEffectDurationPerCorpse);
         var effects = caster.Effects;
         bool bone = effect == MercenaryBoneOffering, spirit = effect == NecromancerSpiritOffering;
-        int Own(uint boneStat, uint fleshStat) => spirit ? 0 : effects[bone ? boneStat : fleshStat];
+        int Own(uint boneStat, uint fleshStat, uint spiritStat) =>
+            effects[spirit ? spiritStat : bone ? boneStat : fleshStat];
         double seconds = SkillDurationModifiers.Seconds(durationMs,
             key => effects[key] + (key == Stat.SkillEffectDurationPlusPct
                 ? effects[Stat.OfferingDurationPlusPct]
-                    + Own(Stat.BoneOfferingDurationPlusPct, Stat.FleshOfferingDurationPlusPct)
+                    + Own(Stat.BoneOfferingDurationPlusPct, Stat.FleshOfferingDurationPlusPct,
+                        Stat.SpiritOfferingDurationPlusPct)
                 : 0), Get);
         if (seconds <= 0) return;
         int increase = effects[Stat.OfferingSpellsEffectPlusPct]
-            + Own(Stat.BoneOfferingEffectPlusPct, Stat.FleshOfferingEffectPlusPct)
+            + Own(Stat.BoneOfferingEffectPlusPct, Stat.FleshOfferingEffectPlusPct, Stat.SpiritOfferingEffectPlusPct)
             + Get(Stat.OfferingSpellsEffectPlusPct);
         double scale = Math.Max(0, 1 + increase / 100d);
         int Scaled(uint key, int bonus = 0) =>
