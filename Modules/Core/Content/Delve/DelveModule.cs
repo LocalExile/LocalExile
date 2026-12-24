@@ -208,25 +208,39 @@ public sealed partial class DelveModule : IModule
             return;
         }
         if (player.Layout.Hash == Hub) return;
-        // Delve_Main is the only mine area now: Hub is its sub-area 1. Register the terrain window before the transfer
-        // ticket so the Gateway builds the hub waypoint layout instead of an empty captured 0x0 grid.
+        // Delve_Main is the only mine area now: Hub is its sub-area 1. Prepare and validate the terrain window before
+        // the transfer ticket so the Gateway builds the hub waypoint layout and never sends invalid Delve terrain.
         var mine = Mine(module, modPlayer);
-        uint seed;
-        byte[] terrain;
-        if (mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene)
+        byte level = MineLevel(module, modPlayer);
+        uint seed = 0;
+        if (mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene
+            && EnsureDelveReady(scene.SceneSeed, level, saved))
         {
             seed = scene.SceneSeed;
-            terrain = saved;
         }
-        else
+        if (seed == 0)
         {
             seed = 1;
-            terrain = DelveTerrain.InitialWindow(mine);
+            if (!EnsureDelveReady(seed, level, DelveTerrain.InitialWindow(mine)))
+            {
+                await modPlayer.Tell("The Mine Encampment could not be prepared right now.");
+                return;
+            }
         }
         RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
-        ServerLevels.RegisterDelveTerrain(seed, terrain);
         await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, true, AtWaypoint: true)
             { Seed = seed, TransitionType = InstanceTransfer.TransitionWaypoint }, why);
+    }
+
+    static bool EnsureDelveReady(uint seed, byte level, byte[] terrain)
+    {
+        byte[] normalized = DelveTerrain.NormalizeFeatureFlags(terrain);
+        if (ServerLevels.DelveTerrain(seed) is not null)
+        {
+            if (ServerLevels.For("Delve_Main", seed) is not null) return true;
+            ServerLevels.ForgetDelve(seed);
+        }
+        return ServerLevels.PrepareDelve(seed, level, normalized) is not null;
     }
 
     /// <summary>The account's Delve mine, parsed without the route cleanup side effects.</summary>
@@ -1341,7 +1355,7 @@ public sealed partial class DelveModule : IModule
     static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed)
     {
         (int X, int Y)? node = null;
-        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveStartAnchor(terrain) is { } cell)
+        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveTerrain.Anchor(terrain, destination: false) is { } cell)
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
                 .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
@@ -1363,18 +1377,4 @@ public sealed partial class DelveModule : IModule
 
     static bool WalkableCell(ServerLevels.Level level, int x, int y) =>
         x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.WalkAt(x, y) >= 2;
-
-    static (int X, int Y)? DelveStartAnchor(byte[] terrain)
-    {
-        if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset)) return null;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                int at = cellsOffset + (y * w + x) * 5;
-                bool start = (terrain[at + 4] & 1) != 0 || terrain[at] == 1;
-                if (System.Numerics.BitOperations.PopCount((uint)(terrain[at + 1] >> 4)) == 1 && start)
-                    return ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23);
-            }
-        return null;
-    }
 }
