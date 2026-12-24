@@ -369,7 +369,9 @@ public static class BrineKing
                 emergeUntil = 0;
                 boss.States = boss.States?.Set("rock_mode", 1);
             }
-            lock (bound) { bound.Clear(); viewStance.Clear(); }
+            // Every viewer binds the new object again; Bind marks the bar (MarkBar) before its sync. stance2 is the
+            // fight's phase, not the object's: Bind sends it to the new object, so it stays.
+            lock (bound) { bound.Clear(); viewStance.Clear(); barHidden.Clear(); }
         }
 
         public async Task Bind(Player player)
@@ -942,6 +944,8 @@ public static class BrineKing
                 player.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = OriginStates() } };
             int component = boss.Variety!.ComponentsOrBase.ToList().IndexOf("StateMachine");
             if (component < 0) return;
+            // A stopped fight (module unload) still keeps the shared monster's state and origin right for the next Fight;
+            // it only stops sending.
             if (stopped) return;
             // Each client holding the boss gets its own view (ViewStates): one broadcast would show the bar for a moment
             // to whoever is outside the arena. A later entrant reads MonsterOrigins and Bind's sync.
