@@ -2442,6 +2442,10 @@ public static partial class MonsterSkills
                 Use = null,
                 Damage = a.Damage.Scale(more),
                 StunDurationIncrease = stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum) * fraction,
+                StunThresholdReductionPct = (int)Math.Round(stats.GetValueOrDefault(
+                    Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange) * fraction),
+                // The same stat also removes knockback; a monster's charge hit applies none here.
+                CannotStun = a.CannotStun || stats.GetValueOrDefault(Stat.ShieldChargeRemoveStunAndKnockback) != 0,
             }, hammerAim: null, binding: binding);
         }
     }

@@ -1583,8 +1583,8 @@ public static partial class Game
     {
         bool melee = !attack.Spell && !attack.Ranged;
         return new(HitReaction.StunningDamage(damage, taken[DamageType.Physical].Min / Math.Max(1, taken.MinTotal), melee),
-            source.Effects[Stat.BaseStunThresholdReductionPlusPct], source.Effects[Stat.BaseStunDurationPlusPct],
-            Melee: melee, Guaranteed: attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0)
+            ActorScale.Saturate((long)source.Effects[Stat.BaseStunThresholdReductionPlusPct] + attack.StunThresholdReductionPct),
+            source.Effects[Stat.BaseStunDurationPlusPct], Melee: melee, Guaranteed: attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0)
         {
             Blocked = blocked,
             MonsterAttacker = true,

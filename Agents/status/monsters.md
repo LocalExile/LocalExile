@@ -266,6 +266,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground (in-game: only the ground seen).
 - Monsters with `monster_ground_tar_on_death_base_area_of_effect_radius` (and its slow and duration stats) leave
   Tarred Ground on death, even when the killing blow destroys the corpse; no-reward types do not.
+- Monster Shield Charges lower the stun threshold by distance, or cannot stun, per their skill (headless checks only).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).

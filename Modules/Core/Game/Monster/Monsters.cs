@@ -7241,7 +7241,8 @@ public static partial class Game
             {
                 MaximumEnergyShield = player.EnergyShield.Maximum,
                 MaximumMana = player.Pools.Mana,
-                AttackerStunThresholdReductionPct = m.Effects[Stat.BaseStunThresholdReductionPlusPct],
+                AttackerStunThresholdReductionPct = ActorScale.Saturate(
+                    (long)m.Effects[Stat.BaseStunThresholdReductionPlusPct] + a.StunThresholdReductionPct),
                 ExtraAvoidStunPct = ActorScale.Saturate((long)extraAvoidStun
                     + SnipeStunAvoidance(player, StatOf(Stat.AvoidStunPctWhileChannelingSnipe))),
                 HitRecently = hitRecently,
