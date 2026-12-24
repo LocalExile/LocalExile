@@ -593,6 +593,10 @@ public static partial class Game
             LegLeash = leash ? 150 : 0,
         };
 
+    static double ClientDrawnRange(Func<uint, int> get) =>
+        get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
+            : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
+
     // What a projectile the client draws itself takes from the client's own rules, so a hit lands where it is drawn:
     // its range (slot 0x600, 0x141ba8d60: projectile_maximum_range_override, else 50 with the Reclaimed Malevolence
     // notable, else 150 cells; a return, 0x141bb5570, flies back to the caster's cell and that range on), its object
@@ -601,8 +605,7 @@ public static partial class Game
     public static ProjectileProfile ClientDrawnProfile(Player player, ProjectileProfile profile, Func<uint, int> get,
         ushort sequence, ProjectileVector aim, uint repeatsLeft = 0, uint? emitter = null)
     {
-        double range = get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
-            : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
+        double range = ClientDrawnRange(get);
         profile = profile with
         {
             Range = range,

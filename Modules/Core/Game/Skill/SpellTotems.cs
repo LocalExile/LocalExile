@@ -610,6 +610,13 @@ public static partial class Game
             }
             else if (effect is "ShockNova" or "ShockNovaRoyale")
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
+            else if (effect == VaalPowerSiphonEffect)
+            {
+                // Its volley shoots only at enemies its projectiles reach: a farther target would be cast at for nothing.
+                var playerStats = CharacterPlayerStats(player);
+                range = Math.Min(range, ClientDrawnRange(key =>
+                    playerStats.GetValueOrDefault(key) + supported.Stats.GetValueOrDefault(key)));
+            }
             bool brandsurge = IsBrandsurge(player, gem.Effect);
             var surgeAim = brandsurge ? BrandsurgeTotemAim(player, totem.At, range, now) : null;
             if (brandsurge && surgeAim is null)
