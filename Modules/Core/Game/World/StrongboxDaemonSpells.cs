@@ -15,8 +15,8 @@ using static Program;
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
 /// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the player casting it)
 /// as the daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
-/// <item>ChestVaalSpark: the skill's sparks from the box toward the opener as the daemon's projectiles: they wander
-/// for the skill's duration and hit with its lightning damage.</item>
+/// <item>ChestVaalSpark: the skill's sparks from the box toward the player casting it as the daemon's projectiles: they
+/// wander for the skill's duration and hit with its lightning damage.</item>
 /// <item>ChestFreeze, ChestIgnite: freezes or ignites (its damage per minute over its duration) the players near the box.</item>
 /// <item>StrongboxCorpseExplode: every corpse near the box explodes, each an area hit.</item>
 /// <item>ChestReviveAllWithOnslaught: the monsters that died near the box rise again with Onslaught, as its guards.</item>
