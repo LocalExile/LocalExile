@@ -516,7 +516,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
-- Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
   created open.
