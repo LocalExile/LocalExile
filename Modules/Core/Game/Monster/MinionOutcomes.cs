@@ -428,8 +428,7 @@ public static partial class Game
                 MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
                 {
                     if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-                    await SyncCampaignTransitionsForFlags(player, effectiveFlags);
-                    await UpdateShownTransitions(player, $"quest flags {string.Join(", ", effectiveFlags)}");
+                    await ApplyEffectiveQuestFlags(player, effectiveFlags);
                 });
             }
         }
