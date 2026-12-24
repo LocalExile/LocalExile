@@ -159,7 +159,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
   out-of-range uses are refused and cost nothing.
   Each swing checks the area's living monsters in object ID order.
-  Vaal Flicker Strike's cuts grant Rage as they land (live-verified); they use up Impales and the release leaves one (offline checks only).
+  Vaal Flicker Strike's cuts grant Rage as they land (live-verified); they use up Impales and the release leaves one
+  (offline checks only).
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - Aspect of the Cat's phases follow every duration support and mastery, Swift Affliction included.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.

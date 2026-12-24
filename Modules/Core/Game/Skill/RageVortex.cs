@@ -78,7 +78,7 @@ public static partial class Game
             cryExerted == true, otherWarcries, rallyingDamage, critical);
         ProjectilesFor(player).PlaceRageVortex(gem, attack, at, aim, berserking, limit, radius, sequence, now, Cadence,
             duration, baseDrainPerSec, accelPctPerSec, ruthless, cryExerted, rallyingDamage, otherWarcries,
-            initialInterval: attackSeconds / speedFactor);
+            initialInterval: attackSeconds * PlayerActionFactor(player) / speedFactor);
         return true;
     }
 

@@ -92,7 +92,7 @@ public static partial class Game
             rules, AreaRng(player)).Damage;
         if (damage > 0)
             DealReflectedImpaleLocked(player, ProjectilesFor(player), id, target, damage, player.Walk.Position(now), now, stats,
-                playerKill: true, "Vaal Flicker Strike cut", skillStats: skillStats, meleeKill: true,
+                playerKill: true, "Vaal Flicker Strike cut", skillStats: skillStats,
                 // Reflected damage is never a critical strike, whatever the cut that set it off was.
                 onKill: () => VaalFlickerKillLocked(player, skill, target, skillStats, critical: false, now));
     }
@@ -232,7 +232,7 @@ public static partial class Game
     // Reflected impale damage that is not part of a hit's own damage: applied, shown and, when it kills, settled here.
     static void DealReflectedImpaleLocked(Player player, ProjectileSession session, uint id, SpawnedMonster enemy, int damage,
         (int X, int Y) from, double now, IReadOnlyDictionary<uint, int> stats, bool playerKill, string source,
-        Action? onKill = null, IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false)
+        Action? onKill = null, IReadOnlyDictionary<uint, int>? skillStats = null)
     {
         if (ApplyMonsterIndirectDamageLocked(player, enemy, damage, playerStats: stats, allyAt: from,
             singleType: DamageType.Physical) is not { } hit) return;
@@ -253,7 +253,7 @@ public static partial class Game
         }
         if (!playerKill) OwnedKillLocked(enemy, 0);
         onKill?.Invoke();
-        CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill, skillStats, meleeKill);
+        CommitProjectileKill(session, id, enemy, at, AreaRng(player), playerKill, skillStats, meleeKill: false);
     }
 
     static readonly RuleTable<Player, IncomingImpale> IncomingImpales = new();
