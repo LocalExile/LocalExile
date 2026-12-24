@@ -697,6 +697,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
 - Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless).
 
+- Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (not seen on the client).
+
 ## Not working yet
 
 - Area monsters: pack counts (except The Blood Aqueduct's, scaled 3.2x to an official capture's ~605 monsters; map
