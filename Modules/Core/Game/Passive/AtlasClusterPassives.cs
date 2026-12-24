@@ -484,7 +484,7 @@ public static class AtlasClusterPassives
         if (ClusterJewelLayout.For(cell, jewel, catalog, Game.ItemsFor(player)) is { } layout)
             return allAllocated.Count(id => id >= layout.Base && id < layout.Base + layout.Total && catalog.Find(id) is null);
         if (Passives.ClusterBlockBase(cell) is int block)
-            return allAllocated.Count(id => id >= block && id < block + PassiveTree.ClusterBlockSize && catalog.Find(id) is null);
+            return allAllocated.Count(id => id >= block && id < block + 12 && catalog.Find(id) is null);
         return 0;
     }
 }

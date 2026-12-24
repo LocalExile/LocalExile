@@ -224,11 +224,16 @@ public static class ClusterJewelStats
     }
 
     /// <summary>The item's mods as (stat id, value) pairs, every section, in item order.</summary>
-    public static List<(uint Stat, int Value)> Entries(Item jewel)
+    public static List<(uint Stat, int Value)> Entries(Item jewel) => Entries(jewel, itemCatalog: null);
+
+    /// <summary>The item's mods as (stat id, value) pairs, every section, in item order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<(uint Stat, int Value)> Entries(Item jewel, ItemCatalog? itemCatalog)
     {
+        var mods = (itemCatalog ?? Program.Items).Mods;
         var entries = new List<(uint Stat, int Value)>();
         foreach (var mod in jewel.Mods)
-            if (Program.Items.Mods.ByHash(mod.Hash) is { } row)
+            if (mods.ByHash(mod.Hash) is { } row)
                 for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
                     entries.Add((row.Stats[i].Id, mod.Values[i]));
         return entries;
@@ -356,12 +361,20 @@ public static class ClusterJewelStats
         [.. Entries(jewel).Where(e => e.Value != 0 && IsNotableStat(e.Stat)).Select(e => e.Stat).Order()];
 
     /// <summary>The jewel's keystones in ascending Stats.dat row order.</summary>
-    public static List<uint> KeystoneStats(Item jewel) =>
-        [.. Entries(jewel).Where(e => e.Value != 0 && IsKeystoneStat(e.Stat)).Select(e => e.Stat).Order()];
+    public static List<uint> KeystoneStats(Item jewel) => KeystoneStats(jewel, itemCatalog: null);
+
+    /// <summary>The jewel's keystones in ascending Stats.dat row order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<uint> KeystoneStats(Item jewel, ItemCatalog? itemCatalog) =>
+        [.. Entries(jewel, itemCatalog).Where(e => e.Value != 0 && IsKeystoneStat(e.Stat)).Select(e => e.Stat).Order()];
 
     /// <summary>All special skills (notables and keystones) on the jewel in ascending Stats.dat row order.</summary>
-    public static List<(uint Stat, bool IsKeystone)> SpecialSkills(Item jewel) =>
-        [.. Entries(jewel)
+    public static List<(uint Stat, bool IsKeystone)> SpecialSkills(Item jewel) => SpecialSkills(jewel, itemCatalog: null);
+
+    /// <summary>All special skills (notables and keystones) on the jewel in ascending Stats.dat row order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<(uint Stat, bool IsKeystone)> SpecialSkills(Item jewel, ItemCatalog? itemCatalog) =>
+        [.. Entries(jewel, itemCatalog)
             .Where(e => e.Value != 0 && (IsNotableStat(e.Stat) || IsKeystoneStat(e.Stat)))
             .Select(e => e.Stat)
             .Order()
