@@ -26,9 +26,8 @@ public static partial class Game
     sealed record SoulEaterSummon(uint ParentId, SpawnedMonster Parent, double At);
 
     static readonly RuleTable<SpawnedMonster, MonsterSoulEaterState> MonsterSoulEaters = new();
-    static readonly RuleTable<SpawnedMonster, object> SoulsGiven = new();
     static readonly RuleTable<GameArea, List<SoulEaterSummon>> SoulEaterSummons = new();
-    // The carriers the area's step has seen: a death in an area without one only marks the body as counted.
+    // The carriers the area's step has seen.
     static readonly RuleTable<GameArea, List<(uint Id, SpawnedMonster Monster)>> SoulEaterCarriers = new();
 
     // A carrier turned ally for a time keeps its step, so the souls it holds are still lost.
@@ -40,26 +39,23 @@ public static partial class Game
         m is { Hostile: true, Aggro: true, Asleep: false, EntranceGrace: false, WorldHidden: false };
 
     // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
-    // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. Each death gives
-    // its soul once, also when a second path reports it after a carrier has come, and a dead carrier leaves the area's list.
+    // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. A Bestiary capture
+    // comes through the cleanup and gives its soul; a scripted removal (a Delirium pod or vanishing monster, the Depraved
+    // Trinity's dismissed children) gives none. Each death gives its soul once, also when a second path reports it after a
+    // carrier has come, and a dead carrier, whatever its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
-        if (!dead.Hostile) return;
-        if (!SoulEaterCarriers.TryGetValue(area, out var carriers) || carriers.Count == 0)
-        {
-            SoulsGiven.GetValue(dead, static body => body);
-            return;
-        }
+        SoulEaterCarriers.TryGetValue(area, out var carriers);
         if (MonsterSoulEaters.TryGetValue(dead, out var own))
         {
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
             area.Buffs.Clear(deadId, MinionSoulEaterBuffRow, deadId);
             own.Aura = false;
-            carriers.RemoveAll(c => c.Monster == dead);
+            carriers?.RemoveAll(c => c.Monster == dead);
         }
-        if (SoulsGiven.TryGetValue(dead, out _)) return;
-        SoulsGiven.Add(dead, dead);
-        if (dead.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0) return;
+        if (!dead.Hostile || dead.SoulCounted) return;
+        dead.SoulCounted = true;
+        if (carriers is not { Count: > 0 } || dead.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0) return;
         var at = dead.Walk.Position(now);
         foreach (var (id, m) in carriers)
         {
@@ -147,7 +143,10 @@ public static partial class Game
     // The runner brings the phantasms the step asked for; they are the carrier's minions and die with it.
     public static async Task TickMonsterSoulEaterPhantasms(Player player)
     {
-        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
+        // Asked at the start and again after each spawn's await: the player may have paused or left in between.
+        bool Serving() => CurrentGameWork && !player.Closed && !player.LeavingArea && !player.Paused
+            && IsMonsterRunner(player);
+        if (!Serving()) return;
         var area = player.Area;
         if (!SoulEaterSummons.TryGetValue(area, out var queued) || queued.Count == 0) return;
         if (Monsters.Find(SoulEaterPhantasmVariety) is not { Supported: true } variety) { queued.Clear(); return; }
@@ -158,13 +157,13 @@ public static partial class Game
         };
         double now = AreaTime(player);
         // Taken one at a time: a spawn that throws leaves the other carriers' requests queued.
-        while (queued.Count > 0)
+        while (queued.Count > 0 && Serving())
         {
             var (parentId, parent, asked) = queued[0];
             queued.RemoveAt(0);
             // A request no runner served before the area's next step (the runner was leaving) is dropped.
             if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
-            bool Current() => ReferenceEquals(player.Area, area) && SoulEaterMaySummon(parent)
+            bool Current() => Serving() && ReferenceEquals(player.Area, area) && SoulEaterMaySummon(parent)
                 && MonsterSummonerCurrentLocked(player, parentId, parent);
             if (!Current()) continue;
             var at = parent.Walk.Position(AreaTime(player));
