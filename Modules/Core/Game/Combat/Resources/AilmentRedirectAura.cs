@@ -39,20 +39,28 @@ public static partial class Game
         if (player.Instance is { } instance)
             foreach (var peer in instance.PlayersSnapshot)
                 if (peer.Id != player.Id && InstancePresence.IsInGame(peer) && ReferenceEquals(peer.Area, player.Area)
-                    && OwnAilmentBearerLocked(peer, victim, at) is { } ally)
+                    && OwnAilmentBearerLocked(peer, victim, at, samePlayer: false) is { } ally)
                     return ally;
         return null;
     }
 
+    static bool PlayerCannotBeDamaged(Player owner, bool samePlayer)
+    {
+        var stats = samePlayer
+            ? PlayerStatValues(owner)
+            : FrameStatsOf.TryGetValue(owner, out var frame) && frame.ByFrame ? frame.Graph?.Values : null;
+        return stats is not null && stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0;
+    }
+
     // A wearer nothing can hit takes nothing, so it does not stand in the way of another one.
-    static AilmentBearer? OwnAilmentBearerLocked(Player owner, uint victim, (int X, int Y) at)
+    static AilmentBearer? OwnAilmentBearerLocked(Player owner, uint victim, (int X, int Y) at, bool samePlayer = true)
     {
         if (owner.Closed || owner.LeavingArea || owner.PlayerLife == 0) return null;
         double now = AreaTime(owner);
         if (owner.Id != victim && !owner.Immune
             && EquippedAllyAuraLocked(owner, OwnAilmentRedirectCache, ReadAilmentRedirect)
             && Dist(at, owner.Walk.Position(now)) <= AilmentRedirectRadius && !InGracePeriod(owner)
-            && PlayerStatValues(owner).GetValueOrDefault(Stat.BaseCannotBeDamaged) == 0)
+            && !PlayerCannotBeDamaged(owner, samePlayer))
             return new(owner);
         if (LiveGuardianWithAuraLocked(owner, ReadAilmentRedirect) is { } guardian && guardian.Id != victim
             && Dist(at, guardian.Monster.Walk.Position(now)) <= AilmentRedirectRadius && !InGracePeriod(owner)
@@ -116,8 +124,10 @@ public static partial class Game
     {
         var player = bearer.Player;
         double now = AreaTime(player);
-        if (player.Immune || InGracePeriod(player) || source is not null && IsMonsterExtinguished(source, now)) return;
+        if (bearer.Body is null && player.Immune || InGracePeriod(player)
+            || source is not null && IsMonsterExtinguished(source, now)) return;
         var stats = PlayerStatValues(player);
+        if (bearer.Body is null && stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0) return;
         // An enemy in a link's beam inflicts none, whoever was hit and whoever wears the item.
         if (source is not null && MonsterSuppressedByLinkBeamLocked(player, source, stats, now)) return;
         // Counts the whole party's blinds, so it is the same for the ally and the wearer.
@@ -126,7 +136,7 @@ public static partial class Game
         var hit = new RedirectedHit(source, dealt,
             Attack: attack is { Spell: false, Secondary: false },
             Spell: attack is null or { Spell: true, Secondary: false },
-            Ranged: attack is not null && (attack.Ranged || attack.Projectile is not null),
+            Ranged: attack is not null && (attack.Ranged || projectile),
             Projectile: projectile, Area: area, Critical: critical);
         if (bearer.Body is { } body)
             AilmentsOnBearerBodyLocked(bearer, body, attacker ?? 0, attack, hit, ailmentBase, critical, cannotIgnite, stats, now);

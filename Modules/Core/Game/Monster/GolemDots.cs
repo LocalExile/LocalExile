@@ -374,7 +374,7 @@ public static partial class Game
     static void UpdateMonsterDotBuffsLocked(Player player, uint id, SpawnedMonster m, double now)
     {
         if (!m.Ignites.Burning) EndDotBuffLocked(player, id, m.Ignites);
-        else if (m.Ignites.StrongestActorSource(now) is uint igniteSource && igniteSource != m.Ignites.BuffSource)
+        else if (m.Ignites.TryGetStrongestActorSource(now, out uint igniteSource) && igniteSource != m.Ignites.BuffSource)
             SendDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, igniteSource, m.Ignites.BuffVisual, now);
         if (!m.Bleeds.Burning) EndDot(player, id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
         if (!m.Poisons.Poisoned) { EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource); return; }
@@ -630,9 +630,11 @@ public static partial class Game
     {
         var ignites = golem.Monster.Ignites;
         if (!ignites.Add(now, damagePerSecond, seconds)) return;
+        ignites.SetLastActorSource(attacker);
         if (WatchesItemEvent(golem, GearCondition.BeenIgnited))
             MinionItemEvents.GetOrCreateValue(golem).Record(StatConditions.BeenIgnited, now);
-        ShowGolemIgniteLocked(player, golem, attacker, now);
+        uint source = ignites.TryGetStrongestActorSource(now, out uint strongestSource) ? strongestSource : attacker;
+        ShowGolemIgniteLocked(player, golem, source, now);
     }
 
     // The Mercenary's damage over time tick (StepCompanionDotsLocked) burns it and takes the buff off.
@@ -640,11 +642,10 @@ public static partial class Game
         double damagePerSecond, double seconds)
     {
         var ignites = companion.Ignites;
-        // The buff names the source of the ignite that deals the damage.
-        bool strongest = ignites.Buff is null || damagePerSecond > ignites.StrongestDamagePerSecond(now);
         if (!ignites.Add(now, damagePerSecond, seconds)) return;
         ignites.SetLastActorSource(attacker);
-        uint source = ignites.StrongestActorSource(now) ?? (strongest ? attacker : ignites.BuffSource);
+        // The buff names the source of the ignite that deals the damage.
+        uint source = ignites.TryGetStrongestActorSource(now, out uint strongestSource) ? strongestSource : attacker;
         SendDotBuffLocked(player, id, ignites, IgnitedBuffRow, source, null, now);
         if (CompanionEvents.TryGetValue(companion, out var events)) events.Record(StatConditions.BeenIgnited, now);
     }

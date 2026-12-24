@@ -699,18 +699,23 @@ public sealed class MonsterIgnites
         return strongest;
     }
 
-    public uint? StrongestActorSource(double now)
+    public bool TryGetStrongestActorSource(double now, out uint source)
     {
         double strongest = -1;
-        uint? source = null;
+        source = 0;
+        bool found = false;
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until && ignite.DamagePerSecond > strongest)
             {
                 strongest = ignite.DamagePerSecond;
-                source = ignite.ActorSource != 0 ? ignite.ActorSource : null;
+                source = ignite.ActorSource;
+                found = true;
             }
-        return source;
+        return found;
     }
+
+    public uint? StrongestActorSource(double now) =>
+        TryGetStrongestActorSource(now, out uint source) && source != 0 ? source : null;
 
     /// <summary>A hit that dealt fire damage tries to ignite. Critical hits always do; otherwise the chance rolls, then the
     /// target's avoidance. The damage per second is an independent roll in the context's range, as the incoming
