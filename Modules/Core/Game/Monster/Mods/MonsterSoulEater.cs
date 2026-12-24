@@ -16,7 +16,8 @@ public static partial class Game
     sealed class MonsterSoulEaterState
     {
         public readonly SoulEaterState Souls = new(nonPlayer: true);
-        public int Stacks;
+        // -1 until first applied: a module reload keeps the monster's temporary stats but not this state.
+        public int Stacks = -1;
         public bool Aura;
         public double NextSummonAt;
     }
@@ -26,14 +27,17 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, MonsterSoulEaterState> MonsterSoulEaters = new();
     static readonly RuleTable<SpawnedMonster, object> SoulsGiven = new();
     static readonly RuleTable<GameArea, List<SoulEaterSummon>> SoulEaterSummons = new();
+    // The carriers the area's step has seen: a death in an area without one costs this lookup alone.
+    static readonly RuleTable<GameArea, List<(uint Id, SpawnedMonster Monster)>> SoulEaterCarriers = new();
 
     static bool IsMonsterSoulEater(SpawnedMonster m, ushort mod) =>
         m.Hostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
 
-    // Every kill path reaches this once per death (MonsterKits.GrantKinDeathChargesLocked).
+    // Kills (MonsterKits.GrantKinDeathChargesLocked) and the deaths without a killer: a summon ending with its parent and
+    // a monster destroying itself. Each death gives its soul once.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
-        if (!dead.Hostile || Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod) return;
+        if (!dead.Hostile || !SoulEaterCarriers.TryGetValue(area, out var carriers) || carriers.Count == 0) return;
         if (MonsterSoulEaters.TryGetValue(dead, out var own))
         {
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
@@ -44,11 +48,11 @@ public static partial class Game
         SoulsGiven.Add(dead, dead);
         if (dead.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0) return;
         var at = dead.Walk.Position(now);
-        foreach (var (id, m) in area.MonstersNear(at, MonsterSoulEaterRadius + 4))
+        foreach (var (id, m) in carriers)
         {
-            if (id == deadId || m.Dead || m.Life == 0 || !IsMonsterSoulEater(m, mod.Hash)
-                || Dist(at, m.Walk.Position(now)) > MonsterSoulEaterRadius) continue;
-            var state = MonsterSoulEaters.GetValue(m, static _ => new());
+            if (id == deadId || m.Dead || m.Life == 0 || !m.Hostile || Dist(at, m.Walk.Position(now)) > MonsterSoulEaterRadius
+                || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)
+                || !MonsterSoulEaters.TryGetValue(m, out var state)) continue;
             state.Souls.Soul(now);
             ApplyMonsterSoulsLocked(area, id, m, state, now);
         }
@@ -65,6 +69,9 @@ public static partial class Game
             var state = MonsterSoulEaters.GetValue(m, static _ => new());
             if (!state.Aura)
             {
+                var carriers = SoulEaterCarriers.GetValue(area, static _ => []);
+                carriers.RemoveAll(c => c.Monster.Dead || c.Monster == m);
+                carriers.Add((id, m));
                 area.Buffs.Set(id, new(SoulEaterAuraRow, id, AuraSource: true));
                 state.Aura = true;
             }

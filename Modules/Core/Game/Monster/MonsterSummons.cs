@@ -152,6 +152,7 @@ public static partial class Game
                 continue;
             }
             EndMonsterSummonLocked(player, id, child, now);
+            MonsterSoulEaterDeathLocked(player.Area, id, child, AreaTime(player));
             (retired ??= []).Add(id);
             ended++;
         }
