@@ -1200,6 +1200,9 @@ public static class BossKits
             MonsterAttack ScaleAttack(MonsterAttack action, bool placed = false) =>
                 ScaleWithMods(action, modifiers!, level, mapDamage, placed);
         }
+        for (int i = 0; i < kit.Count; i++)
+            if (catalog.EffectStats(kit[i].Effect, level).Any(s => s.Item1 == Stat.BlastRainNoLosRequired && s.Item2 != 0))
+                kit[i] = kit[i] with { Attack = kit[i].Attack with { NoSightRequired = true } };
         return kit;
     }
 

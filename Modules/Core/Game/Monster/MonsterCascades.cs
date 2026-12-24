@@ -110,7 +110,7 @@ public static partial class Game
         return cells;
     }
 
-    // Ralakesh's Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the first one
+    // Ralakesh's Greust, Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the first one
     // such interval after the contact of its clip, as the client places its spikes. In a kit that builds the cascade
     // the rain is its child and never a cast of its own; a summoned or raised archer (BossKits.SummonKit) still casts
     // the rain directly, without the cascade. The client's rain action lands its arrows 0.8 / (1 +
@@ -125,6 +125,11 @@ public static partial class Game
         var cells = SweepCascadeCells(stats, id, seq, aim, at => player.Layout.WalkableFor(at.X, at.Y, 0));
         var scaled = rain with { AreaRadius = rain.AreaRadius * monster.Effects.AreaScaleFactor };
         var (instance, area) = (player.Instance, player.Area);
+        // A rain with additional arrows (Greust's) scatters them around each spike as a monster's Blast Rain does.
+        int extra = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), rain.Effect ?? -1, monster.Level),
+            Stat.NumberOfAdditionalArrows);
+        double scatter = extra > 0 && ActionClasses.OfEffect(rain.Effect ?? -1)?.BaseRadius is int baseRadius and > 0
+            ? rain.AreaRadius / (double)baseRadius : 0;
         for (int i = 0; i < cells.Count; i++)
         {
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
@@ -150,8 +155,11 @@ public static partial class Game
             if (instance is null ? !ReferenceEquals(player.Area, area)
                 : !ContinueAsLivingViewer(ref player, instance, area)) return;
             // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
-            await PlaceMonsterMarker(player, id, monster, scaled,
-                new(ArcherRainFallSeconds, null, null, 0, false), cells[i], sequence: seq);
+            var arrows = scatter > 0
+                ? BlastRainCells(player, cells[i], 1 + extra, scatter, seq, id).Select(a => a.Cell).ToList() : [cells[i]];
+            foreach (var cell in arrows)
+                await PlaceMonsterMarker(player, id, monster, scaled,
+                    new(ArcherRainFallSeconds, null, null, 0, false), cell, sequence: seq);
         }
     }
 

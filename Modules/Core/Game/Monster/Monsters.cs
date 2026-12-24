@@ -288,7 +288,7 @@ public static partial class Game
     internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
     {
         int final = effect is MonsterPulse.Viper or ArchitectBloodExplosion
-            or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain
+            or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain or MonsterCandidateCues.GreustRain
             ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
             : 0;
         return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
@@ -327,7 +327,8 @@ public static partial class Game
         // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
         if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect)
             || effect is ArchitectBloodExplosion
-                or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain || IsMonsterBladefall(effect))
+                or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain or MonsterCandidateCues.GreustRain
+                || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;

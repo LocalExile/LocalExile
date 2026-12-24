@@ -620,6 +620,20 @@ public static partial class Game
             }, radius, at => StagedAttack.Viewer(player, instance, trailArea) is { } viewer && MonsterPresent(viewer, id, m)
                 ? PlaceHostileGround(viewer, id, trail, stats, at, radius, trailMs / 1000d) : Task.CompletedTask);
         }
+        // projectiles_drop_ground_effects_on_client: the client lays those patches itself; such shots are left alone.
+        if (SkillStat(Stat.ProjectilesDropGroundIce) != 0
+            && SkillStat(Stat.ProjectilesDropGroundEffectsOnClient) == 0
+            && SkillStat(Stat.BaseProjectileGroundEffectDuration) is > 0 and var iceMs
+            && GroundKindOf("Ice", SkillStat(Stat.GroundIceArtVariation)) is { ArtCells: > 0 } chilled)
+        {
+            int chill = SkillStat(Stat.ChilledGroundBaseMagnitudeOverride) is > 0 and var chillOverride ? chillOverride : 10;
+            var groundStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = chill };
+            var iceArea = player.Area;
+            var instance = player.Instance;
+            profile = LeaveGroundDuringFlight(profile, chilled.ArtCells, at =>
+                StagedAttack.Viewer(player, instance, iceArea) is { } viewer && MonsterPresent(viewer, id, m)
+                    ? PlaceHostileGround(viewer, id, chilled, groundStats, at, chilled.ArtCells, iceMs / 1000d) : Task.CompletedTask);
+        }
         bool hellionSpark = m.Variety?.Row == 8552 && nativeEffect == 955;
         if (hellionSpark
             && SkillStat(Stat.ProjectilesDropGroundFire) != 0
