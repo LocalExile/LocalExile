@@ -633,11 +633,15 @@ public static partial class Game
         ShowGolemIgniteLocked(player, golem, attacker, now);
     }
 
-    // The Mercenary's damage over time tick (StepCompanionDotsLocked) burns it and shows the buff.
-    static void AddCompanionIgniteLocked(SpawnedMonster companion, uint attacker, double now, double damagePerSecond, double seconds)
+    // The Mercenary's damage over time tick (StepCompanionDotsLocked) burns it and takes the buff off.
+    static void AddCompanionIgniteLocked(Player player, uint id, SpawnedMonster companion, uint attacker, double now,
+        double damagePerSecond, double seconds)
     {
-        if (!companion.Ignites.Add(now, damagePerSecond, seconds)) return;
-        companion.Ignites.BuffSource = attacker;
+        var ignites = companion.Ignites;
+        // The buff names the source of the ignite that deals the damage.
+        bool strongest = ignites.Buff is null || damagePerSecond > ignites.StrongestDamagePerSecond(now);
+        if (!ignites.Add(now, damagePerSecond, seconds)) return;
+        SendDotBuffLocked(player, id, ignites, IgnitedBuffRow, strongest ? attacker : ignites.BuffSource, null, now);
         if (CompanionEvents.TryGetValue(companion, out var events)) events.Record(StatConditions.BeenIgnited, now);
     }
 
@@ -733,7 +737,8 @@ public static partial class Game
                     bool doubled = RandomRolls.Chance(Get(Stat.IgniteDamagePlus100PctFinalChance), 100, random);
                     double damagePerSecond = ignite.DamagePerSecond * (doubled ? 2 : 1);
                     if (golem is not null) AddGolemIgniteLocked(player, golem, attacker, now, damagePerSecond, seconds);
-                    else AddCompanionIgniteLocked(target, attacker, now, damagePerSecond, seconds);
+                    else if (player.Companion is { } companion && ReferenceEquals(companion.Monster, target))
+                        AddCompanionIgniteLocked(player, companion.EntityId, target, attacker, now, damagePerSecond, seconds);
                 }
             }
         }

@@ -1086,7 +1086,8 @@ public static partial class Game
             && AilmentBearerLocked(player, comp.EntityId, m.Walk.Position(now)) is { } bearer)
         {
             var landed = PlayerDamageTaken.Landed(rolled, Get, avoided);
-            RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, landed.Scale(1 / criticalFactor), critical);
+            RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
+                attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area);
             ailmentsRedirected = true;
         }
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)

@@ -80,7 +80,13 @@ public static partial class Game
 
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
-        PlayerElementalAilments.HitSettings settings, uint? source = null)
+        PlayerElementalAilments.HitSettings settings, uint? source = null) =>
+        ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, settings, source, redirected: false);
+
+    // Redirected: taken for an ally (RedirectHitAilmentsLocked), so it is not passed on to a minion again.
+    static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
+        bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
+        PlayerElementalAilments.HitSettings settings, uint? source, bool redirected)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int vsCurse = settings.SourceStat(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
@@ -138,7 +144,7 @@ public static partial class Game
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         int redirectChance = Get(Stat.ChancePctElementalAilmentsRedirectedToNearbyMinion);
-        Func<double, double, bool>? redirectIgnite = redirectChance > 0 && source is uint attackerId
+        Func<double, double, bool>? redirectIgnite = !redirected && redirectChance > 0 && source is uint attackerId
             ? (damagePerSecond, seconds) => TryRedirectIgniteToMinionLocked(player, attackerId, now, redirectChance,
                 damagePerSecond, seconds)
             : null;

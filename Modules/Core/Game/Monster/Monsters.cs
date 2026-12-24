@@ -6676,7 +6676,7 @@ public static partial class Game
         if (m.Hostile && !blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player)
             && AilmentBearerLocked(player, player.Id, here) is { } bearer)
             RedirectHitAilmentsLocked(player, bearer, id, m, a, PlayerDamageTaken.Landed(rolled, StatOf, avoided), dotBaseHit,
-                monsterCritical);
+                monsterCritical, isAreaHit);
         else if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now)
             && !MonsterSuppressedByLinkBeamLocked(player, m, stats, now)
             && CanInflictAilmentFromSpellHit(suppressed, stats))
