@@ -79,15 +79,14 @@ public static partial class Game
     public static QuestNpc AppearingNpc(string area, Quests.AppearsRule rule, NpcCatalog.Npc npc, int x, int y) =>
         new(npc, x, y, 0, area, rule.NpcType, rule, roomState: false);
 
-    // The quest NPCs as the flags have them: created when they stand there now, removed when they no longer do, moved to
-    // their configured Transitionable state (the last state by default) when a flag transitions them.
     // The candidates being created right now. UpdateQuestNpcs runs from several frames without one lock held across its
     // awaits (a kill's own publish, a peer's kill share, a minion kill), so two runs may both see a candidate missing:
-    // the first claims it, a second skips it and marks the claim, and the claiming run looks at it again once its spawn
-    // ends: it removes the NPC if a flag change took it away meanwhile, or tries once more if the spawn failed.
-    sealed class NpcClaim { public bool Recheck; }
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestNpc, NpcClaim> SpawningNpcs = new();
+    // the first claims it, the second skips it instead of creating it twice. A run that finds it no longer wanted while
+    // it is created leaves it: the claiming run looks again once its id is set (both under the QuestNpcs lock).
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestNpc, object> SpawningNpcs = new();
 
+    // The quest NPCs as the flags have them: created when they stand there now, removed when they no longer do, moved to
+    // their configured Transitionable state (the last state by default) when a flag transitions them.
     public static async Task UpdateQuestNpcs(Player player, string why)
     {
         List<QuestNpc> candidates;
@@ -112,7 +111,8 @@ public static partial class Game
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
-                if (!ClaimSpawn(player, c, out var claim)) continue;
+                if (!SpawningNpcs.TryAdd(c, c)) continue;
+                if (c.Id != 0) { SpawningNpcs.Remove(c); continue; }
                 bool replayEntrance = transitioned && why != "entering the area"
                     && quests.Npcs(area).Any(r => r.NpcType == c.Npc.Id
                         && r.ShownBy is not null && r.ShownBy == r.TransitionedBy);
@@ -120,26 +120,15 @@ public static partial class Game
                     : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
-                var (failure, recheck) = await SpawnClaimed(player, c, npc, claim);
-                if (failure is not null)
+                try
                 {
-                    // Another run skipped it while this spawn ran: for a player still here, remove what the failed spawn
-                    // left if it is no longer wanted, or try once more so it is not missing until the next refresh. The
-                    // first failure still propagates.
-                    if (recheck && !player.Closed && !player.LeavingArea && !Wanted(c))
-                        await RemoveQuestNpc(player, c, why + " (gone while it was created)");
-                    else if (recheck && c.Id == 0 && !player.Closed && !player.LeavingArea && ClaimSpawn(player, c, out claim))
-                    {
-                        var (retryFailure, retryRecheck) = await SpawnClaimed(player, c, npc, claim);
-                        if (retryFailure is not null)
-                            Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) failed again: {retryFailure.SourceException.Message}");
-                        else if (retryRecheck && !player.Closed && !player.LeavingArea && !Wanted(c))
-                            await RemoveQuestNpc(player, c, why + " (gone while it was created)");
-                    }
-                    failure.Throw();
+                    uint spawned = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
+                    lock (player.QuestNpcs) c.Id = spawned;
                 }
+                finally { SpawningNpcs.Remove(c); }
                 if (player.Closed || player.LeavingArea) return;
-                if (recheck && !Wanted(c))
+                // Flags that took it away while it was created: their own refresh saw no id yet, or it removed it already.
+                if (!Wanted(c))
                 {
                     await RemoveQuestNpc(player, c, why + " (gone while it was created)");
                     continue;
@@ -153,8 +142,8 @@ public static partial class Game
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
             }
-            else if (!want && c.Id != 0) await RemoveQuestNpc(player, c, why);
-            else if (!want) ClaimSpawn(player, c, out _, markOnly: true);
+            else if (!want)
+                await RemoveQuestNpc(player, c, why);
             else if (want && transitioned && transitionable)
             {
                 byte last = transitionState;
@@ -177,51 +166,7 @@ public static partial class Game
         }
     }
 
-    // Claims c for this run's spawn, or, if another run is creating it, marks that run's claim and returns false
-    // (markOnly only marks). The claim is taken and read under the candidates' lock, so a mark is never lost.
-    static bool ClaimSpawn(Player player, QuestNpc c, out NpcClaim claim, bool markOnly = false)
-    {
-        lock (player.QuestNpcs)
-        {
-            if (SpawningNpcs.TryGetValue(c, out var other))
-            {
-                other.Recheck = true;
-                claim = other;
-                return false;
-            }
-            claim = new();
-            if (markOnly || c.Id != 0) return false;
-            SpawningNpcs.Add(c, claim);
-            return true;
-        }
-    }
-
-    // Spawns a claimed candidate and releases the claim, returning the spawn's failure (not thrown here) and whether
-    // another run marked it meanwhile. A spawn that failed after it put the NPC in player.Npcs (RegisterPlayerCollision)
-    // left it on the client: the candidate keeps that id, so a retry or a later refresh makes no second copy.
-    static async Task<(System.Runtime.ExceptionServices.ExceptionDispatchInfo? Failure, bool Recheck)> SpawnClaimed(
-        Player player, QuestNpc c, NpcCatalog.Npc npc, NpcClaim claim)
-    {
-        uint id;
-        System.Runtime.ExceptionServices.ExceptionDispatchInfo? failure = null;
-        try { id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle); }
-        catch (Exception e)
-        {
-            failure = System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);
-            HashSet<uint> owned;
-            lock (player.QuestNpcs) owned = [.. player.QuestNpcs.Select(q => q.Id)];
-            lock (player.Npcs)
-                id = player.Npcs.FirstOrDefault(p => ReferenceEquals(p.Value.Npc, npc) && p.Value.X == c.X && p.Value.Y == c.Y
-                    && !owned.Contains(p.Key)).Key;
-        }
-        lock (player.QuestNpcs)
-        {
-            SpawningNpcs.Remove(c);
-            c.Id = id;
-            return (failure, claim.Recheck);
-        }
-    }
-
+    // Removes a quest NPC the player sees; the id is taken under the QuestNpcs lock, so two runs remove it once.
     static async Task RemoveQuestNpc(Player player, QuestNpc c, string why)
     {
         uint id;
