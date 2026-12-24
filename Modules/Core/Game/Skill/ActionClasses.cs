@@ -203,6 +203,9 @@ public static class ActionClasses
         new("PackTeleport") { BaseRadius = 30 },
         new("RainOfArrows") { BaseRadius = 24 },
         new("BlastRain") { BaseRadius = 24 },
+        // Ralakesh's archers (3.29.3c, 0x1419ffd10): (active_skill_base_radius_+ + 24) scaled by the radius percentage.
+        new("OakRainOfArrows") { BaseRadius = 24 },
+        new("AliraRainOfArrows") { BaseRadius = 24 },
         new("VaalColdSnap") { BaseRadius = 60 },
         new("RigwaldWolfBarrage") { Projectile = _ => "Metadata/Projectiles/GreustBarrageSpear" },
         new("CurseNova") { Projectile = _ => "Metadata/Projectiles/CurseNovaFire" },

@@ -392,7 +392,9 @@ public static class MonsterCombos
         var parentInfos = new List<ParentClipInfo>(parentEffects.Count);
         foreach (var (effect, id, at) in parentEffects)
         {
-            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect) ? "SpellAreaOfEffect"
+            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect)
+                || MonsterCandidateCues.IsArcherCascade(effect)
+                ? "SpellAreaOfEffect"
                 : effect == VaganLeapParent ? "LeapSlam"
                 : SkillCatalog.EffectAnimationName(effect) ?? SkillCatalog.EmptyActionFallbackAnimation(effect);
             if (effect == AtmohuaArmour && effects.Contains(AtmohuaFirestorm))
@@ -785,6 +787,12 @@ public static class MonsterCombos
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
             reach = BurstCascadeDistance(catalog, parentEffect, level);
         }
+        if (MonsterCandidateCues.IsArcherCascade(parentEffect))
+        {
+            isSpell = true;
+            seconds = catalog.CastTimeMs(parentEffect) / 1000d;
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches the client's normal spell range, not the last spike's cell
+        }
         if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
         {
             isSpell = true;
@@ -800,7 +808,9 @@ public static class MonsterCombos
         {
             Effect = parentEffect,
             Spell = isSpell,
-            Ranged = reach > variety.AttackRange + 4,
+            // The archers' attack range already is their spell reach: their rain still needs sight and cast distance.
+            Ranged = reach > variety.AttackRange + 4 || MonsterCandidateCues.IsArcherCascade(parentEffect),
+            NoSightRequired = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level), Stat.BlastRainNoLosRequired) != 0,
             StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,
@@ -1060,7 +1070,8 @@ public static class MonsterCombos
             if (!existingIds.Add(skillId)) continue;
             int effectLevel = catalog.MaxLevelAt(childEffect, level);
             var stats = MonsterActionSkillStats(player, childEffect, effectLevel, childAttack,
-                ArchitectStomps.IsStomp(childEffect) || MonsterPulse.Applies(childEffect) ? effects : null);
+                ArchitectStomps.IsStomp(childEffect) || MonsterPulse.Applies(childEffect)
+                    || childEffect is MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain ? effects : null);
             if (catalog.FindByRow(skillId, childEffect, effectLevel, stats) is { } granted)
                 skills.Add(granted);
         }
@@ -1109,6 +1120,13 @@ public static class MonsterCombos
         if (parent.Effect is int cascade && MonsterCandidateCues.IsSentinelCascade(cascade))
         {
             await RunSentinelCascade(player, id, m, cascade, action, seq, startedAt, seconds, initialOrigin, initialAim, steps);
+            return;
+        }
+        if (parent.Effect is int archerCascade && MonsterCandidateCues.IsArcherCascade(archerCascade)
+            && steps is [var archerStep])
+        {
+            await RunArcherCascade(player, id, m, archerCascade, action, seq, startedAt + seconds * archerStep.Fraction,
+                initialAim, archerStep.ChildAttack);
             return;
         }
         var controls = parent.ComboControls ?? [];

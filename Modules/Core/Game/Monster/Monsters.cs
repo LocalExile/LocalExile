@@ -271,6 +271,7 @@ public static partial class Game
     internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
     {
         int final = effect is MonsterPulse.Viper or ArchitectBloodExplosion
+            or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain
             ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
             : 0;
         return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
@@ -307,8 +308,8 @@ public static partial class Game
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
         // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion
-                || IsMonsterBladefall(effect))
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect is ArchitectBloodExplosion
+                or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
@@ -375,6 +376,13 @@ public static partial class Game
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
+        // The client runs a trigger cascade from the skill record alone: without the cascade's stats it reads every
+        // cascade stat as 0 and places no spike along the line.
+        if (MonsterCandidateCues.IsArcherCascade(effect))
+        {
+            var sent = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+            return [.. raw.Where(s => !sent.Contains(s.Item1)), .. own];
+        }
         // The client receives final stats without running the Nova targeting calculator.
         if (attack.Spell && !attack.AreaAtSelf && catalog.IsNova(effect)
             && raw.Any(s => s.Item1 == Stat.NovaSpellsCastAtTargetLocation && s.Item2 != 0))

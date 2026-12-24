@@ -82,6 +82,57 @@ public static partial class Game
         }
     }
 
+    // TriggerCascade behaviour variation 1 (0x141c62002..0x141c62227) with target variation 1: a line through the aim. It starts
+    // B cells per spike away, in a seeded random direction, and advances A cells towards the aim and past it.
+    // A start off the ground is tried from the opposite end, over ten directions at most; the last one stays.
+    internal static List<(int X, int Y)> SweepCascadeCells(IReadOnlyDictionary<uint, int> stats, uint id, ushort sequence,
+        (int X, int Y) aim, Func<(int X, int Y), bool> open)
+    {
+        int count = Math.Clamp(stats.GetValueOrDefault(Stat.TriggerCascadeNumberOfSpikes), 0, 64);
+        int stride = stats.GetValueOrDefault(Stat.TriggerCascadeA);
+        int radius = stats.GetValueOrDefault(Stat.TriggerCascadeB) * count;
+        var random = new AnimationVariantSelector.NativeRandom([sequence, 0, id, 0, 0, 0, 0, 0]);
+        double x = 0, y = 0;
+        for (int attempt = 0; attempt < 10; attempt++)
+        {
+            double direction = random.Range(0, 2 * MathF.PI);
+            (x, y) = (Math.Sin(direction), -Math.Cos(direction));
+            if (open(CascadeCell(aim, x, y, radius))) break;
+            (x, y) = (-x, -y);
+            if (open(CascadeCell(aim, x, y, radius))) break;
+        }
+        var cells = new List<(int X, int Y)>(count);
+        for (int i = 0; i < count; i++) cells.Add(CascadeCell(aim, x, y, radius - i * stride));
+        return cells;
+    }
+
+    // Ralakesh's Oak and Alira archers: the cascade rains arrows once per spike, ms_between_spikes apart, the first
+    // one such interval after the contact of its clip, as the client places its spikes. In a kit that builds the cascade the rain is its child and never a cast of its own;
+    // a summoned or raised archer (BossKits.SummonKit) still casts the rain directly, without the cascade.
+    // The client's rain action lands its arrows 0.8 / (1 + arrow_rain_fall_speed_+% / 100) seconds after the trigger
+    // (0x1419ff850). These rains are sent no fall speed, so the server hits 0.8 s after each trigger.
+    const double ArcherRainFallSeconds = .8;
+    internal static async Task RunArcherCascade(Player player, uint id, SpawnedMonster monster, int cascade, int action, ushort seq,
+        double contact, (int X, int Y) aim, MonsterAttack rain)
+    {
+        if (NativeMonsterSkillStats(SkillsFor(player), cascade, monster.Level) is not { } stats) return;
+        double interval = stats.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
+        var cells = SweepCascadeCells(stats, id, seq, aim, at => player.Layout.WalkableFor(at.X, at.Y, 0));
+        var scaled = rain with { AreaRadius = rain.AreaRadius * monster.Effects.AreaScaleFactor };
+        var (instance, area) = (player.Instance, player.Area);
+        for (int i = 0; i < cells.Count; i++)
+        {
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
+                contact + (i + 1) * interval))) return;
+            if (!await TriggerAt(player, id, monster, action, seq, scaled, cells[i], cells[i])) return;
+            // The others got the trigger even if this player left during its send: place the rain for one still there.
+            if (instance is null || !ContinueMonsterAction(ref player, AreaViewer(player, instance, area))) return;
+            // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
+            await PlaceMonsterMarker(player, id, monster, scaled,
+                new(ArcherRainFallSeconds, null, null, 0, false), cells[i], sequence: seq);
+        }
+    }
+
     // Where the client puts nova number <paramref name="index"/> (from 0) of a sentinel's swing. The rows have
     // trigger_cascade_use_contact_points: the swing has one nova fewer than its clip has contacts.
     // Behaviour 3 (0x141c602d7): A cells from the aim, a seeded random direction that turns by the angle per nova.
