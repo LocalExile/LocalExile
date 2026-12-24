@@ -282,6 +282,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - A hostile animated two-hand sword deals its skill's 20% less Melee Splash damage (hit damage verified live).
+  Its splash onto nearby targets is not implemented.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
