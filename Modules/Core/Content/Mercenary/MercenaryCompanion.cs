@@ -8127,7 +8127,7 @@ public sealed partial class MercenaryModule
             && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse);
         if (!Current()) return;
         byte level = comp.Monster.Level;
-        var mods = MonsterModRolls.Create(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords, corpse.Rarity, level);
+        var mods = MonsterModRolls.CreateWithHeld(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords, corpse.Rarity, level);
         var spot = player.Layout.Near(at);
         uint spawned = await SpawnMonster(player, variety, level, corpse.Rarity, spot.X, spot.Y,
             friendly: true, instanceOwned: true, mods: mods,

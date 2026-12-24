@@ -26,12 +26,8 @@ public static partial class Game
 
     // Damage gained during the fight is not in the attack as built (MonsterModEffects.FightDamagePlusPct).
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
-        double now, DamageRange addedFire = default, int damageIncrease = 0)
-    {
-        var hit = FriendlyBuiltHit(attacker, attack, target, now, addedFire, damageIncrease);
-        int fight = attacker.Effects[MonsterModEffects.FightDamagePlusPct];
-        return fight == 0 ? hit : hit.Scale(Math.Max(0, 1 + fight / 100d));
-    }
+        double now, DamageRange addedFire = default, int damageIncrease = 0) =>
+        WithFightDamage(attacker, FriendlyBuiltHit(attacker, attack, target, now, addedFire, damageIncrease));
 
     static DamagePacket FriendlyBuiltHit(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
         double now, DamageRange addedFire, int damageIncrease)

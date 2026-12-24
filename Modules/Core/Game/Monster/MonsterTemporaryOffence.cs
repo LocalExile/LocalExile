@@ -108,6 +108,7 @@ public static partial class Game
     static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell,
         IReadOnlyDictionary<uint, int>? nearbyStats = null, EldritchAltarAura altarAura = default)
     {
+        hit = WithFightDamage(monster, hit);
         var effects = monster.Mods.Effects;
         var buffs = monster.BuffStats;
         bool buffDamage = false;
@@ -158,6 +159,19 @@ public static partial class Game
             permanentMinGlobalFire, permanentMaxGlobalFire);
     }
 
+    // Damage gained during the fight adds to the mods' own increases, which the hit as built already holds.
+    static DamagePacket WithFightDamage(SpawnedMonster monster, DamagePacket built)
+    {
+        int fight = monster.Effects[MonsterModEffects.FightDamagePlusPct];
+        if (fight == 0) return built;
+        var mods = monster.Mods.Effects;
+        return built.Select((type, range) =>
+        {
+            double own = 100d + mods[Stat.DamagePlusPct] + (type == DamageType.Physical ? mods[Stat.PhysicalDamagePlusPct] : 0);
+            return own > 0 ? range.Scale(Math.Max(0, own + fight) / own) : range;
+        }).Round();
+    }
+
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,
         bool attack = false) => TemporaryMonsterDamage(hit, extra, random, attack, spell: false);
 
@@ -206,7 +220,7 @@ public static partial class Game
         double lightningSpellMore = spell ? Math.Max(0, 1 + Get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) / 100d) : 1;
         foreach (var path in conversion.Trace(hit))
         {
-            int increased = Get(Stat.DamagePlusPct) + Get(MonsterModEffects.FightDamagePlusPct);
+            int increased = Get(Stat.DamagePlusPct);
             foreach (var type in DamageTypes.ConversionOrder)
                 if ((path.History & DamageTypes.HistoryOf(type)) != 0)
                     increased += Get(type switch
