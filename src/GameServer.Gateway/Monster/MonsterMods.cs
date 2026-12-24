@@ -100,7 +100,8 @@ public sealed class MonsterModEffects : IHasComponents
     public readonly int AvoidDamagePct, UniqueGainOnslaughtWhenHitMs, ChillEnemyWhenHitMs, ChillEffectPlusPct,
         BlightTakenFromPlayerPct, BaseSpellSuppressionPct;
     public readonly int CurseWhenHitPctSilenceValue, EnemyGrantXRageOnStunValue;
-    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue, BaseWardPct,
+    public readonly int LowLifeThresholdPctValue, GainFrenzyChargePerQuarterLifeValue,
+        GainPowerChargePerQuarterLifeValue, BaseWardPct,
         CorruptBloodOnHitPower, CorruptBloodOnHitDurationMs, BaseStunRecoveryPlusPct, StunThresholdPlusPct,
         EnemyDoubleStunDurationPct, MaxFireThorns, MinFireThorns;
     public readonly bool CannotBeFrozenValue, ImmuneToExposureValue, ImmuneToWitherValue;
@@ -142,6 +143,7 @@ public sealed class MonsterModEffects : IHasComponents
             BlightTakenFromPlayerPct = ids.GetValueOrDefault(Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal);
             BaseSpellSuppressionPct = ids.GetValueOrDefault(Stat.BaseSpellSuppressionChancePct);
             GainFrenzyChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainFrenzyChargeForEachQuarterLifeRemoved);
+            GainPowerChargePerQuarterLifeValue = ids.GetValueOrDefault(Stat.GainPowerChargeForEachQuarterLifeRemoved);
             BaseWardPct = ids.GetValueOrDefault(Stat.MonsterGainBaseWardEqualToTotalMaximumLifePct);
             CorruptBloodOnHitPower = ids.GetValueOrDefault(Stat.BaseCorruptBloodWhenHitPctAverageDamageToDealPerMinutePerStack);
             CorruptBloodOnHitDurationMs = ids.GetValueOrDefault(Stat.CorruptedBloodOnHitDuration);
