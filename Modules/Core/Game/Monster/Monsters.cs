@@ -306,7 +306,9 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion)
+        // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion
+                || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
@@ -3769,6 +3771,16 @@ public static partial class Game
             double delay = .4 * seconds;
             double release = player.Connection.LockstepClient ? LockstepShotAt(startedAt, delay) : startedAt + delay;
             LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
+            return false;
+        }
+        if (IsMonsterBladefall(a.Effect))
+        {
+            int effect = a.Effect!.Value;
+            ShowMonsterBladefall(player, id, m, effect);
+            // Wait for the client's own start point: an interruption before it cancels the volleys, not one after it.
+            double start = startedAt + seconds * MonsterBladefallStart(effect);
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, start)))
+                ReleaseMonsterBladefall(player, id, m, a, beamOrigin, areaAim, seq, effect, startedAt, seconds);
             return false;
         }
         if (a.Effect == MercenaryBladefallEffect)

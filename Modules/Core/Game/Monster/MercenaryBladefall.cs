@@ -15,6 +15,10 @@ public static partial class Game
 
     internal static int MercenaryBladefallRadius(Func<uint, int> get) => SkillArea.Radius(BladefallBaseRadius, get, spell: true);
 
+    internal const int MapBossBladefallEffect = 5321; // the Gardens map boss IguanaMapBoss's Bladefall
+    // The monsters' own Bladefall: 5321 IguanaBossBladefall, 5322 IguanaBossChromeBladefall, 5319 UndyingBladefall.
+    internal static bool IsMonsterBladefall(int? effect) => effect is MapBossBladefallEffect or 5322 or 5319;
+
     static void ReleaseMercenaryBladefall(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
         (int X, int Y) from, (int X, int Y) aim, ushort sequence)
     {
@@ -49,6 +53,82 @@ public static partial class Game
                 foreach (var peer in AreaPlayersIn(instance, area))
                     await MonsterPeerAreaHit(peer, area, id, source, hit, centre, radius, sequence,
                         hitOnce: struck, current: () => Current(peer));
+            });
+        }
+    }
+
+    // A monster Bladefall volley as the 3.29.3c client draws it (update 141b42570, marker 141461870, blades 141b42d60):
+    // a rectangle along caster -> aim. Volley k ends half a depth short of the aim plus k gaps, reaches 12 cells back and
+    // is 44 + 6k cells wide before bladefall_width_+%. Offsets round half up per axis as the client's do (1406722c0).
+    internal readonly record struct MonsterBladefallVolley((int X, int Y) Back, (int X, int Y) Front, int Width)
+    {
+        public (int X, int Y) Centre => ((Back.X + Front.X) / 2, (Back.Y + Front.Y) / 2);
+
+        public bool Covers((int X, int Y) at)
+        {
+            double x = Front.X - Back.X, y = Front.Y - Back.Y, length = Math.Sqrt(x * x + y * y);
+            if (length == 0) return false;
+            double px = at.X - Back.X, py = at.Y - Back.Y;
+            double ahead = (px * x + py * y) / length;
+            return ahead >= 0 && ahead <= length && Math.Abs(px * y - py * x) / length <= Width / 2d;
+        }
+    }
+
+    internal static MonsterBladefallVolley MonsterBladefallShape(Func<uint, int> get, double areaScale,
+        (int X, int Y) from, (int X, int Y) aim, int volley)
+    {
+        long area = (long)Math.Floor(100 * areaScale);
+        int width = (int)Math.Max(0, (44 + 6L * volley) * area * (100 + get(Stat.BladefallWidthPlusPct)) / 10000);
+        long depth = 12 * area / 100;
+        long gap = Math.Max(0, 8 * area * (100 + get(Stat.BladefallVolleyGapDistancePlusPct)) / 10000);
+        var forward = GroundSlamWave.Direction(from, aim);
+        if (forward == default) forward = (1, 0);
+        (int X, int Y) Step((int X, int Y) at, double cells) =>
+            (at.X + (int)Math.Floor(forward.X * cells + .5), at.Y + (int)Math.Floor(forward.Y * cells + .5));
+        var front = Step(Step(aim, -depth / 2d), gap * volley);
+        return new(Step(front, -depth), front, width);
+    }
+
+    // The client's volley object starts at its own animation's point in the cast, not at this server's release. It
+    // marks volley k 0.1 k s later and drops it 0.3 s after the mark. The start points were measured on the 3.29.3c
+    // client: the Gardens boss and Chrome Iguana 1.53 s into a 1.88 s cast, the Undying Ravager 0.44 s into 1.2 s.
+    static double MonsterBladefallStart(int effect) => effect == 5319 ? .37 : .81;
+    const double MonsterBladefallMarkSeconds = .3;
+
+    static int MonsterBladefallVolleys(Player player, SpawnedMonster source, int effect, out Func<uint, int> get)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), effect, source.Level).Stats;
+        get = key => ActorScale.Saturate((long)stats.GetValueOrDefault(key) + source.Effects[key]);
+        return Math.Clamp(get(Stat.BladefallNumberOfVolleys), 0, 64);
+    }
+
+    // The client draws no volley while the caster's virtual count is 0.
+    static void ShowMonsterBladefall(Player player, uint id, SpawnedMonster source, int effect) =>
+        SetStats(player, id, [(Stat.VirtualBladefallNumberOfVolleys,
+            MonsterBladefallVolleys(player, source, effect, out _))]);
+
+    static void ReleaseMonsterBladefall(Player player, uint id, SpawnedMonster source, MonsterAttack attack,
+        (int X, int Y) from, (int X, int Y) aim, ushort sequence, int effect, double startedAt, double seconds)
+    {
+        var area = player.Area;
+        double first = startedAt + seconds * MonsterBladefallStart(effect) + MonsterBladefallMarkSeconds - AreaTime(player);
+        var instance = player.Instance;
+        int volleys = MonsterBladefallVolleys(player, source, effect, out var get);
+        double scale = source.Effects.AreaScaleFactor;
+        for (int i = 0; i < volleys; i++)
+        {
+            var volley = MonsterBladefallShape(get, scale, from, aim, i);
+            double damage = Math.Max(0, 1 + i * get(Stat.BladefallDamagePerStagePlusPctFinal) / 100d);
+            var hit = attack with { Damage = attack.Damage.Scale(damage) };
+            MonsterAreaAfter(player, area, Math.Max(0, first + BladefallWaveInterval * i), async () =>
+            {
+                if (instance is null) return;
+                bool Current(Player peer) => MonsterAreaAlive(area, id, source)
+                    && !MonsterDamageSuppressed(source, AreaTime(peer));
+                var struck = new HashSet<uint>();
+                foreach (var peer in AreaPlayersIn(instance, area))
+                    await MonsterPeerAreaHit(peer, area, id, source, hit, volley.Centre, volley.Width / 2d, sequence,
+                        hitOnce: struck, covers: (_, at) => volley.Covers(at), current: () => Current(peer));
             });
         }
     }

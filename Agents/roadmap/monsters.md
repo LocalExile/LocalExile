@@ -11,6 +11,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
 - Compare the Wild Hellion's burning ground radius with Harvest encounter footage.
 - Check Daresso's Dream cage animations and distant wave targeting with players at opposite gates.
+- The Bladefalls of Rheniot, IzaroDaemon and the Guardians of Solaris (effects 5314, 5312, 5315) still land as circles.
+  They share the monster volley stats; time where their casts start the volleys on the client first.
+- The Bladefall rows 5319, 5321 and 5322 carry `active_skill_area_of_effect_radius_+%_final` 50, unused by the volleys.
+  The client's widths for 5319 and 5321 are without it; read 5322's on the client.
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
