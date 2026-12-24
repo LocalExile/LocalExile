@@ -223,7 +223,9 @@ public static partial class MapStrongboxes
             if (shown == 0) return;
             daemon = area.Monsters.GetValueOrDefault(shown);
             if (daemon is null) return;
-            await AreaDelay(player, cast, stopping);
+            // On the carrier's clock: an opener who left would wait on another instance's.
+            if (Runner() is not { } caster) return;
+            await AreaDelay(caster, cast, stopping);
             if (Runner() is not { } runner || !Current()) return;
             await EndAction(runner, shown);
             if (Runner() is not { } striker) return;
@@ -1303,7 +1305,10 @@ public static partial class MapStrongboxes
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
         await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, speed), null);
         // Not awaited: the caller's hit lands now. It runs in the frame, as SendAfter's work does.
-        _ = AreaFrames.Start(() => RemoveEffectAfter(player, shownIn, area, id, life, stopping));
+        // The sends can outlast the player's stay: the wait is on the clock of someone still where the art is.
+        _ = AreaFrames.Start(() => shownIn is null ? RemoveEffectAfter(player, shownIn, area, id, life, stopping)
+            : Survivor(shownIn, player) is { } clock ? RemoveEffectAfter(clock, shownIn, area, id, life, stopping)
+            : RemoveEffect(null, area, id));
     }
 
     static void AddZone(Player player, Area area, Zone zone, string art)
