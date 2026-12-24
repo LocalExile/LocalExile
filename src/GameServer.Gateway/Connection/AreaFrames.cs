@@ -144,6 +144,8 @@ public sealed class AreaFrames
     public long Frame { get; private set; }
     /// <summary>The time on the area's Clock of the last step's boundary, NaN before the first.</summary>
     public double Time { get; private set; } = double.NaN;
+    // The boundary of the last frame end that took the area's delta: its writes run before Time reaches it.
+    double taken = double.NegativeInfinity;
     /// <summary>Whether a driver steps the frames (the area has members).</summary>
     public bool Running => running;
 
@@ -737,6 +739,7 @@ public sealed class AreaFrames
                                 components.Stats.Publish();
                                 components.Life.Publish();
                                 delta = components.Delta.Take(duePlayers);
+                                taken = boundary;
                                 monsterCreates = CollectMonsterCreates(components, delta, duePlayers);
                             });
                         if (dueMembers.Count == 1)
@@ -1026,7 +1029,8 @@ public sealed class AreaFrames
         lock (gate)
         {
             var member = members.Find(m => ReferenceEquals(m.Player, player));
-            return member is not null && !member.Detached && Due(member, Time + frame, frame) && !Program.OutputEnded(player);
+            return member is not null && !member.Detached && Due(member, Math.Max(Time, taken) + frame, frame)
+                && !Program.OutputEnded(player);
         }
     }
 
