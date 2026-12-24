@@ -134,6 +134,8 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   `ItemDrops.Droppable` includes it, and the divination card generator reads the same table. It does not filter the
   drop tables: their own rows decide. `TalismanBases.Obtainable` and `EssenceBases.Droppable` are the shared rules
   for those two families.
+  Modules build some of these pools once from the item catalog, so a hand edit of `retired_items` needs a Gateway
+  restart; `/reload` alone does not rebuild them.
 - `DeepwaterLoot.Drops` rolls Dread Captain's Cutlass from Captainsbane and
   The Draugur's Lantern from Filthscrabble at `deepwater.miniboss.unique_chance` (fallback 0.10).
 - Unique drops pick from pre-indexed category pools (`EquipmentPool`,
