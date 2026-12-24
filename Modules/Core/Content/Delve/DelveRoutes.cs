@@ -117,14 +117,17 @@ public sealed partial class DelveModule
     AreaHeader MineHeader(IModuleContext module, IPlayer player)
     {
         var mine = Mine(module, player);
-        byte level = MineLevel(module, player);
-        var activePending = mine.Pending is { } plan && _attempts.ContainsKey(plan.Id) ? plan : null;
+        var activePending = mine.Pending is { } plan && _attempts.TryGetValue(plan.Id, out var attempt) && attempt.Seed == player.Seed
+            ? plan : null;
+        byte level = DelveMine.MonsterLevel(activePending?.Depth ?? mine.Current.Depth);
         byte[]? registered = ServerLevels.DelveTerrain(player.Seed);
         if (registered is null)
         {
-            byte[] terrain = mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
-                ? DelveTerrain.NormalizeFeatureFlags(saved)
-                : player.Seed == 1 ? DelveTerrain.InitialWindow(mine) : DelveTerrain.Data(player.Seed);
+            byte[] terrain = activePending?.Terrain is { } pendingTerrain
+                ? DelveTerrain.NormalizeFeatureFlags(pendingTerrain)
+                : mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
+                    ? DelveTerrain.NormalizeFeatureFlags(saved)
+                    : player.Seed == 1 ? DelveTerrain.InitialWindow(mine) : DelveTerrain.Data(player.Seed);
             ServerLevels.PrepareDelve(player.Seed, level, terrain);
             registered = ServerLevels.DelveTerrain(player.Seed);
             if (registered is null && player.Seed != 1)

@@ -677,16 +677,15 @@ public sealed partial class DelveModule : IModule
             {
                 if (await world.WalkUpTo(gate.GridX, gate.GridY, ObjectReach, at) && module.Lifetime.IsActive && Current(player)
                     && player.PendingTransfer is null && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
-                    && player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate))
-                    && Interlocked.CompareExchange(ref state.TravelInFlight, 1, 0) == 0)
+                    && player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate)))
                 {
-                    try
+                    int action = player.ActionCount;
+                    var target = global::Game.GateArrival(player.Layout, gate);
+                    ScheduleDelveTravel(module, player, state, model, async () =>
                     {
-                        int action = player.ActionCount;
-                        var target = global::Game.GateArrival(player.Layout, gate);
+                        if (player.ActionCount != action || !player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate))) return;
                         await LocalDelveTeleport(module, player, target, model, action);
-                    }
-                    finally { Volatile.Write(ref state.TravelInFlight, 0); }
+                    });
                 }
                 return true;
             }
@@ -1023,7 +1022,7 @@ public sealed partial class DelveModule : IModule
         // DelveNode (with its StateMachine) at the destination; SpawnMineNodes creates them once.
         // Recreate the waiting trigger only while a route is pending (after Niko's first mine encounter).
         if (mine && pending is not null && !savedDestination && preview is not null)
-            await ShowStartBoundary(player, state, preview.TriggerAt, () => module.Lifetime.IsActive);
+            await ShowStartBoundary(player, state, preview.TriggerAt, () => module.Lifetime.IsActive && state.Journey is null);
     }
 
     static Task RemoveSceneObject(IPlayer modPlayer, uint id) => RemoveSceneObject(modPlayer, id, null);

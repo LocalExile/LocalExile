@@ -78,24 +78,37 @@ public sealed partial class DelveModule
             && DelveRailRoute.Load("Delve_Main", last.SceneSeed) is { } previousRail)
             previousShapes = previousShapes.Append(previousRail.Shape());
         var shapes = previousShapes.ToArray();
-        DelveMine.Plan? prepared = null;
-        DelveRailRoute? preparedRails = null;
-        for (int retry = 0; retry < 12; retry++)
+        var seenTerrain = mine.SeenTerrain ?? [];
+        var rng = new Random(AreaRng(player).Next());
+        var entryArea = player.Area;
+        var entryInstance = player.Instance;
+        byte tripLevel = DelveMine.MonsterLevel(plan.Depth);
+        var (prepared, preparedRails, error) = await Task.Run(() =>
         {
-            DelveMine.Plan candidate;
-            try { candidate = DelveTerrain.Procedural(mine, plan, AreaRng(player)); }
-            catch (ArgumentException ex) { await PublishChart(module, modPlayer); await modPlayer.Tell(ex.Message); return; }
-            if (ServerLevels.PrepareDelve(candidate.SceneSeed, DelveMine.MonsterLevel(plan.Depth), candidate.Terrain!) is not { } scene) continue;
-            var rails = DelveRailRoute.Load("Delve_Main", candidate.SceneSeed);
-            if (rails is null || (mine.SeenTerrain ?? []).Contains(scene.TileHash)
-                || IsAzuriteVault(candidate.DestinationFeature) && VaultSite(scene, rails.Points[^1]) is null)
-            { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
-            string shape = rails.Shape();
-            if (shapes.Any(old => DelveRailRoute.Similar(old, shape))) { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
-            prepared = candidate with { TerrainHash = scene.TileHash, RailShape = shape };
-            preparedRails = rails;
-            break;
+            for (int retry = 0; retry < 12; retry++)
+            {
+                DelveMine.Plan candidate;
+                try { candidate = DelveTerrain.Procedural(mine, plan, rng); }
+                catch (ArgumentException ex) { return ((DelveMine.Plan?)null, (DelveRailRoute?)null, (string?)ex.Message); }
+                if (ServerLevels.PrepareDelve(candidate.SceneSeed, tripLevel, candidate.Terrain!) is not { } scene) continue;
+                var rails = DelveRailRoute.Load("Delve_Main", candidate.SceneSeed);
+                if (rails is null || seenTerrain.Contains(scene.TileHash)
+                    || IsAzuriteVault(candidate.DestinationFeature) && VaultSite(scene, rails.Points[^1]) is null)
+                { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
+                string shape = rails.Shape();
+                if (shapes.Any(old => DelveRailRoute.Similar(old, shape))) { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
+                return (candidate with { TerrainHash = scene.TileHash, RailShape = shape }, rails, null);
+            }
+            return ((DelveMine.Plan?)null, (DelveRailRoute?)null, (string?)null);
+        });
+        if (!player.Area.Owned || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+            || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+            || !ReferenceEquals(player.Area, entryArea) || !ReferenceEquals(player.Instance, entryInstance))
+        {
+            if (prepared is { SceneSeed: > 0 }) ServerLevels.ForgetDelve(prepared.SceneSeed);
+            return;
         }
+        if (error is not null) { await PublishChart(module, modPlayer); await modPlayer.Tell(error); return; }
         if (prepared is null) { await PublishChart(module, modPlayer); await modPlayer.Tell("A new connected mine route could not be generated. No sulphite was spent."); return; }
         plan = prepared;
         var attempt = new Attempt(plan, world.AccountData) { Player = modPlayer, Owner = CharacterName(player), StartCell = preparedRails?.Points[0] };
@@ -116,6 +129,7 @@ public sealed partial class DelveModule
         if (ServerLevels.DelveTerrain(PlayerOf(player).Seed) is not { } loaded || !DelveTerrain.ContainsConnectedRoute(loaded, plan.Route))
         {
             await AbortTrip(module, player, attempt, "loaded terrain does not contain pending route");
+            await player.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
             return;
         }
         attempt.Player = player;
@@ -134,28 +148,34 @@ public sealed partial class DelveModule
         {
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
-            if (module.Lifetime.IsActive && player.Frames.Running && !player.Closed && !player.LeavingArea
-                && player.PendingTransfer is null && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded)
+            if (player.Area.Owned && state.Journey is null && module.Lifetime.IsActive && player.Frames.Running
+                && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
+                && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
+                && Interlocked.CompareExchange(ref state.TravelInFlight, 1, 0) == 0)
             {
-                var currentMine = Mine(module, modPlayer);
-                var initial = DelveTerrain.InitialWindow(currentMine);
-                byte fallbackLevel = DelveMine.MonsterLevel(currentMine.Current.Depth);
-                var area = player.Area;
-                var instance = player.Instance;
-                int action = player.ActionCount;
-                bool ready = await Task.Run(() => ServerLevels.PrepareOrReuseDelve(1, fallbackLevel, initial));
-                if (!player.Area.Owned || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
-                    || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
-                    || state.Journey is not null || player.ActionCount != action
-                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
-                    return;
-                if (!ready)
+                try
                 {
-                    await modPlayer.Tell("The Mine Encampment could not be prepared right now.");
-                    return;
+                    var currentMine = Mine(module, modPlayer);
+                    var initial = DelveTerrain.InitialWindow(currentMine);
+                    byte fallbackLevel = DelveMine.MonsterLevel(currentMine.Current.Depth);
+                    var area = player.Area;
+                    var instance = player.Instance;
+                    int action = player.ActionCount;
+                    bool ready = await Task.Run(() => ServerLevels.PrepareOrReuseDelve(1, fallbackLevel, initial));
+                    if (!player.Area.Owned || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+                        || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                        || state.Journey is not null || player.ActionCount != action
+                        || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
+                        return;
+                    if (!ready)
+                    {
+                        await modPlayer.Tell("The Mine Encampment could not be prepared right now.");
+                        return;
+                    }
+                    await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, false, AtWaypoint: true)
+                        { Seed = 1, TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
                 }
-                await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, false, AtWaypoint: true)
-                    { Seed = 1, TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
+                finally { Volatile.Write(ref state.TravelInFlight, 0); }
             }
             return;
         }

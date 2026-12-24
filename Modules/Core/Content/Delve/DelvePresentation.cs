@@ -66,9 +66,12 @@ public sealed partial class DelveModule
             || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
             || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen) return;
         uint id = WorldOf(player).NewObjectId();
-        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+        if (!await global::Game.SendWorldCreate(real, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
-            $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler")) return;
+            $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler",
+            still: () => !real.Closed && !real.LeavingArea && real.PendingTransfer is null
+                && ReferenceEquals(real.Area, area) && ReferenceEquals(real.Instance, instance)
+                && (valid is null || valid()) && Volatile.Read(ref state.StartTriggerGen) == gen && state.StartTrigger == 0)) return;
         if (real.Closed || real.LeavingArea || real.PendingTransfer is not null
             || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
             || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen || state.StartTrigger != 0)

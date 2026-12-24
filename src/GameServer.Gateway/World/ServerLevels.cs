@@ -362,7 +362,6 @@ public static class ServerLevels
     // Under Gate.
     static Level? PrepareDelveLocked(uint seed, byte level, byte[] terrain)
     {
-        if (DelveTerrains.ContainsKey(seed)) return null;
         if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
         SetDefaultPlayedContextLocked(seed, level);
         TrimPlayedLocked(("Delve_Main", seed));
@@ -714,7 +713,9 @@ public static class ServerLevels
             if (!weak.TryGetTarget(out _))
             {
                 Live.TryRemove(key, out _);
-                if (key.Area == "Delve_Main" && !Generated.ContainsKey(key))
+                if (BaseAreaId(key.Area) == "Delve_Main"
+                    && !Generated.Keys.Any(k => BaseAreaId(k.Area) == "Delve_Main" && k.Seed == key.Seed)
+                    && !IsDelveSeedHeldLocked(key.Seed))
                 {
                     if (DelveTerrains.TryRemove(key.Seed, out _)) evicted = true;
                     EvictPlayedLocked(("Delve_Main", key.Seed));
@@ -792,7 +793,8 @@ public static class ServerLevels
             bool bumped = false;
             uint Reserve(uint candidate, bool replaceOnMismatch = true)
             {
-                while (replaceOnMismatch && PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
+                while (replaceOnMismatch && ((PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
+                    || PinnedSeeds.Contains((areaId, candidate))))
                     candidate = Replacements(candidate).First();
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
