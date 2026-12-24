@@ -32,7 +32,7 @@ public static class MalachaiEncounter
     // The map's mapmalachai2.ot extends Monster, not the campaign's eight-state malachai2.ot.
     // Transitionable defaults to two states; sending 3+ indexes beyond the native event table.
     internal static byte Phase2VisualState(byte declaredStates, int phaseState) =>
-        (byte)Math.Clamp(phaseState, 1, Math.Max(2, (int)declaredStates));
+        (byte)Math.Clamp(phaseState, 1, Math.Clamp((int)declaredStates, 2, 127));
 
     public const string Area = "1_4_6_3";
     public const string MapWorldsCore = "MapWorldsCore";
@@ -1434,12 +1434,13 @@ public static class MalachaiEncounter
         {
             if (state > p2PendingTransitionState)
                 p2PendingTransitionState = state;
+            if (boss.Variety is not { } variety) return;
             int target = p2PendingTransitionState;
             if (target <= p2TransitionState) return;
-            byte declaredStates = boss.Variety?.TransitionStates ?? 1;
+            byte declaredStates = variety.TransitionStates;
             byte visual = Phase2VisualState(declaredStates, Math.Min(8, target));
             // Hearts still advance the encounter's logical state when this variant has no corresponding visual.
-            if (p2TransitionState > 0 && Phase2VisualState(declaredStates, p2TransitionState) == visual)
+            if (p2TransitionState > 0 && Phase2VisualState(declaredStates, Math.Min(8, p2TransitionState)) == visual)
             {
                 p2TransitionState = target;
                 return;
