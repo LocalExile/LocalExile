@@ -1093,6 +1093,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
     public int? QueuedActionGeneration;
+    /// <summary>The <see cref="ActionGeneration"/> of an order not yet shown that holds this monster (an infinite
+    /// <see cref="BusyUntil"/>): retiring that order gives the hold up.</summary>
+    public int? UnshownHoldGeneration;
     public double QueuedActionUntil, BusyBeforeQueuedAction;
     // The area owns this generation even if the connection that saw the order first goes away.
     public int? SharedActionGeneration;
@@ -2096,6 +2099,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (hasPeers && (monster.SharedActionGeneration == monster.ActionGeneration
                 || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
                     && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
+            // Before the generation moves: only the order's own hold lifts, not one taken since. 0 is past on any clock.
+            if (monster.UnshownHoldGeneration == monster.ActionGeneration && !monster.ScriptHeld
+                && double.IsPositiveInfinity(monster.BusyUntil))
+                monster.BusyUntil = 0;
             monster.ActionGeneration++;
             monster.RecipientInvalidations++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;

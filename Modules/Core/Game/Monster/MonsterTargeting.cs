@@ -80,7 +80,7 @@ public static partial class Game
                 m.ActionGeneration++;
                 CancelMonsterAction(player.Area, m);
             }
-            if (m.BusyUntil is double.PositiveInfinity or AllySwingHold && !(m.ScriptHeld && (m.EntranceGrace || DistantMemory.IsShielded(m))))
+            if (double.IsPositiveInfinity(m.BusyUntil) && !(m.ScriptHeld && (m.EntranceGrace || DistantMemory.IsShielded(m))))
                 (m.BusyUntil, m.ScriptHeld) = (now, false);
         }
         m.Target = player;

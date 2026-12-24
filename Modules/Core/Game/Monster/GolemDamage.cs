@@ -193,7 +193,7 @@ public static partial class Game
         }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
-        enemy.BusyUntil = AllySwingHold; enemy.LastTarget = null;
+        enemy.BusyUntil = double.PositiveInfinity; enemy.UnshownHoldGeneration = action; enemy.LastTarget = null;
         player.Golems.IncomingHits.Add(new(id, enemy, golem.G, attack, action));
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
@@ -314,6 +314,7 @@ public static partial class Game
         hit.ContactAt = now + hit.Attack.Seconds
             * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
+        hit.Monster.UnshownHoldGeneration = null;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -337,24 +338,16 @@ public static partial class Game
 
     static readonly RuleTable<GolemState.Incoming, AllyIncomingSequence> GolemIncomingSequences = new();
 
-    // The hold of a swing at an ally that is not shown yet (the showing replaces it). Its own value, so that cancelling
-    // the swing never lifts a script's infinite hold.
-    const double AllySwingHold = double.MaxValue;
-
-    // A death, an area change or the ally leaving can cancel the swing before it is shown; the hold lifts unless a newer
-    // swing has it. 0 is past on the clock of an area the player left.
-    static void ReleaseAllySwingHold(Player player, uint enemyId, SpawnedMonster monster, double now)
+    // The golem leaves the roster and its pending swings go with it: one not shown yet still holds its monster.
+    static void DropGolemSwingsLocked(Player player, GolemState.Golem golem, double now)
     {
-        if (monster.BusyUntil == AllySwingHold
-            && !HasGolemIncomingHit(player.Golems.IncomingHits, enemyId, monster.ActionGeneration)
-            && !HasCompanionIncomingHit(player, enemyId, monster.ActionGeneration))
-            monster.BusyUntil = player.Area.Monsters.GetValueOrDefault(enemyId) == monster ? now : 0;
-    }
-
-    static void DropGolemIncomingLocked(Player player, GolemState.Incoming hit, double now)
-    {
-        player.Golems.IncomingHits.Remove(hit);
-        ReleaseAllySwingHold(player, hit.Enemy, hit.Monster, now);
+        foreach (var hit in player.Golems.IncomingHits.ToArray())
+        {
+            if (!ReferenceEquals(hit.Target, golem)) continue;
+            player.Golems.IncomingHits.Remove(hit);
+            if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
+                hit.Monster.BusyUntil = now;
+        }
     }
 
     static void GolemIncomingContactsLocked(Player player, double now)
@@ -366,7 +359,9 @@ public static partial class Game
                 || !GolemCurrent(player, hit.Target) || hit.Target.Monster.Dead
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
-                DropGolemIncomingLocked(player, hit, now);
+                player.Golems.IncomingHits.Remove(hit);
+                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
+                    hit.Monster.BusyUntil = now;
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) continue;
