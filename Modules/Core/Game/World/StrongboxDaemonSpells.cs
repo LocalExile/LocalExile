@@ -344,7 +344,10 @@ public static partial class MapStrongboxes
             // release animation and the server's hit land together.
             // The thrown weapons leave at the action's contact, half way through the cast, and their action ends with the
             // cast (beside the loop below).
-            await Delay(player, thrown ? cast / 2 : cast);
+            // Showing the daemon can wait on a send, and its opener may die or leave meanwhile: with nobody left to
+            // carry the cast on, it ends now, not after its wind-up.
+            if (Runner() is not { } caster) return;
+            await Delay(caster, thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
             if (!thrown) await EndAction(runner, shown);
             // Every step below asks again after an await: the opener can die or leave during it.
