@@ -103,10 +103,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and from devices.
   Spark), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
   slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
-  Live-check both Vaal Lightning Arrow's and Vaal Power Siphon's mines.
-  Live-check Vaal Power Siphon's trap and totem beams and both Vaal Lightning Arrow's and Power Siphon's mines,
-  and that a totem's Vaal projectile volley fires once.
-- Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
+  Live-check both Vaal Lightning Arrow's and Vaal Power Siphon's mines.- Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
   while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,
   supports, Vaal/movement proxies or refusal policies land; live-verify the new proxy/trigger packet recipes.
