@@ -443,13 +443,21 @@ public static partial class Game
         if (targetWasFullLife || Source(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) == 0)
             WitherOnHitLocked(m, key => key == Stat.CanOnlyInflictWitherAgainstFullLifeEnemies ? 0 : Source(key),
                 now, random, source.ObjectId);
-        if (blocksAilments || m.EntranceGrace || Source(Stat.NeverAnyAilment) != 0) return;
+        if (!blocksAilments)
+            AllyAlternateAilmentsLocked(player, m, Source, mitigated, critical, now, spellHit, suppressedRecently);
+    }
+
+    static void AllyAlternateAilmentsLocked(Player player, SpawnedMonster m, Func<uint, int> source, DamagePacket mitigated,
+        bool critical, double now, bool spellHit, bool suppressedRecently)
+    {
+        if (m.EntranceGrace || source(Stat.NeverAnyAilment) != 0) return;
+        var effects = m.Effects;
         int Defender(uint key) => key == Stat.AvoidAllElementalStatusPct
             ? ActorScale.Saturate((long)effects[key] + MinionShockAvoidance(effects)
                 + MinionSuppressionAvoidance(effects, suppressedRecently))
             : effects[key];
         AlternateAilmentsOnHit(m.RuleAilments, mitigated, critical, AilmentThresholdOf(m), now,
-            stat => PanelStats.Of(stat, Source), Defender, random, attack: !spellHit);
+            stat => PanelStats.Of(stat, source), Defender, player.IncomingHitRandom, attack: !spellHit);
     }
 
     static double AllyHitDebuffIncrease(SpawnedMonster m, DamageType type, double now) => type switch
@@ -531,22 +539,8 @@ public static partial class Game
             Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
             _ => settings.SourceStat(stat),
         };
-        bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
-            || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
-        bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
-            || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-            || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
-        int Defender(uint stat) => stat switch
-        {
-            Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
-            Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
-                && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
-            Stat.ImmuneToShock when shockImmune => 1,
-            Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
-            Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
-            _ => effects[stat],
-        };
-        var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, player.IncomingHitRandom);
+        var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker,
+            AllyAilmentDefence(m, suppressedRecently, now), player.IncomingHitRandom);
         if (ailments.Count > 0)
         {
             RecentEvents? events = null;
@@ -569,6 +563,27 @@ public static partial class Game
                     enemy.Ailments.ApplyAura(MonsterElementalAilments.Kind.Shock, id, reflectedShock.Until - now,
                         now, _ => 0, key => enemy.Effects[key], (int)Math.Round(reflectedShock.Magnitude));
         }
+    }
+
+    // What the minion or Mercenary has against chill, freeze and shock now.
+    static Func<uint, int> AllyAilmentDefence(SpawnedMonster m, bool suppressedRecently, double now)
+    {
+        var effects = m.Effects;
+        bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
+            || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
+        bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
+            || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+            || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
+        return stat => stat switch
+        {
+            Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
+            Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
+                && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
+            Stat.ImmuneToShock when shockImmune => 1,
+            Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
+            Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
+            _ => effects[stat],
+        };
     }
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
@@ -775,6 +790,9 @@ public static partial class Game
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
                 * SigilEnemyDamageFactor(player, source, now));
+        // Before the hit changes the charges it reads.
+        double criticalFactor = critical ? MonsterCriticalDamageFactor(source.Effects, CriticalReduction(),
+            EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
         if (!reflectedPhysical) rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (!reflectedPhysical)
         {
@@ -1075,6 +1093,12 @@ public static partial class Game
                     GainMercenaryChainRage(player, attacker, source, attack, g.Id, m.Walk.Position(now), now);
                 }
             }
+            if (source.Hostile && m.Life > 0 && AilmentBearerLocked(player, g.Id, m.Walk.Position(now)) is { } bearer)
+            {
+                RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
+                    attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area, projectileContact);
+                blocksAilments = true;
+            }
             if (!elementalImmune && !blocksAilments && m.Life > 0)
                 AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);
             if (EqualisingPercent(player, source) is > 0 and var equalising)
@@ -1096,13 +1120,10 @@ public static partial class Game
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             if (!blocked)
             {
-                var sourceEffects = source.Effects;
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
                 if (blocksAilments) settings = settings with { NeverIgnite = true };
-                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction(),
-                    EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
-                GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
-                    settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
+                AllyHostileAilmentsLocked(player, g, m, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
+                    settings, (100 - prevented) / 100d, criticalFactor, spellHit, attack, meleeThornsContact && !projectileContact,
                     suppressedRecently);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
                     AllyContactDebuffsLocked(player, g.Id, m, source, attack, settings, mitigated, spellHit, critical, now,
