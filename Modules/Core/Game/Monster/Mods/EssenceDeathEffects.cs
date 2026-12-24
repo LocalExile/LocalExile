@@ -332,12 +332,13 @@ public static partial class Game
         var stats = new Dictionary<uint, int>(raw);
         int Get(uint k) => stats.GetValueOrDefault(k) + (effects?[k] ?? 0);
         stats[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(Get, spell: true);
-        var chaos = attack.Damage[DamageType.Chaos];
-        var (type, minimum, maximum) = chaos.IsZero
-            ? (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage)
-            : (DamageType.Chaos, Stat.SpellMinimumBaseChaosDamage, Stat.SpellMaximumBaseChaosDamage);
-        stats[minimum] = (int)Math.Floor(attack.Damage[type].Min);
-        stats[maximum] = (int)Math.Floor(attack.Damage[type].Max);
+        stats[Stat.SecondaryMinimumBaseFireDamage] = (int)Math.Floor(attack.Damage[DamageType.Fire].Min);
+        stats[Stat.SecondaryMaximumBaseFireDamage] = (int)Math.Floor(attack.Damage[DamageType.Fire].Max);
+        if (attack.Damage[DamageType.Chaos] is { IsZero: false } chaos)
+        {
+            stats[Stat.SpellMinimumBaseChaosDamage] = (int)Math.Floor(chaos.Min);
+            stats[Stat.SpellMaximumBaseChaosDamage] = (int)Math.Floor(chaos.Max);
+        }
         foreach (var (key, value) in own) stats[key] = value;
         return [.. stats.Select(s => (s.Key, s.Value))];
     }
@@ -388,13 +389,20 @@ public static partial class Game
         if (contacts.Pending.Count == 0) return;
         EssenceInsectContact[] pending = [.. contacts.Pending];
         contacts.Pending.Clear();
-        foreach (var contact in pending)
-            try { await ExplodeEssenceInsect(player, contact.Id, contact.Monster, contact.Attack, contact.Action); }
-            finally
-            {
-                if (!contact.Monster.Dead && contact.Monster.ActionGeneration == contact.Action
-                    && double.IsPositiveInfinity(contact.Monster.BusyUntil)) contact.Monster.BusyUntil = AreaTime(player);
-            }
+        double now = AreaTime(player); // this area's clock: the runner can be elsewhere after an await
+        try
+        {
+            foreach (var contact in pending)
+                await ExplodeEssenceInsect(player, contact.Id, contact.Monster, contact.Attack, contact.Action);
+        }
+        finally
+        {
+            // A death or a departure during an earlier burst retires the later ones' actions: free them whatever their
+            // generation, or they are never due again.
+            foreach (var contact in pending)
+                if (!contact.Monster.Dead && !contact.Monster.ScriptHeld && double.IsPositiveInfinity(contact.Monster.BusyUntil)
+                    && !contacts.Pending.Exists(p => p.Monster == contact.Monster)) contact.Monster.BusyUntil = now;
+        }
     }
 
     // A volatile that reached nobody bursts where it is. Kept until it is dead: a frozen one bursts after the thaw.
