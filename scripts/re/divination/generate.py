@@ -92,6 +92,7 @@ def equipment_rewards(db, world, base_sql):
     sql.append('CREATE TABLE divination_reward_implicit_mods (card_id TEXT NOT NULL REFERENCES divination_card_rewards(card_id), mod_id TEXT NOT NULL, PRIMARY KEY (card_id, mod_id)) STRICT;')
     def q(v):return str(v) if isinstance(v,int) else "'"+str(v).replace("'","''")+"'"
     unique_weights=dict(world.execute('SELECT name,weight FROM unique_weights'))
+    retired=RETIRED_MEMBERS|{item for item, in world.execute('SELECT item_id FROM retired_items')}
     def general(u):return not u['encounter_only'] and not u['name'].startswith('Replica ') and u['name'] not in SOURCE_RESTRICTED
     league_names=LEAGUE_SPECIFIC
     classes=dict(db.execute('SELECT _row,Id FROM ItemClasses'));tags=dict(db.execute('SELECT _row,Id FROM Tags'))
@@ -109,7 +110,7 @@ def equipment_rewards(db, world, base_sql):
         if exact:return exact if unique else [b for b in exact if b['DropLevel']>0 and 'Royale' not in b['Id']]
         if norm.startswith('Experimented'):
             return [b for b in bases if 'experimental_base' in b['Tags'] and (norm=='Experimented Item' or b['Class'] in jewellery)]
-        if norm=='Talisman':return [b for b in bases if re.fullmatch(r'Metadata/Items/Amulets/Talismans/Talisman[A-Z]\w*',b['Id']) and b['Id'] not in RETIRED_MEMBERS]
+        if norm=='Talisman':return [b for b in bases if re.fullmatch(r'Metadata/Items/Amulets/Talismans/Talisman[A-Z]\w*',b['Id']) and b['Id'] not in retired]
         if norm=='Jewel' and not unique:return [b for b in bases if b['Name'] in plain_jewels and 'Royale' not in b['Id']]
         accept={'Item':weapons|armour|jewellery|{'Quiver','Jewel','AbyssJewel'},'Weapon':weapons,
             'One-Hand Weapon':weapons-{'Two Hand Sword','Two Hand Axe','Two Hand Mace','Staff','Warstaff','Bow'},
@@ -268,8 +269,8 @@ def equipment_rewards(db, world, base_sql):
             members=[m for m in members if m[0] not in ('unique','base') or 'Flask' not in (byid.get(m[1]) if m[0]=='base' else byid.get(m[2]))['Class']]
             supported=bool(members)
         # What 3.29 cannot give, and encounter-only uniques the card's page does not list.
-        skip=RETIRED_MEMBERS|NOT_ON_CARD.get(r['card_name'],set())
-        members=[m for m in members if m[1] not in skip and m[2] not in RETIRED_MEMBERS]
+        skip=retired|NOT_ON_CARD.get(r['card_name'],set())
+        members=[m for m in members if m[1] not in skip and m[2] not in retired]
         supported=supported and bool(members)
         if supported:
             sql.append('UPDATE divination_card_rewards SET enabled=1, reward_kind='+q(r['reward_kind'])+', corrupted='+str(r['corrupted'])+", source='3.29.3d descriptions with typed constraints and explicit pool members', notes='Typed advertised constraints and explicit pool members. Local selection weights with official exchange probabilities unrecovered.' WHERE card_id="+q(r['card_id'])+';')

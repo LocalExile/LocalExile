@@ -1061,39 +1061,19 @@ RING_IMPLICITS = {
     'SynthesisImplicitWeaponElementalDamage5',
 }
 
-# Client rows 3.29 cannot give: retired Quivers, Wands, Belt and Talismans, and cards out of the game.
+# Members 3.29 cannot give besides world.db's retired_items: cards out of the game, whose sets can still be exchanged, and
+# the two Talismans that come only from Eyes of the Greatwolf and Night's Hold.
 RETIRED_MEMBERS = {
     'Metadata/Items/Amulets/Talismans/TalismanBlackMaw', 'Metadata/Items/Amulets/Talismans/TalismanGreatwolf',
-    'Metadata/Items/Belts/BeltE2', 'Metadata/Items/DivinationCards/DivinationCardBirthOfTheThree',
+    'Metadata/Items/DivinationCards/DivinationCardBirthOfTheThree',
     'Metadata/Items/DivinationCards/DivinationCardBlessingOfGod',
     'Metadata/Items/DivinationCards/DivinationCardLuckOfTheVaal',
     'Metadata/Items/DivinationCards/DivinationCardTheDevastator',
-    'Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal', 'Metadata/Items/Quivers/Quiver1',
-    'Metadata/Items/Quivers/Quiver10', 'Metadata/Items/Quivers/Quiver11', 'Metadata/Items/Quivers/Quiver12',
-    'Metadata/Items/Quivers/Quiver13', 'Metadata/Items/Quivers/Quiver2', 'Metadata/Items/Quivers/Quiver3',
-    'Metadata/Items/Quivers/Quiver4', 'Metadata/Items/Quivers/Quiver5', 'Metadata/Items/Quivers/Quiver6',
-    'Metadata/Items/Quivers/Quiver7', 'Metadata/Items/Quivers/Quiver8', 'Metadata/Items/Quivers/Quiver9',
-    'Metadata/Items/Weapons/OneHandWeapons/Wands/Wand13', 'Metadata/Items/Weapons/OneHandWeapons/Wands/Wand3',
-    'Metadata/Items/Weapons/OneHandWeapons/Wands/Wand8',
+    'Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal',
 }
 
 # Members the label rules would add and the card page (poewiki "Usage in recipes") does not list.
 NOT_ON_CARD = {
-    'Auspicious Ambitions': {
-        'Metadata/Items/Armours/Shields/ShieldDexE1', 'Metadata/Items/Armours/Shields/ShieldIntE1',
-        'Metadata/Items/Armours/Shields/ShieldStrE1', 'Metadata/Items/Weapons/OneHandWeapons/Claws/ClawE1',
-        'Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerE1',
-        'Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerE1',
-        'Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeE1',
-        'Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceE1',
-        'Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordE1',
-        'Metadata/Items/Weapons/OneHandWeapons/Wands/WandE1', 'Metadata/Items/Weapons/TwoHandWeapons/Bows/BowE1',
-        'Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffE1',
-        'Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffE1',
-        'Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeE1',
-        'Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceE1',
-        'Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordE1',
-    },
     "Azyran's Reward": {
         'Bound By Destiny', 'Dissolution of the Flesh', "Emperor's Mastery", 'Sublime Vision', 'The Light of Meaning',
         'The Perandus Pact',
@@ -1169,6 +1149,6 @@ NOT_ON_CARD = {
         'The Retch',
     },
     'Three Voices': {
-        'Metadata/Items/Currency/CurrencyCorruptMonolith', 'Metadata/Items/Currency/CurrencyEssenceFaridun1',
+        'Metadata/Items/Currency/CurrencyCorruptMonolith',
     },
 }

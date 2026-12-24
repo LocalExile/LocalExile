@@ -46,11 +46,7 @@ UPDATE drop_item_weights SET enabled = 0 WHERE enabled = 1 AND category = 'card'
     'Metadata/Items/DivinationCards/DivinationCardLuckOfTheVaal', 'Metadata/Items/DivinationCards/DivinationCardTheDevastator',
     'Metadata/Items/DivinationCards/DivinationCardTreasuresOfTheVaal');
 
--- 2. Currency. Cartographer's Chisel, Orb of Horizons, Engineer's Orb and Harbinger's Orb: 3.28.0.
-UPDATE drop_currency_weights SET enabled = 0 WHERE enabled = 1 AND currency_id IN (
-    'Metadata/Items/Currency/CurrencyMapQuality');
-UPDATE drop_reward_pools SET enabled = 0 WHERE enabled = 1 AND pool_id IN ('ritual_favour_currency', 'ruthless_currency_weights') AND entry_id IN (
-    'Metadata/Items/Currency/CurrencyMapQuality');
+-- 2. Currency. Cartographer's Chisel and Orb of Horizons: 3.28.0.
 UPDATE drop_reward_pools SET enabled = 0 WHERE enabled = 1 AND pool_id = 'mercenary_rucksack' AND entry_id IN (
     'MapQuality');
 DELETE FROM heist_curio_rewards WHERE name IN ('Cartographer''s Chisel', 'Orb of Horizons');
@@ -73,6 +69,9 @@ UPDATE drop_currency_sources SET enabled = 0 WHERE enabled = 1 AND source_kind =
     'Metadata/Items/Currency/CurrencyAfflictionOrbFossils', 'Metadata/Items/Currency/CurrencyAfflictionOrbIncubators',
     'Metadata/Items/Currency/CurrencyAfflictionOrbLabyrinth', 'Metadata/Items/Currency/CurrencyAfflictionOrbMetamorphosis',
     'Metadata/Items/Currency/CurrencyAfflictionOrbPerandus', 'Metadata/Items/Currency/CurrencyAfflictionOrbTalismans');
+-- Essence of Desolation: 3.28.0l.
+UPDATE drop_currency_sources SET enabled = 0 WHERE enabled = 1 AND source_kind = 'league' AND source_id = 'Essence' AND currency_id IN (
+    'Metadata/Items/Currency/CurrencyEssenceFaridun1');
 -- Oil Extractor: 3.25.0.
 UPDATE drop_currency_sources SET enabled = 0 WHERE enabled = 1 AND source_kind = 'league' AND source_id = 'Blight' AND currency_id IN (
     'Metadata/Items/Currency/CurrencyExtractOil');
@@ -193,8 +192,8 @@ UPDATE unique_item_variants SET weight = 0 WHERE name = 'Shroud of the Lightless
 
 -- 6. Divination card rewards: members that are not on the card's outcome list and that 3.29 cannot give.
 -- The random-reward cards were generated before the unique audits made these names encounter-only.
--- 434 encounter-only uniques of the cards that give a random unique or influenced item.
--- Squirming Terror stays where the card page lists it.
+-- One rule for the cards that give a random unique or influenced item: 434 of the 583 members this section
+-- removes. Squirming Terror stays where the card page lists it.
 DELETE FROM divination_reward_members WHERE member_kind = 'unique' AND member_id <> 'Squirming Terror' AND card_id IN (
     'Metadata/Items/DivinationCards/DivinationCardArroganceOfTheVaal', 'Metadata/Items/DivinationCards/DivinationCardAtzirisArsenal',
     'Metadata/Items/DivinationCards/DivinationCardBlindVenture', 'Metadata/Items/DivinationCards/DivinationCardCostlyCurio',
@@ -292,9 +291,6 @@ DELETE FROM divination_reward_members WHERE card_id = 'Metadata/Items/Divination
 -- The Leviathan.
 DELETE FROM divination_reward_members WHERE card_id = 'Metadata/Items/DivinationCards/DivinationCardTheLeviathan' AND member_kind = 'unique' AND member_id IN (
     'Grace of the Goddess');
--- The Master Artisan.
-DELETE FROM divination_reward_members WHERE card_id = 'Metadata/Items/DivinationCards/DivinationCardTheMasterArtisan' AND member_kind = 'base' AND member_id IN (
-    'Metadata/Items/Currency/CurrencyMapQuality');
 -- The Mercenary.
 DELETE FROM divination_reward_members WHERE card_id = 'Metadata/Items/DivinationCards/DivinationCardTheMercenary' AND member_kind = 'unique' AND member_id IN (
     'Demigod''s Beacon');
@@ -324,3 +320,86 @@ DELETE FROM loot_constants WHERE key IN (
     'legion.harbinger.weight.upgrademaptier', 'legion.harbinger.weight.upgrademaptiershard',
     'legion.harbinger.weight.upgradetorareandsetsockets', 'legion.harbinger.weight.upgradetorareandsetsocketsshard',
     'ritual.favour.unit_price.currencymapquality');
+
+-- 8. Items the client still holds and nothing gives any more. Pools that a module picks from the client's item ids skip
+-- them (ItemDrops.IsRetired), and so does the divination card generator.
+INSERT OR IGNORE INTO retired_items (item_id, reason) VALUES
+    ('Metadata/Items/Weapons/OneHandWeapons/Wands/Wand3', 'Carved, Engraved and Imbued Wand: 3.27.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/Wands/Wand8', 'Carved, Engraved and Imbued Wand: 3.27.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/Wands/Wand13', 'Carved, Engraved and Imbued Wand: 3.27.0'),
+    ('Metadata/Items/Quivers/Quiver1', 'Replaced by the current Quivers: 1.2.0'),
+    ('Metadata/Items/Quivers/Quiver2', 'Replaced by the current Quivers: 1.2.0'),
+    ('Metadata/Items/Quivers/Quiver3', 'Replaced by the current Quivers: 1.2.0'),
+    ('Metadata/Items/Quivers/Quiver4', 'Replaced by the current Quivers: 1.2.0'),
+    ('Metadata/Items/Quivers/Quiver5', 'Replaced by the current Quivers: 1.2.0'),
+    ('Metadata/Items/Quivers/Quiver6', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver7', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver8', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver9', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver10', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver11', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver12', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Quivers/Quiver13', 'Replaced by the current Quivers: 3.17.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/Claws/ClawE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/OneHandWeapons/Wands/WandE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/TwoHandWeapons/Bows/BowE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Armours/Shields/ShieldDexE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Armours/Shields/ShieldIntE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Armours/Shields/ShieldStrE1', 'First experimented bases of Heist: 3.23.0'),
+    ('Metadata/Items/Belts/BeltE2', 'Mechalarm Belt: 3.24.0'),
+    ('Metadata/Items/MapFragments/CurrencyProphecyFragment1', 'Pale Council key: 3.17.0'),
+    ('Metadata/Items/MapFragments/CurrencyProphecyFragment2', 'Pale Council key: 3.17.0'),
+    ('Metadata/Items/MapFragments/CurrencyProphecyFragment3', 'Pale Council key: 3.17.0'),
+    ('Metadata/Items/MapFragments/CurrencyProphecyFragment4', 'Pale Council key: 3.17.0'),
+    ('Metadata/Items/Gems/SkillGemVaalPortal', 'Vaal Breach: 3.28.0'),
+    ('Metadata/Items/Currency/AncestralOmenOnCriticalLifeRecoupLife', 'Trial of the Ancestors only: 3.23.0'),
+    ('Metadata/Items/Currency/AncestralOmenOnDeathGemsGainExperience', 'Trial of the Ancestors only: 3.23.0'),
+    ('Metadata/Items/Currency/AncestralOmenOnDeathNearbyEnemiesMoreDamage', 'Trial of the Ancestors only: 3.23.0'),
+    ('Metadata/Items/Currency/AncestralOmenOnLevelingUpSpawnAccelerationShrine', 'Trial of the Ancestors only: 3.23.0'),
+    ('Metadata/Items/Currency/RunegraftOffhandInvert', 'Runegraft of the Gauche: never released'),
+    ('Metadata/Items/Currency/CurrencyEssenceFaridun1', 'Essence of Desolation: 3.28.0l'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_1', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_10', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_11', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_12', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_2', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_3', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_4', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_5', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_6', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_7', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_8', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman1_9', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_1', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_2', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_3', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_4', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_5', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_6_1', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_6_2', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_6_3', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_6_4', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_6_5', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_6_6', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_7', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman2_8', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_1', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_2', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_3', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_4', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_5', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_6_1', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_6_2', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_6_3', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman3_7', 'Replaced by the current Talismans: 3.29.0'),
+    ('Metadata/Items/Amulets/Talismans/Talisman4', 'Replaced by the current Talismans: 3.29.0');

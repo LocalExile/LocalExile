@@ -303,52 +303,9 @@ public sealed class ItemDrops
     static readonly string[] NotDropped = ["Royale", "Demigod", "Talisman", "Breach", "Synthesis", "Fishing", "Test", "Unarmed", "Atlas",
         "Expedition", "Heist", "Relic", "Basilisk", "Crusader", "Eyrie", "Elder", "Shaper", "Necropolis", "Sanctum", "Ultimatum", "Legion"];
 
-    // Items the client still holds without any marker, but that no 3.29 source gives (poewiki version histories).
-    static readonly HashSet<string> Retired = new(StringComparer.Ordinal)
-    {
-        // Carved, Engraved and Imbued Wand (3.27).
-        "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand3",
-        "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand8",
-        "Metadata/Items/Weapons/OneHandWeapons/Wands/Wand13",
-        // The quivers replaced by QuiverNew1..13.
-        "Metadata/Items/Quivers/Quiver1", "Metadata/Items/Quivers/Quiver2", "Metadata/Items/Quivers/Quiver3",
-        "Metadata/Items/Quivers/Quiver4", "Metadata/Items/Quivers/Quiver5", "Metadata/Items/Quivers/Quiver6",
-        "Metadata/Items/Quivers/Quiver7", "Metadata/Items/Quivers/Quiver8", "Metadata/Items/Quivers/Quiver9",
-        "Metadata/Items/Quivers/Quiver10", "Metadata/Items/Quivers/Quiver11", "Metadata/Items/Quivers/Quiver12",
-        "Metadata/Items/Quivers/Quiver13",
-        // The first tier of Heist's experimented weapons and shields (3.23) and the Mechalarm Belt (3.24).
-        "Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeE1", "Metadata/Items/Weapons/OneHandWeapons/Claws/ClawE1",
-        "Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerE1", "Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerE1",
-        "Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceE1", "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordE1",
-        "Metadata/Items/Weapons/OneHandWeapons/Wands/WandE1", "Metadata/Items/Weapons/TwoHandWeapons/Bows/BowE1",
-        "Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffE1", "Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffE1",
-        "Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeE1", "Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceE1",
-        "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordE1",
-        "Metadata/Items/Armours/Shields/ShieldDexE1", "Metadata/Items/Armours/Shields/ShieldIntE1",
-        "Metadata/Items/Armours/Shields/ShieldStrE1", "Metadata/Items/Belts/BeltE2",
-        // Eber's, Yriel's, Inya's and Volkuur's Key (Pale Council, 3.17).
-        "Metadata/Items/MapFragments/CurrencyProphecyFragment1", "Metadata/Items/MapFragments/CurrencyProphecyFragment2",
-        "Metadata/Items/MapFragments/CurrencyProphecyFragment3", "Metadata/Items/MapFragments/CurrencyProphecyFragment4",
-        // Vaal Breach (3.28).
-        "Metadata/Items/Gems/SkillGemVaalPortal",
-        // Omens of Resurgence, Bequeathal, Revenge and Acceleration (Ancestor only).
-        "Metadata/Items/Currency/AncestralOmenOnCriticalLifeRecoupLife",
-        "Metadata/Items/Currency/AncestralOmenOnDeathGemsGainExperience",
-        "Metadata/Items/Currency/AncestralOmenOnDeathNearbyEnemiesMoreDamage",
-        "Metadata/Items/Currency/AncestralOmenOnLevelingUpSpawnAccelerationShrine",
-        // Runegraft of the Gauche (never released).
-        "Metadata/Items/Currency/RunegraftOffhandInvert",
-        // Essence of Desolation (Mirage only, off since 3.28.0l).
-        "Metadata/Items/Currency/CurrencyEssenceFaridun1",
-    };
-
-    // The numbered bases (Talisman1_1 .. Talisman4) are the ones the 3.29 Talisman revamp replaced.
-    const string TalismanPrefix = "Metadata/Items/Amulets/Talismans/Talisman";
-
-    /// <summary>Whether an item left the game before 3.29 while its client row stayed. For pools a module picks from the
-    /// catalog by id; pools in <c>world.db</c> are governed by their own rows.</summary>
-    public static bool IsRetired(string id) => Retired.Contains(id)
-        || id.StartsWith(TalismanPrefix, StringComparison.Ordinal) && id.Length > TalismanPrefix.Length && char.IsDigit(id[TalismanPrefix.Length]);
+    /// <summary>Whether <c>world.db</c>'s <c>retired_items</c> names the item: the client keeps its row, but nothing gives it any
+    /// more. For pools a module picks from the catalog by id; the drop tables are governed by their own rows.</summary>
+    public static bool IsRetired(string id) => DropDataProvider.Default.Current.RetiredItemsOrEmpty.Contains(id);
 
     /// <summary>Whether a base can be in the general drop table: not retired, not tagged not_for_sale (except Atlas bases,
     /// 3.25+ top-tier endgame armours, Maraketh weapons, basic jewels, and endgame recovery flasks whose not_for_sale tag only
@@ -647,6 +604,7 @@ public sealed class ItemDrops
                 _ => !Known(r.EntryId),
             }).Select(r => r.PoolId + "/" + r.EntryId));
         Report("unique_drop_levels", data.UniqueDropLevelsOrEmpty.Values.Where(r => !KnownUnique(r.Name)).Select(r => r.Name));
+        Report("retired_items", data.RetiredItemsOrEmpty.Where(id => catalog.Find(id) is null));
         if (_uniqueWeightProvider.HasTable)
             Report("unique_weights", _uniqueWeightProvider.Names.Where(n => !KnownUnique(n)));
     }
