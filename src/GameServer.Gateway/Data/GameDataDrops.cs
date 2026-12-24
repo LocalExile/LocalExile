@@ -232,7 +232,8 @@ public sealed class DropDataProvider
         Volatile.Write(ref _snapshot, new Snapshot(weights, sources, bosses, items, areas, cards, itemWeights,
             bossPools, rewardPools, uniqueDropLevels, lootConstants, data.RetiredItems.ToHashSet(StringComparer.Ordinal)));
         Volatile.Write(ref _hasTable, weights.Count + sources.Count + bosses.Count + items.Count + areas.Count + cards.Count
-            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count + lootConstants.Count > 0 ? 1 : 0);
+            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count + lootConstants.Count
+            + data.RetiredItems.Count > 0 ? 1 : 0);
         Interlocked.Increment(ref _dataRevision);
     }
 
