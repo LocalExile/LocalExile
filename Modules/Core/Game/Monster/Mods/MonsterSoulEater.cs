@@ -23,7 +23,7 @@ public static partial class Game
         public double NextSummonAt;
     }
 
-    sealed record SoulEaterSummon(uint ParentId, SpawnedMonster Parent);
+    sealed record SoulEaterSummon(uint ParentId, SpawnedMonster Parent, double At);
 
     static readonly RuleTable<SpawnedMonster, MonsterSoulEaterState> MonsterSoulEaters = new();
     static readonly RuleTable<SpawnedMonster, object> SoulsGiven = new();
@@ -33,6 +33,10 @@ public static partial class Game
 
     static bool IsMonsterSoulEater(SpawnedMonster m, ushort mod) =>
         m.Hostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
+
+    // Read when the step asks for a phantasm and again when the runner brings it: the carrier may have changed between.
+    static bool SoulEaterMaySummon(SpawnedMonster m) =>
+        m is { Aggro: true, Asleep: false, EntranceGrace: false, WorldHidden: false };
 
     // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
     // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. Each death gives
@@ -79,9 +83,9 @@ public static partial class Game
                 state.Aura = true;
             }
             ApplyMonsterSoulsLocked(area, id, m, state, now);
-            if (!m.Aggro || m.Asleep || m.EntranceGrace || m.WorldHidden || now < state.NextSummonAt) continue;
+            if (!SoulEaterMaySummon(m) || now < state.NextSummonAt) continue;
             state.NextSummonAt = now + SkillsFor(players[0]).CooldownMs(SoulEaterPhantasmEffect, 1) / 1000d;
-            SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, m));
+            SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, m, now));
         }
     }
 
@@ -130,9 +134,13 @@ public static partial class Game
             DiesWithParent = true,
             DiesWhenParentDeleted = true,
         };
-        foreach (var (parentId, parent) in due)
+        double now = AreaTime(player);
+        foreach (var (parentId, parent, asked) in due)
         {
-            bool Current() => ReferenceEquals(player.Area, area) && MonsterSummonerCurrentLocked(player, parentId, parent);
+            // A request no runner served before the area's next step (the runner was leaving) is dropped.
+            if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
+            bool Current() => ReferenceEquals(player.Area, area) && SoulEaterMaySummon(parent)
+                && MonsterSummonerCurrentLocked(player, parentId, parent);
             if (!Current()) continue;
             var at = parent.Walk.Position(AreaTime(player));
             await SpawnMonster(player, variety, parent.Level, MonsterRarity.Normal, at.X, at.Y, alone: true, unrisen: false,
