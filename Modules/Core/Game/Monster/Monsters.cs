@@ -618,6 +618,7 @@ public static partial class Game
             : SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 friendly: !saved.Hostile, log: false, damagedLife: saved.Life, mods: saved.Mods,
                 unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
+                savedConversion: saved.LifeConvertedToShield,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 nonBlocking: mapAgony || IsValdoRuinGhost(saved.Variety),
                 owned: mapAgony || IsValdoRuinGhost(saved.Variety) || saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
@@ -1095,7 +1096,9 @@ public static partial class Game
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         bool dropsAreaCard = false, float visualScale = 1, MonsterModSet? spawnAffixes = null, uint presetId = 0, bool animationSeedFromId = false,
         Action<uint, SpawnedMonster>? onAdmission = null, bool planned = false, Func<Action, bool>? admit = null,
-        HiddenMonsterBatch? hidden = null)
+        HiddenMonsterBatch? hidden = null,
+        // A saved monster's SavedMonster.LifeConvertedToShield; null on a new spawn, which reads monster_es_enabled.
+        bool? savedConversion = null)
     {
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
@@ -1181,8 +1184,8 @@ public static partial class Game
             };
         }
         uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
-        bool shieldConversion = !friendly && MonsterEsEnabled
-            && mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
+        bool shieldConversion = !friendly && (savedConversion ?? MonsterEsEnabled)
+            &&mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
         if (shieldConversion)
         {
             life = mods.Effects.LifeAfterConversion(life);
