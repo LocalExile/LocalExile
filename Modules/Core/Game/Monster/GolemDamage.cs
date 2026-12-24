@@ -1242,7 +1242,7 @@ public static partial class Game
         if (blocked && !partialBlock)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);
-            if (unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+            if (attack.CannotStun || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
