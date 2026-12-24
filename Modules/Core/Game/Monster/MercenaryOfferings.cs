@@ -1,8 +1,11 @@
 public static partial class Game
 {
     internal const int MercenaryBoneOffering = 3300, MercenaryFleshOffering = 3290;
-    // Bosses' own: Fairgraves' and the side area bosses' Flesh Offering, the map necromancer's Spirit Offering.
-    const int FairgravesFleshOffering = 3293, SideAreaFleshOffering = 3294, NecromancerSpiritOffering = 5891;
+    // The other Offering grants a monster variety holds (GrantedEffects). Flesh: Fairgraves, the side area bosses,
+    // Congealed Blood, Fleshrend. Spirit: the map necromancer, Echo of Doedre, the Gemling Corpsemage. Bone: Pallias.
+    const int FairgravesFleshOffering = 3293, SideAreaFleshOffering = 3294, BloodElementalFleshOffering = 3295,
+        FleshrendFleshOffering = 3296, PerandusBoneOffering = 3305,
+        NecromancerSpiritOffering = 5891, ProphecySpiritOffering = 5892, GemlingSpiritOffering = 5893;
     const string MercenaryOfferingStatKey = "mercenary_offering";
 
     sealed record MercenaryOffering(SpawnedMonster Caster, ushort BuffRow, double Until, IReadOnlyDictionary<uint, int> Stats)
@@ -12,11 +15,19 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, Dictionary<uint, MercenaryOffering>> MercenaryOfferings = new();
 
-    internal static bool IsNonPlayerOffering(int? effect) => effect is MercenaryBoneOffering or MercenaryFleshOffering
-        or FairgravesFleshOffering or SideAreaFleshOffering or NecromancerSpiritOffering;
+    static bool IsBoneOffering(int? effect) => effect is MercenaryBoneOffering or PerandusBoneOffering;
+
+    static bool IsFleshOffering(int? effect) => effect is MercenaryFleshOffering or FairgravesFleshOffering
+        or SideAreaFleshOffering or BloodElementalFleshOffering or FleshrendFleshOffering;
+
+    static bool IsSpiritOffering(int? effect) =>
+        effect is NecromancerSpiritOffering or ProphecySpiritOffering or GemlingSpiritOffering;
+
+    internal static bool IsNonPlayerOffering(int? effect) =>
+        IsBoneOffering(effect) || IsFleshOffering(effect) || IsSpiritOffering(effect);
 
     internal static ushort NonPlayerOfferingBuffRow(int effect) =>
-        effect switch { MercenaryBoneOffering => 296, NecromancerSpiritOffering => 663, _ => 295 };
+        IsBoneOffering(effect) ? (ushort)296 : IsSpiritOffering(effect) ? (ushort)663 : (ushort)295;
 
     internal static bool MercenaryOfferingCorpse(SpawnedMonster corpse) =>
         corpse.Dead && corpse.Life == 0 && corpse.Hostile && corpse.OwnerId is null && !corpse.CorpseConsumed
@@ -39,7 +50,7 @@ public static partial class Game
         int Get(uint key) => use.Stats.GetValueOrDefault(key);
         int durationMs = Get(Stat.BaseSkillEffectDuration) + (count - 1) * Get(Stat.OfferingSkillEffectDurationPerCorpse);
         var effects = caster.Effects;
-        bool bone = effect == MercenaryBoneOffering, spirit = effect == NecromancerSpiritOffering;
+        bool bone = IsBoneOffering(effect), spirit = IsSpiritOffering(effect);
         int Own(uint boneStat, uint fleshStat, uint spiritStat) =>
             effects[spirit ? spiritStat : bone ? boneStat : fleshStat];
         double seconds = SkillDurationModifiers.Seconds(durationMs,
