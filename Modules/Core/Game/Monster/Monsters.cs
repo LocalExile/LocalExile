@@ -1181,7 +1181,9 @@ public static partial class Game
             };
         }
         uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
-        if (!friendly && MonsterEsEnabled)
+        bool shieldConversion = !friendly && MonsterEsEnabled
+            && mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
+        if (shieldConversion)
         {
             life = mods.Effects.LifeAfterConversion(life);
             if (lifeWithoutParty is uint solo) lifeWithoutParty = mods.Effects.LifeAfterConversion(solo);
@@ -1494,7 +1496,8 @@ public static partial class Game
         // and variety mods (Kosis: ES 50% type + 15% life as ES; Omniphobia rows 8442/8444: ES 500% type).
         bool nativeShield = owned is null || (!friendly && ownedMaximumEnergyShield == 0);
         uint maximumEnergyShieldValue = nativeShield
-            ? friendly ? 0 : ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects)
+            ? friendly ? 0 : ComputeMonsterMaxEnergyShield(variety, level, baseLife, life, mods.Effects,
+                shieldConversion && ownedMaximumLife is null)
             : NativeEnergyShield(ownedMaximumEnergyShield);
         uint energyShieldValue = maximumEnergyShieldValue == 0 ? 0
             : nativeShield ? InitialMonsterEnergyShield(mods.Effects, maximumEnergyShieldValue)
@@ -1654,6 +1657,7 @@ public static partial class Game
                 PackId = packId,
                 DropsAreaCard = dropsAreaCard,
                 MaxLifeWithoutParty = lifeWithoutParty,
+                LifeConvertedToShield = shieldConversion && ownedMaximumLife is null,
                 SpawnAnchor = (x, y),
                 PresentationChanged = MonsterPresentationNotifier(player.Frames, id),
                 Asleep = asleep,
@@ -2035,11 +2039,12 @@ public static partial class Game
         uint oldMaxLife = body.MaxLife;
         uint oldLife = body.Life;
         uint newMaxLife = UnionOfSoulsMaximum(mods.Effects, baseLife, body.Level, 0);
-        if (MonsterEsEnabled) newMaxLife = mods.Effects.LifeAfterConversion(newMaxLife);
+        bool shieldConversion = MonsterEsEnabled && mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
+        if (shieldConversion) newMaxLife = mods.Effects.LifeAfterConversion(newMaxLife);
         uint newLife = oldMaxLife > 0 && oldLife < oldMaxLife
             ? Math.Max(1u, (uint)Math.Min(newMaxLife, Math.Round((double)oldLife * newMaxLife / oldMaxLife)))
             : newMaxLife;
-        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects);
+        uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects, shieldConversion);
         uint initialEs = maxEs > 0 ? InitialMonsterEnergyShield(mods.Effects, maxEs) : 0;
         double walkSpeed = mods.Effects.MovementSpeed(variety.MovementSpeed)
             * MonsterSpeedRoll.Factor(body.SpeedRoll) * body.Movement.SpeedFactor;
@@ -2051,6 +2056,7 @@ public static partial class Game
             body.Mods = mods;
             body.RebuildStats();
             body.MaxLife = newMaxLife;
+            body.LifeConvertedToShield = shieldConversion;
             body.Life = newLife;
             body.Walk.SetSpeed(walkSpeed, now);
             IReadOnlyList<int>? ownedEffects = kit is { Count: > 0 } ? [.. kit.Select(k => k.Effect)] : null;

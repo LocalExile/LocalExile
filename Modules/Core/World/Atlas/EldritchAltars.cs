@@ -992,7 +992,8 @@ public static class EldritchAltars
         {
             if (m.Dead || m.Life == 0) return;
             long baseLife = m.Variety is { } variety ? global::Game.Monsters.BaseLife(variety, m.Level) ?? (long)m.MaxLife : m.MaxLife;
-            uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects);
+            uint maximum = global::Game.ComputeMonsterMaxEnergyShield(m.Variety, m.Level, baseLife, m.MaxLife, effects,
+                m.LifeConvertedToShield);
             global::Game.SyncMonsterMaxEnergyShieldLocked(area, id, m, maximum);
         });
     }

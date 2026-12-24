@@ -138,9 +138,9 @@ public static class HitReaction
     {
         double basis = m.MaxLifeWithoutParty ?? m.MaxLife;
         // stun_threshold_based_on_energy_shield_instead_of_life, without the party's share as with life.
-        if (m.Effects[Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife] != 0
+        if (m.LifeConvertedToShield && m.Effects[Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife] != 0
             && Game.MonsterEnergyShieldOf(m).Max is > 0 and var shield)
-            basis = m.MaxLifeWithoutParty is uint solo && m.MaxLife > 0 ? (double)shield * solo / m.MaxLife : shield;
+            basis = Game.SoloMonsterShield(m, shield);
         return basis * Math.Max(.01, 1 + m.Effects.StunThresholdPlusPct / 100d);
     }
 

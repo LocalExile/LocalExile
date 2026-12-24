@@ -653,8 +653,10 @@ public sealed class MonsterElementalAilments
     static readonly string[] ChillShockEffectInputs = ["damage", "threshold", "modifiers", "cap", "minimum"];
     static readonly string[] FreezeDurationInputs = ["damage", "as_though", "multiplier", "threshold"];
 
-    /// <summary>When positive, chill effect and freeze duration read this instead of the hit's ailment threshold.</summary>
-    public double ColdThreshold { get; set; }
+    /// <summary>When positive, chill effect and freeze duration read the hit's ailment threshold times this.</summary>
+    public double ColdThresholdScale { get; set; }
+
+    double ColdThreshold(double threshold) => ColdThresholdScale > 0 ? threshold * ColdThresholdScale : threshold;
 
     /// <summary>Chill and shock effect: floor(50 × (damage / threshold)^0.4 × effect modifiers), up to the cap, and none
     /// below 5% (the modifiers count before both limits). A <paramref name="minimum"/> ("Shocks from your Hits always
@@ -953,7 +955,7 @@ public sealed class MonsterElementalAilments
                 + target.AvoidChillValue + target.AvoidAllElementalStatusValue), 100, random))
         {
             double chilling = damage[DamageType.Cold].Min;
-            int magnitude = Effectiveness(chilling, ColdThreshold > 0 ? ColdThreshold : threshold,
+            int magnitude = Effectiveness(chilling, ColdThreshold(threshold),
                 EffectModifierPlain(Kind.Chill, target), 30, 0);
             if (magnitude > 0)
             {
@@ -969,7 +971,7 @@ public sealed class MonsterElementalAilments
         int freezeChance = (int)Math.Clamp((long)freezeChanceBase + target.ChanceToBeFrozenValue, int.MinValue, int.MaxValue);
         if (freezing > 0 && (guaranteedByCritical || RandomRolls.Chance(freezeChance, 100, random)))
         {
-            double duration = Math.Min(3, 6 * freezing * freezeDamageMultiplier / (ColdThreshold > 0 ? ColdThreshold : threshold));
+            double duration = Math.Min(3, 6 * freezing * freezeDamageMultiplier / ColdThreshold(threshold));
             var freeze = new Effect(Kind.Freeze, now, now + duration, 100) { Spread = freezeSpread };
             if (freeze.Magnitude > 0)
             {
@@ -1053,7 +1055,7 @@ public sealed class MonsterElementalAilments
             if (wasChilled)
                 freezeDamageMultiplier *= Math.Max(0, 1 + attacker(Stat.FreezeChilledEnemiesAsThoughDealtDamagePlusPct) / 100d);
             double asThough = AsThough(Kind.Freeze, attacker);
-            double coldThreshold = ColdThreshold > 0 ? ColdThreshold : threshold;
+            double coldThreshold = ColdThreshold(threshold);
             double duration = Math.Min(3, 6 * freezing * asThough * freezeDamageMultiplier / coldThreshold);
             if (Quantities.HasOverrides)
                 duration = Quantities.OfDouble("freeze_duration_seconds", duration, FreezeDurationInputs,
@@ -1122,7 +1124,7 @@ public sealed class MonsterElementalAilments
             chilling = combined;
         }
         int minimum = Math.Max(attacker(Stat.ChillMinimumSlowPct), attacker(Stat.ChillMinimumSlowPctFromSkill));
-        int magnitude = Effectiveness(chilling * AsThough(Kind.Chill, attacker), ColdThreshold > 0 ? ColdThreshold : threshold,
+        int magnitude = Effectiveness(chilling * AsThough(Kind.Chill, attacker), ColdThreshold(threshold),
             HitEffectModifier(Kind.Chill, attacker, target), ChillCap(attacker), minimum);
         if (magnitude <= 0) { return null; }
         double seconds = ChillBaseSeconds * SkillFactor(attacker, Stat.ActiveSkillChillDurationPlusPctFinal)

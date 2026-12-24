@@ -88,14 +88,14 @@ public static partial class Game
         int stacks = pack.Deaths;
         var effects = monster.Mods.Effects;
         uint maximum = UnionOfSoulsMaximum(effects, member.BaseLife, monster.Level, stacks);
-        if (MonsterEsEnabled) maximum = effects.LifeAfterConversion(maximum);
+        if (monster.LifeConvertedToShield) maximum = effects.LifeAfterConversion(maximum);
         uint previous = monster.MaxLife;
         monster.MaxLife = maximum;
         monster.Life = (uint)Math.Clamp((long)monster.Life + maximum - previous, 1, maximum);
         if (member.PartyLifePct > 0)
         {
             uint solo = UnionOfSoulsMaximum(effects, member.BaseLife, monster.Level, stacks, member.PartyLifePct);
-            monster.MaxLifeWithoutParty = MonsterEsEnabled ? effects.LifeAfterConversion(solo) : solo;
+            monster.MaxLifeWithoutParty = monster.LifeConvertedToShield ? effects.LifeAfterConversion(solo) : solo;
         }
         monster.SetTemporaryStats(UnionOfSoulsKey, new Dictionary<uint, int>
         {

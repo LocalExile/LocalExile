@@ -617,6 +617,8 @@ public static partial class Game
         int before = Math.Max(1, was.MaxLife(100000)), after = effects.MaxLife(100000);
         long flat = (long)effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
         if (flat == 0) return (uint)Math.Clamp((long)baseline * after / before, 1, uint.MaxValue);
+        // A monster that converts life to Energy Shield keeps only its share of flat life too.
+        flat = flat * (100 - Math.Clamp(effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield], 0, 100)) / 100;
         double own = baseline * 100000.0 / before;
         return (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
     }
