@@ -249,15 +249,12 @@ static partial class Game
         }
         return use with
         {
-            Payload = shot with
+            // Also scales the captured source's factors: a hit rebuilt against its target keeps the repeat's "more".
+            Payload = shot.ScaleHitAndAilmentDamage(more) with
             {
                 // The exclusion travels with this volley. A different strike's bolts may hit this enemy.
                 ExcludedTarget = contact.Excluded,
                 AccuracyProfile = hit && shot.AccuracyProfile is { } accuracy ? accuracy with { CannotBeEvaded = true } : shot.AccuracyProfile,
-                Hit = shot.Hit.Scale(more),
-                Ignite = RepeatAilment(shot.Ignite, more),
-                Bleed = RepeatAilment(shot.Bleed, more),
-                Poison = RepeatAilment(shot.Poison, more),
             }
         };
     }

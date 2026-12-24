@@ -70,7 +70,11 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 ## Not applied
 
 - A stun during a running recovery grants on-stun gains but neither restarts nor extends the recovery.
-- Minions and corpse explosions use plain damage and the 0.35 s base, and do not count as "you stun".
+- Minions use plain damage and the 0.35 s base, except Shaper Memory's clone, whose slams use the owner's
+  stun rules.
+- A stun counts as "you stun" only when it names the player as its owner (`StunHit.Owner`). Minion, totem,
+  trap, mine and proxy hits, item-triggered skill hits and corpse spell explosions (`ApplyCorpseExplosion`) name
+  none, except the player's own Detonate Dead of Scavenging; Void Shot, Tentacle Whip, Fiery Impact and glove enchants name the player.
 - A critical strike's cold rule has no exception for attackers whose critical strikes cannot inherently freeze.
 - Only the main hand's local threshold reduction counts, and the off hand's attack speed uses the main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.

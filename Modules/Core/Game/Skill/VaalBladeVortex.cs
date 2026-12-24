@@ -4,6 +4,11 @@ public static partial class Game
 {
     const string VaalBladeVortexEffect = "VaalBladeVortex";
 
+    // Our pursuit tuning, the strongbox daemon's vortex too: the gem data supplies damage radius and hit cadence,
+    // but no pursuit values.
+    internal const double VaalBladeVortexSeekRange = 55;
+    internal const double VaalBladeVortexSeekSpeed = 23;
+
     public sealed partial class ProjectileSession
     {
         internal void ReleaseVaalBladeVortex(SupportedGem source, IReadOnlyDictionary<uint, int> caster,
@@ -54,13 +59,11 @@ public static partial class Game
 
         ProjectileVector SeekVaalBladeVortexTarget(ProjectileVector position, double seconds)
         {
-            // Local pursuit tuning. The gem data supplies damage radius and hit cadence, but no pursuit values.
-            const double seekRange = 55, speed = 23;
             double now = ProjectileWorldTime(Player);
-            double distance = seekRange;
+            double distance = VaalBladeVortexSeekRange;
             uint nearest = 0;
             ProjectileVector next = position;
-            foreach (var (id, monster) in Player.Area.MonstersNear((position.X, position.Y), seekRange))
+            foreach (var (id, monster) in Player.Area.MonstersNear((position.X, position.Y), VaalBladeVortexSeekRange))
             {
                 if (monster is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null,
                     Invulnerable: false, Asleep: false, WorldHidden: false }
@@ -70,7 +73,7 @@ public static partial class Game
                 double length = direction.Length;
                 if (length > distance || length == distance && nearest != 0 && id > nearest
                     || TraceTerrain(position, aim) is not null) continue;
-                var step = length == 0 ? position : position + direction.Unit * Math.Min(length, speed * seconds);
+                var step = length == 0 ? position : position + direction.Unit * Math.Min(length, VaalBladeVortexSeekSpeed * seconds);
                 var cell = ((int)Math.Round(step.X), (int)Math.Round(step.Y));
                 if (!Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || Player.Barrier.Contains(cell)) continue;
                 distance = length;
