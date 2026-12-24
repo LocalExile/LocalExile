@@ -21,6 +21,13 @@ public static partial class Game
     const string InsectKamikazeEffect = "InsectSuicideExplosion";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
+    public const string ToxicVolatile = "Metadata/Monsters/LeagueArchnemesis/ToxicVolatile_";
+    public const string ToxicVolatilesMod = "MonsterModToxicVolatiles";
+    const string ToxicVolatileSummon = "SSMArchnemesisToxicVolatile";
+    const string ToxicVolatileEffect = "ArchnemesisToxicVolatileSuicideExplosion";
+    const string ToxicVolatileGround = "CGEArchnemesisCausticGround";
+    // "They also now explode after 10 seconds at their location" (poewiki, Version 3.18.0c).
+    public const double ToxicVolatileFuseSeconds = 10;
     const int UberVolatileExplosion = 2709;
     const int ValdoVolatileExplosion = 2707;
 
@@ -38,6 +45,7 @@ public static partial class Game
     {
         EssenceExplosiveInsect => EssenceInsectEffect,
         EssenceExplosiveCrawler => EssenceCrawlerEffect,
+        ToxicVolatile => ToxicVolatileEffect,
         "Metadata/Monsters/Spawn/SpawnKamikaze"
             or "Metadata/Monsters/Spawn/SpawnMervielSummonKamikaze"
             or "Metadata/Monsters/Spawn/SpawnMervielSummonKamikazeGauntlet"
@@ -142,6 +150,17 @@ public static partial class Game
             : new EssenceDeathDefinition(bosses[random.Next(bosses.Length)], 1) { MapBossDuplicate = true };
     }
 
+    /// <summary>"Caustic Orb on Death" (Mods <c>MonsterModToxicVolatiles</c>): its daemon casts
+    /// <c>SSMArchnemesisToxicVolatile</c> once, whose stats name the volatile and how many.</summary>
+    static EssenceDeathDefinition? ToxicVolatilesOnDeath(Player player, SpawnedMonster source)
+    {
+        if ((MonsterModRolls?.Mods ?? Items?.Mods)?.ById(ToxicVolatilesMod)?.Hash is not { } hash
+            || !source.Mods.Mods.Any(mod => mod.Hash == hash)) return null;
+        var catalog = SkillsFor(player);
+        return catalog.MonsterSummon(catalog.EffectRow(ToxicVolatileSummon), source.Level) is { } summon
+            ? new(summon.Variety, summon.Count) : null;
+    }
+
     public static bool HasPendingMapBossDuplicate(InstanceState instance) =>
         EssenceDeathQueues.TryGetValue(instance, out var queue) && queue.Pending.Any(s => s.Definition.MapBossDuplicate);
 
@@ -161,6 +180,8 @@ public static partial class Game
         if (source.Effects[Stat.TormentedMutilatorSpawnMonsterOnDeathVariation] is > 0 and var mutilator
             && MutilatorDeathDefinitionFor(mutilator, AreaRng(player)) is { } weapon)
             (definitions ??= []).Add(weapon);
+        if (ToxicVolatilesOnDeath(player, source) is { } toxic)
+            (definitions ??= []).Add(toxic);
         var rewardedMap = !MonsterGivesNoRewards(source) ? MapModsOf(player) : null;
         var map = source.Rarity == MonsterRarity.Rare ? rewardedMap : null;
         int valdoVolatileChance = rewardedMap?.Get(Stat.MapSupporterVolatileOnDeathChancePct) ?? 0;
@@ -262,12 +283,16 @@ public static partial class Game
                         {
                             if (!mapBoss) child.SummonerId = spawn.Parent;
                             child.Aggro = true;
-                            if (fractured || MapVolatileExplosion(variety.Id) is not null) child.NoRewards = true;
+                            if (fractured || MapVolatileExplosion(variety.Id) is not null
+                                || variety.Id == ToxicVolatile) child.NoRewards = true;
                             if (spawn.Definition.NextStat is { } next && spawn.Definition.NextVariation > 0)
                                 child.EncounterStats = new Dictionary<uint, int> { [next] = spawn.Definition.NextVariation };
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
                         });
                     if (created == 0) break;
+                    if (variety.Id == ToxicVolatile && player.Area.Monsters.GetValueOrDefault(created) is { } orb)
+                        InsectContacts.GetOrCreateValue(spawn.Instance).Fuses.Add(
+                            (created, orb, AreaTime(player) + ToxicVolatileFuseSeconds));
                     Console.WriteLine($"[map-content] {(mapBoss ? "map boss duplicate" : "essence death")} source=0x{spawn.Parent:x} spawn=0x{created:x}: {variety.Id}");
                 }
             }
@@ -290,6 +315,8 @@ public static partial class Game
         var (effect, stats) = EssenceInsectStats(player, level, effectId);
         int Get(uint k) => stats.GetValueOrDefault(k);
         var damage = DamagePacket.Of(DamageType.Fire, Get(Stat.SecondaryMinimumBaseFireDamage), Get(Stat.SecondaryMaximumBaseFireDamage));
+        damage = damage.Add(DamageType.Chaos,
+            new(Get(Stat.SpellMinimumBaseChaosDamage), Get(Stat.SpellMaximumBaseChaosDamage)));
         int more = Get(Stat.ActiveSkillDamagePlusPctFinal);
         if (more != 0) damage = damage.Scale(Math.Max(0, 1 + more / 100d));
         double seconds = mods.CastSeconds(SkillsFor(player).CastTimeMs(effect) / 1000d);
@@ -304,8 +331,12 @@ public static partial class Game
         var stats = new Dictionary<uint, int>(raw);
         int Get(uint k) => stats.GetValueOrDefault(k) + (effects?[k] ?? 0);
         stats[Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal] = SkillArea.RadiusPercent(Get, spell: true);
-        stats[Stat.SecondaryMinimumBaseFireDamage] = (int)Math.Floor(attack.Damage[DamageType.Fire].Min);
-        stats[Stat.SecondaryMaximumBaseFireDamage] = (int)Math.Floor(attack.Damage[DamageType.Fire].Max);
+        var chaos = attack.Damage[DamageType.Chaos];
+        var (type, minimum, maximum) = chaos.IsZero
+            ? (DamageType.Fire, Stat.SecondaryMinimumBaseFireDamage, Stat.SecondaryMaximumBaseFireDamage)
+            : (DamageType.Chaos, Stat.SpellMinimumBaseChaosDamage, Stat.SpellMaximumBaseChaosDamage);
+        stats[minimum] = (int)Math.Floor(attack.Damage[type].Min);
+        stats[maximum] = (int)Math.Floor(attack.Damage[type].Max);
         foreach (var (key, value) in own) stats[key] = value;
         return [.. stats.Select(s => (s.Key, s.Value))];
     }
@@ -335,7 +366,11 @@ public static partial class Game
 
     public sealed record EssenceInsectBlast(InstanceState Instance, (int X, int Y) At, int Radius);
     sealed record EssenceInsectContact(uint Id, SpawnedMonster Monster, MonsterAttack Attack, int Action);
-    sealed class EssenceInsectContacts { public readonly List<EssenceInsectContact> Pending = []; }
+    sealed class EssenceInsectContacts
+    {
+        public readonly List<EssenceInsectContact> Pending = [];
+        public readonly List<(uint Id, SpawnedMonster Monster, double At)> Fuses = [];
+    }
     static readonly RuleTable<InstanceState, EssenceInsectContacts> InsectContacts = new();
 
     static void QueueEssenceInsectContactLocked(Player player, uint id, SpawnedMonster insect, MonsterAttack attack, int action)
@@ -347,8 +382,9 @@ public static partial class Game
     public static async Task TickEssenceInsectContacts(Player player)
     {
         if (player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)
-            || player.Instance is not { } instance || !InsectContacts.TryGetValue(instance, out var contacts)
-            || contacts.Pending.Count == 0) return;
+            || player.Instance is not { } instance || !InsectContacts.TryGetValue(instance, out var contacts)) return;
+        LightExpiredFusesLocked(player, contacts);
+        if (contacts.Pending.Count == 0) return;
         EssenceInsectContact[] pending = [.. contacts.Pending];
         contacts.Pending.Clear();
         foreach (var contact in pending)
@@ -358,6 +394,17 @@ public static partial class Game
                 if (!contact.Monster.Dead && contact.Monster.ActionGeneration == contact.Action
                     && double.IsPositiveInfinity(contact.Monster.BusyUntil)) contact.Monster.BusyUntil = AreaTime(player);
             }
+    }
+
+    // A volatile that reached nobody bursts where it is. Kept until it is dead: a frozen one bursts after the thaw.
+    static void LightExpiredFusesLocked(Player player, EssenceInsectContacts contacts)
+    {
+        if (contacts.Fuses.Count == 0) return;
+        double now = AreaTime(player);
+        contacts.Fuses.RemoveAll(f => f.Monster.Dead || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(f.Id), f.Monster));
+        foreach (var (id, monster, at) in contacts.Fuses)
+            if (now >= at && monster.Attack is { } attack && !double.IsPositiveInfinity(monster.BusyUntil))
+                QueueEssenceInsectContactLocked(player, id, monster, attack, monster.ActionGeneration);
     }
 
     public static EssenceInsectBlast? CommitEssenceInsectExplosionLocked(Player player, uint id, SpawnedMonster insect, int action)
@@ -399,6 +446,22 @@ public static partial class Game
         foreach (var member in members)
             await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
                 () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
+        if (insect.Variety?.Id == ToxicVolatile) await LeaveToxicCausticGround(player, id, insect, accepted.At);
         await SendRemainingMonsters(player);
+    }
+
+    static async Task LeaveToxicCausticGround(Player player, uint id, SpawnedMonster volatileCore, (int X, int Y) at)
+    {
+        var catalog = SkillsFor(player);
+        if (NativeMonsterSkillStats(catalog, catalog.EffectRow(ToxicVolatileGround), volatileCore.Level) is not { } own) return;
+        int Get(uint key) => own.GetValueOrDefault(key);
+        if (GroundKindOf("CausticCloud", Get(Stat.GroundCausticArtVariation)) is not { } ground) return;
+        // The row has no radius stat: the art's size under the skill's own area modifier, as other monster grounds.
+        double radius = SkillArea.Radius((int)Math.Round(ground.ArtCells), Get, spell: true);
+        double seconds = Get(Stat.BaseSkillEffectDuration) / 1000d;
+        int damage = (int)Math.Round(volatileCore.Mods.Effects.OverTime(Get(Stat.BaseChaosDamageToDealPerMinute), DamageType.Chaos));
+        if (damage <= 0) return;
+        await PlaceHostileGround(player, id, ground,
+            new Dictionary<uint, int> { [Stat.BaseChaosDamageTakenPerMinute] = damage }, at, radius, seconds);
     }
 }

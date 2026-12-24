@@ -368,7 +368,8 @@ public static partial class Game
         }
         if (catalog.EffectId(effect) is { } suicideId
             && suicideId is "InsectSuicideExplosionHuge" or "InsectSuicideExplosionLarge"
-                or "SpawnSuicideExplosion" or "BanditSuicideExplosion" or "InsectSuicideExplosion")
+                or "SpawnSuicideExplosion" or "BanditSuicideExplosion" or "InsectSuicideExplosion"
+                or "ArchnemesisToxicVolatileSuicideExplosion")
             return EssenceInsectSkillStats(player, attack, own, effects, suicideId);
         // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.

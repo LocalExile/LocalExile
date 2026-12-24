@@ -1169,6 +1169,7 @@ public sealed class MonsterModCatalog
         "MonsterModApplyRandomMark",
         "MonsterModStrongerMinions",
         "MonsterModFlameBeacon", "MonsterModFrostBeacon", "MonsterModLightningBeacon",
+        "MonsterModToxicVolatiles",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
