@@ -465,18 +465,17 @@ public static partial class Game
     static void GainChargesFromQuarterLifeLostLocked(GameArea area, SpawnedMonster monster, uint before, uint after, double now)
     {
         if (after == 0 || after >= before || monster.MaxLife == 0) return;
-        int frenzyPerQuarter = monster.Effects.GainFrenzyChargePerQuarterLifeValue;
-        // One Power charge a quarter: the stat only switches it on (the species mod holds 100, others 1).
+        // One charge of a kind a quarter: both stats are flags (Stats.dat Semantics 4; Mods holds 100 or 1), not counts.
+        bool frenzy = monster.Effects.GainFrenzyChargePerQuarterLifeValue > 0;
         bool power = monster.Effects.GainPowerChargePerQuarterLifeValue > 0;
-        if (frenzyPerQuarter <= 0 && !power) return;
+        if (!frenzy && !power) return;
         uint maximum = monster.MaxLife;
         int previousQuarter = (int)(4L * (maximum - Math.Min(before, maximum)) / maximum);
         int currentQuarter = (int)(4L * (maximum - Math.Min(after, maximum)) / maximum);
         int quarters = currentQuarter - previousQuarter;
         if (quarters <= 0) return;
-        if (frenzyPerQuarter > 0)
-            GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Frenzy, now,
-                ActorScale.Saturate((long)frenzyPerQuarter * quarters));
+        if (frenzy)
+            GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Frenzy, now, quarters);
         if (power)
             GrantMonsterChargeLocked(area, monster.ObjectId, monster, ChargeType.Power, now, quarters);
     }
