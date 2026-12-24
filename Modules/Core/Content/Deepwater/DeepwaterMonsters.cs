@@ -81,7 +81,7 @@ internal static class DeepwaterMonsters
             int rare = stats is null ? 100 : Math.Max(0, 100 + stats.GetValueOrDefault(Stat.MapNumberOfRarePacksPlusPct));
             double packSize = stats is null ? 1.0 : Math.Max(0.1, (100 + stats.GetValueOrDefault(Stat.MapPackSizePlusPct)) / 100.0);
             var kinds = new List<string>();
-            int pieces = AddSetPieces(cell, plan, taken);
+            int pieces = AddSetPieces(cell, plan, taken, layout);
             if (pieces > 0) kinds.Add($"{pieces} set-piece monsters");
             for (int i = 0; i < count + extra.Count; i++)
             {
@@ -131,29 +131,36 @@ internal static class DeepwaterMonsters
     }
 
     const string LeagueMonsters = "Metadata/Monsters/DeepwaterLeague/";
+    // Eldritch Depths' rooms (44/45) name it at their monster points.
+    const string ConsumingPhantasm = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasmDeepwater";
     static readonly PackCatalog.Pack SetPiecePack = new(-2, "DeepwaterRoomSetPiece", 1, 1, 0, 0, [], [], new Dictionary<int, int>());
 
     /// <summary>A room's own monsters, at its points named after a variety (the .arm's monster points): the Sea Pillars'
     /// pillar starfish (DeepwaterRooms 46/47: 2 <c>GiantStarfishPillarShort</c>, 3 <c>GiantStarfishPillarTall_</c> on the
-    /// starfish columns) and the Infested Bathyspheres' octopuses (21/22: 5 <c>OctopusParasiteBathysphere</c>). Each is
-    /// a one-member pack released by the light like the others and then held in its waiting pose for its trigger
-    /// (DeepwaterSpawners). G: one bathysphere octopus per room is Rare (the upgrade's Alchemical Exchange drops from
-    /// a rare Wriggling Horror there, DeepwaterUpgrades.Drops; the room's Sandy packs have no octopus); the rest are
-    /// Normal. No random draw, so the packs' placement stays as it was.</summary>
-    static int AddSetPieces(DeepwaterBoard.Cell cell, List<Pack> plan, List<(int X, int Y)> taken)
+    /// starfish columns), the Infested Bathyspheres' octopuses (21/22: 5 <c>OctopusParasiteBathysphere</c>) and Eldritch
+    /// Depths' Consuming Phantasms (44/45: 12 and 11 <c>ConsumePhantasmDeepwater</c>, Normal, G). Each is
+    /// a one-member pack released by the light like the others. The pillar starfish and the bathysphere octopuses are
+    /// then held in their waiting pose for their trigger (DeepwaterSpawners); the phantasms act at once. G: one
+    /// bathysphere octopus per room is Rare (the upgrade's Alchemical Exchange drops from a rare Wriggling Horror
+    /// there, DeepwaterUpgrades.Drops; the room's Sandy packs have no octopus); the rest are Normal. No random draw
+    /// here, but these points join <paramref name="taken"/>, so packs placed afterwards around it
+    /// (AtPacks, occupied: taken) can move. A phantasm point off the floor moves to the floor beside it (it walks; the
+    /// pillar starfish stand on their columns).</summary>
+    static int AddSetPieces(DeepwaterBoard.Cell cell, List<Pack> plan, List<(int X, int Y)> taken, AreaLayout layout)
     {
         int added = 0;
         bool rareGiven = false;
         foreach (var (name, x, y, angle) in cell.Points)
         {
-            if (!name.StartsWith(LeagueMonsters, StringComparison.Ordinal)
+            if (!(name.StartsWith(LeagueMonsters, StringComparison.Ordinal) || name == ConsumingPhantasm)
                 || Monsters.Find(name) is not { Supported: true } variety) continue;
             var rarity = MonsterRarity.Normal;
             if (variety.Id == LeagueMonsters + "OctopusParasiteBathysphere" && !rareGiven) { rarity = MonsterRarity.Rare; rareGiven = true; }
-            var spawn = new AreaPopulation.Spawn(variety.Row, x, y, rarity, SetPiecePack.Id);
+            var at = name != ConsumingPhantasm || layout.WalkableFor(x, y, 1) ? (X: x, Y: y) : layout.Near((x, y));
+            var spawn = new AreaPopulation.Spawn(variety.Row, at.X, at.Y, rarity, SetPiecePack.Id);
             Angles.AddOrUpdate(spawn, new(angle));
-            plan.Add(new Pack(cell.Index, SetPiecePack, x, y, rarity, [spawn]));
-            taken.Add((x, y));
+            plan.Add(new Pack(cell.Index, SetPiecePack, at.X, at.Y, rarity, [spawn]));
+            taken.Add((at.X, at.Y));
             added++;
         }
         return added;
@@ -341,13 +348,20 @@ internal static class DeepwaterMonsters
     static readonly Func<MonsterObject, MonsterObject> WaveShape = o => o with { StateMachine = o.StateMachine?.Set("wave_monster", 1) };
     static readonly Func<MonsterObject, MonsterObject> WaveLargeShape = o => o with { StateMachine = o.StateMachine?.Set("wave_monster", 1).Set("size", 1) };
 
+    // The flag beside the stats SpawnOne gives the Consuming Phantasm, set on every creation: one saved on area leave
+    // and restored keeps its stats but not the flag.
+    internal static void ShieldPhantasm(Player player, uint id, SpawnedMonster monster)
+    {
+        if (monster.Variety?.Id == ConsumingPhantasm) monster.DamageImmune = true;
+    }
+
     static bool Large(MonsterCatalog.Variety variety) => variety.StateMeta.TryGetValue("size", out var meta) && meta.HasClientWriter;
 
     /// <summary>The rotation of a room's set-piece monster (its point's angle), by its planned spawn.</summary>
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AreaPopulation.Spawn, System.Runtime.CompilerServices.StrongBox<float>> Angles = new();
 
     // Spawns one monster at the run's level with its more life and the lantern stats (G that the real server set them
-    // so), and plays its entrance: a swarm's wave_monster entrance, else DeepwaterEntrances' (a set piece is held for
+    // so), and plays its entrance: a swarm's wave_monster entrance, else DeepwaterEntrances' (a set piece with an entrance is held for
     // its trigger, DeepwaterSpawners). Returns its id, 0 when none was spawned. Also the seabed spawners' (DeepwaterSpawners),
     // which give their own rotation.
     internal static async Task<uint> SpawnOne(Player player, DeepwaterRun run, AreaPopulation.Spawn m, bool wave, float? rotation = null)
@@ -390,6 +404,16 @@ internal static class DeepwaterMonsters
         // A room's set piece stands exactly at its point (a pillar starfish on its column, which is not walkable floor).
         bool setPiece = Angles.TryGetValue(m, out var angle);
         float facing = rotation ?? (setPiece ? angle!.Value : 0);
+        // ConsumePhantasm.ot: it cannot be damaged, stunned, knocked back or cursed; its own burst still ends it.
+        if (variety.Id == ConsumingPhantasm)
+        {
+            var set = extraMods ?? MonsterModSet.None;
+            extraMods = set with
+            {
+                Effects = set.Effects.Plus(Stat.BaseCannotBeDamaged, 1).Plus(Stat.BaseCannotBeStunned, 1)
+                    .Plus(Stat.CannotBeKnockedBack, 1).Plus(Stat.ImmuneToCurses, 1),
+            };
+        }
         uint id = await SpawnMonster(player, variety, level, rarity, m.X, m.Y, log: false,
             mods: rolledMods, alone: false, unrisen: DeepwaterEntrances.Unrisen(entrance), rotation: facing,
             extraStats: LanternMonsterStats, extraMods: extraMods,

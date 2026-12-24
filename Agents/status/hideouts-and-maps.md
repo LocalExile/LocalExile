@@ -840,6 +840,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Planned Voyage essence monoliths keep cell effects, wisp stats and Pantheon touch; Treasure Anchor and monster
   currency drops share the Stacked Deck conversion (not checked live).
   Treasure Clams can drop Rotmother's Mutiny alongside their gold, using an estimated container roll.
+  Eldritch Depths' Unspeakable Flesh drops a Ukatoa's Ducat and its Consuming Phantasms burst (not checked live).
   Cursed Ducats (inventories 115/116, C→S `0x0115`, area stats on Charts and Voyages, all six drops including Velka's
   `Ducat of Tsoatha's Gift` and Valerie's reclaimable "TAKE ALL" offer via C→S `0x008b`) and Messages in a Bottle
   (`0x0058` → `Cursor1` + `0x7b` kind `0x6d`) work ([05](../docs/protocol/05-inventories-and-ui.md) §3).

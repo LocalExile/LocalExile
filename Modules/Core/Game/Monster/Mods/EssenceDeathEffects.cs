@@ -28,9 +28,12 @@ public static partial class Game
     const string BlightBanditSuicideEffect = "BlightBanditSuicideExplosion";
     const string BlightSpawnSuicideEffect = "BlightSpawnSuicideExplosion";
     // The Consuming Phantasm's one skill plays its death clip (ConsumePhantasm.act: SpellAreaOfEffect = "@Death"), so
-    // the map variety chases the player and bursts, in the circle of its GeometryAttack row.
+    // the map variety and Eldritch Depths' (the same type, distances and damage multiplier) chase the player and burst,
+    // in the circle of its GeometryAttack row.
     const string ConsumePhantasmEffect = "GSConsumePhantasmExplode";
     const string ConsumePhantasmMap = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasm";
+    const string ConsumePhantasmDeepwater =
+        "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumePhantasmDeepwater";
     public const string UberMapVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreUberMap";
     const string ValdoVolatileCore = "Metadata/Monsters/VolatileCore/VolatileCoreSupporter";
     public const string ToxicVolatile = "Metadata/Monsters/LeagueArchnemesis/ToxicVolatile_";
@@ -75,7 +78,7 @@ public static partial class Game
             or "Metadata/Monsters/Bandits/StrIntMissionBanditKamikaze" => BanditKamikazeEffect,
         "Metadata/Monsters/InsectMinion/InsectMinion"
             or "Metadata/Monsters/InsectMinion/InsectMinionSpawned" => InsectKamikazeEffect,
-        ConsumePhantasmMap => ConsumePhantasmEffect,
+        ConsumePhantasmMap or ConsumePhantasmDeepwater => ConsumePhantasmEffect,
         _ => AddedChaserEffectFor(varietyId),
     };
     // The chasers that fought with their ordinary attack selection before they joined the list. An ally spawn of one
