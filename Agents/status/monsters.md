@@ -169,7 +169,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   blocks its shot.
   Ordinary monster spells use level-scaled `GrantedEffectStatSets` elemental/chaos base damage, native cast-speed
   modifiers and cooldowns, and on-screen reach capped by `spell_maximum_action_distance_+%`.
-  A ranged monster whose attack uses no skill shape steps back from a player inside its `MinimumAttackDistance`.
+  A hostile ranged monster whose attack uses no skill shape may step back from a player
+  inside its `MinimumAttackDistance`.
   A monster notices at its MinAgroRange and gives up past its MaxAgroRange (twice the aggro range for a row
   without a MinAgroRange); a give-up ends the client's chase action with S→C 0x1ac before its Move (GGG's server
   does the same: 925 of 1166 live give-ups carried one, 3.29 capture; a predictive client needs it, a lockstep one
@@ -410,7 +411,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   server-published projectiles. Shaper volleys and the Bow Lieutenant’s Split Arrow hit on flight contact.
 - Weapon projectile attacks with a `monster_projectile_variation` fly their `MonsterProjectileAttack` projectile through
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
-  variant-0 fallback, ahead of the shared-skill borrow); a hostile, unscripted default attack gets it too.
+  variant-0 fallback, ahead of the shared-skill borrow); a hostile, unscripted default attack can get it too.
 - `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
 - Suicide chasers, low-life Incinerators and Hazarat explode on a player or targetable summon, not a decoy or ally
   ([14](../docs/protocol/14-monster-packs.md)).
@@ -555,9 +556,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal Oversoul's burrow uses the encounter duration. Its native rise completes and it can animate subsequent attacks.
   Its AI timing is uncalibrated ([Act 2](../docs/game/campaign/act2.md)).
 - Act bosses' own row mods (not yet played against the real client): `ImmuneToKnockback` stops knockback;
-  `MonsterNoDropsOrExperience` and `MonsterNoDrops` take a stage's rewards from the killer and the party;
+  `MonsterNoDropsOrExperience` takes a stage's kill loot and kill experience, `MonsterNoDrops` only its kill loot;
   `StunRepeatImmunity*` sets the repeat-stun immunity (2 s for act bosses); `CannotBeSlowedBelowValueBosses` floors
-  Temporal Chains at half speed; `BossHealOnPlayerDeath` heals a nearby boss when a player dies.
+  Temporal Chains at half speed. `BossHealOnPlayerDeath` can heal a nearby boss, but not every way of dying calls it.
   Code: `BossMods.cs`, `KillRewards.cs`, `CampaignBossHelpers.cs`.
 - The King in the Mists' Crux of Nothingness encounter: `An Audience With The King` alone opens the area in the map
   device; the humanoid form fights with the default attack, spell projectile, Vine Slam and Vine Cascade, spawns the three
