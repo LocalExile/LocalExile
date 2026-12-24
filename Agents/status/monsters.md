@@ -343,7 +343,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   one unique item.
   Atlas Mercenary notables apply in maps: chance, Infamous, supports, Rucksack, wager, drops, scarabs, House and
   alignment class weights, unique chance, aura effect, cooldown and Onslaught on map-found Mercenaries, and Contract
-  Killers on allied Mercenaries (not verified live). Civil War's league chance is not read.
+  Killers on allied Mercenaries (not verified live). Civil War's block on Trarthan Scarab drops is not read.
   A lost duel (death or leaving the area) keeps the wager; the Mercenary plays its failed state (3) and leaves with
   its Scarab of Infamy escorts, none of them dropping items. Rematch is offered only in maps. Their
   `EASMercenaryPortalOut` exit (`portal_out_01`) is sent before removal; its portal is not yet confirmed visible live.
