@@ -888,6 +888,9 @@ public static partial class Game
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                            : a.Effect == BossSummons.IntiBloodProjectile && BossSummons.IntiVassal() is { } vassal
+                                ? at => MonsterSummon(player, id, m, vassal,
+                                    BossSummons.IntiVassalSpot(player, vassal.Variety, origin, at), onSpawn: null, exactAim: true)
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {
