@@ -89,18 +89,33 @@ public static class BrineKing
     {
         if (Fights.TryGetValue(player.Instance, out var fight))
             fight.DropViewer(player);
-        if (!player.Closed) return TideAt(player, false, 0);
-        // A closed connection cannot take the stat snapshot: only drop the tide's state.
-        if (Tides.TryGetValue(player, out var tide)) player.Degens[tide] = 0;
-        Tides.Remove(player);
-        return Task.CompletedTask;
+        return TideAt(player, false, 0);
     }
+    // Tide and the boss's death cleanup snapshot their players before this runs, and Leaving runs outside the fight's
+    // gate: a closed or leaving player never takes the tide, while switching it off still clears its state.
     static async Task TideAt(Player player, bool active, double rawDps)
     {
+        if (player.Closed)
+        {
+            // A closed connection cannot take the stat snapshot: only drop the tide's state.
+            DropTide(player);
+            return;
+        }
+        if (player.LeavingArea)
+        {
+            if (!Tides.TryGetValue(player, out _)) return;
+            active = false;
+        }
         var tide = Tides.GetValue(player, _ => new());
         bool changed;
         double dps = active ? rawDps * (1 - Math.Min(MaxResistance(player, DamageType.Cold), Resistance(player, DamageType.Cold)) / 100.0) : 0;
         player.Degens.Set(tide, DamageType.Cold, dps);
+        // A leave that landed after the checks above may have cleared the tide already: take this one back.
+        if (active && (player.Closed || player.LeavingArea))
+        {
+            DropTide(player);
+            return;
+        }
         tide.Degen = dps;
         changed = tide.Active != active;
         tide.Active = active;
@@ -112,6 +127,11 @@ public static class BrineKing
         // The tide's action speed reaches stats through PlayerStatSources: without the mark a frame-built graph keeps the old values.
         MarkPlayerStats(player, PlayerStatStep.Sources);
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
+    }
+    static void DropTide(Player player)
+    {
+        if (Tides.TryGetValue(player, out var tide)) player.Degens[tide] = 0;
+        Tides.Remove(player);
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
 
