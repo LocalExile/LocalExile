@@ -532,7 +532,9 @@ public static partial class Quests
         public IReadOnlyList<string> ClearedWhenSet(IEnumerable<string> setFlags)
         {
             var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
-            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until)).SelectMany(r => r.Flags).Distinct()];
+            // Only character flags: an instance flag of such a rule is a mark, never cleared (MarkedWhenSet).
+            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until))
+                .SelectMany(r => r.Flags.Where(f => !IsInstanceFlag(f))).Distinct()];
         }
 
         /// <summary>The flags using the object sets: its rules without needs, and those whose needs the character has
