@@ -138,12 +138,12 @@ public sealed class SaveDatabase : IDisposable
                 if (_commit is { Capacity: > 64 }) _commit = null;
                 else _commit?.Clear();
                 _inAtomic = false;
+                if (hadTx) _ended++;
+                AfterAtomic?.Invoke(this);
                 if (commits is not null)
                     for (int i = 0; i < commits.Length; i++)
                         try { commits[i](); }
                         catch (Exception e) { Console.WriteLine($"[saves] post-commit hook failed: {ServerLog.Describe(e)}"); }
-                AfterAtomic?.Invoke(this);
-                if (hadTx) _ended++;
             }
         }
     }
