@@ -407,7 +407,7 @@ public static class ServerLevels
 
     static string BaseAreaId(string cacheArea)
     {
-        int cut = cacheArea.IndexOfAny(['@', '#', '~']);
+        int cut = cacheArea.IndexOfAny(['@', '#', '~', '!']);
         return cut < 0 ? cacheArea : cacheArea[..cut];
     }
 
@@ -717,8 +717,9 @@ public static class ServerLevels
                     && !Generated.Keys.Any(k => BaseAreaId(k.Area) == "Delve_Main" && k.Seed == key.Seed)
                     && !IsDelveSeedHeldLocked(key.Seed))
                 {
-                    if (DelveTerrains.TryRemove(key.Seed, out _)) evicted = true;
+                    DelveTerrains.TryRemove(key.Seed, out _);
                     EvictPlayedLocked(("Delve_Main", key.Seed));
+                    evicted = true;
                 }
             }
         if (TrimPlayedLocked((BaseAreaId(newest.Area), newest.Seed))) evicted = true;
@@ -793,8 +794,9 @@ public static class ServerLevels
             bool bumped = false;
             uint Reserve(uint candidate, bool replaceOnMismatch = true)
             {
-                while (replaceOnMismatch && ((PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
-                    || PinnedSeeds.Contains((areaId, candidate))))
+                for (int attempts = 0; replaceOnMismatch && attempts < 64
+                    && ((PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
+                        || PinnedSeeds.Contains((areaId, candidate))); attempts++)
                     candidate = Replacements(candidate).First();
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;

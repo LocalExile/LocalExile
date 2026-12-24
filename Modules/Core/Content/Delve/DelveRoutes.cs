@@ -116,8 +116,10 @@ public sealed partial class DelveModule
 
     AreaHeader MineHeader(IModuleContext module, IPlayer player)
     {
+        var real = PlayerOf(player);
         var mine = Mine(module, player);
-        var activePending = mine.Pending is { } plan && _attempts.TryGetValue(plan.Id, out var attempt) && attempt.Seed == player.Seed
+        var activePending = mine.Pending is { } plan && _attempts.TryGetValue(plan.Id, out var attempt)
+            && attempt.Seed == player.Seed && attempt.Owner == CharacterName(real)
             ? plan : null;
         byte level = DelveMine.MonsterLevel(activePending?.Depth ?? mine.Current.Depth);
         byte[]? registered = ServerLevels.DelveTerrain(player.Seed);
@@ -134,15 +136,20 @@ public sealed partial class DelveModule
             {
                 byte fallbackLevel = DelveMine.MonsterLevel(mine.Current.Depth);
                 if (ServerLevels.PrepareDelve(player.Seed, fallbackLevel, DelveTerrain.InitialWindow(mine)) is not null)
+                {
                     level = fallbackLevel;
+                    activePending = null;
+                    real.ArriveAt = null;
+                }
                 registered = ServerLevels.DelveTerrain(player.Seed);
             }
             if (registered is not null)
-                PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
+                real.Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
         if (registered is null || (activePending is not null && !DelveTerrain.ContainsConnectedRoute(registered, activePending.Route)))
         {
             activePending = null;
+            real.ArriveAt = null;
             level = DelveMine.MonsterLevel(mine.Current.Depth);
         }
         byte[] baseTerrain = registered ?? DelveTerrain.InitialWindow(mine);

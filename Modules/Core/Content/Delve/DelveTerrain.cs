@@ -139,22 +139,11 @@ static class DelveTerrain
     /// stale pending route endpoints.</summary>
     public static byte[] ForAccount(byte[] terrain, DelveMine mine, DelveMine.Plan? activePending)
     {
+        terrain = NormalizeFeatureFlags(terrain);
         if (!DelveGeneration.TryParseHeader(terrain, out short minX, out ushort minY, out int w, out int h, out int cellsOffset))
             return terrain;
-        int count = w * h;
-        int cellBytes = count * 5;
+        int cellBytes = w * h * 5;
         ReadOnlySpan<byte> cells = terrain.AsSpan(cellsOffset, cellBytes);
-        byte[]? copy = null;
-        for (int i = 0; i < count; i++)
-        {
-            int at = i * 5;
-            if (cells[at] != 0 && (cells[at + 4] & 1) == 0)
-            {
-                copy ??= cells.ToArray();
-                copy[at + 4] |= 1;
-            }
-        }
-        if (copy is not null) cells = copy;
         (int X, int Y)? routeFrom = activePending is { } p ? (p.From.X, p.From.Y) : null;
         (int X, int Y)? routeTo = activePending is { } p2 ? (p2.To.X, p2.To.Y) : null;
         return InstanceDelve.DelveTerrainData(minX, minY, w, h, cells, mine.Seed, CompletedBlocks(mine), routeFrom, routeTo);

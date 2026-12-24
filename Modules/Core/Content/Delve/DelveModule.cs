@@ -226,7 +226,8 @@ public sealed partial class DelveModule : IModule
         ScheduleDelveTravel(module, player, transferState, "encampment entry", async () =>
         {
             var mine = Mine(module, modPlayer);
-            byte level = MineLevel(module, modPlayer);
+            int depth = mine.Pending is { } plan && _attempts.ContainsKey(plan.Id) ? plan.Depth : mine.Current.Depth;
+            byte level = DelveMine.MonsterLevel(depth);
             var savedCandidate = mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene
                 ? (scene.SceneSeed, saved) : ((uint Seed, byte[] Terrain)?)null;
             uint seed = await Task.Run(() =>
