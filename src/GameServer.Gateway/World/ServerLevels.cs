@@ -378,15 +378,17 @@ public static class ServerLevels
         {
             if (DelveTerrains.ContainsKey(seed))
             {
-                if (!PlayedContexts.ContainsKey(("Delve_Main", seed)))
+                if (PlayedContexts.ContainsKey(("Delve_Main", seed)))
                 {
-                    SetDefaultPlayedContextLocked(seed, level);
-                    TrimPlayedLocked(("Delve_Main", seed));
-                    if (For("Delve_Main", seed, level) is not null) { BumpCacheVersion(); return true; }
+                    if (For("Delve_Main", seed) is not null) return true;
                 }
-                else if (For("Delve_Main", seed) is not null)
+                else
                 {
-                    return true;
+                    bool held = Program.InGame.Keys.Any(p => !p.Closed && p.Layout.Id == "Delve_Main" && p.Seed == seed)
+                        || Live.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.TryGetTarget(out _));
+                    if (held) return For("Delve_Main", seed) is not null;
+                    ForgetDelveLocked(seed);
+                    return PrepareDelve(seed, level, terrain) is not null;
                 }
                 if (Program.InGame.Keys.Any(p => !p.Closed && p.Layout.Id == "Delve_Main" && p.Seed == seed)) return false;
                 if (Live.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.TryGetTarget(out _))) return false;

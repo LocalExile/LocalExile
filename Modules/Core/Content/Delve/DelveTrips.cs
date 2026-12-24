@@ -129,10 +129,22 @@ public sealed partial class DelveModule
         {
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
-            if (!player.Closed && !player.LeavingArea)
+            if (module.Lifetime.IsActive && !player.Closed && !player.LeavingArea)
             {
                 var currentMine = Mine(module, modPlayer);
-                ServerLevels.PrepareOrReuseDelve(1, DelveMine.MonsterLevel(currentMine.Current.Depth), DelveTerrain.InitialWindow(currentMine));
+                var initial = DelveTerrain.InitialWindow(currentMine);
+                byte fallbackLevel = DelveMine.MonsterLevel(currentMine.Current.Depth);
+                var area = player.Area;
+                var instance = player.Instance;
+                bool ready = await Task.Run(() => ServerLevels.PrepareOrReuseDelve(1, fallbackLevel, initial));
+                if (!module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+                    || player.PendingTransfer is not null || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
+                    return;
+                if (!ready)
+                {
+                    await modPlayer.Tell("The Mine Encampment could not be prepared right now.");
+                    return;
+                }
                 await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, false, AtWaypoint: true)
                     { Seed = 1, TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
             }

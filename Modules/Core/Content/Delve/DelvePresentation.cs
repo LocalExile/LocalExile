@@ -28,16 +28,16 @@ public sealed partial class DelveModule
     static (int X, int Y) ValidateTriggerCell(AreaLayout layout, (int X, int Y) at)
     {
         if (layout.Walkable is not { } walkable || walkable(at.X, at.Y)) return at;
-        for (int r = 1; r <= 20; r++)
+        (int X, int Y)? best = null;
+        long bestDist2 = long.MaxValue;
+        void Check(int x, int y)
         {
-            (int X, int Y)? best = null;
-            long bestDist2 = long.MaxValue;
-            void Check(int x, int y)
-            {
-                if (!walkable(x, y)) return;
-                long dx = x - at.X, dy = y - at.Y, d2 = dx * dx + dy * dy;
-                if (d2 < bestDist2) { bestDist2 = d2; best = (x, y); }
-            }
+            if (!walkable(x, y)) return;
+            long dx = x - at.X, dy = y - at.Y, d2 = dx * dx + dy * dy;
+            if (d2 < bestDist2) { bestDist2 = d2; best = (x, y); }
+        }
+        for (int r = 1; r <= 20 && (long)r * r < bestDist2; r++)
+        {
             for (int d = -r; d <= r; d++)
             {
                 Check(at.X - r, at.Y + d);
@@ -48,21 +48,20 @@ public sealed partial class DelveModule
                     Check(at.X + d, at.Y + r);
                 }
             }
-            if (best is { } hit) return hit;
         }
-        return at;
+        return best ?? at;
     }
 
     static async Task ShowStartBoundary(IPlayer player, State state, (int X, int Y) at, Func<bool>? valid = null)
     {
         if (state.StartTrigger != 0 && state.StartTriggerAt == at) return;
         int gen = Interlocked.Increment(ref state.StartTriggerGen);
-        await RemoveStartBoundaryCore(player, state, immediate: true);
         var real = PlayerOf(player);
         var area = real.Area;
         var instance = real.Instance;
-        if (real.Closed || real.LeavingArea || (valid is not null && !valid())
-            || Volatile.Read(ref state.StartTriggerGen) != gen) return;
+        await RemoveStartBoundaryCore(player, state, immediate: true);
+        if (real.Closed || real.LeavingArea || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
+            || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen) return;
         uint id = WorldOf(player).NewObjectId();
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),

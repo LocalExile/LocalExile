@@ -187,7 +187,8 @@ public sealed partial class DelveModule : IModule
         {
             try
             {
-                if (!module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+                if (SynchronizationContext.Current is not AreaFrames.FrameContext
+                    || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
                     || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
                     || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
                 await work();
