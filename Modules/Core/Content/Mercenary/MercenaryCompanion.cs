@@ -6649,7 +6649,7 @@ public sealed partial class MercenaryModule
             int radius = Math.Max(1, (int)Math.Round(shockedGround.ArtCells));
             int shock = Get(Stat.ShockedGroundBaseMagnitudeOverride);
             double seconds = SkillDurationModifiers.Seconds(ownStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault);
+                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault, SkillDurationModifiers.Kinds.Vaal);
             var caster = new Dictionary<uint, int>(m.Effects.Stats);
             if (seconds > 0 && shock > 0)
             {

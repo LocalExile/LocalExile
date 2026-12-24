@@ -325,9 +325,9 @@ public static partial class Game
             bool SpiralCurrent() => !convertedToSplit && session.Active && player.PlayerLife > 0
                 && (captured is null ? Valid() && VaalAdmissionCurrent(player, paid)
                     : RetainedVaalPaymentCurrent(player, paid, skillId, gem.Effect));
-            for (int i = 0; i < count; i++)
+            void Release(int index)
             {
-                double turn = i / (double)count;
+                double turn = index / (double)count;
                 session.Schedule(ProjectileRuntime.Time(acceptedAt + delay + turn * span / 1000d), SpiralCurrent, () =>
                     {
                         if (captured is null)
@@ -336,15 +336,20 @@ public static partial class Game
                                 + GolemStat(own, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
                             captured = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
                                 sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                            // Added projectiles lengthen the spiral at the same pace; each release stays a single one.
+                            int total = Math.Min(256, count + Math.Max(0, captured.Profile.Count - 1));
                             captured = captured with { Profile = captured.Profile with
                             {
+                                Count = 1,
                                 ContactCells = SkillsFor(player).ProjectileContactCells(captured.Profile.Id) ?? 3,
                             }};
+                            for (int extra = count; extra < total; extra++) Release(extra);
                         }
                         var direction = (captured.Aim - captured.Origin).Unit.Rotate(turn * degrees * Math.PI / 180);
                         return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
                     });
             }
+            for (int i = 0; i < count; i++) Release(i);
             return Task.CompletedTask;
         }
         if (effect == VaalSplitArrowEffect)
@@ -554,7 +559,9 @@ public static partial class Game
             return use;
         if (SkillsFor(player).EffectId(gem.Effect) is not ("Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark" or "Twister")) return use;
         // The client's life is the skill record's skill_effect_duration, in whole milliseconds.
-        double life = Math.Round(1000 * SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)) / 1000;
+        var lifeKinds = SkillsFor(player).EffectId(gem.Effect) == "VaalSpark"
+            ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
+        double life = Math.Round(1000 * SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, lifeKinds)) / 1000;
         int randomDuration = Get(Stat.SparkRandomDurationPct);
         var sparkOrigin = use.Emitter.Id == player.Id
             ? ProjectileSession.Vector(player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond))
