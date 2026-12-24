@@ -45,13 +45,18 @@ public static partial class Game
     // carrier has come, and a dead carrier, whatever its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
+        // Every monster's death comes through here: without the mod or a carrier in the area it allocates nothing
+        // (no lambda over a parameter).
         SoulEaterCarriers.TryGetValue(area, out var carriers);
-        if (MonsterSoulEaters.TryGetValue(dead, out var own))
+        // Asked of the mod, not of the state table: a module reload empties the table and leaves the body's rows.
+        if (Items?.Mods.ById(MonsterSoulEaterMod) is { } mod && IsMonsterSoulEater(dead, mod.Hash))
         {
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
             area.Buffs.Clear(deadId, MinionSoulEaterBuffRow, deadId);
-            own.Aura = false;
-            carriers?.RemoveAll(c => c.Monster == dead);
+            if (MonsterSoulEaters.TryGetValue(dead, out var own)) own.Aura = false;
+            if (carriers is not null)
+                for (int i = carriers.Count - 1; i >= 0; i--)
+                    if (carriers[i].Monster == dead) carriers.RemoveAt(i);
         }
         if (!dead.Hostile || dead.SoulCounted) return;
         dead.SoulCounted = true;
@@ -72,15 +77,16 @@ public static partial class Game
         double now, Player[] players)
     {
         if (players.Length == 0 || Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod) return;
-        foreach (var (id, m) in living)
+        // By index, and the carriers are listed in a method of their own: a step over monsters without the mod
+        // allocates nothing.
+        for (int i = 0; i < living.Count; i++)
         {
+            var (id, m) = living[i];
             if (m.Dead || m.Life == 0 || !IsMonsterSoulEater(m, mod.Hash)) continue;
             var state = MonsterSoulEaters.GetValue(m, static _ => new());
             if (!state.Aura)
             {
-                var carriers = SoulEaterCarriers.GetValue(area, static _ => []);
-                carriers.RemoveAll(c => c.Monster.Dead || c.Monster == m);
-                carriers.Add((id, m));
+                ListSoulEaterCarrierLocked(area, id, m);
                 area.Buffs.Set(id, new(SoulEaterAuraRow, id, AuraSource: true));
                 state.Aura = true;
             }
@@ -89,6 +95,13 @@ public static partial class Game
             state.NextSummonAt = now + SkillsFor(players[0]).CooldownMs(SoulEaterPhantasmEffect, 1) / 1000d;
             SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, m, now));
         }
+    }
+
+    static void ListSoulEaterCarrierLocked(GameArea area, uint id, SpawnedMonster m)
+    {
+        var carriers = SoulEaterCarriers.GetValue(area, static _ => []);
+        carriers.RemoveAll(c => c.Monster.Dead || c.Monster == m);
+        carriers.Add((id, m));
     }
 
     static void ApplyMonsterSoulsLocked(GameArea area, uint id, SpawnedMonster m, MonsterSoulEaterState state, double now)
@@ -141,14 +154,17 @@ public static partial class Game
             : null;
 
     // The runner brings the phantasms the step asked for; they are the carrier's minions and die with it.
-    public static async Task TickMonsterSoulEaterPhantasms(Player player)
+    // Every player's tick comes through here: with nothing asked for it allocates nothing (no closure).
+    public static Task TickMonsterSoulEaterPhantasms(Player player) =>
+        SoulEaterRunnerServes(player) && SoulEaterSummons.TryGetValue(player.Area, out var queued) && queued.Count > 0
+            ? BringSoulEaterPhantasms(player, player.Area, queued) : Task.CompletedTask;
+
+    // Asked at the start and again after each spawn's await: the player may have paused or left in between.
+    static bool SoulEaterRunnerServes(Player player) =>
+        CurrentGameWork && !player.Closed && !player.LeavingArea && !player.Paused && IsMonsterRunner(player);
+
+    static async Task BringSoulEaterPhantasms(Player player, GameArea area, List<SoulEaterSummon> queued)
     {
-        // Asked at the start and again after each spawn's await: the player may have paused or left in between.
-        bool Serving() => CurrentGameWork && !player.Closed && !player.LeavingArea && !player.Paused
-            && IsMonsterRunner(player);
-        if (!Serving()) return;
-        var area = player.Area;
-        if (!SoulEaterSummons.TryGetValue(area, out var queued) || queued.Count == 0) return;
         if (Monsters.Find(SoulEaterPhantasmVariety) is not { Supported: true } variety) { queued.Clear(); return; }
         var summon = new SkillCatalog.MonsterSummonInfo(variety.Row, 1, 0, true, 0, 0)
         {
@@ -157,15 +173,18 @@ public static partial class Game
         };
         double now = AreaTime(player);
         // Taken one at a time: a spawn that throws leaves the other carriers' requests queued.
-        while (queued.Count > 0 && Serving())
+        while (queued.Count > 0 && SoulEaterRunnerServes(player))
         {
             var (parentId, parent, asked) = queued[0];
             queued.RemoveAt(0);
             // A request no runner served before the area's next step (the runner was leaving) is dropped.
             if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
-            bool Current() => Serving() && ReferenceEquals(player.Area, area) && SoulEaterMaySummon(parent)
-                && MonsterSummonerCurrentLocked(player, parentId, parent);
+            bool Current() => SoulEaterRunnerServes(player) && ReferenceEquals(player.Area, area)
+                && SoulEaterMaySummon(parent) && MonsterSummonerCurrentLocked(player, parentId, parent);
             if (!Current()) continue;
+            // Asked before the phantasm is built, and again where it is admitted.
+            using (ProjectileMutation(player, advance: false))
+                if (!SoulEaterPhantasmRoomLocked(area, parentId, summon)) continue;
             var at = parent.Walk.Position(AreaTime(player));
             await SpawnMonster(player, variety, parent.Level, MonsterRarity.Normal, at.X, at.Y, alone: true, unrisen: false,
                 ownedAdmission: () => Current() && SoulEaterPhantasmRoomLocked(area, parentId, summon),
