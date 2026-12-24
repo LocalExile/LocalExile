@@ -148,7 +148,6 @@ Part of [Status](../Status.md); what to build next in this area is in
   first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
   Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
   Core's second form uses bounded visual states; phase entry, all hearts and the final kill passed a native check.
-  The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
   The Ossuary `PurityBox` triggers a skeleton ambush (with a Rare Bone Husk) and its lever opens the passage.
   `BloodWingBlockingDoor` opens on `a5q2-KilledBoss`; `SlavePenSecurityDoor` opens as an ordinary door.
   `OriathSquareToCourts` `On.Exists` is scoped to `1_5_3`, and `On.Exists` despawns tracked objects live.
