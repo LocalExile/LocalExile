@@ -71,14 +71,22 @@ public sealed record CooldownUseTicket(int Effect, int ActionToken, int Projecti
 
     internal void HoldNativeRefresh()
     {
-        State?.HoldNativeRefresh();
-        for (int i = 0; i < SharedUses.Count; i++) SharedUses[i].State.HoldNativeRefresh();
+        State?.HoldNativeRefresh(UseVersion, ProjectileEpoch);
+        for (int i = 0; i < SharedUses.Count; i++)
+        {
+            var (state, version, _) = SharedUses[i];
+            state.HoldNativeRefresh(version, ProjectileEpoch);
+        }
     }
 
     internal void ReleaseNativeRefresh(long frame)
     {
-        State?.ReleaseNativeRefresh(frame);
-        for (int i = 0; i < SharedUses.Count; i++) SharedUses[i].State.ReleaseNativeRefresh(frame);
+        State?.ReleaseNativeRefresh(UseVersion, ProjectileEpoch, frame);
+        for (int i = 0; i < SharedUses.Count; i++)
+        {
+            var (state, version, _) = SharedUses[i];
+            state.ReleaseNativeRefresh(version, ProjectileEpoch, frame);
+        }
     }
 
     internal void DeferNativeRefreshUntil(long frame)

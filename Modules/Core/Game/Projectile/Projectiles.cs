@@ -469,8 +469,8 @@ public static partial class Game
                         aborted?.Invoke();
                         return;
                     }
-                    announced = true;
                     beforeRelease?.Invoke();
+                    announced = true;
                     ReleaseNow(use);
                 }
                 catch (InvalidOperationException ex)
@@ -612,6 +612,8 @@ public static partial class Game
                 if (visual.Created) RetireSkillEffectObject(visual.Id);
                 else Player.UntrackProjectileObject(visual.Id);
             Runtime.Clear();
+            foreach (var cooldownState in Player.SingleUseCooldowns.Values)
+                cooldownState.ClearNativeRefreshHolds(epoch);
             foreach (var cached in actorOf.Values) cached.Motion.Detach();
             actorOf.Clear();
             sweepMonsters.Clear();

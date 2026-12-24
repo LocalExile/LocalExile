@@ -104,7 +104,7 @@ public static partial class Game
         public bool HasAction;
         internal bool WillSelfAnnounce;
         internal CooldownUseTicket? CooldownTicket;
-        internal Action? FallbackAnnounce;
+        internal Action<Func<Task>?>? FallbackAnnounce;
         public void Bind(ushort sequence) { Sequence = sequence; HasAction = true; }
         internal void MarkSelfAnnounced() => WillSelfAnnounce = true;
         internal void AttachCooldown(CooldownUseTicket ticket) => CooldownTicket = ticket;

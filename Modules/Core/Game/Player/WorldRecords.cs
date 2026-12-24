@@ -65,7 +65,8 @@ public static partial class Game
     /// <summary>Sends a private world-group record about <paramref name="player"/> (such as <c>0x02bc</c> player
     /// experience or guard cooldown) into the area's frame delta strictly for <paramref name="player"/> when frames are
     /// running, falling back to a direct send otherwise. Keeps party peers isolated while avoiding mid-frame writes.</summary>
-    public static Task SendOwnWorldRecord(Player player, byte[] bytes, string? log, Func<byte[]?>? atGate = null)
+    public static Task SendOwnWorldRecord(Player player, byte[] bytes, string? log, Func<byte[]?>? atGate = null,
+        bool viaWorldOutput = false)
     {
         if (InAreaFrame(player))
         {
@@ -74,6 +75,8 @@ public static partial class Game
             Program.ToArea(player, bytes, log, only: player);
             return Task.CompletedTask;
         }
+        if (viaWorldOutput && player.Connection.LockstepClient && player.Connection.WorldOutput.Started)
+            return SendWorldRecord(player, player.Id, bytes, log, atGate: atGate);
         return Send(player, bytes, log, atGate: atGate);
     }
 

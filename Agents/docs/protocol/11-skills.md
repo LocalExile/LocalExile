@@ -1536,7 +1536,9 @@ Live 2026-10-18 with the Witch's Fireball. Code: `SkillCatalog.EffectStats`, `Ge
   `[Actor + 0x1e8..0x1f0]` (`0x141bb38c0`).
   `PrepareProjectileRoute` announces `0x01ce` and keeps `ClientPredicted = true` (with the same `sequence` passed to
   `ClientDrawnVolley`) when `ClientDrawnVolley`, `AllowClientProjectileAction` (cleared on later Triggerbots bots),
-  and `!AllowDead` (or living caster) hold. RE evidence above specifically covers `FrostBolt` (`0x5e92`); the same
+  `!AllowDead` (or living caster), and `IsSpell` hold, `ActionToken` is not already bound with `BrandOrigin`,
+  `use.Payload is ProjectileOffense { ClientPredicted: true }`, and `offense.ClientPredicted` stays true after
+  `ClientDrawnVolley` / `OffenseTransform`. RE evidence above specifically covers `FrostBolt` (`0x5e92`); the same
   `0x01ce` announcement (`flags |= 0x2000` with custom origin, including linked minion/peer origins under
   `Intuitive Link`) is enabled for all triggered projectile spells so Ice Nova of Frostbolts and Vortex attach natively.
 - **Cast speed (#192).** Genuine Spell/non-Attack skills keep the catalog milliseconds in both

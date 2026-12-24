@@ -402,6 +402,12 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         nativeRate = null; // No native entry may be fabricated before the original acknowledgement reaches its gate.
         nativeAcknowledged = nativeDirty = false;
         nativeRefreshFrame = 0;
+        lock (nativeHoldGate)
+        {
+            nativeRefreshHolds = 0;
+            nativeRefreshHoldVersion = 0;
+            nativeRefreshHoldEpoch = 0;
+        }
         NativeSkillId = 0;
         UseVersion++;
         return true;
@@ -480,14 +486,61 @@ public sealed class SingleUseCooldownState(double at, double rate, double remain
         nativeDirty = true;
     }
     public bool NeedsNativeRefresh => nativeAcknowledged && nativeDirty;
+    readonly object nativeHoldGate = new();
     int nativeRefreshHolds;
-    public void HoldNativeRefresh() => nativeRefreshHolds++;
-    public void ReleaseNativeRefresh(long frame)
+    int nativeRefreshHoldVersion;
+    int nativeRefreshHoldEpoch;
+
+    public void HoldNativeRefresh(int version, int projectileEpoch)
     {
-        if (nativeRefreshHolds > 0) nativeRefreshHolds--;
-        if (frame > 0) nativeRefreshFrame = Math.Max(nativeRefreshFrame, frame);
+        lock (nativeHoldGate)
+        {
+            if (version != UseVersion) return;
+            if (nativeRefreshHoldVersion != version || nativeRefreshHoldEpoch != projectileEpoch)
+            {
+                nativeRefreshHolds = 0;
+                nativeRefreshHoldVersion = version;
+                nativeRefreshHoldEpoch = projectileEpoch;
+            }
+            nativeRefreshHolds++;
+        }
     }
-    public bool NativeRefreshDue(long frame) => NeedsNativeRefresh && nativeRefreshHolds == 0 && frame >= nativeRefreshFrame;
+
+    public void ReleaseNativeRefresh(int version, int projectileEpoch, long frame)
+    {
+        lock (nativeHoldGate)
+        {
+            if (version != UseVersion || nativeRefreshHoldVersion != version || nativeRefreshHoldEpoch != projectileEpoch)
+                return;
+            if (nativeRefreshHolds > 0) nativeRefreshHolds--;
+            if (frame > 0) nativeRefreshFrame = Math.Max(nativeRefreshFrame, frame);
+        }
+    }
+
+    public void ClearNativeRefreshHolds(int projectileEpoch)
+    {
+        lock (nativeHoldGate)
+        {
+            if (nativeRefreshHoldEpoch == projectileEpoch) nativeRefreshHolds = 0;
+        }
+    }
+
+    public bool NativeRefreshDue(long frame)
+    {
+        bool held;
+        lock (nativeHoldGate)
+            held = nativeRefreshHolds > 0 && nativeRefreshHoldVersion == UseVersion;
+        return NeedsNativeRefresh && !held && frame >= nativeRefreshFrame;
+    }
+
+    public bool NativeRefreshDue(long frame, int currentProjectileEpoch)
+    {
+        bool held;
+        lock (nativeHoldGate)
+            held = nativeRefreshHolds > 0 && nativeRefreshHoldVersion == UseVersion
+                && nativeRefreshHoldEpoch == currentProjectileEpoch;
+        return NeedsNativeRefresh && !held && frame >= nativeRefreshFrame;
+    }
     public void DeferNativeRefreshUntil(long frame) => nativeRefreshFrame = Math.Max(nativeRefreshFrame, frame);
 
     public void NativeRefreshed()

@@ -265,14 +265,14 @@ public static partial class Game
                 + PactCooldownSpeedPct(player, playerStats, gem)) / 100d) * MapCooldownRateFactor(player);
             StoreReadyAt(now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1));
             state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
-            void EmitLinkedAction()
+            void EmitLinkedAction(Func<Task>? afterSend = null)
             {
                 bool lockstep = player.Connection.LockstepClient;
                 ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
                 PublishTriggeredAction(player, session, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
-                    $"0x01ce {family} triggers skill 0x{spell.Skill:x4} at {aim}");
+                    $"0x01ce {family} triggers skill 0x{spell.Skill:x4} at {aim}", afterSend);
             }
             if (announce && actionToken.WillSelfAnnounce)
                 actionToken.FallbackAnnounce = EmitLinkedAction;

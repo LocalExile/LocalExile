@@ -509,13 +509,13 @@ public static partial class Game
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
             bool lockstep = player.Connection.LockstepClient;
-            void EmitStoredAction()
+            void EmitStoredAction(Func<Task>? afterSend = null)
             {
                 ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
                 PublishTriggeredAction(player, session, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
-                    $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");
+                    $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}", afterSend);
             }
             AttachSelfAnnouncedCooldown(player, spell.Skill, ticket, actionToken, callerAnnounces: announce);
             if (actionToken.WillSelfAnnounce)

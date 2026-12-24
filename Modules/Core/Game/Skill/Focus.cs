@@ -161,14 +161,14 @@ public static partial class Game
                     out ticket, null, true, null, source.Id, Current, reserveAttack: false,
                     triggered: true, advanceProjectiles: false) || ticket?.TryExecute(player, gem.Effect) != true) continue;
             bool guardSpell = TriggerGuardSpell(player, gem);
-            void EmitFocusAction()
+            void EmitFocusAction(Func<Task>? afterSend = null)
             {
                 ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
                 var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
                     sequence: sequence,
                     flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
-                PublishTriggeredAction(player, session, action, "0x01ce Focus triggers socketed spell");
+                PublishTriggeredAction(player, session, action, "0x01ce Focus triggers socketed spell", afterSend);
             }
             AttachSelfAnnouncedCooldown(player, source.Id, ticket, actionToken, callerAnnounces: !guardSpell);
             if (actionToken.WillSelfAnnounce)

@@ -85,14 +85,16 @@ public static partial class Game
             if (ctx.Options.ActionToken is not { HasAction: true })
             {
                 bool lockstep = player.Connection.LockstepClient;
+                bool lockstepFrame = lockstep && InAreaFrame(player);
                 ushort sequence = NextTriggeredActionSequence(player);
                 ctx.Options.ActionToken?.Bind(sequence);
                 var action = InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
+                var ticket = ctx.Options.ActionToken?.CooldownTicket;
                 PublishTriggeredAction(player, ctx.Session, action,
-                    $"0x01ce trigger casts Pact 0x{ctx.SkillId:x4} at {ctx.Aim}");
-                if (ctx.Options.ActionToken?.CooldownTicket is { } ticket)
-                    FinishAnnouncedTriggerCooldown(player, ctx.Session, ticket);
+                    $"0x01ce trigger casts Pact 0x{ctx.SkillId:x4} at {ctx.Aim}",
+                    afterSend: ticket is null ? null
+                        : () => FinishAnnouncedTriggerCooldownAsync(player, ctx.Session, ticket, afterAsyncSend: !lockstepFrame));
             }
             StartPact(ctx.Session, ctx.SkillId, ctx.Gem, ctx.Aim);
         };
@@ -474,12 +476,20 @@ public static partial class Game
             });
     }
 
-    static void PublishTriggeredAction(Player player, ProjectileSession session, byte[] action, string log)
+    static void PublishTriggeredAction(Player player, ProjectileSession session, byte[] action, string log,
+        Func<Task>? afterSend = null)
     {
         if (player.Connection.LockstepClient && InAreaFrame(player))
+        {
             _ = SendWorldRecord(player, player.Id, action, log);
+            if (afterSend is not null) _ = afterSend();
+        }
         else
-            session.Enqueue(() => SendWorldRecord(player, player.Id, action, log));
+            session.Enqueue(async () =>
+            {
+                await SendWorldRecord(player, player.Id, action, log);
+                if (afterSend is not null) await afterSend();
+            });
     }
 
     static void AttachSelfAnnouncedCooldown(Player player, ushort skillId, CooldownUseTicket ticket,
@@ -487,17 +497,18 @@ public static partial class Game
     {
         bool selfAnnounce = actionToken.WillSelfAnnounce;
         bool clientAction = callerAnnounces || selfAnnounce;
-        ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
         if (selfAnnounce)
         {
             actionToken.AttachCooldown(ticket);
             ticket.HoldNativeRefresh();
         }
+        ticket.CommitNativeUse(player, skillId, synchronizeProgress: !clientAction || !player.Connection.LockstepClient);
     }
 
-    static void FinishAnnouncedTriggerCooldown(Player player, ProjectileSession session, CooldownUseTicket ticket)
+    static async Task FinishAnnouncedTriggerCooldownAsync(Player player, ProjectileSession session,
+        CooldownUseTicket ticket, bool afterAsyncSend)
     {
-        bool lockstepFrame = player.Connection.LockstepClient && InAreaFrame(player);
+        bool lockstepFrame = !afterAsyncSend && player.Connection.LockstepClient && InAreaFrame(player);
         ticket.ReleaseNativeRefresh(lockstepFrame ? player.Connection.ServerFrame + 1 : 0);
         if (!ticket.NeedsNativeRefresh) return;
         if (lockstepFrame)
@@ -505,6 +516,8 @@ public static partial class Game
             {
                 if (player.ProjectileActive(ticket.ProjectileEpoch)) _ = SendNativeCooldownRefresh(player);
             });
+        else if (afterAsyncSend)
+            await SendNativeCooldownRefresh(player);
         else
             session.Enqueue(() => SendNativeCooldownRefresh(player));
     }
@@ -512,7 +525,7 @@ public static partial class Game
     static void ReleaseCancelledTriggerCooldown(Player player, ProjectileSession session, CooldownUseTicket ticket)
     {
         ticket.RequestNativeProgress();
-        FinishAnnouncedTriggerCooldown(player, session, ticket);
+        _ = FinishAnnouncedTriggerCooldownAsync(player, session, ticket, afterAsyncSend: false);
     }
 
     static Action? PrepareProjectileRoute(TriggerPayloadContext ctx)
@@ -534,18 +547,26 @@ public static partial class Game
             if (cooldownSettled || !clientSpell || ctx.Options.ActionToken?.CooldownTicket is not { } ticket) return;
             cooldownSettled = true;
             if (cancelled) ReleaseCancelledTriggerCooldown(ctx.Player, ctx.Session, ticket);
-            else FinishAnnouncedTriggerCooldown(ctx.Player, ctx.Session, ticket);
+            else _ = FinishAnnouncedTriggerCooldownAsync(ctx.Player, ctx.Session, ticket, afterAsyncSend: false);
+        }
+        Task SettleCooldownAfterSendAsync(bool lockstepFrame)
+        {
+            if (cooldownSettled || !clientSpell || ctx.Options.ActionToken?.CooldownTicket is not { } ticket)
+                return Task.CompletedTask;
+            cooldownSettled = true;
+            return FinishAnnouncedTriggerCooldownAsync(ctx.Player, ctx.Session, ticket, afterAsyncSend: !lockstepFrame);
         }
         void EmitAction(ushort sequence)
         {
             var player = ctx.Player;
             bool lockstep = player.Connection.LockstepClient;
+            bool lockstepFrame = lockstep && InAreaFrame(player);
             ctx.Options.ActionToken?.Bind(sequence);
             var action = InstanceProtocol.InstantAction(player.Id, ctx.SkillId, ctx.Aim.X, ctx.Aim.Y,
                 origin: ctx.BrandOrigin, sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true);
             PublishTriggeredAction(player, ctx.Session, action,
-                $"0x01ce trigger casts projectile 0x{ctx.SkillId:x4} at {ctx.Aim}");
-            SettleCooldown(cancelled: false);
+                $"0x01ce trigger casts projectile 0x{ctx.SkillId:x4} at {ctx.Aim}",
+                afterSend: () => SettleCooldownAfterSendAsync(lockstepFrame));
         }
         ProjectileUse? Build(out Action? announce)
         {
@@ -599,8 +620,8 @@ public static partial class Game
                 {
                     if (fallback is not null)
                     {
-                        fallback();
-                        SettleCooldown(cancelled: false);
+                        bool lockstepFrame = ctx.Player.Connection.LockstepClient && InAreaFrame(ctx.Player);
+                        fallback(() => SettleCooldownAfterSendAsync(lockstepFrame));
                     }
                     else SettleCooldown(cancelled: true);
                 };

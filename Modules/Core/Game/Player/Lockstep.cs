@@ -399,7 +399,7 @@ public static partial class Game
     internal static ushort NextLockstepSequence(Player player)
     {
         ushort next = (ushort)((player.LockstepSequence + 1) & 0x7fff);
-        if (next == 0x7fff) next = 0; // avoid the 0xffff no-sequence sentinel
+        if (next is 0 or 0x7fff) next = 1; // avoid 0 and the 0xffff no-sequence sentinel
         player.LockstepSequence = next;
         return (ushort)(next | 0x8000);
     }
