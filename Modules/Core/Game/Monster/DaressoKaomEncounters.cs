@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -61,6 +62,7 @@ public static class DaressoKaomEncounters
     internal const string SwordTornadoArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/sword_ground/swordtornado_02/swordtornado.ao";
     const string DaressoReaveArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/reave/daressoreave.ao";
 
+    const string KaomWavesKey = "DaressoKaom/KaomWaves";
     const string GladiatorTrioStateKey = "DaressoKaom/GladiatorTrio";
     const string DaressoDefeatedStateKey = "DaressoKaom/DaressoDefeated";
     const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGate";
@@ -265,11 +267,10 @@ public static class DaressoKaomEncounters
 
         readonly List<(int X, int Y)> volcanoes;
         readonly List<(int X, int Y)> archerSpawners;
-        readonly List<(int X, int Y)> skullSpawners;
         readonly List<GlyphQuest.Placement> volcanoPlacements = [];
         readonly List<GlyphQuest.Placement> skullSpawnerPlacements = [];
         readonly List<uint> volcanoObjects = [];
-        readonly List<(uint Id, string Type)> skullSpawnerObjects = [];
+        readonly List<(uint Id, string Type, (int X, int Y) At)> skullSpawnerObjects = [];
         readonly List<(uint Id, string Type, double At)> closingScriptObjects = [];
         bool introTransitioned;
 
@@ -287,7 +288,6 @@ public static class DaressoKaomEncounters
             skullSpawnerPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerLow"));
             skullSpawnerPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerMedium"));
             skullSpawnerPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerHigh"));
-            skullSpawners = [.. skullSpawnerPlacements.Select(p => (p.X, p.Y))];
         }
 
         public void StopAndClear()
@@ -324,6 +324,9 @@ public static class DaressoKaomEncounters
             {
                 initialized = true;
                 nextEruptionAt = 0;
+                // The waves already sent stay sent when a reload starts the fight's state over.
+                if (runner.Instance.ContentState.TryGetValue(KaomWavesKey, out string? sent))
+                    wavesTriggered = int.Parse(sent, CultureInfo.InvariantCulture);
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
                 for (int i = 0; i < volcanoPlacements.Count; i++)
@@ -334,7 +337,8 @@ public static class DaressoKaomEncounters
                 foreach (var sp in skullSpawnerPlacements)
                 {
                     uint oid = await SpawnArenaQuestObject(runner, sp.Type, sp, 1);
-                    if (oid != 0) skullSpawnerObjects.Add((oid, sp.Type));
+                    // A spawner whose object was not created (id 0) still gives its skull, at its place.
+                    skullSpawnerObjects.Add((oid, sp.Type, (sp.X, sp.Y)));
                 }
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes, {skullSpawnerObjects.Count} skull spawners)");
@@ -352,6 +356,7 @@ public static class DaressoKaomEncounters
                 && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * (ulong)WaveThresholds[wavesTriggered])
             {
                 wavesTriggered++;
+                runner.Instance.ContentState[KaomWavesKey] = wavesTriggered.ToString(CultureInfo.InvariantCulture);
                 await SpawnKaomWave(runner, bossId, boss, pos);
             }
 
@@ -427,36 +432,42 @@ public static class DaressoKaomEncounters
 
         async Task SpawnKaomWave(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center)
         {
-            foreach (var (oid, otype) in skullSpawnerObjects)
-            {
-                await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull");
-                closingScriptObjects.Add((oid, otype, AreaTime(runner) + 2.0));
-            }
-            int living = adds.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
             var rng = AreaRng(runner);
-            for (int i = 0; i < 3 && living < 8; i++, living++)
+            // TriggerKaomSkullSpawners: kaom_number_of_spawners_triggered (by the skill's level) of the arena's skull
+            // spawners let their skull out of the wall. A spawner object (KaomBossSkullSpawner*.ot) is one wall skull,
+            // hidden on its transition, so each gives one monster. The life thresholds are unchanged.
+            var catalog = global::Game.SkillsFor(runner);
+            int effect = catalog.EffectRow("TriggerKaomSkullSpawners");
+            int count = effect < 0 ? 0 : global::Game.GolemData.Skill(catalog, effect, boss.Level).Stats
+                .GetValueOrDefault(Stat.KaomNumberOfSpawnersTriggered);
+            // Spawners still open (an earlier wave's) come last: they are picked again only when no shut one is left.
+            bool[] open = [.. skullSpawnerObjects.Select(s => closingScriptObjects.Any(c => c.Id == s.Id))];
+            foreach (int i in PickSpawners(open, count, rng))
             {
-                var spot = skullSpawners.Count > 0
-                    ? skullSpawners[rng.Next(skullSpawners.Count)]
-                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24);
+                var (oid, otype, spot) = skullSpawnerObjects[i];
+                if (await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"))
+                    closingScriptObjects.Add((oid, otype, AreaTime(runner) + 2.0));
                 await SpawnAdd(runner, KaomSkull, boss.Level, spot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
             }
-            if (living < 8)
-            {
-                var aSpot = archerSpawners.Count > 0
-                    ? archerSpawners[rng.Next(archerSpawners.Count)]
-                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
-                await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
-                living++;
-            }
-            if (living < 8)
-            {
-                var fSpot = RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20);
-                await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
-            }
+            if (skullSpawnerObjects.Count == 0)
+                for (int i = 0; i < count; i++)
+                    await SpawnAdd(runner, KaomSkull, boss.Level, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24),
+                        bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+            // Each wave also brings an archer and a fire add.
+            var aSpot = archerSpawners.Count > 0
+                ? archerSpawners[rng.Next(archerSpawners.Count)]
+                : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
+            await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+            var fSpot = RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20);
+            await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Kaom wave {wavesTriggered}/3 spawned");
         }
+
+        /// <summary><paramref name="count"/> different spawners, the shut ones before the open ones, each as likely as
+        /// the others of its kind.</summary>
+        static IEnumerable<int> PickSpawners(bool[] open, int count, Random rng) =>
+            Enumerable.Range(0, open.Length).OrderBy(i => open[i]).ThenBy(_ => rng.Next()).Take(count);
 
         async Task Cleanup(Player runner)
         {
@@ -466,7 +477,7 @@ public static class DaressoKaomEncounters
             ResetGroundExposures(runner);
             await RetireMonsters(runner, adds);
             adds.Clear();
-            foreach (var (oid, otype) in skullSpawnerObjects)
+            foreach (var (oid, otype, _) in skullSpawnerObjects)
                 if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 1, "Kaom defeated");
             foreach (uint oid in volcanoObjects)
                 if (oid != 0) await SetArenaQuestObject(runner, oid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 1, "Kaom defeated");
