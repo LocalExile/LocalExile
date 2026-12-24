@@ -48,9 +48,9 @@ public sealed partial class DelveModule
             if (!DelveMine.Change(world.AccountData, m => m.Pending is null && m.Current == inPlacePlan.From
                 ? m with { Pending = inPlacePlan } : null))
             { _attempts.TryRemove(inPlacePlan.Id, out _); await PublishChart(module, modPlayer); return; }
+            player.Instance.ClearState(DestinationFlag(modPlayer));
             currentState.Journey = null;
             currentState.Rail = inPlaceRail;
-            player.Instance.ClearState(DestinationFlag(modPlayer));
             if (currentState.DestinationLight != 0)
             {
                 uint oldLight = currentState.DestinationLight;
