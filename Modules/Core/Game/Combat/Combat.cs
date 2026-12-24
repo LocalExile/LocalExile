@@ -350,7 +350,7 @@ public static partial class Game
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
-        var state = TargetStateSnapshot.From(target, now, player.Id,
+        var state = TargetStateSnapshot.From(target, now, player, player.Id,
             blinded: Blinded(player, id, now),
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
         var context = new TargetStateContext(Spell: spell, Secondary: secondary, Melee: attack && melee);
@@ -771,38 +771,53 @@ public static partial class Game
         // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
         bool fortified = false, raged = false, primaryCharged = false;
         var splashOrigins = weapon.Melee ? new List<(uint SourceId, (int X, int Y) At)>(1) : null;
-        if (!await HitTarget(use.TargetId, m, target)) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
-        double now2 = AreaTime(player);
-        extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
-                && !s.NonTargetable && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
-            .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
-        // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
-        // default attack's own).
-        if (echo?.Centre is { } echoAt && player.Area.MonstersNear(echoAt, weapon.Range).Where(e => e.Key != use.TargetId && !spirit.Contains(e.Key) && e.Value.Hostile
-                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(e.Value))
-                && !e.Value.Dead && e.Value.Life > 0 && Dist(e.Value.Walk.Position(now2), echoAt) <= weapon.Range + LivingCollision.Size(e.Value))
-            .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
-            extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
-        foreach (var (extraId, extra, at) in extras)
-            if (!await HitTarget(extraId, extra, at)) return;
-        if (weapon.Melee && splashOrigins is { Count: > 0 })
+        // Waited for once every target of the swing is hit: a busy or failing flask bar holds up none of them.
+        List<Task>? critFlasks = null;
+        bool unwinding = false;
+        try
         {
-            var merged = SkillAreaStats(player, ownPenetration ?? new Dictionary<uint, int>(), attackEffect);
-            if (MeleeSplash.Settings(key => merged.GetValueOrDefault(key)) is { } splash)
+            if (!await HitTarget(use.TargetId, m, target)) return;
+            List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
+            double now2 = AreaTime(player);
+            extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
+                    && !s.NonTargetable && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
+                .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
+            // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
+            // default attack's own).
+            if (echo?.Centre is { } echoAt && player.Area.MonstersNear(echoAt, weapon.Range).Where(e => e.Key != use.TargetId && !spirit.Contains(e.Key) && e.Value.Hostile
+                    && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(e.Value))
+                    && !e.Value.Dead && e.Value.Life > 0 && Dist(e.Value.Walk.Position(now2), echoAt) <= weapon.Range + LivingCollision.Size(e.Value))
+                .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
+                extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
+            foreach (var (extraId, extra, at) in extras)
+                if (!await HitTarget(extraId, extra, at)) return;
+            if (weapon.Melee && splashOrigins is { Count: > 0 })
             {
-                double splashNow = AreaTime(player);
-                var splashTargets = new List<(uint Id, SpawnedMonster M, (int X, int Y) At)>();
-                foreach (var (sourceId, splashAt) in splashOrigins)
-                    foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
-                        if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                            && !sm.NonTargetable && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
-                            && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
-                            && MeleeArcSight(player, splashAt, smAt))
-                            splashTargets.Add((sid, sm, smAt));
-                foreach (var (sid, sm, smAt) in splashTargets)
-                    if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) return;
+                var merged = SkillAreaStats(player, ownPenetration ?? new Dictionary<uint, int>(), attackEffect);
+                if (MeleeSplash.Settings(key => merged.GetValueOrDefault(key)) is { } splash)
+                {
+                    double splashNow = AreaTime(player);
+                    var splashTargets = new List<(uint Id, SpawnedMonster M, (int X, int Y) At)>();
+                    foreach (var (sourceId, splashAt) in splashOrigins)
+                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
+                            if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+                                && !sm.NonTargetable && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
+                                && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
+                                && MeleeArcSight(player, splashAt, smAt))
+                                splashTargets.Add((sid, sm, smAt));
+                    foreach (var (sid, sm, smAt) in splashTargets)
+                        if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) return;
+                }
             }
+        }
+        catch
+        {
+            unwinding = true;
+            throw;
+        }
+        finally
+        {
+            await AwaitCritFlasksAsync(critFlasks, unwinding);
         }
 
         // One hit of this swing on one monster: accuracy, block, impale, crit and on-hit as the target's own. False when a
@@ -1276,7 +1291,7 @@ public static partial class Game
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
-            if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
+            if (critical) StartCritFlaskCharges(player, ref critFlasks);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
             // At 0 the client's Life tick (0x141e70730) stops notifying its listeners, so the mini life bar would keep the last
             // value: hide it with the stat its listener watches (hide_mini_life_bar) and mark Stat.IsDead = 1 as on retail.

@@ -176,7 +176,7 @@ public static partial class Game
                 if (when >= storm.Expires || radius <= 0) return;
                 ScheduleContact(when, Current, () =>
                 {
-                    double liveInterval = WeaponStormAttackSeconds(Player, gem.Id, attack.Hand);
+                    double liveInterval = WeaponStormAttackSeconds(Player, gem.Id, attack.Hand, attack.Gem);
                     if (!double.IsFinite(liveInterval) || liveInterval <= 0) liveInterval = interval * PlayerActionFactor(Player);
                     attackProgress += (when - lastStep) / (double)Math.Max(1, ProjectileRuntime.Time(liveInterval));
                     lastStep = when;
