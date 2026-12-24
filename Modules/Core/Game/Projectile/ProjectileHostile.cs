@@ -1311,8 +1311,9 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot) =>
         HostileHit(session, contact, shot, out _);
 
-    // rolled: the contact reached a hit roll, a dodged, evaded or avoided one included. Not one the shot passes over (an
-    // excluded or dead player, one in the Grace Period, another member's minion).
+    // rolled: the contact reached the target's hit roll, a dodged, evaded or avoided one included. Not one the shot passes
+    // over (an excluded or dead player, another member's minion) nor one the target refuses before any roll (the Grace
+    // Period, immunity, a friendly cast's shield).
     static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot,
         out bool rolled)
     {
@@ -1330,24 +1331,22 @@ public static partial class Game
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
-            rolled = true;
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
                 HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, reflectedPhysical: false,
-                projectileContact: !contact.IsArea, sequence: shot.Sequence);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, reflectedPhysical: false, actorSource: true,
+                projectileContact: !contact.IsArea, sequence: shot.Sequence, out rolled);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return Accepted(landed);
         }
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
-            rolled = true;
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
                 HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
-                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, projectileContact: !contact.IsArea,
-                sequence: shot.Sequence);
+                area: contact.IsArea || shot.Attack.Projectile?.Lobbed == true, actorSource: true,
+                projectileContact: !contact.IsArea, sequence: shot.Sequence, out rolled);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(player));
             return Accepted(landed);
@@ -1361,9 +1360,8 @@ public static partial class Game
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
             double multiplier = shot.ContactMultiplier(contact);
-            rolled = true;
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
-                shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
+                shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence, out rolled);
             if (landed) HostileLightningArrowContact(session, contact, shot);
             session.Enqueue(() => PublishMinionOutcomes(effigy.Owner));
             return Accepted(landed);
@@ -1378,9 +1376,9 @@ public static partial class Game
                 if (totems[i].Id == contact.Target.Id)
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
-                    rolled = true;
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
-                        HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence);
+                        HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence,
+                        out rolled);
                     if (landed) HostileLightningArrowContact(session, contact, shot);
                     return Accepted(landed);
                 }
@@ -1388,8 +1386,7 @@ public static partial class Game
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
         if (shot.ExcludedReceiver == player.Id) return ProjectileHitResult.Miss;
-        rolled = true;
-        var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
+        var outcome = CommitHostilePlayerHitLocked(session, contact, shot, out rolled);
         if (outcome is null) return ProjectileHitResult.Miss;
         if (!outcome.Blocked)
         {
@@ -1543,14 +1540,22 @@ public static partial class Game
         }
     }
 
-    public static MonsterHitOutcome? CommitHostilePlayerHitLocked(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot)
+    public static MonsterHitOutcome? CommitHostilePlayerHitLocked(ProjectileSession session, ProjectileDamage contact,
+        HostileProjectileOffense shot) => CommitHostilePlayerHitLocked(session, contact, shot, out _);
+
+    static MonsterHitOutcome? CommitHostilePlayerHitLocked(ProjectileSession session, ProjectileDamage contact,
+        HostileProjectileOffense shot, out bool rolled)
     {
+        rolled = false;
         var player = session.Player;
         // Soul of Lunaris: avoid projectiles that have chained.
         if ((shot.CobraParticipants is not null || contact.Projectile.ChainsRemaining < contact.Projectile.Profile.Chain)
             && PlayerStat(player, Stat.AvoidChainedProjectilePctChance) is int avoidChained and > 0
             && GameServer.Core.World.RandomRolls.Chance(avoidChained, 100, player.IncomingHitRandom))
+        {
+            rolled = true;
             return null;
+        }
         // The hit pipeline's timers (fortification, recent hits, ailments, evasion entropy) run on the connection clock and
         // refuse to go backwards. The contact's simulated instant lies a few milliseconds behind that clock, which other
         // reads (a stats refresh, a melee swing) may already have advanced, so the hit lands at whichever is later. The
@@ -1560,7 +1565,7 @@ public static partial class Game
         var from = ((int)Math.Round(contact.Position.X), (int)Math.Round(contact.Position.Y));
         var outcome = CommitMonsterHitLocked(player, shot.MonsterId, shot.Monster,
             HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact)), now, here, from,
-            checkRange: false, sequence: shot.Sequence);
+            checkRange: false, sequence: shot.Sequence, areaHit: false, out rolled);
         if (outcome is { Blocked: false, Spirit: false, Life: > 0 }
             && HostileWallAugment(player, contact.Projectile) is { Damage: > 0, Seconds: > 0 } wall)
             WallContact(player).Touch(wall, now);

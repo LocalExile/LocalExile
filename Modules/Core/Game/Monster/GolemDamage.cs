@@ -568,8 +568,16 @@ public static partial class Game
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false,
-        ushort sequence = MonsterActionSequence)
+        ushort sequence = MonsterActionSequence) =>
+        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical, actorSource, projectileContact,
+            sequence, out _);
+
+    // hitRolled: the minion passed every refusal that comes before its avoidance and hit rolls.
+    static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
+        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource, bool projectileContact,
+        ushort sequence, out bool hitRolled)
     {
+        hitRolled = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
         if (!reflectedPhysical && !projectileContact && !MonsterAttackCanReach(g.Monster, attack)) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
@@ -582,6 +590,7 @@ public static partial class Game
         if (g.Monster.Dead || g.Monster.Life == 0 || g.Monster.Effects[Stat.BaseCannotBeDamaged] != 0) return false;
         var m = g.Monster; var effects = m.Effects;
         if (actorSource && !reflectedPhysical && MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
+        hitRolled = true;
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
         bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
