@@ -20,7 +20,7 @@ public static partial class Game
     static readonly RuleTable<GameArea, List<BenevolentGrant>> BenevolentGrants = new();
     static readonly RuleTable<SpawnedMonster, BenevolentPulse> BenevolentPulses = new();
 
-    static void StepBenevolentGuardiansLocked(GameArea area,
+    static void StepBenevolentGuardiansLocked(GameArea area, Player? player,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living, double now)
     {
         if (BenevolentGrants.TryGetValue(area, out var grants))
@@ -52,7 +52,16 @@ public static partial class Game
                     ally.RemoveTemporaryStats(BenevolentStatsKey);
                     world.Buffs.Clear(allyId, BenevolentAllyBuff, ownerId);
                 });
-                grants.Add(new(owner, ally, now + BenevolentDuration, end));
+                var grant = new BenevolentGrant(owner, ally, now + BenevolentDuration, end);
+                grants.Add(grant);
+                // The step only comes every 15 frames: end the stat when the buff runs out. The step's expiry
+                // stays for a delay that is lost with its player.
+                var held = grants;
+                MonsterAreaAfter(player, area, BenevolentDuration, () =>
+                {
+                    EndBenevolentGrants(held, other => ReferenceEquals(other, grant));
+                    return Task.CompletedTask;
+                });
             }
         }
     }
