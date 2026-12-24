@@ -1706,7 +1706,7 @@ public sealed class ItemDrops
         {
             if (league?.AllowsGemBase(QuickstepGemId) != false
                 && league?.AllowsGemEffect(QuickstepEffectId) != false
-                && catalog.Find(QuickstepGemId) is { Supported: true } quickstep)
+                && catalog.ById(QuickstepGemId) is { Supported: true } quickstep)
                 return [new Drop(ItemCatalog.Create(quickstep), quickstep)];
             return [];
         }
