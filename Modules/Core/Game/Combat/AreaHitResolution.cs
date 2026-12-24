@@ -1194,12 +1194,11 @@ public static partial class Game
                 }
             }
 
-            // Only reuse playerStats for Rampage when it is still the active frame graph's unchanged snapshot
-            // (no graph step, invalidation, or transfer between victims). Otherwise resolve fresh so a refund or
-            // change between victims cannot keep granting from the old snapshot.
-            var rampagePlayer = freshPlayer
-                || (snap.PlayerStatsVersion >= 0 && PlayerStatVersion(player, playerStats) == snap.PlayerStatsVersion)
-                    ? playerStats : null;
+            // Only reuse playerStats for Rampage when it is still the active frame graph's clean, unchanged snapshot
+            // (same graph version, same area, no pending marks, valid SourcesState). Otherwise resolve fresh so a
+            // refund, item/flask change, invalidation, or transfer between victims cannot keep granting from the old snapshot.
+            var rampagePlayer = freshPlayer || PlayerStatSnapshotCurrent(player, playerStats, snap.PlayerStatsVersion)
+                ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
             bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;

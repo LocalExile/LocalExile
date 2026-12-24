@@ -94,6 +94,15 @@ public static partial class Game
         && (stats is null || ReferenceEquals(graph.Values, stats))
             ? graph.Version : -1L;
 
+    // True only when stats is still the active frame graph's clean, un-invalidated snapshot for this area.
+    static bool PlayerStatSnapshotCurrent(Player player, IReadOnlyDictionary<uint, int> stats, long version) =>
+        version >= 0
+        && FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame && frame.Graph is { } graph
+        && ReferenceEquals(graph.Values, stats) && graph.Version == version
+        && ReferenceEquals(frame.Area, player.Frames.Area)
+        && !graph.MarksPending
+        && CurrentFrameStatSources(player) is not null;
+
     public static Dictionary<uint, int> CachedPlayerStats(Player player, out double baselineLifePerSecond) =>
         CachedPlayerStats(player, out baselineLifePerSecond, out _);
 
@@ -440,7 +449,7 @@ public static partial class Game
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FrameStatsMisses = new();
 
     /// <summary>The player's part of the Stats phase.</summary>
-    internal static void StepPlayerStats(Player player)
+    internal static void StepPlayerStats(Player player, GameArea? currentArea = null)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;
@@ -451,10 +460,11 @@ public static partial class Game
         var graph = frame.Graph ??= PlayerStatGraph(player, frame);
         CheckMomentumPresentation(player, clock);
         RefreshDoubleStrikeMomentum(player, clock);
-        if (!ReferenceEquals(frame.Area, player.Frames.Area))
+        var area = currentArea ?? player.Frames.Area;
+        if (!ReferenceEquals(frame.Area, area))
         {
             if (frame.Area is not null) PlayerStatBuffsChanged(player);
-            frame.Area = player.Frames.Area;
+            frame.Area = area;
         }
         lock (frame.Timed)
         {
@@ -610,7 +620,7 @@ public static partial class Game
             || skillsRevisionDirty || skillsDynamicChanged || skillsExpired)
         {
             // Maxima and reservations follow the stats: the Life component compares the pools at the frame's end.
-            if (built) player.Frames.Area?.Life.Changed(player);
+            if (built) area?.Life.Changed(player);
             PlayerSkills(player);
             ReadyActiveSkills(player);
         }

@@ -19,6 +19,10 @@ public static partial class Game
         public void Dispose() { if (Player.StatsChanged == mark) Player.StatsChanged = null; }
     }
 
+    static bool UnframedServerDrivenInArea(Player peer, GameArea area, Player[] framed) =>
+        !peer.HasClient && InstancePresence.IsInGame(peer) && !peer.Connection.WorldOutput.Closed
+        && ReferenceEquals(peer.Area, area) && Array.IndexOf(framed, peer) < 0;
+
     public static void StartStats(GameArea area, Player player, object source)
     {
         var monsters = player.Area.Monsters;
@@ -27,21 +31,28 @@ public static partial class Game
         area.Events.On<StatBuffsChanged>(e =>
         {
             var framed = frames.Players();
-            foreach (var peer in framed)
-                if (peer.Id == e.Entity.Value) PlayerStatBuffsChanged(peer);
-            foreach (var peer in instance.InGamePlayers())
-                if (!peer.HasClient && ReferenceEquals(peer.Area, area) && peer.Id == e.Entity.Value
-                    && Array.IndexOf(framed, peer) < 0)
+            for (int i = 0; i < framed.Length; i++)
+                if (framed[i].Id == e.Entity.Value) PlayerStatBuffsChanged(framed[i]);
+            var peers = instance.PlayersSnapshot;
+            for (int i = 0; i < peers.Length; i++)
+            {
+                var peer = peers[i];
+                if (peer.Id == e.Entity.Value && UnframedServerDrivenInArea(peer, area, framed))
                     PlayerStatBuffsChanged(peer);
+            }
         }, source);
         area.Systems.Add("stats", AreaPhase.Stats, _ =>
         {
             // Players first, in the order they joined; then server-driven players in this area; then the monsters.
             var framed = frames.Players();
-            foreach (var peer in framed) StepPlayerStats(peer);
-            foreach (var peer in instance.InGamePlayers())
-                if (!peer.HasClient && ReferenceEquals(peer.Area, area) && Array.IndexOf(framed, peer) < 0)
-                    StepPlayerStats(peer);
+            for (int i = 0; i < framed.Length; i++) StepPlayerStats(framed[i]);
+            var peers = instance.PlayersSnapshot;
+            for (int i = 0; i < peers.Length; i++)
+            {
+                var peer = peers[i];
+                if (UnframedServerDrivenInArea(peer, area, framed))
+                    StepPlayerStats(peer, area);
+            }
             foreach (var m in monsters.TakeMarked())
             {
                 m.StatsByFrame = true;
