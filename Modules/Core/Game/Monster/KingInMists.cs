@@ -850,7 +850,7 @@ public static partial class KingInMists
         readonly uint?[] _fetishes = new uint?[3];
         readonly bool[] _fetishUsed = new bool[3];
         uint? _centralShrine;
-        StateMachineData? _centralShrineStates;
+        RitualPillarObject? _centralShrineObject;
         double _nextSlam, _nextCascade, _nextProjectile, _nextEffigy, _nextBomb, _nextRend, _nextChase;
         double _nextPunishment, _graceUntil, _nextBlink, _nextStrafe, _nextApproach, _nextBackward, _nextStep;
         double _nextRitualAt, _nextHex;
@@ -1923,18 +1923,28 @@ public static partial class KingInMists
 
         // The central HugeRitualShrine01_01.ao actor is a room object, not a doodad: the official server creates
         // RitualPillar2 at the arena.arm object point (mapboss-relative (0, -12)). Its active_pillars state is the
-        // number of completed fetish rituals, so its first update is the shrine's start animation.
+        // number of completed fetish rituals, so its first update is the shrine's start animation. The shrine outlives a
+        // fight (form swap, re-entry, reload): the area's retained create holds the value, and a new fight takes it over.
         async Task SpawnCentralShrine()
         {
             if (_centralShrine is not null) return;
             var (x, y) = player.Layout.Near((_origin.X, _origin.Y - 12));
+            var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel, new StateMachineData([0], 0, ["active_pillars"]));
+            uint type = InstanceEntities.ObjectTypeHash(CentralShrine);
+            foreach (var (kept, keptType, blob) in player.Area.Objects.SnapshotCreates())
+            {
+                if (keptType != type) continue;
+                for (int value = 0; value <= 3; value++)
+                {
+                    var held = value == 0 ? obj : obj with { States = obj.States.Set("active_pillars", value) };
+                    if (!blob.AsSpan().SequenceEqual(held.Blob())) continue;
+                    (_centralShrine, _centralShrineObject) = (kept, held);
+                    return;
+                }
+            }
             uint shrineId = player.TakeObjectId();
-            var states = new StateMachineData([0], 0, ["active_pillars"]);
-            _centralShrine = shrineId;
-            _centralShrineStates = states;
-            var obj = new RitualPillarObject(x, y, 0f, CentralShrineModel, states);
-            await Game.SendWorldCreate(player, shrineId,
-                InstanceEntities.CreateObject(shrineId, InstanceEntities.ObjectTypeHash(CentralShrine), obj.Blob()),
+            (_centralShrine, _centralShrineObject) = (shrineId, obj);
+            await Game.SendWorldCreate(player, shrineId, InstanceEntities.CreateObject(shrineId, type, obj.Blob()),
                 $"0x02bb create central HugeRitualShrine 0x{shrineId:x} at ({x}, {y}), state active_pillars = 0");
             await Game.SendWorldRecord(player, shrineId, InstanceProtocol.EnterWakeZone(shrineId),
                 $"0x01a9 central HugeRitualShrine 0x{shrineId:x} enters wake zone");
@@ -1943,11 +1953,14 @@ public static partial class KingInMists
 
         async Task AdvanceCentralShrine()
         {
-            if (_centralShrine is not { } shrineId || _centralShrineStates is not { } states) return;
-            int value = Math.Min(3, states.SharedStates[0] + 1);
-            states = states.Set("active_pillars", value);
-            _centralShrineStates = states;
-            await Game.SendWorldRecord(player, shrineId, InstanceEntities.StateMachineUpdate(shrineId, RitualPillarObject.StateMachineComponentIndex, states),
+            // The cast before this awaits its summons; the player may have left the area meanwhile.
+            if (!Present() || _centralShrine is not { } shrineId || _centralShrineObject is not { } obj) return;
+            int value = Math.Min(3, obj.States.SharedStates[0] + 1);
+            obj = obj with { States = obj.States.Set("active_pillars", value) };
+            _centralShrineObject = obj;
+            player.Area.Objects.ReplaceCreate(shrineId,
+                InstanceEntities.CreateObject(shrineId, InstanceEntities.ObjectTypeHash(CentralShrine), obj.Blob()));
+            await Game.SendWorldRecord(player, shrineId, InstanceEntities.StateMachineUpdate(shrineId, RitualPillarObject.StateMachineComponentIndex, obj.States),
                 $"0x02bc central HugeRitualShrine 0x{shrineId:x} active_pillars = {value}");
         }
 
