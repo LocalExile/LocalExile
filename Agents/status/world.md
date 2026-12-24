@@ -200,7 +200,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (each daemon sends its skill; the server applies its hit, ailment or ground at the area level; live: Ice Nova,
   Firestorm, Lightning Storm, a curse, corpse detonation, the torment and sandstorm streams): the summons arrive in
   waves and guard the box, Revive raises the dead near it.
-  The map's monster damage and area modifiers apply to the daemon skills.
+  The map's increased and more monster damage and its area modifiers apply to the daemon skills.
   An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
