@@ -373,4 +373,5 @@ Storm's falling projectiles (the client draws only the first) and Putrifying's c
 The client draws the Vaalsmithed Thrown Weapon's spectral weapons itself from the daemon's action:
 the action's skill record carries one spiral's projectile count, and the client mirrors the spiral.
 The server releases the same pairs from the action's contact, only to the members who were sent the action, and does not show its projectiles.
+The Vaal Firestorm's hits go to the same recipients. With none of them left, or the action not sent, either cast stops.
 One hit window on each target for all weapons of a cast is our reading of the skill's override stat.

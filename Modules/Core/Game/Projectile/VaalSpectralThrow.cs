@@ -14,7 +14,7 @@ public static partial class Game
         int milliseconds = Own(Stat.ProjectileSpiralNovaTimeMs);
         if (basis < 2 || milliseconds <= 0) return [];
 
-        int count = Math.Clamp(basis + extras, 1, 256);
+        int count = (int)Math.Clamp((long)basis + extras, 1, 256);
         double span = milliseconds / 1000d * count / basis;
         double angle = Own(Stat.ProjectileSpiralNovaAngle) * Math.PI / 180;
         double startAngle = Own(Stat.ProjectileSpiralNovaStartingAngleOffset) * Math.PI / 180;
@@ -38,7 +38,8 @@ public static partial class Game
         double step = own.GetValueOrDefault(Stat.ProjectileSpiralNovaAngle) * Math.PI / 180
             / (own.GetValueOrDefault(Stat.BaseNumberOfProjectilesInSpiralNova) - 1);
         double start = own.GetValueOrDefault(Stat.ProjectileSpiralNovaStartingAngleOffset) * Math.PI / 180;
-        return [.. spiral.Select((weapon, i) => (start + i * step, weapon.Seconds))];
+        for (int i = 0; i < spiral.Length; i++) spiral[i].Turn = start + i * step;
+        return spiral;
     }
 
     static void ReleaseVaalSpectralThrow(ProjectileSession session, ProjectileUse use, IReadOnlyDictionary<uint, int> own,

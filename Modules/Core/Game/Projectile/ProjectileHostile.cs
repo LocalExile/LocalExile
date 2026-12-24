@@ -1311,11 +1311,12 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot) =>
         HostileHit(session, contact, shot, out _);
 
-    // passed: the contact was with a body whose hits this session does not commit (another member's minion).
+    // rolled: the contact reached a hit roll, a dodged, evaded or avoided one included. Not one the shot passes over (an
+    // excluded or dead player, one in the Grace Period, another member's minion).
     static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot,
-        out bool passed)
+        out bool rolled)
     {
-        passed = false;
+        rolled = false;
         if (contact.Target.Id == shot.ExcludedReceiver) return ProjectileHitResult.Miss;
         var player = session.Player;
         if (contact.Stage == SoulrendPulseStage)
@@ -1329,6 +1330,7 @@ public static partial class Game
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
+            rolled = true;
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
                 HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
@@ -1340,6 +1342,7 @@ public static partial class Game
         }
         if (player.Companion is { } comp && comp.EntityId == contact.Target.Id && CompanionAliveInArea(player, comp))
         {
+            rolled = true;
             bool landed = CompanionTakeEnemyHitLocked(player, comp, shot.MonsterId, shot.Monster,
                 HostileContactAttack(player, shot, contact, shot.ContactMultiplier(contact) * shot.MinionDamageFactor),
                 Math.Max(AreaTime(player), contact.At / (double)ProjectileRuntime.QuantaPerSecond),
@@ -1358,6 +1361,7 @@ public static partial class Game
             if (HostileWallAugment(effigy.Owner, contact.Projectile) is { } wall)
                 damage = damage.Add(DamageType.Fire, wall.AddedFire);
             double multiplier = shot.ContactMultiplier(contact);
+            rolled = true;
             bool landed = DarkEffigyEnemyHitLocked(effigy, shot.MonsterId, shot.Monster,
                 shot.Attack with { Damage = damage.Scale(multiplier) }, now, shot.Sequence);
             if (landed) HostileLightningArrowContact(session, contact, shot);
@@ -1374,16 +1378,17 @@ public static partial class Game
                 if (totems[i].Id == contact.Target.Id)
                 {
                     double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
+                    rolled = true;
                     bool landed = TotemTakeHitLocked(player, totems[i], shot.MonsterId, shot.Monster,
                         HostileContactAttack(player, shot, contact, 1), now, shot.ContactMultiplier(contact), shot.Sequence);
                     if (landed) HostileLightningArrowContact(session, contact, shot);
                     return Accepted(landed);
                 }
-            passed = true;
             return ProjectileHitResult.Miss;
         }
         if (player.PlayerLife == 0 || InGracePeriod(player)) return ProjectileHitResult.Miss;
         if (shot.ExcludedReceiver == player.Id) return ProjectileHitResult.Miss;
+        rolled = true;
         var outcome = CommitHostilePlayerHitLocked(session, contact, shot);
         if (outcome is null) return ProjectileHitResult.Miss;
         if (!outcome.Blocked)
@@ -1609,7 +1614,8 @@ public static partial class Game
 }
 
 /// <summary>One hit window for every shot that carries it: a target meets at most one of their contacts per period (in
-/// projectile runtime quanta), a dodged or avoided one included.</summary>
+/// projectile runtime quanta), a dodged or avoided one included;
+/// a contact that reaches no hit roll does not use it.</summary>
 internal sealed class HostileHitWindow(long period)
 {
     readonly Dictionary<ProjectileActorKey, long> last = [];
