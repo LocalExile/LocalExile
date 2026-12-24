@@ -1113,8 +1113,8 @@ public static partial class MapStrongboxes
             // revive, sandstorms) fire immediately on activation; warning-telegraphed traps wait for the warning cue.
             // The spawns above and the opening clip can outlast the opener's stay: the daemons are cast in the box's
             // instance, by the opener while still in it, else by a member.
-            Player? Caster() => instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(p => !p.Closed
-                && !p.LeavingArea && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent && !Returned(player, p));
+            Player? Caster() => instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(p => CanCarry(p)
+                && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent && !Returned(player, p));
             void Cast(Player by, bool warning) => CastDaemons(by, area, opened, box,
                 new Random(unchecked((int)by.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warning,
                 leftOpener: by != player ? player : null);
@@ -1123,7 +1123,7 @@ public static partial class MapStrongboxes
             var caster = Caster();
             if (caster is not null) Cast(caster, false);
             var timer = caster ?? instance.PlayersExcept(player.Id).Prepend(player)
-                .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+                .FirstOrDefault(p => CanCarry(p) && ReferenceEquals(p.Instance, instance));
             if (timer is null) return;
             SendAfter(timer, OpenClipSeconds, () =>
             {

@@ -200,7 +200,7 @@ public static partial class MapStrongboxes
         Player? Runner()
         {
             if (!CurrentGameWork) return null;
-            bool Here(Player m) => !m.Closed && !m.LeavingArea && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area);
+            bool Here(Player m) => CanCarry(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area);
             if (Here(player)) return player;
             return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
         }
@@ -219,7 +219,7 @@ public static partial class MapStrongboxes
             // The full Elder nova (GE 9066) is estimated at 22 cells (ElderFight.cs); this skill's -50% final radius gives 11.
             int radius = (int)Math.Round(ElderNovaFullRadius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
-            shown = await Show(player, ElderNovaDaemon, row, at);
+            shown = await Show(player, ElderNovaDaemon, row, at, current: Runner);
             if (shown == 0) return;
             daemon = area.Monsters.GetValueOrDefault(shown);
             if (daemon is null) return;
@@ -284,12 +284,12 @@ public static partial class MapStrongboxes
             if (stopping.IsCancellationRequested) return null;
             if (world is not null)
                 return instance.PlayersExcept(player.Id).Prepend(player)
-                    .Where(p => (shared && !Returned(opener, p) || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
+                    .Where(p => (shared && !Returned(opener, p) || p == player) && CanCarry(p) && ReferenceEquals(p.Instance, instance)
                         && p.PlayerLife > 0 && p.Connection.PlayerSent)
                     .FirstOrDefault();
-            if (InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
+            if (CanCarry(player) && InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
             return shared
-                ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && !Returned(opener, p)
+                ? frames.Players().FirstOrDefault(p => CanCarry(p) && InOriginalInstance(p) && !Returned(opener, p)
                     && (!needsLife || p.PlayerLife > 0) && p.Connection.PlayerSent)
                 : null;
         }
@@ -902,7 +902,8 @@ public static partial class MapStrongboxes
                 // A cast's body, never a monster the instance saves: SavedMonster.Save keeps none with a summoner.
                 if (shared) m.SummonerId = 0;
             });
-        var (spawner, home, instance) = (player, player.Area, player.Instance);
+        // Through whoever can carry it now: a spawn through an ended output throws instead of spawning nothing.
+        var (spawner, home, instance) = (current?.Invoke() ?? player, player.Area, player.Instance);
         uint id = await Spawn(spawner);
         // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
         while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
@@ -921,6 +922,7 @@ public static partial class MapStrongboxes
                         sender.MonsterOrderFlags);
                 }, $"strongbox daemon {daemon}"))
                 started?.Invoke(reached, when);
+            else Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: refused");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
@@ -931,6 +933,10 @@ public static partial class MapStrongboxes
         }
         return id;
     }
+
+    /// <summary>Whether a cast can go through this player: not on the way out of the area, and its connection still written
+    /// to. A connection's output ends before the player counts as Closed.</summary>
+    static bool CanCarry(Player player) => !player.LeavingArea && !Program.OutputEnded(player);
 
     /// <summary>Who the daemon's action sent through <paramref name="sender"/> at this moment reaches: in the area's frame,
     /// every member there who is written the frame that takes it (AreaFrames.Writes); otherwise the sender alone.</summary>

@@ -453,8 +453,8 @@ public partial class Program
         finally { gate.Release(); }
     }
 
-    // A connection no frame is written to any more.
-    internal static bool OutputEnded(Player player) => player.Closed || player.Connection.WorldOutput.Closed;
+    /// <summary>Whether no record is written to this player's connection any more: nothing is sent through it, too.</summary>
+    public static bool OutputEnded(Player player) => player.Closed || player.Connection.WorldOutput.Closed;
 
     // The connection's own records and the area's frame (the same records for every connection: what is for this one), in
     // the client's frame order.
