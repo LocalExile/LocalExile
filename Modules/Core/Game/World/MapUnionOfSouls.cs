@@ -102,7 +102,9 @@ public static partial class Game
             [Stat.MaximumLifePlusPct] = stacks * UnionOfSoulsLifePct,
             [Stat.MetamorphosisBossActorScalePlusPctPermyriad] = stacks * UnionOfSoulsSizePermyriad,
         });
-        int scale = UnionOfSoulsScale(effects, stacks);
+        // Berserking's size grows with the Life lost, on top of the mods' own.
+        int berserking = monster.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey)?.GetValueOrDefault(Stat.BaseActorScalePlusPct) ?? 0;
+        int scale = UnionOfSoulsScale(effects.Plus(Stat.BaseActorScalePlusPct, berserking), stacks);
         area.Stats.Set(id, Stat.MaximumLife, (int)maximum);
         area.Stats.Set(id, Stat.ActorScalePlusPct, scale);
         pack.RememberView(id, (int)maximum, scale);
