@@ -79,7 +79,7 @@ public static partial class Game
                 state.Aura = true;
             }
             ApplyMonsterSoulsLocked(area, id, m, state, now);
-            if (!m.Aggro || now < state.NextSummonAt) continue;
+            if (!m.Aggro || m.Asleep || m.EntranceGrace || m.WorldHidden || now < state.NextSummonAt) continue;
             state.NextSummonAt = now + SkillsFor(players[0]).CooldownMs(SoulEaterPhantasmEffect, 1) / 1000d;
             SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, m));
         }
