@@ -6,12 +6,16 @@ public static partial class Game
     const string ExileLightningStrikeArt = "Metadata/Projectiles/LightningSlash";
 
     static MonsterHitOutcome? CommitMonsterMeleeContact(Player player, uint id, SpawnedMonster monster,
-        MonsterAttack attack, double now, (int X, int Y) here, (int X, int Y)? aim, ushort sequence)
+        MonsterAttack attack, double now, (int X, int Y) here, (int X, int Y)? aim, ushort sequence,
+        out MeleeSplashStrike? splash)
     {
         if (attack.Effect == MercenaryGlacialHammer)
             attack = MercenaryGlacialHammerContact(player, monster, attack, now);
         var from = monster.Walk.Position(now);
+        var pending = MonsterSplashStrike(player, id, monster, attack, here, player.Id, sequence);
         var outcome = CommitMonsterHitLocked(player, id, monster, attack, now, here, from, checkRange: true, sequence: sequence);
+        // The caller sends it after presenting the strike.
+        splash = outcome is { Blocked: false } ? pending : null;
         if (attack.Effect == MercenaryVaalMoltenStrikeEffect && attack.Projectile is null)
         {
             var origin = outcome is { Blocked: false }

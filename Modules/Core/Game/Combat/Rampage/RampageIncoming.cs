@@ -67,16 +67,18 @@ public static partial class Game
             && world.Actors.ContainsKey(targetId) && !weapon.Dead && weapon.Life > 0 && weapon.OwnerId == player.Id
             && MonsterAttackCanReach(weapon, attack) && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(targetId), weapon);
         double startedAt = 0;
+        ushort sequence = 0;
         if (!await SendMonsterAction(player, id, attacker, action, () =>
         {
             if (!TargetCurrent()) return null;
             startedAt = AreaTime(player);
             var from = attacker.Walk.Position(startedAt); var to = weapon.Walk.Position(startedAt);
             attacker.BusyUntil = startedAt + attack.Seconds;
+            sequence = player.NextActionSequence();
             return attack.InPlace ? InstanceProtocol.ActionStarted(id, from.X, from.Y, to.X, to.Y,
-                    attack.SkillId, player.NextActionSequence(), player.MonsterOrderFlags, targetObjectId: targetId)
+                    attack.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: targetId)
                 : InstanceProtocol.ActionStartedNow(id, from.X, from.Y, to.X, to.Y,
-                    attack.SkillId, player.NextActionSequence(), player.MonsterOrderFlags, targetId);
+                    attack.SkillId, sequence, player.MonsterOrderFlags, targetId);
         }, "Monster attacks Rampage weapon")) return;
         if (!await WaitMonsterActionTime(player, id, attacker, action, startedAt + attack.Seconds / 2)) return;
         await SendMonsterAction(player, id, attacker, action, () =>
@@ -107,6 +109,8 @@ public static partial class Game
             var (damage, _) = MonsterDamage(weapon, packet, critical, true, default);
             weapon.Life = (uint)Math.Max(0, (long)weapon.Life - damage);
             if (weapon.Life == 0) weapon.Dead = true;
+            QueueMonsterMeleeSplash(player, MonsterSplashStrike(player, id, attacker, attack, weapon.Walk.Position(now),
+                targetId, sequence));
             return [];
         }, "Monster hit on Rampage weapon", recordId: targetId);
     }

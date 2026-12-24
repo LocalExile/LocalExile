@@ -473,6 +473,8 @@ public static partial class Game
                 continue;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
                 hit.Target.Monster.Walk.Position(now), now)) continue;
+            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
+                hit.Target.EntityId, hit.Sequence);
             if (hit.Target.Companion is { } companion)
             {
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
@@ -480,16 +482,13 @@ public static partial class Game
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
-                if (landed)
-                    QueueMonsterMeleeSplash(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
-                        companion.EntityId, hit.Sequence);
+                if (landed) QueueMonsterMeleeSplash(player, splash);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
                 ally.Hit(hit.Enemy, now);
                 GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
-                QueueMonsterMeleeSplash(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
-                    hit.Target.EntityId, hit.Sequence);
+                QueueMonsterMeleeSplash(player, splash);
             }
         }
     }

@@ -6300,7 +6300,7 @@ public static partial class Game
         }
         MonsterHitOutcome? outcome = null;
         (int X, int Y) contact = default;
-        GameArea? struckIn = null;
+        MeleeSplashStrike? splash = null;
         int release = 0;
         (int X, int Y)? doubleAt = null;
         bool sent = await SendMonsterAction(player, id, m, action, () =>
@@ -6323,7 +6323,6 @@ public static partial class Game
             if (hammerAim is { } centre && a.Effect is int hammer && hammer != MercenaryVaalGlacialHammerEffect && !IsYorishiIcePrison(m, a))
                 SpawnVaalGlacialHammerRing(player, id, m, hammer, centre);
             contact = player.Walk.Position(now);
-            struckIn = player.Area;
             if (a.Effect == PietyArcEffect) release = unchecked(action - m.RecipientDeathInvalidations);
             var here = contact;
             var from = m.Walk.Position(now);
@@ -6335,7 +6334,7 @@ public static partial class Game
                 if (Dist(here, from) > a.ArcMinionChainRange) return null;
             }
             outcome = arcMinion is null
-                ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence)
+                ? CommitMonsterMeleeContact(player, id, m, a, now, contact, strikeAim, sequence, out splash)
                 : CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange: false, sequence: sequence);
             if (hammerAim is not null && a.Effect == MercenaryVaalGlacialHammerEffect && outcome is not null)
                 SpawnVaalGlacialHammerRing(player, id, m, MercenaryVaalGlacialHammerEffect, contact);
@@ -6352,7 +6351,7 @@ public static partial class Game
             await MonsterSummon(player, id, m, doubles, at);
         if (!sent || outcome is null) return;
         MapEssences.MiseryOnAttack(player, m, player);
-        if (!outcome.Blocked) await MonsterMeleeSplash(player, struckIn!, id, m, a, contact, player.Id, sequence);
+        await MonsterMeleeSplash(player, splash);
         if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
     }
 
