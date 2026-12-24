@@ -338,10 +338,10 @@ public static partial class MapStrongboxes
             // Who the action went to: only their clients draw what a client draws from it (the thrown weapons, the Vaal
             // Firestorm's meteors). Nobody when the send failed.
             Player[] saw = [];
-            shown = await Show(player, daemon, row, at, shared, Runner, thrownAim, reached => saw = reached);
-            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start. Read on
-            // the clock of one who still carries the cast: the opener may be in another instance by now.
-            double sent = Runner() is { } clock ? AreaTime(clock) : 0;
+            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
+            double sent = 0;
+            shown = await Show(player, daemon, row, at, shared, Runner, thrownAim,
+                (reached, when) => (saw, sent) = (reached, when));
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
                 or "ChestVaalSpark" ? "" : $"radius {radius}, ";
@@ -856,7 +856,7 @@ public static partial class MapStrongboxes
     /// through at this moment: the one given can leave during the spawn. No action is sent when it gives nobody.
     /// <paramref name="started"/> is told who the action went to, and is not called when it was not sent.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
-        Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[]>? started = null)
+        Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null)
     {
         var catalog = SkillsFor(player);
         if (Monsters.Find(daemon) is not { Supported: true } variety || catalog.ActionHash(effect) is not ushort hash) return 0;
@@ -913,13 +913,14 @@ public static partial class MapStrongboxes
         try
         {
             Player[] reached = [];
+            double when = 0;
             if (await SendWorldRecord(sender, id, () =>
                 {
-                    reached = ReachedThrough(sender);
+                    (reached, when) = (ReachedThrough(sender), AreaTime(sender));
                     return InstanceProtocol.ActionStarted(id, at.X, at.Y, (aim ?? at).X, (aim ?? at).Y, skillId, 0xffff,
                         sender.MonsterOrderFlags);
                 }, $"strongbox daemon {daemon}"))
-                started?.Invoke(reached);
+                started?.Invoke(reached, when);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
@@ -932,10 +933,10 @@ public static partial class MapStrongboxes
     }
 
     /// <summary>Who a world record sent through <paramref name="sender"/> at this moment reaches: in the area's frame,
-    /// every member there whose frames run (the record goes into the area's delta); otherwise the sender alone.</summary>
+    /// every member there whose next frame takes the area's delta (AreaFrames.Writes); otherwise the sender alone.</summary>
     static Player[] ReachedThrough(Player sender) => sender.Area.Owned && sender.Connection.WorldOutput.Started
         ? [.. Members(sender).Where(p => ReferenceEquals(p.Area, sender.Area) && p.Connection.PlayerSent
-            && p.Connection.WorldOutput.Started)]
+            && sender.Frames.Writes(p))]
         : [sender];
 
     /// <summary>A monster's action draws no projectile without a count on the record (as with mortars, Monsters.cs), so

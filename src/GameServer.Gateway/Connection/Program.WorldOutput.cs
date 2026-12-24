@@ -395,7 +395,7 @@ public partial class Program
         try
         {
             WorldOutput.Frame frame;
-            if (player.Closed || player.Connection.WorldOutput.Closed || player.Paused) return false;
+            if (OutputEnded(player) || player.Paused) return false;
             frame = player.Connection.WorldOutput.TakeFrame();
             player.Connection.ServerFrame++;
             player.Connection.Performance.Frame(player.Connection.ServerFrame);
@@ -452,6 +452,9 @@ public partial class Program
         catch { if (committed) FailWorldOutput(player); throw; }
         finally { gate.Release(); }
     }
+
+    // A connection no frame is written to any more.
+    internal static bool OutputEnded(Player player) => player.Closed || player.Connection.WorldOutput.Closed;
 
     // The connection's own records and the area's frame (the same records for every connection: what is for this one), in
     // the client's frame order.

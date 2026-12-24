@@ -683,7 +683,7 @@ public sealed class AreaFrames
                     dueMembers.Clear();
                     duePlayers.Clear();
                     foreach (var m in snap)
-                        if (m.Framed && boundary >= m.First + frame - 1e-9)
+                        if (Due(m, boundary, frame))
                         {
                             dueMembers.Add(m);
                             duePlayers.Add(m.Player);
@@ -1011,6 +1011,22 @@ public sealed class AreaFrames
         {
             members.Add(new Member(player, null, null, members.Count) { First = firstFrame });
             membersVersion++;
+        }
+    }
+
+    // Whether the frame end at the boundary is the member's: from the one a frame length after it joined.
+    static bool Due(Member m, double boundary, double frame) => m.Framed && boundary >= m.First + frame - 1e-9;
+
+    /// <summary>Whether a record put into the area's delta now is written to this player's connection: the next frame end
+    /// is due for it and its output is open. A pause does not count: it stops the whole area's Clock, and the record
+    /// waits or goes in a paused frame.</summary>
+    public bool Writes(Player player)
+    {
+        double frame = Program.FrameMs / 1000d;
+        lock (gate)
+        {
+            var member = members.Find(m => ReferenceEquals(m.Player, player));
+            return member is not null && !member.Detached && Due(member, Time + frame, frame) && !Program.OutputEnded(player);
         }
     }
 
