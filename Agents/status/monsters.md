@@ -695,6 +695,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only the Gateway tests check it; the distance and the action the real server walks it with are not verified.
   Code: `MonsterFlee.cs`, `MonsterAilments.cs`, `Modules/Core/Game/Monster/Monsters.cs`.
   Docs: [11](../docs/protocol/11-skills.md) §6, [Surfcaster](../docs/game/surfcaster.md).
+- Esh's expanding Shock Nova releases one larger nova on each of five cast contacts; its base radius is assumed.
 
 
 - Boss and encounter presentation: the Brine King's and Doedre's/Trinity's player-stat debuffs publish at once; a

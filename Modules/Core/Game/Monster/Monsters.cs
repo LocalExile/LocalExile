@@ -3825,6 +3825,11 @@ public static partial class Game
             await RunMercenaryShockNova(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
+        if (a.Effect == BreachExpandingNovaEffect)
+        {
+            await RunBreachExpandingNova(player, id, m, a, action, seq, startedAt, seconds);
+            return false;
+        }
         if (totemChannel)
         {
             if (a.Effect == MercenaryWitherTotemEffect)

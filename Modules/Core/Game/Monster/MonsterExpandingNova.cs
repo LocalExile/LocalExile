@@ -1,0 +1,34 @@
+public static partial class Game
+{
+    internal const int BreachExpandingNovaEffect = 4890;
+
+    /// <summary>Radius of the nova the clip's contact <paramref name="contact"/> releases: the skill gains its area per
+    /// contact point, none on the first (assumed, as is the player's Shock Nova radius as the base).</summary>
+    internal static int ExpandingNovaRadius(Func<uint, int> stat, int contact) =>
+        SkillArea.Radius(ShockNovaRadius, key => key == SkillArea.Increase
+            ? stat(key) + contact * stat(Stat.ShockNovaSkillAreaOfEffectPlusPctPerContactPoint) : stat(key), spell: true);
+
+    // BreachShockNovaExpanding: one cast, one nova on each contact of breach_nova, each larger than the last. The ring
+    // Shock Nova casts before its nova deals newshocknova_first_ring_damage_+%_final -100 here, so only the novas hit.
+    static async Task RunBreachExpandingNova(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
+        int action, ushort sequence, double startedAt, double seconds)
+    {
+        var area = player.Area;
+        var stats = GolemData.Skill(SkillsFor(player), BreachExpandingNovaEffect, monster.Level).Stats;
+        var clip = monster.Variety is { } variety
+            ? SkillsFor(player).MonsterContact(variety.Id, "SpellAreaOfEffectLightning", sequence) : null;
+        double[] contacts = clip is { Contacts: { } frames, LengthMs: > 0 }
+            ? [.. frames.Select(frame => (double)frame.Ms / clip.LengthMs)] : [clip?.ContactFraction ?? .5];
+        bool Current() => MonsterActionRunning(area, id, monster, action);
+        var centre = monster.Walk.Position(AreaTime(player));
+        for (int contact = 0; contact < contacts.Length; contact++)
+        {
+            double due = startedAt + seconds * contacts[contact];
+            if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, due))) return;
+            double radius = ExpandingNovaRadius(stats.GetValueOrDefault, contact) * monster.Effects.AreaScaleFactor;
+            var hit = attack with { AreaRadius = radius, Projectile = null, Release = null };
+            await Task.WhenAll(AreaPlayers(player).ToArray().Select(peer => MonsterPeerAreaHit(peer, area, id, monster, hit,
+                centre, radius, sequence, current: Current)));
+        }
+    }
+}
