@@ -844,8 +844,10 @@ public static partial class Game
         if (atlasLayout is null)
         {
             int? fallbackBlock = Passives.ClusterBlockBase(leaving.X);
+            if (fallbackBlock is null && ClusterSize(leaving.Item) is not null)
+                throw new AtlasJewelPickupAbortedException("Atlas cluster jewel layout is unavailable; refusing to remove.");
             bool InFallbackBlock(ushort id) => fallbackBlock is int b
-                && id >= b && id < b + PassiveTree.LargeClusterRingSize && catalog.Find(id) is null;
+                && id >= b && id < b + PassiveTree.ClusterBlockSize && catalog.Find(id) is null;
             for (int i = 0; i < presetCount; i++)
             {
                 IReadOnlyList<ushort> source = saved is not null ? saved.Presets[i] : player.Character.AtlasPassives[i];
