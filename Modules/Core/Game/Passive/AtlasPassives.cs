@@ -16,6 +16,7 @@ public sealed class AtlasPassives
     {
         this.folder = folder;
         _nodes = LoadNodes(folder, hardMode);
+        _nodesById = BuildNodesById(_nodes);
     }
 
     public sealed record Node(ushort GraphId, string Id, string Name, bool IsNotable, bool IsKeystone,
@@ -83,6 +84,15 @@ public sealed class AtlasPassives
     }
 
     readonly Dictionary<ushort, Node> _nodes;
+    readonly Dictionary<string, Node> _nodesById;
+
+    static Dictionary<string, Node> BuildNodesById(Dictionary<ushort, Node> nodes)
+    {
+        var byId = new Dictionary<string, Node>(nodes.Count, StringComparer.Ordinal);
+        foreach (var node in nodes.Values)
+            byId.TryAdd(node.Id, node);
+        return byId;
+    }
 
     public IReadOnlyCollection<Node> Nodes => _nodes.Values;
 
@@ -147,7 +157,7 @@ public sealed class AtlasPassives
     public int Budget(int points, IEnumerable<ushort> allocated, bool hardMode) =>
         points + allocated.Sum(n => Find(n) is { } node ? hardMode ? node.SkillPointsHardMode : node.SkillPoints : 0);
 
-    public Node? FindById(string id) => _nodes.Values.FirstOrDefault(n => n.Id == id);
+    public Node? FindById(string id) => id is null ? null : _nodesById.GetValueOrDefault(id);
 
     static Dictionary<ushort, Node> LoadNodes(string folder, bool hardMode)
     {

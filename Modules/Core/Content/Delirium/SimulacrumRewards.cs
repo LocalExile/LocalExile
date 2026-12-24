@@ -350,6 +350,13 @@ public sealed partial class DeliriumModule
         // A cluster jewel is part of each wave's Delirium rewards, with its own native enchantments and rolled affixes.
         if (rolls.PickClusterJewel() is { } cluster)
             result.Add(rolls.Rolls.Roll(ItemCatalog.Create(cluster) with { ItemLevel = rolls.Level }, ItemRarity.Rare, random) with { Identified = false });
+        if (GameEvents.RewardPool.Any)
+            GameEvents.RunRewardPool(new RewardPoolRoll(player, "simulacrum_wave", result, new Dictionary<string, string>
+            {
+                ["wave"] = run.Wave.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["level"] = rolls.Level.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["bosses"] = bosses.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            }));
         return result;
     }
 

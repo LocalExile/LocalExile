@@ -31,8 +31,14 @@ public static class ClusterJewels
     /// <param name="Stats">What that passive grants: Stats.dat Ids and their values.</param>
     public sealed record Theme(int Row, int Size, string Tag, string Passive, string Name, IReadOnlyList<(string Id, int Value)> Stats)
     {
+        /// <summary>The <c>PassiveSkills.SkillType</c> of the theme's small passive (1 for Atlas passives).</summary>
+        public int SkillType { get; init; }
+
         /// <summary>The value the enchantment holds for this theme.</summary>
         public int Value => Row + 1;
+
+        /// <summary>Whether this theme belongs to the Atlas passive tree rather than the character passive tree.</summary>
+        public bool IsAtlas => SkillType == 1 || Passive.StartsWith("atlas_", StringComparison.Ordinal);
 
         /// <summary>A row the game no longer gives a new jewel (its tag says so).</summary>
         public bool Retired => Tag.StartsWith("old_do_not_use", StringComparison.Ordinal);
@@ -47,7 +53,10 @@ public static class ClusterJewels
         public int DefaultSockets => Sockets.Count == 0 ? 0 : Sockets.Keys.Max();
 
         /// <summary>The themes a new jewel of the size can have.</summary>
-        public IEnumerable<Theme> Offered => Themes.Where(t => !t.Retired);
+        public IEnumerable<Theme> Offered => Themes.Where(t => !t.Retired && !t.IsAtlas);
+
+        /// <summary>The Atlas themes a new Atlas cluster jewel of the size can have.</summary>
+        public IEnumerable<Theme> OfferedAtlas => Themes.Where(t => !t.Retired && t.IsAtlas);
 
         /// <summary>The enchantments of a jewel with this theme (null for none), passive count and socket count, as the
         /// game orders them. A count outside the base's range is taken as given: only a tool asks for one.</summary>
@@ -87,7 +96,8 @@ public static class ClusterJewels
                 Value: i < 4 ? passive.IntOrNull($"Stat{i + 1}Value") ?? 0 : 0)).Where(s => s.Id.Length > 0).ToList();
             themes.Add(new(r.Index, r.Int("PassiveTreeExpansionJewelSizesKey"),
                 r.IntOrNull("TagsKey") is int tag && tags.Row(tag) is { } t ? t.Text("Id") ?? "" : "",
-                passive.Text("Id") ?? "", passive.Text("Name") ?? "", stats));
+                passive.Text("Id") ?? "", passive.Text("Name") ?? "", stats)
+                { SkillType = passive.IntOrNull("SkillType") ?? 0 });
         }
         return themes;
     }
