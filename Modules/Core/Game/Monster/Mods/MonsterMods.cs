@@ -497,7 +497,7 @@ public static partial class Game
         int lowLife = MonsterOnLowLife(m) ? e[Stat.DamagePlusPctWhenOnLowLife] : 0;
         if (executioner > 0 || spiderDamage != 0 || lowLife != 0)
         {
-            int increased = e[Stat.DamagePlusPct] + e[Stat.PhysicalDamagePlusPct];
+            int increased = e[Stat.DamagePlusPct] + e[MonsterModEffects.FightDamagePlusPct] + e[Stat.PhysicalDamagePlusPct];
             factor *= 100d + increased > 0 ? Math.Max(0, 100d + increased + executioner + spiderDamage + lowLife) / (100d + increased) : 0;
         }
         return factor == 1 ? rolled : rolled.Scale(factor);

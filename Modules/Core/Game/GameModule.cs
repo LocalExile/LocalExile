@@ -234,6 +234,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.CleanupGrantsOnUnload());
         module.Lifetime.Own(Rules.CleanupRuleActionsOnUnload());
         module.Lifetime.Own(global::Game.CleanupIntervalRulesOnUnload());
+        module.Lifetime.Own(MonsterModCatalog.HandOverHeld(global::Game.BerserkingModId));
         module.Lifetime.Own(ArenaBarriers.CleanupOnUnload());
         module.Lifetime.Own(Rules.CleanupMonsterRulesOnUnload());
         module.Lifetime.Own(Rules.CleanupGrantedSkillAurasOnUnload());

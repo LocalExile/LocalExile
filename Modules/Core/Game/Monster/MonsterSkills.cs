@@ -1597,7 +1597,8 @@ public static partial class MonsterSkills
 
     // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.
     internal static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
-        (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type)
+        (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type,
+            monster.Effects[MonsterModEffects.FightDamagePlusPct])
             * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 0, int.MaxValue);
 
     static async Task LayMonsterSmokeMineCloud(Player player, uint id, SpawnedMonster monster, (int X, int Y) departure)

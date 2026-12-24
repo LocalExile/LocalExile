@@ -19,7 +19,8 @@ public static partial class Game
     {
         int rate = GolemData.Skill(SkillsFor(player), WickerRighteousFireEffect, monster.Level).Stats
             .GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute);
-        int damage = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(rate, DamageType.Fire)), 0, int.MaxValue);
+        int damage = (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(rate, DamageType.Fire,
+            monster.Effects[MonsterModEffects.FightDamagePlusPct])), 0, int.MaxValue);
         if (damage == 0 || !MonsterPresent(player, id, monster)) return;
         var stats = new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage };
         // Ground is only the held debuff here. Sample the live source position each frame.

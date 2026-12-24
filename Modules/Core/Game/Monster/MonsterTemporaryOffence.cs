@@ -47,27 +47,6 @@ public static partial class Game
             && Dist(player.Walk.Position(now), position) <= radius;
     }
 
-    // What a hit built from the monster's stats reads that TemporaryMonsterDamage reads again when it lands.
-    static readonly uint[] LandingDamageStats =
-    [
-        Stat.DamagePlusPct, Stat.PhysicalDamagePlusPct,
-        Stat.PhysicalDamagePctToAddAsFire, Stat.PhysicalDamagePctToAddAsCold,
-        Stat.PhysicalDamagePctToAddAsLightning, Stat.PhysicalDamagePctToAddAsChaos,
-    ];
-
-    /// <summary>The stats to build a skill's hit from when the monster uses it, for a hit that then goes through
-    /// <see cref="MonsterTemporaryHit(SpawnedMonster, MonsterAttack, Random)"/>: all it has now, except that the stats
-    /// added when the hit lands come from its mods and curses only, so that each source counts once.</summary>
-    public static MonsterModEffects MonsterCastEffects(SpawnedMonster monster)
-    {
-        if (monster.EncounterStats is null && monster.BuffStats is null && monster.TemporaryStats.Count == 0)
-            return monster.Effects;
-        var stats = new Dictionary<uint, int>(monster.Effects.Stats);
-        foreach (uint key in LandingDamageStats)
-            stats[key] = monster.Mods.Effects[key] + (monster.ExistingCurses?.Stats.GetValueOrDefault(key) ?? 0);
-        return new MonsterModEffects(stats);
-    }
-
     public static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, MonsterAttack attack, Random random) =>
         MonsterTemporaryHit(monster, attack, random, null, default);
 
@@ -227,7 +206,7 @@ public static partial class Game
         double lightningSpellMore = spell ? Math.Max(0, 1 + Get(Stat.WrathAuraSpellLightningDamagePlusPctFinal) / 100d) : 1;
         foreach (var path in conversion.Trace(hit))
         {
-            int increased = Get(Stat.DamagePlusPct);
+            int increased = Get(Stat.DamagePlusPct) + Get(MonsterModEffects.FightDamagePlusPct);
             foreach (var type in DamageTypes.ConversionOrder)
                 if ((path.History & DamageTypes.HistoryOf(type)) != 0)
                     increased += Get(type switch

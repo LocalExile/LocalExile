@@ -545,6 +545,11 @@ public sealed class MonsterModEffects : IHasComponents
     static readonly string[] s_monsterSpeciesExperienceBonusPctInputs = ["total_xp_pct", "innate_xp_pct"];
     static readonly string[] s_monsterExecutionerPctInputs = ["per_10_pct", "life", "max_life"];
 
+    /// <summary>Increased damage a monster gains during a fight. <see cref="Hit"/> leaves it out, because a skill's hit
+    /// may be built from these effects when the monster uses it; it is added where the hit lands and by
+    /// <see cref="OverTime"/>, so it counts once. A server-only stat.</summary>
+    public static readonly uint FightDamagePlusPct = Stat.Of("monster_fight_damage_+%");
+
     public double OverTime(double perSecond, DamageType type, int extraIncreased = 0)
     {
         int Get(uint key) => this[key];
@@ -553,7 +558,7 @@ public sealed class MonsterModEffects : IHasComponents
         string name = type.ToString().ToLowerInvariant();
         if (DamageStats.ProhibitedOverTime(type, Get)) return 0;
         double totalInc = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.Of(name + "_damage_+%"))
-            + Get(Stat.DamageOverTimePlusPct) + extraIncreased
+            + Get(Stat.DamageOverTimePlusPct) + extraIncreased + Get(FightDamagePlusPct)
             + (GameServer.Core.World.DamageTypes.IsElemental(type) ? Get(Stat.ElementalDamagePlusPct) : 0)
             + (type == DamageType.Fire ? Get(Stat.BurnDamagePlusPct) : 0)
             + (type == DamageType.Lightning ? 0 : Get(Stat.Of(name + "_damage_over_time_+%")));
@@ -1518,6 +1523,33 @@ public sealed class MonsterModCatalog
         return set;
     }
 
+    // The mods modules handed over (HandOverHeld).
+    static volatile string[] _held = [];
+    static readonly object HeldLock = new();
+
+    /// <summary>A hand-over for modules: <see cref="Create"/> puts none of the stats of the mod <paramref name="id"/> on
+    /// a monster, because the module grants them itself during the fight. Disposing the result takes it back.</summary>
+    public static IDisposable HandOverHeld(string id)
+    {
+        lock (HeldLock)
+        {
+            if (Array.IndexOf(_held, id) >= 0) return new HeldHandOver(null);
+            _held = [.. _held, id];
+        }
+        return new HeldHandOver(id);
+    }
+
+    sealed class HeldHandOver(string? id) : IDisposable
+    {
+        int _disposed;
+
+        public void Dispose()
+        {
+            if (id is null || Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            lock (HeldLock) _held = [.. _held.Where(held => held != id)];
+        }
+    }
+
     /// <summary>A set from known mods (a kept monster, a test): its effects from the mods' values, plus the rarity
     /// table's life. Without the rarity's own mods (no Mods.dat) the life and damage of the rarity still apply
     /// (MonsterCatalog.RarityLifePct / RarityAttack).</summary>
@@ -1528,8 +1560,7 @@ public sealed class MonsterModCatalog
         foreach (var m in list)
             if (mods.ByHash(m.Hash) is { } mod)
             {
-                // Berserking's stats grow with the Life lost (MonsterBerserking.cs): none of them at spawn.
-                if (mod.Id == "MonsterModBerserker") continue;
+                if (Array.IndexOf(_held, mod.Id) >= 0) continue;
                 bool temporal = mod.Id == "MonsterModTemporalAura";
                 for (int i = 0; i < mod.Stats.Count && i < m.Values.Count; i++)
                 {

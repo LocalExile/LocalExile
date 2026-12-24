@@ -45,7 +45,7 @@ public static partial class Game
                 ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance,
             },
         }, hit with { Effect = ExpeditionOrbBurst, Spell = true,
-            Damage = MonsterCastEffects(m).Hit(damage, m.Level, hit.SkillPhysicalToCold) });
+            Damage = m.Effects.Hit(damage, m.Level, hit.SkillPhysicalToCold) });
     }
 
     static string? ExpeditionGeometryArt(int row) =>

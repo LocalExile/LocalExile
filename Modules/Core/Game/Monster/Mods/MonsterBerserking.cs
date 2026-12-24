@@ -3,14 +3,15 @@ using GameServer.Core.World;
 public static partial class Game
 {
     const string MonsterBerserkingStatsKey = "monster_berserking";
+    public const string BerserkingModId = "MonsterModBerserker";
 
     /// <summary>"Berserking" (MonsterModBerserker) enrages as Life is lost: each of the mod row's stats is the rolled value
-    /// × the share of maximum Life missing, the whole value with none left (wiki "List of monster prefix mods"). The mod
-    /// pool leaves these stats out of the spawn effects. Once every recovery tick (about 0.5 s).</summary>
+    /// × the share of maximum Life missing, the whole value with none left (wiki "List of monster prefix mods"). The
+    /// module holds these stats back from the spawn effects. Once every recovery tick (about 0.5 s).</summary>
     public static void StepMonsterBerserkingLocked(GameArea area, AreaFrames? frames,
         IReadOnlyList<(uint Id, SpawnedMonster Monster)> living)
     {
-        if (MonsterModRolls.Mods.ById("MonsterModBerserker") is not { } mod) return;
+        if (MonsterModRolls.Mods.ById(BerserkingModId) is not { } mod) return;
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
@@ -20,14 +21,31 @@ public static partial class Game
             {
                 if (mods[j].Hash != mod.Hash) continue;
                 long lost = m.MaxLife - Math.Min(m.Life, m.MaxLife);
-                var stats = new Dictionary<uint, int>();
-                for (int k = 0; k < mod.Stats.Count && k < mods[j].Values.Count; k++)
-                    if ((int)(mods[j].Values[k] * lost / m.MaxLife) is int value and not 0) stats[mod.Stats[k].Id] = value;
+                var values = mods[j].Values;
+                int count = Math.Min(mod.Stats.Count, values.Count), granted = 0;
+                var held = m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey);
+                bool same = true;
+                for (int k = 0; k < count; k++)
+                    if ((int)(values[k] * lost / m.MaxLife) is int value and not 0)
+                    {
+                        granted++;
+                        same &= held?.GetValueOrDefault(BerserkingStat(mod.Stats[k].Id)) == value;
+                    }
+                // Most ticks change nothing, so nothing is built for them.
+                if (same && granted == (held?.Count ?? 0)) break;
+                var stats = new Dictionary<uint, int>(granted);
+                for (int k = 0; k < count; k++)
+                    if ((int)(values[k] * lost / m.MaxLife) is int value and not 0)
+                        stats[BerserkingStat(mod.Stats[k].Id)] = value;
                 SetMonsterBerserkingLocked(area, frames, id, m, stats);
                 break;
             }
         }
     }
+
+    // A skill's hit is built from the monster's stats when it is used and takes its temporary stats again when it lands,
+    // so the damage is held as the stat that only the landing and damage over time read.
+    static uint BerserkingStat(uint stat) => stat == Stat.DamagePlusPct ? MonsterModEffects.FightDamagePlusPct : stat;
 
     // Union of Souls writes the same client stat, with its growth added.
     static int BerserkingScale(SpawnedMonster m, MonsterModEffects effects) =>
@@ -36,8 +54,6 @@ public static partial class Game
     static void SetMonsterBerserkingLocked(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m,
         Dictionary<uint, int> stats)
     {
-        var held = m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey);
-        if ((held?.Count ?? 0) == stats.Count && stats.All(s => held!.GetValueOrDefault(s.Key) == s.Value)) return;
         int movement = m.Effects.MovementPct, scale = BerserkingScale(m, m.Effects);
         if (stats.Count == 0) m.RemoveTemporaryStats(MonsterBerserkingStatsKey);
         else m.SetTemporaryStats(MonsterBerserkingStatsKey, stats);
