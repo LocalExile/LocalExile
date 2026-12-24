@@ -985,9 +985,10 @@ public static partial class Game
     }
 
     // An instance flag of an area's Quests.EnteredRule with an Until belongs to one character in that instance, keyed
-    // like DelveRoutes' DestinationFlag. It marks the instance where the character first set the Until (CommitQuestFlags),
-    // not their entry: the Reef's BrineKingFirstKill stands only where the character's first kill fell, so an instance
-    // entered earlier and left gives no Sin, and neither does a peer's kill to a repeat killer.
+    // like DelveRoutes' DestinationFlag. It marks the instance where the character first set the Until while in the
+    // rule's area (CommitQuestFlags), not their entry: the Reef's BrineKingFirstKill stands only where the character's
+    // first kill fell, so an instance entered earlier and left gives no Sin, and neither does a peer's kill to a repeat
+    // killer.
     public static string OwnInstanceFlag(Player player, string flag) => $"{flag}.{CharacterName(player)}";
 
     // A quest flag as the client has it: the character's own, or one the World panel's access flags carry (an activated

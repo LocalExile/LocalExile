@@ -72,12 +72,13 @@ public static partial class Quests
     public sealed record NearExitRule(string Area, string To, string[] Flags) : Rule;
     /// <summary>Flags set when the player enters the area. (WorldAreas StartQuestFlags, the Visited- flags, come with the
     /// World panel's visits already, 16-waypoints.md §4.) With an <see cref="Until"/>, an instance flag is not set on
-    /// entry: it marks the instance where the character first sets <see cref="Until"/> (MarkedWhenSet).</summary>
+    /// entry: it is set only when the character first sets <see cref="Until"/> while in the rule's area, as the mark of
+    /// that instance (MarkedWhenSet).</summary>
     public sealed record EnteredRule(string Area, string[] Flags) : Rule
     {
         /// <summary>Optional completion flag. Once the character has it, the character flags of <see cref="Flags"/> are
-        /// no longer set on entry and are cleared when it is first set; the instance flags are set then, as that
-        /// instance's mark, and never cleared.</summary>
+        /// no longer set on entry and are cleared when it is first set; the instance flags are set then, if the
+        /// character is in the rule's area, as that instance's mark, and never cleared.</summary>
         public string? Until { get; init; }
     }
     /// <summary>Flags set when the player uses (C→S 0x24) a quest object of this type the engine created, when the
@@ -521,7 +522,7 @@ public static partial class Quests
 
         /// <summary>The instance flags of the area's <see cref="EnteredRule"/>s with an <see cref="EnteredRule.Until"/> among
         /// <paramref name="setFlags"/> (the flags the character has just set for the first time): such a flag is not set on
-        /// entry but marks the instance where the character first set its Until.</summary>
+        /// entry but marks the instance of the area where the character first set its Until.</summary>
         public IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags)
         {
             var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
