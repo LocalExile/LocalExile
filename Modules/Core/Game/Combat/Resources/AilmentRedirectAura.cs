@@ -51,7 +51,8 @@ public static partial class Game
         double now = AreaTime(owner);
         if (owner.Id != victim && !owner.Immune
             && EquippedAllyAuraLocked(owner, OwnAilmentRedirectCache, ReadAilmentRedirect)
-            && Dist(at, owner.Walk.Position(now)) <= AilmentRedirectRadius && !InGracePeriod(owner))
+            && Dist(at, owner.Walk.Position(now)) <= AilmentRedirectRadius && !InGracePeriod(owner)
+            && PlayerStatValues(owner).GetValueOrDefault(Stat.BaseCannotBeDamaged) == 0)
             return new(owner);
         if (LiveGuardianWithAuraLocked(owner, ReadAilmentRedirect) is { } guardian && guardian.Id != victim
             && Dist(at, guardian.Monster.Walk.Position(now)) <= AilmentRedirectRadius && !InGracePeriod(owner)
@@ -73,11 +74,12 @@ public static partial class Game
     /// <param name="ailmentBase">What ignite reads: the same hit without the critical multiplier.</param>
     /// <param name="source">Null for an enemy spell with no monster behind it (a shrine's, a strongbox's).</param>
     static void RedirectHitAilmentsLocked(Player victim, AilmentBearer bearer, uint? attacker, SpawnedMonster? source,
-        MonsterAttack? attack, DamagePacket dealt, DamagePacket ailmentBase, bool critical, bool area = false)
+        MonsterAttack? attack, DamagePacket dealt, DamagePacket ailmentBase, bool critical, bool area = false,
+        bool projectile = false)
     {
         if (ReferenceEquals(bearer.Player, victim))
         {
-            AilmentsOnBearerLocked(bearer, attacker, source, attack, dealt, ailmentBase, critical, area);
+            AilmentsOnBearerLocked(bearer, attacker, source, attack, dealt, ailmentBase, critical, area, projectile);
             return;
         }
         // Another player's gate is never taken while the hit is being committed (see IncomingImpaleContactLocked). On the
@@ -89,7 +91,7 @@ public static partial class Game
         {
             using (ProjectileMutation(bearer.Player, advance: false))
                 if (AilmentBearerCurrent(bearer, where, epoch))
-                    AilmentsOnBearerLocked(bearer, attacker, source, attack, dealt, ailmentBase, critical, area);
+                    AilmentsOnBearerLocked(bearer, attacker, source, attack, dealt, ailmentBase, critical, area, projectile);
             return Task.CompletedTask;
         });
     }
@@ -110,13 +112,14 @@ public static partial class Game
     }
 
     static void AilmentsOnBearerLocked(AilmentBearer bearer, uint? attacker, SpawnedMonster? source, MonsterAttack? attack,
-        DamagePacket dealt, DamagePacket ailmentBase, bool critical, bool area)
+        DamagePacket dealt, DamagePacket ailmentBase, bool critical, bool area, bool projectile)
     {
         var player = bearer.Player;
         double now = AreaTime(player);
+        if (player.Immune || InGracePeriod(player) || source is not null && IsMonsterExtinguished(source, now)) return;
+        var stats = PlayerStatValues(player);
         // An enemy in a link's beam inflicts none, whoever was hit and whoever wears the item.
-        if (InGracePeriod(player) || source is not null && (IsMonsterExtinguished(source, now)
-            || MonsterSuppressedByLinkBeamLocked(player, source, PlayerStatValues(player), now))) return;
+        if (source is not null && MonsterSuppressedByLinkBeamLocked(player, source, stats, now)) return;
         // Counts the whole party's blinds, so it is the same for the ally and the wearer.
         bool cannotIgnite = source is not null && BlindedEnemyModifier(player, source, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
@@ -124,20 +127,19 @@ public static partial class Game
             Attack: attack is { Spell: false, Secondary: false },
             Spell: attack is null or { Spell: true, Secondary: false },
             Ranged: attack is not null && (attack.Ranged || attack.Projectile is not null),
-            Projectile: attack?.Projectile is not null, Area: area, Critical: critical);
+            Projectile: projectile, Area: area, Critical: critical);
         if (bearer.Body is { } body)
-            AilmentsOnBearerBodyLocked(bearer, body, attacker ?? 0, attack, hit, ailmentBase, critical, cannotIgnite, now);
+            AilmentsOnBearerBodyLocked(bearer, body, attacker ?? 0, attack, hit, ailmentBase, critical, cannotIgnite, stats, now);
         else
-            AilmentsOnBearerPlayerLocked(player, attacker, attack, hit, ailmentBase, critical, cannotIgnite, now);
+            AilmentsOnBearerPlayerLocked(player, attacker, attack, hit, ailmentBase, critical, cannotIgnite, stats, now);
     }
 
     readonly record struct RedirectedHit(SpawnedMonster? Source, DamagePacket Dealt, bool Attack, bool Spell, bool Ranged,
         bool Projectile, bool Area, bool Critical);
 
     static void AilmentsOnBearerPlayerLocked(Player player, uint? attacker, MonsterAttack? attack, RedirectedHit hit,
-        DamagePacket ailmentBase, bool critical, bool cannotIgnite, double now)
+        DamagePacket ailmentBase, bool critical, bool cannotIgnite, IReadOnlyDictionary<uint, int> stats, double now)
     {
-        var stats = PlayerStatValues(player);
         var taken = RedirectedDamageTaken(player, attacker, hit, stats, now);
         if (hit.Source is not { } source || attack is null)
         {
@@ -207,7 +209,8 @@ public static partial class Game
     }
 
     static void AilmentsOnBearerBodyLocked(AilmentBearer bearer, SpawnedMonster body, uint attacker, MonsterAttack? attack,
-        RedirectedHit hit, DamagePacket ailmentBase, bool critical, bool cannotIgnite, double now)
+        RedirectedHit hit, DamagePacket ailmentBase, bool critical, bool cannotIgnite,
+        IReadOnlyDictionary<uint, int> ownerStats, double now)
     {
         var (player, guardian, companion) = bearer;
         var effects = body.Effects;
@@ -217,7 +220,7 @@ public static partial class Game
         bool suppressedRecently = guardian is not null ? MinionBlockRecent(guardian.SuppressedAt, now)
             : companion is not null && CompanionDefences.TryGetValue(companion, out var defence)
                 && defence.Recovery.Recent.Happened(StatConditions.SuppressedSpell, now);
-        var taken = RedirectedDamageTaken(bearer, body, attacker, hit, suppressedRecently, now);
+        var taken = RedirectedDamageTaken(bearer, body, attacker, hit, ownerStats, suppressedRecently, now);
         if (hit.Source is not { } source || attack is null)
         {
             // Such a spell carries no ailment chance, so only its cold damage does anything: it always chills.
@@ -243,14 +246,16 @@ public static partial class Game
     }
 
     static DamagePacket RedirectedDamageTaken(AilmentBearer bearer, SpawnedMonster body, uint attacker, RedirectedHit hit,
-        bool suppressedRecently, double now)
+        IReadOnlyDictionary<uint, int> ownerStats, bool suppressedRecently, double now)
     {
         var (player, guardian, companion) = bearer;
         var effects = body.Effects;
         int Get(uint key) => effects[key];
         var random = player.IncomingHitRandom;
         bool ranged = hit.Attack && hit.Ranged, elementalHeals = Get(Stat.BaseElementalDamageHeals) != 0;
-        double increased = (Get(Stat.UnaffectedByShock) == 0 ? body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
+        bool unaffectedByShock = Get(Stat.UnaffectedByShock) != 0
+            || guardian is not null && Get(Stat.UnaffectedByShockWhileEsLeeching) != 0 && MinionShieldLeeching(guardian, now);
+        double increased = (!unaffectedByShock ? body.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) : 0)
             + body.Ailments.ChillDamageTakenPct(now) + body.Ailments.FrozenDamageTakenPct(now)
             + (double)Get(Stat.DamageTakenPlusPctFromHits) + DamageTakenFromMonster(hit.Source, effects.Stats)
             + (hit.Attack || hit.Spell ? HitDebuffTaken(body, hit.Spell, now) : 0)
@@ -263,7 +268,6 @@ public static partial class Game
                 && Blinded(player, attacker, now) ? blinded : 0);
         bool moving = body.Walk.Moving(now);
         int stationaryElemental = guardian is not null && !moving ? Get(Stat.ElementalDamageTakenPlusPctWhileStationary) : 0;
-        var ownerStats = PlayerStatValues(player);
         double more = (guardian is not null
             ? MinionFortificationHitFactor(player, guardian, now) * CompanionshipDamageTaken(player, guardian, now)
                 * LoyalFewDamageTaken(player, ownerStats, now) * MinionSoulEaterDamageTaken(guardian, now)

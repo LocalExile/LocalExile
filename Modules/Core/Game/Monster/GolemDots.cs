@@ -374,6 +374,8 @@ public static partial class Game
     static void UpdateMonsterDotBuffsLocked(Player player, uint id, SpawnedMonster m, double now)
     {
         if (!m.Ignites.Burning) EndDotBuffLocked(player, id, m.Ignites);
+        else if (m.Ignites.StrongestActorSource(now) is uint igniteSource && igniteSource != m.Ignites.BuffSource)
+            SendDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, igniteSource, m.Ignites.BuffVisual, now);
         if (!m.Bleeds.Burning) EndDot(player, id, ref m.Bleeds.Buff, m.Bleeds.BuffSource);
         if (!m.Poisons.Poisoned) { EndDot(player, id, ref m.Poisons.Buff, m.Poisons.BuffSource); return; }
         uint source = m.Poisons.BuffSource != 0 ? m.Poisons.BuffSource : player.Id;
@@ -641,7 +643,9 @@ public static partial class Game
         // The buff names the source of the ignite that deals the damage.
         bool strongest = ignites.Buff is null || damagePerSecond > ignites.StrongestDamagePerSecond(now);
         if (!ignites.Add(now, damagePerSecond, seconds)) return;
-        SendDotBuffLocked(player, id, ignites, IgnitedBuffRow, strongest ? attacker : ignites.BuffSource, null, now);
+        ignites.SetLastActorSource(attacker);
+        uint source = ignites.StrongestActorSource(now) ?? (strongest ? attacker : ignites.BuffSource);
+        SendDotBuffLocked(player, id, ignites, IgnitedBuffRow, source, null, now);
         if (CompanionEvents.TryGetValue(companion, out var events)) events.Record(StatConditions.BeenIgnited, now);
     }
 

@@ -1091,7 +1091,7 @@ public static partial class Game
             if (source.Hostile && m.Life > 0 && AilmentBearerLocked(player, g.Id, m.Walk.Position(now)) is { } bearer)
             {
                 RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
-                    attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area);
+                    attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area, projectileContact);
                 blocksAilments = true;
             }
             if (!elementalImmune && !blocksAilments && m.Life > 0)

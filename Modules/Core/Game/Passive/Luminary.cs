@@ -1087,7 +1087,7 @@ public static partial class Game
         {
             var landed = PlayerDamageTaken.Landed(rolled, Get, avoided);
             RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
-                attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area);
+                attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area, projectileContact);
             ailmentsRedirected = true;
         }
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
