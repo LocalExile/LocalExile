@@ -333,6 +333,7 @@ public static class ServerLevels
     {
         lock (Gate)
         {
+            if (DelveTerrains.ContainsKey(seed)) return;
             if (DelveTerrains.TryAdd(seed, (byte[])terrain.Clone()))
             {
                 PinnedSeeds.Add(("Delve_Main", seed));
@@ -344,15 +345,40 @@ public static class ServerLevels
     {
         lock (Gate)
         {
+            if (DelveTerrains.ContainsKey(seed)) return null;
             if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
-            PinnedSeeds.Add(("Delve_Main", seed));
-            PlayedLevels[("Delve_Main", seed)] = level;
-            PlayedUsedAt[("Delve_Main", seed)] = Stopwatch.GetTimestamp();
-            TrimPlayedLocked(("Delve_Main", seed));
-            BumpCacheVersion();
+            var key = ("Delve_Main", seed);
+            PinnedSeeds.Add(key);
+            PlayedContexts[key] = (level, "", LeagueCategory.None, "", false);
+            PlayedPluginStates[key] = [];
+            PlayedCategories[key] = LeagueCategory.None;
+            PlayedHardMode.TryRemove(key, out _);
+            PlayedLevels[key] = level;
+            PlayedStats[key] = new Dictionary<uint, int>();
+            PlayedStatsKeys.TryRemove(key, out _);
+            PlayedUsedAt[key] = Stopwatch.GetTimestamp();
+            TrimPlayedLocked(key);
             var generated = For("Delve_Main", seed, level);
             if (generated is null) ForgetDelveLocked(seed);
+            else BumpCacheVersion();
             return generated;
+        }
+    }
+    /// <summary>Reuses a valid prepared <c>Delve_Main</c> terrain for <paramref name="seed"/>, or atomically replaces an
+    /// inactive failed entry under <see cref="Gate"/>. Returns false if an active or live <c>Delve_Main</c> instance
+    /// holds the seed or preparation fails.</summary>
+    public static bool PrepareOrReuseDelve(uint seed, byte level, byte[] terrain)
+    {
+        lock (Gate)
+        {
+            if (DelveTerrains.ContainsKey(seed))
+            {
+                if (For("Delve_Main", seed) is not null) return true;
+                if (Program.InGame.Keys.Any(p => !p.Closed && p.Layout.Id == "Delve_Main" && p.Seed == seed)) return false;
+                if (Live.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.TryGetTarget(out _))) return false;
+                ForgetDelveLocked(seed);
+            }
+            return PrepareDelve(seed, level, terrain) is not null;
         }
     }
     public static void ForgetDelve(uint seed)
@@ -364,7 +390,7 @@ public static class ServerLevels
     {
         DelveTerrains.TryRemove(seed, out _);
         EvictPlayedLocked(("Delve_Main", seed));
-        foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed).ToList())
+        foreach (var key in Generated.Keys.Where(k => BaseAreaId(k.Area) == "Delve_Main" && k.Seed == seed).ToList())
         { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
         BumpCacheVersion();
     }
@@ -425,6 +451,7 @@ public static class ServerLevels
         foreach (var player in Program.InGame.Keys)
             if (!player.Closed) protectedKeys.Add((player.Layout.Id, player.Seed));
         foreach (var delveSeed in DelveTerrains.Keys) protectedKeys.Add(("Delve_Main", delveSeed));
+        foreach (var pinnedKey in PinnedSeeds) protectedKeys.Add(pinnedKey);
 
         var activeInstanceSeeds = new HashSet<uint>();
         foreach (var instance in Program.Instances.Snapshot())
@@ -736,8 +763,12 @@ public static class ServerLevels
                 : stats.Where(p => p.Value != 0).ToDictionary(p => p.Key, p => p.Value);
             string statsKey = string.Join(",", snapshot.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
             bool exact = AreaLayouts.Recording || Environment.GetEnvironmentVariable("Game_SEED") is { Length: > 0 };
-            if (!exact && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement) seed = seedOneReplacement;
             bool pinned = PinnedSeeds.Contains((areaId, seed));
+            if (!exact && !pinned && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement)
+            {
+                seed = seedOneReplacement;
+                pinned = PinnedSeeds.Contains((areaId, seed));
+            }
             if (pinned && PlayedContexts.ContainsKey((areaId, seed)))
             {
                 PlayedUsedAt[(areaId, seed)] = Stopwatch.GetTimestamp();
@@ -765,7 +796,7 @@ public static class ServerLevels
                 return candidate;
             }
             seed = Reserve(seed, replaceOnMismatch: !pinned);
-            if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null)
+            if (exact || pinned || !IsSupported(areaId) || For(areaId, seed, level) is not null)
             {
                 if (TrimPlayedLocked((areaId, seed)) || bumped) BumpCacheVersion();
                 return seed;

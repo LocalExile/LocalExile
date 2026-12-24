@@ -119,21 +119,23 @@ public sealed partial class DelveModule
         var mine = Mine(module, player);
         byte level = MineLevel(module, player);
         var activePending = mine.Pending is { } plan && _attempts.ContainsKey(plan.Id) ? plan : null;
-        if (ServerLevels.DelveTerrain(player.Seed) is null)
+        byte[]? registered = ServerLevels.DelveTerrain(player.Seed);
+        if (registered is null)
         {
             byte[] terrain = mine.LastScene is { Terrain: { } saved } scene && scene.SceneSeed == player.Seed
                 ? DelveTerrain.NormalizeFeatureFlags(saved)
                 : player.Seed == 1 ? DelveTerrain.InitialWindow(mine) : DelveTerrain.Data(player.Seed);
-            if (ServerLevels.PrepareDelve(player.Seed, level, terrain) is not null
-                || ServerLevels.DelveTerrain(player.Seed) is not null)
-                PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
-            else if (player.Seed != 1 && ServerLevels.PrepareDelve(player.Seed, level, DelveTerrain.InitialWindow(mine)) is not null)
+            ServerLevels.PrepareDelve(player.Seed, level, terrain);
+            registered = ServerLevels.DelveTerrain(player.Seed);
+            if (registered is null && player.Seed != 1)
             {
-                activePending = null;
-                PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
+                ServerLevels.PrepareDelve(player.Seed, level, DelveTerrain.InitialWindow(mine));
+                registered = ServerLevels.DelveTerrain(player.Seed);
+                if (registered is not null) activePending = null;
             }
+            if (registered is not null)
+                PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
-        byte[]? registered = ServerLevels.DelveTerrain(player.Seed);
         if (registered is null) activePending = null;
         byte[] baseTerrain = registered ?? DelveTerrain.InitialWindow(mine);
         byte[] perAccount = DelveTerrain.ForAccount(baseTerrain, mine, activePending);

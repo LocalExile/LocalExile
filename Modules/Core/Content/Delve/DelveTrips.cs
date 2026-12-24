@@ -141,7 +141,8 @@ public sealed partial class DelveModule
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
         var depthScale = DelveMine.Scaling(depth);
         byte level = depthScale.Level;
-        var trip = new DelveJourney(rail.Points, cost, depth, started: inPlace, validateTrigger: player.Layout.Validated);
+        var trip = new DelveJourney(rail.Points, cost, depth, started: inPlace,
+            validateTrigger: at => ValidateTriggerCell(player.Layout, at));
         if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
         if (!attempt.RouteConfirmed)
@@ -158,7 +159,8 @@ public sealed partial class DelveModule
         if (inPlace)
             await RemoveStartBoundary(modPlayer, state, immediate: true);
         else
-            await ShowStartBoundary(modPlayer, state, trip.TriggerAt);
+            await ShowStartBoundary(modPlayer, state, trip.TriggerAt,
+                () => module.Lifetime.IsActive && !attempt.Cancelled && ReferenceEquals(state.Journey, trip));
         // Moving blockers are removed before departure. The authored Crawler type itself is nonblocking.
         foreach (uint blocker in state.Blockers)
         {
