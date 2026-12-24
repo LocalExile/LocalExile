@@ -443,10 +443,22 @@ public sealed class MonsterIgnites
         return owner;
     }
 
+    // Repair only roundoff below an integer. The next source, early settlement and the
+    // final tick must all see the same whole points, independently for each damage type.
+    static double SnapDamage(double value)
+    {
+        double nearest = Math.Round(value);
+        return nearest > value && nearest - value <= 1e-10 ? nearest : value;
+    }
+
     // A refresh can cross several sources before the damage commits. Life and shield are
     // only known at commit, so keep cumulative whole damage at each change of owner.
     void RememberSource(double fire, double chaos, Player? owner)
     {
+        // Match the committed int total and its separately capped chaos component,
+        // including when MoveTo appends a second set of already accrued damage.
+        chaos = Math.Min(int.MaxValue, chaos);
+        fire = Math.Min(int.MaxValue - chaos, fire);
         if (fire + chaos <= 0) return;
         if (accruedSources is { Count: > 0 })
         {
@@ -549,7 +561,8 @@ public sealed class MonsterIgnites
         target.last = last;
         target.carry = carry;
         target.chaosCarry = chaosCarry;
-        if (target.accrued == 0)
+        bool empty = target.accrued == 0 && target.accruedChaos == 0;
+        if (empty)
             target.accruedSources = accruedSources;
         else if (accrued > 0)
         {
@@ -560,7 +573,7 @@ public sealed class MonsterIgnites
                     target.RememberSource(fire + part.Fire, target.accruedChaos + part.Chaos, part.Owner);
         }
         accruedSources = null;
-        if (accrued > 0 || target.accrued == 0) target.DamageSpreadOwner = DamageSpreadOwner;
+        if (accrued > 0 || empty) target.DamageSpreadOwner = DamageSpreadOwner;
         target.accrued = (int)Math.Min(int.MaxValue, (long)target.accrued + accrued);
         target.accruedChaos = (int)Math.Min(int.MaxValue, (long)target.accruedChaos + accruedChaos);
         target.hasConcurrentIgnites |= hasConcurrentIgnites;
@@ -917,15 +930,12 @@ public sealed class MonsterIgnites
                     DamageLootAt = cuts[k - 1] + Math.Min(seconds, (damageToKill - pending - damage) / mitigated);
                 }
             }
-            damage += mitigated * seconds;
+            damage = SnapDamage(damage + mitigated * seconds);
         }
         last = until;
         active.RemoveAll(i => i.Until <= until);
-        // A multiplier such as 3 * 0.15 can leave an integral tick just below its
-        // boundary. Snap only roundoff; a real fraction must wait for the next tick.
-        double nearest = Math.Round(damage);
-        if (nearest > damage && nearest - damage <= 1e-10) damage = nearest;
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
+        if (active.Count == 0 && pending == 0 && whole == 0) DiscardDamageCarry();
         carry = active.Count == 0 ? 0 : damage - whole;
         return (int)Math.Min(int.MaxValue, (long)pending + whole);
     }
@@ -1034,8 +1044,8 @@ public sealed class MonsterIgnites
                     }
                     DamageLootAt = cuts[k - 1] + timeToKill;
                 }
-                nonChaosAcc += fireRate * seconds;
-                chaosAcc += chaosRate * seconds;
+                nonChaosAcc = SnapDamage(nonChaosAcc + fireRate * seconds);
+                chaosAcc = SnapDamage(chaosAcc + chaosRate * seconds);
             }
         }
         last = until;
@@ -1049,6 +1059,7 @@ public sealed class MonsterIgnites
         hasTakenAsChaos = anyChaos;
         int fireWhole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, nonChaosAcc)));
         int chaosWhole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, chaosAcc)));
+        if (active.Count == 0 && pending == 0 && fireWhole == 0 && chaosWhole == 0) DiscardDamageCarry();
         carry = anyNonChaos ? nonChaosAcc - fireWhole : 0;
         chaosCarry = anyChaos ? chaosAcc - chaosWhole : 0;
         chaosDamage = (int)Math.Min(int.MaxValue, (long)pendingChaos + chaosWhole);
