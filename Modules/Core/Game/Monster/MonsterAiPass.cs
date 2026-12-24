@@ -214,6 +214,7 @@ public static partial class Game
 
             public void PlanOne(uint id, SpawnedMonster m)
             {
+                EndExpiredTricksterFlight(m, now);
                 if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0), playerAt), protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
                 if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
