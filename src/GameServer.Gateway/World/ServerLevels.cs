@@ -817,7 +817,7 @@ public static class ServerLevels
             }
             if (Reserve(originalSeed, replaceOnMismatch: !pinned) is not { } reserved)
             {
-                if (TrimPlayedLocked((areaId, originalSeed)) || bumped) BumpCacheVersion();
+                if (TrimPlayedLocked((areaId, originalSeed))) BumpCacheVersion();
                 return originalSeed;
             }
             seed = reserved;
@@ -828,7 +828,7 @@ public static class ServerLevels
             }
             foreach (uint replacement in Replacements(originalSeed))
             {
-                if (Conflicts(replacement)) continue;
+                if (replacement == seed || Conflicts(replacement)) continue;
                 if (Reserve(replacement, replaceOnMismatch: false) is not { } other) continue;
                 if (For(areaId, other, level) is null) continue;
                 Console.WriteLine($"[gateway] server levels: {areaId} seed {originalSeed} not generated; played at seed {other}");

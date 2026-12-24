@@ -50,6 +50,7 @@ public sealed partial class DelveModule
             { _attempts.TryRemove(inPlacePlan.Id, out _); await PublishChart(module, modPlayer); return; }
             currentState.Journey = null;
             currentState.Rail = inPlaceRail;
+            player.Instance.ClearState(DestinationFlag(modPlayer));
             if (currentState.DestinationLight != 0)
             {
                 uint oldLight = currentState.DestinationLight;

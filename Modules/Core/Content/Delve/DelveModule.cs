@@ -1000,7 +1000,9 @@ public sealed partial class DelveModule : IModule
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         bool savedDestination = mine && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         DelveMine? currentMine = mine ? Mine(module, player) : null;
-        var pending = currentMine is not null && TryActivePending(currentMine, owner, out var active) ? active : null;
+        var pending = currentMine is not null && TryActivePending(currentMine, owner, out var active)
+            && ServerLevels.DelveTerrain(owner.Seed) is { } triggerTerrain
+            && DelveTerrain.ContainsConnectedRoute(triggerTerrain, active.Route) ? active : null;
         if (mine && !savedDestination && pending is null && currentMine is not null
             && ServerLevels.DelveTerrain(owner.Seed) is { } loadedTerrain
             && DelveTerrain.CellOrigin(loadedTerrain, currentMine.Current) is { } currentOrigin)
