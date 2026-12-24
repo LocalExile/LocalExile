@@ -308,7 +308,8 @@ public static partial class MapStrongboxes
             if (row < 0) return;
             // The skill at the area level: its level row, and its damage scaled by the monster skill effectiveness for the
             // actor's level (GolemData.Skill, as a monster's own skills are).
-            var native = GolemData.Skill(catalog, row, AreaLevel(player));
+            int areaLevel = AreaLevel(player);
+            var native = GolemData.Skill(catalog, row, areaLevel);
             int level = native.Level;
             var stats = native.Stats;
             DamagePacket Hit(string prefix) => Packet(stats, prefix).Scale(native.Multiplier);
@@ -338,12 +339,13 @@ public static partial class MapStrongboxes
             // Firestorm's meteors). Nobody when the send failed.
             Player[] saw = [];
             shown = await Show(player, daemon, row, at, shared, Runner, thrownAim, reached => saw = reached);
-            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
-            double sent = AreaTime(player);
+            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start. Read on
+            // the clock of one who still carries the cast: the opener may be in another instance by now.
+            double sent = Runner() is { } clock ? AreaTime(clock) : 0;
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
                 or "ChestVaalSpark" ? "" : $"radius {radius}, ";
-            Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), {reach}" +
+            Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {areaLevel}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
@@ -900,7 +902,7 @@ public static partial class MapStrongboxes
                 // A cast's body, never a monster the instance saves: SavedMonster.Save keeps none with a summoner.
                 if (shared) m.SummonerId = 0;
             });
-        var (spawner, home) = (player, player.Area);
+        var (spawner, home, instance) = (player, player.Area, player.Instance);
         uint id = await Spawn(spawner);
         // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
         while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
@@ -923,7 +925,7 @@ public static partial class MapStrongboxes
         { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
         catch (OperationCanceledException) // The caller never learns the id, so the body is taken away here.
         {
-            if (home.Monsters.GetValueOrDefault(id) is { } body) DropDaemon(home, spawner.Instance, id, body, "daemon start cancelled");
+            if (home.Monsters.GetValueOrDefault(id) is { } body) DropDaemon(home, instance, id, body, "daemon start cancelled");
             throw;
         }
         return id;
