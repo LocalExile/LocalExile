@@ -210,8 +210,6 @@ public static partial class Game
                 return null;
             double scaledDuration = Math.Clamp(duration / factor, 0.1, 60.0);
             ReleaseInterruptedAction(monster, sendNow);
-            // This action retires an order not yet shown; its hold must not become the deadline an interrupt restores.
-            monster.ReleaseUnshownHold(monster.ActionGeneration, sendNow);
             monster.ActionGeneration++;
             CancelMonsterAction(viewer.Area, monster);
             monster.QueuedActionGeneration = monster.ActionGeneration;
@@ -228,7 +226,7 @@ public static partial class Game
             ushort flags = (ushort)(viewer.MonsterOrderFlags | 0x0001);
             monster.BusyBeforeQueuedAction = monster.BusyUntil;
             monster.QueuedActionUntil = sendNow + scaledDuration + viewer.LockstepActionTail;
-            monster.ExtendBusy(monster.QueuedActionUntil);
+            monster.BusyUntil = Math.Max(monster.BusyUntil, monster.QueuedActionUntil);
             byte[] action = InstanceProtocol.ActionStartedNow(monsterId, here.X, here.Y, aim.X, aim.Y, skillId, seq, flags,
                 targetObjectId: targetObjectId);
             return wasMoving

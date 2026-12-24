@@ -123,7 +123,10 @@ public static partial class Game
     // Even after disposal a queued action needs one last tick to release the attacker.
     static bool HasPendingAllyHits(Player player)
     {
-        return CompanionIncomingHits.TryGetValue(player, out var pending) && pending.Count > 0;
+        if (CompanionIncomingHits.TryGetValue(player, out var pending))
+            foreach (var hit in pending)
+                if (hit.Target.Observer != null) return true;
+        return false;
     }
 
     static void ObserveProjectileContact(ReadOnlySpan<WeakReference<AllyObserver>> observers,

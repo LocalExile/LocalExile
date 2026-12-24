@@ -174,7 +174,7 @@ static class IzaroSkills
         void Hold(double until)
         {
             // A trial's end has taken him out of the fight: its BusyUntil stays.
-            if (double.IsFinite(boss.BusyUntil) && boss.Aggro) { boss.BusyUntil = until; held = true; }
+            if (double.IsFinite(boss.BusyUntil) && !boss.HasUnshownSwing && boss.Aggro) { boss.BusyUntil = until; held = true; }
         }
         Hold(next + HeldPastGap + 0.1);
         try
@@ -188,7 +188,7 @@ static class IzaroSkills
                 if (boss.Dead || boss.Life == 0) return;
                 double now = AreaTime(player);
                 // A monster in its hit recovery starts no action (07 §6), as the ordinary AI keeps.
-                if (now < next || (!held && now < boss.BusyUntil) || now < boss.FlinchUntil || !boss.Aggro || player.Paused || InGracePeriod(player)
+                if (now < next || (!held && boss.Busy(now)) || now < boss.FlinchUntil || !boss.Aggro || player.Paused || InGracePeriod(player)
                     || MonsterAsleep(player, id) || MonsterActionFactor(boss, now) == 0) continue;
                 var (from, playerAt) = (boss.Walk.Position(now), player.Walk.Position(now));
                 double distance = Dist(from, playerAt);
@@ -243,7 +243,7 @@ static class IzaroSkills
             (startedAt, from, aim) = (order.StartedAt, order.From, order.Player);
             boss.SwingGeneration = null;
             boss.LastTarget = null;
-            boss.ExtendBusy(startedAt + move.HoldSeconds);
+            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + move.HoldSeconds);
             // A skill played where he stands leaves his walk running (07 §6): he walked on through the cast (measured, trace-sync.js).
             // A short Move replaces the walk; the client refuses one under 3 cells away (0x141949a20).
             var stop = player.Connection.LockstepClient ? from : StopCell(player, boss, from, aim);

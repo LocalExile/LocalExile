@@ -678,7 +678,7 @@ public static partial class Game
         MinionShieldLeeches.Remove(golem);
         MinionFortification.Remove(golem);
         ClearAscendedDominanceSunderLocked(golem);
-        DropGolemSwingsLocked(player, golem, now);
+        player.Golems.IncomingHits.RemoveAll(hit => ReferenceEquals(hit.Target, golem));
         golem.Pending = null;
         GolemActionClocks.Remove(golem);
         PendingFlinchTeardowns.Remove(golem);

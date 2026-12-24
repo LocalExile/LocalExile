@@ -1335,7 +1335,7 @@ public static class ExpeditionBosses
             }
         }
 
-        if (now < s.NextSkillAt || now < boss.BusyUntil) return dirty;
+        if (now < s.NextSkillAt || boss.Busy(now)) return dirty;
 
         var pos = boss.Walk.Position(now);
         var tPos = target.Walk.Position(now);
@@ -1470,7 +1470,7 @@ public static class ExpeditionBosses
             }
         }
 
-        if (now < s.NextSkillAt || now < boss.BusyUntil) return false;
+        if (now < s.NextSkillAt || boss.Busy(now)) return false;
 
         var pos = boss.Walk.Position(now);
         var tPos = target.Walk.Position(now);
@@ -1638,7 +1638,7 @@ public static class ExpeditionBosses
             return false;
         }
 
-        if (challenger is null || now < u.NextSkillAt || now < boss.BusyUntil) return false;
+        if (challenger is null || now < u.NextSkillAt || boss.Busy(now)) return false;
 
         var pos = boss.Walk.Position(now);
         var tPos = challenger.Walk.Position(now);
@@ -2055,7 +2055,7 @@ public static class ExpeditionBosses
             return;
         }
 
-        if (now < o.NextSkillAt || now < boss.BusyUntil) return;
+        if (now < o.NextSkillAt || boss.Busy(now)) return;
 
         var bPos = boss.Walk.Position(now);
         var pPos = target.Walk.Position(now);
@@ -2521,7 +2521,7 @@ public static class ExpeditionBosses
             boss.Walk.Order(goal.X, goal.Y, at);
             return InstanceProtocol.ActionStarted(bossId, here.X, here.Y, goal.X, goal.Y, MoveSkill, runner.NextActionSequence(), runner.MonsterOrderFlags);
         }, null);
-        boss.ExtendBusy(now + 0.45);
+        boss.BusyUntil = Math.Max(boss.BusyUntil, now + 0.45);
     }
 
     static async Task TeleportBossAsync(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) dest, double now)
@@ -2538,7 +2538,7 @@ public static class ExpeditionBosses
         boss.Walk.Order(pos.X, pos.Y, now);
         int generation = ++boss.ActionGeneration;
         boss.SwingGeneration = null;
-        boss.ExtendBusy(now + Math.Max(0.35, busySeconds));
+        boss.BusyUntil = Math.Max(boss.BusyUntil, now + Math.Max(0.35, busySeconds));
         ushort slot = SkillSlot(effects, effect);
         return await SendMonsterAction(runner, bossId, boss, generation,
             () => [.. InstanceProtocol.ActionStarted(bossId, pos.X, pos.Y, aim.X, aim.Y, slot, runner.NextActionSequence(), 0x0408, targetObjectId: targetObjectId),
@@ -2553,7 +2553,7 @@ public static class ExpeditionBosses
         boss.Walk.Order(pos.X, pos.Y, now);
         int action = ++boss.ActionGeneration;
         boss.SwingGeneration = null;
-        boss.ExtendBusy(now + Math.Max(0.35, attack.Seconds) + recoverySeconds);
+        boss.BusyUntil = Math.Max(boss.BusyUntil, now + Math.Max(0.35, attack.Seconds) + recoverySeconds);
         _ = RunBossSwingSafeAsync(runner, bossId, boss, action, attack, area, radius);
     }
 

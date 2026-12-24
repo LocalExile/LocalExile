@@ -2714,7 +2714,7 @@ public sealed class BreachHive
             m.Ailments.Freeze(freezeSeconds, now, static _ => 0, name => m.Effects[name]);
             global::Game.ApplyHinderLocked(m, now, seconds: 6);
         }
-        if (slowSeconds > 0) m.ExtendBusy(now + slowSeconds * 0.5);
+        if (slowSeconds > 0) m.BusyUntil = Math.Max(m.BusyUntil, now + slowSeconds * 0.5);
         uint dealt = (uint)Math.Min(m.Life, (uint)Math.Max(1, damage));
         m.Life -= dealt;
         await SendWorldRecord(runner, id, InstanceProtocol.LifeUpdate(id, m.Life), null);

@@ -1272,7 +1272,7 @@ public static partial class Game
                 {
                     var at = monster.Walk.Position(committed);
                     double seconds = Emerges.Seconds(variety);
-                    monster.ExtendBusy(committed + seconds);
+                    monster.BusyUntil = Math.Max(monster.BusyUntil, committed + seconds);
                     EmergeStartsLocked(player, monster, seconds);
                     player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y,
                         emerge, monster.NextSequence(), 0x0800, id), "Summon emergence", id, monster, WorldId: id));

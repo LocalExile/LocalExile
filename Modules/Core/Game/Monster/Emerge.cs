@@ -101,7 +101,7 @@ public static partial class Game
     public static void EmergeStartsLocked(Player player, SpawnedMonster m, double seconds)
     {
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && LockstepCountdownFrames((float)seconds) is { } frames)
-            m.ExtendBusy(frame.Start + frames * (frame.End - frame.Start));
+            m.BusyUntil = Math.Max(m.BusyUntil, frame.Start + frames * (frame.End - frame.Start));
     }
 
     public static async Task Emerge(Player player, uint id,

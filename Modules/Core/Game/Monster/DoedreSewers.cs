@@ -412,7 +412,7 @@ public static class DoedreSewers
             }
             await Hazards(c, now);
             await Contacts(c, now);
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var pos = boss.Walk.Position(now);
             var target = Present.Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p)).MinBy(p => Distance(pos, p.Walk.Position(now)));
             if (target is null) return;

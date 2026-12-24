@@ -1059,7 +1059,7 @@ public static partial class DominusEncounter
                         boss.Walk.Charge(dest.Value.X, dest.Value.Y, DemonChargeMaxDistance, at);
                         boss.Walk.ChargesThrough = true;
                         arrives = Math.Max(boss.Walk.ArrivesAt, at + 0.45);
-                        boss.ExtendBusy(arrives + 0.65 + actor.LockstepActionTail);
+                        boss.BusyUntil = Math.Max(boss.BusyUntil, arrives + 0.65 + actor.LockstepActionTail);
                         return InstanceProtocol.ActionStarted(bossId, here.X, here.Y, dest.Value.X, dest.Value.Y,
                             SkillIdOf(boss, skill), seq, actor.MonsterOrderFlags);
                     }, $"0x01ab Dominus Ascendant 0x{bossId:x} casts DominusDemonCharge to {dest.Value}")) return;

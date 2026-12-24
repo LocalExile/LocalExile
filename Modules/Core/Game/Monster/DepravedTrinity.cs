@@ -767,7 +767,7 @@ public static class DepravedTrinity
                 if (hit.Duration > 0) pools.Add(new(hit.Aim, hit.Radius, now + hit.Duration, hit.Colour));
             }
             released.RemoveWhere(g => !hits.Any(h => h.Generation == g));
-            if (now < ready || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < ready || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var to = target.Walk.Position(now); boss.Target = target; boss.Aggro = true;
             double distance = Distance(boss.Walk.Position(now), to);
             if (distance > 35 && now < nextSpecial && now < nextSludge && now < nextBlood)

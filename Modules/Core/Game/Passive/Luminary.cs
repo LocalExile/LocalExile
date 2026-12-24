@@ -394,15 +394,21 @@ public static partial class Game
         }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
-        // A transient NPC can disappear with the ordering connection before the
-        // client sees the swing. Leave no infinite hold for the next connection.
-        if (comp.Companion != null) enemy.HoldForUnshownOrder(action);
-        else enemy.BusyUntil = now + attack.Seconds;
         enemy.LastTarget = null;
-        CompanionIncomingList(player).Add(new(id, enemy, comp, attack, action));
+        var incoming = new CompanionIncomingHit(id, enemy, comp, attack, action);
+        CompanionIncomingList(player).Add(incoming);
+        // A transient NPC can disappear with the ordering connection before the
+        // client sees the swing. Its hold is the attack's own time, not the hit's.
+        if (comp.Companion is null) enemy.BusyUntil = now + attack.Seconds;
+        else HoldForCompanionSwing(player, incoming);
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
     }
+
+    static void HoldForCompanionSwing(Player player, CompanionIncomingHit hit) =>
+        hit.Monster.UnshownSwing = () => !hit.Started
+            && UnshownSwingStands(player, hit.Enemy, hit.Monster, hit.Generation)
+            && CompanionIncomingList(player).Contains(hit) && hit.Target.Current(player);
 
     internal static byte[]? CompanionIncomingPresentation(Player player, PlayerMinions.Output output)
     {
@@ -443,7 +449,6 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                hit.Monster.ReleaseUnshownHold(hit.Generation, now);
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }

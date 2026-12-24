@@ -68,7 +68,7 @@ public static class BossForms
     {
         boss.EntranceGrace = true;
         double now = AreaTime(player);
-        boss.ExtendBusy(now + seconds);
+        boss.BusyUntil = Math.Max(boss.BusyUntil, now + seconds);
         // She stands for the intro: a walk already under way kept moving her while the client played speech_intro, and
         // the speech and scream read as a slide toward the player.
         var at = boss.Walk.Position(now);

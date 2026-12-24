@@ -45,7 +45,7 @@ public sealed partial class BetrayalEncounter
         }
         else
         {
-            if (now < rage.Ready || body.Asleep || !body.Aggro || now < body.BusyUntil || now < body.FlinchUntil
+            if (now < rage.Ready || body.Asleep || !body.Aggro || body.Busy(now) || now < body.FlinchUntil
                 || body.ClientSwingAt != null || body.ScriptHeld || !body.Hostile) return;
             double speed = MonsterActionFactor(body, now);
             if (speed <= 0) return;

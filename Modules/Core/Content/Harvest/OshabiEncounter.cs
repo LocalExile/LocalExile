@@ -316,7 +316,7 @@ public static class OshabiEncounter
         double now = AreaTime(player);
         if (!player.Area.Monsters.TryGetValue(id, out var boss)) return;
         boss.LifePhases = new(Thresholds);
-        boss.ExtendBusy(now + EmergeSeconds);
+        boss.BusyUntil = Math.Max(boss.BusyUntil, now + EmergeSeconds);
         var at = boss.Walk.Position(now);
         state.Started = true;
         state.Boss = id;

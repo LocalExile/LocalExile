@@ -98,8 +98,7 @@ internal static class DeepwaterBossActions
     {
         if (player.Closed || player.LeavingArea || m.Dead) return false;
         double now = AreaTime(player);
-        if (endsHold && m.BusyUntil is double.PositiveInfinity) m.BusyUntil = now + seconds;
-        else m.ExtendBusy(now + seconds);
+        m.BusyUntil = endsHold && m.BusyUntil is double.PositiveInfinity ? now + seconds : Math.Max(m.BusyUntil, now + seconds);
         bool sent = false;
         await global::Game.SendWorldRecord(player, id, [],
             label is null ? null : $"0x01ab Allflame {m.Label} 0x{id:x} plays {label} (0x{skill:x4}, {seconds:0.00} s) at ({at.X}, {at.Y})",

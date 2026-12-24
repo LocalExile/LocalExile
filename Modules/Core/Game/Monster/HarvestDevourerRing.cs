@@ -57,7 +57,7 @@ internal static class HarvestDevourerRing
         bool Casting() => MonsterActionCurrent(player, id, monster, action);
         if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * .50597)) return;
         using var submerged = StagedAttack.Submerge(player, id, monster);
-        monster.ExtendBusy(opens + emerge.Seconds);
+        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerge.Seconds);
         await SpawnRing(origin, ring.Int("__col8"), 0);
         if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
         if (!await SendMonsterAction(player, id, monster, action, () =>

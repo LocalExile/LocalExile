@@ -65,7 +65,7 @@ internal static class NamharimAttacks
         {
             start = AreaTime(player);
             boss.SwingGeneration = action;
-            boss.ExtendBusy(start + (1.85 + attack.Seconds) / factor);
+            boss.BusyUntil = Math.Max(boss.BusyUntil, start + (1.85 + attack.Seconds) / factor);
             return InstanceProtocol.AnimationUpdate(id, 0, 14, (float)factor);
         })) return;
 

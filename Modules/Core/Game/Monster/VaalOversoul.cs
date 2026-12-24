@@ -233,7 +233,7 @@ public static partial class VaalOversoul
             if (!rising && !burrowing && boss.BusyUntil > lastTick)
             {
                 double shift = Math.Max(0, now - lastTick) * (1 - MonsterActionFactor(boss, now));
-                boss.ExtendBusy(boss.BusyUntil + shift);
+                boss.BusyUntil += shift;
                 for (int i = 0; i < events.Count; i++)
                     if (events[i].Generation == boss.ActionGeneration) events[i] = events[i] with { At = events[i].At + shift };
                 for (int i = 0; i < hits.Count; i++)
@@ -322,7 +322,7 @@ public static partial class VaalOversoul
                 readyAt = now + .8;
                 Console.WriteLine($"[gateway] {Label}: re-emerged at {destination}");
             }
-            if (now < readyAt || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < readyAt || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             if (vessel)
             {
                 bool anyAi = false;

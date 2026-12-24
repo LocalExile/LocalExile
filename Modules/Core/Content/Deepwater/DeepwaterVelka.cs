@@ -1264,7 +1264,7 @@ public static partial class DeepwaterVelka
         int nextPool = a.CressiePool == 2 ? 1 : 2;
         var dest = nextPool == 1 ? a.LeftPool : a.RightPool;
         if (!player.Area.Monsters.TryGetValue(a.CressieId, out var cressie) || cressie.Dead || cressie.Invulnerable) return;
-        if (cressie.BusyUntil > now)
+        if (cressie.Busy(now))
         {
             // Mid-swing: try again shortly rather than cut the swing.
             a.NextPoolSwapAt = Math.Min(a.NextPoolSwapAt, now + 1.0);

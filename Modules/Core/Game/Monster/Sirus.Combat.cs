@@ -366,7 +366,7 @@ static partial class Sirus
             int kind = cycle[slot];
             bool stormRerouted = (kind is 2 or 3)
                 && (storms.Any(s => Distance(Position(now), s.Monster.Walk.Position(now)) < 90)
-                    || c.Area.Monsters.TryGetValue(apparition, out var projection) && projection.BusyUntil > now);
+                    || c.Area.Monsters.TryGetValue(apparition, out var projection) && projection.Busy(now));
             if (stormRerouted) kind = 1;
             if (Trace)
                 Console.WriteLine($"[Sirus] pick: round {Round + 1} slot {slot}/{cycle.Length} -> kind {kind}"

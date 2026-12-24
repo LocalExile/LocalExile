@@ -40,7 +40,7 @@ public static partial class Game
             Dist(origin, aim) + NativeMonsterStat(stats, Stat.Of("walk_emerge_extra_distance")));
         var end = ArenaHazards.Landing(player, monster, origin, ArenaHazards.Toward(origin, aim, reach));
         double dashAt = started + seconds;
-        monster.ExtendBusy(dashAt + PaleDashSeconds + player.LockstepActionTail);
+        monster.BusyUntil = Math.Max(monster.BusyUntil, dashAt + PaleDashSeconds + player.LockstepActionTail);
         if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action, dashAt))) return;
         ushort seq = monster.NextSequence();
         if (!await SendMonsterAction(player, id, monster, action, () => InstanceProtocol.ActionStarted(

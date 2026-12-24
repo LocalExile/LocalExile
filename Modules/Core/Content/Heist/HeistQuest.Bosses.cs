@@ -185,7 +185,7 @@ static partial class HeistQuest
                     await pending.Dequeue()();
                 if (!Current || boss.Dead || boss.Asleep || !boss.Aggro || MonsterActionFactor(m, now) == 0) return;
                 if (props.Count == 0 && anchors.Count != 0 && row != Nashta) await Fixtures();
-                if (!Current || boss.Dead || m.BusyUntil > now || m.FlinchUntil > now) return;
+                if (!Current || boss.Dead || m.Busy(now) || m.FlinchUntil > now) return;
                 if (instance.SetState(key + ".engaged"))
                 {
                     await Engage();
@@ -241,7 +241,7 @@ static partial class HeistQuest
         {
             // World actions precede stance updates inside a frame. Leave the
             // next action to a later frame, including on a delayed area tick.
-            boss.ExtendBusy(now + .033);
+            boss.BusyUntil = Math.Max(boss.BusyUntil, now + .033);
             if (instance.World.MonsterOrigins.TryGetValue(Id, out var origin))
                 instance.World.MonsterOrigins[Id] = origin with { Object = origin.Object with { ActorStance = index } };
             return SendWorldRecord(p, Id, InstanceProtocol.SetStance(Id, index, InstanceProtocol.WorldOrderKey(Id), 0xa001),

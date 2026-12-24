@@ -2495,7 +2495,7 @@ public static partial class MonsterSkills
             m.Walk.Charge(target.X, target.Y, whirl ? (int)Dist(from, target) + 1 : CycloneMaxDistance, startedAt);
             m.Walk.ChargesThrough = true;
             arrives = Math.Max(m.Walk.ArrivesAt, startedAt + Math.Max(.45, hitInterval * 2));
-            m.ExtendBusy(arrives + player.LockstepActionTail);
+            m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
             NotifyEnemyTravelLocked(player, m, from, startedAt);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) cyclones with skill 0x{a.SkillId:x4}");

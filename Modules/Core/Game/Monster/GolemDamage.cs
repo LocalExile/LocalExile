@@ -117,7 +117,7 @@ public static partial class Game
         if (!enemy.Hostile || enemy.Attack is null || InTown(player) || InGracePeriod(player)) return false;
         if (HasGolemIncomingHit(player.Golems.IncomingHits, id, enemy.ActionGeneration)
             || HasCompanionIncomingHit(player, id, enemy.ActionGeneration)) return true;
-        if (enemy.BusyUntil > now || MonsterActionFactor(enemy, now) == 0) return false;
+        if (enemy.Busy(now) || MonsterActionFactor(enemy, now) == 0) return false;
         var here = enemy.Walk.Position(now);
         var golem = GolemTargetLocked(player, id, enemy, here, now, ownerDistance);
         bool golemTaunted = golem.G is not null && golem.G.Taunts.GetValueOrDefault(id) > now;
@@ -193,8 +193,10 @@ public static partial class Game
         }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
-        enemy.HoldForUnshownOrder(action); enemy.LastTarget = null;
-        player.Golems.IncomingHits.Add(new(id, enemy, golem.G, attack, action));
+        enemy.LastTarget = null;
+        var incoming = new GolemState.Incoming(id, enemy, golem.G, attack, action);
+        player.Golems.IncomingHits.Add(incoming);
+        HoldForGolemSwing(player, incoming);
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
     }
@@ -210,6 +212,17 @@ public static partial class Game
         public readonly List<(GolemState.Golem Golem, int X, int Y)> Entries = [];
     }
     static readonly RuleTable<Player, LivingTargetableMinionsCache> LivingTargetableMinions = new();
+
+    // A method of its own so that the order path allocates a closure only when it orders a swing.
+    static void HoldForGolemSwing(Player player, GolemState.Incoming hit) =>
+        hit.Monster.UnshownSwing = () => !hit.Started
+            && UnshownSwingStands(player, hit.Enemy, hit.Monster, hit.Generation)
+            && player.Golems.IncomingHits.Exists(h => ReferenceEquals(h, hit))
+            && GolemCurrent(player, hit.Target) && !hit.Target.Monster.Dead;
+
+    static bool UnshownSwingStands(Player player, uint id, SpawnedMonster enemy, int generation) =>
+        enemy.ActionGeneration == generation && !enemy.Dead && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+        && player.Area.Monsters.GetValueOrDefault(id) == enemy;
 
     static (GolemState.Golem? G, double Distance) GolemTargetLocked(
         Player player, uint id, SpawnedMonster enemy, (int X, int Y) here, double now, double ownerDistance)
@@ -337,17 +350,6 @@ public static partial class Game
 
     static readonly RuleTable<GolemState.Incoming, AllyIncomingSequence> GolemIncomingSequences = new();
 
-    // The golem leaves the roster and its pending swings go with it: one not shown yet still holds its monster.
-    static void DropGolemSwingsLocked(Player player, GolemState.Golem golem, double now)
-    {
-        foreach (var hit in player.Golems.IncomingHits.ToArray())
-        {
-            if (!ReferenceEquals(hit.Target, golem)) continue;
-            player.Golems.IncomingHits.Remove(hit);
-            hit.Monster.ReleaseUnshownHold(hit.Generation, now);
-        }
-    }
-
     static void GolemIncomingContactsLocked(Player player, double now)
     {
         foreach (var hit in player.Golems.IncomingHits.ToArray())
@@ -358,7 +360,6 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 player.Golems.IncomingHits.Remove(hit);
-                hit.Monster.ReleaseUnshownHold(hit.Generation, now);
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) continue;
