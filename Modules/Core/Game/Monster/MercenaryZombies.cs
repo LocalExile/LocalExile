@@ -3,11 +3,13 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     internal const int MercenaryGigaRaiseZombie = 672, MercenaryRaiseFallingZombie = 670;
+    // The alt gem Gemling's zombie (active_skill_minion_from_alternate_gem_index 2: the gem's second alternate).
+    internal const int GemlingRaiseZombie = 676;
     const int FallingMercenaryZombieImpact = 7133;
 
     static SkillCatalog.MonsterSummonInfo? MercenaryZombieSummon(SkillCatalog catalog, int effect, byte level)
     {
-        bool falls = effect == MercenaryRaiseFallingZombie;
+        bool falls = effect != MercenaryGigaRaiseZombie;
         var definition = SummonData.Find(falls ? "RaiseZombieAltY" : "RaiseZombieAltX");
         if (definition is null || Monsters.Find(definition.Variety) is not { Supported: true } variety) return null;
         var stats = GolemData.Skill(catalog, effect, level).Stats;
