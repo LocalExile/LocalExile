@@ -337,6 +337,17 @@ public static partial class Game
 
     static readonly RuleTable<GolemState.Incoming, AllyIncomingSequence> GolemIncomingSequences = new();
 
+    // A death, an area change or the golem leaving cancels a swing before it is shown; the order's hold still lifts unless
+    // a script or a newer swing holds the monster. 0 is past on the clock of an area the player left.
+    static void DropGolemIncomingLocked(Player player, GolemState.Incoming hit, double now)
+    {
+        player.Golems.IncomingHits.Remove(hit);
+        if (!hit.Started && !hit.Monster.ScriptHeld && double.IsPositiveInfinity(hit.Monster.BusyUntil)
+            && !HasGolemIncomingHit(player.Golems.IncomingHits, hit.Enemy, hit.Monster.ActionGeneration)
+            && !HasCompanionIncomingHit(player, hit.Enemy, hit.Monster.ActionGeneration))
+            hit.Monster.BusyUntil = player.Area.Monsters.GetValueOrDefault(hit.Enemy) == hit.Monster ? now : 0;
+    }
+
     static void GolemIncomingContactsLocked(Player player, double now)
     {
         foreach (var hit in player.Golems.IncomingHits.ToArray())
@@ -346,13 +357,7 @@ public static partial class Game
                 || !GolemCurrent(player, hit.Target) || hit.Target.Monster.Dead
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
-                player.Golems.IncomingHits.Remove(hit);
-                // A death or area change moves the generation before the swing is shown; the order's hold still lifts
-                // unless a script or a newer swing holds the monster. 0 is past on the clock of an area the player left.
-                if (!hit.Started && !hit.Monster.ScriptHeld && double.IsPositiveInfinity(hit.Monster.BusyUntil)
-                    && !HasGolemIncomingHit(player.Golems.IncomingHits, hit.Enemy, hit.Monster.ActionGeneration)
-                    && !HasCompanionIncomingHit(player, hit.Enemy, hit.Monster.ActionGeneration))
-                    hit.Monster.BusyUntil = player.Area.Monsters.GetValueOrDefault(hit.Enemy) == hit.Monster ? now : 0;
+                DropGolemIncomingLocked(player, hit, now);
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) continue;
