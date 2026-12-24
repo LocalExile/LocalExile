@@ -1073,9 +1073,10 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   so its angle is atan2(dx,-dy) + pi, unlike the character. Native Wheels follow actual displacement; the lamp is bone-attached.
   Powered DelveLight lamps every 30 cells carry the preceding lamp id; the native client joins and lights
   their cable. Trails belong to the current visit, not the durable checkpoint graph.
-  The native `DelveRobotTrigger` uses `circles_of_virtue/aoe_circle.ao` at scale 43: its ~509-world-unit
-  mesh radius corresponds to 20 cells. The start marker uses that model through PermanentServerEffect;
-  the raw trigger's client scripts crashed during entry (3.29.3c, fault 0x141df0e19).
+  The native `DelveRobotTrigger` uses `circles_of_virtue/aoe_circle.ao` at scale 43.
+  On new-instance trips it sits about 30 cells ahead along the rail and triggers when the player steps within 10 cells
+  (inside the 30-cell light radius); in-place trips start immediately without spawning a trigger.
+  The old 3.29.3c crash at `0x141df0e19` happened before `Awake = true` was set on the trigger object.
   `DelveWaypointObject_paua.ao` plays `Audio/Sound Effects/Skills/DelveLeague/RobotCart/End` at time zero
   of `Waypoint_rig` clip 0 (`activate`, 966 ms); the ordinary waypoint AO has no completion sound.
   Replacing DelveRobot with the clickable DelveMapViewer removes the robot's own light. A powered static

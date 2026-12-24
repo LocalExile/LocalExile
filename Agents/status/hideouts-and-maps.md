@@ -869,7 +869,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Tunnel stragglers do not block completion; the next direction requires a new selection.
     Death, leaving or module reload discards the unfinished trip, retains spent sulphite and restores the saved point.
     The Crawler follows authored rails, waits at 70 cells (resumes below 60), and speeds up along the rails when led.
-    Departure uses the visible native circle boundary, with no travel debit while waiting.
+    Departure uses a `DelveRobotTrigger` ~30 cells ahead (enter within 10); in-place trips start immediately.
+    Chart `0x017d`/`0x0241` fades run off `OnClientMessages`; `IS_NODE` flags and `PlayableSeed` keep re-entry valid.
     Completion keeps a permanent endpoint light and plays the native checkpoint activation animation with its success sound.
     The Crawler's own forward axis leads each rail segment; rounded cells do not change its heading, and only clear
     sleeve connections are smoothed; each generated route stays on player-walkable cells. Lamps cover the exact start and finish.
