@@ -421,6 +421,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   arena (direct-entry level/modifiers from the parent map). The guardian breaks out of its cocoon; at 66% and 33% the
   Elder moves it and every party member to the next platform (late joiners and resurrects follow). Its death plays the
   Elder drain; the 66/33 thresholds are not in the client data. A module reload cleans the scene and retries it.
+  If the generated layout contains more than one copy of the `arena_k_1` rooms, all three platforms are taken from
+  the copy set anchored at the entering player's telepad. Otherwise a later copy overwrote the first platform and the
+  cocoon was teleported to the far copy, leaving the player's platform empty (live Allflame `MapWorldsElder_Volcano`).
   Code: `ElderGuardianMaps.cs`, `ElderGuardianArena.cs`, `ElderGuardianShared.cs`.
 - The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
