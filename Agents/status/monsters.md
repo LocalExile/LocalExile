@@ -336,6 +336,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
   Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.
+- A web spider's web attach ropes the player with Webbed: 3 ropes at most, 10 s, and walking away breaks them.
+  Seen headless only; the rope, the decal and the slower walk are not yet seen in the client.
 - League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does
   (the HardMode rows in Ruthless, flagged in 0x1d), and modules place theirs after the packs.
   Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
