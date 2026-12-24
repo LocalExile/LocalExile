@@ -653,7 +653,10 @@ public static partial class Game
             m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
             m.RestoreAtEntry = saved.RestoreAtEntry;
         } : null;
-        var restored = saved.Planned
+        var rejoin = MapEssences.Rejoin(player, saved);
+        Action<uint, SpawnedMonster>? admission = marks is null && rejoin is null ? null
+            : (id, m) => { marks?.Invoke(id, m); rejoin?.Invoke(id, m); };
+        return saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
@@ -670,7 +673,7 @@ public static partial class Game
                     if (mapAgony) PrepareCreepingAgonyActor(_, m);
                     if (IsValdoRuinGhost(saved.Variety)) PrepareValdoRuinGhost(_, m);
                 } : null,
-                onAdmission: marks,
+                onAdmission: admission,
                 shape: o => o with
                 {
                     StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
@@ -679,7 +682,6 @@ public static partial class Game
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
                     ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null,
                 extraKit: MapEssences.RestoredKit(player, variety, saved));
-        return saved.ReleasedFromMonolith is { } monolith ? MapEssences.Rejoin(player, monolith, restored) : restored;
     }
 
     // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told

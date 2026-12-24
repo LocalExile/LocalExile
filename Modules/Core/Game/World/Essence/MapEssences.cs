@@ -323,19 +323,20 @@ public static partial class MapEssences
             && index >= 0 && index < monoliths.Count
             ? EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods) : null;
 
-    /// <summary>Links a re-created released monster, which has a new id, to its monolith again: the essence casts,
-    /// buffs and drops find it by that id.</summary>
-    internal static async Task<uint> Rejoin(Player player, int index, Task<uint> restored)
+    /// <summary>Links a re-created released monster, which has a new id, to its monolith again as it enters the area,
+    /// so a save taken from then on keeps the link: the essence casts, buffs and drops find it by that id. Null for any
+    /// other monster.</summary>
+    internal static Action<uint, SpawnedMonster>? Rejoin(Player player, SavedMonster saved)
     {
-        uint id = await restored;
+        if (saved.ReleasedFromMonolith is not { } index) return null;
         var area = Areas.GetValue(player.Instance, _ => new());
-        if (id == 0 || MonolithsOf(player, area) is not { } monoliths || index < 0 || index >= monoliths.Count
-            || !(player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster)))
-            return id;
-        monster.ReleasedFromMonolith = index;
-        monoliths[index] = monoliths[index] with { Monster = id };
-        Keep(player, area);
-        return id;
+        if (MonolithsOf(player, area) is not { } monoliths || index < 0 || index >= monoliths.Count) return null;
+        return (id, monster) =>
+        {
+            monster.ReleasedFromMonolith = index;
+            monoliths[index] = monoliths[index] with { Monster = id };
+            Keep(player, area);
+        };
     }
 
     public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods);
