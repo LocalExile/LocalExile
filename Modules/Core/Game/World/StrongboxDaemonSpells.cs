@@ -318,7 +318,14 @@ public static partial class MapStrongboxes
             var native = GolemData.Skill(catalog, row, areaLevel);
             int level = native.Level;
             var stats = native.Stats;
-            DamagePacket Hit(string prefix) => Packet(stats, prefix).Scale(native.Multiplier);
+            // The Vaal daemons take no map modifiers here.
+            var mapMods = skill.StartsWith("ChestVaal", StringComparison.Ordinal) ? null : DaemonAreaMods(player);
+            DamagePacket Hit(string prefix)
+            {
+                var packet = Packet(stats, prefix).Scale(native.Multiplier);
+                return mapMods?.Hit(packet, areaLevel) ?? packet;
+            }
+            double OverTime(double dps, DamageType type) => mapMods?.OverTime(dps, type) ?? dps;
             int Get(string name) => Stats.Key(name) is uint key ? stats.GetValueOrDefault(key) : 0;
             int GetKey(uint key) => stats.GetValueOrDefault(key);
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
@@ -329,7 +336,8 @@ public static partial class MapStrongboxes
             int radius = skill == "ChestVaalBladeVortex"
                 ? SkillArea.Radius(SkillArea.BaseRadius("VaalBladeVortex", GetKey), GetKey, spell: true)
                 : (int)Math.Round(DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"))
-                    * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
+                    * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0)
+                    * (mapMods?.AreaScaleFactor ?? 1));
             var random = new Random(seed);
             var at = (box.X, box.Y);
             // Its opener may be dead or gone by now (the warned daemons wait for the box's opening clip).
@@ -389,8 +397,11 @@ public static partial class MapStrongboxes
                     bool fire = skill == "ChestFirestorm";
                     var type = fire ? DamageType.Fire : DamageType.Lightning;
                     if (MonsterStormOf(catalog, row, AreaLevel(runner)) is not { } storm) break;
+                    // As a monster's own storm takes increased area: the drop area and each impact.
+                    double scale = mapMods?.AreaScaleFactor ?? 1;
+                    storm = storm with { Radius = storm.Radius * scale, ImpactRadius = storm.ImpactRadius * scale };
                     double ground = Get(fire ? "firestorm_drop_burning_ground_duration_ms" : "firestorm_drop_ground_shock_duration_ms") / 1000.0;
-                    double burning = Get("base_fire_damage_to_deal_per_minute") / 60.0;
+                    double burning = OverTime(Get("base_fire_damage_to_deal_per_minute") / 60.0, DamageType.Fire);
                     int impact = (int)Math.Round(storm.ImpactRadius);
                     var hit = Hit("spell");
                     foreach (var (when, spot) in StormFalls(storm, AreaTime(runner), at, shown, 0xffff))
@@ -463,7 +474,8 @@ public static partial class MapStrongboxes
                 case "ChestCausticCloud":
                     await HitPlayers(runner, at, radius, DamageType.Chaos, Hit("spell"));
                     if (Runner() is not { } cloud) break;
-                    AddZone(cloud, area, new(at, radius, AreaTime(cloud) + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
+                    AddZone(cloud, area, new(at, radius, AreaTime(cloud) + seconds, DamageType.Chaos,
+                        OverTime(Get("base_chaos_damage_to_deal_per_minute") / 60.0, DamageType.Chaos), null, 0),
                         $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
                     break;
                 case "ChestVaalCausticArrow":
@@ -705,7 +717,8 @@ public static partial class MapStrongboxes
                     Ailment(runner, at, radius, PlayerElementalAilments.Kind.Freeze, 100, ChestFreezeSeconds);
                     break;
                 case "ChestIgnite":
-                    Ailment(runner, at, radius, PlayerElementalAilments.Kind.Ignite, Get("base_fire_damage_to_deal_per_minute") / 60.0, Math.Max(1, seconds));
+                    Ailment(runner, at, radius, PlayerElementalAilments.Kind.Ignite, OverTime(Get("base_fire_damage_to_deal_per_minute") / 60.0, DamageType.Fire),
+                        Math.Max(1, seconds));
                     break;
                 case "StrongboxCorpseExplode":
                     var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, AreaTime(runner) + cast);
@@ -879,6 +892,9 @@ public static partial class MapStrongboxes
         int GetKey(uint key) => stats.GetValueOrDefault(key);
         // The client scales a skill's nova, storm and ground from these two; without them it shows its own default ring
         // instead of the skill's (the shrine's Ice Nova sets them the same way).
+        // The map's increased monster area goes to the client with the skill, so the drawn area matches the hit.
+        if (DaemonAreaMods(player)?[Stat.BaseSkillAreaOfEffectPlusPct] is int area and not 0)
+            stats[Stat.BaseSkillAreaOfEffectPlusPct] = stats.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) + area;
         // The Vaal Blade Vortex's own base 15 is shared with the hit path (the base fell through to DefaultRadius,
         // drawing ~50 cells against the 36 the blades hit at); every other daemon keeps its fallback.
         int baseRadius = SkillCatalog.ActionTypeId(effect) == "VaalBladeVortex"
@@ -1235,9 +1251,12 @@ public static partial class MapStrongboxes
         int effect = (storm.GrantedEffects ?? []).FirstOrDefault(-1);
         var own = effect < 0 ? new Dictionary<uint, int>() : GolemData.Skill(catalog, effect, level).Stats;
         int Own(uint key) => own.GetValueOrDefault(key);
+        var mapMods = DaemonAreaMods(first);
         double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60.0;
+        dps = mapMods?.OverTime(dps, DamageType.Physical) ?? dps;
         double seconds = Own(Stat.BaseSkillEffectDuration) is int ms and > 0 ? ms / 1000.0 : 12;
         int radius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is int r and > 0 ? r : 12;
+        radius = (int)Math.Round(radius * (mapMods?.AreaScaleFactor ?? 1));
         int speed = stats.GetValueOrDefault(Stat.ActiveSkillCastSpeedPlusPctFinal);
         double interval = Math.Max(0.25, catalog.CastMs(row) / 1000.0 / Math.Max(0.05, 1 + speed / 100.0));
         // Each wave asks again: the opener's death or departure ends the cast.
