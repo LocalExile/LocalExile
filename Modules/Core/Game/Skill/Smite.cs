@@ -69,7 +69,6 @@ public static partial class Game
         {
             await PresentMonsterHit(player, id, direct);
             MapEssences.MiseryOnAttack(player, source, player);
-            await MonsterMeleeSplash(player, splash);
         }
         if (centre is { } at && targets is not null)
         {
@@ -80,6 +79,8 @@ public static partial class Game
                     current: () => MonsterAreaAlive(area, id, source) && !MonsterDamageSuppressed(source, AreaTime(peer)),
                     targets: targets);
         }
+        // After the lightning: thorns answering the splash can kill the attacker, which would drop the lightning.
+        if (sent) await MonsterMeleeSplash(player, splash);
         if (hitLanded) StartMercenarySmiteAuraLocked(player, id, source);
     }
 

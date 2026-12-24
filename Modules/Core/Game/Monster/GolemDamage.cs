@@ -429,12 +429,13 @@ public static partial class Game
                 hit.Target.Monster.Walk.Position(now), now)) continue;
             var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now),
                 hit.Target.Id, sequence);
+            bool blocked = false;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
-                area: false, reflectedPhysical: false, sequence: sequence);
+                area: false, reflectedPhysical: false, sequence: sequence, onBlocked: () => blocked = true);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, hit.Target.Id, hit.Target.Monster.Walk.Position(now), now, sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
-            if (landed) QueueMonsterMeleeSplash(player, splash);
+            if (landed && !blocked) QueueMonsterMeleeSplash(player, splash);
         }
     }
 
@@ -828,14 +829,14 @@ public static partial class Game
 
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false,
-        ushort sequence = MonsterActionSequence) =>
+        ushort sequence = MonsterActionSequence, Action? onBlocked = null) =>
         GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical, actorSource, projectileContact,
-            sequence, out _);
+            sequence, out _, onBlocked);
 
     // hitRolled: the minion passed every refusal that comes before its avoidance and hit rolls.
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource, bool projectileContact,
-        ushort sequence, out bool hitRolled)
+        ushort sequence, out bool hitRolled, Action? onBlocked = null)
     {
         hitRolled = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
@@ -901,6 +902,7 @@ public static partial class Game
         if (blocked)
         {
             g.BlockedAt = now;
+            onBlocked?.Invoke();
             if (!partialBlock && !reflectedPhysical)
                 RecordMinionItemDefence(g, now, spellHit, true, false, 0);
             if (HasMinionItemStats(g) || effects[Stat.LoseAllPowerChargesOnBlock] != 0)

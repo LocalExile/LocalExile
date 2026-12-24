@@ -477,12 +477,13 @@ public static partial class Game
                 hit.Target.EntityId, hit.Sequence);
             if (hit.Target.Companion is { } companion)
             {
+                bool blocked = false;
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
-                    sequence: hit.Sequence);
+                    sequence: hit.Sequence, onBlocked: () => blocked = true);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
-                if (landed) QueueMonsterMeleeSplash(player, splash);
+                if (landed && !blocked) QueueMonsterMeleeSplash(player, splash);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
@@ -710,14 +711,14 @@ public static partial class Game
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
-        bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
+        bool projectileContact = false, ushort sequence = MonsterActionSequence, Action? onBlocked = null) =>
         CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
-            sequence, out _);
+            sequence, out _, onBlocked);
 
     // hitRolled: the companion passed every refusal that comes before its avoidance and hit rolls.
     static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area, bool actorSource, bool projectileContact,
-        ushort sequence, out bool hitRolled)
+        ushort sequence, out bool hitRolled, Action? onBlocked = null)
     {
         hitRolled = false;
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
@@ -856,6 +857,7 @@ public static partial class Game
         }
         if (blocked)
         {
+            onBlocked?.Invoke();
             CompanionDefences.TryGetValue(comp, out var defence);
             var equipment = defence?.Equipment() ?? default;
             int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;

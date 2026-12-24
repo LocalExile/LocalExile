@@ -19,6 +19,7 @@ public static partial class Game
                 centre, struck, sequence);
 
     // A strike on a minion, companion or Rampage weapon lands inside its locked transition; the splash is sent after it.
+    // As on a player, a blocked strike does not splash, a partly blocked one included.
     static void QueueMonsterMeleeSplash(Player player, MeleeSplashStrike? strike)
     {
         if (strike is not null) ProjectilesFor(player).Enqueue(() => MonsterMeleeSplash(player, strike));
