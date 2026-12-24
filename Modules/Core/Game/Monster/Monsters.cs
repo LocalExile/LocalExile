@@ -653,7 +653,7 @@ public static partial class Game
             m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
             m.RestoreAtEntry = saved.RestoreAtEntry;
         } : null;
-        return saved.Planned
+        var restored = saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
@@ -677,7 +677,9 @@ public static partial class Game
                     MercenaryBuild = saved.ActorBuild, TerrainBlocked = saved.TerrainBlocked,
                 },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
-                    ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null);
+                    ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null,
+                extraKit: MapEssences.RestoredKit(player, variety, saved));
+        return saved.ReleasedFromMonolith is { } monolith ? MapEssences.Rejoin(player, monolith, restored) : restored;
     }
 
     // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told

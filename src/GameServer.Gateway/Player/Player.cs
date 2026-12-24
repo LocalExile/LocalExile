@@ -621,6 +621,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyList<MonsterKitSkill> Kit { get => kit; init => kit = value; }
     public MonsterKitSource? KitSource { get; init; }
     public IReadOnlyList<int>? OwnedSkillEffects { get => ownedSkillEffects; init => ownedSkillEffects = value; }
+    /// <summary>The index of the area's monolith that released it, kept with the instance (SavedMonster).</summary>
+    public int? ReleasedFromMonolith { get; set; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
     public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];

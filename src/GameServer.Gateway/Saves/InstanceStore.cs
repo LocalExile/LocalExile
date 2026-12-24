@@ -1088,6 +1088,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int[]? OwnedSkillEffects { get; init; }
 
+    /// <summary>The monolith that released it (SpawnedMonster.ReleasedFromMonolith): the next entry gives it that
+    /// monolith's skills again and links the two.</summary>
+    public int? ReleasedFromMonolith { get; init; }
+
     public sealed class StateMachineSnapshotConverter : System.Text.Json.Serialization.JsonConverter<StateMachineData>
     {
         // Timer values are not kept: a running timer is a countdown the client started when it was sent.
@@ -1124,6 +1128,7 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
                 TerrainBlocked = shown?.TerrainBlocked ?? false, Rotation = shown?.Rotation ?? 0,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
                 OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(), LifeConvertedToShield = m.LifeConvertedToShield,
+                ReleasedFromMonolith = m.ReleasedFromMonolith,
             };
         })];
     }

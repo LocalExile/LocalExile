@@ -501,6 +501,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Explosive Crawlers and on-death insect, Desolation's poison flesh boulder and Remnant of Corruption's slow/physical
   aura and on-death Fleshmonsters.
   Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
+  A released monster left alive returns on re-entry with its essence spells, behaviours and essence drops.
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new

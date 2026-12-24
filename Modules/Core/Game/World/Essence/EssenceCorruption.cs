@@ -144,8 +144,9 @@ public static partial class MapEssences
             ? new([], [], new MonsterModEffects(effects)) { SpawnAreaStats = monolith.SpawnAreaStats } : null;
         uint monster = await SpawnMonster(player, variety, level, MonsterRarity.Rare,
             monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit, extraMods: extraMods,
-            placement: MonsterPlacement.Established, owned: (id, _) =>
+            placement: MonsterPlacement.Established, owned: (id, released) =>
             {
+                released.ReleasedFromMonolith = monolith.Index;
                 // Its summons are kept by each summon spell's own limit (MonsterSummon's Summon.Limit): the new API's
                 // summoner cap replaces the feature branch's SpawnedMonster.SummonCap.
                 area.Monoliths![monolith.Index] = monolith with { Stage = 4, Monster = id, ForcedRelease = false };

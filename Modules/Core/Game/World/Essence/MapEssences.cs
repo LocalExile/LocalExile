@@ -289,8 +289,9 @@ public static partial class MapEssences
         RemoveEncasedPreviews(player, monolith);
         uint monster = await SpawnMonster(player, variety, level, MonsterRarity.Unique,
             monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit,
-            placement: MonsterPlacement.Established, owned: (id, _) =>
+            placement: MonsterPlacement.Established, owned: (id, released) =>
             {
+                released.ReleasedFromMonolith = monolith.Index;
                 area.Monoliths![monolith.Index] = monolith with { Stage = 4, Monster = id, ForcedRelease = false };
                 ApplyReleaseEffects(player, area, monolith.Index);
                 Keep(player, area);
@@ -310,6 +311,31 @@ public static partial class MapEssences
         Keep(player, area);
         foreach (var member in Members(player)) await Present(member, area.Monoliths![monolith.Index], true);
         return true;
+    }
+
+    // The area's monoliths as they are now; after a module reload they are only in the instance's state until Enter.
+    static List<Monolith>? MonolithsOf(Player player, Area area) => area.Monoliths ??=
+        player.Instance.ContentState.TryGetValue(SaveKey, out string? saved) ? JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
+
+    /// <summary>The essence spells of a saved released monster, for its re-creation; null for any other monster.</summary>
+    internal static IReadOnlyList<MonsterKitSkill>? RestoredKit(Player player, MonsterCatalog.Variety variety, SavedMonster saved) =>
+        saved.ReleasedFromMonolith is { } index && MonolithsOf(player, Areas.GetValue(player.Instance, _ => new())) is { } monoliths
+            && index >= 0 && index < monoliths.Count
+            ? EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods) : null;
+
+    /// <summary>Links a re-created released monster, which has a new id, to its monolith again: the essence casts,
+    /// buffs and drops find it by that id.</summary>
+    internal static async Task<uint> Rejoin(Player player, int index, Task<uint> restored)
+    {
+        uint id = await restored;
+        var area = Areas.GetValue(player.Instance, _ => new());
+        if (id == 0 || MonolithsOf(player, area) is not { } monoliths || index < 0 || index >= monoliths.Count
+            || !(player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster)))
+            return id;
+        monster.ReleasedFromMonolith = index;
+        monoliths[index] = monoliths[index] with { Monster = id };
+        Keep(player, area);
+        return id;
     }
 
     public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods);
