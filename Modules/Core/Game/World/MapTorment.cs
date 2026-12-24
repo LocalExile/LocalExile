@@ -852,7 +852,7 @@ public static partial class MapTorment
     internal static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
     {
         var catalog = ItemsFor(player);
-        var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal)
+        var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal) && !ItemDrops.IsRetired(t.Id)
             && t.DropLevel <= level && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
         return gems.Length == 0 ? null : ModDrop(player, gems[random.Next(gems.Length)].Id, level);
     }
