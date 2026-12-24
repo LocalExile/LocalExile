@@ -618,6 +618,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DaressoKaomEncounters.Leaving(player));
         foreach (string sculptorArea in global::AncientSculptorStatues.Areas)
             GameEvents.AreaTick.Add(id, GameEvents.InArea(sculptorArea, global::AncientSculptorStatues.Tick));
+        GameHooks.MonsterSpawned.Add(id, global::AncientSculptorStatues.Spawned);
         foreach (string earlyArea in global::EarlyActBossPolish.Areas)
             GameEvents.AreaTick.Add(id, GameEvents.InArea(earlyArea, global::EarlyActBossPolish.Tick));
         GameEvents.MonsterKilled.Add(id, global::EarlyActBossPolish.OnMonsterKilled);
