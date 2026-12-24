@@ -657,10 +657,12 @@ public static partial class Game
         Action<SpawnedMonster, double>? beforeAdvance = null, Func<SpawnedMonster, double, double>? chaosFactor = null)
     {
         if (activeSet.Count == 0) return;
-        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool HasSource)>();
+        InstanceState? instance;
+        var hits = new List<(uint Id, SpawnedMonster M, uint Life, bool HasSource, Player? Owner)>();
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
+            instance = player.Instance;
             double now = ProjectileWorldTime(player);
             List<uint>? done = null;
             List<uint>? proliferatedIgnites = null;
@@ -742,14 +744,14 @@ public static partial class Game
                     (done ??= []).Add(id);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now);
-                hits.Add((id, m, m.Life, damage, spreadOwner is not null));
+                hits.Add((id, m, m.Life, spreadOwner is not null, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);
             if (proliferatedIgnites is not null)
                 foreach (uint id in proliferatedIgnites) player.Area.ActiveIgniteMonsters.Add(id);
         }
-        foreach (var (id, m, life, damage, hasSource) in hits)
+        foreach (var (id, m, life, hasSource, owner) in hits)
         {
             if (life == 0)
             {
@@ -762,7 +764,9 @@ public static partial class Game
                     $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
             else
                 Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
-            if (life == 0) await DispatchDotKill(player, id, m, hasSource);
+            if (life != 0) continue;
+            if (hasSource) await FinishIgniteKill(player, instance, owner, id, m);
+            else await DotKilled(player, id, m);
         }
     }
 }

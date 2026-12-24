@@ -201,26 +201,40 @@ public static partial class Game
         life == 0 && !(m.Variety is { } variety && Monsters.DegenDeathClipDiffers(variety.Id))
             ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal;
 
-    // Run the kill on its owner's connection. Other players receive their usual shares.
-    public static Task DotKilled(Player player, uint id, SpawnedMonster m) =>
-        DispatchDotKill(player, id, m, hasSource: false);
-
-    static async Task DispatchDotKill(Player player, uint id, SpawnedMonster m, bool hasSource)
+    // An unsourced ignite, bleed or poison killed the monster on the runner's tick: the kill is the one's whose hit landed last,
+    // on their own connection (their client gets the corpse, their kill effects and rewards; the others their shares).
+    public static async Task DotKilled(Player player, uint id,
+        SpawnedMonster m)
     {
         if (OtherDotKillOwner(player, m) is { } by)
         {
             by.KillShares.Enqueue(_ => MonsterKilled(by, id, m, byHit: false));
             return;
         }
-        // The source can leave while the runner sends death records. An explicitly sourced
-        // ignite must not fall back to giving personal kill effects to the runner.
-        if (hasSource && !ReferenceEquals(m.LastHitBy, player))
-        {
-            m.LastHitBy = null;
-            await MonsterKilled(player, id, m, byMinion: true);
-            return;
-        }
         await MonsterKilled(player, id, m, byHit: false);
+    }
+
+    // Finish on the area's frame. A departing source may never drain its personal KillShares.
+    // Use the same scoped view as other cross-player kills, without privatizing the area's drops.
+    static async Task FinishIgniteKill(Player runner, InstanceState? instance, Player? owner, uint id, SpawnedMonster m)
+    {
+        if (instance is not null)
+        {
+            if (owner is not null && IsStillIn(owner, instance))
+            {
+                UseOwnView(owner, instance);
+            }
+            else
+            {
+                owner = null;
+                if (!StayInArea(ref runner, instance)) return;
+            }
+        }
+        else if (runner.Instance is not null || runner.Closed || runner.LeavingArea) return;
+
+        // The death record may have awaited the send gate. Restore the source captured under mutation.
+        m.LastHitBy = owner;
+        await MonsterKilled(owner ?? runner, id, m, byMinion: owner is null, byHit: false);
     }
 
     static Player? OtherDotKillOwner(Player player, SpawnedMonster monster) =>
