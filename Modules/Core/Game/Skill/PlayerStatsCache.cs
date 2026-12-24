@@ -449,7 +449,10 @@ public static partial class Game
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> FrameStatsMisses = new();
 
     /// <summary>The player's part of the Stats phase.</summary>
-    internal static void StepPlayerStats(Player player, GameArea? currentArea = null)
+    internal static void StepPlayerStats(Player player) => StepPlayerStats(player, null);
+
+    /// <summary>The player's part of the Stats phase, using <paramref name="currentArea"/> for unframed peers.</summary>
+    internal static void StepPlayerStats(Player player, GameArea? currentArea)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent
             || player.PlayerUpdatesState is not PlayerUpdatesState updates || !PlayerUpdatesCurrent(player, updates)) return;

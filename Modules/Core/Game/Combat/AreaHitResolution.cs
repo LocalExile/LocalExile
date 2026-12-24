@@ -1194,9 +1194,11 @@ public static partial class Game
                 }
             }
 
-            // Only reuse playerStats for Rampage when it is still the active frame graph's clean, unchanged snapshot
-            // (same graph version, same area, no pending marks, valid SourcesState). Otherwise resolve fresh so a
-            // refund, item/flask change, invalidation, or transfer between victims cannot keep granting from the old snapshot.
+            // Only reuse playerStats for Rampage when PlayerStatSnapshotCurrent confirms it is still the active frame
+            // graph's clean, unchanged snapshot (same graph version, same area, !graph.MarksPending, and
+            // CurrentFrameStatSources(player) is not null — covering passives, clusters, items/gems, tattoos, flasks,
+            // level, and clock/revision). Otherwise resolve fresh so a refund, item/flask change, invalidation, or
+            // transfer between victims cannot keep granting from the old snapshot.
             var rampagePlayer = freshPlayer || PlayerStatSnapshotCurrent(player, playerStats, snap.PlayerStatsVersion)
                 ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);

@@ -21,7 +21,7 @@ public static partial class Game
 
     static bool UnframedServerDrivenInArea(Player peer, GameArea area, Player[] framed) =>
         !peer.HasClient && InstancePresence.IsInGame(peer) && !peer.Connection.WorldOutput.Closed
-        && ReferenceEquals(peer.Area, area) && Array.IndexOf(framed, peer) < 0;
+        && ReferenceEquals(peer.Frames.Area, area) && Array.IndexOf(framed, peer) < 0;
 
     public static void StartStats(GameArea area, Player player, object source)
     {
