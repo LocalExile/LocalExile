@@ -31,12 +31,13 @@ public static partial class Game
     // The carriers the area's step has seen: a death in an area without one costs this lookup alone.
     static readonly RuleTable<GameArea, List<(uint Id, SpawnedMonster Monster)>> SoulEaterCarriers = new();
 
+    // A carrier turned ally for a time keeps its step, so the souls it holds are still lost.
     static bool IsMonsterSoulEater(SpawnedMonster m, ushort mod) =>
-        m.Hostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
+        m.OriginallyHostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
 
     // Read when the step asks for a phantasm and again when the runner brings it: the carrier may have changed between.
     static bool SoulEaterMaySummon(SpawnedMonster m) =>
-        m is { Aggro: true, Asleep: false, EntranceGrace: false, WorldHidden: false };
+        m is { Hostile: true, Aggro: true, Asleep: false, EntranceGrace: false, WorldHidden: false };
 
     // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
     // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. Each death gives
@@ -92,29 +93,34 @@ public static partial class Game
     static void ApplyMonsterSoulsLocked(GameArea area, uint id, SpawnedMonster m, MonsterSoulEaterState state, double now)
     {
         int stacks = state.Souls.Stacks(now);
-        if (stacks == state.Stacks) return;
+        bool changed = stacks != state.Stacks;
+        if (!changed && stacks == 0) return;
         state.Stacks = stacks;
         var granted = m.Mods.Effects;
         int scale = stacks * granted[Stat.GrantActorScalePlusPctToAuraOwnerOnDeath];
-        if (stacks == 0)
+        if (changed)
         {
-            m.RemoveTemporaryStats(MonsterSoulStats);
-            area.Buffs.Clear(id, MinionSoulEaterBuffRow, id);
-        }
-        else
-        {
-            m.SetTemporaryStats(MonsterSoulStats, new Dictionary<uint, int>
+            if (stacks == 0)
             {
-                [Stat.AttackSpeedPlusPct] = stacks * granted[Stat.GrantAttackSpeedPlusPctToAuraOwnerOnDeath],
-                [Stat.BaseCastSpeedPlusPct] = stacks * granted[Stat.GrantCastSpeedPlusPctToAuraOwnerOnDeath],
-                [Stat.CappedActorScalePlusPct] = scale,
-                // The mod's value is negative (-2 per soul); the less damage taken stops at 90%.
-                [Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer] =
-                    Math.Max(-90, stacks * granted[Stat.GrantDamageReductionPctToAuraOwnerOnDeath]),
-            });
-            area.Buffs.Set(id, new(MinionSoulEaterBuffRow, id, Stacks: (ushort)stacks));
+                m.RemoveTemporaryStats(MonsterSoulStats);
+                area.Buffs.Clear(id, MinionSoulEaterBuffRow, id);
+            }
+            else
+            {
+                m.SetTemporaryStats(MonsterSoulStats, new Dictionary<uint, int>
+                {
+                    [Stat.AttackSpeedPlusPct] = stacks * granted[Stat.GrantAttackSpeedPlusPctToAuraOwnerOnDeath],
+                    [Stat.BaseCastSpeedPlusPct] = stacks * granted[Stat.GrantCastSpeedPlusPctToAuraOwnerOnDeath],
+                    [Stat.CappedActorScalePlusPct] = scale,
+                    // The mod's value is negative (-2 per soul); the less damage taken stops at 90%.
+                    [Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer] =
+                        Math.Max(-90, stacks * granted[Stat.GrantDamageReductionPctToAuraOwnerOnDeath]),
+                });
+                area.Buffs.Set(id, new(MinionSoulEaterBuffRow, id, Stacks: (ushort)stacks));
+            }
         }
-        // The client applies no size modifier of its own.
+        // The client applies no size modifier of its own. Said again while souls are held: others write the size without
+        // them (Union of Souls, a shrine aura, a Tormented Spirit), and an unchanged value sends nothing.
         area.Stats.Set(id, Stat.ActorScalePlusPct, ActorScale.Derive(m.Effects.ActorScalePct,
             granted[Stat.CappedActorScalePlusPct] + scale, m.Effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad],
             limit: m.Effects[Stat.ActorScalePlusPctLimit]));
@@ -126,17 +132,18 @@ public static partial class Game
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
         var area = player.Area;
         if (!SoulEaterSummons.TryGetValue(area, out var queued) || queued.Count == 0) return;
-        SoulEaterSummon[] due = [.. queued];
-        queued.Clear();
-        if (Monsters.Find(SoulEaterPhantasmVariety) is not { Supported: true } variety) return;
+        if (Monsters.Find(SoulEaterPhantasmVariety) is not { Supported: true } variety) { queued.Clear(); return; }
         var summon = new SkillCatalog.MonsterSummonInfo(variety.Row, 1, 0, true, 0, 0)
         {
             DiesWithParent = true,
             DiesWhenParentDeleted = true,
         };
         double now = AreaTime(player);
-        foreach (var (parentId, parent, asked) in due)
+        // Taken one at a time: a spawn that throws leaves the other carriers' requests queued.
+        while (queued.Count > 0)
         {
+            var (parentId, parent, asked) = queued[0];
+            queued.RemoveAt(0);
             // A request no runner served before the area's next step (the runner was leaving) is dropped.
             if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
             bool Current() => ReferenceEquals(player.Area, area) && SoulEaterMaySummon(parent)
