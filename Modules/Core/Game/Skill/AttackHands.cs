@@ -540,22 +540,25 @@ public static partial class Game
     public static double SupportedAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
         AttackSecondsForHand(player, skillId, hand, startingPair: false);
 
-    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
-        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false);
+    // With a source, the storm keeps the gem and supports it was made with (they may have left their sockets since),
+    // while the weapon and the character's stats are the current ones.
+    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand, SupportedGem? source = null) =>
+        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false, source: source);
 
     static double StartingAttackSeconds(Player player, ushort skillId, ushort sequence) =>
         AttackSecondsForHand(player, skillId, AttackHandFor(player, skillId, sequence), startingPair: true);
 
     static double AttackSecondsForHand(Player player, ushort skillId, AttackHand hand, bool startingPair,
-        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true)
+        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true, SupportedGem? source = null)
     {
         double Seconds(SkillCatalog.Unarmed? weapon) =>
             SupportedAttackTiming(player, skillId, weapon, clampToTick: true, proxy: false,
-                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed).Seconds;
+                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed,
+                source: source).Seconds;
         if (hand == AttackHand.Main || EquippedOffhandWeaponFor(player) is not { } off) return Seconds(null);
         double offSeconds = Seconds(off);
         if (hand == AttackHand.Off) return offSeconds;
-        int Own(string name) => Stats.Key(name) is uint key ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(key) : 0;
+        int Own(string name) => Stats.Key(name) is uint key ? (source ?? SupportedSkill(player, skillId)).Stats.GetValueOrDefault(key) : 0;
         double seconds = Own("dual_strike_off_hand_weapon_determines_attack_time") != 0 ? offSeconds
             : (Seconds(null) + offSeconds) / 2;
         return Math.Max(TickSeconds, seconds / Math.Max(.01, 1 + Own("viper_strike_dual_wield_attack_speed_+%_final") / 100.0));

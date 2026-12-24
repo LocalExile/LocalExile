@@ -73,8 +73,8 @@ public static partial class Game
                 SelfBleeding: body.Bleeds.BurningAt(now), SelfPoisoned: body.Poisons.Stacks(now) > 0)
             {
                 CriticalUse = use,
-                NoArmour = AfterCorrosion(target, target.Effects.Armour(Monsters?.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
-                NoEvasion = AfterCorrosion(target, target.Effects.Evasion(Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+                NoArmour = HasNoArmour(target, now),
+                NoEvasion = HasNoEvasion(target, now),
                 Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
                 Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
                 Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
