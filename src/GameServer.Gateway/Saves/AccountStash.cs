@@ -480,11 +480,22 @@ public sealed partial class AccountStash
     public bool ChangeModuleData(string key, Func<string?, string?> change) =>
         !IsInternalModuleKey(key) && Saves.Atomically(() =>
         {
+            bool hadPrevious;
+            string? previous;
             lock (_lock)
             {
-                if (change(_moduleData.GetValueOrDefault(key)) is not { } next) return false;
+                hadPrevious = _moduleData.TryGetValue(key, out previous);
+                if (change(previous) is not { } next) return false;
                 _moduleData[key] = next;
             }
+            Saves.Db.OnRollback(() =>
+            {
+                lock (_lock)
+                {
+                    if (hadPrevious) _moduleData[key] = previous!;
+                    else _moduleData.Remove(key);
+                }
+            });
             Persist();
             return true;
         });

@@ -226,6 +226,7 @@ public static partial class Game
         bool noBleed = unaffected || effects[Stat.BaseUnaffectedByBleeding] != 0 || effects[Stat.VirtualUnaffectedByBleeding] != 0;
         bool noPoison = unaffected || effects[Stat.BaseUnaffectedByPoison] != 0 || effects[Stat.VirtualUnaffectedByPoison] != 0;
         int fire = m.Ignites.Advance(to, noIgnite ? 0 : fireFactor * supportReduction, 0, out double? fireAt);
+        m.Ignites.TakeDamageSpreadOwner();
         int legion = InfernalLegionSelfDamage(golem, to - from, fireFactor * sharedTaken);
         int blessing = ignoresDots ? 0
             : GuardianBlessingMinionDamage(player, golem, from, to, linkDamageTaken, sharedTaken);
@@ -411,6 +412,7 @@ public static partial class Game
 
         int fire = m.Ignites.Advance(to, noIgnite || fireDotImmune ? 0 : fireFactor,
             m.Ignites.HasTakenAsChaos && !noIgnite ? chaosFactor : 0, 0, out int igniteChaos, out double? fireAt);
+        m.Ignites.TakeDamageSpreadOwner();
         int fireNonChaos = Math.Max(0, fire - igniteChaos);
 
         double bleedFactor = ignoresDots ? 0

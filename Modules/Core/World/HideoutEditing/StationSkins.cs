@@ -98,7 +98,12 @@ static partial class HideoutEditingFeature
             member.SetHideoutDoodad(id, null);
         }
         if (benches is not null)
-            foreach (var viewer in benches) await RefreshBenchBalance(viewer, clear: true);
+            foreach (var viewer in benches)
+            {
+                if (viewer.Closed || viewer.LeavingArea) continue;
+                try { await RefreshBenchBalance(viewer, clear: true); }
+                catch (Exception ex) when (IsDisconnectError(ex)) { }
+            }
     }
 
     static async Task RestoreStation(Player player, string key)
@@ -120,7 +125,7 @@ static partial class HideoutEditingFeature
     static async Task SyncWaypoint(Player player, bool skinned, bool entering)
     {
         const uint id = WaypointCatalog.ObjectId;
-        if (player.Layout.Waypoint is not { } waypoint) return;
+        if (player.Closed || player.LeavingArea || player.Layout.Waypoint is not { } waypoint) return;
         var previous = ViewOf.Value;
         ViewOf.Value = player;
         try
@@ -145,6 +150,7 @@ static partial class HideoutEditingFeature
                         waypoint.Rotation, -1);
             }
         }
+        catch (Exception ex) when (IsDisconnectError(ex)) { }
         finally { ViewOf.Value = previous; }
     }
 

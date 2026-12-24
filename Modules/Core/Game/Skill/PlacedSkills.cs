@@ -2427,11 +2427,19 @@ public static partial class Game
                 double physical = rolled[DamageType.Physical].Min * Math.Max(0, physicalMultiplier) / 100d;
                 damage = ApplyPlayerImpaleContact(player, m, damage, physical, now, now, impale, AreaRng(player)).Damage;
             }
-            uint lifeBefore = m.Life;
             double igniteMore = fireTrap && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0
                 ? Math.Max(0, 1 + placed.Own.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal) / 100d) : 1;
             double flameSurgeGroundDps = flameSurgeExistingIgnite > 0
                 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
+            // Before the hit is applied: its stun can give it Culling Strike.
+            // Only an attack takes the weapon's stun modifiers; the hit is still taken as it was dealt.
+            StunHit stun = OwnerStun(player, placed.Effect, m, StunDamage(player, m, damage), mitigated, melee: false,
+                spell: !attack, critical, playerStats, placed.Own,
+                localStunReduction: offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+                takenOverride: MonsterTakenComponents(m, mitigated, spell))
+                // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
+                .NotThePlayers();
+            cull = StunCullsLocked(ref stun, cull, m, playerStats, placed.Own, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: centre, cull: cull,
                 critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } hit) continue;
             if (flameSurgeGroundDps > 0)
@@ -2497,8 +2505,6 @@ public static partial class Game
                     id == arcSplit.Primary ? placed.At : centre, now, mitigated, damage, critical, hit.Life);
             else if ((shockNova?.Session ?? cascade?.Session ?? ruinSession) is { } areaSession)
                 WriteSpellProxyHit(areaSession, placed.Id, 0xffff, id, m, centre, now, mitigated, damage, critical, hit.Life);
-            StunHit? stun = fireTrap ? OwnerStun(player, placed.Effect, m, damage, mitigated, melee: false,
-                spell, critical, playerStats, placed.Own, lifeBefore, localStunReduction: 0) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, hit, damage, now, arcSplit is null ? "trap/mine" : "placed Arc", playerKill: false,
                 skill: placed.Own, stun: stun, killerId: placed.Id);
             if (hit.Life == 0 && m.Hostile)

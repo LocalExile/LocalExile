@@ -438,6 +438,7 @@ public static partial class Game
         var snapshotResult = new AreaSweepSnapshot
         {
             PlayerStats = playerStats,
+            PlayerStatsVersion = overlay.SuspendedSpell is null ? PlayerStatVersion(player, playerStats) : -1L,
             PlayerGet = playerGet,
             SkillGet = skillGet,
             AilmentArea = ailmentArea,
@@ -1193,9 +1194,13 @@ public static partial class Game
                 }
             }
 
-            // Only the first victim has a freshly built player snapshot. After notification awaits, resolve the
-            // current raw source for Rampage so a refund between victims cannot keep granting from the old snapshot.
-            var rampagePlayer = freshPlayer ? playerStats : null;
+            // Only reuse playerStats for Rampage when PlayerStatSnapshotCurrent confirms it is still the active frame
+            // graph's clean, unchanged snapshot (same graph version, same area, !graph.MarksPending, and
+            // CurrentFrameStatSources(player) is not null — covering passives, clusters, items/gems, tattoos, flasks,
+            // level, and clock/revision). Otherwise resolve fresh so a refund, item/flask change, invalidation, or
+            // transfer between victims cannot keep granting from the old snapshot.
+            var rampagePlayer = freshPlayer || PlayerStatSnapshotCurrent(player, playerStats, snap.PlayerStatsVersion)
+                ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
             bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
@@ -1206,7 +1211,12 @@ public static partial class Game
             if (state.ShatterFrozen && !isSplashVictim) cull = cull with { ShatterFrozen = true };
             if (state.CleaveAttack && VaalCleaveExecutionerCullingActive(player, at) && !cull.PreventsKill(m, at))
                 cull = cull with { Threshold = Math.Max(cull.Threshold, 10) };
-            if (state.OwnerContact)
+            // A mirage's area hit stuns with the owner's stats too. The stunning-hit ignite bonus stays off it.
+            if (state.MirageProxy) stun = stun with { StunningMeleeIgniteMorePct = 0 };
+            // A proxy's stun is not the player's: none of their on-stun gains, bleed aggravation or chill.
+            if (!state.OwnerContact || state.MirageProxy)
+                stun = stun.NotThePlayers();
+            if (state.OwnerContact || state.MirageProxy)
                 cull = StunCullsLocked(ref stun, cull, m, playerStats, skillStats, at, AreaRng(player));
             var applied = ApplyMonsterHitCoreLocked(player, m, damage, rampageSource, rampagePlayer, allyAt: state.ProxyActor?.At,
                 cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,

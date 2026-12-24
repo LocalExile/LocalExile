@@ -1233,7 +1233,7 @@ public static partial class Game
             bool showing = m.Ignites.Buff is not null;
             bool started = m.Ignites.ApplySpreadWithPhysicalConversion(best, conversion, now);
             if (!m.Dead) ClearSpreadMarks(m, AilmentType.Ignite);
-            if (best is { Owner: { } owner } spread)
+            if (best is { Owner: { } owner, KillCreditOnly: false } spread)
             {
                 m.MarkSource(owner.Id, SpreadInflictedKeys[(int)AilmentType.Ignite], spread.Until);
                 // Only the owner's own ignite carries their value on, not one an ally inflicted for them.
@@ -1258,7 +1258,7 @@ public static partial class Game
             string log = $"monster 0x{id:x} ({m.Label}) ignited by proliferation from 0x{from:x}: {best!.Value.DamagePerSecond:0.#}/s for {best.Value.Until - now:0.##} s";
             Console.WriteLine($"[gateway] {log}");
             // Not showing yet, so this is the add alone (no old instance to take off).
-            // A minion's ignite names no owner: take whom its monster's buff names.
+            // An anonymous ignite can still name a source on the original monster's buff.
             var by = best.Value.Owner ?? (area.Monsters.TryGetValue(from, out var burning)
                 ? AreaPlayer(player, burning.Ignites.BuffSource) : null) ?? player;
             ShowDotBuffLocked(player, id, m.Ignites, IgnitedBuffRow, now, by);

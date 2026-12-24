@@ -90,10 +90,14 @@ public static partial class Game
         var kit = fresh ?? m.Kit;
         if ((!remapped || fallback is not null) && m.KitSource is { } source && (kit.Count > 0 || attack is not null))
         {
+            // A low-life monster on its blast (SwapToLowLifeSuicideLocked) attacks with another effect than its spawn's:
+            // a pass with no rebuild must keep the blast's id on the blast.
+            int effect = LowLifeSuicideMarks.TryGetValue(m, out var blast) && attack is { Effect: { } own }
+                && own == catalog.EffectRow(blast.Effect) ? own : source.Effect;
             IReadOnlyList<GrantedSkill> updated = kit.Count > 0
                 ? BossKits.SkillsOf(player, variety, m.Level, kit, m.Mods.Effects)
-                : catalog.FindByRow(attack!.SkillId, source.Effect, m.Level,
-                    MonsterActionSkillStats(player, source.Effect, m.Level, attack, m.Mods.Effects)) is { } single ? [single] : [];
+                : catalog.FindByRow(attack!.SkillId, effect, m.Level,
+                    MonsterActionSkillStats(player, effect, m.Level, attack, m.Mods.Effects)) is { } single ? [single] : [];
             updated = MonsterCombos.WithChildSkills(player, variety, m.Level, kit, updated, m.Mods.Effects);
             // Never overwrite an independent encounter grant.
             var owned = m.Kit.Select(slot => slot.Attack.SkillId).ToHashSet();

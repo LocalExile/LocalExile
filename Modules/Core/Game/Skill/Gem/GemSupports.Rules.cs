@@ -1651,6 +1651,7 @@ public static partial class Game
         var tree = PassivesFor(player);
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is not { } layout
                 || !(tree.JewelNodeForSlot(jewel.X) is { } socket && player.Character.Passives.Contains(socket)
                     || ClusterSlotOpen(player, jewel.X))
