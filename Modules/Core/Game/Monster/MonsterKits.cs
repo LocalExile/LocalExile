@@ -1001,13 +1001,20 @@ public static class MonsterKits
         if (m.DeathSkillsTriggered) return;
         m.DeathSkillsTriggered = true;
         if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || !m.Hostile || m.CreatedAsCorpse || m.CorpseConsumed || m.Variety is not { } variety)
+            || !m.Hostile || m.CreatedAsCorpse || m.Variety is not { } variety)
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
         if (BossMods.NoRewards(variety)) return;
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+        // Read before the first await: a corpse taken by the killing blow, not one used up while the cloud is placed.
+        bool corpseGone = m.CorpseConsumed;
+
+        // A killing blow that destroys or consumes the corpse does not take the caustic cloud with it.
+        await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
+        if (corpseGone || !Still()) return;
 
         if (m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
             && RandomRolls.Chance(chilledChance, 100, AreaRng(player))
@@ -1022,18 +1029,21 @@ public static class MonsterKits
             await PlaceHostileGround(player, id, lightning,
                 new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, lightning.ArtCells, 3);
 
-        if (!Still()) return;
-        if (m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] is > 0 and var rate
-            && m.Effects[Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius] is > 0 and var fireRadius
-            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var fireMs
-            && GroundKindOf("Fire") is { } fireGround && m.Attack is { } baseAttack)
+        // Burning and Caustic Ground on death: the mod's damage is a share of the monster's maximum hit.
+        async Task LeaveDeathGround(uint rateStat, uint radiusStat, string type, uint takenStat)
         {
+            if (!Still() || m.Effects[rateStat] is not (> 0 and var rate) || m.Effects[radiusStat] is not (> 0 and var radius)
+                || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
+                || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
+                return;
             int damagePerMinute = (int)Math.Clamp(baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
             if (damagePerMinute > 0)
-                await PlaceHostileGround(player, id, fireGround,
-                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damagePerMinute },
-                    at, fireRadius, fireMs / 1000d);
+                await PlaceHostileGround(player, id, ground,
+                    new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);
         }
+
+        await LeaveDeathGround(Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius, "Fire", Stat.BaseFireDamageTakenPerMinute);
 
         if (variety.Row == 10658)
             await LaunchPitWalkerDeathMortar(player, id, m, at);

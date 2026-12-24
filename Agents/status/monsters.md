@@ -250,6 +250,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Monster mods leave Burning/Caustic Ground on death; not on no-reward types, nor Burning on a consumed corpse.
+  Docs: [14](../docs/protocol/14-monster-packs.md).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
