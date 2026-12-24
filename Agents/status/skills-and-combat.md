@@ -673,9 +673,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal Ground Slam's radial wave, Vaal Fireball, Vaal Spark and Vaal Discipline (allied recharge).
   Vaal Ground Slam and its mercenary variant are warcry-exertable via vaal_skill_exertable.
   Vaal Fireball's launched spiral continues while walking. Pending launches end on death and stay ended after revival.
-  Added projectiles lengthen the spiral.
-  Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark.
-  They also lengthen those gems' soul gain prevention, because their data lets skill effect duration affect it.
+  Vaal skill duration modifiers lengthen Vaal Molten Shell and Vaal Spark. [11](../docs/protocol/11-skills.md)
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
