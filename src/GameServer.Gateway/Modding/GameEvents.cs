@@ -2639,6 +2639,7 @@ public static class GameEvents
     /// <summary>The first source a mod offers for this world-object currency use, or null when none does.</summary>
     public static WorldObjectCurrencySource? FindWorldObjectCurrencySource(WorldObjectCurrencySourceContext context)
     {
+        if (context.CurrencyTypeHash == 0 && context.ItemId == 0) return null;
         if (!WorldObjectCurrencySources.Any) return null;
         foreach (var (owner, run) in WorldObjectCurrencySources.Subscribers(context.Player))
         {
@@ -2649,11 +2650,13 @@ public static class GameEvents
             var consume = source.Consume;
             if (source.Stack is not { Item: { StackSize: > 0 } item }
                 || consume is null
+                || item.Stolen
                 || context.CurrencyTypeHash != 0 && item.TypeHash != context.CurrencyTypeHash
-                || context.ItemId != 0 && (source.Stack.Id != context.ItemId || source.InventoryId != context.InventoryId))
+                || context.InventoryId != 0 && source.InventoryId != context.InventoryId
+                || context.ItemId != 0 && source.Stack.Id != context.ItemId)
             {
                 GameEventOwners.Failed(owner, nameof(WorldObjectCurrencySources),
-                    new InvalidOperationException("WorldObjectCurrencySource must supply the requested stack with a positive stack size and a Consume callback."));
+                    new InvalidOperationException("WorldObjectCurrencySource must supply the requested non-stolen stack with a positive stack size and a Consume callback."));
                 continue;
             }
             return new WorldObjectCurrencySource
