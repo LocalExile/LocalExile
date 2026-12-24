@@ -132,7 +132,7 @@ public sealed partial class DelveModule
             if (!player.Closed && !player.LeavingArea)
             {
                 var currentMine = Mine(module, modPlayer);
-                ServerLevels.RegisterDelveTerrain(1, DelveTerrain.InitialWindow(currentMine));
+                ServerLevels.PrepareOrReuseDelve(1, DelveMine.MonsterLevel(currentMine.Current.Depth), DelveTerrain.InitialWindow(currentMine));
                 await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, false, AtWaypoint: true)
                     { Seed = 1, TransitionType = InstanceTransfer.TransitionWaypoint }, "Return to camp: mine rails unavailable");
             }
@@ -143,7 +143,7 @@ public sealed partial class DelveModule
         byte level = depthScale.Level;
         var trip = new DelveJourney(rail.Points, cost, depth, started: inPlace,
             validateTrigger: at => ValidateTriggerCell(player.Layout, at));
-        if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
+        if (!module.Lifetime.IsActive || attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
         if (!attempt.RouteConfirmed)
         {

@@ -167,6 +167,7 @@ public sealed partial class DelveModule
         state.AzuriteVeins.Clear();
         state.AzuriteState = 0;
         state.StartTrigger = 0;
+        Interlocked.Increment(ref state.StartTriggerGen);
         state.StartTriggerAt = null;
         state.Vault = null;
         state.Journey = null;

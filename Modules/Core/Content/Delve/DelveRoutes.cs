@@ -129,9 +129,9 @@ public sealed partial class DelveModule
             registered = ServerLevels.DelveTerrain(player.Seed);
             if (registered is null && player.Seed != 1)
             {
-                ServerLevels.PrepareDelve(player.Seed, level, DelveTerrain.InitialWindow(mine));
+                bool installedFallback = ServerLevels.PrepareDelve(player.Seed, level, DelveTerrain.InitialWindow(mine)) is not null;
                 registered = ServerLevels.DelveTerrain(player.Seed);
-                if (registered is not null) activePending = null;
+                if (installedFallback) activePending = null;
             }
             if (registered is not null)
                 PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));

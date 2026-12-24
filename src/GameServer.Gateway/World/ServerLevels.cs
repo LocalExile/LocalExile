@@ -341,23 +341,28 @@ public static class ServerLevels
             }
         }
     }
+    // Under Gate.
+    static void SetDefaultPlayedContextLocked(uint seed, byte level)
+    {
+        var key = ("Delve_Main", seed);
+        PinnedSeeds.Add(key);
+        PlayedContexts[key] = (level, "", LeagueCategory.None, "", false);
+        PlayedPluginStates[key] = [];
+        PlayedCategories[key] = LeagueCategory.None;
+        PlayedHardMode.TryRemove(key, out _);
+        PlayedLevels[key] = level;
+        PlayedStats[key] = new Dictionary<uint, int>();
+        PlayedStatsKeys.TryRemove(key, out _);
+        PlayedUsedAt[key] = Stopwatch.GetTimestamp();
+    }
     public static Level? PrepareDelve(uint seed, byte level, byte[] terrain)
     {
         lock (Gate)
         {
             if (DelveTerrains.ContainsKey(seed)) return null;
             if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
-            var key = ("Delve_Main", seed);
-            PinnedSeeds.Add(key);
-            PlayedContexts[key] = (level, "", LeagueCategory.None, "", false);
-            PlayedPluginStates[key] = [];
-            PlayedCategories[key] = LeagueCategory.None;
-            PlayedHardMode.TryRemove(key, out _);
-            PlayedLevels[key] = level;
-            PlayedStats[key] = new Dictionary<uint, int>();
-            PlayedStatsKeys.TryRemove(key, out _);
-            PlayedUsedAt[key] = Stopwatch.GetTimestamp();
-            TrimPlayedLocked(key);
+            SetDefaultPlayedContextLocked(seed, level);
+            TrimPlayedLocked(("Delve_Main", seed));
             var generated = For("Delve_Main", seed, level);
             if (generated is null) ForgetDelveLocked(seed);
             else BumpCacheVersion();
@@ -373,7 +378,16 @@ public static class ServerLevels
         {
             if (DelveTerrains.ContainsKey(seed))
             {
-                if (For("Delve_Main", seed) is not null) return true;
+                if (!PlayedContexts.ContainsKey(("Delve_Main", seed)))
+                {
+                    SetDefaultPlayedContextLocked(seed, level);
+                    TrimPlayedLocked(("Delve_Main", seed));
+                    if (For("Delve_Main", seed, level) is not null) { BumpCacheVersion(); return true; }
+                }
+                else if (For("Delve_Main", seed) is not null)
+                {
+                    return true;
+                }
                 if (Program.InGame.Keys.Any(p => !p.Closed && p.Layout.Id == "Delve_Main" && p.Seed == seed)) return false;
                 if (Live.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.TryGetTarget(out _))) return false;
                 ForgetDelveLocked(seed);

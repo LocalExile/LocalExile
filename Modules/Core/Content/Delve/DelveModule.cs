@@ -179,6 +179,7 @@ public sealed partial class DelveModule : IModule
 
     static void ScheduleDelveTravel(IModuleContext module, Player player, State state, string label, Func<Task> work)
     {
+        if (!player.Frames.Running) return;
         if (Interlocked.CompareExchange(ref state.TravelInFlight, 1, 0) != 0) return;
         var area = player.Area;
         var instance = player.Instance;
@@ -186,18 +187,16 @@ public sealed partial class DelveModule : IModule
         {
             try
             {
-                if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-                    || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                if (!module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+                    || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
                     || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
-                if (!player.Frames.Running && SynchronizationContext.Current is not AreaFrames.FrameContext) return;
                 await work();
             }
             catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
             catch (Exception ex) { module.Log($"Delve {label} failed: {GameServer.Core.Diagnostics.ServerLog.Describe(ex)}"); }
             finally { Volatile.Write(ref state.TravelInFlight, 0); }
         }
-        if (player.Frames.Running) _ = AreaFrames.Start(Run);
-        else _ = Run();
+        _ = player.Frames.Run(Run);
     }
 
     async Task VisitMineEncampment(IModuleContext module, Player player, string why)
@@ -229,15 +228,14 @@ public sealed partial class DelveModule : IModule
             byte level = MineLevel(module, modPlayer);
             var savedCandidate = mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene
                 ? (scene.SceneSeed, saved) : ((uint Seed, byte[] Terrain)?)null;
-            var initialWindow = DelveTerrain.InitialWindow(mine);
             uint seed = await Task.Run(() =>
             {
                 if (savedCandidate is { } sc && ServerLevels.PrepareOrReuseDelve(sc.Seed, level, DelveTerrain.NormalizeFeatureFlags(sc.Terrain)))
                     return sc.Seed;
-                return ServerLevels.PrepareOrReuseDelve(1, level, DelveTerrain.NormalizeFeatureFlags(initialWindow)) ? 1u : 0u;
+                return ServerLevels.PrepareOrReuseDelve(1, level, DelveTerrain.InitialWindow(mine)) ? 1u : 0u;
             });
-            if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-                || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+            if (!module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+                || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
                 || !ReferenceEquals(player.Area, entryArea) || !ReferenceEquals(player.Instance, entryInstance)) return;
             if (seed == 0)
             {

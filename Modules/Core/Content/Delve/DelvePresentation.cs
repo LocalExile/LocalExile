@@ -29,12 +29,27 @@ public sealed partial class DelveModule
     {
         if (layout.Walkable is not { } walkable || walkable(at.X, at.Y)) return at;
         for (int r = 1; r <= 20; r++)
-            for (int dy = -r; dy <= r; dy++)
-                foreach (int dx in new[] { -r, r })
+        {
+            (int X, int Y)? best = null;
+            long bestDist2 = long.MaxValue;
+            void Check(int x, int y)
+            {
+                if (!walkable(x, y)) return;
+                long dx = x - at.X, dy = y - at.Y, d2 = dx * dx + dy * dy;
+                if (d2 < bestDist2) { bestDist2 = d2; best = (x, y); }
+            }
+            for (int d = -r; d <= r; d++)
+            {
+                Check(at.X - r, at.Y + d);
+                Check(at.X + r, at.Y + d);
+                if (d > -r && d < r)
                 {
-                    if (walkable(at.X + dx, at.Y + dy)) return (at.X + dx, at.Y + dy);
-                    if (walkable(at.X + dy, at.Y + dx)) return (at.X + dy, at.Y + dx);
+                    Check(at.X + d, at.Y - r);
+                    Check(at.X + d, at.Y + r);
                 }
+            }
+            if (best is { } hit) return hit;
+        }
         return at;
     }
 
@@ -42,27 +57,35 @@ public sealed partial class DelveModule
     {
         if (state.StartTrigger != 0 && state.StartTriggerAt == at) return;
         int gen = Interlocked.Increment(ref state.StartTriggerGen);
-        await RemoveStartBoundary(player, state, immediate: true);
+        await RemoveStartBoundaryCore(player, state, immediate: true);
         var real = PlayerOf(player);
+        var area = real.Area;
+        var instance = real.Instance;
         if (real.Closed || real.LeavingArea || (valid is not null && !valid())
             || Volatile.Read(ref state.StartTriggerGen) != gen) return;
         uint id = WorldOf(player).NewObjectId();
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
             $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler")) return;
-        if (real.Closed || real.LeavingArea || (valid is not null && !valid())
-            || Volatile.Read(ref state.StartTriggerGen) != gen || state.StartTrigger != 0)
+        if (real.Closed || real.LeavingArea || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
+            || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen || state.StartTrigger != 0)
         {
-            if (!real.Closed && !real.LeavingArea) await RemoveSceneObject(player, id);
+            if (!real.Closed && !real.LeavingArea && ReferenceEquals(real.Area, area) && ReferenceEquals(real.Instance, instance))
+                await RemoveSceneObject(player, id);
             return;
         }
         state.StartTrigger = id;
         state.StartTriggerAt = at;
     }
 
-    static async Task RemoveStartBoundary(IPlayer player, State state, bool immediate = false)
+    static Task RemoveStartBoundary(IPlayer player, State state, bool immediate = false)
     {
         Interlocked.Increment(ref state.StartTriggerGen);
+        return RemoveStartBoundaryCore(player, state, immediate);
+    }
+
+    static async Task RemoveStartBoundaryCore(IPlayer player, State state, bool immediate)
+    {
         if (state.StartTrigger == 0) return;
         uint id = state.StartTrigger;
         state.StartTrigger = 0;
