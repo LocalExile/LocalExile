@@ -51,6 +51,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   remains unverified.
 - **Boss placement** now follows the markers in Precinct, Whakawairua Tuahu, Olmec's Sanctum and The Coward's Trial.
   See [map encounters](../docs/game/maps.md#in-this-server-today). The Ancient Seal interaction remains to be checked.
+  Verify all four Olmec wing entrances and boss-locked returns in the client, including late party arrivals.
 
 - **Known:** the 3.29 rules and the 20 generic map bases (`MapKeyTier1` … `MapKeyTier16` and four special ones) are in
   [game/maps.md](../docs/game/maps.md).

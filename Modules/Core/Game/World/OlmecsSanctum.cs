@@ -107,6 +107,42 @@ internal static class OlmecsSanctum
         .Select(wing => Quests.InstanceFlag("olmec:wing-defeated:" + wing)).ToArray();
     static string Defeated(int wing) => Wings[wing - 1];
 
+    internal static void ConfigureRoutes(Player player)
+    {
+        if (player.Layout.Id != Area || player.Layout.Level is not { } level) return;
+        foreach (var room in level.Records.SelectMany(record => record.Rooms))
+        {
+            int wing = Enumerable.Range(1, 4).FirstOrDefault(n => room.Room.Path.Equals(
+                $"Metadata/Terrain/Dungeon/Rooms/Unique/map_legends_miniboss_{n}.arm", StringComparison.OrdinalIgnoreCase));
+            if (wing == 0) continue;
+            // These rooms author the exterior telepad first, then the arena telepad. The layout's generic
+            // same-room pairing puts the return gate outside and the arena gate inside, targeting the exterior.
+            var pads = room.Room.Points.Where(point => point.Name == "telepad").Select(point =>
+            {
+                var (x, y) = Orientation.Map(room.Orientation, (int)point.X, (int)point.Y,
+                    room.Room.Width * 23, room.Room.Height * 23);
+                return (X: room.X * 23 + x, Y: room.Y * 23 + y);
+            }).ToArray();
+            var gates = player.Layout.AreaTransitions.Where(g => g.Transition.TeleportTo.HasValue
+                && (g.Transition.TeleportNumber == wing || g.Transition.TeleportNumber == wing + 4)).ToArray();
+            if (pads.Length != 2 || gates.Length != 2
+                || gates[0].Transition.TeleportNumber == gates[1].Transition.TeleportNumber) continue;
+            var outside = gates.MinBy(g => Game.Dist(pads[0], (g.Transition.GridX, g.Transition.GridY)));
+            var inside = gates.MinBy(g => Game.Dist(pads[1], (g.Transition.GridX, g.Transition.GridY)));
+            if (outside.Id == inside.Id) continue;
+            var back = gates.Single(g => g.Transition.TeleportNumber == wing).Transition;
+            var entry = gates.Single(g => g.Transition.TeleportNumber == wing + 4).Transition;
+            player.ReplaceAreaTransition(outside.Id, outside.Transition with
+            {
+                TeleportTo = pads[1], TeleportNumber = wing + 4, LayoutDisabled = false, Label = entry.Label,
+            });
+            player.ReplaceAreaTransition(inside.Id, inside.Transition with
+            {
+                TeleportTo = back.TeleportTo, TeleportNumber = wing, LayoutDisabled = true, Label = back.Label,
+            });
+        }
+    }
+
     internal static bool? GateShown(Player player, AreaTransitionObject transition)
     {
         if (player.Layout.Id != Area || !transition.LayoutDisabled || transition.TeleportTo is null
