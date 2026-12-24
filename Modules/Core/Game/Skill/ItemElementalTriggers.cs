@@ -10,7 +10,7 @@ public static partial class Game
     static StunHit ItemSkillStun(Player player, SupportedGem gem, SpawnedMonster m, int damage, DamagePacket resisted,
         bool attack, bool critical, IReadOnlyDictionary<uint, int> playerStats, DamagePacket? taken = null) =>
         OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), resisted, melee: false, spell: !attack, critical, playerStats, gem.Stats,
-            localStunReduction: 0, takenOverride: taken) with { Owner = null };
+            localStunReduction: 0, takenOverride: taken).WithoutOwner();
 
     // Direct item hits skip the regular skill contact pipeline. Keep one crit result for damage and on-hit effects.
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,

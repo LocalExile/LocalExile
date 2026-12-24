@@ -254,7 +254,7 @@ public static partial class Game
     {
         var stun = OwnerStun(player, sourceEffect, target, damage, mitigated, melee: false, spell: false, critical,
             playerStats, skillStats, localStunReduction: 0, weaponClass: "");
-        return playerOwned ? stun : stun with { Owner = null };
+        return playerOwned ? stun : stun.NotThePlayers();
     }
 
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,

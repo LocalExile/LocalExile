@@ -2411,7 +2411,7 @@ public static partial class Game
                 localStunReduction: offenseSnapshot?.WeaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
                 takenOverride: MonsterTakenComponents(m, mitigated, spell))
                 // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
-                with { Owner = null, AggravateBleedChance = 0, OnStunAt = null };
+                .NotThePlayers();
             cull = StunCullsLocked(ref stun, cull, m, playerStats, placed.Own, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: centre, cull: cull,
                 critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } hit) continue;

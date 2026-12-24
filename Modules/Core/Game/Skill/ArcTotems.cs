@@ -297,7 +297,7 @@ public static partial class Game
             }
             // Before the hit is applied: its stun can give it Culling Strike.
             var stun = OwnerStun(player, skill.Effect, m, StunDamage(player, m, damage), mitigated, melee: false,
-                spell: true, crit, caster, skill.Stats) with { Owner = null };
+                spell: true, crit, caster, skill.Stats).NotThePlayers();
             cull = StunCullsLocked(ref stun, cull, m, caster, skill.Stats, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull,
                 critical: crit, breakdown: mitigated) is not { } accepted) return;

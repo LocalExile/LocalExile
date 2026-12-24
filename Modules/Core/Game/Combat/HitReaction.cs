@@ -28,13 +28,14 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public bool OwnerStunNotify { get; init; }
     public bool Blocked { get; init; }
     public bool MonsterAttacker { get; init; }
-    /// <summary>The area of a hit that <see cref="NotThePlayers"/> took its owner from: the stun still
+    /// <summary>The area of a hit that <see cref="WithoutOwner"/> took its owner from: the stun still
     /// cancels the monster's action there when the monster names no target.</summary>
     public GameArea? ActionArea { get; init; }
 
+    /// <summary>A stun that names no owner, so the player gains nothing from it; bleed aggravation and chill stay.</summary>
+    public StunHit WithoutOwner() => this with { Owner = null, ActionArea = Owner?.Area ?? ActionArea };
     /// <summary>A stun that is not the player's: none of their on-stun gains, bleed aggravation or chill.</summary>
-    public StunHit NotThePlayers() =>
-        this with { Owner = null, ActionArea = Owner?.Area ?? ActionArea, AggravateBleedChance = 0, OnStunAt = null };
+    public StunHit NotThePlayers() => WithoutOwner() with { AggravateBleedChance = 0, OnStunAt = null };
     public bool? HasEnergyShield { get; init; }
     /// <summary>The stun was already rolled for this hit and succeeded (see <see cref="Game.StunCullsLocked"/>),
     /// bypassing Energy Shield 50% avoidance a second time.</summary>

@@ -255,9 +255,8 @@ public static partial class Game
                 // Secondary damage, not an attack: no weapon stun modifiers. It is still taken as a non-spell hit.
                 StunHit stun = OwnerStun(Player, supported.Effect, monster, StunDamage(Player, monster, damage), resisted, melee: false,
                     spell: true, critical, caster, own, localStunReduction: 0,
-                    takenOverride: MonsterTakenComponents(monster, resisted, spell: false)) with
-                    { Owner = scavenging && playerHit ? Player : null };
-                if (!playerHit) stun = stun with { AggravateBleedChance = 0, OnStunAt = null };
+                    takenOverride: MonsterTakenComponents(monster, resisted, spell: false));
+                if (!(scavenging && playerHit)) stun = stun.NotThePlayers();
                 var stunCull = StunCullsLocked(ref stun, cull, monster, caster, own, now, rng);
                 if (ApplyTypedMonsterHitLocked(Player, monster, damage, chaos,
                         playerStats: playerHit ? caster : null, allyAt: playerHit ? null : at, cull: stunCull, critical: critical,
