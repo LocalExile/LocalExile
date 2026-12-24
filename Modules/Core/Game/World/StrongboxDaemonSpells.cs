@@ -1260,6 +1260,7 @@ public static partial class MapStrongboxes
             }
         }
 
+
         if (runner() is { } opening) await AreaDelay(opening, VaalFissureFirstLegDelay, stopping);
         for (int leg = 0; leg <= repeats; leg++)
         {
