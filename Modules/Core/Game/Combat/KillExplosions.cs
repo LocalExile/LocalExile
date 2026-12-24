@@ -27,11 +27,14 @@ public static partial class Game
             return corpses;
         });
 
-    static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse)
+    static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse) =>
+        RememberCursedCorpse(player.Area, id, corpse);
+
+    static void RememberCursedCorpse(GameArea area, uint id, SpawnedMonster corpse)
     {
         if (!corpse.CorpseConsumed && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
         {
-            var corpses = CursedCorpsesOf(player.Area);
+            var corpses = CursedCorpsesOf(area);
             lock (corpses) corpses[id] = corpse;
         }
     }

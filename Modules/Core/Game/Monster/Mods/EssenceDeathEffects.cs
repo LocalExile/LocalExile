@@ -508,14 +508,17 @@ public static partial class Game
     static bool IsStillIn(Player player, InstanceState instance) =>
         !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
 
-    // For the work left in an area after an await: if player left it or disconnected meanwhile, another player of that
-    // area takes it over, with their clock and output guard. False when nobody there can.
+    // For the work left in an area after an await: if player left it, disconnected or can no longer run the area's work
+    // (AreaAiPlayerCurrent: changing area, or their update loop retired) meanwhile, another player of that area takes it
+    // over, with their clock and output guard. With nobody else able to, player keeps it while still in the area; false
+    // when they are not.
     static bool StayInArea(ref Player player, InstanceState instance)
     {
-        if (IsStillIn(player, instance)) return true;
+        bool here = IsStillIn(player, instance);
+        if (here && AreaAiPlayerCurrent(player, out _)) return true;
         foreach (var peer in instance?.PlayersExcept(player.Id) ?? [])
             if (IsStillIn(peer, instance!) && ContinueMonsterAction(ref player, peer)) return true;
-        return false;
+        return here;
     }
 
     // The count after a death, when player may have left the area during the awaits before it. Its own method, so that a
@@ -605,7 +608,8 @@ public static partial class Game
                     // A golem's kill is a kill by what its owner owns: marked before the kill is committed, as a golem's hit
                     // kill is (CommitMinionHitLocked), so the rules that count such a kill as the owner's see it.
                     if (killerMinion != 0) OwnedKillLocked(insect, 0);
-                    CollectVaalSoulAtDeathLocked(player, insect);
+                    // The sender's kill, also when a peer runs the cleanup for them: the soul is theirs.
+                    CollectVaalSoulAtDeathLocked(recipient, insect);
                 }
                 // A blast that gives no kill never reaches MonsterKilledBy: the corpse is still dealt with as a hit kill's.
                 if (!credited)
@@ -623,7 +627,9 @@ public static partial class Game
                 CleanupDeadMonsterLocked(area, id, insect, null);
                 area.Stats.Set(id, Stat.HideMiniLifeBar, 1);
                 area.Stats.Set(id, Stat.IsDead, 1);
-                if (MonsterRarityBuffs.Row(insect.Rarity) is ushort glow) area.Buffs.ClearRow(id, glow);
+                ClearCorpseRarityLook(area, id, insect);
+                // StopCorpseBlocking's part that is the area's; its stop-blocking record has no player to go to.
+                RememberCursedCorpse(area, id, insect);
             });
         // The credited player gets the kill through MonsterKilledBy (experience, flask charges, on-kill effects, drops), once.
         // A blast on a golem is its owner's minion kill (the golem as the killer, as CommitAcceptedKillLocked credits
