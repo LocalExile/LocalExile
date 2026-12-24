@@ -11,7 +11,8 @@ using static Program;
 /// <list type="bullet">
 /// <item>ChestIceNova, ChestExplode (Unstable): one area hit around the box after the cast; Ice Nova leaves no ground.</item>
 /// <item>ChestFirestorm, ChestLightningStorm: an impact every <c>fire_storm_fireball_delay_ms</c> for the skill's duration,
-/// at random spots in its storm area, then burning or shocking ground at each for its ground duration.</item>
+/// on the cells the client draws its strikes on (<see cref="ClientStorm"/>), then burning or shocking ground at each
+/// for its ground duration.</item>
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
 /// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the player casting it)
 /// as the daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
@@ -398,19 +399,30 @@ public static partial class MapStrongboxes
                     bool fire = skill == "ChestFirestorm";
                     var type = fire ? DamageType.Fire : DamageType.Lightning;
                     if (MonsterStormOf(catalog, row, AreaLevel(runner)) is not { } storm) break;
-                    // As a monster's own storm takes increased area: the drop area and each impact.
+                    // The drop area and the strikes are the client's own (ClientStorm): it draws them from the cast,
+                    // with the map's area as skill_area_of_effect_+% (Show). Each impact takes the area as a monster's.
                     double scale = mapMods?.AreaScaleFactor ?? 1;
-                    storm = storm with { Radius = storm.Radius * scale, ImpactRadius = storm.ImpactRadius * scale };
+                    storm = storm with { ImpactRadius = storm.ImpactRadius * scale };
+                    int drop = ClientStorm.DropRadius(catalog.BehaviourVariation(row),
+                        Get("additional_base_firestorm_drop_radius_+"), Get("firestorm_base_area_of_effect_+%"),
+                        Get("skill_area_of_effect_+%") + (mapMods?[Stat.BaseSkillAreaOfEffectPlusPct] ?? 0),
+                        Get("skill_area_of_effect_+%_final"), Get("active_skill_area_of_effect_radius_+%_final"));
                     double ground = Get(fire ? "firestorm_drop_burning_ground_duration_ms" : "firestorm_drop_ground_shock_duration_ms") / 1000.0;
                     double burning = OverTime(Get("base_fire_damage_to_deal_per_minute") / 60.0, DamageType.Fire);
                     int impact = (int)Math.Round(storm.ImpactRadius);
                     var hit = Hit("spell");
-                    foreach (var (when, spot) in StormFalls(storm, AreaTime(runner), at, shown, 0xffff))
+                    Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: strikes within {drop} cells");
+                    double start = AreaTime(runner);
+                    var strikes = ClientStorm.Strikes(storm.DelayMs, storm.DurationMs, drop, at, shown, 0xffff);
+                    foreach (var (after, spot) in strikes)
                     {
                         if (Runner() is not { } waiting) break;
-                        double remaining = when - AreaTime(waiting);
+                        double remaining = start + after - AreaTime(waiting);
                         if (remaining > 0) await Delay(waiting, remaining);
                         if (Runner() is not { } member) break;
+                        // The client draws no strike whose line from the box is blocked.
+                        if (EncounterProjectiles(member).TraceTerrain(
+                                ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
                         await HitPlayers(member, spot, storm.ImpactRadius, type, hit);
                         if (ground > 0 && Runner() is { } groundRunner)
                             AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
@@ -910,6 +922,10 @@ public static partial class MapStrongboxes
         void Set(string name, int value) { if (Stats.Key(name) is uint key) stats[key] = value; }
         Set("active_skill_area_of_effect_radius", radius);
         Set("total_skill_area_of_effect_radius_+%_including_final", SkillArea.RadiusPercent(GetKey, true));
+        // A storm's drop area reads skill_area_of_effect_+% and not the base stat (measured in the client). Added after
+        // the two radius values above, which sum both stats and would count the map's area twice.
+        if (mapArea != 0 && SkillCatalog.ActionTypeId(effect) == "FireStorm")
+            stats[Stat.SkillAreaOfEffectPlusPct] = stats.GetValueOrDefault(Stat.SkillAreaOfEffectPlusPct) + mapArea;
         // Actions::FireStorm::StartStorm (0x141d34a85) reads skill_effect_duration (stat 0x168), not
         // base_skill_effect_duration; without it the meteor/bolt loop exits after the first impact at t = 0.
         int baseDuration = GetStat("base_skill_effect_duration");

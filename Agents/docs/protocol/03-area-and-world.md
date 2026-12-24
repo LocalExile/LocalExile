@@ -368,9 +368,12 @@ none. The daemon's action is held open for the skill's own cast time (GrantedEff
 storms 900 ms, Explode 1000 ms) and ended together with the effect: ending it at once made every spell appear the
 moment the box opened (live 2026-11-23). The Vaalsmithed Thrown Weapon is the exception: its weapons leave half way
 through the cast, at the action's contact, and the action ends when the cast time is up, while they are still
-flying. Not solved (issue "Strongbox daemon spells"): Firestorm's and Lightning
-Storm's falling projectiles (the client draws only the first) and Putrifying's corpse detonation (one delayed cast,
-21 cells).
+flying. Firestorm's and Lightning Storm's strikes are picked by the client alone (3.29.3c): one generator per cast,
+seeded with the action's sequence, 2 and the daemon's object id; each strike draws its distance (square root of a
+uniform draw up to radius²) and angle; the radius is 25 by the skill's behaviour variation, scaled by the area
+percents (`skill_area_of_effect_+%`, not `base_skill_area_of_effect_+%`); one strike per delay up to the duration
+inclusive, none behind a blocked line (`ClientStorm`). Not solved (issue "Strongbox daemon spells"): Putrifying's
+corpse detonation (one delayed cast, 21 cells).
 
 The client draws the Vaalsmithed Thrown Weapon's spectral weapons and the Vaalsmithed Firestorm's meteors itself
 from the daemon's action. For the weapons, the action's skill record carries one spiral's projectile count, and the
