@@ -626,6 +626,23 @@ public static partial class MonsterSkills
     // The Burning Man's heal (ActiveSkill heal, ActiveSkillTargetTypes 4 itself and 3 an ally).
     const int MinerLanternHeal = 4025;
 
+    // Its regeneration is counted over its own span, not by whether the buff is up when the area steps: 0.5 s holds
+    // 16 frames and the area regenerates every 15, so one cast would sometimes count twice.
+    internal sealed record LanternHeal(double Since, double Until, int PerMinute);
+    internal static readonly RuleTable<SpawnedMonster, LanternHeal> LanternHeals = new();
+
+    /// <summary>Starts the heal's span and gives the buff's stats without the regeneration the span now carries. A heal
+    /// cast while one still runs extends it (a buff's strongest copy counts once).</summary>
+    static IReadOnlyDictionary<uint, int> StartLanternHeal(SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats,
+        double now, double seconds)
+    {
+        var rest = new Dictionary<uint, int>(stats);
+        if (!rest.Remove(Stat.LifeRegenerationRatePerMinutePct, out int perMinute)) return stats;
+        double since = LanternHeals.TryGetValue(monster, out var old) && old.Until >= now ? old.Since : now;
+        LanternHeals.AddOrUpdate(monster, new(since, now + seconds, perMinute));
+        return rest;
+    }
+
     internal static bool TargetsMonsterAlly(int effect) =>
         effect is 6193 or 6824 or MinerLanternHeal or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
 
@@ -2638,6 +2655,7 @@ public static partial class MonsterSkills
     internal static void ClearMonsterBuffsLocked(GameArea area, uint id, SpawnedMonster monster)
     {
         ClearMonsterArcticArmourLocked(area, id, monster);
+        LanternHeals.Remove(monster);
         if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
         foreach (var buff in buffs.Active)
             if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
@@ -2763,7 +2781,8 @@ public static partial class MonsterSkills
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.BuffRow, caster, use.Stats, until, effect));
+        var held = effect == MinerLanternHeal ? StartLanternHeal(m, use.Stats, AreaTime(player), use.Seconds) : use.Stats;
+        buffs.Active.Add((buff, use.BuffRow, caster, held, until, effect));
         if (LeavesArcticTrail(effect))
         {
             buffs.TrailAt = m.Walk.Position(AreaTime(player));
