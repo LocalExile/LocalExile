@@ -1118,9 +1118,14 @@ public static partial class MapStrongboxes
             void Cast(Player by, bool warning) => CastDaemons(by, area, opened, box,
                 new Random(unchecked((int)by.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warning,
                 leftOpener: by != player ? player : null);
-            if (Caster() is not { } caster) return;
-            Cast(caster, false);
-            SendAfter(caster, OpenClipSeconds, () =>
+            // Nobody may be able to cast at this instant (the opener gone, a member still loading): the warned daemons
+            // ask again after the clip, on the clock of anyone still in the box's instance.
+            var caster = Caster();
+            if (caster is not null) Cast(caster, false);
+            var timer = caster ?? instance.PlayersExcept(player.Id).Prepend(player)
+                .FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+            if (timer is null) return;
+            SendAfter(timer, OpenClipSeconds, () =>
             {
                 if (Caster() is { } viewer) Cast(viewer, true);
                 return Task.CompletedTask;
