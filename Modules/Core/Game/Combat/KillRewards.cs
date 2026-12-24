@@ -198,7 +198,7 @@ public static partial class Game
     /// or <c>On.Drops</c> for a needed quest item like Hailrake's Medicine Chest / Weaver's Maligaro's Spike).</summary>
     public static bool HasUnsetKillQuestFlag(Player player, string varietyId)
     {
-        // An instance flag (Quests.InstanceFlag: the Brine King's or Avarius's per-instance ending) is never saved on the
+        // An instance flag (Quests.InstanceFlag: the Brine King's per-instance ending, Avarius's shortcut) is never saved on the
         // character, so it says nothing about a first kill.
         var flags = QuestFlagsOnKill(player, varietyId);
         for (int i = 0; i < flags.Count; i++)
