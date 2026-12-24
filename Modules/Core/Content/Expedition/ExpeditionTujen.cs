@@ -460,7 +460,7 @@ public static class ExpeditionTujen
             }
             else if (roll < 86)
             {
-                // The splinters Tujen still sells in 3.29: Breach (3.27) and Timeless Splinters come only from their own content.
+                // The splinters Tujen still sells in 3.29: Breach Splinters are gone and Timeless Splinters come only from Legion.
                 var splinter = rng.Next(2) == 0 ? pools.DeliriumSplinter : pools.RitualSplinter;
                 if (splinter is not null)
                 {

@@ -210,7 +210,8 @@ public sealed partial class UltimatumModule
         }
     }
 
-    // The client also has abyss, breach and fossils stats, but in 3.29 those items come only from their own content.
+    // The client also has abyss, breach and fossils stats, but 3.29 keeps Abyss items and Fossils to their own content
+    // and gives no Breach rewards outside Breach.
     static readonly string[] RewardCategories = ["currency_items", "divination_cards", "unique_items", "gem", "jewellery", "maps",
         "essence", "fragments", "legion", "blight", "delirium", "heist", "corrupted_rares", "catalyst", "inscribed_ultimatums"];
 
