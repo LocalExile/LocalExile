@@ -60,6 +60,7 @@ public static class MonsterRegeneration
             Game.StepMercenaryFrostShieldsLocked(a, now, players);
             Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
             Game.StepMonsterGroundTrailsLocked(a, living, now);
+            Game.StepMonsterSoulEatersLocked(a, living, now, players);
             Game.StepMonsterRulesLocked(a, living, now, players);
         }, every: EveryFrames, source: source);
     }

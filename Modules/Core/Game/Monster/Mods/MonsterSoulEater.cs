@@ -1,0 +1,137 @@
+using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
+
+// The rare monster mod Soul Eater (MonsterModSoulEater, buff template MonsterArchnemesisSoulEater). The carrier eats a
+// soul when a hostile monster dies within the template's aura, each soul giving the mod's own grant_*_to_aura_owner_on_death
+// stats (souls cap at 45 and are lost as on every non-player: SoulEaterState), and while it is engaged its daemon
+// (GrantedEffects SSMArchnemesisSoulEaterPhantasm) brings one Shackled Phantasm each cooldown.
+public static partial class Game
+{
+    const string MonsterSoulEaterMod = "MonsterModSoulEater";
+    const int MonsterSoulEaterRadius = 70; // BuffTemplates MonsterArchnemesisSoulEater AuraRadius
+    const int SoulEaterPhantasmEffect = 3627; // its alternate_minion 609 is the variety below; cooldown 4000 ms
+    const string SoulEaterPhantasmVariety = "Metadata/Monsters/LeagueArchnemesis/SoulEaterPhantasm";
+    const string MonsterSoulStats = "monster_soul_eater";
+
+    sealed class MonsterSoulEaterState
+    {
+        public readonly SoulEaterState Souls = new(nonPlayer: true);
+        public int Stacks;
+        public bool Aura;
+        public double NextSummonAt;
+    }
+
+    sealed record SoulEaterSummon(uint ParentId, SpawnedMonster Parent);
+
+    static readonly RuleTable<SpawnedMonster, MonsterSoulEaterState> MonsterSoulEaters = new();
+    static readonly RuleTable<SpawnedMonster, object> SoulsGiven = new();
+    static readonly RuleTable<GameArea, List<SoulEaterSummon>> SoulEaterSummons = new();
+
+    static bool IsMonsterSoulEater(SpawnedMonster m, ushort mod) =>
+        m.Hostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
+
+    // Every kill path reaches this once per death (MonsterKits.GrantKinDeathChargesLocked).
+    public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
+    {
+        if (!dead.Hostile || Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod) return;
+        if (MonsterSoulEaters.TryGetValue(dead, out var own))
+        {
+            area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
+            area.Buffs.Clear(deadId, MinionSoulEaterBuffRow, deadId);
+            own.Aura = false;
+        }
+        if (SoulsGiven.TryGetValue(dead, out _)) return;
+        SoulsGiven.Add(dead, dead);
+        if (dead.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0) return;
+        var at = dead.Walk.Position(now);
+        foreach (var (id, m) in area.MonstersNear(at, MonsterSoulEaterRadius + 4))
+        {
+            if (id == deadId || m.Dead || m.Life == 0 || !IsMonsterSoulEater(m, mod.Hash)
+                || Dist(at, m.Walk.Position(now)) > MonsterSoulEaterRadius) continue;
+            var state = MonsterSoulEaters.GetValue(m, static _ => new());
+            state.Souls.Soul(now);
+            ApplyMonsterSoulsLocked(area, id, m, state, now);
+        }
+    }
+
+    // The area's recovery step: the aura, the souls lost since the last one, and the phantasm cooldown.
+    internal static void StepMonsterSoulEatersLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
+        double now, Player[] players)
+    {
+        if (players.Length == 0 || Items?.Mods.ById(MonsterSoulEaterMod) is not { } mod) return;
+        foreach (var (id, m) in living)
+        {
+            if (m.Dead || m.Life == 0 || !IsMonsterSoulEater(m, mod.Hash)) continue;
+            var state = MonsterSoulEaters.GetValue(m, static _ => new());
+            if (!state.Aura)
+            {
+                area.Buffs.Set(id, new(SoulEaterAuraRow, id, AuraSource: true));
+                state.Aura = true;
+            }
+            ApplyMonsterSoulsLocked(area, id, m, state, now);
+            if (!m.Aggro || now < state.NextSummonAt) continue;
+            state.NextSummonAt = now + SkillsFor(players[0]).CooldownMs(SoulEaterPhantasmEffect, 1) / 1000d;
+            SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, m));
+        }
+    }
+
+    static void ApplyMonsterSoulsLocked(GameArea area, uint id, SpawnedMonster m, MonsterSoulEaterState state, double now)
+    {
+        int stacks = state.Souls.Stacks(now);
+        if (stacks == state.Stacks) return;
+        state.Stacks = stacks;
+        var granted = m.Mods.Effects;
+        int scale = stacks * granted[Stat.GrantActorScalePlusPctToAuraOwnerOnDeath];
+        if (stacks == 0)
+        {
+            m.RemoveTemporaryStats(MonsterSoulStats);
+            area.Buffs.Clear(id, MinionSoulEaterBuffRow, id);
+        }
+        else
+        {
+            m.SetTemporaryStats(MonsterSoulStats, new Dictionary<uint, int>
+            {
+                [Stat.AttackSpeedPlusPct] = stacks * granted[Stat.GrantAttackSpeedPlusPctToAuraOwnerOnDeath],
+                [Stat.BaseCastSpeedPlusPct] = stacks * granted[Stat.GrantCastSpeedPlusPctToAuraOwnerOnDeath],
+                [Stat.CappedActorScalePlusPct] = scale,
+                // The mod's value is negative (-2 per soul); the less damage taken stops at 90%.
+                [Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer] =
+                    Math.Max(-90, stacks * granted[Stat.GrantDamageReductionPctToAuraOwnerOnDeath]),
+            });
+            area.Buffs.Set(id, new(MinionSoulEaterBuffRow, id, Stacks: (ushort)stacks));
+        }
+        // The client applies no size modifier of its own.
+        area.Stats.Set(id, Stat.ActorScalePlusPct, ActorScale.Derive(m.Effects.ActorScalePct,
+            granted[Stat.CappedActorScalePlusPct] + scale, m.Effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad],
+            limit: m.Effects[Stat.ActorScalePlusPctLimit]));
+    }
+
+    // The runner brings the phantasms the step asked for; they are the carrier's minions and die with it.
+    public static async Task TickMonsterSoulEaterPhantasms(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || player.Paused || !IsMonsterRunner(player)) return;
+        var area = player.Area;
+        if (!SoulEaterSummons.TryGetValue(area, out var queued) || queued.Count == 0) return;
+        SoulEaterSummon[] due = [.. queued];
+        queued.Clear();
+        if (Monsters.Find(SoulEaterPhantasmVariety) is not { Supported: true } variety) return;
+        var summon = new SkillCatalog.MonsterSummonInfo(variety.Row, 1, 0, true, 0, 0)
+        {
+            DiesWithParent = true,
+            DiesWhenParentDeleted = true,
+        };
+        foreach (var (parentId, parent) in due)
+        {
+            bool Current() => ReferenceEquals(player.Area, area) && MonsterSummonerCurrentLocked(player, parentId, parent);
+            if (!Current()) continue;
+            var at = parent.Walk.Position(AreaTime(player));
+            await SpawnMonster(player, variety, parent.Level, MonsterRarity.Normal, at.X, at.Y, alone: true, unrisen: false,
+                ownedAdmission: Current,
+                owned: (_, phantasm) =>
+                {
+                    RegisterMonsterSummonLocked(phantasm, parentId, parent, summon);
+                    phantasm.Aggro = true;
+                });
+        }
+    }
+}

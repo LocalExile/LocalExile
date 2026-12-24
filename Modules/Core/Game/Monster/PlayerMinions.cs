@@ -82,6 +82,8 @@ public static partial class Game
         if (!Current()) return;
         await TickMonsterModSkillTriggers(player);
         if (!Current()) return;
+        await TickMonsterSoulEaterPhantasms(player);
+        if (!Current()) return;
         await TickMonsterGroundsAndMarks(player);
         if (!Current()) return;
         await TickMonsterModBeaconBlasts(player);

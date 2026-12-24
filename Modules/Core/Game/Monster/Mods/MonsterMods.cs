@@ -67,7 +67,8 @@ public static partial class Game
                 ? IncomingResourceDefences.AttributeLessTakenPct(e[Stat.Strength], e[Stat.Dexterity], e[Stat.Intelligence], strPer, dexPer, intPer)
                 : 0;
             double lessFactor = Math.Max(0, 1 - less / 100d);
-            double commonFinal = More(e, Stat.DamageTakenPlusPctFinal) * More(e, IncomingResourceDefences.TakenStat) * lessFactor;
+            double commonFinal = More(e, Stat.DamageTakenPlusPctFinal) * More(e, IncomingResourceDefences.TakenStat) * lessFactor
+                * More(e, Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer);
             double sane = Math.Max(0, 1 + e[IncomingResourceDefences.UnhingedSaneDamageFinal] / 100d);
             for (int i = 0; i < 5; i++)
             {

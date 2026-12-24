@@ -1255,6 +1255,7 @@ public static class MonsterKits
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now, Player? killer)
     {
         Game.MonsterDeathRulesLocked(area, deadId, dead, killer, now);
+        Game.MonsterSoulEaterDeathLocked(area, deadId, dead, now);
         if (dead.Hostile && killer is not null)
         {
             var deathAt = dead.Walk.Position(now);
