@@ -501,6 +501,7 @@ public static partial class Game
     public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
         double? reapDamageEnd = null)
     {
+        MonsterSoulEaterDeathLocked(area, id, m, area.Time);
         // A dead body owns no action or pending pull slide: release the executor entry so a later body with the same identity is free.
         m.SlidePending = null;
         // A Predictive walker has no stop frame. Corpse skills can sample the body before

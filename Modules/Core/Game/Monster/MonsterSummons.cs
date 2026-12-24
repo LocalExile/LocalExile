@@ -34,7 +34,10 @@ public static partial class Game
         foreach (var (id, child) in player.Area.Monsters.Concat(player.Area.DormantRoster))
             if (!child.Dead && child.Life > 0 && child.SummonerId == elreonId
                 && child.Variety?.Row is 7513 or 7514 or 7516)
+            {
                 EndMonsterSummonLocked(player, id, child, now);
+                MonsterSoulEaterDeathLocked(player.Area, id, child, now);
+            }
     }
 
     public static void RegisterMonsterSummonLocked(SpawnedMonster child, uint id, SpawnedMonster parent,

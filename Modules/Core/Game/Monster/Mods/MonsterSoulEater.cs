@@ -33,8 +33,9 @@ public static partial class Game
     static bool IsMonsterSoulEater(SpawnedMonster m, ushort mod) =>
         m.Hostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
 
-    // Kills (MonsterKits.GrantKinDeathChargesLocked) and the deaths without a killer: a summon ending with its parent and
-    // a monster destroying itself. Each death gives its soul once.
+    // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
+    // that skip both: a summon ending, an explosive insect, a volatile core. Each death gives its soul once, and a dead
+    // carrier leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
         if (!dead.Hostile || !SoulEaterCarriers.TryGetValue(area, out var carriers) || carriers.Count == 0) return;
@@ -43,6 +44,7 @@ public static partial class Game
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
             area.Buffs.Clear(deadId, MinionSoulEaterBuffRow, deadId);
             own.Aura = false;
+            carriers.RemoveAll(c => c.Monster == dead);
         }
         if (SoulsGiven.TryGetValue(dead, out _)) return;
         SoulsGiven.Add(dead, dead);
