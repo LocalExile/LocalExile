@@ -19,6 +19,11 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   chaos cloud.
 - The falling arrows of Ralakesh's archers' rains were not seen on screen. A summoned archer casts its rain directly,
   and that hit does not wait for the arrows.
+- Depraved Trinity's 8479 / 8480 cascades use their own arm count and shape: `trigger_cascade_number_of_arms` arms
+  (not one more, as for Maligaro), stepping 5 cells whatever their A and B stats say.
+- Maligaro's cascade spikes do not apply 1488's `firestorm_base_area_of_effect_+%` -40.
+  His clone's Bladefall (1489) goes through the monsters' Firestorm path, which skips its -60 minion penalty.
+  Check on the client that a player's freeze does not pause the cascade (only a server-injected one was tried).
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.

@@ -200,13 +200,17 @@ public static class Act9To10Encounters
 
     internal static async Task<(int Generation, MonsterAttack Attack)?> CastAction(Player runner, uint bossId, SpawnedMonster boss,
         int[] effects, int effect, (int X, int Y) aim, double now, DamageType fallbackElement, double fallbackScale, double radius,
-        string tag, bool? forceSpell = null, double extraRecovery = 0.25, uint? targetObjectId = null)
+        string tag, bool? forceSpell = null, double extraRecovery = 0.25, uint? targetObjectId = null, Action<ushort>? sequenced = null,
+        bool areaOwned = false)
     {
         var actor = ActionActor(runner);
         var atk = BuildAttack(actor, boss, effects, effect, fallbackElement, fallbackScale, radius, forceSpell);
         var pos = boss.Walk.Position(now);
         boss.Walk.Order(pos.X, pos.Y, now);
         int generation = ++boss.ActionGeneration;
+        // An area's action outlives its target: in a party their death or leaving no longer retires it
+        // (Player.InvalidateIncomingHits); a stun or the caster's next action still does.
+        if (areaOwned) boss.SharedActionGeneration = generation;
         boss.SwingGeneration = null;
         boss.BusyUntil = now + Math.Max(0.6, atk.Seconds) + extraRecovery;
         ushort slot = SkillSlot(effects, effect);
@@ -214,6 +218,7 @@ public static class Act9To10Encounters
             () =>
             {
                 ushort sequence = NextMonsterMoveSequence(actor, boss);
+                sequenced?.Invoke(sequence);
                 return [.. InstanceProtocol.ActionStarted(bossId, pos.X, pos.Y, aim.X, aim.Y, slot, sequence, actor.MonsterOrderFlags,
                            targetObjectId: targetObjectId),
                        .. InstanceProtocol.ActionEnded(bossId)];

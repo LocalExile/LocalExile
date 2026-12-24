@@ -332,6 +332,10 @@ public static partial class Game
         IReadOnlyList<(uint, int)> Art(IReadOnlyList<(uint, int)> stats) =>
             catalog.ArtVariation(effect) is int art and > 0 && Stat.SkillArtVariation is var key
                 && stats.All(s => s.Item1 != key) ? [.. stats, (key, art)] : stats;
+        // Maligaro's cascade is cast as a spell (RottingCoreSoulsEncounter passes forceSpell), so its record needs the
+        // cast time too: the client scales the clip to virtual_base_spell_cast_time_ms (0x1419ea070), and a clip of
+        // length 0 mostly skips the contact event that starts the cascade.
+        if (effect == RottingCoreSoulsEncounter.MaligaroCascade) attack = attack with { Spell = true, Seconds = catalog.CastTimeMs(effect) / 1000d };
         if (effect == TempleScholarIncinerate)
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
@@ -377,8 +381,11 @@ public static partial class Game
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
         // The client runs a trigger cascade from the skill record alone: without the cascade's stats it reads every
-        // cascade stat as 0 and places no spike along the line.
-        if (MonsterCandidateCues.IsArcherCascade(effect))
+        // cascade stat as 0 and places no spike.
+        // The effect number is enough: the only records holding one are those whose spikes the server builds (the
+        // archers' combo and the Rotting Core's bind of Maligaro's soul). A generic kit leaves a bare cascade out, so
+        // KraitynArcher and the other Maligaro varieties that list 8429 / 8481 never send it.
+        if (MonsterCandidateCues.IsArcherCascade(effect) || effect == RottingCoreSoulsEncounter.MaligaroCascade)
         {
             var sent = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
             return [.. raw.Where(s => !sent.Contains(s.Item1)), .. own];

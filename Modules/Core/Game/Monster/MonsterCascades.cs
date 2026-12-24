@@ -135,20 +135,22 @@ public static partial class Game
 
     // Where the client puts nova number <paramref name="index"/> (from 0) of a sentinel's swing. The rows have
     // trigger_cascade_use_contact_points: the swing has one nova fewer than its clip has contacts.
-    // Behaviour 3 (0x141c602d7): A cells from the aim, a seeded random direction that turns by the angle per nova.
+    // Behaviour 3 (0x141c602d7..0x141c603bf): A + B x theta cells from the aim (theta = (index + 1) x the angle, in
+    // radians), on a seeded random direction that turns by theta.
     // Behaviour 0 (0x141c5f39a): a line through the aim, turned by the angle from the facing, A cells per nova.
+    // armTurn: the arm's angle.
     internal static (int X, int Y) SentinelNovaCell(IReadOnlyDictionary<uint, int> stats, int contacts, int index,
-        uint id, ushort sequence, (int X, int Y) from, (int X, int Y) aim)
+        uint id, ushort sequence, (int X, int Y) from, (int X, int Y) aim, double armTurn = 0)
     {
         int a = stats.GetValueOrDefault(Stat.TriggerCascadeA), b = stats.GetValueOrDefault(Stat.TriggerCascadeB);
         double turn = stats.GetValueOrDefault(Stat.TriggerCascadeAngle) * Math.PI / 180;
         if (stats.GetValueOrDefault(Stat.TriggerCascadeBehaviourVariation) == 3)
         {
-            var random = new AnimationVariantSelector.NativeRandom([sequence, 0, id, 0, 0, 0, 0, 0]);
-            double direction = random.Range(0, 2 * MathF.PI) + (index + 1) * turn;
-            return CascadeCell(aim, Math.Sin(direction), -Math.Cos(direction), a + b * (index + 1));
+            double direction = new AnimationVariantSelector.NativeRandom([sequence, 0, id, 0, 0, 0, 0, 0])
+                .Range(0, 2 * MathF.PI) + (index + 1) * turn + armTurn;
+            return CascadeCell(aim, Math.Sin(direction), -Math.Cos(direction), a + b * (index + 1) * turn);
         }
-        double angle = Math.Atan2(aim.Y - from.Y, aim.X - from.X) + turn;
+        double angle = Math.Atan2(aim.Y - from.Y, aim.X - from.X) + turn + armTurn;
         int first = -b * SentinelNovas(stats, contacts) - stats.GetValueOrDefault(Stat.TriggerCascadeC);
         return CascadeCell(aim, Math.Cos(angle), Math.Sin(angle), first + a * index);
     }

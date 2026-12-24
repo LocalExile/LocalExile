@@ -3005,6 +3005,7 @@ public static class BossKits
         {
             MonsterPulse.Viper => Raw(Stat.SkillPhysicalDamagePctToConvertToChaos),
             SprigganPodHit => Raw(Stat.BasePhysicalDamagePctToConvertToChaos),
+            RottingCoreSoulsEncounter.MaligaroBladefall or RottingCoreSoulsEncounter.MaligaroBladefallClone => Raw(Stat.SkillPhysicalDamagePctToConvertToChaos),
             _ => 0,
         };
         if (physicalToChaos > 0)
