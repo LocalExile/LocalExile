@@ -293,6 +293,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Hybrid Widows cast Covered in Spiders (3.29.3d: icon, tooltip, recast and movement speed seen; less damage and less
   attack and cast speed headless only; arena targeting not checked): [14](../docs/protocol/14-monster-packs.md) §5.
 - Greust's archers rain 10 pairs of arrows through their cascade, without needing sight (headless checks only).
+- Greust's archers rain 10 pairs of arrows through their cascade; Alira's cascade needs no sight (headless only).
 - The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill (headless checks only).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod

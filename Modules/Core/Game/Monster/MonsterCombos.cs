@@ -816,6 +816,7 @@ public static class MonsterCombos
             NoSightRequired = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level),
                 Stat.BlastRainNoLosRequired) != 0,
             StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
+            NoSightRequired = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level), Stat.BlastRainNoLosRequired) != 0,
             ComboSteps = steps,
             ComboControls = parent.Controls,
             CannotBeStunnedDuringAction = VaganCleave.IsParent(variety.Row, parentEffect)
