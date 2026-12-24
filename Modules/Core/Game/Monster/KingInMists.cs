@@ -1942,6 +1942,8 @@ public static partial class KingInMists
                     if (value > 0) held = held with { States = obj.States.Set("active_pillars", value) };
                     if (!blob.AsSpan().SequenceEqual(held.Blob())) continue;
                     (_centralShrine, _centralShrineObject) = (kept, held);
+                    // A hot reload emptied the area's collision table; registering again is harmless otherwise.
+                    await Game.RegisterStationaryCollision(player, kept, CentralShrine, at.X, at.Y, 0);
                     return;
                 }
             }
