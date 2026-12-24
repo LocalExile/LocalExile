@@ -267,6 +267,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monsters with `monster_ground_tar_on_death_base_area_of_effect_radius` (and its slow and duration stats) leave
   Tarred Ground on death, even when the killing blow destroys the corpse; no-reward types do not.
 - Monster Shield Charges lower the stun threshold by distance, or cannot stun, per their skill (headless checks only).
+- Shield Charges of monsters, spectres and mercenaries lower the stun threshold by distance; a monster's can also
+  deny the stun (headless checks of monster kit charges only).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).

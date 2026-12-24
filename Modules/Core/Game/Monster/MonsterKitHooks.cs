@@ -591,7 +591,7 @@ public static class MonsterKitHooks
             throw new ArgumentException("Invalid monster ailment threshold or duration.", nameof(attack));
         if (!ValidPercent(attack.FrenzyAttackSpeedPerCharge) || !ValidPercent(attack.FrenzyPhysicalDamagePerCharge)
             || !ValidPercent(attack.DamageMoreAtAreaCentre) || !ValidPercent(attack.DamageMoreVsBurning)
-            || !ValidPercent(attack.ProjectileFormCriticalIncreasePct))
+            || !ValidPercent(attack.ProjectileFormCriticalIncreasePct) || !ValidPercent(attack.StunThresholdReductionPct))
             throw new ArgumentException("Invalid monster speed or damage modifier.", nameof(attack));
         if (!ValidDamage(attack.Damage) || !ValidDuration(attack.CooldownSeconds) || !ValidDuration(attack.PoisonSeconds)
             || !ValidMagnitude(Math.Abs(attack.StunDurationIncrease)) || !ValidMagnitude(attack.AftershockDamageFactor)

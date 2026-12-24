@@ -525,8 +525,12 @@ internal sealed class Act6To8SideBossPolish : IEncounter
                 var dest = WalkableNear(runner, aim);
                 boss.Walk.Teleport(dest.X, dest.Y, now);
                 await Output.SendWorldRecord(runner, entry.Key, InstanceProtocol.Teleport(entry.Key, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ), "[Lucius] Shield Charge");
-                hits.Add(new(now + 0.55, entry.Key, boss, dest, 14,
-                    HybridAttack(boss, DamageType.Cold, 0.75, 0.8, 14), null, IonCannonArt, 1.15f));
+                var chargeStats = Game.NativeMonsterSkillStats(Game.SkillsFor(runner), 234, boss.Level);
+                var charge = HybridAttack(boss, DamageType.Cold, 0.75, 0.8, 14) with
+                {
+                    StunThresholdReductionPct = MonsterSkills.ChargeStunReduction(chargeStats, pos, dest),
+                };
+                hits.Add(new(now + 0.55, entry.Key, boss, dest, 14, charge, null, IonCannonArt, 1.15f));
             }
         }
 
