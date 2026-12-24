@@ -1024,6 +1024,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Blade Vortex stacks individually timed blades on the caster, scales its pulse with the blade count, and supports
   repeats, triggered casts, spell totems and a held key; one blade buff draws the ring with the blade count and a
   counter icon, and its pulse reaches monster bodies and stops at walls.
+  Its panel counts no final repeat critical bonus.
 - Vaal Blade Vortex pursues nearby enemies and hits periodically from direct casts and paid spell totems.
 - Ball Lightning of Static places a finite stationary orb for self-casts, damage triggers and mines.
 - Ball Lightning applies repeated bolts with one hit interval per target and release. Orbiting steers one orb along
