@@ -291,7 +291,8 @@ public static partial class MonsterSkills
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
                 IsCyclone(effect) ? 0 : TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
-            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
+            // The Burning Man's heal holds for its own 0.5 s: at 3000% a minute a one-second floor would double it.
+            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, effect == MinerLanternHeal ? 0 : 1), stats)
             {
                 SelfEnduranceCharges = skills.EffectId(effect) is "MonsterEnduringCry" or "EnduringCryMercenary"
                     ? stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges) : 0,
@@ -622,14 +623,19 @@ public static partial class MonsterSkills
 
     internal const int MonsterAllyBuffRange = 45;
 
+    // The Burning Man's heal (ActiveSkill heal, ActiveSkillTargetTypes 4 itself and 3 an ally).
+    const int MinerLanternHeal = 4025;
+
     internal static bool TargetsMonsterAlly(int effect) =>
-        effect is 6193 or 6824 or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
+        effect is 6193 or 6824 or MinerLanternHeal or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
 
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, uint casterId, SpawnedMonster caster, int effect, double now)
     {
         bool flameLink = effect == MercenaryFlameLink;
         bool mercenaryAlly = flameLink || IsMercenaryAllyProtection(effect);
         if (flameLink && HasFlameLink(player, caster, now, outgoing: true)) return null;
+        // shortcut: it heals itself before an ally; the client's files hold no AI script that picks the target.
+        if (effect == MinerLanternHeal && caster.Life < caster.MaxLife) return (casterId, caster);
         int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : 45;
         var from = caster.Walk.Position(now);
         (uint Id, SpawnedMonster Monster)? best = null;
@@ -642,6 +648,7 @@ public static partial class MonsterSkills
                 || HasFlameLink(player, ally, now, outgoing: false))) continue;
             if (IsMercenaryAllyProtection(effect)
                 && !CanReceiveMercenaryProtection(player, casterId, caster, id, ally, effect, now)) continue;
+            if (effect == MinerLanternHeal && ally.Life >= ally.MaxLife) continue;
             if (effect == 6193 && (ally.Life >= ally.MaxLife
                 || ally.Variety?.Id.StartsWith("Metadata/Monsters/Skeletons/", StringComparison.Ordinal) != true)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
