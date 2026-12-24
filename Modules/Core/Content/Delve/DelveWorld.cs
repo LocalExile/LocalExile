@@ -91,20 +91,127 @@ public sealed partial class DelveModule
             (uint, int, int, uint, bool)[] shards;
             lock (state.AzuriteShards) shards = [.. state.AzuriteShards];
             // The trip itself is cancelled on unload. The next area tick owns the world mutations.
-            uint[] monsters = state.DiscardMonsters;
-            uint[] objects = state.DiscardObjects;
+            uint[] tripMonsters = [];
+            DelveJourney? tripSnapshot = null;
             if (state.Journey is { Completed: false } trip)
             {
-                lock (trip.EncounterMonsters) monsters = [.. trip.EncounterMonsters];
-                objects = [.. state.Trail, state.StartTrigger, state.Vault?.Id ?? 0];
+                tripSnapshot = trip;
+                lock (trip.EncounterMonsters) tripMonsters = [.. trip.EncounterMonsters];
             }
-            var scene = new Scene(crawler, state.CrawlerMinimapIndex, light, state.CrawlerCell,
+            var baseScene = new Scene(crawler, state.CrawlerMinimapIndex, light, state.CrawlerCell,
                 parts, [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
                 state.HubViewerCell, state.Exclamation, state.MinerHubNpc, state.MinerMineNpc, state.MineNodes,
                 state.AzuriteController, state.AzuriteControllerCell, state.AzuriteState, state.AzuriteNode,
                 [.. state.AzuriteSpawners], [.. state.AzuriteVeins], shards,
-                state.ResetNeeded || state.Journey is { Completed: false }, monsters, objects);
-            player.Instance.ContentState[SceneKey(player)] = JsonSerializer.Serialize(scene, SceneJson);
+                false, [], []);
+            lock (state.Attachments)
+            {
+                if (!Current(player)) continue;
+                bool stillActive = tripSnapshot is not null
+                    && ReferenceEquals(state.Journey, tripSnapshot)
+                    && !tripSnapshot.Completed;
+                uint[] tripObjects = stillActive
+                    ? [.. state.Trail, state.DestinationLight, state.StartTrigger, state.Vault?.Id ?? 0]
+                    : [];
+                uint[] monsters = [.. state.DiscardMonsters
+                    .Concat(state.PendingAbortMonsters)
+                    .Concat(stillActive ? tripMonsters : [])
+                    .Where(id => id != 0).Distinct()];
+                uint[] objects = [.. state.DiscardObjects
+                    .Concat(state.PendingAbortObjects)
+                    .Concat(tripObjects)
+                    .Where(id => id != 0).Distinct()];
+                var scene = baseScene with
+                {
+                    ResetNeeded = state.ResetNeeded || stillActive,
+                    DiscardMonsters = monsters,
+                    DiscardObjects = objects
+                };
+                player.Instance.ContentState[SceneKey(player)] = JsonSerializer.Serialize(scene, SceneJson);
+            }
+        }
+    }
+
+    static uint[] Without(uint[] source, uint[] remove)
+    {
+        if (source.Length == 0 || remove.Length == 0) return source;
+        var set = remove.ToHashSet();
+        var kept = source.Where(id => !set.Contains(id)).ToArray();
+        return kept.Length == source.Length ? source : kept;
+    }
+
+    static void PersistDiscards(Player player, InstanceState instance, State state,
+        uint[] remMonsters, uint[] remObjects, uint[] pendingMonstersToRemove, uint[] pendingObjectsToRemove,
+        bool updateContentState)
+    {
+        uint[] cleanMonsters = remMonsters.Length == 0 ? [] : [.. remMonsters.Where(id => id != 0).Distinct()];
+        uint[] cleanObjects = remObjects.Length == 0 ? [] : [.. remObjects.Where(id => id != 0).Distinct()];
+        lock (state.Attachments)
+        {
+            state.PendingAbortMonsters = Without(state.PendingAbortMonsters, pendingMonstersToRemove);
+            state.PendingAbortObjects = Without(state.PendingAbortObjects, pendingObjectsToRemove);
+            if (cleanMonsters.Length == 0 && cleanObjects.Length == 0) return;
+            if (cleanMonsters.Length != 0)
+                state.DiscardMonsters = [.. state.DiscardMonsters.Concat(cleanMonsters).Where(id => id != 0).Distinct()];
+            if (cleanObjects.Length != 0)
+                state.DiscardObjects = [.. state.DiscardObjects.Concat(cleanObjects).Where(id => id != 0).Distinct()];
+            if (!updateContentState) return;
+            string key = SceneKey(player);
+            while (instance.ContentState.TryGetValue(key, out var text))
+            {
+                Scene? scene;
+                try { scene = JsonSerializer.Deserialize<Scene>(text, SceneJson); }
+                catch (JsonException) { return; }
+                if (scene is null) return;
+                uint[] mergedMonsters = [.. (scene.DiscardMonsters ?? []).Concat(cleanMonsters).Where(id => id != 0).Distinct()];
+                uint[] mergedObjects = [.. (scene.DiscardObjects ?? []).Concat(cleanObjects).Where(id => id != 0).Distinct()];
+                string updated = JsonSerializer.Serialize(
+                    scene with { ResetNeeded = true, DiscardMonsters = mergedMonsters, DiscardObjects = mergedObjects },
+                    SceneJson);
+                if (instance.ContentState.TryUpdate(key, updated, text)) return;
+            }
+        }
+    }
+
+    static async Task DrainPendingAsync(IModuleContext module, IPlayer modPlayer, Player player,
+        GameArea area, InstanceState instance, State state, uint[] monsters, uint[] objects,
+        Action? beforeRemove = null)
+    {
+        bool StillInInstance() => !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+        bool Open() => module.Lifetime.IsActive && StillInInstance();
+        int mSent = 0, oSent = 0;
+        try
+        {
+            beforeRemove?.Invoke();
+            for (; mSent < monsters.Length; mSent++)
+            {
+                if (!Open()) break;
+                await RemoveSceneObject(modPlayer, monsters[mSent]);
+            }
+            for (; oSent < objects.Length; oSent++)
+            {
+                if (!Open()) break;
+                await RemoveSceneObject(modPlayer, objects[oSent]);
+            }
+        }
+        finally
+        {
+            if (StillInInstance() && (mSent < monsters.Length || oSent < objects.Length))
+            {
+                uint[] remMonsters = mSent < monsters.Length ? [.. monsters.Skip(mSent)] : [];
+                uint[] remObjects = oSent < objects.Length ? [.. objects.Skip(oSent)] : [];
+                PersistDiscards(player, instance, state, remMonsters, remObjects, monsters, objects,
+                    updateContentState: !module.Lifetime.IsActive);
+            }
+            else if (monsters.Length != 0 || objects.Length != 0)
+            {
+                lock (state.Attachments)
+                {
+                    state.PendingAbortMonsters = Without(state.PendingAbortMonsters, monsters);
+                    state.PendingAbortObjects = Without(state.PendingAbortObjects, objects);
+                }
+            }
         }
     }
 
@@ -125,7 +232,9 @@ public sealed partial class DelveModule
             MinerHubNpc = scene.HubNpc, MinerMineNpc = scene.MineNpc, AzuriteController = scene.Controller,
             AzuriteControllerCell = scene.ControllerCell, AzuriteState = scene.ControllerState, AzuriteNode = scene.Node,
             GeneratorOpen = player.ModuleWindow == GeneratorWindowOwner,
-            ResetNeeded = scene.ResetNeeded, DiscardMonsters = scene.DiscardMonsters, DiscardObjects = scene.DiscardObjects
+            ResetNeeded = scene.ResetNeeded,
+            DiscardMonsters = [.. (scene.DiscardMonsters ?? []).Where(id => id != 0).Distinct()],
+            DiscardObjects = [.. (scene.DiscardObjects ?? []).Where(id => id != 0).Distinct()]
         };
         lock (state.Attachments) state.Attachments.AddRange(scene.Parts);
         state.Blockers.AddRange(scene.Blockers);
@@ -195,6 +304,7 @@ public sealed partial class DelveModule
             {
                 froze = true;
                 await PlayerOf(player).Send(InstanceProtocol.FreezeActions(true), $"0x00bb freeze actions for {why}");
+                if (!StillValid()) return;
             }
             await PlayerOf(player).Send(InstanceProtocol.FadeMove(player.Id, to.X, to.Y, 0.2f),
                 $"0x00cb Delve local fade through {why} to ({to.X}, {to.Y}) fade 0.2f");

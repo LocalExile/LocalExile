@@ -328,7 +328,9 @@ public static class ServerLevels
 
     public static byte[]? DelveTerrain(uint seed) => DelveTerrains.GetValueOrDefault(seed);
     /// <summary>Registers a generated Delve terrain window before the transfer ticket is issued, so the Gateway's
-    /// layout preparation sees it as a supported area instead of falling back to an empty captured grid.</summary>
+    /// layout preparation sees it as a supported area instead of falling back to an empty captured grid. Unlike
+    /// <see cref="PrepareDelve"/>, this does not populate <c>PlayedContexts</c>; <see cref="PrepareOrReuseDelve"/>
+    /// reuses such an entry while a live or generated <c>Delve_Main</c> instance holds the seed.</summary>
     public static void RegisterDelveTerrain(uint seed, byte[] terrain)
     {
         lock (Gate)
@@ -374,18 +376,24 @@ public static class ServerLevels
     static bool IsDelveSeedHeldLocked(uint seed) =>
         Program.InGame.Keys.Any(p => !p.Closed && p.Layout.Id == "Delve_Main" && p.Seed == seed)
         || Live.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.TryGetTarget(out _));
-    /// <summary>Reuses a valid prepared <c>Delve_Main</c> terrain for <paramref name="seed"/>, or atomically replaces an
+    // Under Gate.
+    static bool HasLiveOrGeneratedDelveLocked(uint seed) =>
+        Generated.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.Level is not null)
+        || Live.Any(e => BaseAreaId(e.Key.Area) == "Delve_Main" && e.Key.Seed == seed && e.Value.TryGetTarget(out _));
+    /// <summary>Reuses a valid prepared <c>Delve_Main</c> terrain for <paramref name="seed"/> (including a live or
+    /// generated <see cref="RegisterDelveTerrain"/> entry held by an active instance), or atomically replaces an
     /// inactive failed entry under <see cref="Gate"/>. Returns false if an active or live <c>Delve_Main</c> instance
-    /// holds the seed or preparation fails.</summary>
+    /// holds an ungenerated/failed seed or preparation fails.</summary>
     public static bool PrepareOrReuseDelve(uint seed, byte level, byte[] terrain)
     {
         lock (Gate)
         {
             if (DelveTerrains.ContainsKey(seed))
             {
-                if (PlayedContexts.ContainsKey(("Delve_Main", seed)) && For("Delve_Main", seed) is not null)
+                bool hasContext = PlayedContexts.ContainsKey(("Delve_Main", seed));
+                if (hasContext && For("Delve_Main", seed) is not null)
                     return true;
-                if (IsDelveSeedHeldLocked(seed)) return false;
+                if (IsDelveSeedHeldLocked(seed)) return !hasContext && HasLiveOrGeneratedDelveLocked(seed);
                 ForgetDelveLocked(seed);
             }
             return PrepareDelveLocked(seed, level, terrain) is not null;
@@ -795,7 +803,7 @@ public static class ServerLevels
             uint originalSeed = seed;
             bool Conflicts(uint c) => (PlayedContexts.TryGetValue((areaId, c), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
                 || PinnedSeeds.Contains((areaId, c));
-            uint? Reserve(uint candidate, bool replaceOnMismatch = true)
+            (uint Seed, bool Existed)? Reserve(uint candidate, bool replaceOnMismatch = true)
             {
                 if (replaceOnMismatch && Conflicts(candidate))
                 {
@@ -803,6 +811,7 @@ public static class ServerLevels
                         if (!Conflicts(next)) { candidate = next; break; }
                     if (Conflicts(candidate)) return null;
                 }
+                bool existed = PlayedContexts.ContainsKey((areaId, candidate));
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
                 PlayedCategories[(areaId, candidate)] = category;
@@ -813,14 +822,14 @@ public static class ServerLevels
                 StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey, hardMode));
                 PlayedUsedAt[(areaId, candidate)] = Stopwatch.GetTimestamp();
                 bumped = true;
-                return candidate;
+                return (candidate, existed);
             }
             if (Reserve(originalSeed, replaceOnMismatch: !pinned) is not { } reserved)
             {
                 if (TrimPlayedLocked((areaId, originalSeed))) BumpCacheVersion();
                 return originalSeed;
             }
-            seed = reserved;
+            seed = reserved.Seed;
             if (exact || pinned || !IsSupported(areaId) || For(areaId, seed, level) is not null)
             {
                 if (TrimPlayedLocked((areaId, seed)) || bumped) BumpCacheVersion();
@@ -830,10 +839,15 @@ public static class ServerLevels
             {
                 if (replacement == seed || Conflicts(replacement)) continue;
                 if (Reserve(replacement, replaceOnMismatch: false) is not { } other) continue;
-                if (For(areaId, other, level) is null) continue;
-                Console.WriteLine($"[gateway] server levels: {areaId} seed {originalSeed} not generated; played at seed {other}");
-                if (TrimPlayedLocked((areaId, other)) || bumped) BumpCacheVersion();
-                return other;
+                if (For(areaId, other.Seed, level) is null)
+                {
+                    if (!other.Existed) EvictPlayedLocked((areaId, other.Seed));
+                    continue;
+                }
+                if (!reserved.Existed) EvictPlayedLocked((areaId, seed));
+                Console.WriteLine($"[gateway] server levels: {areaId} seed {originalSeed} not generated; played at seed {other.Seed}");
+                if (TrimPlayedLocked((areaId, other.Seed)) || bumped) BumpCacheVersion();
+                return other.Seed;
             }
             if (TrimPlayedLocked((areaId, seed)) || bumped) BumpCacheVersion();
             return seed;

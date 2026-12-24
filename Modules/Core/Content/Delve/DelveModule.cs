@@ -124,8 +124,9 @@ public sealed partial class DelveModule : IModule
         public bool GaugePending = true;
         public uint DestinationLight;
         public uint CompletionEffect;
-        public bool ResetNeeded;
+        public volatile bool ResetNeeded;
         public uint[] DiscardMonsters = [], DiscardObjects = [];
+        public uint[] PendingAbortMonsters = [], PendingAbortObjects = [];
         public readonly List<uint> Trail = [];
 
         public bool PublishingIntroAzurite;

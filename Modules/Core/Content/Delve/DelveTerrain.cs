@@ -284,6 +284,8 @@ static class DelveTerrain
         for (int i = 1; i < route.Count; i++)
         {
             var a = route[i - 1]; var b = route[i];
+            long dx = (long)b.X - a.X, dy = (long)b.Y - a.Y;
+            if (Math.Abs(dx) + Math.Abs(dy) != 1) return false;
             int ax = a.X - minX, ay = a.Y - minY, bx = b.X - minX, by = b.Y - minY;
             if (ax < 0 || ax >= w || ay < 0 || ay >= h || bx < 0 || bx >= w || by < 0 || by >= h) return false;
             int side = b.X > a.X ? 1 : b.X < a.X ? 3 : b.Y > a.Y ? 0 : 2;
