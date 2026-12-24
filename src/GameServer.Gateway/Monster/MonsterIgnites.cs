@@ -714,9 +714,6 @@ public sealed class MonsterIgnites
         return found;
     }
 
-    public uint? StrongestActorSource(double now) =>
-        TryGetStrongestActorSource(now, out uint source) && source != 0 ? source : null;
-
     /// <summary>A hit that dealt fire damage tries to ignite. Critical hits always do; otherwise the chance rolls, then the
     /// target's avoidance. The damage per second is an independent roll in the context's range, as the incoming
     /// ailments roll theirs (<c>ApplyPlayerAilmentsLocked</c>). True when an ignite was added.</summary>

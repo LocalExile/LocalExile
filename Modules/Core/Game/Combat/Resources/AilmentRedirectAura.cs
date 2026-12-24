@@ -48,7 +48,7 @@ public static partial class Game
     {
         var stats = samePlayer
             ? PlayerStatValues(owner)
-            : FrameStatsOf.TryGetValue(owner, out var frame) && frame.ByFrame ? frame.Graph?.Values : null;
+            : FrameStatsOf.TryGetValue(owner, out var frame) ? Volatile.Read(ref frame.Graph)?.Values : null;
         return stats is not null && stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0;
     }
 
