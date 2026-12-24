@@ -4,8 +4,8 @@ using System.Diagnostics;
 /// An area instance's world as one object the area owns: its entities and their data (stores), its timers, events,
 /// systems, input and output, and its randomness. Players are entities in it; connections are only the pipes their
 /// sessions use. The frame (<see cref="Step"/>) runs on the area's driver (AreaFrames), one area per worker at a time, so
-/// frame-owned state needs no locks; only cross-thread entry points (<see cref="Defer"/>,
-/// <see cref="PreloadedObjectTypes"/>, and <see cref="Store{T}"/>) synchronize. Parallel work inside a frame goes through
+/// frame-owned state needs no locks; cross-thread entry points such as <see cref="Defer"/>,
+/// <see cref="PreloadedObjectTypes"/>, <see cref="Store{T}"/>, and <see cref="Drop"/> synchronize. Parallel work inside a frame goes through
 /// AreaJobs. Modules add their stores, systems, events, timers and commands with themselves as the source, and Drop removes
 /// them all when the module unloads.
 /// </summary>

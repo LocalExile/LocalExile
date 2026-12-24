@@ -100,6 +100,7 @@ static partial class HideoutEditingFeature
         if (benches is not null)
             foreach (var viewer in benches)
             {
+                if (viewer.Closed || viewer.LeavingArea) continue;
                 try { await RefreshBenchBalance(viewer, clear: true); }
                 catch (Exception ex) when (IsDisconnectError(ex)) { }
             }
@@ -124,7 +125,7 @@ static partial class HideoutEditingFeature
     static async Task SyncWaypoint(Player player, bool skinned, bool entering)
     {
         const uint id = WaypointCatalog.ObjectId;
-        if (player.Layout.Waypoint is not { } waypoint) return;
+        if (player.Closed || player.LeavingArea || player.Layout.Waypoint is not { } waypoint) return;
         var previous = ViewOf.Value;
         ViewOf.Value = player;
         try

@@ -497,6 +497,7 @@ static partial class HideoutEditingFeature
                     Program.ViewOf.Value = member;
                     bool hadLeaderboard = HasPlacedLeaderboardMapDevice(member);
                     await global::Game.RemoveHideoutDevice(member);
+                    if (member.Closed || member.LeavingArea) continue;
                     member.Furniture = null;
                     await global::Game.SpawnHideoutDevice(member);
                     await SyncHideoutRulesBinding(member, clearIfNone: hadLeaderboard);
@@ -564,7 +565,8 @@ static partial class HideoutEditingFeature
     /// <summary>C→S 0x255: validates, persists, and broadcasts the hideout music box selection (u16 Music.dat row; 0/0xffff = default).</summary>
     internal static async Task SetMusic(Player player, ushort musicRow)
     {
-        if (!CanEditHere(player) || (!global::Game.IsGuildHideoutInstance(player) && player.Character.Account is null)) return;
+        if (player.Closed || player.LeavingArea || !CanEditHere(player)
+            || (!global::Game.IsGuildHideoutInstance(player) && player.Character.Account is null)) return;
         if (HideoutCatalog.HideoutMusicName(musicRow) is not { } track)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} refused 0x0255 hideout music row {musicRow}: not available in hideouts");
