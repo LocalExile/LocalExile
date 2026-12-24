@@ -5318,6 +5318,13 @@ public static partial class Game
             modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct, life) };
         }
         bool decoy = summon.Effect == MercenaryDecoyTotemEffect;
+        bool rejuvenation = summon.Effect == MonsterRejuvenationTotemEffect;
+        if (rejuvenation)
+        {
+            modifiers ??= MonsterModSet.None;
+            modifiers = modifiers with { Effects = modifiers.Effects.Plus(Stat.MaximumLifePlusPct,
+                GolemData.Skill(SkillsFor(player), summon.Effect, m.Level).Stats.GetValueOrDefault(Stat.TotemLifePlusPct)) };
+        }
         if (decoy) summon = summon with { DiesWithParent = true, DiesWhenParentDeleted = true };
         bool skitterbots = summon.Variety == MercenaryChillingSkitterbot && summon.Groups is not null;
         if (skitterbots)
@@ -5393,7 +5400,7 @@ public static partial class Game
                 extraMods: modifiers,
                 ownedSkills: skills, ownedLooks: doubleLooks, ownedKit: doubleKit,
                 shape: member.Row == EmpireBannerVariety ? body => body with { StateMachine = body.StateMachine?.Set("banner_state", 1) } : null,
-                scripted: decoy || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
+                scripted: decoy || rejuvenation || ringBallista || holyRelic is not null || falling is not null || healing || hurricane || member.Row == EmpireBannerVariety, unrisen: falling is not null || summon.ActorScalePct != 0 ? false : null, nonBlocking: holyRelic is not null || falling is not null || hurricane, instanceOwned: hurricane || healing,
                 extraKit: holyRelic is not null || summon.Effect >= 0 || IsChasingSuicideMonster(member.Id) ? null : BossKits.SummonKit(player, member, m.Level),
                 ownedAdmission: () => MonsterSummonerCurrentLocked(player, id, m) && EssenceSummonCanSpawnLocked(player, id, member),
                 owned: (spawnedId, summoned) =>
@@ -5407,6 +5414,7 @@ public static partial class Game
                     spawnedAt = summoned.Walk.Position(now);
                     if (ringBallista || falling is not null || hurricane || healing) summonBody = summoned;
                     if (decoy && acts is not null) RegisterMercenaryDecoyLocked(player.Area, spawnedId, summoned, acts);
+                    if (rejuvenation) RegisterMonsterRejuvenationTotemLocked(player, spawnedId, summoned);
                     if (holyRelic is not null)
                         RegisterMercenaryRelicLocked(player, m, spawnedId, summoned, holyRelic);
                 });

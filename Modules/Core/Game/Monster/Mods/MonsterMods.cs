@@ -1604,6 +1604,7 @@ public static partial class Game
             flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
                 + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
                     * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);
+            flatPerMinute += MonsterRejuvenationPerMinute(m, now);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)

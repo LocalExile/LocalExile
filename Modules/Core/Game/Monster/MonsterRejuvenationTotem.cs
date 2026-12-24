@@ -1,0 +1,53 @@
+using GameServer.Core.Protocol.Instance;
+
+public static partial class Game
+{
+    /// <summary>GrantedEffects WbRejuvenationTotem (Invari and the other Wb characters): an aura with no damage, so it is
+    /// let into the kit by name, plays on its totem only and never stands on the caster.</summary>
+    internal const int MonsterRejuvenationTotemEffect = 2095;
+
+    sealed record MonsterRejuvenationSource(SpawnedMonster Totem, int PerMinute, double Radius);
+
+    static readonly RuleTable<GameArea, Dictionary<uint, MonsterRejuvenationSource>> MonsterRejuvenationTotems = new();
+    static readonly RuleTable<SpawnedMonster, MonsterRejuvenationSource> MonsterRejuvenationRecipients = new();
+
+    // The aura's row and base radius are the ones the player's Rejuvenation Totem uses (TotemAuras).
+    static void RegisterMonsterRejuvenationTotemLocked(Player player, uint id, SpawnedMonster totem)
+    {
+        var stats = GolemData.Skill(SkillsFor(player), MonsterRejuvenationTotemEffect, totem.Level).Stats;
+        var (row, radius) = TotemAuras["RejuvenationTotem"];
+        MonsterRejuvenationTotems.GetOrCreateValue(player.Area)[id] = new(totem,
+            stats.GetValueOrDefault(Stat.BaseLifeRegenerationRatePerMinute),
+            SkillArea.Radius(radius, key => stats.GetValueOrDefault(key), spell: true));
+        player.Area.Buffs.Set(id, global::BuffRows.Spec(row, id, null) with { AuraSource = true });
+    }
+
+    static bool MonsterRejuvenationTotemStands(SpawnedMonster totem, double now) =>
+        !totem.Dead && totem.Life > 0 && totem.ExpiresAt > now;
+
+    static void StepMonsterRejuvenationTotemsLocked(GameArea area, IReadOnlyList<(uint Id, SpawnedMonster Monster)> living,
+        double now)
+    {
+        if (!MonsterRejuvenationTotems.TryGetValue(area, out var totems)) return;
+        foreach (var (id, source) in totems)
+        {
+            if (!MonsterRejuvenationTotemStands(source.Totem, now)
+                || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), source.Totem))
+            {
+                totems.Remove(id);
+                continue;
+            }
+            var at = source.Totem.Walk.Position(now);
+            foreach (var (_, monster) in living)
+                if (monster.Hostile == source.Totem.Hostile && Dist(at, monster.Walk.Position(now)) <= source.Radius)
+                    MonsterRejuvenationRecipients.AddOrUpdate(monster, source);
+        }
+    }
+
+    // Auras of one kind do not stack: a recipient holds one source, read while that totem stands and reaches it.
+    static int MonsterRejuvenationPerMinute(SpawnedMonster monster, double now) =>
+        MonsterRejuvenationRecipients.TryGetValue(monster, out var source)
+            && MonsterRejuvenationTotemStands(source.Totem, now)
+            && Dist(source.Totem.Walk.Position(now), monster.Walk.Position(now)) <= source.Radius
+            ? source.PerMinute : 0;
+}
