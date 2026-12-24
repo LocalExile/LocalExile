@@ -81,6 +81,11 @@ public static partial class Game
 
     // The quest NPCs as the flags have them: created when they stand there now, removed when they no longer do, moved to
     // their configured Transitionable state (the last state by default) when a flag transitions them.
+    // The candidates being created right now. UpdateQuestNpcs runs from several frames without one lock held across its
+    // awaits (a kill's own publish, a peer's kill share, a minion kill), so two runs may both see a candidate missing:
+    // the first claims it, the second skips it instead of creating it twice.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestNpc, object> SpawningNpcs = new();
+
     public static async Task UpdateQuestNpcs(Player player, string why)
     {
         List<QuestNpc> candidates;
@@ -104,6 +109,8 @@ public static partial class Game
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
+                if (!SpawningNpcs.TryAdd(c, c)) continue;
+                if (c.Id != 0) { SpawningNpcs.Remove(c); continue; }
                 bool replayEntrance = transitioned && why != "entering the area"
                     && quests.Npcs(area).Any(r => r.NpcType == c.Npc.Id
                         && r.ShownBy is not null && r.ShownBy == r.TransitionedBy);
@@ -111,7 +118,8 @@ public static partial class Game
                     : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
-                c.Id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
+                try { c.Id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle); }
+                finally { SpawningNpcs.Remove(c); }
                 if (player.Closed || player.LeavingArea) return;
                 if (c.Appears?.AdvanceOnAppearance == true || replayEntrance)
                 {
@@ -124,8 +132,9 @@ public static partial class Game
             }
             else if (!want && c.Id != 0)
             {
-                uint id = c.Id;
-                c.Id = 0;
+                uint id;
+                lock (player.QuestNpcs) { id = c.Id; c.Id = 0; }
+                if (id == 0) continue;
                 lock (player.Npcs) player.Npcs.Remove(id);
                 player.RemoveBlocker(id);
                 if (player.TalkingTo == id)
