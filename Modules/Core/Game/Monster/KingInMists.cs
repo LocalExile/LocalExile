@@ -1092,7 +1092,7 @@ public static partial class KingInMists
             }
             int action;
             action = ++boss.ActionGeneration;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + actionSeconds + 0.5);
+            boss.ExtendBusy(startedAt + actionSeconds + 0.5);
             boss.Walk.Order(fromX, fromY, startedAt);
             if (!await SendMonsterAction(player, id, boss, action, () =>
                 MovementAction(id, (fromX, fromY), playerFirst ? (playerX, playerY) : (toX, toY),
@@ -1199,7 +1199,7 @@ public static partial class KingInMists
             // teleport_01 (1.333 s); the cell update then follows with a fast glide.
             double startedAt = AreaTime(player);
             ++boss.ActionGeneration;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + 1.8);
+            boss.ExtendBusy(startedAt + 1.8);
             boss.Walk.Order(mx, my, startedAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 35, 1f),
                 $"0x01b2 King in the Mists blinks away (teleport_01)");
@@ -1307,7 +1307,7 @@ public static partial class KingInMists
             _dashesSinceBlink = 0;
             double startedAt = AreaTime(player);
             ++boss.ActionGeneration;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + 1.8);
+            boss.ExtendBusy(startedAt + 1.8);
             boss.Walk.Order(mx, my, startedAt);
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 35, 1f),
                 "0x01b2 King in the Mists approach blink (teleport_01)");
@@ -1363,7 +1363,7 @@ public static partial class KingInMists
             // 0x1ba glide instead; the server commits the target when the glide ends.
             const double seconds = 0.45;
             ++boss.ActionGeneration;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + seconds + 0.3);
+            boss.ExtendBusy(startedAt + seconds + 0.3);
             await Game.SendWorldRecord(player, id, InstanceProtocol.MoveTo(id, tx, ty, (float)seconds, InstanceProtocol.FollowTerrain),
                 $"0x01ba King in the Mists steps toward ({tx}, {ty}) in {seconds:0.00} s");
             await Wait(seconds);
@@ -1451,7 +1451,7 @@ public static partial class KingInMists
         {
             bool move = _hexIndex++ % 2 == 0;
             var (mx, my) = boss.Walk.Position(now);
-            boss.BusyUntil = Math.Max(boss.BusyUntil, now + 1.8);
+            boss.ExtendBusy(now + 1.8);
             await Game.SendWorldRecord(player, id, InstanceProtocol.Orientation(id, Facing(mx, my, px, py), locked: false),
                 $"0x01b9 King in the Mists faces the player for the {(move ? "Meditation" : "Dance")} hex");
             ushort clip = _phase == 3 ? (ushort)20 : (ushort)11;
@@ -1596,7 +1596,7 @@ public static partial class KingInMists
             action = ++boss.ActionGeneration;
             // Leave a settle gap after the clip: back-to-back casts kept the client's actor action state busy while a
             // new action arrived, which is the state the channel crash came from (live 2026-10-31).
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + seconds + 0.5);
+            boss.ExtendBusy(startedAt + seconds + 0.5);
             Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x} phase {_phase}: {label}");
             await SendMonsterAction(player, id, boss, action,
                 () =>
@@ -1649,7 +1649,7 @@ public static partial class KingInMists
             action = ++boss.ActionGeneration;
             // The action's own duration owns the next decision even when a hit reaction cancels the contact wait: a
             // failed/aborted use must not turn into a 20 Hz retry loop.
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + attack.Seconds + 0.5);
+            boss.ExtendBusy(startedAt + attack.Seconds + 0.5);
             Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x} phase {_phase}: {label}");
             var aim = player.Walk.Position(startedAt);
             await MonsterSwing(player, id, boss, action, attack, area, radius,
@@ -1766,7 +1766,7 @@ public static partial class KingInMists
                 var here = boss.Walk.Position(startedAt);
                 boss.Walk.Order(here.X, here.Y, startedAt);   // a channel stops the teleport/chase
                 ritual = ++boss.ActionGeneration;
-                boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + 4.0);
+                boss.ExtendBusy(startedAt + 4.0);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} King in the Mists 0x{id:x} phase {_phase}: channels into Mystic Fetish {which + 1}");
                 // The channel animation is directional: face the fetish, not the direction of the TeleportFlee action or
                 // the player. The official 0x400e targets the fetish and its beam goes into it.
@@ -1873,7 +1873,7 @@ public static partial class KingInMists
                 (cx, cy) = player.Layout.Near(((int)Math.Round(cx - ux * 12), (int)Math.Round(cy - uy * 12)));
             }
             if (Distance(here.X, here.Y, cx, cy) <= 2) return;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + 1.3);
+            boss.ExtendBusy(startedAt + 1.3);
             await ClearActionBeforeAnimation("0x01ac King in the Mists ends the previous action before the return teleport");
             if (!Present()) return;
             await Game.SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 35, 1f),

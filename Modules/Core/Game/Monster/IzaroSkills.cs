@@ -243,7 +243,7 @@ static class IzaroSkills
             (startedAt, from, aim) = (order.StartedAt, order.From, order.Player);
             boss.SwingGeneration = null;
             boss.LastTarget = null;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, startedAt + move.HoldSeconds);
+            boss.ExtendBusy(startedAt + move.HoldSeconds);
             // A skill played where he stands leaves his walk running (07 §6): he walked on through the cast (measured, trace-sync.js).
             // A short Move replaces the walk; the client refuses one under 3 cells away (0x141949a20).
             var stop = player.Connection.LockstepClient ? from : StopCell(player, boss, from, aim);

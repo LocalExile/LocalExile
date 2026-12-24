@@ -49,7 +49,7 @@ static class DropBearAmbush
                 && GolemData.Skill(SkillsFor(player), eff, monster.Level).Stats.GetValueOrDefault(Stat.DropBearFallOnTarget) != 0;
             landing = ArenaHazards.Landing(player, monster, from,
                 fallOnTarget && StagedAttack.Eligible(target, instance) ? target.Walk.Position(now) : from);
-            monster.BusyUntil = Math.Max(monster.BusyUntil, now + seconds);
+            monster.ExtendBusy(now + seconds);
             EmergeStartsLocked(player, monster, seconds);
             byte state = MonsterEmerge.RisenState(variety);
             if (instance.World.MonsterOrigins.TryGetValue(id, out var origin))

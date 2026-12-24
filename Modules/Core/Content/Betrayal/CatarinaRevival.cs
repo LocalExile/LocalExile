@@ -70,7 +70,7 @@ public sealed partial class BetrayalEncounter
         double contact = catalog.MonsterContact(variety.Id, "SpellAreaOfEffectFire", body.Sequence)?.ContactFraction ?? .6;
         double now = AreaTime(player);
         live.Revive = rite with { At = now + duration * contact };
-        body.BusyUntil = Math.Max(body.BusyUntil, now + duration);
+        body.ExtendBusy(now + duration);
         await SendWorldRecord(player, live.Run.Member,
             InstanceProtocol.ActorAnimation(live.Run.Member, (float)duration, (byte)SkillCatalog.EffectAnimationRow(effect)!),
             "0x01d1 Catarina raises the Order of the Djinn");

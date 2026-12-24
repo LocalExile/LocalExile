@@ -16,7 +16,7 @@ public static partial class Game
         var clip = monster.Variety is { } v && SkillCatalog.EffectAnimationName(attack.Effect!.Value) is { } anim
             ? SkillsFor(player).MonsterContact(v.Id, anim, sequence) : null;
         double release = startsAt + duration * (clip?.ContactFraction ?? .6);
-        monster.BusyUntil = Math.Max(monster.BusyUntil, release + length / speed + player.LockstepActionTail);
+        monster.ExtendBusy(release + length / speed + player.LockstepActionTail);
         double previous = -1;
         for (double t = 0; previous < length; t += .1)
         {

@@ -64,7 +64,7 @@ static class BrutusHookPolish
         double swingSeconds = MonsterSwingSeconds(player, monster, now);
         double baseSwing = swingSeconds > 0 ? swingSeconds : entry.Attack.Seconds;
         double fullHookSeconds = (baseSwing + HookRetractSeconds) / HookSpeedFactor / factor;
-        monster.BusyUntil = Math.Max(monster.BusyUntil, now + fullHookSeconds + player.LockstepActionTail);
+        monster.ExtendBusy(now + fullHookSeconds + player.LockstepActionTail);
         double contactDelay = baseSwing / HookSpeedFactor / factor * 0.5;
         Casts.AddOrUpdate(player, new Cast(monsterId, action, player.ProjectileEpoch,
             monster.Walk.Position(now), player.Walk.Position(now)));
@@ -128,7 +128,7 @@ static class BrutusHookPolish
             player.ProjectileEpoch, player.ActionCount, player.HitRecovery.Until, (float)hold));
         // The boss holds still until the chain has dragged its target in.
         monster.Walk.Cancel(now);
-        monster.BusyUntil = Math.Max(monster.BusyUntil, now + hold + 0.1);
+        monster.ExtendBusy(now + hold + 0.1);
         bool stopped = false;
         var prev = target;
         for (int step = 1; step <= steps; step++)

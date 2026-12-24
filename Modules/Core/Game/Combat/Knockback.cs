@@ -176,7 +176,7 @@ static partial class Game
             m.SwingGeneration = null;
             m.QueuedActionGeneration = null;
         }
-        m.BusyUntil = Math.Max(m.BusyUntil, now + KnockbackDelaySeconds);
+        m.ExtendBusy(now + KnockbackDelaySeconds);
     }
 
     /// <summary>Encodes a validated knockback move into native 0x1af <c>angle</c>, <c>u3c</c> (speed %) and

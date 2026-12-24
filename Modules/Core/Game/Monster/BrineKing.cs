@@ -1106,7 +1106,7 @@ public static class BrineKing
                 start = at;
             }
             // Keep the cast generation alive through its final burst.
-            if (generation.HasValue) boss.BusyUntil = Math.Max(boss.BusyUntil, now + 0.666 + span);
+            if (generation.HasValue) boss.ExtendBusy(now + 0.666 + span);
         }
 
         async Task Hazards(Player player, double now)

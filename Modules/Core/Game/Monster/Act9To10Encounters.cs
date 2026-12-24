@@ -162,7 +162,7 @@ public static class Act9To10Encounters
             ushort sequence = NextMonsterMoveSequence(actor, boss);
             return InstanceProtocol.ActionStarted(bossId, here.X, here.Y, goal.X, goal.Y, 0x2909, sequence, actor.MonsterOrderFlags);
         }, $"[{tag}] chase");
-        boss.BusyUntil = Math.Max(boss.BusyUntil, now + 0.55);
+        boss.ExtendBusy(now + 0.55);
     }
 
     internal static MonsterAttack BuildAttack(Player runner, SpawnedMonster boss, int[] effects, int effect,

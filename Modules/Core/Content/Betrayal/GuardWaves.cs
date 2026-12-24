@@ -142,7 +142,7 @@ public sealed partial class BetrayalEncounter
             || player.Area.Monsters.GetValueOrDefault(id) is not { Dead: false } body) return Task.CompletedTask;
         double now = AreaTime(player), duration = Emerges.Seconds(variety);
         var at = body.Walk.Position(now);
-        body.BusyUntil = Math.Max(body.BusyUntil, now + duration);
+        body.ExtendBusy(now + duration);
         EmergeStartsLocked(player, body, duration);
         return SendWorldRecord(player, id,
             InstanceProtocol.ActionStartedNow(id, at.X, at.Y, at.X, at.Y, skill, body.NextSequence(), 0x0800, id),

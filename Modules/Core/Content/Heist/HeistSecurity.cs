@@ -319,7 +319,7 @@ static class HeistSecurity
                     && SkillsFor(p).MonsterContactPool(m.Variety!.Id, "Emerge2") is [{ LengthMs: > 0 } clip, ..]
                     && now < m.BusyUntil + clip.LengthMs / 1000d)
                 {
-                    m.BusyUntil += clip.LengthMs / 1000d;
+                    m.ExtendBusy(m.BusyUntil + clip.LengthMs / 1000d);
                     m.KitReadyAt[skill.Effect] = double.PositiveInfinity;
                     await AnimateNet(p, id, m, "Emerge2");
                     continue;

@@ -226,7 +226,7 @@ public static partial class Game
             ushort flags = (ushort)(viewer.MonsterOrderFlags | 0x0001);
             monster.BusyBeforeQueuedAction = monster.BusyUntil;
             monster.QueuedActionUntil = sendNow + scaledDuration + viewer.LockstepActionTail;
-            monster.BusyUntil = Math.Max(monster.BusyUntil, monster.QueuedActionUntil);
+            monster.ExtendBusy(monster.QueuedActionUntil);
             byte[] action = InstanceProtocol.ActionStartedNow(monsterId, here.X, here.Y, aim.X, aim.Y, skillId, seq, flags,
                 targetObjectId: targetObjectId);
             return wasMoving

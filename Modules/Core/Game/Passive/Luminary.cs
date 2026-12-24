@@ -396,8 +396,8 @@ public static partial class Game
         int action = ++enemy.ActionGeneration;
         // A transient NPC can disappear with the ordering connection before the
         // client sees the swing. Leave no infinite hold for the next connection.
-        enemy.BusyUntil = comp.Companion != null ? double.PositiveInfinity : now + attack.Seconds;
-        if (comp.Companion != null) enemy.UnshownHoldGeneration = action;
+        if (comp.Companion != null) enemy.HoldForUnshownOrder(action);
+        else enemy.BusyUntil = now + attack.Seconds;
         enemy.LastTarget = null;
         CompanionIncomingList(player).Add(new(id, enemy, comp, attack, action));
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
@@ -425,7 +425,6 @@ public static partial class Game
         hit.Sequence = hit.Monster.NextSequence();
         hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
-        hit.Monster.UnshownHoldGeneration = null;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -444,8 +443,7 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
-                    hit.Monster.BusyUntil = now;
+                hit.Monster.ReleaseUnshownHold(hit.Generation, now);
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }

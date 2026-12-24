@@ -85,7 +85,7 @@ internal static class MonsterDirectedAttacks
         double seconds = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
         double release = startsAt + duration * ArchitectBloodBeamWindup / (ArchitectBloodBeamWindup + seconds);
         double ends = release + seconds;
-        monster.BusyUntil = Math.Max(monster.BusyUntil, ends + player.LockstepActionTail);
+        monster.ExtendBusy(ends + player.LockstepActionTail);
         var instance = player.Instance;
         double length = attack.AreaRadius * monster.Effects.AreaScaleFactor, halfWidth = 4 * monster.Effects.AreaScaleFactor;
         bool Current() => MonsterActionCurrent(player, id, monster, action);

@@ -331,7 +331,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         void SetTituciusArrival(TituciusCharge charge, double now)
         {
             tituciusCharge = charge;
-            charge.Source.BusyUntil = Math.Max(charge.Source.BusyUntil, charge.Arrival + 1.8);
+            charge.Source.ExtendBusy(charge.Arrival + 1.8);
             Combat.SetChargeProjectileBlock(charge.Source, charge.Arrival);
             gameArea.Buffs.Set(tituciusId, new(FrontalShieldBuffRow, tituciusId, U68: Buff.Seconds(charge.Arrival - now)));
         }
@@ -348,7 +348,7 @@ internal sealed class Act6To8SideBossPolish : IEncounter
         async Task FinishTituciusCharge(Player runner, TituciusCharge charge, (int X, int Y) landing, double now)
         {
             var boss = charge.Source;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, now + 1.6);
+            boss.ExtendBusy(now + 1.6);
             await WarnTituciusHit(runner, new(now + 0.5, tituciusId, boss, landing, 13,
                 PhysicalAttack(boss, 1.0 + charge.Tier * 0.15, 13), charge.Generation, TituciusImpactArt, 1.15f));
 

@@ -4497,7 +4497,7 @@ public static partial class Game
             }
             if (a.Projectile is not null && a.Effect is int barrageEffect
                 && BossMoves.BarrageOf(SkillsFor(player), barrageEffect, m.Level, CastPeriod(player, seconds)) is { } pendingBarrage)
-                m.BusyUntil = Math.Max(m.BusyUntil,
+                m.ExtendBusy(
                     startedAt + MonsterLaunchDelay(a, contact, seconds) + (pendingBarrage.Count - 1) * pendingBarrage.Seconds + player.LockstepActionTail);
             if (player.Connection.LockstepClient && a.Effect != MercenaryConflagrationEffect
                 && a.Projectile is { Variation: > 0, Lobbed: false } nativeProjectile)
@@ -5051,7 +5051,7 @@ public static partial class Game
         if (a.Effect is not int effect
             || BossMoves.BarrageOf(SkillsFor(player), effect, m.Level, CastPeriod(player, seconds)) is not { } barrage) return;
         double releaseNow = AreaTime(player);
-        m.BusyUntil = Math.Max(m.BusyUntil, releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
+        m.ExtendBusy(releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
         for (int i = 1; i < barrage.Count; i++)
             LaunchMonsterProjectile(player, id, m, a, projectile, action, null, releaseNow + i * barrage.Seconds,
                 sequence: sequence, turn: true, hideVisual: hideVisual);

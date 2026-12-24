@@ -1077,7 +1077,14 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // All outgoing attacks share this defender's sequence, in the area's frame. A new spawn starts fresh.
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
-    public double BusyUntil;
+    public double BusyUntil { get => _busyUntil; set { _busyUntil = value; _unshownOrder = null; } }
+    double _busyUntil;
+    // The order not yet shown that wrote the standing infinite hold. Any later write of BusyUntil takes the hold over.
+    int? _unshownOrder;
+    public void HoldForUnshownOrder(int generation) { BusyUntil = double.PositiveInfinity; _unshownOrder = generation; }
+    public void ReleaseUnshownHold(int generation, double now) { if (_unshownOrder == generation) BusyUntil = now; }
+    // Writes only a later deadline, so extending under an infinite hold leaves the hold with its writer.
+    public void ExtendBusy(double until) { if (until > _busyUntil) BusyUntil = until; }
     // A script holds this monster with an infinite BusyUntil (a boss waiting for its fight, a phase controller, a kneeling
     // member): minions do not pick it. A lurking or winding-up monster is also busy forever but is not held; see Game.MinionMayTarget.
     public bool ScriptHeld;
@@ -1093,9 +1100,6 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
     public int? QueuedActionGeneration;
-    /// <summary>The <see cref="ActionGeneration"/> of an order not yet shown that holds this monster (an infinite
-    /// <see cref="BusyUntil"/>): retiring that order gives the hold up.</summary>
-    public int? UnshownHoldGeneration;
     public double QueuedActionUntil, BusyBeforeQueuedAction;
     // The area owns this generation even if the connection that saw the order first goes away.
     public int? SharedActionGeneration;
@@ -2099,10 +2103,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             if (hasPeers && (monster.SharedActionGeneration == monster.ActionGeneration
                 || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
                     && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
-            // Before the generation moves: only the order's own hold lifts, not one taken since. 0 is past on any clock.
-            if (monster.UnshownHoldGeneration == monster.ActionGeneration && !monster.ScriptHeld
-                && double.IsPositiveInfinity(monster.BusyUntil))
-                monster.BusyUntil = 0;
+            // Before the generation moves: the order being retired gives up its hold. 0 is past on any clock.
+            monster.ReleaseUnshownHold(monster.ActionGeneration, 0);
             monster.ActionGeneration++;
             monster.RecipientInvalidations++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;

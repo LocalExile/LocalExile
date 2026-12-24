@@ -24,7 +24,7 @@ public static partial class Game
             (origin, start, interval, sequence) = (order.From, order.StartedAt, order.Seconds, order.Sequence);
             search = BladeFlurrySearchCentre(origin, order.Player, reach, sequence, id);
             end = start + stages * interval;
-            boss.BusyUntil = Math.Max(boss.BusyUntil, end + .08 + stages * .025 + player.LockstepActionTail);
+            boss.ExtendBusy(end + .08 + stages * .025 + player.LockstepActionTail);
             return InstanceProtocol.ActionStarted(id, origin.X, origin.Y, order.Player.X, order.Player.Y,
                 attack.SkillId, sequence, player.MonsterOrderFlags);
         })) return;

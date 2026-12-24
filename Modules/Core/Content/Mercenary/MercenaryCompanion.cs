@@ -3765,7 +3765,7 @@ public sealed partial class MercenaryModule
         if (charge is not null)
         {
             contactAt = Math.Max(contactAt, m.Walk.ArrivesAt);
-            m.BusyUntil = Math.Max(m.BusyUntil, contactAt);
+            m.ExtendBusy(contactAt);
         }
         bool intimidating = skill.Effect is not (2529 or 10492) && comp.IntimidatingExerts > 0
             && CompanionAttackCanExert(player, m, skill.Effect, attack, supp);
@@ -3783,7 +3783,7 @@ public sealed partial class MercenaryModule
             m.Walk.ChargesThrough = true;
             double interval = Math.Clamp(duration * .5, .22, .5);
             double ends = Math.Max(m.Walk.ArrivesAt, now + Math.Max(.45, interval * 2));
-            m.BusyUntil = Math.Max(m.BusyUntil, ends);
+            m.ExtendBusy(ends);
             comp.Cyclone = new(admitted, ends, interval, speedScale, now + interval * .5);
         }
         else if (skill.Effect == 10492)
@@ -4658,7 +4658,7 @@ public sealed partial class MercenaryModule
             if (selfRepeats > 0 && CompanionProjectileSessionLocked(player, now) is { } repeatSession)
             {
                 double step = Math.Max(0.05, attack.Seconds);
-                m.BusyUntil = Math.Max(m.BusyUntil + step * selfRepeats, now + step * selfRepeats);
+                m.ExtendBusy(Math.Max(m.BusyUntil + step * selfRepeats, now + step * selfRepeats));
                 bool Current() => CompanionContactCurrent(player, repeatSession, comp)
                     && m.ActionGeneration == pending.Generation;
                 for (int r = 1; r <= selfRepeats; r++)
@@ -4689,7 +4689,7 @@ public sealed partial class MercenaryModule
             if (areaRepeats > 0 && CompanionProjectileSessionLocked(player, now) is { } repeatSession)
             {
                 double step = Math.Max(0.05, attack.Seconds);
-                m.BusyUntil = Math.Max(m.BusyUntil + step * areaRepeats, now + step * areaRepeats);
+                m.ExtendBusy(Math.Max(m.BusyUntil + step * areaRepeats, now + step * areaRepeats));
                 bool Current() => CompanionContactCurrent(player, repeatSession, comp)
                     && m.ActionGeneration == pending.Generation;
                 for (int r = 1; r <= areaRepeats; r++)
@@ -6843,7 +6843,7 @@ public sealed partial class MercenaryModule
             int extra = Math.Clamp(Get(Stat.BarrageFinalVolleyFiresXAdditionalProjectilesSimultaneously), 0, 24);
             double interval = Math.Max(.03, attack.Seconds / (2 * shots));
             int generation = m.ActionGeneration;
-            m.BusyUntil = Math.Max(m.BusyUntil, now + shots * interval);
+            m.ExtendBusy(now + shots * interval);
             long start = session.Runtime.Now;
             for (int i = 0; i < shots; i++)
             {
@@ -8110,7 +8110,7 @@ public sealed partial class MercenaryModule
         var stats = NonPlayerSkillAreaStats(player, own, effect, actor.Effects.Stats);
         bool Current() => CompanionContactCurrent(player, session, comp)
             && (vaal || actor.ActionGeneration == pending.Generation);
-        if (!vaal) actor.BusyUntil = Math.Max(actor.BusyUntil, now + (maximum - 1) * interval + tick);
+        if (!vaal) actor.ExtendBusy(now + (maximum - 1) * interval + tick);
         int initialRadius = SkillArea.Radius(baseRadius, stats.GetValueOrDefault, spell: true);
         if (maximum > 1)
             session.RainArt(ProjectileSession.Vector(pending.Aim), HarbingerCatalog.FlameblastMarkerAo, (first - 1) * interval, initialRadius);
@@ -8149,7 +8149,7 @@ public sealed partial class MercenaryModule
         if (own.GetValueOrDefault(Stat.FlameDashRepeatsTargetPreviousLocation) == 0) return;
         int repeats = Math.Clamp(own.GetValueOrDefault(Stat.BaseSpellRepeatCount), 0, 10);
         double interval = Math.Max(.15, attack.Seconds);
-        actor.BusyUntil = Math.Max(actor.BusyUntil, now + interval * repeats + .05);
+        actor.ExtendBusy(now + interval * repeats + .05);
         bool Current() => CompanionContactCurrent(player, session, comp) && actor.ActionGeneration == pending.Generation;
         long start = session.Runtime.Now;
         for (int repeat = 1; repeat <= repeats; repeat++)
@@ -8559,7 +8559,7 @@ public sealed partial class MercenaryModule
         if (radius <= 0 || limit <= 0 || layer <= 0 || interval <= 0) return;
         bool Current() => CompanionContactCurrent(player, session, comp) && actor.ActionGeneration == action.Generation
             && !InGracePeriod(player);
-        actor.BusyUntil = Math.Max(actor.BusyUntil, now + interval * SpectreBlightPulses);
+        actor.ExtendBusy(now + interval * SpectreBlightPulses);
         long start = session.Runtime.Now;
         for (int pulse = 1; pulse <= SpectreBlightPulses; pulse++)
         {
@@ -9566,7 +9566,7 @@ public sealed partial class MercenaryModule
                 contactFilter: (_, at) => shape(at) && DivineIreVisible(player, here, at)),
             playerCaster: false);
         EndChannel();
-        actor.BusyUntil = Math.Max(actor.BusyUntil, now + .15);
+        actor.ExtendBusy(now + .15);
         return false;
 
         void EndChannel()

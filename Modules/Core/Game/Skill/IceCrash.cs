@@ -18,7 +18,7 @@ public static partial class Game
         // RootSpiderBestiary's GroundSlam uses attack2, with contact at 708 ms in its 1500 ms clip.
         const double fraction = 708d / 1500;
         double contact = startsAt + duration * fraction;
-        monster.BusyUntil = Math.Max(monster.BusyUntil, contact + 2 * IceCrashUse.Interval + player.LockstepActionTail);
+        monster.ExtendBusy(contact + 2 * IceCrashUse.Interval + player.LockstepActionTail);
         uint[] multipliers = [Stat.IceCrashFirstStageDamagePlusPctFinal, Stat.IceCrashSecondHitDamagePlusPctFinal,
             Stat.IceCrashThirdHitDamagePlusPctFinal];
         var attempted = new HashSet<uint>();

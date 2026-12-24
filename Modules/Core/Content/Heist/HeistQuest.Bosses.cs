@@ -241,7 +241,7 @@ static partial class HeistQuest
         {
             // World actions precede stance updates inside a frame. Leave the
             // next action to a later frame, including on a delayed area tick.
-            boss.BusyUntil = Math.Max(boss.BusyUntil, now + .033);
+            boss.ExtendBusy(now + .033);
             if (instance.World.MonsterOrigins.TryGetValue(Id, out var origin))
                 instance.World.MonsterOrigins[Id] = origin with { Object = origin.Object with { ActorStance = index } };
             return SendWorldRecord(p, Id, InstanceProtocol.SetStance(Id, index, InstanceProtocol.WorldOrderKey(Id), 0xa001),

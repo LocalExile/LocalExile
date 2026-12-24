@@ -233,7 +233,7 @@ public static partial class VaalOversoul
             if (!rising && !burrowing && boss.BusyUntil > lastTick)
             {
                 double shift = Math.Max(0, now - lastTick) * (1 - MonsterActionFactor(boss, now));
-                boss.BusyUntil += shift;
+                boss.ExtendBusy(boss.BusyUntil + shift);
                 for (int i = 0; i < events.Count; i++)
                     if (events[i].Generation == boss.ActionGeneration) events[i] = events[i] with { At = events[i].At + shift };
                 for (int i = 0; i < hits.Count; i++)

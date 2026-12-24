@@ -193,7 +193,7 @@ public static partial class Game
         }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
-        enemy.BusyUntil = double.PositiveInfinity; enemy.UnshownHoldGeneration = action; enemy.LastTarget = null;
+        enemy.HoldForUnshownOrder(action); enemy.LastTarget = null;
         player.Golems.IncomingHits.Add(new(id, enemy, golem.G, attack, action));
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
@@ -314,7 +314,6 @@ public static partial class Game
         hit.ContactAt = now + hit.Attack.Seconds
             * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
-        hit.Monster.UnshownHoldGeneration = null;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -345,8 +344,7 @@ public static partial class Game
         {
             if (!ReferenceEquals(hit.Target, golem)) continue;
             player.Golems.IncomingHits.Remove(hit);
-            if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
-                hit.Monster.BusyUntil = now;
+            hit.Monster.ReleaseUnshownHold(hit.Generation, now);
         }
     }
 
@@ -360,8 +358,7 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 player.Golems.IncomingHits.Remove(hit);
-                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
-                    hit.Monster.BusyUntil = now;
+                hit.Monster.ReleaseUnshownHold(hit.Generation, now);
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) continue;
