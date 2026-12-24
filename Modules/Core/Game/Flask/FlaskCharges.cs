@@ -438,6 +438,19 @@ public static partial class Game
         if (GainFlaskChargesOnCrit(player) is { IsCompletedSuccessfully: false } gain) (running ??= []).Add(gain);
     }
 
+    static Task AwaitCritFlasksAsync(List<Task>? running, bool unwinding)
+    {
+        if (running is not { Count: > 0 }) return Task.CompletedTask;
+        var all = Task.WhenAll(running);
+        return unwinding ? ObserveAsync(all) : all;
+
+        static async Task ObserveAsync(Task task)
+        {
+            try { await task; }
+            catch { }
+        }
+    }
+
     static (int Chance, int Sure) PlayerFlaskCritSources(Player player, IReadOnlyDictionary<uint, int> stats, bool precision)
     {
         var sources = FlaskCharges.CritSources(stats.GetValueOrDefault, precision);

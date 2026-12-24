@@ -10,6 +10,7 @@ public static partial class Game
         state.SharedCastStats = !context.Player.Frames.Running;
         using var sharedCastStats = state.SharedCastStats ? new PlayerStatScope(context.Player) : default;
         IDisposable? conduitCast = null;
+        bool unwinding = false;
         try
         {
             // Stage 1: Admission, pre-contact plan, UseOverlay resolution & windup delay
@@ -66,13 +67,24 @@ public static partial class Game
             await ExecuteSweepLoopAsync(state);
             await SettleSweepAsync(state);
             await FinalizeAreaHitAsync(state);
-            // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
-            // Only live hits fill this. A scheduled hit must not yield; its session commits the charges.
-            if (state.CritFlasks is { } critFlasks) await Task.WhenAll(critFlasks);
+        }
+        catch
+        {
+            unwinding = true;
+            throw;
         }
         finally
         {
-            conduitCast?.Dispose();
+            try
+            {
+                // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
+                // Only live hits fill this. A scheduled hit must not yield; its session commits the charges.
+                await AwaitCritFlasksAsync(state.CritFlasks, unwinding);
+            }
+            finally
+            {
+                conduitCast?.Dispose();
+            }
         }
     }
 

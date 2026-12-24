@@ -120,9 +120,12 @@ public static partial class Game
         bool CanRepeat() => SourceCurrent() && PlayerActionCurrent(player, paid.Action)
             && player.ActionInterruptionGeneration == interruption;
 
+        bool unwinding = false;
         try
         {
-            double start = firstAt;
+            try
+            {
+                double start = firstAt;
             for (int swing = 0; swing <= repeats; swing++)
             {
                 double wait = start - AreaTime(player);
@@ -172,8 +175,17 @@ public static partial class Game
             if (CanRepeat() && start > AreaTime(player)) await AreaDelay(player, start - AreaTime(player));
             await WhilePaused(player);
             if (SourceCurrent()) await SettleVaalFlickerCuts(player, world, gem, source, cuts, sequence, SourceCurrent);
-            // After the release: a busy or failing flask bar must not cost the damage the cuts have stored.
-            if (cuts.CritFlasks is { } critFlasks) await Task.WhenAll(critFlasks);
+            }
+            catch
+            {
+                unwinding = true;
+                throw;
+            }
+            finally
+            {
+                // After the release: a busy or failing flask bar must not cost the damage the cuts have stored.
+                await AwaitCritFlasksAsync(cuts.CritFlasks, unwinding);
+            }
         }
         catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
         finally
