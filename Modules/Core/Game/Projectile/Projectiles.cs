@@ -598,8 +598,12 @@ public static partial class Game
             // Clear publishes teardown events that remove the visuals. Once invalid, their queued
             // removals cannot run, so pass live objects to the replacement generation first.
             foreach (var visual in visuals.Values)
-                if (visual.Created) RetireSkillEffectObject(visual.Id);
+            {
+                bool created;
+                lock (visual.MoveGate) created = visual.Created;
+                if (created) RetireSkillEffectObject(visual.Id);
                 else Player.UntrackProjectileObject(visual.Id);
+            }
             Runtime.Clear();
             foreach (var cached in actorOf.Values) cached.Motion.Detach();
             actorOf.Clear();
@@ -2517,11 +2521,17 @@ public static partial class Game
                     // up at its stop.
                     var at = visual.SpawnedAt;
                     float angle = (float)Math.Atan2(p.Direction.X, -p.Direction.Y);
-                    lock (visual.MoveGate) visual.Orientation = visual.PendingOrientation = angle;
+                    ProjectileArc? arc;
+                    ProjectileHeight level;
+                    lock (visual.MoveGate)
+                    {
+                        visual.Orientation = visual.PendingOrientation = angle;
+                        (arc, level) = (visual.Arc, visual.Height);
+                    }
                     var obj = new ProjectileObject(p.Profile.Id, (int)Math.Round(at.X), (int)Math.Round(at.Y),
                         angle,
                         Team: p.Use.Team == 1 ? (ushort)0 : (ushort)1,
-                        Height: (visual.Arc is { } arc ? arc.Height(arc.Fraction(p.Distance)) : visual.Height).ObjectHeight)
+                        Height: (arc is { } curve ? curve.Height(curve.Fraction(p.Distance)) : level).ObjectHeight)
                         { AnimatedObject = flightVisual };
                     if (p.ParentId == 0 && ServerTrace.Projectiles && !Quiet(p.Use.Payload))
                         Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile visual use={p.UseId} entity={p.Id} object={id}"
@@ -2767,7 +2777,9 @@ public static partial class Game
             if (PresentationFor(p).SecondFormClip is not { } clip) return;
             World(visual.Id, () =>
             {
-                if (visual.Ended || !visual.Created || p.Form == 0 || visual.SecondFormStarted) return null;
+                lock (visual.MoveGate)
+                    if (visual.Ended || !visual.Created) return null;
+                if (p.Form == 0 || visual.SecondFormStarted) return null;
                 // Continuation children may already be in their second form at birth.
                 visual.SecondFormStarted = true;
                 return InstanceProtocol.AnimationUpdate(visual.Id, 0, clip, 1);
@@ -2781,15 +2793,14 @@ public static partial class Game
             {
                 // A guessed absolute parabola can run entirely underground. Let the client sample the ground
                 // until both endpoints are known; XY landing/damage and bounce chronology remain authoritative.
-                visual.Arc = null;
-                visual.Height = ProjectileHeight.Terrain;
+                lock (visual.MoveGate) (visual.Arc, visual.Height) = (null, ProjectileHeight.Terrain);
                 return;
             }
             int start = p.GroundBounces == 0
                 ? FlightHeightAt(startGround, PresentationFor(p)).Marker
                 : startGround;
             var arc = new ProjectileArc(p.Distance, p.Remaining, start, endGround, p.Profile.ArcHeight);
-            visual.Arc = arc;
+            lock (visual.MoveGate) visual.Arc = arc;
             for (int segment = 1; segment < ProjectileArc.Segments; segment++)
             {
                 double at = Runtime.Now + Math.Ceiling(arc.Distance * segment / ProjectileArc.Segments / p.Speed * ProjectileRuntime.QuantaPerSecond);
@@ -2818,11 +2829,12 @@ public static partial class Game
             }
             WorldRecords(visual.Id, () =>
             {
-                bool dropped;
+                bool dropped, ended, created;
                 byte[][]? moves;
                 lock (visual.MoveGate)
                 {
                     visual.GlideQueued = false;
+                    (ended, created) = (visual.Ended, visual.Created);
                     dropped = visual.Ended && !visual.FliesOn || !visual.Created || visual.PendingGlide is null;
                     moves = dropped ? null : Projected(visual);
                 }
@@ -2831,7 +2843,7 @@ public static partial class Game
                     Player.Connection.Performance.Count("projectile move dropped");
                     if (ServerTrace.Projectiles && !Quiet(p.Use.Payload))
                         Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile glide dropped object={visual.Id} entity={p.Id}"
-                            + $" ended={visual.Ended} created={visual.Created} position={p.Position} remaining={p.Remaining}");
+                            + $" ended={ended} created={created} position={p.Position} remaining={p.Remaining}");
                 }
                 return moves;
             });
