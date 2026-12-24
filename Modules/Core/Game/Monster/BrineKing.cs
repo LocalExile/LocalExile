@@ -1032,7 +1032,8 @@ public static class BrineKing
             int stage = Stage;
             if (stage == 0 || (Phases.Active && !FloodCast)) return;
             // Lightning falls during every flood (75%, 50%, 25%) and on through the last stage until the king dies
-            // (user's retail read, 2026-12-23); only the first flood adds water bolts.
+            // (user's retail read, 2026-12-23); water bolts fall from the first flood's cast until the second flood is cast
+            // (stage 1).
             if ((Phases.Active || stage == 3) && now >= nextStorm)
             {
                 nextStorm = now + StrikeInterval;
