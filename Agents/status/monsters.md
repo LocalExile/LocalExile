@@ -693,6 +693,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
 - Water elemental bosses gain a Power charge per quarter of life lost and cast faster per charge (headless checks).
 - Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless checks).
+- Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless).
 
 ## Not working yet
 
