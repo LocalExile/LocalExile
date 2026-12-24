@@ -1185,7 +1185,7 @@ public static partial class Game
         }
         uint life = UnionOfSoulsMaximum(mods.Effects, baseLife, level, soulStacks);
         bool shieldConversion = !friendly && (savedConversion ?? MonsterEsEnabled)
-            &&mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
+            && mods.Effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] > 0;
         if (shieldConversion)
         {
             life = mods.Effects.LifeAfterConversion(life);
