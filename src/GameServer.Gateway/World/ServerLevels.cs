@@ -723,12 +723,15 @@ public static class ServerLevels
             var snapshot = stats is null ? new Dictionary<uint, int>()
                 : stats.Where(p => p.Value != 0).ToDictionary(p => p.Key, p => p.Value);
             string statsKey = string.Join(",", snapshot.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
-            int level = areaLevel > 0 ? areaLevel : AreaLevel(areaId);
             bool exact = AreaLayouts.Recording || Environment.GetEnvironmentVariable("Game_SEED") is { Length: > 0 };
             if (!exact && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement) seed = seedOneReplacement;
-            uint Reserve(uint candidate)
+            bool hasPreparedDelve = areaId == "Delve_Main" && DelveTerrains.ContainsKey(seed);
+            int level = areaLevel > 0 ? areaLevel
+                : hasPreparedDelve && PlayedLevels.TryGetValue((areaId, seed), out int preparedLevel) && preparedLevel > 0 ? preparedLevel
+                : AreaLevel(areaId);
+            uint Reserve(uint candidate, bool replaceOnMismatch = true)
             {
-                while (PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
+                while (replaceOnMismatch && PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
                     candidate = Replacements(candidate).First();
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
@@ -742,7 +745,7 @@ public static class ServerLevels
                 BumpCacheVersion();
                 return candidate;
             }
-            seed = Reserve(seed);
+            seed = Reserve(seed, replaceOnMismatch: !hasPreparedDelve);
             if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null)
             {
                 if (TrimPlayedLocked((areaId, seed))) BumpCacheVersion();
