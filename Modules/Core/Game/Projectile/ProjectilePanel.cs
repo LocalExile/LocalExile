@@ -64,7 +64,7 @@ public static partial class Game
         // The client draws Vaal Fireball's spiral itself and runs no calculator on the record: its final count includes
         // base_number_of_projectiles_in_spiral_nova - 1. The split conversion's profile already carries that.
         if (Skills.EffectId(effect) == "VaalFireball" && Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) == 0)
-            total = Math.Min(256, total + Math.Max(0, Get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1));
+            total = (int)Math.Min(256, total + Math.Max(0L, Get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1L));
         Put(Stat.TotalNumberOfProjectilesToFire, total);
         Put(Stat.VirtualTotalNumberOfProjectiles, total);
         if (arrows)

@@ -225,7 +225,6 @@ Nothing yet.
   Vaal Ice Shot fires Ice Shot's arrow and summons its Mirage Sharpshooters for the skill duration; each of the
   player's Ice Shot uses makes them fire Vaal Ice Shot at the target from where they stand, without projectile-count
   modifiers. They fire through the Mirage Archer's proxy skill, turning and drawing their bows in the client.
-  They stand in a half circle in front of the caster. [11](../docs/protocol/11-skills.md)
   Offline regressions cover Vaal Heavy Strike contact and knockback, Vaal Arctic Armour mitigation, Blazing Salvo
   impacts and the three Spectral Shield Throw variants.
   Unsupported Vaal casts remain refused even with souls; see [27](../docs/protocol/27-vaal-souls.md).

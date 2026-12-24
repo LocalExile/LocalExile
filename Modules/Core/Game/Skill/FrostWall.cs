@@ -271,7 +271,7 @@ public static partial class Game
         public void ReleaseFrostWallRing(uint actor, (int X, int Y) centre, double radius, double seconds,
             byte team, Func<bool> current)
         {
-            if (seconds <= 0 || radius < FrostWallBlocker + 4 || !Active || !current()) return;
+            if (!(seconds > 0 && radius >= FrostWallBlocker + 4) || !Active || !current()) return;
             // The player's ring (team 0) grows with area of effect, with as many sections as it needs to stay shut.
             double ringRadius = Math.Clamp(radius, 11,
                 team == 0 ? PlayerFrostRingMaxSections * FrostWallSectionWidth / Math.Tau : 22);
@@ -322,7 +322,7 @@ public static partial class Game
                 Player.TrackProjectileObject(id);
                 Create(id, () => wall.Ended ? null : InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(FrostWallType), TemporaryWallBlob(at.X, at.Y, rotation, blocking: true)),
-                    wake: true, log: "Vaal Glacial Hammer ice wall section");
+                    wake: true, log: wall.Sections.Count == 1 ? "Vaal Glacial Hammer ice wall" : null);
             }
             if (wall.Sections.Count == 0) EndFrostWall(wall);
             else Runtime.Schedule(wall.End, () => EndFrostWall(wall));

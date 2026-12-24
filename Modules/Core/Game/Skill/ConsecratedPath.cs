@@ -71,6 +71,7 @@ public static partial class Game
         int radius = (int)Math.Round(SkillArea.Radius(ConsecratedPathGroundRadius,
             key => key == SkillArea.Increase ? stats.GetValueOrDefault(key) + source.Effects[key] : stats.GetValueOrDefault(key),
             spell: false) * source.Effects.AreaScaleFactor);
+        if (radius <= 0) return Task.CompletedTask;
 
         return SendMonsterAction(player, id, source, action, () =>
         {

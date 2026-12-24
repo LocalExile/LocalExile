@@ -11,12 +11,13 @@ public static partial class Game
     // A trap, mine or ballista totem releases a Vaal volley in the same shape as the player's own use. Power Siphon
     // looks for its targets around the device; null is a volley with no target (a trap or mine then keeps
     // its unshaped one, a totem casts again). Delayed arrows ask current.
-    static ProjectileUse? ShapeVaalProxyVolley(Player player, ushort skill, string? effect, ProjectileUse use,
+    static ProjectileUse? ShapeVaalProxyVolley(Player player, string? effect, ProjectileUse use,
         (int X, int Y) device, Func<double> attackSeconds, Func<bool> current) => effect switch
         {
             VaalPowerSiphonEffect => AimVaalPowerSiphon(player, use, device),
             VaalLightningArrowEffect => PrepareVaalLightningArrow(use, attackSeconds(),
-                SupportedSkill(player, skill).Stats.GetValueOrDefault(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct))
+                // The stats this volley was captured with (a mined trap keeps those of its placement).
+                ((ProjectileOffense)use.Payload!).SkillStats.GetValueOrDefault(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct))
                 with { CanEmit = current },
             _ => use,
         };

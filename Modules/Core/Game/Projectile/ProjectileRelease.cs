@@ -316,7 +316,7 @@ public static partial class Game
             if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
                 return Task.CompletedTask;
             var own = SupportedSkill(player, skillId).Stats;
-            int count = GolemStat(own, Stat.BaseNumberOfProjectilesInSpiralNova);
+            int count = Math.Min(256, GolemStat(own, Stat.BaseNumberOfProjectilesInSpiralNova));
             int span = GolemStat(own, Stat.ProjectileSpiralNovaTimeMs);
             int degrees = GolemStat(own, Stat.ProjectileSpiralNovaAngle);
             // Capture once at the cast contact. Walking after release cannot interrupt a paid spiral.

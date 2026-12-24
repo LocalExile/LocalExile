@@ -1533,9 +1533,10 @@ public static partial class Game
                         session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence));
                         use = use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, scourgeStages, scourgeStages) };
                     }
-                    return ShapeVaalProxyVolley(player, totem.SkillId, SkillsFor(player).EffectId(gem.Effect),
+                    return ShapeVaalProxyVolley(player, SkillsFor(player).EffectId(gem.Effect),
                         ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0), totem.At, () => seconds,
-                        VolleyCurrent);
+                        // Current, not VolleyCurrent: the volley is released once, so a later stun keeps its arrows.
+                        Current);
                 }, released);
         }
     }

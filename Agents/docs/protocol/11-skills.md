@@ -2034,6 +2034,11 @@ repeat) sets a marker that strikes its area when the skill duration ends, and th
 marker out; quality's chance strikes a new marker on cast. Storm Call and Vaal Storm Call capture the resolved skill
 art for their server-created marker and impacts.
 
+Consecrated Path's ground radius scales with the skill's area of effect.
+
+Vaal skill duration also reaches Vaal Cleave's buffs, Vaal Lightning Warp's delay and a Mercenary's Vaal Lightning
+Trap ground.
+
 **Vaal shapes:** the player's Vaal Burning Arrow explosion has base radius 16 (PoB `skills/VaalBurningArrow`
 `radius = 16`; the 3.29.3c client's ground ring at +300% area spans about 30-33 cells, the server's 32); enemy and
 mercenary Vaal Burning Arrows keep 12. Area of effect widens the player's Vaal Glacial Hammer ring; the player's Vaal
