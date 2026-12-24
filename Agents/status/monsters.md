@@ -301,6 +301,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (3.29.3d); the later waves were not run.
 - Rare Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms (headless checks only).
 - Rare Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms (summons are headless checks only).
+  Their size stops growing at 25 souls (+50%); speed and damage reduction go on to 45 souls (at most 90% less).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard
