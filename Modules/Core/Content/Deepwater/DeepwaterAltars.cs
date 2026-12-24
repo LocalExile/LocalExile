@@ -42,8 +42,9 @@ internal static class DeepwaterAltars
     /// <summary>An empowered Blessing's conversion chance (wiki, 3.29.2: 20% from 8%; plain is the Mods row's 10).</summary>
     const int EmpoweredConversion = 20;
 
-    /// <summary>One Blessing at one strength: its BuffDefinitions row, its stats in that row's order (the values 0x01c1
-    /// sends), and the plain row's stats an empowered row leaves out, which only the server adds (the wiki's empowered
+    /// <summary>One Blessing at one strength: its BuffDefinitions row, its stats in that row's order (0x01c1 sends
+    /// their values only for an IsRecovery row, which the 3.29.3 altar rows are not), and the plain row's stats an
+    /// empowered row leaves out, which only the server adds (the wiki's empowered
     /// effects are additional: the Pufferfish's empowered rows drop base_unaffected_by_poison).</summary>
     internal sealed record Blessing(ushort Row, (uint Stat, int Value)[] Stats)
     {
@@ -281,7 +282,8 @@ internal static class DeepwaterAltars
             try
             {
                 await global::Game.SendWorldRecord(player, player.Id,
-                    InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: [.. blessing.Stats.Select(s => unchecked((uint)s.Value))]),
+                    InstanceEntities.AddBuff(player.Id, icon, blessing.Row, values: BuffRows.WireValues(BuffRows.Of(blessing.Row),
+                        [.. blessing.Stats.Select(s => unchecked((uint)s.Value))])),
                     $"0x01c1 Blessing of the Deep {Offerings[i].Buff}");
             }
             catch
