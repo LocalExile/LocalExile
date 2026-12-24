@@ -122,14 +122,14 @@ public sealed class MonsterEmerge
 
     /// <summary>The buried monsters of a connection by object id: not in <see cref="Player.Monsters"/> until they
     /// rise. Owned by the area's frame.</summary>
-    public static SortedDictionary<uint, SpawnedMonster> Buried(Player player) => player.Area.DormantMonsters;
+    public static SortedDictionary<uint, SpawnedMonster> Buried(Player player) => player.Area.DormantRoster;
 
     /// <summary>Every monster that has not risen yet, buried or lurking (for the instance's saved state). Under the
     /// Monsters lock.</summary>
     public static List<SpawnedMonster> Unrisen(Player player)
     {
         var g = player.Area.EmergeGround;
-        return [.. player.Area.DormantMonsters.Values, .. g.Lurking.Select(id => player.Area.Monsters.GetValueOrDefault(id)).OfType<SpawnedMonster>()];
+        return [.. player.Area.DormantRoster.Values, .. g.Lurking.Select(id => player.Area.Monsters.GetValueOrDefault(id)).OfType<SpawnedMonster>()];
     }
 
     /// <summary>Registers a new monster (SpawnMonster): a buried one that has not risen goes to <see cref="Buried"/>,
@@ -140,7 +140,7 @@ public sealed class MonsterEmerge
         m.ObjectId = id;
         var g = player.Area.EmergeGround;
         bool waits = unrisen && kind != EmergeKind.None;
-        if (waits && kind == EmergeKind.Buried) { player.Area.DormantMonsters[id] = m; return true; }
+        if (waits && kind == EmergeKind.Buried) { player.Area.DormantRoster[id] = m; return true; }
         player.Area.Monsters[id] = m;
         if (waits)
         {
@@ -168,10 +168,10 @@ public sealed class MonsterEmerge
     {
         if (packId <= 0) return false;
         var g = player.Area.EmergeGround;
-        if (player.Area.DormantMonsters.Count == 0 && g.Lurking.Count == 0) return false;
+        if (player.Area.DormantRoster.Count == 0 && g.Lurking.Count == 0) return false;
         double r2 = (double)PackEmergeRadius * PackEmergeRadius;
         List<(SpawnedMonster Monster, double Dist2)>? pending = null;
-        foreach (var (id, m) in player.Area.DormantMonsters)
+        foreach (var (id, m) in player.Area.DormantRoster)
         {
             if (id == excludeId || m.PackId != packId || m.Asleep || m.Dead || !double.IsNaN(m.ScheduledEmergeAt)) continue;
             var at = m.Walk.Position(now);
@@ -200,7 +200,7 @@ public sealed class MonsterEmerge
     /// <summary>Whether any unrisen monster currently has a staggered emerge countdown pending. In the area's frame.</summary>
     public static bool HasScheduledEmerge(Player player)
     {
-        foreach (var m in player.Area.DormantMonsters.Values)
+        foreach (var m in player.Area.DormantRoster.Values)
             if (!double.IsNaN(m.ScheduledEmergeAt)) return true;
         foreach (uint id in player.Area.EmergeGround.Lurking)
             if (player.Area.Monsters.TryGetValue(id, out var m) && !double.IsNaN(m.ScheduledEmergeAt)) return true;
@@ -238,7 +238,7 @@ public sealed class MonsterEmerge
         // Track packs triggered this tick so at most one proximity-triggered member per pack rises immediately and the
         // rest of its pack staggers smoothly instead of popping simultaneously on the same tick.
         Dictionary<int, (uint Id, SpawnedMonster Monster, (int X, int Y) At, double Dist2, bool Buried)>? packLeads = null;
-        foreach (var (id, m) in player.Area.DormantMonsters)
+        foreach (var (id, m) in player.Area.DormantRoster)
         {
             if (m.Asleep) continue;
             if (!double.IsNaN(m.ScheduledEmergeAt))
@@ -311,7 +311,7 @@ public sealed class MonsterEmerge
             foreach (uint id in risenLurking) g.Lurking.Remove(id);
         foreach (var (id, m, _, _) in risen)
         {
-            if (player.Area.DormantMonsters.Remove(id))
+            if (player.Area.DormantRoster.Remove(id))
             {
                 player.Area.Monsters[id] = m;
                 if (m.Mods.Effects[Stat.NumberOfWispTypesOnMonster] > 0) MapWisps.Show(player, id, m);
@@ -328,14 +328,14 @@ public sealed class MonsterEmerge
             // No extra idle tail follows the clip; the next AI decision may run once it ends.
             m.BusyUntil = now + seconds;
         }
-        watching = g.Watching = player.Area.DormantMonsters.Count + g.Lurking.Count > 0;
+        watching = g.Watching = player.Area.DormantRoster.Count + g.Lurking.Count > 0;
         return risen;
     }
 
     /// <summary>Whether any monster still waits to rise, and none watches for it (its watcher's connection left).
     /// In the area's frame.</summary>
     public static bool Unwatched(Player player) =>
-        player.Area.EmergeGround is { Watching: false } g && player.Area.DormantMonsters.Count + g.Lurking.Count > 0;
+        player.Area.EmergeGround is { Watching: false } g && player.Area.DormantRoster.Count + g.Lurking.Count > 0;
 
     /// <summary>The watch ended with its connection. In the area's frame.</summary>
     public static void StopWatch(Player player) => player.Area.EmergeGround.Watching = false;

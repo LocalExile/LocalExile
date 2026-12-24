@@ -410,6 +410,6 @@ internal static class HallOfGrandmasters
     }
 
     static bool Defeated(GameArea area, uint id) =>
-        (!area.Monsters.TryGetValue(id, out var monster) && !area.DormantMonsters.TryGetValue(id, out monster))
+        (!area.Monsters.TryGetValue(id, out var monster) && !area.DormantRoster.TryGetValue(id, out monster))
         || monster.Dead || monster.Life == 0;
 }

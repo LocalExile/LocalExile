@@ -392,7 +392,7 @@ public static class ValdoMaps
                 living++;
                 if (m.Rarity >= MonsterRarity.Rare) eliteLeft = true;
             }
-            foreach (var m in player.Area.DormantMonsters.Values)
+            foreach (var m in player.Area.DormantRoster.Values)
             {
                 if (!MonsterLiving(m) || IsValdoMapHazard(m.Variety?.Row)) continue;
                 living++;

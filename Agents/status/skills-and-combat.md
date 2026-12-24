@@ -971,6 +971,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Stasis Prison frees Temporal Rift and the Malevolence roll of Aul's Uprising frees Malevolence, even with Blood Magic.
   Lost Unity grants Herald of the Hive, with its own reservation, per-Herald damage bonus and ailment-driven pulses.
   Lone Messenger applies 100% more Herald hit damage to combat and panel (#2434); Tempest Shield requires a shield;
+  Herald and secondary-damage crit (panel and combat) apply weapon-conditional global crit chance/multiplier (#2469).
   Purity of Elements blocks Scorch/Brittle/Sap; Temporal Rift scopes CDR locally with 20q, 250 ms cast and life sync.
   Docs: [11](../docs/protocol/11-skills.md) §13.
 - Animated equipment, including Self Reflection. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
@@ -1256,6 +1257,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - General's Cry (`generals_cry` + variants) uses `WarcryPowerAt` (1 power per corpse, minimum-10 and monster power
   scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
   debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
+  Autoexertion runs base General's Cry without extra native actions in both modes.
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.

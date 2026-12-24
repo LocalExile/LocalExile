@@ -170,12 +170,12 @@ public sealed partial class DelveModule
 
     // Leaving the wake radius does not defeat a defender.
     static bool DefenderAlive(GameArea area, uint id) =>
-        (area.Monsters.TryGetValue(id, out var monster) || area.DormantMonsters.TryGetValue(id, out monster))
+        (area.Monsters.TryGetValue(id, out var monster) || area.DormantRoster.TryGetValue(id, out monster))
         && monster.OriginallyHostile && !monster.Dead && monster.Life > 0;
 
     static void RetireEncounterMonster(GameArea area, InstanceState instance, uint id)
     {
-        if (area.Monsters.Remove(id, out var monster) || area.DormantMonsters.Remove(id, out monster))
+        if (area.Monsters.Remove(id, out var monster) || area.DormantRoster.Remove(id, out monster))
         {
             monster.Life = 0;
             monster.Dead = true;

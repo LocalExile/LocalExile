@@ -33,7 +33,7 @@ public static partial class MapTorment
             await Restore(player, area);
 
             if (possessions <= 0) return;
-            foreach (var (id, monster) in player.Area.Monsters.Concat(player.Area.DormantMonsters))
+            foreach (var (id, monster) in player.Area.Monsters.Concat(player.Area.DormantRoster))
             {
                 if (monster.Dead || monster.Variety is not { } variety || !resident(variety.Id)
                     || TormentCatalog.Has(monster.Mods, grip: true)) continue;

@@ -39,8 +39,15 @@ public sealed class GameArea(ulong seed) : IHasComponents
     public readonly AreaZones Zones = new(new AreaGrid());
     /// <summary>The area's awake monsters (and the players' minions in it) by object id.</summary>
     public MonsterTable Monsters => field ??= new(this);
-    /// <summary>Created, untargetable monsters waiting to emerge: their bodies exist before they rise into Monsters.</summary>
-    public readonly DormantMonsterTable DormantMonsters = [];
+    /// <summary>Created, untargetable monsters waiting to emerge: their bodies exist before they rise into Monsters.
+    /// The field type is part of the published mod ABI; keep it <see cref="SortedDictionary{TKey, TValue}"/> even
+    /// though the instance is a <see cref="DormantMonsterTable"/>. Legacy writes through this base-typed field bypass
+    /// the subclass methods, so the table detects them when <see cref="DormantMonsterTable.Version"/> is read.</summary>
+    public readonly SortedDictionary<uint, SpawnedMonster> DormantMonsters = new DormantMonsterTable();
+    /// <summary>Revisioned view of <see cref="DormantMonsters"/> for code in this build: writes through it advance
+    /// <see cref="DormantMonsterTable.Version"/> immediately, and the version also observes direct legacy writes, so
+    /// remaining-monster and boss indexes refresh for both.</summary>
+    public DormantMonsterTable DormantRoster => (DormantMonsterTable)DormantMonsters;
     /// <summary>The area's other monsters waiting to emerge, and its emerge watch.</summary>
     public readonly EmergeGround EmergeGround = new();
     /// <summary>The monster types the area's clients were told (S→C 0x20 "Id@level"; a create of the type needs it).</summary>

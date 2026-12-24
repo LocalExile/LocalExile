@@ -172,7 +172,7 @@ public static partial class Game
                     uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
                     if (id != 0)
                     {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
+                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantRoster.TryGetValue(id, out revived))
                             revived.NoRewards = true;
                         await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                     }

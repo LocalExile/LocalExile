@@ -71,7 +71,7 @@ public static class AtlasProgress
         if (!CompletesMap(node, monster)) return false;
         if (area is null) return true;
         if (monster.VarietyId == BossForms.PortLast && BossForms.PortShellRemaining(area)) return false;
-        foreach (var remaining in area.Monsters.Values.Concat(area.DormantMonsters.Values))
+        foreach (var remaining in area.Monsters.Values.Concat(area.DormantRoster.Values))
         {
             if (!remaining.Hostile || remaining.Dead || remaining.Life <= 0) continue;
             if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;
