@@ -48,6 +48,12 @@ public static partial class Game
     public static int MonsterBerserkingStat(SpawnedMonster m, uint stat) =>
         m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey)?.GetValueOrDefault(stat) ?? 0;
 
+    /// <summary>The mods' effects with what Berserking has grown so far in the walk speed and size, for writing them to a
+    /// living monster again.</summary>
+    public static MonsterModEffects WithBerserking(SpawnedMonster m, MonsterModEffects effects) => effects
+        .Plus(Stat.BaseMovementVelocityPlusPct, MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct))
+        .Plus(Stat.BaseActorScalePlusPct, MonsterBerserkingStat(m, Stat.BaseActorScalePlusPct));
+
     // A skill's hit is built from the monster's stats when it is used and takes its temporary stats again when it lands,
     // so the damage is held as the stat that only the landing and damage over time read.
     static uint BerserkingStat(uint stat) => stat == Stat.DamagePlusPct ? MonsterModEffects.FightDamagePlusPct : stat;

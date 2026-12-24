@@ -2192,7 +2192,7 @@ public static partial class Game
         uint maxEs = ComputeMonsterMaxEnergyShield(variety, body.Level, baseLife, newMaxLife, mods.Effects,
             shieldConversion);
         uint initialEs = maxEs > 0 ? InitialMonsterEnergyShield(mods.Effects, maxEs) : 0;
-        double walkSpeed = mods.Effects.MovementSpeed(variety.MovementSpeed)
+        double walkSpeed = WithBerserking(body, mods.Effects).MovementSpeed(variety.MovementSpeed)
             * MonsterSpeedRoll.Factor(body.SpeedRoll) * body.Movement.SpeedFactor;
 
         using (ProjectileMutation(player))
@@ -2244,7 +2244,7 @@ public static partial class Game
             await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
 
         var statUpdates = new List<(uint Key, int Value)>();
-        foreach (var stat in MonsterModClientStats(mods.Effects, newMaxLife, baseLife))
+        foreach (var stat in MonsterModClientStats(mods.Effects, newMaxLife, baseLife, body))
             statUpdates.Add(stat);
         if (maxEs > 0 && !statUpdates.Any(s => s.Key == Stat.MaximumEnergyShield))
             statUpdates.Add((Stat.MaximumEnergyShield, (int)maxEs));

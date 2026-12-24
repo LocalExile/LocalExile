@@ -223,7 +223,7 @@ public static class MapWisps
     {
         int baseLife = Monsters.BaseLife(variety, monster.Level) ?? 100;
         var client = new List<(uint Key, int Value)>();
-        foreach (var stat in MonsterModClientStats(mods.Effects, monster.MaxLife, baseLife)) client.Add(stat);
+        foreach (var stat in MonsterModClientStats(mods.Effects, monster.MaxLife, baseLife, monster)) client.Add(stat);
         if (client.Count == 0) return;
         if (player.Instance?.World.MonsterOrigins.TryGetValue(id, out var origin) == true)
         {
