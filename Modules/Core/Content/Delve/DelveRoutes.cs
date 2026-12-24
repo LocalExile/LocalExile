@@ -129,14 +129,19 @@ public sealed partial class DelveModule
             registered = ServerLevels.DelveTerrain(player.Seed);
             if (registered is null && player.Seed != 1)
             {
-                ServerLevels.PrepareDelve(player.Seed, level, DelveTerrain.InitialWindow(mine));
+                byte fallbackLevel = DelveMine.MonsterLevel(mine.Current.Depth);
+                if (ServerLevels.PrepareDelve(player.Seed, fallbackLevel, DelveTerrain.InitialWindow(mine)) is not null)
+                    level = fallbackLevel;
                 registered = ServerLevels.DelveTerrain(player.Seed);
             }
             if (registered is not null)
                 PlayerOf(player).Use(AreaLayouts.For(InstanceDelve.MineArea, player.Seed));
         }
         if (registered is null || (activePending is not null && !DelveTerrain.ContainsConnectedRoute(registered, activePending.Route)))
+        {
             activePending = null;
+            level = DelveMine.MonsterLevel(mine.Current.Depth);
+        }
         byte[] baseTerrain = registered ?? DelveTerrain.InitialWindow(mine);
         byte[] perAccount = DelveTerrain.ForAccount(baseTerrain, mine, activePending);
         return new(perAccount, [2]) { Level = level };

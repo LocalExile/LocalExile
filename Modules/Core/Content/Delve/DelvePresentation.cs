@@ -30,22 +30,24 @@ public sealed partial class DelveModule
         if (layout.Walkable is not { } walkable || walkable(at.X, at.Y)) return at;
         (int X, int Y)? best = null;
         long bestDist2 = long.MaxValue;
-        void Check(int x, int y)
+        void Check(long x, long y)
         {
-            if (!walkable(x, y)) return;
+            if (x < int.MinValue || x > int.MaxValue || y < int.MinValue || y > int.MaxValue) return;
+            int ix = (int)x, iy = (int)y;
+            if (!walkable(ix, iy)) return;
             long dx = x - at.X, dy = y - at.Y, d2 = dx * dx + dy * dy;
-            if (d2 < bestDist2) { bestDist2 = d2; best = (x, y); }
+            if (d2 < bestDist2) { bestDist2 = d2; best = (ix, iy); }
         }
         for (int r = 1; r <= 20 && (long)r * r < bestDist2; r++)
         {
             for (int d = -r; d <= r; d++)
             {
-                Check(at.X - r, at.Y + d);
-                Check(at.X + r, at.Y + d);
+                Check((long)at.X - r, (long)at.Y + d);
+                Check((long)at.X + r, (long)at.Y + d);
                 if (d > -r && d < r)
                 {
-                    Check(at.X + d, at.Y - r);
-                    Check(at.X + d, at.Y + r);
+                    Check((long)at.X + d, (long)at.Y - r);
+                    Check((long)at.X + d, (long)at.Y + r);
                 }
             }
         }
@@ -60,13 +62,15 @@ public sealed partial class DelveModule
         var area = real.Area;
         var instance = real.Instance;
         await RemoveStartBoundaryCore(player, state, immediate: true);
-        if (real.Closed || real.LeavingArea || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
+        if (real.Closed || real.LeavingArea || real.PendingTransfer is not null
+            || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
             || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen) return;
         uint id = WorldOf(player).NewObjectId();
         if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
             $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler")) return;
-        if (real.Closed || real.LeavingArea || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
+        if (real.Closed || real.LeavingArea || real.PendingTransfer is not null
+            || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
             || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen || state.StartTrigger != 0)
         {
             if (!real.Closed && !real.LeavingArea && ReferenceEquals(real.Area, area) && ReferenceEquals(real.Instance, instance))

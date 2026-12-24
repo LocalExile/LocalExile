@@ -187,7 +187,7 @@ public sealed partial class DelveModule : IModule
         {
             try
             {
-                if (SynchronizationContext.Current is not AreaFrames.FrameContext
+                if (!player.Area.Owned
                     || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
                     || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
                     || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
@@ -235,7 +235,7 @@ public sealed partial class DelveModule : IModule
                     return sc.Seed;
                 return ServerLevels.PrepareOrReuseDelve(1, level, DelveTerrain.InitialWindow(mine)) ? 1u : 0u;
             });
-            if (!module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+            if (!player.Area.Owned || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
                 || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
                 || !ReferenceEquals(player.Area, entryArea) || !ReferenceEquals(player.Instance, entryInstance)) return;
             if (seed == 0)

@@ -113,6 +113,11 @@ public sealed partial class DelveModule
         var mine = Mine(module, player);
         if (mine.Pending is not { } plan || !_attempts.TryGetValue(plan.Id, out var attempt) || attempt.Seed != PlayerOf(player).Seed) return;
         if (attempt.Owner != CharacterName(PlayerOf(player))) return;
+        if (ServerLevels.DelveTerrain(PlayerOf(player).Seed) is not { } loaded || !DelveTerrain.ContainsConnectedRoute(loaded, plan.Route))
+        {
+            await AbortTrip(module, player, attempt, "loaded terrain does not contain pending route");
+            return;
+        }
         attempt.Player = player;
         try { await StartTrip(module, player, attempt); }
         catch { await AbortTrip(module, player, attempt, "route could not start"); throw; }
@@ -129,16 +134,20 @@ public sealed partial class DelveModule
         {
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
-            if (module.Lifetime.IsActive && !player.Closed && !player.LeavingArea)
+            if (module.Lifetime.IsActive && player.Frames.Running && !player.Closed && !player.LeavingArea
+                && player.PendingTransfer is null && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded)
             {
                 var currentMine = Mine(module, modPlayer);
                 var initial = DelveTerrain.InitialWindow(currentMine);
                 byte fallbackLevel = DelveMine.MonsterLevel(currentMine.Current.Depth);
                 var area = player.Area;
                 var instance = player.Instance;
+                int action = player.ActionCount;
                 bool ready = await Task.Run(() => ServerLevels.PrepareOrReuseDelve(1, fallbackLevel, initial));
-                if (!module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
-                    || player.PendingTransfer is not null || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
+                if (!player.Area.Owned || !module.Lifetime.IsActive || !player.Frames.Running || player.Closed || player.LeavingArea
+                    || player.PendingTransfer is not null || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                    || state.Journey is not null || player.ActionCount != action
+                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
                     return;
                 if (!ready)
                 {
