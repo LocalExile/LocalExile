@@ -331,7 +331,8 @@ the two gems/card directly (`ItemDrops.KingInMists`). Corpse items and the altar
   damage can interrupt the cast; the controller still checks the fetish, but it cannot be destroyed before the
   vulnerability window. A completed ritual spawns that fetish's hazard actors (rats or toads); its `active` state (RitualPillarTrio: the
   activation pulse and `effigybeam.ao`) is not sent yet. The ritual also advances the central shrine's
-  `active_pillars` (not checked live). Neither `.ot` touches a channel, so the old "same crash path" note no longer
+  `active_pillars` (live 2026-12-24, `Game_KING_BASIC=0`: three rituals sent 1, 2, 3, the shrine drew purple, the
+  client did not crash). Neither `.ot` touches a channel, so the old "same crash path" note no longer
   holds. It does not send a raw
   `0x1ab` hazard action to the fetish: `RitualPillar.act` does not carry the `SpellAreaOfEffect` animation in its
   default stance. The fetishes are hostile, stationary and destructible; breaking one gives no experience or loot and

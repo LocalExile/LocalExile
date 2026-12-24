@@ -580,7 +580,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   immune through the whole ritual animation and becomes attackable at `call_end_01`; the King is immune throughout;
   live 2026-11-07: three rituals, no crash), then returns to the centre (Portent Vapors stacks), summons Plagued Rats
   and an effigy. The fetish StateMachine `active` state is not sent yet; the central `RitualPillar2` shrine's
-  `active_pillars` rises with each completed ritual (with `Game_KING_BASIC=0`; not checked live).
+  `active_pillars` rises with each completed ritual (with `Game_KING_BASIC=0`; live 2026-12-24: 1, 2, 3).
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
   Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
