@@ -46,8 +46,13 @@ public static partial class Game
         return new(item with { Identified = false, ItemLevel = (byte)Math.Clamp(level + 2, 80, 100) }, type);
     }
 
-    static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
-        (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
+    static int SpeciesFlaskChargesPct(Player player, SpawnedMonster monster) => monster.Variety is { } variety
+        ? FlaskCharges.SpeciesKillIncrease(variety.ActiveSpeciesModsOrEmpty, ItemsFor(player).Mods) : 0;
+
+    // A variety whose own row gives more charges gives them without experience or items too (KaomArcherEmerge has
+    // both MonsterNoDropsOrExperience and +200; "no flask charges" is a stat of its own).
+    static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster, int speciesPct) =>
+        (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety || speciesPct > 0)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
     // A kill with none of these effects costs the same single stat read as Adrenaline alone.

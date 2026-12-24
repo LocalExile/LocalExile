@@ -117,6 +117,7 @@ public sealed class PlayerMinions
     {
         public int KillChargesPct { get; init; }
         public int KillGainIncrease { get; init; }
+        public int SpeciesPct { get; init; }
     }
     public readonly List<Output> OutputQueue = [];
     public readonly List<FlaskReward> FlaskRewards = [];

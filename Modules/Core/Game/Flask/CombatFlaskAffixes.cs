@@ -59,12 +59,12 @@ public static partial class Game
     /// <see cref="Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique"/> and
     /// <see cref="Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills"/>.</summary>
     public static double ScaledKillFlaskCharges(Player player, MonsterRarity rarity, int grantedPct,
-        IReadOnlyDictionary<uint, int>? playerStats = null)
+        IReadOnlyDictionary<uint, int>? playerStats = null, int speciesPct = 0)
     {
         if (FlaskCharges.FullShortcut) return int.MaxValue;
         var stats = playerStats ?? PlayerStatValues(player);
         long finalPct = Math.Max(0, 100L + stats.GetValueOrDefault(Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique));
-        return FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct) * (finalPct / 100d)
+        return FlaskCharges.KillCharges(rarity, ItemsFor(player).Mods, grantedPct, speciesPct) * (finalPct / 100d)
             * KillFlaskChargesMoreMultiplier(stats);
     }
 }

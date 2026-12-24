@@ -42,12 +42,28 @@ public static class FlaskCharges
     static readonly string[] s_flaskMaxChargesInputs = ["base_max", "local_extra"];
     static readonly string[] s_flaskChargesPerUseInputs = ["base_used", "local_used", "character_used"];
 
-    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct)
+    /// <param name="speciesPct">The monster variety's own <see cref="SpeciesKillIncrease"/>: the same stat as the
+    /// rarity mod's, so the two add.</param>
+    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct, int speciesPct = 0)
     {
-        int rarityIncrease = rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods);
-        double code = KillBase * (100 + rarityIncrease) / 100.0 * Math.Max(0, 100.0 + grantedPct) / 100.0;
+        int rarityIncrease = (rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods)) + speciesPct;
+        double code = KillBase * Math.Max(0, 100 + rarityIncrease) / 100.0 * Math.Max(0, 100.0 + grantedPct) / 100.0;
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("flask_kill_charges", code, s_flaskKillChargesInputs, [KillBase, rarityIncrease, grantedPct]);
+    }
+
+    /// <summary>A variety's own monster_slain_flask_charges_granted_+% from its Mods.dat rows (KaomArcherEmerge +200,
+    /// the Elder guardians' minions +100 to -700).</summary>
+    public static int SpeciesKillIncrease(IReadOnlyList<int> rows, ModCatalog mods)
+    {
+        int pct = 0;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (mods.Row(rows[i]) is not { } mod) continue;
+            for (int s = 0; s < mod.Stats.Count; s++)
+                if (mod.Stats[s].Id == Stat.MonsterSlainFlaskChargesGrantedPlusPct) pct += mod.Stats[s].Min;
+        }
+        return pct;
     }
 
     static int RarityIncrease(MonsterRarity rarity, ModCatalog mods) =>
