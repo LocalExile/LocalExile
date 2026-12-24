@@ -436,6 +436,8 @@ public static class BrineKing
             bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= radius * 2;
             lock (bound)
             {
+                // A leave that ran DropViewer since the caller's snapshot must not be added back.
+                if (player.Closed || player.LeavingArea) return;
                 if (near) barHidden.Remove(player); else barHidden.Add(player);
             }
         }
@@ -446,8 +448,15 @@ public static class BrineKing
         {
             if (boss.States is not { } states || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx }) return;
             boss.States = states = states.Set("boss_life_bar", 1).Set("aggro", 1);
-            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p)).ToArray())
+            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea).ToArray())
             {
+                if (!Awake(p))
+                {
+                    // Its client keeps the bar off (the asleep actor, or the hidden create it gets on waking), and Bind
+                    // sends nothing to a viewer already bound: SyncBar shows the bar once the player is near again.
+                    lock (bound) if (!p.Closed && !p.LeavingArea) barHidden.Add(p);
+                    continue;
+                }
                 MarkBar(p);
                 await Private(p, () => SendWorldRecord(p, id, InstanceEntities.StateMachineUpdate(id, (byte)smIdx, ViewStates(p, states)),
                     $"0x02bc monster 0x{id:x} ({boss.Label}) StateMachine: boss_life_bar 1, aggro 1 for {p.Character.Name}"));
