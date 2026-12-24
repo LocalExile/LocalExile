@@ -49,14 +49,9 @@ internal static class DeepwaterLoot
     /// (the wiki). One Ducat (G: how many is not sourced).</summary>
     const string EldritchAltarType = Objects + "EldritchRoom/EldritchAltar";
     const string IzaroChestFallback = "Metadata/Chests/Labyrinth/Izaro/IzaroChest1";
-    /// <summary>Room props the server must create (BaseEvents server_only) and nothing uses: Hazardous Depths' barnacle
-    /// clusters (BarnacleTrapPlacementController: <c>TriggerBracket( set_animated, this.RandomAO )</c> over
-    /// GiantBarnaclesBlocking01-04 and a random yaw) and Lost Shipment's crate (LostShipmentProxy,
-    /// arms_supply_crate_v04_01.ao). The traps the barnacle and sea-mine controllers stand for are Actor objects with a
-    /// skill (DeepwaterBarnacleTrap's GSBarnacleTrapChomp), which this module does not write.</summary>
-    const string BarnacleController = Objects + "BarnacleTrapPlacementController", LostShipment = Objects + "LostShipmentProxy";
-    const int BarnacleModels = 4;
-    static readonly uint RandomAOVariable = QuestObject.VariableHash("RandomAO");
+    /// <summary>A room prop the server must create (BaseEvents server_only) and nothing uses: Lost Shipment's crate
+    /// (LostShipmentProxy, client-side art). Placed as a plain object.</summary>
+    const string LostShipment = Objects + "LostShipmentProxy";
     const string OfferingToTheGoddessId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
     const string LeagueMonsters = "Metadata/Monsters/DeepwaterLeague/";
     const string BottleItem = "Metadata/Items/Deepwater/DeepwaterBottledItem";
@@ -331,11 +326,13 @@ internal static class DeepwaterLoot
             else if (Scattered.FirstOrDefault(s => s.Type == o.Type) is { Type: not null } s && (!s.VoyageOnly || run.Voyage)) kind = s.Kind;
             // An anchor spawn point holds its chest (G: every one of the room's anchors does).
             else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
-            else if (o.Type is BarnacleController or LostShipment) kind = Kind.Prop;
+            else if (o.Type == LostShipment) kind = Kind.Prop;
+            // Its trap (DeepwaterTraps) stands there.
+            else if (o.Type is DeepwaterTraps.MineController or DeepwaterTraps.BarnacleController) { taken.Add((o.X, o.Y)); continue; }
             else continue;
             if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
             things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
-                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : type == BarnacleController ? poses.Next(BarnacleModels) : 0, Id = player.TakeObjectId() });
+                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : 0, Id = player.TakeObjectId() });
             taken.Add((o.X, o.Y));
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
@@ -469,6 +466,7 @@ internal static class DeepwaterLoot
             + (strongboxes.Count > 0 ? $", {strongboxes.Count} strongboxes" : "")
             + (monoliths.Count > 0 ? $", {monoliths.Count} monoliths" : "")
             + "; " + string.Join("; ", notes));
+        DeepwaterTraps.Plan(player, run);
         DeepwaterSpawners.Plan(player, run, log);
         return (strongboxes, monoliths);
     }
@@ -575,8 +573,6 @@ internal static class DeepwaterLoot
         if (thing.Kind == Kind.Altar) obj = DeepwaterAltars.Describe(obj, thing.Type, hardMode);
         if (IsCorpse(thing.Type))
             obj = obj with { IntVariables = new Dictionary<uint, int> { [DeepwaterConstants.RandomNumberVariable] = thing.Pose } };
-        else if (thing.Type == BarnacleController)
-            obj = obj with { IntVariables = new Dictionary<uint, int> { [RandomAOVariable] = thing.Pose } };
         return obj.Blob();
     }
 
@@ -610,6 +606,7 @@ internal static class DeepwaterLoot
             // idle orb, untargetable); orb_finish played when it was used.
             if (!(thing.Done && thing.Kind == Kind.GoldenLantern)) await Create(player, thing, thing.Id);
         await DeepwaterSpawners.Show(player, run);
+        await DeepwaterTraps.Show(player, run);
         await SendGauge(player, run);
         GoldenBuffs.Remove(player);
         if (stacks > 0) await SendGoldenBuff(player, stacks);

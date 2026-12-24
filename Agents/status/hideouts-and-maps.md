@@ -815,6 +815,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   entry capsule, the Bathysphere's staged descent, extraction to the deck's CollectionChest, Dredge) are in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
+  Hazardous Depths' sea mines explode and its barnacles bite a player within the hit's radius (G: not checked live).
   In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
   Blessings of the Deep from the five Offerings and the Altar of the Deep
   ([league encounters](../docs/game/league-encounters.md)).

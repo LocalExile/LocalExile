@@ -144,6 +144,8 @@ internal sealed class DeepwaterRun
     /// <summary>The run's Dead Man's Sulphur nodes, chests and interactables (DeepwaterLoot), the Sulphur its lanterns
     /// collected and the most it can collect, and each character's Golden Lantern stacks.</summary>
     public readonly List<DeepwaterLoot.Thing> Things = [];
+    /// <summary>The rooms' traps (DeepwaterTraps).</summary>
+    public readonly List<DeepwaterTraps.Trap> Traps = [];
     public int Sulphur { get; set; }
     public int SulphurCap { get; set; }
     public readonly Dictionary<string, int> GoldenLanterns = new(StringComparer.OrdinalIgnoreCase);

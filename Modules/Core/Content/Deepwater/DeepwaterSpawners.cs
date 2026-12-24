@@ -117,7 +117,7 @@ internal static class DeepwaterSpawners
 
     /// <summary>The run's spawner objects (once, at the run's start): per cell with packs, one at
     /// <c>deepwater_seabed_spawner_chance</c> percent (G 35), its type uniform over those the server can write (G), on
-    /// walkable ground 15 cells from the run's other objects (G).</summary>
+    /// walkable ground 15 cells from the run's other objects and traps (G).</summary>
     public static void Plan(Player player, DeepwaterRun run, Action<string> log)
     {
         var state = Runs.GetValue(run, _ => new());
@@ -128,7 +128,7 @@ internal static class DeepwaterSpawners
         var random = new Random(AreaPopulation.PopulationSeed(layout.Hash, player.Seed) ^ 0x44575350);
         var start = run.Board.Cells[0].Point("bathysphere") ?? run.Board.Cells[0].Point("default") ?? (layout.SpawnX, layout.SpawnY);
         List<(int X, int Y)> taken;
-        lock (run.Gate) taken = [.. run.Things.Select(t => (t.X, t.Y))];
+        lock (run.Gate) taken = [.. run.Things.Select(t => (t.X, t.Y)), .. run.Traps.Select(t => (t.X, t.Y))];
         var placed = new List<string>();
         foreach (var cell in run.Board.Cells)
         {

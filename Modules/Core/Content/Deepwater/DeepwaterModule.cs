@@ -338,6 +338,7 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterExtraction.Tick(module, player, run, failRun);
             await DeepwaterVelka.Tick(module, player, run);
             await DeepwaterSpawners.Tick(module, player, run);
+            await DeepwaterTraps.Tick(module, player, run);
             await TickAutoLantern(module, player, run);
         }));
         // Flag loot before inventory insertion so it cannot merge into a secured stack.
