@@ -1075,7 +1075,8 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   their cable. Trails belong to the current visit, not the durable checkpoint graph.
   The native `DelveRobotTrigger` uses `circles_of_virtue/aoe_circle.ao` at scale 43.
   On new-instance trips it sits about 30 cells ahead along the rail and triggers when the player steps within 10 cells
-  (inside the 30-cell light radius); in-place trips start immediately without spawning a trigger.
+  (inside the 30-cell `delve_immunity` aura, `DelveDarkness.BaseLightRadius`; native `DelveLight.light_radius` is 60);
+  in-place trips start immediately without spawning a trigger.
   The old 3.29.3c crash at `0x141df0e19` happened before `Awake = true` was set on the trigger object.
   `DelveWaypointObject_paua.ao` plays `Audio/Sound Effects/Skills/DelveLeague/RobotCart/End` at time zero
   of `Waypoint_rig` clip 0 (`activate`, 966 ms); the ordinary waypoint AO has no completion sound.

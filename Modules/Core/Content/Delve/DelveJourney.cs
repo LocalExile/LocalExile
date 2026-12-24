@@ -23,16 +23,17 @@ sealed class DelveJourney
     public int Charged { get; private set; }
     public int Depth { get; }
     // Retail 3.30 captures place DelveRobotTrigger ~30 cells ahead along the rail and start once the player steps
-    // within ~10 cells of it (well inside the Crawler's 30-cell light radius).
+    // within ~10 cells of it (inside DelveDarkness.BaseLightRadius = 30; native DelveLight.light_radius is 60).
     public const double TriggerOffsetAlongRail = 30.0;
     public const double TriggerEnterRadius = 10.0;
     public double TriggerAlong { get; }
+    public double EffectiveTriggerEnterRadius { get; }
     public (int X, int Y) TriggerAt { get; }
     public bool Started { get; private set; }
     public bool TryStart((int X, int Y) player)
     {
         if (Started) return true;
-        if (DelveRailRoute.Distance(TriggerAt, player) <= TriggerEnterRadius)
+        if (DelveRailRoute.Distance(TriggerAt, player) <= EffectiveTriggerEnterRadius)
             return Started = true;
         var projected = Project(player);
         if (projected.Along >= TriggerAlong && projected.Away <= 30)
@@ -128,7 +129,8 @@ sealed class DelveJourney
         }
         return Math.Max(0, next - Travelled);
     }
-    public DelveJourney(IReadOnlyList<(int X, int Y)> route, int cost, int depth = 2, bool started = false)
+    public DelveJourney(IReadOnlyList<(int X, int Y)> route, int cost, int depth = 2, bool started = false,
+        Func<(int X, int Y), (int X, int Y)>? validateTrigger = null)
     {
         if (route.Count < 2 || cost < 0 || cost > ushort.MaxValue) throw new ArgumentException("Invalid Delve journey");
         if (depth < 1) throw new ArgumentOutOfRangeException(nameof(depth));
@@ -136,7 +138,9 @@ sealed class DelveJourney
         for (int i = 1; i < points.Length; i++) distances[i] = distances[i - 1] + DelveRailRoute.Distance(points[i - 1], points[i]);
         if (Length <= 0) throw new ArgumentException("Empty Delve journey");
         TriggerAlong = Math.Min(TriggerOffsetAlongRail, Length * 0.5);
-        TriggerAt = At(TriggerAlong).At;
+        EffectiveTriggerEnterRadius = Math.Min(TriggerEnterRadius, Math.Max(1.0, TriggerAlong * 0.5));
+        var rawTrigger = At(TriggerAlong).At;
+        TriggerAt = validateTrigger is not null ? validateTrigger(rawTrigger) : rawTrigger;
         Started = started;
     }
 

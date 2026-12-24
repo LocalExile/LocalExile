@@ -141,7 +141,7 @@ public sealed partial class DelveModule
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
         var depthScale = DelveMine.Scaling(depth);
         byte level = depthScale.Level;
-        var trip = new DelveJourney(rail.Points, cost, depth, started: inPlace);
+        var trip = new DelveJourney(rail.Points, cost, depth, started: inPlace, validateTrigger: player.Layout.Validated);
         if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
         if (!attempt.RouteConfirmed)
@@ -153,10 +153,12 @@ public sealed partial class DelveModule
         if (!ClientHasQuestFlag(player, DelveInProgressFlag))
             await SetQuestFlags(player, [DelveInProgressFlag]);
         await ResetScene(module, modPlayer, state, forceStart: true, skipTeleportIfNear: true);
+        if (!module.Lifetime.IsActive || attempt.Cancelled || player.LeavingArea || player.Closed
+            || player.PlayerLife == 0 || !ReferenceEquals(state.Journey, trip)) return;
         if (inPlace)
             await RemoveStartBoundary(modPlayer, state, immediate: true);
         else
-            await ShowStartBoundary(modPlayer, state, player.Layout.Near(trip.TriggerAt));
+            await ShowStartBoundary(modPlayer, state, trip.TriggerAt);
         // Moving blockers are removed before departure. The authored Crawler type itself is nonblocking.
         foreach (uint blocker in state.Blockers)
         {
@@ -170,7 +172,7 @@ public sealed partial class DelveModule
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, start.X, start.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), "Place Crawler at rail start");
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.Heading(0), locked: false), null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}, inPlace={inPlace}");
-        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail, attempt, immediateStart: inPlace);
+        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail, attempt);
     }
 
     // Leaving the wake radius does not defeat a defender.
@@ -212,7 +214,7 @@ public sealed partial class DelveModule
     }
 
     async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip,
-        DelveMine.DepthScale depthScale, DelveRailRoute rail, Attempt attempt, bool immediateStart = false)
+        DelveMine.DepthScale depthScale, DelveRailRoute rail, Attempt attempt)
     {
         byte level = depthScale.Level;
         var player = PlayerOf(modPlayer);
@@ -239,6 +241,7 @@ public sealed partial class DelveModule
                 .Where(p => p.Entries.Any(e => Monsters.Find(e.Variety.ToString()) is { Supported: true })).ToArray();
         double previous = AreaTime(player);
         bool moving = false;
+        bool startedImmediately = trip.Started;
         bool departureAnnounced = false;
         double nextLamp = 30;
         double lastLampAt = -1;
@@ -285,11 +288,13 @@ public sealed partial class DelveModule
                     departureAnnounced = true;
                     await modPlayer.Send(InstanceDelve.TripSulphiteCost((uint)trip.Cost),
                         $"0x022d Delve trip sulphite cost: {trip.Cost}");
-                    module.Log(immediateStart
+                    if (!valid() || player.PlayerLife == 0) return;
+                    module.Log(startedImmediately
                         ? "Delve trip started immediately (in-place route)"
                         : $"Delve trip started: player entered DelveRobotTrigger near {trip.TriggerAt}");
                     if (!ClientHasQuestFlag(player, DelveInProgressFlag))
                         await SetQuestFlags(player, [DelveInProgressFlag]);
+                    if (!valid() || player.PlayerLife == 0) return;
                 }
                 double step = trip.EscortStep(position, seconds, moving);
                 bool advance = step > .001;

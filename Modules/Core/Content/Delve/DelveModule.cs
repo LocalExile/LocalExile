@@ -144,8 +144,7 @@ public sealed partial class DelveModule : IModule
         public double DarknessClock, DarknessCarry;
         public DelveRailRoute? Rail;
         public bool RailUnavailable;
-        public int LocalTeleportInFlight;
-        public int RouteRequestInFlight;
+        public int TravelInFlight;
         /// <summary>What the next Delve chart (S→C 0x240) carries; /delve_chart sets it (one cell at 0, 0 by default).</summary>
         public (uint A, ushort B, List<InstanceDelve.Cell> Cells)? ChartProbe;
     }
@@ -177,29 +176,39 @@ public sealed partial class DelveModule : IModule
 
     const string GeneratorWindowOwner = "delve-generator";
 
+    static void ScheduleDelveTravel(IModuleContext module, Player player, State state, string label, Func<Task> work)
+    {
+        if (Interlocked.CompareExchange(ref state.TravelInFlight, 1, 0) != 0) return;
+        var area = player.Area;
+        var instance = player.Instance;
+        async Task Run()
+        {
+            try
+            {
+                if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                    || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
+                if (!player.Frames.Running && SynchronizationContext.Current is not AreaFrames.FrameContext) return;
+                await work();
+            }
+            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
+            catch (Exception ex) { module.Log($"Delve {label} failed: {ex.Message}"); }
+            finally { Volatile.Write(ref state.TravelInFlight, 0); }
+        }
+        if (player.Frames.Running) _ = AreaFrames.Start(Run);
+        else _ = Run();
+    }
+
     async Task VisitMineEncampment(IModuleContext module, Player player, string why)
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
         var modPlayer = PlayerOf(player);
-        var state = StateFor(modPlayer);
         if (player.Layout.Hash == InstanceDelve.MineArea)
         {
-            if (Interlocked.CompareExchange(ref state.LocalTeleportInFlight, 1, 0) != 0) return;
-            var area = player.Area;
-            var instance = player.Instance;
-            _ = AreaFrames.Start(async () =>
-            {
-                try
-                {
-                    if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PendingTransfer is not null
-                        || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
-                        || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
-                    await LocalDelveTeleport(module, player, DelveHubArrival(player), why, actionToken: null, freezeActions: true);
-                }
-                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
-                finally { Volatile.Write(ref state.LocalTeleportInFlight, 0); }
-            });
+            var state = StateFor(modPlayer);
+            ScheduleDelveTravel(module, player, state, "hub return",
+                () => LocalDelveTeleport(module, player, DelveHubArrival(player), why, actionToken: null, freezeActions: true));
             return;
         }
         if (!player.Character.LeagueQuestFlags.Contains(Quests.League.NikoHaveMinedSulphite))
@@ -208,39 +217,47 @@ public sealed partial class DelveModule : IModule
             return;
         }
         if (player.Layout.Hash == Hub) return;
-        // Delve_Main is the only mine area now: Hub is its sub-area 1. Prepare and validate the terrain window before
-        // the transfer ticket so the Gateway builds the hub waypoint layout and never sends invalid Delve terrain.
-        var mine = Mine(module, modPlayer);
-        byte level = MineLevel(module, modPlayer);
-        uint seed = 0;
-        if (mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene
-            && EnsureDelveReady(scene.SceneSeed, level, saved))
+        // Delve_Main is the only mine area now: Hub is its sub-area 1. Prepare and validate the terrain window off
+        // OnClientMessages so cold level generation never stalls incoming ticks or keepalives.
+        var transferState = StateFor(modPlayer);
+        ScheduleDelveTravel(module, player, transferState, "encampment entry", async () =>
         {
-            seed = scene.SceneSeed;
-        }
-        if (seed == 0)
-        {
-            seed = 1;
-            if (!EnsureDelveReady(seed, level, DelveTerrain.InitialWindow(mine)))
+            var mine = Mine(module, modPlayer);
+            byte level = MineLevel(module, modPlayer);
+            uint seed = 0;
+            if (mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene
+                && EnsureDelveReady(scene.SceneSeed, level, saved))
+                seed = scene.SceneSeed;
+            if (seed == 0)
             {
-                await modPlayer.Tell("The Mine Encampment could not be prepared right now.");
-                return;
+                seed = 1;
+                if (!EnsureDelveReady(seed, level, DelveTerrain.InitialWindow(mine)))
+                {
+                    await modPlayer.Tell("The Mine Encampment could not be prepared right now.");
+                    return;
+                }
             }
-        }
-        RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
-        await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, true, AtWaypoint: true)
-            { Seed = seed, TransitionType = InstanceTransfer.TransitionWaypoint }, why);
+            if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
+            RememberReturnArea(player, player.Layout.Hash, player.InstanceNumber);
+            await ChangeArea(player, new PendingTransfer(InstanceDelve.MineArea, 0, true, AtWaypoint: true)
+                { Seed = seed, TransitionType = InstanceTransfer.TransitionWaypoint }, why);
+        });
     }
 
     static bool EnsureDelveReady(uint seed, byte level, byte[] terrain)
     {
-        byte[] normalized = DelveTerrain.NormalizeFeatureFlags(terrain);
         if (ServerLevels.DelveTerrain(seed) is not null)
         {
             if (ServerLevels.For("Delve_Main", seed) is not null) return true;
+            bool inUse = Program.InGame.Keys.Any(p => !p.Closed && p.Layout.Id == MineId && p.Seed == seed)
+                || Program.Instances.Snapshot().Any(i => i.World.Frames.Area is { } a && a.Seed == seed);
+            if (inUse) return false;
             ServerLevels.ForgetDelve(seed);
         }
-        return ServerLevels.PrepareDelve(seed, level, normalized) is not null;
+        byte[] normalized = DelveTerrain.NormalizeFeatureFlags(terrain);
+        if (ServerLevels.PrepareDelve(seed, level, normalized) is not null) return true;
+        return ServerLevels.DelveTerrain(seed) is not null && ServerLevels.For("Delve_Main", seed) is not null;
     }
 
     /// <summary>The account's Delve mine, parsed without the route cleanup side effects.</summary>
@@ -670,11 +687,16 @@ public sealed partial class DelveModule : IModule
                     || model.Contains("delvemine_areatransition", StringComparison.OrdinalIgnoreCase)))
             {
                 if (await world.WalkUpTo(gate.GridX, gate.GridY, ObjectReach, at) && Current(player)
-                    && player.PlayerLife > 0 && player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate)))
+                    && player.PlayerLife > 0 && player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate))
+                    && Interlocked.CompareExchange(ref state.TravelInFlight, 1, 0) == 0)
                 {
-                    int action = player.ActionCount;
-                    var target = global::Game.GateArrival(player.Layout, gate);
-                    await LocalDelveTeleport(module, player, target, model, action);
+                    try
+                    {
+                        int action = player.ActionCount;
+                        var target = global::Game.GateArrival(player.Layout, gate);
+                        await LocalDelveTeleport(module, player, target, model, action);
+                    }
+                    finally { Volatile.Write(ref state.TravelInFlight, 0); }
                 }
                 return true;
             }
@@ -782,23 +804,12 @@ public sealed partial class DelveModule : IModule
         {
             if (InstanceDelve.RouteLength(bytes) != bytes.Length) return Task.FromResult(false);
             var route = InstanceDelve.ReadRoute(bytes);
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return Task.FromResult(true);
+            if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
+                || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded
+                || player.Layout.Hash is not (Hub or InstanceDelve.MineArea)) return Task.FromResult(true);
             var modPlayer = PlayerOf(player);
             var state = StateFor(modPlayer);
-            if (Interlocked.CompareExchange(ref state.RouteRequestInFlight, 1, 0) != 0) return Task.FromResult(true);
-            var area = player.Area;
-            var instance = player.Instance;
-            _ = AreaFrames.Start(async () =>
-            {
-                try
-                {
-                    if (!module.Lifetime.IsActive || player.Closed || player.LeavingArea || player.PlayerLife == 0
-                        || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)) return;
-                    await RequestTrip(module, modPlayer, route);
-                }
-                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
-                finally { Volatile.Write(ref state.RouteRequestInFlight, 0); }
-            });
+            ScheduleDelveTravel(module, player, state, "route request", () => RequestTrip(module, modPlayer, route));
             return Task.FromResult(true);
         });
         foreach (ushort id in new[] { InstanceDelve.UpgradesRequestId, InstanceDelve.UpgradeId, InstanceDelve.PurchaseId })
@@ -999,10 +1010,11 @@ public sealed partial class DelveModule : IModule
         if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         bool savedDestination = mine && PlayerOf(player).Instance.HasState(DestinationFlag(player));
-        var pending = mine ? Mine(module, player).Pending : null;
-        if (mine && !savedDestination && pending is null
+        DelveMine? currentMine = mine ? Mine(module, player) : null;
+        var pending = currentMine?.Pending;
+        if (mine && !savedDestination && pending is null && currentMine is not null
             && ServerLevels.DelveTerrain(owner.Seed) is { } loadedTerrain
-            && DelveTerrain.CellOrigin(loadedTerrain, MineOf(player).Current) is { } currentOrigin)
+            && DelveTerrain.CellOrigin(loadedTerrain, currentMine.Current) is { } currentOrigin)
         {
             var end = rails!.Points[^1];
             if (end.X >= currentOrigin.X && end.X < currentOrigin.X + 575
@@ -1011,7 +1023,8 @@ public sealed partial class DelveModule : IModule
         }
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
         await ResetPresentation(player, state);
-        float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
+        DelveJourney? preview = mine ? new DelveJourney(rails!.Points, 0, validateTrigger: owner.Layout.Validated) : null;
+        float rotation = preview is not null ? preview.Heading(savedDestination ? preview.Length : 0) : CrawlerRotation;
         await CreateCrawlerBody(module, player, state, x, y, rotation, robot: mine);
         if (state.Crawler == 0 || !module.Lifetime.IsActive) return;
         if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
@@ -1019,8 +1032,8 @@ public sealed partial class DelveModule : IModule
         // Mine nodes replace the old DelveMapViewer checkpoint pads: DelveNodeNoEncounter at the entrance,
         // DelveNode (with its StateMachine) at the destination; SpawnMineNodes creates them once.
         // Recreate the waiting trigger only while a route is pending (after Niko's first mine encounter).
-        if (mine && pending is not null && !savedDestination)
-            await ShowStartBoundary(player, state, owner.Layout.Near(new DelveJourney(rails!.Points, 0).TriggerAt));
+        if (mine && pending is not null && !savedDestination && preview is not null)
+            await ShowStartBoundary(player, state, preview.TriggerAt);
     }
 
     static Task RemoveSceneObject(IPlayer modPlayer, uint id) => RemoveSceneObject(modPlayer, id, null);

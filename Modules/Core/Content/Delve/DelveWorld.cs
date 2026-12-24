@@ -179,19 +179,22 @@ public sealed partial class DelveModule
     {
         var area = player.Area;
         var instance = player.Instance;
-        if (actionToken is null) Interlocked.Increment(ref player.ActionCount);
+        int expectedAction = actionToken ?? Interlocked.Increment(ref player.ActionCount);
         bool StillValid() => module.Lifetime.IsActive && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
-            && player.PlayerLife > 0 && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
-            && (actionToken is null || player.ActionCount == actionToken.Value);
+            && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && player.ActionCount == expectedAction;
         if (!StillValid()) return;
         bool froze = false;
-        if (freezeActions)
-        {
-            await PlayerOf(player).Send(InstanceProtocol.FreezeActions(true), $"0x00bb freeze actions for {why}");
-            froze = true;
-        }
         try
         {
+            while (StillValid() && player.Paused) await AreaDelay(player, 0.016, module.Lifetime.Stopping);
+            if (!StillValid()) return;
+            if (freezeActions)
+            {
+                froze = true;
+                await PlayerOf(player).Send(InstanceProtocol.FreezeActions(true), $"0x00bb freeze actions for {why}");
+            }
             await PlayerOf(player).Send(InstanceProtocol.FadeMove(player.Id, to.X, to.Y, 0.2f),
                 $"0x00cb Delve local fade through {why} to ({to.X}, {to.Y}) fade 0.2f");
             double until = AreaTime(player) + 0.2;
@@ -209,9 +212,11 @@ public sealed partial class DelveModule
                 $"0x01b7 Delve local teleport through {why} to ({to.X}, {to.Y})", still: StillValid))
                 await GameEvents.RunLocalGateUsed(player);
         }
+        catch (OperationCanceledException) when (module.Lifetime.Stopping.IsCancellationRequested) { }
         finally
         {
-            if (froze && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance))
+            if (froze && !player.Closed && !player.LeavingArea
+                && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance))
                 try { await PlayerOf(player).Send(InstanceProtocol.FreezeActions(false), $"0x00bb unfreeze actions after {why}"); }
                 catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
         }

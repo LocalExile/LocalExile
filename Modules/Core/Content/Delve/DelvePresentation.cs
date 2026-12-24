@@ -29,13 +29,14 @@ public sealed partial class DelveModule
     {
         if (state.StartTrigger != 0 && state.StartTriggerAt == at) return;
         await RemoveStartBoundary(player, state, immediate: true);
+        var real = PlayerOf(player);
+        if (real.Closed || real.LeavingArea) return;
         uint id = WorldOf(player).NewObjectId();
+        if (!await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
+            $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler")) return;
         state.StartTrigger = id;
         state.StartTriggerAt = at;
-        await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
-            InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
-            $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler");
-        await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id));
     }
 
     static async Task RemoveStartBoundary(IPlayer player, State state, bool immediate = false)

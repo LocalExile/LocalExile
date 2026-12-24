@@ -320,6 +320,7 @@ public static class ServerLevels
     static readonly Dictionary<(string Area, uint Seed), (int Level, string Stats, int Category, string States, bool HardMode)> PlayedContexts = new();
     static readonly ConcurrentDictionary<(string Area, uint Seed), long> PlayedUsedAt = new();
     static readonly ConcurrentDictionary<uint, byte[]> DelveTerrains = new();
+    static readonly HashSet<(string Area, uint Seed)> PinnedSeeds = [];
     static int _cacheVersion;
     /// <summary>Monotonically incremented whenever cached levels are evicted, Delve terrains or supported areas change, or played-seed contexts change (for fast downstream caches).</summary>
     public static int CacheVersion => Volatile.Read(ref _cacheVersion);
@@ -330,32 +331,42 @@ public static class ServerLevels
     /// layout preparation sees it as a supported area instead of falling back to an empty captured grid.</summary>
     public static void RegisterDelveTerrain(uint seed, byte[] terrain)
     {
-        if (DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) BumpCacheVersion();
+        lock (Gate)
+        {
+            if (DelveTerrains.TryAdd(seed, (byte[])terrain.Clone()))
+            {
+                PinnedSeeds.Add(("Delve_Main", seed));
+                BumpCacheVersion();
+            }
+        }
     }
     public static Level? PrepareDelve(uint seed, byte level, byte[] terrain)
     {
-        if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
         lock (Gate)
         {
+            if (!DelveTerrains.TryAdd(seed, (byte[])terrain.Clone())) return null;
+            PinnedSeeds.Add(("Delve_Main", seed));
             PlayedLevels[("Delve_Main", seed)] = level;
             PlayedUsedAt[("Delve_Main", seed)] = Stopwatch.GetTimestamp();
             TrimPlayedLocked(("Delve_Main", seed));
             BumpCacheVersion();
+            var generated = For("Delve_Main", seed, level);
+            if (generated is null) ForgetDelveLocked(seed);
+            return generated;
         }
-        var generated = For("Delve_Main", seed, level);
-        if (generated is null) ForgetDelve(seed);
-        return generated;
     }
     public static void ForgetDelve(uint seed)
     {
-        lock (Gate)
-        {
-            DelveTerrains.TryRemove(seed, out _);
-            EvictPlayedLocked(("Delve_Main", seed));
-            foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed).ToList())
-            { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
-            BumpCacheVersion();
-        }
+        lock (Gate) ForgetDelveLocked(seed);
+    }
+    // Under Gate.
+    static void ForgetDelveLocked(uint seed)
+    {
+        DelveTerrains.TryRemove(seed, out _);
+        EvictPlayedLocked(("Delve_Main", seed));
+        foreach (var key in Generated.Keys.Where(k => k.Area == "Delve_Main" && k.Seed == seed).ToList())
+        { Generated.TryRemove(key, out _); Live.TryRemove(key, out _); Errors.TryRemove(key, out _); }
+        BumpCacheVersion();
     }
 
     static string BaseAreaId(string cacheArea)
@@ -373,6 +384,7 @@ public static class ServerLevels
     // Under Gate.
     static void EvictPlayedLocked((string Area, uint Seed) key)
     {
+        PinnedSeeds.Remove(key);
         PlayedContexts.Remove(key);
         PlayedLevels.TryRemove(key, out _);
         PlayedStats.TryRemove(key, out _);
@@ -725,10 +737,17 @@ public static class ServerLevels
             string statsKey = string.Join(",", snapshot.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
             bool exact = AreaLayouts.Recording || Environment.GetEnvironmentVariable("Game_SEED") is { Length: > 0 };
             if (!exact && seed == 1 && SeedInPlaceOfOne(areaId) is { } seedOneReplacement) seed = seedOneReplacement;
-            bool hasPreparedDelve = areaId == "Delve_Main" && DelveTerrains.ContainsKey(seed);
+            bool pinned = PinnedSeeds.Contains((areaId, seed));
+            if (pinned && PlayedContexts.ContainsKey((areaId, seed)))
+            {
+                PlayedUsedAt[(areaId, seed)] = Stopwatch.GetTimestamp();
+                if (TrimPlayedLocked((areaId, seed))) BumpCacheVersion();
+                return seed;
+            }
             int level = areaLevel > 0 ? areaLevel
-                : hasPreparedDelve && PlayedLevels.TryGetValue((areaId, seed), out int preparedLevel) && preparedLevel > 0 ? preparedLevel
+                : pinned && PlayedLevels.TryGetValue((areaId, seed), out int preparedLevel) && preparedLevel > 0 ? preparedLevel
                 : AreaLevel(areaId);
+            bool bumped = false;
             uint Reserve(uint candidate, bool replaceOnMismatch = true)
             {
                 while (replaceOnMismatch && PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
@@ -742,13 +761,13 @@ public static class ServerLevels
                 PlayedStats[(areaId, candidate)] = snapshot;
                 StoreStatsKey(areaId, candidate, FormatStatsKey(statsKey, category, statesKey, hardMode));
                 PlayedUsedAt[(areaId, candidate)] = Stopwatch.GetTimestamp();
-                BumpCacheVersion();
+                bumped = true;
                 return candidate;
             }
-            seed = Reserve(seed, replaceOnMismatch: !hasPreparedDelve);
+            seed = Reserve(seed, replaceOnMismatch: !pinned);
             if (exact || !IsSupported(areaId) || For(areaId, seed, level) is not null)
             {
-                if (TrimPlayedLocked((areaId, seed))) BumpCacheVersion();
+                if (TrimPlayedLocked((areaId, seed)) || bumped) BumpCacheVersion();
                 return seed;
             }
             foreach (uint replacement in Replacements(seed))
@@ -756,10 +775,10 @@ public static class ServerLevels
                 uint other = Reserve(replacement);
                 if (For(areaId, other, level) is null) continue;
                 Console.WriteLine($"[gateway] server levels: {areaId} seed {seed} not generated; played at seed {other}");
-                if (TrimPlayedLocked((areaId, other))) BumpCacheVersion();
+                if (TrimPlayedLocked((areaId, other)) || bumped) BumpCacheVersion();
                 return other;
             }
-            if (TrimPlayedLocked((areaId, seed))) BumpCacheVersion();
+            if (TrimPlayedLocked((areaId, seed)) || bumped) BumpCacheVersion();
             return seed;
         }
     }
