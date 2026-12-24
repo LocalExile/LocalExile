@@ -210,6 +210,8 @@ public static partial class Game
                 return null;
             double scaledDuration = Math.Clamp(duration / factor, 0.1, 60.0);
             ReleaseInterruptedAction(monster, sendNow);
+            // This action retires an order not yet shown; its hold must not become the deadline an interrupt restores.
+            monster.ReleaseUnshownHold(monster.ActionGeneration, sendNow);
             monster.ActionGeneration++;
             CancelMonsterAction(viewer.Area, monster);
             monster.QueuedActionGeneration = monster.ActionGeneration;

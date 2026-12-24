@@ -1077,14 +1077,24 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // All outgoing attacks share this defender's sequence, in the area's frame. A new spawn starts fresh.
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
-    public double BusyUntil { get => _busyUntil; set { _busyUntil = value; _unshownOrder = null; } }
+    public double BusyUntil { get => _busyUntil; set { _busyUntil = value; _unshownOrder = null; _extendedUnderHold = 0; } }
     double _busyUntil;
     // The order not yet shown that wrote the standing infinite hold. Any later write of BusyUntil takes the hold over.
     int? _unshownOrder;
+    // The latest deadline asked for while that hold stood; releasing the hold leaves the monster busy until then.
+    double _extendedUnderHold;
     public void HoldForUnshownOrder(int generation) { BusyUntil = double.PositiveInfinity; _unshownOrder = generation; }
-    public void ReleaseUnshownHold(int generation, double now) { if (_unshownOrder == generation) BusyUntil = now; }
-    // Writes only a later deadline, so extending under an infinite hold leaves the hold with its writer.
-    public void ExtendBusy(double until) { if (until > _busyUntil) BusyUntil = until; }
+    public void ReleaseUnshownHold(int generation, double now)
+    {
+        if (_unshownOrder == generation) BusyUntil = Math.Max(now, _extendedUnderHold);
+    }
+    // Writes only a later deadline, so extending under an infinite hold leaves the hold with its writer. Under an unshown
+    // order's hold a finite deadline is remembered (one computed from the hold itself is infinite and is not).
+    public void ExtendBusy(double until)
+    {
+        if (until > _busyUntil) BusyUntil = until;
+        else if (_unshownOrder != null && double.IsFinite(until)) _extendedUnderHold = Math.Max(_extendedUnderHold, until);
+    }
     // A script holds this monster with an infinite BusyUntil (a boss waiting for its fight, a phase controller, a kneeling
     // member): minions do not pick it. A lurking or winding-up monster is also busy forever but is not held; see Game.MinionMayTarget.
     public bool ScriptHeld;
