@@ -605,7 +605,7 @@ public static partial class MapTorment
             if (oldScale != newScale)
             {
                 uint oldMaximum = monster.MaxLife;
-                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after);
+                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after, monster.LifeConvertedToShield);
                 monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)monster.MaxLife / Math.Max(1, oldMaximum)), 1, monster.MaxLife);
                 world.Life.Changed(id, InstanceProtocol.LifeReasonHit);
             }

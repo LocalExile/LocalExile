@@ -76,7 +76,8 @@ public static partial class Game
     static double MonsterAilmentThresholdScaling => SystemSettings.Default.MonsterAilmentThresholdScaling;
 
     /// <summary>Computes a hostile monster's maximum Energy Shield from its variety's base ES and its current
-    /// <see cref="MonsterModEffects"/>. Returns 0 when <c>monster_es_enabled</c> is 0.</summary>
+    /// <see cref="MonsterModEffects"/>. Returns 0 when <c>monster_es_enabled</c> is 0, except for a converted monster:
+    /// for it the setting is read only as it becomes hostile.</summary>
     public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife, MonsterModEffects effects) =>
         ComputeMonsterMaxEnergyShield(variety, level, baseLife, maxLife, effects, converted: false);
 
@@ -85,7 +86,7 @@ public static partial class Game
     public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife,
         MonsterModEffects effects, bool converted)
     {
-        if (!MonsterEsEnabled) return 0;
+        if (!converted && !MonsterEsEnabled) return 0;
         int baseEs = (variety is not null ? Monsters.BaseEnergyShield(variety, level, baseLife) ?? 0 : 0)
             + Math.Max(0, effects[Stat.BaseMaximumEnergyShield]);
         int convertPct = converted ? effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] : 0;
@@ -129,19 +130,13 @@ public static partial class Game
             if (id != 0 && MonsterEsStates.TryGetValue(m, out state)) area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
             return;
         }
-        if (state.Life == m.MaxLife) return;
-        uint max = state.Max, current = state.Current;
-        state.Life = m.MaxLife;
-        RefreshMonsterMaxEnergyShieldLocked(area, id, m);
-        if (max == 0 || state.Max == max) return;
-        state.Current = (uint)Math.Min(state.Max, Math.Round((double)current * state.Max / max));
-        area.Life.Set(id, AreaLife.EnergyShieldPool, state.Current);
+        if (state.Life != m.MaxLife) RefreshMonsterMaxEnergyShieldLocked(area, id, m);
     }
 
     public static void RefreshMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster monster)
     {
         monster.RebuildStats();
-        if (!MonsterEsEnabled || monster.Dead || monster.Life == 0) return;
+        if ((!monster.LifeConvertedToShield && !MonsterEsEnabled) || monster.Dead || monster.Life == 0) return;
         long baseLife = monster.Variety is { } variety
             ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
         uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, monster.Effects,
@@ -177,9 +172,12 @@ public static partial class Game
     /// and ES pool when it changes.</summary>
     public static void SyncMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster m, uint newMax)
     {
-        if (!MonsterEsEnabled || m.Dead || m.Life == 0) return;
+        if ((!m.LifeConvertedToShield && !MonsterEsEnabled) || m.Dead || m.Life == 0) return;
         bool had = MonsterEsStates.TryGetValue(m, out var state);
         uint oldMax = had ? state!.Max : 0;
+        // A converted monster's shield is its life: when maximum life moved, the pool keeps its fraction.
+        bool keepFraction = m.LifeConvertedToShield && oldMax > 0 && state!.Life != m.MaxLife;
+        if (had) state!.Life = m.MaxLife;
         if (oldMax == newMax) return;
         if (!had && newMax == 0) return;
         AnyMonsterEsState = true;
@@ -195,8 +193,13 @@ public static partial class Game
             if (AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0) c.Count--;
         }
         state.Max = newMax;
+        state.Life = m.MaxLife;
         SetMonsterColdThreshold(m, newMax);
-        if (newMax > oldMax)
+        if (keepFraction)
+        {
+            state.Current = (uint)Math.Min(newMax, Math.Round((double)state.Current * newMax / oldMax));
+        }
+        else if (newMax > oldMax)
         {
             uint gained = newMax - oldMax;
             state.Current = (uint)Math.Min(newMax, (long)state.Current + gained);
