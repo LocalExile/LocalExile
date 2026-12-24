@@ -279,8 +279,12 @@ public static partial class Game
                     uint created = await SpawnMonster(player, variety, spawn.Level, rarity,
                         at.X, at.Y, alone: true, unrisen: false, extraKit: deathKit,
                         ownedAdmission: () => EssenceDeathSpawnCurrentLocked(player, spawn),
-                        owned: (_, child) =>
+                        owned: (childId, child) =>
                         {
+                            // At admission: after the await the runner can be in another area.
+                            if (variety.Id == ToxicVolatile)
+                                InsectContacts.GetOrCreateValue(spawn.Instance).Fuses.Add(
+                                    (childId, child, AreaTime(player) + ToxicVolatileFuseSeconds));
                             if (!mapBoss) child.SummonerId = spawn.Parent;
                             child.Aggro = true;
                             if (fractured || MapVolatileExplosion(variety.Id) is not null
@@ -290,9 +294,6 @@ public static partial class Game
                             CompleteEssenceDeathSpawnLocked(player, spawn, true);
                         });
                     if (created == 0) break;
-                    if (variety.Id == ToxicVolatile && player.Area.Monsters.GetValueOrDefault(created) is { } orb)
-                        InsectContacts.GetOrCreateValue(spawn.Instance).Fuses.Add(
-                            (created, orb, AreaTime(player) + ToxicVolatileFuseSeconds));
                     Console.WriteLine($"[map-content] {(mapBoss ? "map boss duplicate" : "essence death")} source=0x{spawn.Parent:x} spawn=0x{created:x}: {variety.Id}");
                 }
             }
@@ -442,11 +443,14 @@ public static partial class Game
                 .. InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]), .. InstanceProtocol.LifeUpdate(id, 0)];
         }, "Chasing monster detonates")) return;
         var accepted = blast!;
-        var members = player.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
+        var members = accepted.Instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
         foreach (var member in members)
             await ArenaHazards.Hit(member, id, insect, attack, at => InEssenceInsectBlast(accepted, at),
                 () => CurrentGameWork && ReferenceEquals(member.Instance, accepted.Instance));
-        if (insect.Variety?.Id == ToxicVolatile) await LeaveToxicCausticGround(player, id, insect, accepted.At);
+        // The ground lies where the burst was, whoever is still there to place it: the runner may have left during the hits.
+        if (insect.Variety?.Id == ToxicVolatile && accepted.Instance.PlayersExcept(player.Id).Prepend(player)
+                .FirstOrDefault(m => !m.Closed && !m.LeavingArea && ReferenceEquals(m.Instance, accepted.Instance)) is { } host)
+            await LeaveToxicCausticGround(host, id, insect, accepted.At);
         await SendRemainingMonsters(player);
     }
 
