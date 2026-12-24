@@ -7027,7 +7027,8 @@ public static partial class Game
         bool mercenaryLeapSlam = a.Effect == MonsterSkills.MercenaryLeapSlam;
         if (mercenaryLeapSlam) direction ??= GroundSlamWave.Direction(from, here);
         var pushStats = !blocked && life > 0 && !player.Immune && a.Effect is int pushEffect
-            && ((m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224) || mercenaryLeapSlam)
+            && ((m.Variety?.Row, pushEffect) is (8681, 534 or 540 or 11666) or (8720, 7224) || mercenaryLeapSlam
+                || pushEffect == ArcaneNovaEffect)
             ? NativeMonsterSkillStats(SkillsFor(player), pushEffect, m.Level) : null;
         bool guaranteedPush = NativeMonsterStat(pushStats, Stat.GlobalKnockback) != 0
             || NativeMonsterStat(pushStats, Stat.LeapSlamAlwaysKnockbackWithinRange) != 0;

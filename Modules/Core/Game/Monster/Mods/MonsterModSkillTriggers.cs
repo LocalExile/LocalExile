@@ -126,6 +126,7 @@ public static partial class Game
             || !IsMonsterRunner(player) || player.Instance is not { } instance)
             return;
 
+        await TickArcaneNovas(player);
         if (MartyrBlasts.TryGetValue(instance, out var blasts) && blasts.Pending.Count > 0)
         {
             MartyrBlast[] due = [.. blasts.Pending];

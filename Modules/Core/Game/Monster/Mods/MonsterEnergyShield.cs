@@ -248,6 +248,7 @@ public static partial class Game
         if (absorbed > 0)
         {
             state.Current -= absorbed;
+            if (state.Current == 0) QueueArcaneNovaLocked(area, m);
             if (state.Current == 0 && KosisBeamOf(m) is { } beam && beam.Generation == m.ActionGeneration)
             {
                 m.ActionGeneration++;

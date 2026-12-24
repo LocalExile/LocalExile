@@ -675,6 +675,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   tests check it; live, the player was never evaded.
   Code: `MonsterMods.cs`.
   Docs: [14](../docs/protocol/14-monster-packs.md) §5.
+- of Arcane Energy: a rare's emptied shield sets off its nova (damage, stun, knockback); not checked live.
+  Code: `MonsterArcaneNova.cs`.
 - Monster summoning skills: a monster whose skill brings monsters (the stat set's `alternate_minion`, a
   SummonedSpecificMonsters row; the Labyrinth's Immolator) uses it within its aggro range, at the skill's cast time and
   cooldown, while fewer than five of its monsters live (our cap); at the action's contact its
