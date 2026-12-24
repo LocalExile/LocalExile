@@ -579,8 +579,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mystic Fetishes as visible shrines, teleports next to them and channels its `0x400e` ritual into one (the fetish is
   immune through the whole ritual animation and becomes attackable at `call_end_01`; the King is immune throughout;
   live 2026-11-07: three rituals, no crash), then returns to the centre (Portent Vapors stacks), summons Plagued Rats
-  and an effigy. The fetish/shrine StateMachine `active` states are not sent yet; the central `RitualPillar2` shrine
-  is created but its `active_pillars` animation is not advanced.
+  and an effigy. The fetish StateMachine `active` state is not sent yet; the central `RitualPillar2` shrine's
+  `active_pillars` rises with each completed ritual (with `Game_KING_BASIC=0`; not checked live).
   Fetish rituals are life-gated at 92/73/55% (one ritual per hit, immunity for the channel); the humanoid is
   phase-locked at 50%, slams its staff and teleports the player into the same-area hedge maze (wisps, exit portal and
   Branching Affliction). Surviving fetishes lose ritual immunity after the maze, even if a hit skipped their ritual.
@@ -592,7 +592,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The 2026-10-31 official 3.29.3b capture (docs, "Official 3.29.3b capture") showed the real fight differs. The
   fetish ritual is the client's `GSVoodooKingRitual` `0x400e` channel with server-side hazards (its crash was the
   record's missing `skill_behaviour_variation`, [king-in-the-mists](../docs/game/king-in-the-mists.md)). The fetishes are hostile and destructible (no experience or loot); the
-  central shrine object exists but its `active_pillars` animation is not advanced yet; the maze uses a room-graph route
+  central shrine's `active_pillars` rises with each completed ritual; the maze uses a room-graph route
   with real `GuidingLightDaemonMaze_` actors plus a werewolf and spider; the treant uses Meditation/Dance/Punishment;
   BugRend is the official `VoodooKingBugRend`/`BugRendSingle` + `BugSoulrend` with six projectiles; the emergence grace
   is 7 s and the morph waits for the full clip. Teleport and return actions move the object at departure and end before

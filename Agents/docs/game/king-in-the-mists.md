@@ -330,17 +330,17 @@ the two gems/card directly (`ItemDrops.KingInMists`). Corpse items and the altar
   read the null row's `+0x28` (`0xc0000005` at `0x1419e37bf`). The King is immune to damage for the whole sequence, so no ordinary
   damage can interrupt the cast; the controller still checks the fetish, but it cannot be destroyed before the
   vulnerability window. A completed ritual spawns that fetish's hazard actors (rats or toads); its `active` state (RitualPillarTrio: the
-  activation pulse and `effigybeam.ao`) and the central shrine's `active_pillars` (its `idle_active_01`–`_03` clips) are
-  not sent yet. Neither `.ot` touches a channel, so the old "same crash path" note no longer holds, but neither is
-  checked live. It does not send a raw
+  activation pulse and `effigybeam.ao`) is not sent yet. The ritual also advances the central shrine's
+  `active_pillars` (not checked live). Neither `.ot` touches a channel, so the old "same crash path" note no longer
+  holds. It does not send a raw
   `0x1ab` hazard action to the fetish: `RitualPillar.act` does not carry the `SpellAreaOfEffect` animation in its
   default stance. The fetishes are hostile, stationary and destructible; breaking one gives no experience or loot and
   removes it from the King's rotation. The humanoid adds Portent Vapors stacks, uses Vine Slam and Vine Cascade, and
   fires its spell projectile every 4 s at range. Its Meditation/Dance hexes (`0x4006`/`0x4007`) are not sent for the
   same channel reason. It is immobile, so it does not walk. The central `HugeRitualShrine01_01.ao` is a server object
   (`RitualPillar2`) created at the `arena.arm` point mapboss-relative `(0, -12)`; its `active_pillars` state
-  (0 = `idle_inactive`, 1–3 = `idle_active_01`–`_03`) is the shrine's start/quarter/half/full animation, currently not
-  advanced.
+  (0 = `idle_inactive`, 1–3 = `idle_active_01`–`_03`) is the shrine's start/quarter/half/full animation. The server
+  raises it by one (0x2bc) when a ritual's channel completes, not when the fetish's destruction interrupts it.
 - At 50% life (`TakeDamageLocked` floors the humanoid there): plays the staff slam and the maze-opening animation,
   teleports the player to the nearest `maze_entrance.arm` telepad, applies Branching Affliction, builds a **room-graph
   route** from the entrance room to `maze_exit.arm` (BFS over the placed maze rooms, each leg checked with the actual

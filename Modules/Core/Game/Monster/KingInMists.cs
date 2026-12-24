@@ -1794,7 +1794,11 @@ public static partial class KingInMists
                     // ritual fails (no hazard, no Portent) but the King's immunity/cast remains readable.
                     if (boss.Dead || !FetishAlive(which)) interrupted = true;
                 }
-                if (!interrupted) await CastFetish(which);
+                if (!interrupted)
+                {
+                    await CastFetish(which);
+                    await AdvanceCentralShrine();
+                }
                 // The action's end has the client play the channel's end (ChannelEnd: call_end_01), unless a hit reaction
                 // owns the actor (the flinch ends it).
                 bool ritualFlinching;
