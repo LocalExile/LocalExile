@@ -543,7 +543,7 @@ public sealed partial class UltimatumModule : IModule
         transfer?.Map is { DirectEntry: true, Area.Id: BossArena } map && map.ContentData?.ContainsKey(BossKey) == true;
 
     static bool BossTransferAlive(Player p, Live live) =>
-        live.BossTransferPlayer is { } transferring && !transferring.Closed && !transferring.PendingCharacterSelectExit
+        live.BossTransferPlayer is { } transferring && !Volatile.Read(ref transferring.PendingCharacterSelectExit) && !transferring.Closed
         && !transferring.Character.HardcoreDeathRecorded && ReferenceEquals(transferring.Instance, p.Instance)
         && p.Instance.Player(transferring.Id) is not null;
 
