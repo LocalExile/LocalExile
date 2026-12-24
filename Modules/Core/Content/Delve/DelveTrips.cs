@@ -133,9 +133,9 @@ public sealed partial class DelveModule
     {
         if (player.AreaId != "Delve_Main") return;
         var mine = Mine(module, player);
-        if (mine.Pending is not { } plan || !_attempts.TryGetValue(plan.Id, out var attempt) || attempt.Seed != PlayerOf(player).Seed) return;
-        if (!string.Equals(attempt.Owner, CharacterName(PlayerOf(player)), StringComparison.OrdinalIgnoreCase)) return;
-        if (ServerLevels.DelveTerrain(PlayerOf(player).Seed) is not { } loaded || !DelveTerrain.ContainsConnectedRoute(loaded, plan.Route))
+        var real = PlayerOf(player);
+        if (!TryActivePending(mine, real, out var plan, out var attempt)) return;
+        if (ServerLevels.DelveTerrain(real.Seed) is not { } loaded || !DelveTerrain.ContainsConnectedRoute(loaded, plan.Route))
         {
             await AbortTrip(module, player, attempt, "loaded terrain does not contain pending route");
             await player.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
@@ -206,7 +206,9 @@ public sealed partial class DelveModule
             validateTrigger: at => ValidateTriggerCell(player.Layout, at));
         if (!module.Lifetime.IsActive || attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0)
         {
-            if (!attempt.Cancelled) await AbortTrip(module, modPlayer, attempt, "trip interrupted before start", tearDownScene: false);
+            if (!attempt.Cancelled)
+                await AbortTrip(module, modPlayer, attempt, "trip interrupted before start",
+                    tearDownScene: player.PlayerLife == 0 && module.Lifetime.IsActive && !player.LeavingArea && !player.Closed);
             return;
         }
         state.Journey = trip;

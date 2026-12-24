@@ -106,24 +106,34 @@ public sealed partial class DelveModule
             DelveMine.Change(world.AccountData, current => current.ExtendNikoTunnel(depth), PendingIntroAccountKey(player));
     }
 
-    bool TryActivePending(DelveMine mine, Player player, out DelveMine.Plan plan)
+    bool TryActivePending(DelveMine mine, Player player, out DelveMine.Plan plan) =>
+        TryActivePending(mine, player, out plan, out _);
+
+    bool TryActivePending(DelveMine mine, Player player, out DelveMine.Plan plan, out Attempt attempt)
     {
-        if (mine.Pending is { } pending && _attempts.TryGetValue(pending.Id, out var attempt)
-            && attempt.Seed == player.Seed
-            && string.Equals(attempt.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+        if (mine.Pending is { } pending && _attempts.TryGetValue(pending.Id, out var found)
+            && !found.Cancelled
+            && found.Seed == player.Seed
+            && string.Equals(found.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
         {
             plan = pending;
+            attempt = found;
             return true;
         }
         plan = null!;
+        attempt = null!;
         return false;
     }
 
     // Each native window starts at the current checkpoint; only the initial route contains the camp entrance.
     byte MineLevel(IModuleContext module, IPlayer player)
     {
+        var real = PlayerOf(player);
         var mine = Mine(module, player);
-        return DelveMine.MonsterLevel(TryActivePending(mine, PlayerOf(player), out var active) ? active.Depth : mine.Current.Depth);
+        bool valid = TryActivePending(mine, real, out var active)
+            && ServerLevels.DelveTerrain(real.Seed) is { } loaded
+            && DelveTerrain.ContainsConnectedRoute(loaded, active.Route);
+        return DelveMine.MonsterLevel(valid ? active.Depth : mine.Current.Depth);
     }
 
     AreaHeader MineHeader(IModuleContext module, IPlayer player)

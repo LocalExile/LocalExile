@@ -792,15 +792,16 @@ public static class ServerLevels
                 : pinned && PlayedLevels.TryGetValue((areaId, seed), out int preparedLevel) && preparedLevel > 0 ? preparedLevel
                 : AreaLevel(areaId);
             bool bumped = false;
+            uint originalSeed = seed;
             bool Conflicts(uint c) => (PlayedContexts.TryGetValue((areaId, c), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
                 || PinnedSeeds.Contains((areaId, c));
-            uint Reserve(uint candidate, bool replaceOnMismatch = true)
+            uint? Reserve(uint candidate, bool replaceOnMismatch = true)
             {
                 if (replaceOnMismatch && Conflicts(candidate))
                 {
                     foreach (uint next in Replacements(candidate))
                         if (!Conflicts(next)) { candidate = next; break; }
-                    if (Conflicts(candidate)) return candidate;
+                    if (Conflicts(candidate)) return null;
                 }
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
@@ -814,17 +815,23 @@ public static class ServerLevels
                 bumped = true;
                 return candidate;
             }
-            seed = Reserve(seed, replaceOnMismatch: !pinned);
+            if (Reserve(originalSeed, replaceOnMismatch: !pinned) is not { } reserved)
+            {
+                if (TrimPlayedLocked((areaId, originalSeed)) || bumped) BumpCacheVersion();
+                return originalSeed;
+            }
+            seed = reserved;
             if (exact || pinned || !IsSupported(areaId) || For(areaId, seed, level) is not null)
             {
                 if (TrimPlayedLocked((areaId, seed)) || bumped) BumpCacheVersion();
                 return seed;
             }
-            foreach (uint replacement in Replacements(seed))
+            foreach (uint replacement in Replacements(originalSeed))
             {
-                uint other = Reserve(replacement);
+                if (Conflicts(replacement)) continue;
+                if (Reserve(replacement, replaceOnMismatch: false) is not { } other) continue;
                 if (For(areaId, other, level) is null) continue;
-                Console.WriteLine($"[gateway] server levels: {areaId} seed {seed} not generated; played at seed {other}");
+                Console.WriteLine($"[gateway] server levels: {areaId} seed {originalSeed} not generated; played at seed {other}");
                 if (TrimPlayedLocked((areaId, other)) || bumped) BumpCacheVersion();
                 return other;
             }
