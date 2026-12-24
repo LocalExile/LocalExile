@@ -126,7 +126,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   weights still rely on estimates. The boss pool has 203 observations across two older versions.
   Room Vial weights are known. Measuring their absolute chance needs runs with every room tier recorded.
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
-  music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
+  music box visitor/guild/import playback (`0x255`/`0x0213`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
