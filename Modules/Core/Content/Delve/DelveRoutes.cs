@@ -106,21 +106,31 @@ public sealed partial class DelveModule
             DelveMine.Change(world.AccountData, current => current.ExtendNikoTunnel(depth), PendingIntroAccountKey(player));
     }
 
+    bool TryActivePending(DelveMine mine, Player player, out DelveMine.Plan plan)
+    {
+        if (mine.Pending is { } pending && _attempts.TryGetValue(pending.Id, out var attempt)
+            && attempt.Seed == player.Seed
+            && string.Equals(attempt.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+        {
+            plan = pending;
+            return true;
+        }
+        plan = null!;
+        return false;
+    }
+
     // Each native window starts at the current checkpoint; only the initial route contains the camp entrance.
     byte MineLevel(IModuleContext module, IPlayer player)
     {
         var mine = Mine(module, player);
-        int depth = mine.Pending is { } plan && _attempts.ContainsKey(plan.Id) ? plan.Depth : mine.Current.Depth;
-        return DelveMine.MonsterLevel(depth);
+        return DelveMine.MonsterLevel(TryActivePending(mine, PlayerOf(player), out var active) ? active.Depth : mine.Current.Depth);
     }
 
     AreaHeader MineHeader(IModuleContext module, IPlayer player)
     {
         var real = PlayerOf(player);
         var mine = Mine(module, player);
-        var activePending = mine.Pending is { } plan && _attempts.TryGetValue(plan.Id, out var attempt)
-            && attempt.Seed == player.Seed && attempt.Owner == CharacterName(real)
-            ? plan : null;
+        DelveMine.Plan? activePending = TryActivePending(mine, real, out var active) ? active : null;
         byte level = DelveMine.MonsterLevel(activePending?.Depth ?? mine.Current.Depth);
         byte[]? registered = ServerLevels.DelveTerrain(player.Seed);
         if (registered is null)
@@ -306,41 +316,44 @@ public sealed partial class DelveModule
         }));
     }
 
-    async Task AbortTrip(IModuleContext module, IPlayer modPlayer, Attempt attempt, string reason)
+    async Task AbortTrip(IModuleContext module, IPlayer modPlayer, Attempt attempt, string reason, bool tearDownScene = true)
     {
         if (!_attempts.TryRemove(attempt.Plan.Id, out _)) return;
         attempt.Cancelled = true;
         DelveMine.Change(attempt.Account, m => m.Pending?.Id == attempt.Plan.Id ? m with { Pending = null } : null,
             PendingIntroAccountKey(modPlayer));
-        if (_states.TryGetValue(modPlayer, out var state))
+        if (tearDownScene)
         {
-            if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea) await RemoveStartBoundary(modPlayer, state, immediate: true);
-            state.ResetNeeded = true;
-            if (state.Journey is { } journey)
+            if (_states.TryGetValue(modPlayer, out var state))
             {
-                var player = PlayerOf(modPlayer); uint[] monsters;
-                lock (journey.EncounterMonsters) monsters = [.. journey.EncounterMonsters];
-                foreach (uint id in monsters) RetireEncounterMonster(player.Area, player.Instance, id);
-                state.Journey = null;
-                if (!player.Closed && !player.LeavingArea)
-                    foreach (uint id in monsters) await RemoveSceneObject(modPlayer, id);
+                if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea) await RemoveStartBoundary(modPlayer, state, immediate: true);
+                state.ResetNeeded = true;
+                if (state.Journey is { } journey)
+                {
+                    var player = PlayerOf(modPlayer); uint[] monsters;
+                    lock (journey.EncounterMonsters) monsters = [.. journey.EncounterMonsters];
+                    foreach (uint id in monsters) RetireEncounterMonster(player.Area, player.Instance, id);
+                    state.Journey = null;
+                    if (!player.Closed && !player.LeavingArea)
+                        foreach (uint id in monsters) await RemoveSceneObject(modPlayer, id);
+                }
+                var abortPlayer = PlayerOf(modPlayer);
+                ClearAllTrailLights(abortPlayer, state);
+                if (!abortPlayer.Closed && !abortPlayer.LeavingArea)
+                    foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
+                state.Trail.Clear();
+                ResetDarknessState(abortPlayer, state, clearBuffs: !abortPlayer.Closed && !abortPlayer.LeavingArea);
+                await RemoveVaultEncounter(modPlayer, state);
             }
-            var abortPlayer = PlayerOf(modPlayer);
-            ClearAllTrailLights(abortPlayer, state);
-            if (!abortPlayer.Closed && !abortPlayer.LeavingArea)
-                foreach (uint id in state.Trail) await RemoveSceneObject(modPlayer, id);
-            state.Trail.Clear();
-            ResetDarknessState(abortPlayer, state, clearBuffs: !abortPlayer.Closed && !abortPlayer.LeavingArea);
-            await RemoveVaultEncounter(modPlayer, state);
-        }
-        var leavingPlayer = PlayerOf(modPlayer);
-        if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
-        {
-            List<string>? clearSession = null;
-            if (ClientHasQuestFlag(leavingPlayer, DelveInProgressFlag)) (clearSession ??= []).Add(DelveInProgressFlag);
-            if (ClientHasQuestFlag(leavingPlayer, DelvePathCompleteFlag)) (clearSession ??= []).Add(DelvePathCompleteFlag);
-            if (ClientHasQuestFlag(leavingPlayer, DelveEncounterStartedFlag)) (clearSession ??= []).Add(DelveEncounterStartedFlag);
-            if (clearSession is not null) await SetQuestFlags(leavingPlayer, clearSession, on: false);
+            var leavingPlayer = PlayerOf(modPlayer);
+            if (!leavingPlayer.Closed && !leavingPlayer.LeavingArea && leavingPlayer.Connection.PlayerSent)
+            {
+                List<string>? clearSession = null;
+                if (ClientHasQuestFlag(leavingPlayer, DelveInProgressFlag)) (clearSession ??= []).Add(DelveInProgressFlag);
+                if (ClientHasQuestFlag(leavingPlayer, DelvePathCompleteFlag)) (clearSession ??= []).Add(DelvePathCompleteFlag);
+                if (ClientHasQuestFlag(leavingPlayer, DelveEncounterStartedFlag)) (clearSession ??= []).Add(DelveEncounterStartedFlag);
+                if (clearSession is not null) await SetQuestFlags(leavingPlayer, clearSession, on: false);
+            }
         }
         module.Log($"Delve attempt {attempt.Plan.Id} reset to saved checkpoint: {reason}");
     }

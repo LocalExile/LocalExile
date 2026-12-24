@@ -418,17 +418,18 @@ public static class ServerLevels
     }
 
     // Under Gate.
-    static void EvictPlayedLocked((string Area, uint Seed) key)
+    static bool EvictPlayedLocked((string Area, uint Seed) key)
     {
-        PinnedSeeds.Remove(key);
-        PlayedContexts.Remove(key);
-        PlayedLevels.TryRemove(key, out _);
-        PlayedStats.TryRemove(key, out _);
-        PlayedCategories.TryRemove(key, out _);
-        PlayedPluginStates.TryRemove(key, out _);
-        PlayedHardMode.TryRemove(key, out _);
-        PlayedStatsKeys.TryRemove(key, out _);
-        PlayedUsedAt.TryRemove(key, out _);
+        bool removed = PinnedSeeds.Remove(key);
+        removed |= PlayedContexts.Remove(key);
+        removed |= PlayedLevels.TryRemove(key, out _);
+        removed |= PlayedStats.TryRemove(key, out _);
+        removed |= PlayedCategories.TryRemove(key, out _);
+        removed |= PlayedPluginStates.TryRemove(key, out _);
+        removed |= PlayedHardMode.TryRemove(key, out _);
+        removed |= PlayedStatsKeys.TryRemove(key, out _);
+        removed |= PlayedUsedAt.TryRemove(key, out _);
+        return removed;
     }
 
     // Under Gate: evicts the least-recently-used inactive entries once any Played* table grows past MaxPlayed,
@@ -717,9 +718,8 @@ public static class ServerLevels
                     && !Generated.Keys.Any(k => BaseAreaId(k.Area) == "Delve_Main" && k.Seed == key.Seed)
                     && !IsDelveSeedHeldLocked(key.Seed))
                 {
-                    DelveTerrains.TryRemove(key.Seed, out _);
-                    EvictPlayedLocked(("Delve_Main", key.Seed));
-                    evicted = true;
+                    bool removed = DelveTerrains.TryRemove(key.Seed, out _);
+                    if (EvictPlayedLocked(("Delve_Main", key.Seed)) || removed) evicted = true;
                 }
             }
         if (TrimPlayedLocked((BaseAreaId(newest.Area), newest.Seed))) evicted = true;
@@ -792,12 +792,16 @@ public static class ServerLevels
                 : pinned && PlayedLevels.TryGetValue((areaId, seed), out int preparedLevel) && preparedLevel > 0 ? preparedLevel
                 : AreaLevel(areaId);
             bool bumped = false;
+            bool Conflicts(uint c) => (PlayedContexts.TryGetValue((areaId, c), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
+                || PinnedSeeds.Contains((areaId, c));
             uint Reserve(uint candidate, bool replaceOnMismatch = true)
             {
-                for (int attempts = 0; replaceOnMismatch && attempts < 64
-                    && ((PlayedContexts.TryGetValue((areaId, candidate), out var prior) && prior != (level, statsKey, category, statesKey, hardMode))
-                        || PinnedSeeds.Contains((areaId, candidate))); attempts++)
-                    candidate = Replacements(candidate).First();
+                if (replaceOnMismatch && Conflicts(candidate))
+                {
+                    foreach (uint next in Replacements(candidate))
+                        if (!Conflicts(next)) { candidate = next; break; }
+                    if (Conflicts(candidate)) return candidate;
+                }
                 PlayedContexts[(areaId, candidate)] = (level, statsKey, category, statesKey, hardMode);
                 PlayedPluginStates[(areaId, candidate)] = states;
                 PlayedCategories[(areaId, candidate)] = category;

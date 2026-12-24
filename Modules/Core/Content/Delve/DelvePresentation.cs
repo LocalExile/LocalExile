@@ -71,7 +71,7 @@ public sealed partial class DelveModule
             $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler",
             still: () => !real.Closed && !real.LeavingArea && real.PendingTransfer is null
                 && ReferenceEquals(real.Area, area) && ReferenceEquals(real.Instance, instance)
-                && (valid is null || valid()) && Volatile.Read(ref state.StartTriggerGen) == gen && Volatile.Read(ref state.StartTrigger) == 0)) return;
+                && (valid is null || valid()) && Volatile.Read(ref state.StartTriggerGen) == gen && state.StartTrigger == 0)) return;
         if (real.Closed || real.LeavingArea || real.PendingTransfer is not null
             || !ReferenceEquals(real.Area, area) || !ReferenceEquals(real.Instance, instance)
             || (valid is not null && !valid()) || Volatile.Read(ref state.StartTriggerGen) != gen || state.StartTrigger != 0)

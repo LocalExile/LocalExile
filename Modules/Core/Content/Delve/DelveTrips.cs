@@ -66,7 +66,11 @@ public sealed partial class DelveModule
             var startAt = inPlaceRail.Points[0];
             await CreateCrawlerBody(module, modPlayer, currentState, startAt.X, startAt.Y,
                 new DelveJourney(inPlaceRail.Points, 0).Heading(0), robot: true);
-            if (!module.Lifetime.IsActive) return;
+            if (!module.Lifetime.IsActive)
+            {
+                await AbortTrip(module, modPlayer, inPlaceAttempt, "module stopped before in-place start", tearDownScene: false);
+                return;
+            }
             try { await StartTrip(module, modPlayer, inPlaceAttempt, inPlaceRail, inPlace: true, holdsTravelLock: true); }
             catch { await AbortTrip(module, modPlayer, inPlaceAttempt, "in-place route could not start"); throw; }
             return;
@@ -130,7 +134,7 @@ public sealed partial class DelveModule
         if (player.AreaId != "Delve_Main") return;
         var mine = Mine(module, player);
         if (mine.Pending is not { } plan || !_attempts.TryGetValue(plan.Id, out var attempt) || attempt.Seed != PlayerOf(player).Seed) return;
-        if (attempt.Owner != CharacterName(PlayerOf(player))) return;
+        if (!string.Equals(attempt.Owner, CharacterName(PlayerOf(player)), StringComparison.OrdinalIgnoreCase)) return;
         if (ServerLevels.DelveTerrain(PlayerOf(player).Seed) is not { } loaded || !DelveTerrain.ContainsConnectedRoute(loaded, plan.Route))
         {
             await AbortTrip(module, player, attempt, "loaded terrain does not contain pending route");
@@ -149,7 +153,12 @@ public sealed partial class DelveModule
         var world = WorldOf(modPlayer);
         var state = StateFor(modPlayer);
         var rail = segmentRail ?? (state.Rail ??= DelveRailRoute.Load(player.Layout.Id, player.Seed));
-        if (state.Journey is not null || state.Crawler == 0 || player.Layout.Walkable is null || rail is null)
+        if (state.Journey is not null)
+        {
+            await AbortTrip(module, modPlayer, attempt, "another Delve trip is already active", tearDownScene: false);
+            return;
+        }
+        if (state.Crawler == 0 || player.Layout.Walkable is null || rail is null)
         {
             await AbortTrip(module, modPlayer, attempt, "native rail geometry unavailable");
             await modPlayer.Tell("The mine geometry is unavailable. The trip was reset; no additional sulphite was spent.");
@@ -197,7 +206,7 @@ public sealed partial class DelveModule
             validateTrigger: at => ValidateTriggerCell(player.Layout, at));
         if (!module.Lifetime.IsActive || attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0)
         {
-            if (!attempt.Cancelled) await AbortTrip(module, modPlayer, attempt, "trip interrupted before start");
+            if (!attempt.Cancelled) await AbortTrip(module, modPlayer, attempt, "trip interrupted before start", tearDownScene: false);
             return;
         }
         state.Journey = trip;
@@ -213,7 +222,9 @@ public sealed partial class DelveModule
         if (!module.Lifetime.IsActive || attempt.Cancelled || player.LeavingArea || player.Closed
             || player.PlayerLife == 0 || !ReferenceEquals(state.Journey, trip))
         {
-            if (!attempt.Cancelled) await AbortTrip(module, modPlayer, attempt, "trip interrupted during scene reset");
+            if (!attempt.Cancelled)
+                await AbortTrip(module, modPlayer, attempt, "trip interrupted during scene reset",
+                    tearDownScene: ReferenceEquals(state.Journey, trip));
             return;
         }
         if (inPlace)

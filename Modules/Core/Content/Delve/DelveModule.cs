@@ -118,7 +118,7 @@ public sealed partial class DelveModule : IModule
         public float CrawlerLightRadius = 60;
         public DelveJourney? Journey;
         public VaultEncounter? Vault;
-        public uint StartTrigger;
+        public volatile uint StartTrigger;
         public int StartTriggerGen;
         public (int X, int Y)? StartTriggerAt;
         public bool GaugePending = true;
@@ -226,8 +226,7 @@ public sealed partial class DelveModule : IModule
         ScheduleDelveTravel(module, player, transferState, "encampment entry", async () =>
         {
             var mine = Mine(module, modPlayer);
-            int depth = mine.Pending is { } plan && _attempts.ContainsKey(plan.Id) ? plan.Depth : mine.Current.Depth;
-            byte level = DelveMine.MonsterLevel(depth);
+            byte level = DelveMine.MonsterLevel(mine.Current.Depth);
             var savedCandidate = mine.Pending is null && mine.LastScene is { Terrain: { } saved, SceneSeed: > 0 } scene
                 ? (scene.SceneSeed, saved) : ((uint Seed, byte[] Terrain)?)null;
             uint seed = await Task.Run(() =>
@@ -1001,7 +1000,7 @@ public sealed partial class DelveModule : IModule
         bool mine = world.AreaHash == InstanceDelve.MineArea;
         bool savedDestination = mine && PlayerOf(player).Instance.HasState(DestinationFlag(player));
         DelveMine? currentMine = mine ? Mine(module, player) : null;
-        var pending = currentMine?.Pending;
+        var pending = currentMine is not null && TryActivePending(currentMine, owner, out var active) ? active : null;
         if (mine && !savedDestination && pending is null && currentMine is not null
             && ServerLevels.DelveTerrain(owner.Seed) is { } loadedTerrain
             && DelveTerrain.CellOrigin(loadedTerrain, currentMine.Current) is { } currentOrigin)

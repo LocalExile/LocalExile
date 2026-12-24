@@ -116,22 +116,29 @@ static class DelveTerrain
     /// <summary>Ensures every cell with a non-zero feature has <c>flags &amp; 0x01</c> (<c>IS_NODE</c>) set so
     /// 2×2 encounter rooms cannot overlap non-feature connector nodes in <c>DelvePlugin::Prepare</c>.
     /// Returns <paramref name="terrain"/> unchanged when already normalized.</summary>
+    static bool HasUnflaggedFeature(ReadOnlySpan<byte> cells)
+    {
+        for (int i = 0; i < cells.Length; i += 5)
+            if (cells[i] != 0 && (cells[i + 4] & 1) == 0) return true;
+        return false;
+    }
+
+    static void SetFeatureFlags(Span<byte> cells)
+    {
+        for (int i = 0; i < cells.Length; i += 5)
+            if (cells[i] != 0) cells[i + 4] |= 1;
+    }
+
     public static byte[] NormalizeFeatureFlags(byte[] terrain)
     {
         if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset))
             return terrain;
-        int count = w * h;
-        byte[]? copy = null;
-        for (int i = 0; i < count; i++)
-        {
-            int at = cellsOffset + i * 5;
-            if (terrain[at] != 0 && (terrain[at + 4] & 1) == 0)
-            {
-                copy ??= (byte[])terrain.Clone();
-                copy[at + 4] |= 1;
-            }
-        }
-        return copy ?? terrain;
+        int cellBytes = w * h * 5;
+        if (!HasUnflaggedFeature(terrain.AsSpan(cellsOffset, cellBytes)))
+            return terrain;
+        byte[] copy = (byte[])terrain.Clone();
+        SetFeatureFlags(copy.AsSpan(cellsOffset, cellBytes));
+        return copy;
     }
 
     /// <summary>Rebuilds the 0x30 terrain header for <paramref name="mine"/> using the geometry cells from
@@ -139,11 +146,17 @@ static class DelveTerrain
     /// stale pending route endpoints.</summary>
     public static byte[] ForAccount(byte[] terrain, DelveMine mine, DelveMine.Plan? activePending)
     {
-        terrain = NormalizeFeatureFlags(terrain);
         if (!DelveGeneration.TryParseHeader(terrain, out short minX, out ushort minY, out int w, out int h, out int cellsOffset))
             return terrain;
         int cellBytes = w * h * 5;
         ReadOnlySpan<byte> cells = terrain.AsSpan(cellsOffset, cellBytes);
+        byte[]? copy = null;
+        if (HasUnflaggedFeature(cells))
+        {
+            copy = cells.ToArray();
+            SetFeatureFlags(copy);
+            cells = copy;
+        }
         (int X, int Y)? routeFrom = activePending is { } p ? (p.From.X, p.From.Y) : null;
         (int X, int Y)? routeTo = activePending is { } p2 ? (p2.To.X, p2.To.Y) : null;
         return InstanceDelve.DelveTerrainData(minX, minY, w, h, cells, mine.Seed, CompletedBlocks(mine), routeFrom, routeTo);
