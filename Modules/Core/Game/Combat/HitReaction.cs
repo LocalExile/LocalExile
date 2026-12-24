@@ -5,7 +5,7 @@ using GameServer.Core.World;
 /// threshold reduction and stun duration increases, whether it is melee (the duration), the player whose "when you
 /// stun" gains it feeds, the melee hit's raw fortification damage plus whether that same hit already fortified, and
 /// whether a qualifying hit guarantees a stun, and the stunning skill's own stats (its "on stun" charge gains).
-/// Minions, explosions and /kill pass their plain damage and no owner.</summary>
+/// Minions, /kill and some explosions pass their plain damage and no owner.</summary>
 public readonly record struct StunHit(double Damage, int ThresholdReductionPct = 0, int DurationPct = 0, bool Melee = false,
     Player? Owner = null, decimal FortificationDamage = 0m, bool Fortified = false, bool Guaranteed = false,
     double BaseSeconds = 0, IReadOnlyDictionary<uint, int>? Skill = null)
@@ -28,6 +28,14 @@ public readonly record struct StunHit(double Damage, int ThresholdReductionPct =
     public bool OwnerStunNotify { get; init; }
     public bool Blocked { get; init; }
     public bool MonsterAttacker { get; init; }
+    /// <summary>The area of a hit that <see cref="WithoutOwner"/> took its owner from: the stun still
+    /// cancels the monster's action there when the monster names no target.</summary>
+    public GameArea? ActionArea { get; init; }
+
+    /// <summary>A stun that names no owner, so the player gains nothing from it; bleed aggravation and chill stay.</summary>
+    public StunHit WithoutOwner() => this with { Owner = null, ActionArea = Owner?.Area ?? ActionArea };
+    /// <summary>A stun that is not the player's: none of their on-stun gains, bleed aggravation or chill.</summary>
+    public StunHit NotThePlayers() => WithoutOwner() with { AggravateBleedChance = 0, OnStunAt = null };
     public bool? HasEnergyShield { get; init; }
     /// <summary>The stun was already rolled for this hit and succeeded (see <see cref="Game.StunCullsLocked"/>),
     /// bypassing Energy Shield 50% avoidance a second time.</summary>
@@ -215,13 +223,19 @@ public static class HitReaction
         m.SwingGeneration = null;
         m.QueuedActionGeneration = null;
         // Minions/explosions pass no owner; the monster's target still names the area whose executor it used.
-        if ((hit.Owner?.Area ?? m.Target?.Area) is { } stunArea) Game.CancelMonsterAction(stunArea, m);
+        if ((hit.Owner?.Area ?? hit.ActionArea ?? m.Target?.Area) is { } stunArea) Game.CancelMonsterAction(stunArea, m);
         m.FlinchUntil = nextUntil;
+        StartStunImmunity(m);
+        return true;
+    }
+
+    /// <summary>Starts the repeat-stun immunity of a stun just applied, counted from the end of its recovery.</summary>
+    internal static void StartStunImmunity(SpawnedMonster m)
+    {
         // An act boss's row states its own repeat immunity (2 s after the stun ends); a unique without one keeps the wiki's 4 s.
         double immunity = BossMods.StunImmunityMilliseconds(m.Variety) is int ms ? ms / 1000d
             : m.Rarity == MonsterRarity.Unique ? BossImmunitySeconds : 0;
         if (immunity > 0) m.StunImmuneUntil = m.FlinchUntil + immunity;
-        return true;
     }
 }
 
@@ -245,6 +259,10 @@ public static partial class Game
         OwnerStun(player, -1, m, damage, mitigated, melee, spell, critical, playerStats, own, lifeBefore,
             localStunReduction, weaponClass);
 
+    /// <summary>The damage a hit's stun is built from: what is left of it after the monster's Arctic Armour.</summary>
+    static int StunDamage(Player player, SpawnedMonster m, int damage) =>
+        MonsterArcticInt(damage, MonsterArcticArmourFactor(m, ProjectileWorldTime(player)));
+
     /// <summary>"Hits that Stun Enemies have Culling Strike": the stun is rolled here, ahead of the hit's damage, so the
     /// same hit can cull. A success makes the stun certain and lifts the cull threshold to 10%; a failure cancels it.
     /// A melee hit with <see cref="StunHit.StunningMeleeIgniteMorePct"/> is rolled here too, for its ignite
@@ -252,8 +270,14 @@ public static partial class Game
     public static Cull StunCullsLocked(ref StunHit stun, Cull cull, SpawnedMonster m, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? own, double now, Random random)
     {
-        bool culls = playerStats.GetValueOrDefault(Stat.StunsHaveCullingStrike) + (own?.GetValueOrDefault(Stat.StunsHaveCullingStrike) ?? 0) > 0
-            && !cull.PreventsKill(m, now);
+        int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
+        // Not every caller's cull carries "cannot kill", so the stats are read here as well.
+        var kills = cull with
+        {
+            CannotKill = cull.CannotKill || Get(Stat.HitsCannotKillEnemies) != 0,
+            OnlyKillsFrozen = cull.OnlyKillsFrozen || Get(Stat.HitsCanOnlyKillFrozenEnemies) > 0,
+        };
+        bool culls = Get(Stat.StunsHaveCullingStrike) > 0 && !kills.PreventsKill(m, now);
         if ((!culls && stun.StunningMeleeIgniteMorePct == 0) || stun.Damage <= 0 || stun.Failed || stun.Blocked)
             return cull;
         bool hasEnergyShield = (stun.HasEnergyShield ?? MonsterHasEnergyShieldForStunLocked(m, consumeDepleted: false, at: now))
