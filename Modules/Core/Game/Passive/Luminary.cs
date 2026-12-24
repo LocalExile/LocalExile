@@ -396,7 +396,7 @@ public static partial class Game
         int action = ++enemy.ActionGeneration;
         // A transient NPC can disappear with the ordering connection before the
         // client sees the swing. Leave no infinite hold for the next connection.
-        enemy.BusyUntil = comp.Companion != null ? double.PositiveInfinity : now + attack.Seconds;
+        enemy.BusyUntil = comp.Companion != null ? AllySwingHold : now + attack.Seconds;
         enemy.LastTarget = null;
         CompanionIncomingList(player).Add(new(id, enemy, comp, attack, action));
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
@@ -442,9 +442,7 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                if (hit.Monster.ActionGeneration == hit.Generation
-                    && (!hit.Started || double.IsPositiveInfinity(hit.Monster.BusyUntil)))
-                    hit.Monster.BusyUntil = now;
+                ReleaseAllySwingHold(player, hit.Enemy, hit.Monster, now);
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) { i++; continue; }
