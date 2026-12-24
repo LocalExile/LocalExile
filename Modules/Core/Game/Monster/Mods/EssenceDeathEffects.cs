@@ -529,17 +529,20 @@ public static partial class Game
     }
 
     // Turns this flow to recipient's own view, also from a peer's that StayInArea took: what follows is then sent and
-    // guarded as recipient's. With their update loop retired there is no loop view to take: no area update context, and
-    // output for as long as they are still in the area. Only for an async method of its own, which the view ends with.
+    // guarded as recipient's, only under the current rules and while they are still in the area. With their update loop
+    // retired there is no loop view to take: no area update context. Only for an async method of its own, which the view
+    // ends with.
     static void UseOwnView(Player recipient, InstanceState instance)
     {
         if (recipient.PlayerUpdatesState is PlayerUpdatesState updates && PlayerUpdatesCurrent(recipient, updates))
         {
             UseAiView(recipient, updates);
+            // The loop's own guard stays as it is: it does not end when recipient starts to leave the area.
+            Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(recipient, updates) && IsStillIn(recipient, instance);
             return;
         }
         AreaUpdateContext.Value = null;
-        Program.ProjectileOutputGuard.Value = () => IsStillIn(recipient, instance);
+        Program.ProjectileOutputGuard.Value = () => CurrentGameRules && !recipient.RageRetired && IsStillIn(recipient, instance);
         Program.ActingPlayer.Value = recipient;
     }
 
@@ -626,7 +629,7 @@ public static partial class Game
                         + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
             }
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
-        bool credited = !insect.NoRewards && !recipient.Closed && !recipient.LeavingArea && ReferenceEquals(recipient.Instance, instance);
+        bool credited = !insect.NoRewards && IsStillIn(recipient, instance);
         // A peer credited with the kill is paid on its own connection (below); sender is paid here.
         bool peerCredited = credited && !ReferenceEquals(recipient, sender);
         // The death cleanup of a hit kill (Combat.cs), after the hits, which read the monster's buffs.
@@ -663,7 +666,7 @@ public static partial class Game
             // Queued on the recipient's own connection; checked again when the queue drains, as the party shares are.
             recipient.KillShares.Enqueue(async _ =>
             {
-                if (recipient.Closed || recipient.LeavingArea || !ReferenceEquals(recipient.Instance, instance))
+                if (!IsStillIn(recipient, instance))
                     return;
                 await CreditSuicideKill(recipient, instance, id, insect, killerMinion);
                 await SendRemainingMonstersIn(recipient, instance);
