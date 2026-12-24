@@ -835,14 +835,27 @@ public static partial class Game
     static AtlasClusterSubtreeRefund SaveAtlasClusterSubtreeRefund(Player player, int active, InventoryItem leaving)
     {
         var catalog = Program.LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
-        var atlasLayout = AtlasClusterPassives.LayoutFor(leaving.X, leaving.Item, catalog, ItemsFor(player))
-            ?? throw new AtlasJewelPickupAbortedException("Atlas cluster jewel layout is unavailable; refusing to remove.");
-        bool InBlock(ushort id) => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
+        var atlasLayout = AtlasClusterPassives.LayoutFor(leaving.X, leaving.Item, catalog, ItemsFor(player));
         var saved = LoadAccountAtlasPassives(PersonalStashOf(player));
         int presetCount = saved?.Presets.Count ?? player.Character.AtlasPassives.Length;
         if (active < 0 || active >= presetCount)
             throw new AtlasJewelPickupAbortedException($"Atlas active preset {active} is out of range.");
         var nextPresets = new List<ushort>[presetCount];
+        if (atlasLayout is null)
+        {
+            int? fallbackBlock = Passives.ClusterBlockBase(leaving.X);
+            bool InFallbackBlock(ushort id) => fallbackBlock is int b
+                && id >= b && id < b + PassiveTree.LargeClusterRingSize && catalog.Find(id) is null;
+            for (int i = 0; i < presetCount; i++)
+            {
+                IReadOnlyList<ushort> source = saved is not null ? saved.Presets[i] : player.Character.AtlasPassives[i];
+                if (source.Any(InFallbackBlock))
+                    throw new AtlasJewelPickupAbortedException("Atlas cluster jewel layout is unavailable; refusing to remove.");
+                nextPresets[i] = [.. source];
+            }
+            return new(nextPresets, [], 0, 0);
+        }
+        bool InBlock(ushort id) => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
         var changed = new List<int>();
         ushort[] effectiveIds = [];
         int effectiveCost = 0;
