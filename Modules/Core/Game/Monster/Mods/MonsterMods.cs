@@ -367,12 +367,9 @@ public static partial class Game
 
     /// <summary>The stats the client needs for the mods (it applies no modifier of its own to a monster, 14 §2): the
     /// rarity's life stats and the final maximum_life its life bars read, movement_velocity_+% for its walk (the server
-    /// walks it at the same speed), actor_scale_+% for its size and life_regeneration_rate_per_minute_%. A monster that
-    /// already lives passes itself as <paramref name="living"/>, so what it has grown in the fight is not written over.</summary>
-    public static IEnumerable<(uint Key, int Value)> MonsterModClientStats(MonsterModEffects e, uint maxLife, int baseLife,
-        SpawnedMonster? living = null)
+    /// walks it at the same speed), actor_scale_+% for its size and life_regeneration_rate_per_minute_%.</summary>
+    public static IEnumerable<(uint Key, int Value)> MonsterModClientStats(MonsterModEffects e, uint maxLife, int baseLife)
     {
-        if (living is not null) e = WithBerserking(living, e);
         if (e[Stat.MonsterLifePlusPctFinalFromRarity] is int rarity and not 0) yield return (Stat.MonsterLifePlusPctFinalFromRarity, rarity);
         if (e[MonsterModCatalog.RarityTableLifeStat] is int table and not 0 && MonsterModCatalog.RarityTableLifeStat is var tk)
             yield return (tk, table);

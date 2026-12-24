@@ -2244,7 +2244,7 @@ public static partial class Game
             await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
 
         var statUpdates = new List<(uint Key, int Value)>();
-        foreach (var stat in MonsterModClientStats(mods.Effects, newMaxLife, baseLife, body))
+        foreach (var stat in MonsterModClientStats(WithBerserking(body, mods.Effects), newMaxLife, baseLife))
             statUpdates.Add(stat);
         if (maxEs > 0 && !statUpdates.Any(s => s.Key == Stat.MaximumEnergyShield))
             statUpdates.Add((Stat.MaximumEnergyShield, (int)maxEs));
