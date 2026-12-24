@@ -777,7 +777,7 @@ internal static class DeepwaterEncounters
         if (rolled is null)
         {
             var fallback = catalog.All
-                .Where(t => t.Supported && t.CanBeMirrored && t.DropLevel <= level
+                .Where(t => ItemDrops.Droppable(t) && t.CanBeMirrored && t.DropLevel <= level
                     && t.Components.Contains("Sockets") && !t.HasOneSocket
                     && (bodyArmourOnly ? t.Class == "Body Armour" : t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots"))
                 .ToList();
