@@ -1014,7 +1014,7 @@ public static class MonsterKits
         // A killing blow that destroys or consumes the corpse does not take the caustic cloud with it.
         await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
             Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
-        // Nor the Tarred Ground of tar zombies and Beyond demons, which only slows.
+        // Nor the Tarred Ground of the tar on death mod, which only slows.
         if (Still() && m.Effects[Stat.MonsterGroundTarOnDeathBaseAreaOfEffectRadius] is > 0 and var tarRadius
             && m.Effects[Stat.MonsterGroundTarOnDeathMonvementSpeedPluspercent] is not 0 and var tarSlow
             && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var tarMs
