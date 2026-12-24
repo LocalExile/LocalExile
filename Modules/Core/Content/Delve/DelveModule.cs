@@ -1249,12 +1249,15 @@ public sealed partial class DelveModule : IModule
     {
         if (context.AreaId != MineId) return false;
         const string hubModelSuffix = "foothills_DelveEntrance01_area_transition.ao";
+        const string hubModel = "Metadata/Terrain/Mountain/Foothills/foothills_DelveEntrance01_area_transition.ao";
         const string mineModelSuffix = "delvemine_areatransition_v01_01_area_transition.ao";
         const string mineModel = "Metadata/Terrain/Mountain/Mines/Features/Delve/delvemine_areatransition_v01_01_area_transition.ao";
         var hubGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
         var mineGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
         if (hubGate is null && mineGate is null) return false;
-        (int X, int Y)? fallback = hubGate is not null && mineGate is null ? DelveMineStartFallback(context.Level, context.Seed) : null;
+        (int X, int Y)? fallback = null;
+        byte startBiome = byte.MaxValue;
+        if (hubGate is not null && mineGate is null) fallback = DelveMineStartFallback(context.Level, context.Seed, out startBiome);
         foreach (var e in context.Exits)
         {
             var o = e.Object;
@@ -1289,12 +1292,16 @@ public sealed partial class DelveModule : IModule
         if (hubGate is not null && mineGate is null && fallback is { } mine
             && context.Placed.FirstOrDefault(t => t.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true) is { } placedHub)
         {
-            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, mineModel, Type: AreaTransitionObject.MetadataPath)
+            // The mine-side transition tile (delvemine_areatransition_v01_01.tdt) belongs only to the Mine tileset
+            // (biome 0); other biomes' tilesets do not register its virtual .ao, so the client rejects the object
+            // with Resource::Exception. The HubArea's entrance .ao is loaded in every Delve_Main instead.
+            string syntheticModel = startBiome == 0 ? mineModel : hubModel;
+            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, syntheticModel, Type: AreaTransitionObject.MetadataPath)
             {
                 TeleportTo = (placedHub.GridX, placedHub.GridY), Kind = 1,
                 SourceType = AreaTransitionObject.MetadataPath,
             });
-            context.Notes.Add($"{mineModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
+            context.Notes.Add($"{syntheticModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
         }
         return false;
     }
@@ -1302,10 +1309,11 @@ public sealed partial class DelveModule : IModule
     /// <summary>Route-generated Delve_Main windows have no feature-1 MineEntrance room, so their first cell has no
     /// <c>delvemine_areatransition</c> object. Find the start room's DelveNode in the start terrain cell and return a
     /// nearby floor cell for a synthetic mine-side gate paired with the hub's <c>foothills_DelveEntrance01</c>.</summary>
-    static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed)
+    static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed, out byte startBiome)
     {
         (int X, int Y)? node = null;
-        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveStartAnchor(terrain) is { } cell)
+        startBiome = byte.MaxValue;
+        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveStartAnchor(terrain, out startBiome) is { } cell)
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
                 .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
@@ -1328,8 +1336,9 @@ public sealed partial class DelveModule : IModule
     static bool WalkableCell(ServerLevels.Level level, int x, int y) =>
         x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.WalkAt(x, y) >= 2;
 
-    static (int X, int Y)? DelveStartAnchor(byte[] terrain)
+    static (int X, int Y)? DelveStartAnchor(byte[] terrain, out byte biome)
     {
+        biome = byte.MaxValue;
         if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset)) return null;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
@@ -1337,7 +1346,10 @@ public sealed partial class DelveModule : IModule
                 int at = cellsOffset + (y * w + x) * 5;
                 bool start = (terrain[at + 4] & 1) != 0 || terrain[at] == 1;
                 if (System.Numerics.BitOperations.PopCount((uint)(terrain[at + 1] >> 4)) == 1 && start)
+                {
+                    biome = (byte)(terrain[at + 1] & 0xf);
                     return ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23);
+                }
             }
         return null;
     }
