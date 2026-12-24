@@ -1933,10 +1933,13 @@ public static partial class KingInMists
             uint type = InstanceEntities.ObjectTypeHash(CentralShrine);
             foreach (var (kept, keptType, blob) in player.Area.Objects.SnapshotCreates())
             {
-                if (keptType != type) continue;
+                // Where it was built, not where this fight would put it: without a KingOrigin the origin follows the boss.
+                if (keptType != type || player.Area.Objects.StaticPosition(kept, new HashSet<uint> { type }) is not { } at)
+                    continue;
                 for (int value = 0; value <= 3; value++)
                 {
-                    var held = value == 0 ? obj : obj with { States = obj.States.Set("active_pillars", value) };
+                    var held = obj with { GridX = at.X, GridY = at.Y };
+                    if (value > 0) held = held with { States = obj.States.Set("active_pillars", value) };
                     if (!blob.AsSpan().SequenceEqual(held.Blob())) continue;
                     (_centralShrine, _centralShrineObject) = (kept, held);
                     return;
