@@ -2336,7 +2336,9 @@ public static partial class MonsterSkills
     {
         if (m.Binding is not { } binding) return;
         uint originalTarget = player.Id;
-        int ownPct = m.Mods.Effects.MovementPct;
+        int OwnPct() => m.Mods.Effects.MovementPct
+            + global::Game.MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct);
+        int ownPct = OwnPct();
         var motion = new ChargeMotion(m, action, binding, player.Frames,
             Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct), player.LockstepActionTail, ownPct);
         double startedAt = 0, arrives = 0;
@@ -2358,6 +2360,8 @@ public static partial class MonsterSkills
             // server's run stopped at, 1 to 10 cells along).
             foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, target))
                 if (player.Barrier.Contains(cell) || (cell != from && !m.Walk.Floor(cell.X, cell.Y))) return null;
+            // Only apply the charge movement bonus once the charge is actually admitted at the gate.
+            ownPct = OwnPct();
             // Sample the unmodified speed at admission so a slow that changes during the run
             // is applied to the original walking speed when this action releases it.
             double walkSpeed = m.Walk.Speed;

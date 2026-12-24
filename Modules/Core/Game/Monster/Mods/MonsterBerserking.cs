@@ -15,7 +15,8 @@ public static partial class Game
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            if (m.Dead || m.Life == 0 || m.MaxLife == 0) continue;
+            // A charge holds the walk speed it started with and puts it back at its end, so the growth waits for that.
+            if (m.Dead || m.Life == 0 || m.MaxLife == 0 || m.Walk.ChargesThrough) continue;
             var mods = m.Mods.Mods;
             for (int j = 0; j < mods.Count; j++)
             {
@@ -42,6 +43,10 @@ public static partial class Game
             }
         }
     }
+
+    /// <summary>What Berserking has added to <paramref name="stat"/> so far: the mods' own effects leave it out.</summary>
+    public static int MonsterBerserkingStat(SpawnedMonster m, uint stat) =>
+        m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey)?.GetValueOrDefault(stat) ?? 0;
 
     // A skill's hit is built from the monster's stats when it is used and takes its temporary stats again when it lands,
     // so the damage is held as the stat that only the landing and damage over time read.

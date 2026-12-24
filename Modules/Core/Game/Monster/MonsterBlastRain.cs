@@ -78,7 +78,8 @@ public static partial class Game
     {
         if (attack.Damage.IsZero || attack.Effect is not int effect
             || NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level) is not { } stats) return;
-        var effects = monster.Mods.Effects;
+        var effects = monster.Mods.Effects.Plus(Stat.AttackSpeedPlusPct,
+            MonsterBerserkingStat(monster, Stat.AttackSpeedPlusPct));
         var (speed, percent) = MonsterRainStats(stats, effects);
         int arrows = effect == MercenaryIcicleRain ? Math.Max(1, stats.GetValueOrDefault(Stat.BaseNumberOfArrows)) : 1;
         int count = Math.Max(1, arrows + stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + effects.AdditionalProjectiles);
