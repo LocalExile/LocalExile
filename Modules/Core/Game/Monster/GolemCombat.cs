@@ -1157,7 +1157,8 @@ public static partial class Game
             }
             g.Pending = null;
             int bonus = GolemStat(a.Stats, MonsterSkills.ChargeStat);
-            int nativeMovement = g.Monster.Mods.Effects.MovementPct;
+            // A sentinel raised from a rare keeps its mods, so Berserking may have grown on it.
+            int nativeMovement = WithBerserking(g.Monster, g.Monster.Mods.Effects).MovementPct;
             double speed = GolemWalkSpeed(g, now, rate) * Math.Max(.01, 1 + (nativeMovement + bonus) / 100d)
                 / Math.Max(.01, 1 + nativeMovement / 100d);
             double starts = now + (player.Connection.LockstepClient ? MonsterSkills.ChargeStartDelay : 0);
@@ -1339,7 +1340,8 @@ public static partial class Game
         g.Monster.Walk.ChargesThrough = false;
         g.Monster.Walk.SetSpeed(GolemWalkSpeed(g, now, rate), now);
         SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct,
-            MonsterClientMovementPct(g.Monster.Mods.Effects, g.Monster.Mods.Effects.MovementPct))]);
+            MonsterClientMovementPct(g.Monster.Mods.Effects,
+                WithBerserking(g.Monster, g.Monster.Mods.Effects).MovementPct))]);
         if (!timing.ActionEndedSent
             && (forceEnd || (timing.Generation == g.Monster.ActionGeneration && now >= g.Monster.FlinchUntil)))
         {
