@@ -5126,7 +5126,7 @@ public static partial class Game
             breakdown = breakdown?.Scale(ratio);
         }
         int beforeEs = afterWard;
-        int lifeDamage = AnyMonsterEsState
+        int lifeDamage = AnyMonsterEsState || m.LifeConvertedToShield
             ? AbsorbMonsterEnergyShieldLocked(hitArea, m, afterWard, chaosDamage, AreaTime(player))
             : afterWard;
         if (!dot && lifeDamage != beforeEs && beforeEs > 0)
