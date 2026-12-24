@@ -1,6 +1,8 @@
 public static partial class Game
 {
     internal const int MercenaryBoneOffering = 3300, MercenaryFleshOffering = 3290;
+    // Bosses' own: Fairgraves' and the side area bosses' Flesh Offering, the map necromancer's Spirit Offering.
+    const int FairgravesFleshOffering = 3293, SideAreaFleshOffering = 3294, NecromancerSpiritOffering = 5891;
     const string MercenaryOfferingStatKey = "mercenary_offering";
 
     sealed record MercenaryOffering(SpawnedMonster Caster, ushort BuffRow, double Until, IReadOnlyDictionary<uint, int> Stats)
@@ -10,7 +12,11 @@ public static partial class Game
 
     static readonly RuleTable<GameArea, Dictionary<uint, MercenaryOffering>> MercenaryOfferings = new();
 
-    internal static bool IsMercenaryOffering(int? effect) => effect is MercenaryBoneOffering or MercenaryFleshOffering;
+    internal static bool IsNonPlayerOffering(int? effect) => effect is MercenaryBoneOffering or MercenaryFleshOffering
+        or FairgravesFleshOffering or SideAreaFleshOffering or NecromancerSpiritOffering;
+
+    internal static ushort NonPlayerOfferingBuffRow(int effect) =>
+        effect switch { MercenaryBoneOffering => 296, NecromancerSpiritOffering => 663, _ => 295 };
 
     internal static bool MercenaryOfferingCorpse(SpawnedMonster corpse) =>
         corpse.Dead && corpse.Life == 0 && corpse.Hostile && corpse.OwnerId is null && !corpse.CorpseConsumed
@@ -33,20 +39,27 @@ public static partial class Game
         int Get(uint key) => use.Stats.GetValueOrDefault(key);
         int durationMs = Get(Stat.BaseSkillEffectDuration) + (count - 1) * Get(Stat.OfferingSkillEffectDurationPerCorpse);
         var effects = caster.Effects;
-        bool bone = effect == MercenaryBoneOffering;
+        bool bone = effect == MercenaryBoneOffering, spirit = effect == NecromancerSpiritOffering;
+        int Own(uint boneStat, uint fleshStat) => spirit ? 0 : effects[bone ? boneStat : fleshStat];
         double seconds = SkillDurationModifiers.Seconds(durationMs,
             key => effects[key] + (key == Stat.SkillEffectDurationPlusPct
                 ? effects[Stat.OfferingDurationPlusPct]
-                    + effects[bone ? Stat.BoneOfferingDurationPlusPct : Stat.FleshOfferingDurationPlusPct]
+                    + Own(Stat.BoneOfferingDurationPlusPct, Stat.FleshOfferingDurationPlusPct)
                 : 0), Get);
         if (seconds <= 0) return;
         int increase = effects[Stat.OfferingSpellsEffectPlusPct]
-            + effects[bone ? Stat.BoneOfferingEffectPlusPct : Stat.FleshOfferingEffectPlusPct]
+            + Own(Stat.BoneOfferingEffectPlusPct, Stat.FleshOfferingEffectPlusPct)
             + Get(Stat.OfferingSpellsEffectPlusPct);
         double scale = Math.Max(0, 1 + increase / 100d);
         int Scaled(uint key, int bonus = 0) =>
             ActorScale.Saturate((long)Math.Floor((Get(key) + bonus) * scale));
-        var stats = bone
+        var stats = spirit
+            ? new Dictionary<uint, int>
+            {
+                [Stat.CriticalStrikeChancePlusPct] = Scaled(Stat.SpiritOfferingCriticalStrikeChancePlusPct),
+                [Stat.BaseCriticalStrikeMultiplierPlus] = Scaled(Stat.SpiritOfferingCriticalStrikeMultiplierPlus),
+            }
+            : bone
             ? new Dictionary<uint, int>
             {
                 [Stat.MonsterBaseBlockPct] = Scaled(Stat.MonsterBaseBlockPct, effects[Stat.BoneOfferingBlockChancePlusPct]),
