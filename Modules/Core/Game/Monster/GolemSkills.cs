@@ -2045,7 +2045,7 @@ public static partial class Game
             SetStats(player, golem.Id, [(Stat.IsUsableAsCorpseWhenAlive, mods.Effects[Stat.IsUsableAsCorpseWhenAlive])]);
         if (previousStrength != mods.Effects[Stat.Strength])
             SetStats(player, golem.Id, [(Stat.Strength, mods.Effects[Stat.Strength])]);
-        int currentScale = WithBerserking(m, mods.Effects).ActorScalePct;
+        int currentScale = mods.Effects.ActorScalePct;
         if (previousScale != currentScale)
         {
             SetStats(player, golem.Id, [(Stat.ActorScalePlusPct, currentScale)]);
@@ -2104,7 +2104,7 @@ public static partial class Game
                 EnqueueGolemSkillsChangeLocked(player, golem);
             }
         }
-        int publishedMovement = WithBerserking(m, m.Mods.Effects).MovementPct;
+        int publishedMovement = m.Mods.Effects.MovementPct;
         if (GolemActionClocks.TryGetValue(golem, out var activeClock)
             && activeClock.Generation == m.ActionGeneration && activeClock.Charge is { } activeCharge)
             publishedMovement += GolemStat(activeCharge.Ability.Stats, MonsterSkills.ChargeStat);

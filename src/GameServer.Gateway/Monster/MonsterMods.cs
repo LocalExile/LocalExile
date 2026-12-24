@@ -23,6 +23,10 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
     public IReadOnlyList<string> AppliedSources { get; init; } = [];
 
+    /// <summary>True when <see cref="Effects"/> already hold the handed-over mods' stats
+    /// (MonsterModCatalog.CreateWithHeld), so their module grants nothing more.</summary>
+    public bool HeldGranted { get; init; }
+
     /// <summary>Area stat overrides at this spawn site, including explicit zero values.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyDictionary<uint, int>? SpawnAreaStats { get; init; }
@@ -1553,14 +1557,23 @@ public sealed class MonsterModCatalog
     /// <summary>A set from known mods (a kept monster, a test): its effects from the mods' values, plus the rarity
     /// table's life. Without the rarity's own mods (no Mods.dat) the life and damage of the rarity still apply
     /// (MonsterCatalog.RarityLifePct / RarityAttack).</summary>
-    public MonsterModSet Create(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level)
+    public MonsterModSet Create(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level) =>
+        Build(list, nameWords, rarity, level, grantHeld: false);
+
+    /// <summary><see cref="Create"/> with the handed-over mods' stats in full, for an actor that keeps a slain monster's
+    /// mods (a Dominating Blow sentinel): its damage and action times are read from these effects alone.</summary>
+    public MonsterModSet CreateWithHeld(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity,
+        int level) => Build(list, nameWords, rarity, level, grantHeld: true) with { HeldGranted = true };
+
+    MonsterModSet Build(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level,
+        bool grantHeld)
     {
         var stats = new Dictionary<uint, int>();
         void Add(uint stat, int value) => stats[stat] = stats.GetValueOrDefault(stat) + value;
         foreach (var m in list)
             if (mods.ByHash(m.Hash) is { } mod)
             {
-                if (Array.IndexOf(_held, mod.Id) >= 0) continue;
+                if (!grantHeld && Array.IndexOf(_held, mod.Id) >= 0) continue;
                 bool temporal = mod.Id == "MonsterModTemporalAura";
                 for (int i = 0; i < mod.Stats.Count && i < m.Values.Count; i++)
                 {
