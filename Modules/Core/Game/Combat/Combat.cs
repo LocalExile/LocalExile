@@ -5246,10 +5246,14 @@ public static partial class Game
     /// corpse, and the area's buffs sent it again to a player who came in later. Unique monsters have no glow buff; an
     /// Astral-touched map boss's buff ends here too (MapAstralTouched.cs). Both kill paths (MonsterKilledBy,
     /// CommitProjectileKill) call it.</summary>
-    internal static void ClearCorpseRarityLook(Player player, uint id, SpawnedMonster m)
+    internal static void ClearCorpseRarityLook(Player player, uint id, SpawnedMonster m) =>
+        ClearCorpseRarityLook(player.Area, id, m);
+
+    /// <summary>The same for a body the area cleans up with no player to run it (a deferred suicide blast).</summary>
+    internal static void ClearCorpseRarityLook(GameArea area, uint id, SpawnedMonster m)
     {
-        if (MonsterRarityBuffs.Row(m.Rarity) is ushort glow) player.Area.Buffs.ClearRow(id, glow);
-        ClearAstralTouched(player, id, m);
+        if (MonsterRarityBuffs.Row(m.Rarity) is ushort glow) area.Buffs.ClearRow(id, glow);
+        ClearAstralTouched(area, id, m);
     }
 
     static async Task NotifyMonsterHitCore(Player player, uint id, SpawnedMonster m,

@@ -1693,7 +1693,7 @@ public static partial class Game
             RunOnAreaFrame(player, async () =>
             {
                 t.Done?.Invoke(failure);
-                if (restoreSession && !player.Closed && !player.PendingCharacterSelectExit)
+                if (restoreSession && !player.Closed && !Volatile.Read(ref player.PendingCharacterSelectExit))
                 {
                     if (resumeVitals) ResumeVitalsAfterFailedTransfer(player);
                     player.ResumeAfterFailedTransfer();
@@ -1705,10 +1705,12 @@ public static partial class Game
                 foreach (var resolved in GameEvents.TransferResolved.For(player)) await resolved(player, t, failure);
             });
 
-        if (player.Closed || player.PendingCharacterSelectExit || player.Character.HardcoreDeathRecorded)
+        bool exiting = Volatile.Read(ref player.PendingCharacterSelectExit);
+        bool closed = player.Closed;
+        if (closed || exiting || player.Character.HardcoreDeathRecorded)
         {
-            bool hcDead = player.Character.HardcoreDeathRecorded && !player.Closed && !player.PendingCharacterSelectExit;
-            var fail = new ControlResponse { Ok = false, Error = player.Closed ? "connection closed" : player.PendingCharacterSelectExit ? "exiting to character select" : "hardcore death" };
+            bool hcDead = player.Character.HardcoreDeathRecorded && !closed && !exiting;
+            var fail = new ControlResponse { Ok = false, Error = closed ? "connection closed" : exiting ? "exiting to character select" : "hardcore death" };
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: false).ConfigureAwait(false);
             return;
         }
@@ -1773,11 +1775,13 @@ public static partial class Game
             await FailOnFrame(r, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
             return;
         }
-        if (player.Closed || player.PendingCharacterSelectExit || player.Character.HardcoreDeathRecorded)
+        exiting = Volatile.Read(ref player.PendingCharacterSelectExit);
+        closed = player.Closed;
+        if (closed || exiting || player.Character.HardcoreDeathRecorded)
         {
-            bool hcDead = player.Character.HardcoreDeathRecorded && !player.Closed && !player.PendingCharacterSelectExit;
+            bool hcDead = player.Character.HardcoreDeathRecorded && !closed && !exiting;
             await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
-            var fail = new ControlResponse { Ok = false, Error = player.Closed ? "connection closed" : player.PendingCharacterSelectExit ? "exiting to character select" : "hardcore death" };
+            var fail = new ControlResponse { Ok = false, Error = closed ? "connection closed" : exiting ? "exiting to character select" : "hardcore death" };
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: hcDead).ConfigureAwait(false);
             return;
         }
@@ -1842,26 +1846,30 @@ public static partial class Game
             await FailOnFrame(fail, restoreSession: true, resumeVitals: true).ConfigureAwait(false);
             throw;
         }
-        if (player.Closed || player.PendingCharacterSelectExit || player.Character.HardcoreDeathRecorded)
+        exiting = Volatile.Read(ref player.PendingCharacterSelectExit);
+        closed = player.Closed;
+        if (closed || exiting || player.Character.HardcoreDeathRecorded)
         {
-            bool hcDead = player.Character.HardcoreDeathRecorded && !player.Closed && !player.PendingCharacterSelectExit;
+            bool hcDead = player.Character.HardcoreDeathRecorded && !closed && !exiting;
             player.TransferredTo = null;
             MapDevice.TicketArrivals.TryRemove(r.Ticket, out _);
             Program.Instances.ClearPreparedLayoutIfEmpty(r.Instance, r.Created, soloOwner);
             await TryLeaveTicket(r.Ticket).ConfigureAwait(false);
-            var fail = new ControlResponse { Ok = false, Error = player.Closed ? "connection closed" : player.PendingCharacterSelectExit ? "exiting to character select" : "hardcore death" };
+            var fail = new ControlResponse { Ok = false, Error = closed ? "connection closed" : exiting ? "exiting to character select" : "hardcore death" };
             await FailOnFrame(fail, restoreSession: hcDead, resumeVitals: hcDead).ConfigureAwait(false);
             return;
         }
         bool abandoned = false;
         await RunOnAreaFrame(player, async () =>
         {
-            if (player.Closed || player.PendingCharacterSelectExit || player.Character.HardcoreDeathRecorded)
+            bool frameExiting = Volatile.Read(ref player.PendingCharacterSelectExit);
+            bool frameClosed = player.Closed;
+            if (frameClosed || frameExiting || player.Character.HardcoreDeathRecorded)
             {
                 abandoned = true;
                 player.TransferredTo = null;
-                bool hcDead = player.Character.HardcoreDeathRecorded && !player.Closed && !player.PendingCharacterSelectExit;
-                var fail = new ControlResponse { Ok = false, Error = player.Closed ? "connection closed" : player.PendingCharacterSelectExit ? "exiting to character select" : "hardcore death" };
+                bool hcDead = player.Character.HardcoreDeathRecorded && !frameClosed && !frameExiting;
+                var fail = new ControlResponse { Ok = false, Error = frameClosed ? "connection closed" : frameExiting ? "exiting to character select" : "hardcore death" };
                 t.Done?.Invoke(fail);
                 if (hcDead)
                 {

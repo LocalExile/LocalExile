@@ -20,6 +20,17 @@ public sealed partial class PlayerInventories
         Ring3 = 102, MercenaryTemporary = 107, AbyssExchangeInput = 110, AbyssExchangeOutput = 111, DeepwaterCollection = 114,
         Cursor = InstanceInventories.CursorRow;
 
+    // Extend PassiveJewels1 only when Atlas jewel slots are loaded (matches the paired overlay width of 64).
+    public static InstanceInventories.Slot SlotFor(byte row)
+    {
+        var slot = InstanceInventories.PlayerDefaults[row];
+        if (row != PassiveJewels || Program.Passives?.AtlasJewelSlots is not { Count: > 0 }) return slot;
+        int needed = Math.Max(64, Program.Passives.MaxAtlasJewelSlot + 1);
+        if (needed > byte.MaxValue)
+            throw new InvalidOperationException($"PassiveJewels1 width {needed} exceeds protocol byte maximum ({byte.MaxValue}).");
+        return slot with { Width = (byte)Math.Max((int)slot.Width, needed) };
+    }
+
     /// <summary>One equipment slot inside a 17×4 mercenary inventory (<c>MercenaryInventories.dat</c>, always <c>Y = 0</c>).</summary>
     public readonly record struct MercenarySlotSpec(byte EquipmentRow, byte CellX, byte Width, byte Height);
 
@@ -490,7 +501,7 @@ public sealed partial class PlayerInventories
             int mergeLimit = held.Item.TypeHash == heldType && heldLimit > 0
                 ? Math.Clamp(heldLimit, 1, ushort.MaxValue)
                 : Math.Max((int)shape.MaxStack, 1);
-            var slot = InstanceInventories.PlayerDefaults[row];
+            var slot = SlotFor(row);
             List<InventoryItem> inTheWay;
             // A one-handed weapon put into an off hand while that side's main hand is empty goes to the main hand.
             if ((row == 3 || row == 15) && OneHand.Contains(shape.Class) && (!_items.TryGetValue((byte)(row - 1), out var main) || main.Count == 0))
@@ -1537,7 +1548,7 @@ public sealed partial class PlayerInventories
 
     static (byte X, byte Y)? FreeCellIn(byte row, List<InventoryItem> items, byte width, byte height, Func<Item, Shape?> shapeOf)
     {
-        var slot = InstanceInventories.PlayerDefaults[row];
+        var slot = SlotFor(row);
         for (int x = 0; x + width <= slot.Width; x++)
             for (int y = 0; y + height <= slot.Height; y++)
                 if (!items.Any(i => shapeOf(i.Item) is { } s && i.X < x + width && x < i.X + s.Width && i.Y < y + height && y < i.Y + s.Height))
@@ -2228,6 +2239,20 @@ public sealed partial class PlayerInventories
         string saveNamespace, ushort skill) =>
         _gemSourceLifetimes.ActivationWriter(saveNamespace, skill);
 
+    /// <summary>The character's loaded or saved items without creating a start kit when no save exists.
+    /// When loading offline, only <see cref="PassiveJewels"/> is required so unrelated unknown saved items do not throw.</summary>
+    public static PlayerInventories? TryFor(string character, ItemCatalog catalog)
+    {
+        if (string.IsNullOrEmpty(character)) return null;
+        if (ByCharacter.TryGetValue(character, out var loaded)) return loaded;
+        // Intentionally uncached offline: online characters hit ByCharacter in O(1), and stateless reads avoid stale-cache bugs.
+        if (FromSave(character, catalog, onlyRow: PassiveJewels) is not { } saved) return null;
+        // Leave _owner null on a partial load so Persist() cannot overwrite the full save with only PassiveJewels.
+        saved._characterId = CharacterIds.TryGetValue(character, out var cid) ? cid : null;
+        saved._mods = catalog.Mods;
+        return saved;
+    }
+
     /// <summary>The character's items: as saved, or the class's start kit (saved at once) when it has no save. A saved item
     /// the game data doesn't know stops the load (<see cref="UnknownSavedItemException"/>) and the save stays as it is.</summary>
     // The lookup of a loaded character allocates nothing: the creating lambda captures its arguments, so it lives in its own
@@ -2252,19 +2277,22 @@ public sealed partial class PlayerInventories
         });
 
     /// <summary>The character's saved items (ids and cells kept), or null without a save.</summary>
-    static PlayerInventories? FromSave(string character, ItemCatalog catalog)
+    static PlayerInventories? FromSave(string character, ItemCatalog catalog, byte? onlyRow = null)
     {
         if (CharacterSaves.Load(character) is not { } save) return null;
         var inv = new PlayerInventories { WeaponSet = save.ModuleData?.GetValueOrDefault(WeaponSetSaveKey) == "1" ? (byte)1 : (byte)0 };
         foreach (var (row, items) in save.Inventories)
+        {
+            if (onlyRow is byte target && row != target) continue;
             foreach (var p in items)
             {
                 inv.ItemsIn(row).Add(new InventoryItem(p.Id, p.X, p.Y, CharacterSaves.FromSaved(p.Item, catalog)));
                 // Stash ids (AccountStash.FirstItemId up) are the account's; the character's own stay below them.
                 if (p.Id < AccountStash.FirstItemId) inv._nextItemId = Math.Max(inv._nextItemId, p.Id + 1);
             }
+        }
         inv.RefreshGemHosts();
-        if (save.StartWeapon is { } weapon) inv._startWeapon = CharacterSaves.FromSaved(weapon, catalog);
+        if (onlyRow is null && save.StartWeapon is { } weapon) inv._startWeapon = CharacterSaves.FromSaved(weapon, catalog);
         return inv;
     }
 

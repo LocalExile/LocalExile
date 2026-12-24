@@ -107,33 +107,13 @@ static class LegionRewards
 
     const string StackedDeck = "Metadata/Items/DivinationCards/DivinationCardDeck";
     const string GemcuttersPrism = "Metadata/Items/Currency/CurrencyGemQuality";
-    const string MirrorShard = "/CurrencyDuplicateShard";
 
-    /// <summary>THE MAPPING TABLE: LegionRewardTypeVisuals row -> what it drops. Rows 7, 11 and 17 are never rolled (LegionArmy).</summary>
+    /// <summary>THE MAPPING TABLE: LegionRewardTypeVisuals row -> what it drops. The rows LegionArmy never rolls are absent: one an old save still holds pays generic drops.</summary>
     static readonly Dictionary<int, string> Kinds = new()
     {
         [0] = "currency", [1] = "unique", [2] = "gems", [3] = "maps", [4] = "jewellery", [5] = "armour", [6] = "weapons",
-        [8] = "harbinger", [9] = "breach", [10] = "essences", [12] = "fragments", [13] = "scarabs", [14] = "fossils", [15] = "divination", [16] = "generic",
+        [10] = "essences", [12] = "fragments", [13] = "scarabs", [15] = "divination", [16] = "generic",
     };
-
-    /// <summary>Real Harbinger reward items (shards common, full orbs rarer, Mirror Shard rarest). Beachhead boss-only
-    /// unique upgrade scrolls (<c>CurrencyHarbingerBlessing*</c>) are excluded.</summary>
-    static readonly (string Id, LootConstant Weight, bool Stackable)[] HarbingerItems =
-    [
-        ("/CurrencyRerollRareShard", new LootConstant("legion.harbinger.weight.rerollrareshard", 40), true),
-        ("/CurrencyUpgradeMagicToRareShard", new LootConstant("legion.harbinger.weight.upgrademagictorareshard", 35), true),
-        ("/CurrencyUpgradeToRareAndSetSocketsShard", new LootConstant("legion.harbinger.weight.upgradetorareandsetsocketsshard", 35), true),
-        ("/CurrencyUpgradeMapTierShard", new LootConstant("legion.harbinger.weight.upgrademaptiershard", 18), true),
-        ("/CurrencyRemoveModShard", new LootConstant("legion.harbinger.weight.removemodshard", 12), true),
-        ("/CurrencyRerollUniqueShard", new LootConstant("legion.harbinger.weight.rerolluniqueshard", 10), true),
-        ("/CurrencyAddModToRareShard", new LootConstant("legion.harbinger.weight.addmodtorareshard", 8), true),
-        ("/CurrencyFractureRareShard", new LootConstant("legion.harbinger.weight.fracturerareshard", 3), true),
-        ("/CurrencyDuplicateShard", new LootConstant("legion.harbinger.weight.duplicateshard", 1), false),
-        ("/CurrencyUpgradeToRareAndSetSockets", new LootConstant("legion.harbinger.weight.upgradetorareandsetsockets", 10), false),
-        ("/CurrencyUpgradeMapTier", new LootConstant("legion.harbinger.weight.upgrademaptier", 4), false),
-        ("/CurrencyRemoveMod", new LootConstant("legion.harbinger.weight.removemod", 3), false),
-        ("/CurrencyRerollUnique", new LootConstant("legion.harbinger.weight.rerollunique", 3), false),
-    ];
 
     /// <summary>Explicit allowlist of Legion Fragment reward drops (suffix of BaseItemTypes Id, weight, min area level).
     /// Excludes [DNT - UNUSED] items, Quest items, *Complete sets, removed Prophecy/Crucible items, Unrelenting emblems,
@@ -165,26 +145,6 @@ static class LegionRewards
         ("/CurrencyShaperFragment4", new LootConstant("legion.fragment.weight.shaperfragment4", 4), 84, false),           // Fragment of the Hydra
     ];
 
-    static readonly LootConstant _BreachSplinterWeight = new("legion.breach_pool.weight.splinter", 40);
-    static int BreachSplinterWeight => (int)_BreachSplinterWeight.Value;
-    static readonly LootConstant _BreachBlessingWeight = new("legion.breach_pool.weight.blessing", 5);
-    static int BreachBlessingWeight => (int)_BreachBlessingWeight.Value;
-    static readonly LootConstant _BreachFleshWeight = new("legion.breach_pool.weight.flesh_of_xesht", 2);
-    static int BreachFleshWeight => (int)_BreachFleshWeight.Value;
-
-    /// <summary>GUESS weights of the fossils: the plain ones common, the specialised ones less, the sought-after ones rare (by the end of the id).</summary>
-    static readonly string[] RareFossils = ["LuckyModRolls", "Mirror", "GemLevel", "CorruptEssence", "Random"];
-    static readonly string[] UncommonFossils = ["Vaal", "Abyss", "SellPrice", "Sockets", "Enchant", "MinionsAuras", "Quality", "Speed", "Mana", "CasterMods", "AttackMods"];
-    static readonly LootConstant _CommonFossilWeight = new("legion.fossil.weight.common", 30);
-    static int CommonFossilWeight => (int)_CommonFossilWeight.Value;
-    static readonly LootConstant _UncommonFossilWeight = new("legion.fossil.weight.uncommon", 10);
-    static int UncommonFossilWeight => (int)_UncommonFossilWeight.Value;
-    static readonly LootConstant _RareFossilWeight = new("legion.fossil.weight.rare", 3);
-    static int RareFossilWeight => (int)_RareFossilWeight.Value;
-
-    /// <summary>The four corruption-only essences (Hysteria, Insanity, Horror, Delirium).</summary>
-    static readonly string[] CorruptionEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1"];
-
     /// <summary>Non-scroll currency entries from <see cref="ItemDrops.Currency"/> (Scroll of Wisdom &amp; Portal Scroll excluded from Currency rewards).</summary>
     static readonly (string Id, double Weight)[] RewardCurrency =
         [.. ItemDrops.Currency.Where(c => !c.Id.EndsWith("/CurrencyIdentification", StringComparison.Ordinal) && !c.Id.EndsWith("/CurrencyPortal", StringComparison.Ordinal))];
@@ -203,24 +163,15 @@ static class LegionRewards
     static readonly LootConstant _GemVaalChance = new("legion.gem.vaal_chance_pct", 20);
     static int GemVaalChance => (int)_GemVaalChance.Value;
 
-    static bool Weighted(string kind) => kind is "harbinger" or "breach" or "fossils" or "essences" or "fragments";
+    static bool Weighted(string kind) => kind is "essences" or "fragments";
 
     static int Weight(string kind, ItemCatalog.BaseType t)
     {
         switch (kind)
         {
-            case "harbinger":
-                foreach (var (id, weight, _) in HarbingerItems) if (t.Id.EndsWith(id, StringComparison.Ordinal)) return (int)weight.Value;
-                return 1;
             case "fragments":
                 foreach (var (id, weight, _, _) in FragmentItems) if (t.Id.EndsWith(id, StringComparison.Ordinal)) return (int)weight.Value;
                 return 1;
-            case "breach":
-                return t.Id.EndsWith("UpgradeUniqueGeneral", StringComparison.Ordinal) ? BreachFleshWeight
-                    : t.Id.Contains("UpgradeUnique", StringComparison.Ordinal) ? BreachBlessingWeight : BreachSplinterWeight;
-            case "fossils":
-                return RareFossils.Any(f => t.Id.EndsWith("CurrencyDelveCrafting" + f, StringComparison.Ordinal)) ? RareFossilWeight
-                    : UncommonFossils.Any(f => t.Id.EndsWith("CurrencyDelveCrafting" + f, StringComparison.Ordinal)) ? UncommonFossilWeight : CommonFossilWeight;
             case "essences":
                 if (t.Name.StartsWith("Shrieking ", StringComparison.Ordinal)) return (int)_essenceShrieking.Value;
                 if (t.Name.StartsWith("Screaming ", StringComparison.Ordinal)) return (int)_essenceScreaming.Value;
@@ -265,10 +216,7 @@ static class LegionRewards
 
     static bool AllowsStack(string kind, ItemCatalog.BaseType t) => kind switch
     {
-        "harbinger" => HarbingerItems.Any(h => h.Stackable && t.Id.EndsWith(h.Id, StringComparison.Ordinal)),
         "fragments" => FragmentItems.Any(f => f.Stackable && t.Id.EndsWith(f.Id, StringComparison.Ordinal)),
-        "breach" => t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        "fossils" => Weight("fossils", t) >= CommonFossilWeight,
         "essences" => !t.Name.StartsWith("Shrieking ", StringComparison.Ordinal),
         _ => false,
     };
@@ -297,15 +245,10 @@ static class LegionRewards
 
     static bool Eligible(string kind, ItemCatalog.BaseType t, IReadOnlySet<int>? gems) => kind switch
     {
-        "gems" => t.Id != "Metadata/Items/Gems/SkillGemVaalPortal"
+        "gems" => !ItemDrops.IsRetired(t.Id)
             && (gems!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
-        "harbinger" => HarbingerItems.Any(h => t.Id.EndsWith(h.Id, StringComparison.Ordinal)),
-        "breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && (t.Id.EndsWith("Shard", StringComparison.Ordinal) || t.Id.Contains("UpgradeUnique", StringComparison.Ordinal)),
-        "essences" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
-            && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
-            && !CorruptionEssences.Any(e => t.Id.EndsWith(e, StringComparison.Ordinal)),
+        "essences" => EssenceBases.Droppable(t),
         "fragments" => FragmentItems.Any(f => t.Id.EndsWith(f.Id, StringComparison.Ordinal)),
-        "fossils" => t.Id.Contains("/CurrencyDelveCrafting", StringComparison.Ordinal),
         _ => false,
     };
 
@@ -359,7 +302,7 @@ static class LegionRewards
     }
 
     /// <summary>The kinds picked from the catalog's own pool, not rolled by a container (the tests read them).</summary>
-    static readonly HashSet<string> PoolKinds = ["gems", "harbinger", "breach", "essences", "fragments", "fossils"];
+    static readonly HashSet<string> PoolKinds = ["gems", "essences", "fragments"];
 
     /// <summary>The items a reward row can give at a level when it is picked from a catalog pool; null for the kinds that are rolled otherwise.</summary>
     internal static IReadOnlyList<ItemCatalog.BaseType>? Pool(ItemCatalog catalog, int row, int level)
@@ -367,9 +310,6 @@ static class LegionRewards
         string kind = Kinds.GetValueOrDefault(row, "generic");
         return PoolKinds.Contains(kind) ? [.. PoolsOf.GetValue(catalog, _ => new Pools()).Of(catalog, kind).Where(x => x.MinLevel <= level && level <= x.MaxLevel).Select(x => x.Type)] : null;
     }
-
-    /// <summary>The Harbinger pool's weight of an item (the Mirror Shard's is the smallest).</summary>
-    internal static int HarbingerWeight(ItemCatalog.BaseType t) => Weight("harbinger", t);
 
     internal static int WeightOf(string kind, ItemCatalog.BaseType t) => Weight(kind, t);
 
@@ -667,8 +607,7 @@ static class LegionRewards
                 continue;
             }
             var type = PickFromPool(kind, active, rng);
-            int stack = AllowsStack(kind, type) && !type.Id.EndsWith(MirrorShard, StringComparison.Ordinal)
-                ? rng.Next(StackMin, StackMax + 1) : 1;
+            int stack = AllowsStack(kind, type) ? rng.Next(StackMin, StackMax + 1) : 1;
             made.Add(ItemCatalog.Create(type) with { ItemLevel = (byte)level, StackSize = (ushort)Math.Min(type.MaxStack, stack) });
         }
     }

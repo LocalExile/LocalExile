@@ -303,11 +303,15 @@ public sealed class ItemDrops
     static readonly string[] NotDropped = ["Royale", "Demigod", "Talisman", "Breach", "Synthesis", "Fishing", "Test", "Unarmed", "Atlas",
         "Expedition", "Heist", "Relic", "Basilisk", "Crusader", "Eyrie", "Elder", "Shaper", "Necropolis", "Sanctum", "Ultimatum", "Legion"];
 
-    /// <summary>Whether a base can be in the general drop table: not tagged not_for_sale (except Atlas bases, 3.25+
-    /// top-tier endgame armours, Maraketh weapons, basic jewels, and endgame recovery flasks whose not_for_sale tag only
+    /// <summary>Whether <c>world.db</c>'s <c>retired_items</c> names the item: the client keeps its row, but nothing gives it any
+    /// more. For pools a module picks from the catalog by id; the drop tables are governed by their own rows.</summary>
+    public static bool IsRetired(string id) => DropDataProvider.Default.Current.RetiredItemsOrEmpty.Contains(id);
+
+    /// <summary>Whether a base can be in the general drop table: not retired, not tagged not_for_sale (except Atlas bases,
+    /// 3.25+ top-tier endgame armours, Maraketh weapons, basic jewels, and endgame recovery flasks whose not_for_sale tag only
     /// suppresses NPC vendor stock), not a Heist experimental base, not an event/league base, and with name &amp; DropLevel.</summary>
     public static bool Droppable(ItemCatalog.BaseType type) =>
-        type.Supported && type.DropLevel >= 1 && !string.IsNullOrEmpty(type.Name)
+        type.Supported && type.DropLevel >= 1 && !string.IsNullOrEmpty(type.Name) && !IsRetired(type.Id)
         && !type.Tags.Contains("experimental_base")
         && (!type.Tags.Contains("not_for_sale")
             || type.Tags.Contains("atlas_base_type")
@@ -600,6 +604,7 @@ public sealed class ItemDrops
                 _ => !Known(r.EntryId),
             }).Select(r => r.PoolId + "/" + r.EntryId));
         Report("unique_drop_levels", data.UniqueDropLevelsOrEmpty.Values.Where(r => !KnownUnique(r.Name)).Select(r => r.Name));
+        Report("retired_items", data.RetiredItemsOrEmpty.Where(id => catalog.Find(id) is null));
         if (_uniqueWeightProvider.HasTable)
             Report("unique_weights", _uniqueWeightProvider.Names.Where(n => !KnownUnique(n)));
     }
@@ -2304,17 +2309,8 @@ public sealed class ItemDrops
                 if (pick < weight) { chosen = KingInMistsUniques[u].Name; break; }
                 pick -= weight;
             }
-            bool light = false;
             if (uniques.Create(chosen, rng) is { } item && catalog.ByHash(item.TypeHash) is { } type)
-            {
                 drops.Add(new(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false }, type));
-                light = chosen == "The Light of Meaning";
-            }
-            // The Light of Meaning replaced That Which Was Taken in the 3.25 pool, but they are paired here: whenever the
-            // Light is the rolled unique, the original Crimson Jewel falls with it in the same drop event.
-            if (light
-                && uniques.Create("That Which Was Taken", rng) is { } taken && catalog.ByHash(taken.TypeHash) is { } takenType)
-                drops.Add(new(taken with { ItemLevel = (byte)Math.Clamp(level, 1, 100), Identified = false }, takenType));
         }
         for (int e = 0; e < KingInMistsExtras.Count; e++)
             if (rng.NextDouble() < KingExtraChances[e].Value && catalog.Find(KingInMistsExtras[e].Id) is { Supported: true } type)

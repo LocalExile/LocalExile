@@ -1,3 +1,4 @@
+using GameServer.Core.Projectiles;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -12,19 +13,35 @@ using static Program;
 /// <item>ChestFirestorm, ChestLightningStorm: an impact every <c>fire_storm_fireball_delay_ms</c> for the skill's duration,
 /// at random spots in its storm area, then burning or shocking ground at each for its ground duration.</item>
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
+/// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the opener) as the
+/// daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
 /// <item>ChestFreeze, ChestIgnite: freezes or ignites (its damage per minute over its duration) the players near the box.</item>
 /// <item>StrongboxCorpseExplode: every corpse near the box explodes, each an area hit.</item>
 /// <item>ChestReviveAllWithOnslaught: the monsters that died near the box rise again with Onslaught, as its guards.</item>
 /// <item>The random-curse daemon: one of its curses on the players near the box for the curse's duration.</item>
 /// <item>ChestSummonSandstormDaemon (Deshret's Storm): sandstorms (physical ground) around the box, in its waves.</item>
+/// <item>ChestVaalFirestorm (the Exquisite Vaal Vessel's Vaalsmithed Firestorm): the client draws its own storm from the
+/// cast, and the server lands a fire hit and a burning ground on each cell of it at its time
+/// (<see cref="VaalFirestormFalls"/>).</item>
+/// <item>ChestVaalBladeVortex (Exquisite Vaal Vessel, the "Of the Vaal" suffix): a vortex of blades starts on the box, moves
+/// toward the nearest living player it can hit (within 55 cells at 23 cells/s: our tuning, as the player's Vaal Blade
+/// Vortex uses; the gem data has none) and hits the players in its radius with physical damage every
+/// <c>base_blade_vortex_hit_rate_ms</c> for <c>base_skill_effect_duration</c>.</item>
+/// <item>ChestVaalFlameblast (Exquisite Vaal Vessel, Vaalsmithed daemon): charges stages 3, 6, 9, 12 and 15 on the
+/// box (<c>vaal_flameblast_radius_+_per_stage</c>, <c>charged_blast_spell_damage_+%_final_per_stack</c>), shows the
+/// marker for 3 casts before each blast and hits the players in the stage radius with fire damage scaled by the stack.</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
 public static partial class MapStrongboxes
 {
-    /// <summary>A ground effect around a point until a UTC time: its damage per second to players inside, and the ailment
+    /// <summary>A ground effect around a point until an area time: its damage per second to players inside, and the ailment
     /// it inflicts on them (chill, shock or none).</summary>
-    public sealed record Zone((int X, int Y) At, int Radius, double Until, DamageType Type, double Dps, string? Ailment, uint Art);
+    public sealed record Zone((int X, int Y) At, int Radius, double Until, DamageType Type, double Dps, string? Ailment, uint Art)
+    {
+        /// <summary>The area its art stands in, for the module's unload.</summary>
+        public GameArea? World { get; init; }
+    }
 
     /// <summary>The radius (cells) of a daemon whose skill gives none: OUR choice, the reach of an Ice Nova (26).</summary>
     const int DefaultRadius = 26;
@@ -36,6 +53,20 @@ public static partial class MapStrongboxes
 
     /// <summary>Base duration of Arctic strongbox freeze (ChestFreeze has no duration stat in client.db; PoE's max base freeze is 3 s).</summary>
     const double ChestFreezeSeconds = 3;
+
+    /// <summary>The most arrows one Vaal Caustic Arrow nova may carry: the bound of BlightTowers.cs's cascade count
+    /// (1..64). A chest's own stat cannot exceed it, but an override can (a negative one makes a negative array).</summary>
+    const int MaxVaalCausticArrows = 64;
+
+    /// <summary>The most meteors one daemon Vaal Firestorm lays out (MonsterVolleyCount's bound).</summary>
+    const int MaxVaalFirestormMeteors = 256;
+
+    /// <summary>The most ticks one daemon Vaal Blade Vortex runs: the tables give 25 (5000 ms every 200 ms), and an
+    /// overridden duration or hit rate would otherwise loop without end.</summary>
+    const int MaxVaalBladeVortexTicks = 256;
+
+    /// <summary>The most waves and sandstorms per wave of one Deshret's Storm: the tables give 6 waves of 3.</summary>
+    const int MaxSandstormWaves = 32, MaxSandstormsPerWave = 16;
 
     /// <summary>The official art of a strongbox's corpse explosion (MiscAnimated <c>StrongboxExplosion</c>): its one-shot
     /// "animate" clip (1000 ms) carries Audio/…/Chests/Strongbox/NewStrongBoxExplode.ogg.</summary>
@@ -78,11 +109,15 @@ public static partial class MapStrongboxes
         return result;
     }
 
-    static double Now => DateTime.UtcNow.Ticks / (double)TimeSpan.TicksPerSecond;
+    /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
+    static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
+        or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow";
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
+    /// <param name="openerLeft">The player given is a party member standing in for an opener who has left: only the shared
+    /// daemons are cast.</param>
     static void CastDaemons(Player player, Area area, StrongboxCatalog.Definition type, Box box, Random random,
-        bool? warningOnly = null)
+        bool? warningOnly = null, bool openerLeft = false)
     {
         foreach (var (mod, daemon, skills, warning) in Daemons(player, type, box))
         {
@@ -90,7 +125,7 @@ public static partial class MapStrongboxes
             var curses = skills.Where(CurseSkills.ContainsKey).ToArray();
             var cast = curses.Length > 0 ? [curses[random.Next(curses.Length)]] : skills;
             foreach (string skill in cast)
-                if (curses.Length > 0 || IsSpell(skill))
+                if ((curses.Length > 0 || IsSpell(skill)) && (!openerLeft || SharedDaemon(skill)))
                     _ = Run(player, area, box, mod, daemon, skill, random.Next());
         }
     }
@@ -127,7 +162,8 @@ public static partial class MapStrongboxes
 
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
-        or "ChestSummonSandstormDaemon";
+        or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex"
+        or "ChestVaalFlameblast";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -153,6 +189,7 @@ public static partial class MapStrongboxes
             return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
         }
         bool Current() => shown != 0 && daemon is not null && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
+        var stopping = CombatLifetime?.Stopping ?? default;
         try
         {
             var catalog = SkillsFor(player);
@@ -170,14 +207,16 @@ public static partial class MapStrongboxes
             if (shown == 0) return;
             daemon = area.Monsters.GetValueOrDefault(shown);
             if (daemon is null) return;
-            await AreaDelay(player, cast);
+            await AreaDelay(player, cast, stopping);
             if (Runner() is not { } runner || !Current()) return;
             await EndAction(runner, shown);
-            int hit = PlayersNear(runner, at, radius).Count();
-            await HitPlayers(runner, at, radius, DamageType.Physical, packet);
+            if (Runner() is not { } striker) return;
+            int hit = PlayersNear(striker, at, radius).Count();
+            await HitPlayers(striker, at, radius, DamageType.Physical, packet);
             Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {AreaLevel(player)}, radius {radius}, players hit {hit}");
-            if (Runner() is { } waiter) await AreaDelay(waiter, 1);
+            if (Runner() is { } waiter) await AreaDelay(waiter, 1, stopping);
         }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
         {
             Console.WriteLine($"[map-content] elder nova failed: {ex.GetType().Name}: {ex.Message}");
@@ -198,26 +237,49 @@ public static partial class MapStrongboxes
 
     static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed)
     {
-        bool shared = skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode";
+        // A box opened by a skill (a projectile, a warcry) starts this with that skill's output guard and actor, which end
+        // when the opener leaves. The daemon is the area's: it runs without them, as StagedAttack.After's work does.
+        Program.ProjectileOutputGuard.Value = null;
+        AreaUpdateContext.Value = null;
+        Program.ActingPlayer.Value = null;
+        bool shared = SharedDaemon(skill);
         var instance = player.Instance;
         var frames = player.Frames;
+        // The cast retires its body from the area the cast started in, not the opener's current area.
+        var originalArea = player.Area;
         // A standalone reward trap has no tracked strongbox to retire its cast. Keep its
         // area and body for cleanup even if the opener travels or the Game module stops.
         var world = box.Index < 0 ? player.Area : null;
-        var stopping = world is null ? default : CombatLifetime?.Stopping ?? default;
+        var stopping = CombatLifetime?.Stopping ?? default;
         uint shown = 0;
         SpawnedMonster? body = null;
         bool InOriginalInstance(Player member) => !member.Closed && !member.LeavingArea
             && ReferenceEquals(member.Instance, instance);
+        // A dead or departed opener no longer qualifies: a non-shared cast stops, a shared one goes on with the
+        // instance's other living members. A corpse explosion does not ask for a living player: it is registered for
+        // the box's fight, also when nobody is alive at the end of its cast.
+        bool needsLife = skill != "StrongboxCorpseExplode";
         Player? Runner()
         {
+            // Nobody acts for an unloaded module: RetireZones() has run, so a late step would leave its ground behind.
+            if (stopping.IsCancellationRequested) return null;
             if (world is not null)
-                return stopping.IsCancellationRequested ? null : Survivor(instance, player);
-            return InOriginalInstance(player) ? player
-                : shared ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && p.Connection.PlayerSent) : null;
+                return instance.PlayersExcept(player.Id).Prepend(player)
+                    .Where(p => (shared || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
+                        && p.PlayerLife > 0 && p.Connection.PlayerSent)
+                    .FirstOrDefault();
+            if (InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
+            return shared
+                ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && (!needsLife || p.PlayerLife > 0)
+                    && p.Connection.PlayerSent)
+                : null;
         }
-        Task Delay(Player current, double seconds) => world is not null || shared
-            ? AreaDelay(current, seconds, stopping) : Task.Delay(TimeSpan.FromSeconds(seconds));
+        // The daemon body must still be the live one before a delayed step acts (the meteors, the vortex ticks and the
+        // Vaal Flameblast stages): it may have been retired by the finally, by an area unload, or by a replacement id.
+        bool SourceLive() => shown != 0 && body is { Dead: false }
+            && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
+        // Every wait runs on the area clock: a pause holds the whole cast, the marker and the stages alike.
+        Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
         try
         {
             var catalog = SkillsFor(player);
@@ -230,15 +292,24 @@ public static partial class MapStrongboxes
             var stats = native.Stats;
             DamagePacket Hit(string prefix) => Packet(stats, prefix).Scale(native.Multiplier);
             int Get(string name) => Stats.Key(name) is uint key ? stats.GetValueOrDefault(key) : 0;
+            int GetKey(uint key) => stats.GetValueOrDefault(key);
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
+            // Vaal Flameblast casts at its own +50%. Sandstorms reads the same stat itself, for its wave spacing.
+            if (skill == "ChestVaalFlameblast") cast /= Math.Max(0.05, 1 + Get("active_skill_cast_speed_+%_final") / 100.0);
             double seconds = Get("base_skill_effect_duration") / 1000.0;
-            int radius = DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"));
-            radius = (int)Math.Round(radius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
+            // The Vaal Blade Vortex's base radius is its own, not that stat (see Show).
+            int radius = skill == "ChestVaalBladeVortex"
+                ? SkillArea.Radius(SkillArea.BaseRadius("VaalBladeVortex", GetKey), GetKey, spell: true)
+                : (int)Math.Round(DaemonBaseRadius(row, Get("active_skill_base_area_of_effect_radius"))
+                    * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
             shown = await Show(player, daemon, row, at);
-            if (world is not null && shown != 0) body = world.Monsters.GetValueOrDefault(shown);
-            Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), radius {radius}, " +
+            // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
+            double sent = AreaTime(player);
+            if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
+            string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" ? "" : $"radius {radius}, ";
+            Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {AreaLevel(player)}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
@@ -247,6 +318,9 @@ public static partial class MapStrongboxes
             await Delay(player, cast);
             if (Runner() is not { } runner) return;
             await EndAction(runner, shown);
+            // Every step below asks again after an await: the opener can die or leave during it.
+            if (Runner() is not { } ready) return;
+            runner = ready;
             switch (skill)
             {
                 case "ChestIceNova":
@@ -258,7 +332,8 @@ public static partial class MapStrongboxes
                     // The box's own explosion art: MiscAnimated StrongboxExplosion, its "animate" clip carrying
                     // NewStrongBoxExplode (the Unstable mod's hit had no visual at all before).
                     await FallingArt(runner, at, StrongboxExplodeAo, 1.2);
-                    await HitPlayers(runner, at, radius, DamageType.Fire, Hit("secondary"));
+                    if (Runner() is not { } struck) break;
+                    await HitPlayers(struck, at, radius, DamageType.Fire, Hit("secondary"));
                     break;
                 case "ChestFirestorm" or "ChestLightningStorm":
                 {
@@ -277,16 +352,196 @@ public static partial class MapStrongboxes
                         if (Runner() is not { } member) break;
                         await HitPlayers(member, spot, storm.ImpactRadius, type, hit);
                         if (ground > 0 && Runner() is { } groundRunner)
-                            AddZone(groundRunner, area, new(spot, impact, Now + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
+                            AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
+                    }
+                    break;
+                }
+                case "ChestVaalFirestorm":
+                {
+                    // The client draws the whole storm from the cast, so the server draws no meteor: it lands each fire
+                    // hit and burning ground on that storm's cell at that storm's time. The damage is the daemon
+                    // skill's own hit.
+                    int count = Math.Clamp(Get("vaal_firestorm_number_of_meteors"), 0, MaxVaalFirestormMeteors);
+                    int delayMs = Get("fire_storm_fireball_delay_ms");
+                    if (count <= 0 || delayMs <= 0) break;
+                    int baseRadius = SkillArea.BaseRadius("VaalFirestorm", GetKey);
+                    int mradius = SkillArea.Radius(baseRadius, GetKey, spell: true,
+                        Math.Max(0, 1 + Get("vaal_firestorm_gem_explosion_area_of_effect_+%_final") / 100.0));
+                    double duration = Get("firestorm_drop_burning_ground_duration_ms") / 1000.0;
+                    double burning = Get("base_fire_damage_to_deal_per_minute") / 60.0;
+                    var hit = Hit("spell");
+                    if (body is null) break;
+                    if (catalog.ActionHash(row) is not ushort hash) break;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    var attack = new MonsterAttack(skillId, delayMs / 1000.0, mradius, hit) { Spell = true, Effect = row };
+                    // The percentage Show sent the client, and the sequence of its ActionStarted.
+                    var terrain = ProjectilesFor(runner);
+                    var falls = VaalFirestormFalls(count, delayMs, SkillArea.RadiusPercent(GetKey, true), at, shown, 0xffff,
+                        cell => terrain.TraceTerrain(new(at.X, at.Y), new(cell.X, cell.Y)) is not null);
+                    if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                    {
+                        foreach (var (time, cell) in falls)
+                            Console.WriteLine($"[map-content] vaal firestorm fall t={time:0.000} at ({cell.X},{cell.Y})");
+                        Console.WriteLine($"[map-content] vaal firestorm falls={falls.Length}/{count} span={falls[^1].At:0.000}");
+                    }
+                    foreach (var (time, spot) in falls)
+                    {
+                        if (Runner() is not { } waiting) break;
+                        double due = sent + VaalFirestormStartSeconds + time + VaalFirestormImpactSeconds;
+                        double remaining = due - AreaTime(waiting);
+                        if (remaining > 0) await Delay(waiting, remaining);
+                        if (!SourceLive()) break;
+                        if (Runner() is not { } member) break;
+                        // A meteor more than one delay late was missed (the area's clock ran on without its frames): it
+                        // is dropped, so the overdue ones do not all land at once.
+                        if (AreaTime(member) - due > delayMs / 1000.0) continue;
+                        var inst = member.Instance;
+                        foreach (var p in Members(member).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, spot) <= mradius,
+                                () => Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                        if (duration > 0 && burning > 0 && Runner() is { } groundRunner && SourceLive())
+                            AddZone(groundRunner, area, new(spot, mradius, AreaTime(groundRunner) + duration, DamageType.Fire, burning, null, 0),
+                                "Metadata/Effects/Spells/ground_effects/fire/fire1.ao");
                     }
                     break;
                 }
                 case "ChestCausticCloud":
                     await HitPlayers(runner, at, radius, DamageType.Chaos, Hit("spell"));
-                    AddZone(runner, area, new(at, radius, Now + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
+                    if (Runner() is not { } cloud) break;
+                    AddZone(cloud, area, new(at, radius, AreaTime(cloud) + seconds, DamageType.Chaos, Get("base_chaos_damage_to_deal_per_minute") / 60.0, null, 0),
                         $"Metadata/Effects/Spells/ground_effects/caustic/caustic_0{Math.Clamp(Get("ground_caustic_art_variation") + 1, 1, 3)}.ao");
                     break;
+                case "ChestVaalCausticArrow":
+                    {
+                        // The Exquisite Vaal Vessel's Caustic Arrow daemon: Vaal Caustic Arrow's nova (1 +
+                        // number_of_additional_projectiles arrows, one aimed at the opener) as the daemon monster's own
+                        // shot, with the flight and ground of a mercenary's Vaal Caustic Arrow. A monster's action draws no
+                        // arrow, so the server's projectiles are the arrows the client shows: they pierce, end at terrain and leave
+                        // caustic ground behind them, and one cast hits a player, golem or companion once. The hit is the
+                        // daemon's attack (stat set 12194 has no spell damage), converted 60% physical to chaos.
+                        if (body is null || catalog.ActionHash(row) is not ushort hash
+                            || catalog.Projectile("Metadata/Projectiles/VaalCausticArrow") is not { } arrow
+                            || Monsters.Find(daemon) is not { } variety) return;
+                        int arrows = 1 + Math.Clamp(Get("number_of_additional_projectiles"), 0, MaxVaalCausticArrows - 1);
+                        var shot = new SkillCatalog.MonsterProjectileInfo(arrow.Id, arrow.Speed, false,
+                            catalog.ProjectileContactCells(arrow.Id) ?? 1) { Count = arrows };
+                        var own = BossKits.AttackFor(runner, variety, (byte)body.Level, row, (ushort)(hash & 0x3fff));
+                        if (own.Damage.IsZero) return;
+                        var attack = own with
+                        {
+                            Damage = own.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                                Get("skill_physical_damage_%_to_convert_to_chaos"))),
+                            Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row,
+                        };
+                        var aim = runner.Walk.Position(AreaTime(runner));
+                        var toward = new ProjectileVector(aim.X - box.X, aim.Y - box.Y);
+                        toward = toward.Length > 0 ? toward.Unit : new(1, 0);
+                        // Each member's session draws, tests and lays the ground of its own copy of the same arrows, released
+                        // as the mercenaries' follow-up volleys are: one leaving does not end the others' ground, and grounds
+                        // of one type do not stack.
+                        ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
+                            MonsterActionSequence);
+                        // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
+                        await Delay(runner, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                            / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
+                        break;
+                    }
+                case "ChestVaalBladeVortex":
+                {
+                    int vortexRateMs = Get("base_blade_vortex_hit_rate_ms");
+                    if (vortexRateMs <= 0)
+                    {
+                        Console.WriteLine($"[map-content] strongbox daemon {skill} vaal blade vortex hit rate stat is 0: not ticking");
+                        return;
+                    }
+                    int interval = Math.Max(1, vortexRateMs);
+                    double duration = Math.Max(1, Get("base_skill_effect_duration") / 1000.0);
+                    double stepSeconds = interval / 1000.0;
+                    if (catalog.ActionHash(row) is not ushort hash) return;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    if (body is null) return;
+                    // The vortex art rises at the box with the effect created once per cast and moves on
+                    // every tick the spot advances, like the player's own Vaal Blade Vortex.
+                    const string vortexArt = "Metadata/Effects/Spells/dancing_daggers/sword_combined.ao";
+                    float artScale = (float)(radius * (250.0 / 23) / (Art.ArtRadius(vortexArt) ?? 250));
+                    uint effectId = runner.TakeObjectId();
+                    var shownIn = runner.Instance;
+                    _ = SendWorldCreate(runner, effectId, () => InstanceEntities.CreateObject(effectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                        new EffectObject(at.X, at.Y, vortexArt) { Scale = artScale }.Blob()), null,
+                        afterCreation: () => [InstanceProtocol.EnterWakeZone(effectId)]);
+                    // The skill's own increased critical strike chance (+100%), which the player's gem gets from its stats:
+                    // the monster hit path reads it off the attack only.
+                    var attack = new MonsterAttack(skillId, stepSeconds, radius, Hit("spell"))
+                    {
+                        Spell = true, Effect = row,
+                        ProjectileFormCriticalIncreasePct = Get("critical_strike_chance_+%"),
+                    };
+                    // Clamped before the cast to int; the step is at least 1 ms.
+                    int ticks = (int)Math.Min(Math.Round(duration / stepSeconds), MaxVaalBladeVortexTicks);
+                    if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                        Console.WriteLine($"[map-content] vaal blade vortex radius {radius} every {interval} ms for {(int)Math.Round(duration)} s, {ticks} ticks");
+                    // The vortex's spot, with its fraction of a cell; it hits and is drawn at the nearest cell.
+                    var pos = new ProjectileVector(at.X, at.Y);
+                    double start = AreaTime(runner);
+                    try
+                    {
+                    // The first tick is due one interval after the cast, as for the player's own Vaal Blade Vortex.
+                    for (int i = 1; i <= ticks; i++)
+                    {
+                        double deadline = start + i * stepSeconds;
+                        if (Runner() is not { } current) break;
+                        // A tick whose next one is already due was missed: it neither walks nor hits, so a finished
+                        // duration just ends.
+                        if (AreaTime(current) >= deadline + stepSeconds) continue;
+                        if (!SourceLive()) break;
+                        // First the walk to this tick's spot, so the art has arrived there when the tick hits, as the
+                        // player's own Vaal Blade Vortex does.
+                        var next = SeekVortexSpot(current, pos, stepSeconds, VaalBladeVortexSeekRange, VaalBladeVortexSeekSpeed);
+                        var (from, to) = (Cell(pos), Cell(next));
+                        pos = next;
+                        if (to != from)
+                        {
+                            try { await SendWorldRecord(current, effectId, InstanceProtocol.MoveTo(effectId, to.X, to.Y, (float)stepSeconds, InstanceProtocol.FollowTerrain), null); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} vortex move on {current.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                        if (Runner() is not { } mover) break;
+                        current = mover;
+                        double wait = deadline - AreaTime(current);
+                        if (wait > 0) await Delay(current, wait);
+                        if (!SourceLive()) break;
+                        // Read the runner again after the wait: the opener may have left and a peer become the
+                        // runner, so the member list and the seek follow the new one.
+                        if (Runner() is not { } after) break;
+                        current = after;
+                        if (AreaTime(current) >= deadline + stepSeconds) continue;
+                        var inst = current.Instance;
+                        var centre = Cell(pos);
+                        foreach (var p in Members(current).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, centre) <= radius,
+                                () => Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                    }
+                    }
+                    finally
+                    {
+                        // The effect retires once the vortex stops, as the player's own does when the skill ends. A module
+                        // reload refuses the old module's sends, so it goes off the shared delta then.
+                        await RemoveEffect(stopping.IsCancellationRequested || shownIn is null ? null : Survivor(shownIn, runner),
+                            originalArea, effectId);
+                    }
+                    break;
+                }
                 case "ChestFreeze":
                     Ailment(runner, at, radius, PlayerElementalAilments.Kind.Freeze, 100, ChestFreezeSeconds);
                     break;
@@ -301,24 +556,86 @@ public static partial class MapStrongboxes
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
-                            await ExplodeCorpses(runner, at, radius, explosion.Damage);
+                            if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
                         }
                     }
                     finally { area.Gate.Release(); }
                     break;
                 case "ChestReviveAllWithOnslaught":
-                    await Revive(runner, area, box, radius);
+                    await Revive(runner, area, box, radius, stopping);
                     break;
                 case "ChestSummonSandstormDaemon":
-                    await Sandstorms(runner, area, box, catalog, row, random);
+                    await Sandstorms(Runner, area, box, catalog, row, random, stopping);
                     break;
+                case "ChestVaalFlameblast":
+                {
+                    // The daemon charges 3 stages per cast-time gap with the marker shown, like the player skill.
+                    int perStage = Get("vaal_flameblast_radius_+_per_stage");
+                    int perStack = Math.Max(0, Get("charged_blast_spell_damage_+%_final_per_stack"));
+                    if (body is null) break;
+                    if (catalog.ActionHash(row) is not ushort hash) break;
+                    ushort skillId = (ushort)(hash & 0x3fff);
+                    // The stage marker standing now: the stage takes it down at its end, the finally when the cast stops
+                    // before that.
+                    uint marker = 0;
+                    async Task RetireMarker()
+                    {
+                        if (marker == 0) return;
+                        uint gone = marker;
+                        marker = 0;
+                        await RemoveEffect(stopping.IsCancellationRequested ? null : Survivor(instance, runner), originalArea, gone);
+                    }
+                    try
+                    {
+                    for (int stage = Game.VaalFlameblastStagesPerBlast; stage <= Game.VaalFlameblastMaximumStages;
+                        stage += Game.VaalFlameblastStagesPerBlast)
+                    {
+                        if (Runner() is not { } member) break;
+                        int stageRadius = SkillArea.Radius(Math.Max(0, Game.VaalFlameblastBaseRadius + stage * perStage),
+                            k => stats.GetValueOrDefault(k), spell: true);
+                        var release = Game.FlameblastRelease(stats, stage);
+                        var hit = Hit("spell").Scale(release.HitMore);
+                        float scale = (float)(stageRadius * (250.0 / 23) / (Art.ArtRadius(Game.VaalFlameblastMarker) ?? 250));
+                        uint id = member.TakeObjectId();
+                        marker = id;
+                        _ = SendWorldCreate(member, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                                new EffectObject(at.X, at.Y, Game.VaalFlameblastMarker) { Scale = scale }.Blob()), null,
+                            afterCreation: () => [InstanceProtocol.EnterWakeZone(id)]);
+                        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                            Console.WriteLine($"[map-content] vaal flameblast marker stage {stage} radius {stageRadius} seconds {3 * cast:0.00}");
+                        await Delay(member, 3 * cast);
+                        await RetireMarker();
+                        if (!SourceLive()) break;
+                        if (Runner() is not { } striker) break;
+                        string art = stage == Game.VaalFlameblastMaximumStages ? Game.VaalFlameblastGreater : Game.VaalFlameblastLesser;
+                        _ = ShowArt(striker, at, art, 0.3, scale: (float)(stageRadius * (250.0 / 23) / (Art.ArtRadius(art) ?? 250)));
+                        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                            Console.WriteLine($"[map-content] vaal flameblast stage {stage} radius {stageRadius} more {perStack * stage}% art {art}");
+                        var attack = new MonsterAttack(skillId, 3 * cast, stageRadius, hit)
+                        {
+                            Spell = true, Effect = row, Ailments = IncomingAilmentSettings(GetKey),
+                            DamagingAilmentFactor = release.HitMore > 0 ? release.AilmentMore / release.HitMore : 1,
+                        };
+                        // One blast: the opener dying to it does not spare the others (the next stage asks Runner again).
+                        foreach (var p in Members(striker).ToArray())
+                        {
+                            try { await ArenaHazards.Hit(p, shown, body, attack,
+                                pos2 => Distance(pos2, at) <= stageRadius, SourceLive); }
+                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                            { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+                        }
+                    }
+                    }
+                    finally { await RetireMarker(); }
+                    break;
+                }
                 default:
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
             }
-            await Delay(runner, 1);
-            if (world is null && Runner() is { } cleanupRunner)
-                RemoveDaemon(cleanupRunner, shown);
+            if (Runner() is { } waiter) await Delay(waiter, 1);
+            // No normal-end RemoveDaemon: the finally retires the tracked body for both paths
+            // (the standalone trap and the box), and both would send a removal for the same id.
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
         catch (Exception ex)
@@ -327,9 +644,58 @@ public static partial class MapStrongboxes
         }
         finally
         {
-            if (world is not null && body is not null)
-                DropDaemon(world, instance, shown, body, "reward chest daemon ends");
+            // The exact tracked body retires from the area the cast started in, on every path:
+            // normal end, a stop condition, a fault, a module reload.
+            if (shown != 0 && body is not null)
+                DropDaemon(originalArea, instance, shown, body,
+                    box.Index < 0 ? "reward chest daemon ends" : "strongbox daemon ends");
         }
+    }
+
+    /// <summary>The client starts its Vaal Firestorm this long after the daemon's ActionStarted is sent, before the cast's
+    /// ActionEnded (measured 0.21 to 0.31 s in seven casts).</summary>
+    const double VaalFirestormStartSeconds = 0.26;
+
+    /// <summary>A meteor lands this long after its time in the client's storm (measured 0.40 to 0.52 s in the same casts:
+    /// its rock appears up to 0.1 s before that time and falls for 0.50 s).</summary>
+    const double VaalFirestormImpactSeconds = 0.46;
+
+    /// <summary>The client's Vaal Firestorm, which it builds from the cast alone: three arms 120 degrees apart, each
+    /// turning 120 degrees while its radius falls from 65 cells by 29 a radian (both scaled by the skill's radius
+    /// percentage). The arms share count - 1 meteors, each falling at its fraction of the arm times (count - 1) / 3
+    /// delays plus up to 0.3 s; the last meteor falls on the aim at that full time. Gives the seconds from the storm's
+    /// start and the cell, in time order. The random key is the one the client used in seven casts: the action's sequence,
+    /// its derived byte (2 each time, the first one the client's allocator hands out), the daemon's id and zeros. A meteor
+    /// <paramref name="cut"/> drops has drawn its jitter all the same.</summary>
+    static (float At, (int X, int Y) Cell)[] VaalFirestormFalls(int count, int delayMs, int radiusPercent,
+        (int X, int Y) aim, uint owner, ushort sequence, Func<(int X, int Y), bool> cut)
+    {
+        // Single precision throughout, in the client's order of operations.
+        const float Circle = 6.2831855f, ArmSweep = 2.0943952f;
+        var random = new AnimationVariantSelector.NativeRandom([sequence, 2, owner, 0, 0, 0, 0, 0]);
+        float facing = random.Range(0, Circle);
+        int reach = Math.Max(0, 100 + radiusPercent);
+        float outer = reach * 65 / 100f, inward = reach * -29 / 100f;
+        int perArm = (count - 1) / 3, extra = (count - 1) % 3;
+        float total = delayMs / 1000f * perArm;
+        var falls = new List<(float At, (int X, int Y) Cell)>();
+        for (int arm = 0; arm < 3; arm++)
+        {
+            float armAngle = arm * Circle / 3 + facing;
+            int meteors = perArm + (arm < extra ? 1 : 0);
+            for (int i = 0; i < meteors; i++)
+            {
+                float progress = (float)i / meteors, turned = progress * ArmSweep;
+                var (sin, cos) = MathF.SinCos(armAngle + turned);
+                float radius = turned * inward + outer;
+                (int X, int Y) cell = (aim.X + (int)MathF.Floor(radius * sin + 0.5f),
+                    aim.Y + (int)MathF.Floor(-radius * cos + 0.5f));
+                float time = progress * total + random.Range(0, 0.3f);
+                if (!cut(cell)) falls.Add((time, cell));
+            }
+        }
+        falls.Add((total, aim));
+        return [.. falls.OrderBy(fall => fall.At)];
     }
 
     /// <summary>The daemon at the box, sending its skill's action so the client plays it; 0 when it cannot be created.</summary>
@@ -346,8 +712,14 @@ public static partial class MapStrongboxes
         int GetKey(uint key) => stats.GetValueOrDefault(key);
         // The client scales a skill's nova, storm and ground from these two; without them it shows its own default ring
         // instead of the skill's (the shrine's Ice Nova sets them the same way).
-        int baseRadius = DaemonBaseRadius(effect, GetStat("active_skill_base_area_of_effect_radius"));
+        // The Vaal Blade Vortex's own base 15 is shared with the hit path (the base fell through to DefaultRadius,
+        // drawing ~50 cells against the 36 the blades hit at); every other daemon keeps its fallback.
+        int baseRadius = SkillCatalog.ActionTypeId(effect) == "VaalBladeVortex"
+            ? SkillArea.BaseRadius("VaalBladeVortex", GetKey)
+            : DaemonBaseRadius(effect, GetStat("active_skill_base_area_of_effect_radius"));
         int radius = SkillArea.Radius(baseRadius, GetKey, true);
+        if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+            Console.WriteLine($"[map-content] strongbox daemon {daemon} drawn radius {radius}");
         var action = new MonsterAttack(skillId, Math.Max(0.1, catalog.CastMs(effect) / 1000.0), radius, DamagePacket.Empty) { Spell = true };
         foreach (var (key, value) in action.InPlaceSkillStats()) stats[key] = value;
         void Set(string name, int value) { if (Stats.Key(name) is uint key) stats[key] = value; }
@@ -417,13 +789,47 @@ public static partial class MapStrongboxes
     static IEnumerable<Player> PlayersNear(Player player, (int X, int Y) at, double radius) => Members(player)
         .Where(c => c.Connection.PlayerSent && c.PlayerLife > 0 && Distance(c.Walk.Position(AreaTime(c)), at) <= radius);
 
+    /// <summary>The Blade Vortex daemon's spot: toward the nearest living player within the seek range at the
+    /// seek speed, so the vortex walks into its target like the player's own Vaal Blade Vortex does. As there, the spot
+    /// keeps its fraction of a cell between ticks: rounding each step to a cell would change the speed. A player the
+    /// hit would pass over (<c>ArenaHazards.Hit</c>: in the Grace Period, paused, on the way out) is not sought.</summary>
+    static ProjectileVector SeekVortexSpot(Player source, ProjectileVector pos, double stepSeconds, double seekRange, double seekSpeed)
+    {
+        double bestDist = double.MaxValue;
+        var next = pos;
+        foreach (var p in Members(source).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0
+            && c.PendingTransfer is null && !c.Paused && !InGracePeriod(c)))
+        {
+            var spot = p.Walk.Position(AreaTime(p));
+            var aim = new ProjectileVector(spot.X, spot.Y);
+            var direction = aim - pos;
+            double length = direction.Length;
+            if (length > seekRange || length >= bestDist) continue;
+            if (ProjectilesFor(source).TraceTerrain(pos, aim) is not null) continue;
+            var step = length == 0 ? pos : pos + direction.Unit * Math.Min(length, seekSpeed * stepSeconds);
+            var cell = Cell(step);
+            if (!source.Layout.WalkableFor(cell.X, cell.Y, 0) || source.Barrier.Contains(cell)) continue;
+            bestDist = length;
+            next = step;
+        }
+        return next;
+    }
+
+    static (int X, int Y) Cell(ProjectileVector at) => ((int)Math.Round(at.X), (int)Math.Round(at.Y));
+
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
     /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).</summary>
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
     {
+        // Read once: the source can leave between two hits, and the others are still where they were.
+        var instance = source.Instance;
         foreach (var player in PlayersNear(source, at, radius).ToArray())
-            await HitPlayer(source.Instance, player, type, packet);
+        {
+            try { await HitPlayer(instance, player, type, packet); }
+            catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon hit on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+        }
     }
 
     static async Task HitPlayer(InstanceState? instance, Player player, DamageType type, DamagePacket packet)
@@ -448,20 +854,25 @@ public static partial class MapStrongboxes
     {
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
-            double duration, after;
-            using (ProjectileMutation(player, advance: false))
+            try
             {
                 if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
-                var stats = CharacterPlayerStats(player);
-                double now = AreaTime(player);
-                var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
-                duration = seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault);
-                ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
-                after = player.ElementalAilments.Magnitude(kind, now);
+                double duration, after;
+                using (ProjectileMutation(player, advance: false))
+                {
+                    if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Immune || InGracePeriod(player)) continue;
+                    var stats = CharacterPlayerStats(player);
+                    double now = AreaTime(player);
+                    var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
+                    duration = seconds * LetheShadeAilmentDuration(stats.GetValueOrDefault);
+                    ApplyPlayerAilmentsLocked(player, now, a => a.Inflict(kind, magnitude, duration, now, defences, player.IncomingHitRandom));
+                    after = player.ElementalAilments.Magnitude(kind, now);
+                }
+                Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
+                    (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
             }
-            Console.WriteLine($"[map-content] strongbox daemon {kind} {magnitude:0.#} for {duration:0.#} s on {CharacterName(player)}: " +
-                (after > 0 ? $"active ({after:0.#})" : "avoided or immune"));
+            catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon {kind} on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
 
@@ -472,12 +883,17 @@ public static partial class MapStrongboxes
     {
         foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
-            if (player.Immune || InGracePeriod(player)) continue;
-            double casterMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
-            var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
-                .ToDictionary(p => p.Key, p => p.Value);
-            if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
-            await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds, endsOnDeath: false, casterMore: casterMore);
+            try
+            {
+                if (player.Immune || InGracePeriod(player)) continue;
+                double casterMore = Math.Max(0, 1 + skillStats.GetValueOrDefault(Stat.CurseEffectPlusPctFinalVsPlayers) / 100d);
+                var stats = skillStats.Where(p => CurseOnPlayerStats.Contains(Stats.Name(p.Key) ?? ""))
+                    .ToDictionary(p => p.Key, p => p.Value);
+                if (Stats.Key("you_are_cursed_with_" + curse.Name) is uint flag) stats[flag] = 1;
+                await AddPlayerDebuff(player, curse.Buff, 0, stats, seconds, endsOnDeath: false, casterMore: casterMore);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon {curse.Name} curse on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
 
@@ -513,22 +929,28 @@ public static partial class MapStrongboxes
         }
         if (corpses.Count == 0) return;
         Console.WriteLine($"[map-content] strongbox corpse explosion: {corpses.Count} corpse(s) within {radius} cells of ({at.X}, {at.Y})");
+        var instance = player.Instance;
+        var world = player.Area;
         foreach (var (id, spot, remove) in corpses)
         {
-            if (remove) await SendWorldRemoval(player, id, null);
-            _ = ShowArt(player, spot, StrongboxExplodeAo, 1.5, playClip: true);
-            await HitPlayers(player, spot, radius, DamageType.Fire, damage);
+            // The sends and hits before this one can outlast the player: a peer still there carries on.
+            if (remove) await RemoveEffect(LiveAreaPlayer(player, instance), world, id);
+            if (LiveAreaPlayer(player, instance) is not { } viewer) continue;
+            _ = ShowArt(viewer, spot, StrongboxExplodeAo, 1.5, playClip: true);
+            await HitPlayers(viewer, spot, radius, DamageType.Fire, damage);
         }
     }
 
     /// <summary>The monsters that died near the box rise again with Onslaught (20% more attack, cast and movement speed),
     /// as the box's guards: its loot waits for them too.</summary>
-    static async Task Revive(Player player, Area area, Box box, int radius)
+    static async Task Revive(Player player, Area area, Box box, int radius, CancellationToken stopping)
     {
+        var instance = player.Instance;
+        var world = player.Area;
         var dead = new List<(uint Id, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
             MonsterModSet Mods, (int X, int Y) At, bool Remove)>();
         double now = AreaTime(player);
-        foreach (var (id, m) in player.Area.Monsters)
+        foreach (var (id, m) in world.Monsters)
             if (m.Hostile && m.Dead && !m.CorpseConsumed && !m.Ailments.Shattered && !Game.IsSpectreCorpse(m) && m.Variety is { } variety
                 && Distance(m.Walk.Position(now), (box.X, box.Y)) <= radius * 2)
             {
@@ -545,20 +967,28 @@ public static partial class MapStrongboxes
         {
             foreach (var (id, variety, level, rarity, mods, at, remove) in dead)
             {
-                if (remove) await SendWorldRemoval(player, id, null);
+                // The sends and spawns before this one can outlast the player: a peer still there carries on.
+                if (remove) await RemoveEffect(LiveAreaPlayer(player, instance), world, id);
+                if (stopping.IsCancellationRequested || LiveAreaPlayer(player, instance) is not { } reviver) break;
                 // Rebuild native modifiers from the corpse's affix rolls before applying the box's Onslaught.
-                uint again = await ReviveMonster(player, variety, level, rarity, at, mods, onslaught, bulk: true);
+                uint again = await ReviveMonster(reviver, variety, level, rarity, at, mods, onslaught, bulk: true);
+                // Leaving before the create is admitted returns 0 with nothing spawned: the next peer raises that corpse.
+                while (again == 0 && !stopping.IsCancellationRequested
+                    && !ReferenceEquals(LiveAreaPlayer(reviver, instance), reviver)
+                    && LiveAreaPlayer(player, instance) is { } peer)
+                    again = await ReviveMonster(reviver = peer, variety, level, rarity, at, mods, onslaught, bulk: true);
                 if (again != 0) risen.Add(again);
             }
         }
-        if (risen.Count > 0) await SendRemainingMonsters(player);
+        if (risen.Count > 0 && LiveAreaPlayer(player, instance) is { } counter) await SendRemainingMonsters(counter);
         await area.Gate.WaitAsync();
         try
         {
             if (area.Boxes is { } boxes && boxes[box.Index] is { Phase: 1 } current && current.Id == box.Id)
             {
                 lock (current.Guards) current.Guards.AddRange(risen);
-                Keep(player, area);
+                // Saved even with nobody left, so a guard that rose stays the box's (a player's instance never changes).
+                Keep(LiveAreaPlayer(player, instance) ?? player, area);
             }
         }
         finally { area.Gate.Release(); }
@@ -567,12 +997,14 @@ public static partial class MapStrongboxes
 
     /// <summary>Deshret's sandstorms: its summon skill's waves of sandstorms, each physical ground around a spot near the
     /// box for the sandstorm's own skill duration; the damage is the sandstorm monster's skill's per-minute damage.</summary>
-    static async Task Sandstorms(Player player, Area area, Box box, SkillCatalog catalog, int row, Random random)
+    static async Task Sandstorms(Func<Player?> runner, Area area, Box box, SkillCatalog catalog, int row, Random random, CancellationToken stopping)
     {
-        int level = AreaLevel(player);
+        if (runner() is not { } first) return;
+        int level = AreaLevel(first);
         if (catalog.MonsterSummon(row, level) is not { } summon || Monsters.Find(summon.Variety.ToString()) is not { } storm) return;
         var stats = catalog.EffectStats(row, level).ToDictionary(s => s.Item1, s => s.Item2);
-        int repeats = stats.GetValueOrDefault(Stat.SkillRepeatCount);
+        int repeats = Math.Min(stats.GetValueOrDefault(Stat.SkillRepeatCount), MaxSandstormWaves - 1);
+        int perWave = Math.Min(summon.Count, MaxSandstormsPerWave);
         int effect = (storm.GrantedEffects ?? []).FirstOrDefault(-1);
         var own = effect < 0 ? new Dictionary<uint, int>() : GolemData.Skill(catalog, effect, level).Stats;
         int Own(uint key) => own.GetValueOrDefault(key);
@@ -581,33 +1013,71 @@ public static partial class MapStrongboxes
         int radius = Own(Stat.ActiveSkillBaseAreaOfEffectRadius) is int r and > 0 ? r : 12;
         int speed = stats.GetValueOrDefault(Stat.ActiveSkillCastSpeedPlusPctFinal);
         double interval = Math.Max(0.25, catalog.CastMs(row) / 1000.0 / Math.Max(0.05, 1 + speed / 100.0));
-        for (int wave = 0; wave <= repeats && !player.Closed && !player.LeavingArea; wave++)
+        // Each wave asks again: the opener's death or departure ends the cast.
+        for (int wave = 0; wave <= repeats && runner() is { } player; wave++)
         {
-            for (int i = 0; i < summon.Count; i++)
+            for (int i = 0; i < perWave; i++)
             {
                 double angle = random.NextDouble() * Math.Tau, d = 6 + random.NextDouble() * 14;
                 var spot = player.Layout.Near((box.X + (int)Math.Round(Math.Cos(angle) * d), box.Y + (int)Math.Round(Math.Sin(angle) * d)));
-                AddZone(player, area, new(spot, radius, Now + seconds, DamageType.Physical, dps, null, 0),
+                AddZone(player, area, new(spot, radius, AreaTime(player) + seconds, DamageType.Physical, dps, null, 0),
                     "Metadata/Effects/Spells/ground_effects/sandstorm/ground_rig.ao");
             }
-            await Task.Delay(TimeSpan.FromSeconds(interval));
+            await AreaDelay(player, interval, stopping);
         }
     }
 
     /// <summary>An effect object at a spot for a while; <paramref name="playClip"/> starts its first clip, which is what
     /// fires the clip's SoundEvents (an effect created by the server does not play them by itself).</summary>
-    static async Task ShowArt(Player player, (int X, int Y) at, string art, double seconds, bool playClip = false)
+    static async Task ShowArt(Player player, (int X, int Y) at, string art, double seconds, bool playClip = false, float scale = 1f)
     {
+        // A caller resuming after the module's unload creates nothing.
+        CancellationToken stopping = CombatLifetime?.Stopping ?? default;
+        if (stopping.IsCancellationRequested) return;
         uint id = player.TakeObjectId();
+        var shownIn = player.Instance;
+        var area = player.Area;
         // The supported world send, callable from a daemon's continuation (the minion output queue is drained on the
         // area's frame).
         _ = SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.X, at.Y, art).Blob()), null,
+                new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob()), null,
             afterCreation: () => playClip
                 ? [InstanceProtocol.EnterWakeZone(id), InstanceProtocol.AnimationUpdate(id, 0, 0, 1)]
                 : [InstanceProtocol.EnterWakeZone(id)]);
-        await AreaDelay(player, seconds);
-        if (Survivor(player) is { } viewer) await SendWorldRemoval(viewer, id, null);
+        await RemoveEffectAfter(player, shownIn, area, id, seconds, stopping);
+    }
+
+    /// <summary>Takes an effect object away after <paramref name="seconds"/> of area time, or at once when the module
+    /// unloads first: the unload drops the area's timers, so a wait without <paramref name="stopping"/> would never
+    /// end and the object would stay.</summary>
+    static async Task RemoveEffectAfter(Player player, InstanceState? shownIn, GameArea area, uint id, double seconds,
+        CancellationToken stopping)
+    {
+        try
+        {
+            await AreaDelay(player, seconds, stopping);
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested) { ArenaHazards.RetireObjects(area, [id]); return; }
+        await RemoveEffect(shownIn is null ? null : Survivor(shownIn, player), area, id);
+    }
+
+    /// <summary>Takes an effect object away through <paramref name="viewer"/>; with none, or when that send is refused or
+    /// throws (the viewer disconnecting, the module unloading), off the area's shared delta.</summary>
+    static async Task RemoveEffect(Player? viewer, GameArea area, uint id)
+    {
+        if (viewer is not null)
+        {
+            try
+            {
+                if (await TrySendWorldRemoval(viewer, id, null)) return;
+                Console.WriteLine($"[map-content] strongbox effect 0x{id:x} removal on {viewer.Id} refused");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[map-content] strongbox effect 0x{id:x} removal on {viewer.Id} failed: {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        ArenaHazards.RetireObjects(area, [id]);
     }
 
     /// <summary>An effect object that starts its first clip — what fires its SoundEvents — and is removed after
@@ -615,43 +1085,45 @@ public static partial class MapStrongboxes
     /// at 0.5 s played at 0.5/delay lands after the storm's drop delay.</summary>
     static async Task FallingArt(Player player, (int X, int Y) at, string art, double life, float speed = 1)
     {
+        CancellationToken stopping = CombatLifetime?.Stopping ?? default;
+        if (stopping.IsCancellationRequested) return;
         uint id = player.TakeObjectId();
+        var shownIn = player.Instance;
+        var area = player.Area;
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(EffectObject.TypePath), new EffectObject(at.X, at.Y, art).Blob()),
             $"{art} at ({at.X}, {at.Y})");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), null);
         await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, 0, speed), null);
-        SendAfter(player, life, async () =>
-        {
-            if (Survivor(player) is not { } viewer) return;
-            await SendWorldRemoval(viewer, id, null);
-        });
+        // Not awaited: the caller's hit lands now. It runs in the frame, as SendAfter's work does.
+        _ = AreaFrames.Start(() => RemoveEffectAfter(player, shownIn, area, id, life, stopping));
     }
 
     static void AddZone(Player player, Area area, Zone zone, string art)
     {
+        // The caustic cloud lays its ground after its awaited hit, which an unload can overtake.
+        if (CombatLifetime?.Stopping.IsCancellationRequested == true) return;
         uint id = player.TakeObjectId();
         _ = SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                 new EffectObject(zone.At.X, zone.At.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = Math.Max(1f, zone.Radius / 5f) }.Blob()), null,
             afterCreation: () => [InstanceProtocol.EnterWakeZone(id)]);
-        lock (area.Zones) area.Zones.Add(zone with { Art = id });
+        lock (area.Zones) area.Zones.Add(zone with { Art = id, World = player.Area });
     }
 
     /// <summary>Called from <see cref="Tick"/>: each player's share of the zones' damage over time (an ailment-free degen,
     /// after resistance, through <c>TrapDegenPerSecond</c>), the zones' ailments, and the expired zones' art removed.</summary>
     static void TickZones(Player player, Area area)
     {
-        double now = Now;
-        Zone[] zones;
+        double now = AreaTime(player);
+        Zone[] zones, expired;
         lock (area.Zones)
         {
-            foreach (var gone in area.Zones.Where(z => z.Until <= now).ToArray())
-            {
-                area.Zones.Remove(gone);
-                _ = SendWorldRemoval(player, gone.Art, null);
-            }
+            expired = [.. area.Zones.Where(z => z.Until <= now)];
+            area.Zones.RemoveAll(z => z.Until <= now);
             zones = [.. area.Zones];
         }
+        // Sent outside the lock. The zone is already off the list, so a refused or failed send retires its art.
+        foreach (var gone in expired) _ = RemoveEffect(player, gone.World ?? player.Area, gone.Art);
         var share = ZoneShare.GetOrCreateValue(player);
         double at = AreaTime(player);
         var here = player.Walk.Position(at);
@@ -694,6 +1166,21 @@ public static partial class MapStrongboxes
 
     sealed class Exposure { public double Dps; }
     static readonly RuleTable<Player, Exposure> ZoneShare = new();
+
+    /// <summary>The zones end with the module, whose next load knows none of them: their share of each player's degen,
+    /// their ground contact and their art go now.</summary>
+    static void RetireZones()
+    {
+        foreach (var (player, _) in ZoneShare)
+            if (!player.Closed) LeaveZones(player);
+        foreach (var (_, area) in Areas)
+        {
+            Zone[] zones;
+            lock (area.Zones) { zones = [.. area.Zones]; area.Zones.Clear(); }
+            foreach (var world in zones.GroupBy(z => z.World))
+                if (world.Key is { } held) ArenaHazards.RetireObjects(held, [.. world.Select(z => z.Art)]);
+        }
+    }
 
     /// <summary>The zones' share of a leaving player's degen goes with them.</summary>
     static void LeaveZones(Player player)

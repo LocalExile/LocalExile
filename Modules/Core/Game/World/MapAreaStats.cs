@@ -241,10 +241,10 @@ public static partial class Game
                 preset = AtlasActivePreset(owner, presets);
             }
         }
-        var catalog = ServerLeagues.Resolve(null, league, LeagueCatalog.Startup).HardMode
-            ? HardModeAtlasPassives : AtlasPassiveNodes;
+        var resolvedLeague = ServerLeagues.Resolve(null, league, LeagueCatalog.Startup);
+        var catalog = resolvedLeague.HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
         var nodes = preset >= 0 && preset < presets.Count
-            ? presets[preset].Distinct().Select(id => catalog.Find(id)).OfType<AtlasPassives.Node>().ToList()
+            ? AtlasClusterPassives.Resolve(catalog, owner, presets[preset], resolvedLeague)
             : [];
         var atlas = global::AtlasStats.Compose(nodes);
         const uint randomNotables = Stat.MapXAdditionalRandomUnallocatedNotables;

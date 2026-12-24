@@ -4,6 +4,14 @@ using HitSkill = (ushort Id, int Effect, string Name, int Level, int Quality, ui
 
 public static partial class Game
 {
+    /// <summary>The stun of a hit an item's skill makes: the owner's stun rules for that skill, without weapon-local
+    /// threshold reduction. No owner is set, so the player gains nothing from the stun (life, charges, rage,
+    /// fortification); chill and bleed aggravation still apply. Call before the hit is applied.</summary>
+    static StunHit ItemSkillStun(Player player, SupportedGem gem, SpawnedMonster m, int damage, DamagePacket resisted,
+        bool attack, bool critical, IReadOnlyDictionary<uint, int> playerStats, DamagePacket? taken = null) =>
+        OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), resisted, melee: false, spell: !attack, critical, playerStats, gem.Stats,
+            localStunReduction: 0, takenOverride: taken).WithoutOwner();
+
     // Direct item hits skip the regular skill contact pipeline. Keep one crit result for damage and on-hit effects.
     static MonsterHit? ApplyItemHitLocked(Player player, uint id, SpawnedMonster target, double now,
         IReadOnlyDictionary<uint, int> stats, SupportedGem gem, bool attack, int chance, int multiplier,
@@ -11,7 +19,7 @@ public static partial class Game
         Penetration.PerType penetration, Random random, out int damage, out bool critical, out DamagePacket resisted,
         out int appliedMultiplier, out HitTakenRules takenRules, LeechSources? leech = null, bool canCull = false,
         int blockedPct = 0, int? confirmChance = null, ImpaleRules? impale = null, ImpaleRules? criticalImpale = null,
-        bool ailmentsFollow = false)
+        bool ailmentsFollow = false, Func<Cull, int, DamagePacket, bool, Cull>? beforeHit = null)
     {
         bool twice = false;
         critical = CanCritTarget(target, stats, now)
@@ -43,6 +51,8 @@ public static partial class Game
         var taken = takenRules;
         var crit = critical;
         double arctic = MonsterArcticArmourFactor(target, ProjectileWorldTime(player));
+        // Given the cull, the damage, its parts by type and the critical result before life changes; returns the cull.
+        if (beforeHit is not null) cull = beforeHit(cull, damage, resisted, critical);
         void LeechFromHit() => LeechOnHitTargetLocked(player, target,
             MonsterArcticPacket(MonsterTakenComponents(target, components, !attack, now, taken), arctic),
             MonsterArcticInt(amount, arctic), leech!, id, crit);
@@ -593,10 +603,17 @@ public static partial class Game
                             PenetrationAgainst(player, id, now, penetration), hitRolls.InvertsResistance(rng), rng,
                             trapOrMine: false, spell: false);
                         int chaos = MonsterHitChaosDamage(monster, resistedHit, false, now, amount, rules);
-                        if (ApplyTypedMonsterHitLocked(player, monster, amount, chaos, playerStats: playerStats,
-                            cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
+                        // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                        // Secondary damage, not an attack: no weapon stun modifiers. It is still taken as a non-spell hit.
+                        StunHit secondaryStun = ItemSkillStun(player, gem, monster, amount, resistedHit, false, false, playerStats,
+                            MonsterTakenComponents(monster, resistedHit, spell: false));
+                        var secondaryCull = StunCullsLocked(ref secondaryStun,
+                            new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                             { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 },
-                            critical: false, breakdown: resistedHit) is not { } secondary) continue;
+                            monster, playerStats, gem.Stats, now, rng);
+                        if (ApplyTypedMonsterHitLocked(player, monster, amount, chaos, playerStats: playerStats,
+                            cull: secondaryCull, critical: false, breakdown: resistedHit) is not { } secondary)
+                            continue;
                         if (secondary is { Life: 0, StageStarts: false })
                             KilledByOwnHitLocked(player, id, monster, playerStats, gem.Stats, now, rng, gem.Effect);
                         if (secondary.Life > 0)
@@ -610,14 +627,21 @@ public static partial class Game
                         if (blindOnHit)
                             InflictMonsterBlind(player, id, monster, now,
                                 (100, Get(Stat.BlindEffectPlusPct), BlindSeconds(Get)), rng);
-                        CommitAcceptedHitLocked(player, id, monster, secondary, amount, now, effectId, playerKill: true, skill: gem.Stats);
+                        CommitAcceptedHitLocked(player, id, monster, secondary, amount, now, effectId, playerKill: true,
+                            skill: gem.Stats, stun: secondaryStun);
                         continue;
                     }
                     double arctic = MonsterArcticArmourFactor(monster, ProjectileWorldTime(player));
+                    // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                    StunHit stun = default;
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                         baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
                         out bool critical, out var resisted, out int multiplier, out var takenRules, leech,
-                        canCull: true, blockedPct: blockedPct, ailmentsFollow: true) is not { } accepted)
+                        canCull: true, blockedPct: blockedPct, ailmentsFollow: true, beforeHit: (cull, amount, parts, crit) =>
+                        {
+                            stun = ItemSkillStun(player, gem, monster, amount, parts, false, crit, playerStats);
+                            return StunCullsLocked(ref stun, cull, monster, playerStats, gem.Stats, now, rng);
+                        }) is not { } accepted)
                         continue;
                     if (damage > 0 && !accepted.StageStarts)
                         AilmentsOnHitLocked(player, id, monster, resisted, spell: true, critical, multiplier, playerStats,
@@ -639,7 +663,8 @@ public static partial class Game
                     if (caustic && monster.Life > 0 && RandomRolls.Chance(Get(Stat.SpellsChanceToHinderOnHitPct), 100, rng))
                         ApplyHinderLocked(monster, now, regeneration: Get(Stat.EnemiesYouHinderHaveLifeRegenerationRatePlusPct),
                             chaosTaken: Get(Stat.HinderEnemyChaosDamageTakenPlusPct));
-                    CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
+                    CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, effectId, playerKill: true,
+                        skill: gem.Stats, stun: stun);
                     ApplyMonsterReflectToPlayerLocked(player, id, monster, MonsterArcticPacket(resisted, arctic),
                         MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, takenRules, spell: true);
                 }
@@ -727,9 +752,15 @@ public static partial class Game
                         }
                         if (bestMonster is null) break;
                         hitSet.Add(bestId);
+                        // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                        StunHit stun = default;
                         if (ApplyItemHitLocked(player, bestId, bestMonster, now, playerStats, gem, true, critChance,
                             baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
-                            out bool critical, out var resisted, out _, out _, leech) is not { } accepted)
+                            out bool critical, out var resisted, out _, out _, leech, beforeHit: (cull, amount, parts, crit) =>
+                            {
+                                stun = ItemSkillStun(player, gem, bestMonster, amount, parts, true, crit, playerStats);
+                                return StunCullsLocked(ref stun, cull, bestMonster, playerStats, gem.Stats, now, rng);
+                            }) is not { } accepted)
                             continue;
                         if (damage > 0 && !accepted.StageStarts)
                             AcceptedHitPoisonLocked(player, bestId, bestMonster, accepted, resisted, false, critical, playerStats, gem.Stats, poison, now, rng);
@@ -738,7 +769,8 @@ public static partial class Game
                             CommitProjectileBossStage(session, bestId, bestMonster, session.Runtime.Now);
                             accepted = accepted with { StageStarts = false };
                         }
-                        CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId, playerKill: true, skill: gem.Stats);
+                        CommitAcceptedHitLocked(player, bestId, bestMonster, accepted, damage, now, effectId,
+                            playerKill: true, skill: gem.Stats, stun: stun);
                     }
                 }
             }

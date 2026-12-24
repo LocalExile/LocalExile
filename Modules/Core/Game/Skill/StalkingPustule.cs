@@ -103,9 +103,16 @@ public static partial class Game
                 || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), centre) > radius
                 || !MonsterPresent(player, id, monster))
                 continue;
+            // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+            StunHit stun = default;
             if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, false, critChance,
                 baseCritMult, criticalRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                out bool critical, out var resisted, out _, out _, leech, canCull: true) is not { } accepted)
+                out bool critical, out var resisted, out _, out _, leech, canCull: true,
+                beforeHit: (cull, amount, parts, crit) =>
+                {
+                    stun = ItemSkillStun(player, gem, monster, amount, parts, false, crit, playerStats);
+                    return StunCullsLocked(ref stun, cull, monster, playerStats, gem.Stats, now, rng);
+                }) is not { } accepted)
                 continue;
             if (damage > 0 && !accepted.StageStarts)
                 AcceptedHitPoisonLocked(player, id, monster, accepted, resisted, spell: true, critical, playerStats,
@@ -116,7 +123,8 @@ public static partial class Game
                 accepted = accepted with { StageStarts = false };
             }
             ChargesOnHit(player, monster, critical, spell: true, criticalUse: criticalRoll, effect: gem.Effect, level: gem.Level, skillStats: gem.Stats);
-            CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Stalking Pustule", playerKill: true, skill: gem.Stats);
+            CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Stalking Pustule", playerKill: true,
+                skill: gem.Stats, stun: stun);
         }
     }
 }

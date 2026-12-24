@@ -231,7 +231,8 @@ public static class WildwoodTables
 
         // Omen items for Omen Cairns
         OmenTypes = [.. Items.All.Where(t => t.Supported
-            && t.Id.StartsWith("Metadata/Items/Currency/AncestralOmen", StringComparison.OrdinalIgnoreCase))];
+            && t.Id.StartsWith("Metadata/Items/Currency/AncestralOmen", StringComparison.OrdinalIgnoreCase)
+            && !ItemDrops.IsRetired(t.Id))];
     }
 
     static List<MonsterCatalog.Variety> ResolveMonsters(string[] ids)

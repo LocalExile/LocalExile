@@ -211,8 +211,15 @@ public static partial class Game
                         || MonsterAsleep(player, id) || Dist(monster.Walk.Position(now), at) > radius
                         || !MonsterPresent(player, id, monster))
                         continue;
+                    // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                    StunHit stun = default;
                     if (ApplyItemHitLocked(player, id, monster, now, playerStats, source, false, critChance,
-                        baseCritMult, criticalRoll, hitRolls, spellPacket, mods, penetration, rng, out int damage, out bool critical, out _, out _, out _) is not { } accepted)
+                        baseCritMult, criticalRoll, hitRolls, spellPacket, mods, penetration, rng, out int damage,
+                        out bool critical, out _, out _, out _, beforeHit: (cull, amount, parts, crit) =>
+                        {
+                            stun = ItemSkillStun(player, source, monster, amount, parts, false, crit, playerStats);
+                            return StunCullsLocked(ref stun, cull, monster, playerStats, source.Stats, now, rng);
+                        }) is not { } accepted)
                         continue;
                     if (damage > 0 && !accepted.StageStarts && ignite.Max > 0)
                         foreach (var packet in IgniteOnHitLocked(player, id, monster, ignite, critical, now) ?? [])
@@ -223,7 +230,8 @@ public static partial class Game
                         accepted = accepted with { StageStarts = false };
                     }
                     ArcaneSurgeOnSpellHitLocked(player, playerStats, monster);
-                    CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Death Wish", playerKill: true, skill: source.Stats);
+                    CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, "Death Wish", playerKill: true,
+                        skill: source.Stats, stun: stun);
                 }
             }
         }

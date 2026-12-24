@@ -148,7 +148,8 @@ public static class MapEssenceCatalog
             && !chosen.Any(e => e.Row == remnant.Row)
             && (corruptChance >= 100 || random.Next(100) < corruptChance))
             chosen.Add(remnant);
-        // Mirage (3.30): essence monsters can carry an Essence of Desolation. It is a tier-0 row, so the pool never holds it.
+        // Mirage (3.28): essence monsters could carry an Essence of Desolation, drop-disabled since 3.28.0l. No mod or passive
+        // in the client tables gives this stat. It is a tier-0 row, so the pool never holds it.
         int desolationChance = mods.Get(Stat.MapEssencePctChanceToHaveAdditionalFaridunEssence);
         if (desolationChance > 0 && Desolation is { } desolation && !chosen.Any(e => e.Row == desolation.Row)
             && (desolationChance >= 100 || random.Next(100) < desolationChance))

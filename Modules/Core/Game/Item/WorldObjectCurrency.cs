@@ -19,12 +19,13 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
         OpenStashOrNull(player) is { IsTrade: false } stash && (!stash.IsGuild || GameEvents.CanManageGuildStash(player))
             ? stash : null;
 
-    internal sealed record Stack(InventoryItem Used, byte Row, AccountStash? Stash = null, int Tab = -1)
+    internal sealed record Stack(InventoryItem Used, byte Row, AccountStash? Stash = null, int Tab = -1,
+        WorldObjectCurrencySource? Source = null)
     {
-        public uint InventoryId => Stash?.InventoryOf(Tab) ?? PlayerInventories.InventoryId(Row);
+        public uint InventoryId => Source?.InventoryId ?? Stash?.InventoryOf(Tab) ?? PlayerInventories.InventoryId(Row);
     }
 
-    internal Stack? Find(Player player)
+    internal Stack? Find(Player player, bool includeExternalSources = true)
     {
         var items = ItemsOf(player);
         var click = Click;
@@ -35,28 +36,41 @@ internal readonly record struct WorldObjectCurrency(uint TargetId, InstanceItems
             if (items.Items(row).LastOrDefault(i => (click is null ? i.Item.TypeHash == hash : i.Id == click.ItemId)
                 && !i.Item.Stolen && !items.IsOffered(i.Id)) is { } stack) return new(stack, row);
         }
-        if (UsableStash(player) is not { } stash) return null;
-        int first = click is null ? 0 : stash.TabOf(click.InventoryId) ?? -1;
-        if (first < 0) return null;
-        int end = click is null ? stash.Count : first + 1;
-        for (int tab = first; tab < end; tab++)
+        if (UsableStash(player) is { } stash)
         {
-            if (!stash.IsShownTab(tab) || stash.TabType(tab) == StashRules.Trade || click is null && stash.IsPublic(tab)) continue;
-            if (stash.Inventory(tab).Items.FirstOrDefault(i => click is null ? i.Item.TypeHash == hash : i.Id == click.ItemId)
-                is { } stack) return new(stack, 0, stash, tab);
+            int first = click is null ? 0 : stash.TabOf(click.InventoryId) ?? -1;
+            if (first >= 0)
+            {
+                int end = click is null ? stash.Count : first + 1;
+                for (int tab = first; tab < end; tab++)
+                {
+                    if (!stash.IsShownTab(tab) || stash.TabType(tab) == StashRules.Trade || click is null && stash.IsPublic(tab)) continue;
+                    if (stash.Inventory(tab).Items.FirstOrDefault(i => click is null ? i.Item.TypeHash == hash : i.Id == click.ItemId)
+                        is { } stack) return new(stack, 0, stash, tab);
+                }
+            }
         }
+        if (includeExternalSources && GameEvents.WorldObjectCurrencySources.Any
+            && GameEvents.FindWorldObjectCurrencySource(new(player, TargetId, click?.InventoryId ?? 0, click?.ItemId ?? 0, hash)) is { } source)
+            return new(source.Stack, 0, Source: source);
         return null;
     }
 
     // PayOne validates the exact stack and its tab again under the stash lock. Publish the debit and ItemUsed only
     // after the caller has committed the changed object, including its retained state for other players.
-    internal Func<Task>? Pay(Player player, Stack stack, string description)
+    internal Func<Task>? Pay(Player player, Stack stack, string description, bool includeExternalSources = true)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.PlayerLife == 0) return null;
         var used = stack.Used;
         uint inventory = stack.InventoryId;
         Func<Task> notify;
-        if (stack.Stash is { } stash)
+        if (stack.Source is { } source)
+        {
+            if (!includeExternalSources) return null;
+            if (source.Consume(description) is not { } paid) return null;
+            notify = paid;
+        }
+        else if (stack.Stash is { } stash)
         {
             if (!ReferenceEquals(UsableStash(player), stash)
                 || stash.PayOne(stack.Tab, used, allowPublic: Click is not null) is not { } paid) return null;

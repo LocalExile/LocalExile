@@ -777,10 +777,7 @@ public static partial class Game
             if (Merged(Stat.MaximumNumberOfProjectilesToFireIs1) == 0) totalCount += fifthExtra;
             if (fifthMorePct != 0) damageScale *= Math.Max(0, 1 + fifthMorePct / 100.0);
         }
-        if (damageScale != 1)
-            shot = shot with { Hit = shot.Hit.Scale(damageScale), AreaHit = shot.AreaHit?.Scale(damageScale),
-                Ignite = RepeatAilment(shot.Ignite, damageScale), Bleed = RepeatAilment(shot.Bleed, damageScale),
-                Poison = RepeatAilment(shot.Poison, damageScale) };
+        shot = shot.ScaleHitAndAilmentDamage(damageScale);
 
         var areaStats = SkillAreaStats(player, own, gem.Effect);
         int AreaGet(uint name) => name == SkillArea.BaseIncreased

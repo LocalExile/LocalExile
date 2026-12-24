@@ -62,8 +62,6 @@ public static class BlightChests
         ("Essences", 6),
         ("Fragments", 5),
         ("Scarabs", 5),
-        ("Harbinger", 4),
-        ("Breach", 4),
     ];
 
     static readonly (string Id, int Weight)[] HardModeRewards =
@@ -163,8 +161,6 @@ public static class BlightChests
             "Trinkets" => "Metadata/Chests/BlightTrinkets",
             "Armour" => "Metadata/Chests/BlightArmour",
             "Weapon" => "Metadata/Chests/BlightWeapon",
-            "Harbinger" => "Metadata/Chests/BlightHarbinger",
-            "Breach" => "Metadata/Chests/BlightBreach",
             "Essences" or "Essences2" => "Metadata/Chests/BlightEssence",
             "Fragments" => "Metadata/Chests/BlightFragment",
             "Scarabs" => "Metadata/Chests/BlightScarab",
@@ -734,8 +730,6 @@ public static class BlightChests
             case "Essences":
             case "Essences2":
             case "Gems":
-            case "Breach":
-            case "Harbinger":
             case "Fragments":
             {
                 var pool = PoolFor(catalog, kind, level);
@@ -805,20 +799,11 @@ public static class BlightChests
         && !t.Name.StartsWith('[')
         && !t.Name.StartsWith("WIP", StringComparison.OrdinalIgnoreCase);
 
-    static readonly string[] NonDropEssences = ["Hysteria1", "Insanity1", "Horror1", "Delirium1", "Faridun1"];
-    static readonly HashSet<string> LiveHarbingerShards =
-        HarbingerCatalog.Shards.Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-
     static bool MatchesPool(string kind, ItemCatalog.BaseType t, ItemCatalog catalog, IReadOnlySet<int>? gemRows) => kind switch
     {
-        "Essences" or "Essences2" => t.Id.Contains("/Currency/CurrencyEssence", StringComparison.Ordinal)
-            && !t.Name.StartsWith("Deafening ", StringComparison.Ordinal)
-            && !NonDropEssences.Any(e => t.Id.EndsWith(e, StringComparison.Ordinal)),
-        "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }
+        "Essences" or "Essences2" => EssenceBases.Droppable(t),
+        "Gems" => catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] } && !ItemDrops.IsRetired(t.Id)
             && (gemRows!.Contains(t.Row) || t.Id.StartsWith("Metadata/Items/Gems/SkillGemVaal", StringComparison.Ordinal)),
-        "Breach" => t.Id.Contains("/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-        // 3.29: only live Harbinger currency shards (excludes Breach/Legion/Simulacrum splinters, retired Horizon/Engineer's/Harbinger's shards, and Foreboding Incubator).
-        "Harbinger" => LiveHarbingerShards.Contains(t.Id),
         "Fragments" => t.Id.Contains("/CurrencyVaalFragment1_", StringComparison.Ordinal) || t.Id.EndsWith("/CurrencyOfferingToTheGoddess", StringComparison.Ordinal),
         _ => false,
     };

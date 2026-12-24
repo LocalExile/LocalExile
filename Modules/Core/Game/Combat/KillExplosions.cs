@@ -27,11 +27,14 @@ public static partial class Game
             return corpses;
         });
 
-    static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse)
+    static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse) =>
+        RememberCursedCorpse(player.Area, id, corpse);
+
+    static void RememberCursedCorpse(GameArea area, uint id, SpawnedMonster corpse)
     {
         if (!corpse.CorpseConsumed && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
         {
-            var corpses = CursedCorpsesOf(player.Area);
+            var corpses = CursedCorpsesOf(area);
             lock (corpses) corpses[id] = corpse;
         }
     }
@@ -253,7 +256,7 @@ public static partial class Game
     {
         var stun = OwnerStun(player, sourceEffect, target, damage, mitigated, melee: false, spell: false, critical,
             playerStats, skillStats, localStunReduction: 0, weaponClass: "");
-        return playerOwned ? stun : stun with { Owner = null };
+        return playerOwned ? stun : stun.NotThePlayers();
     }
 
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
