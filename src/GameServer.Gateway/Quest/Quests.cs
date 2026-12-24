@@ -442,6 +442,7 @@ public static partial class Quests
         readonly IReadOnlyDictionary<Rule, string> sourceOf;
         readonly HashSet<string> sources = new(StringComparer.Ordinal);
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlySet<string>> watched = new(StringComparer.Ordinal);
+        readonly HashSet<string> marks = new(StringComparer.Ordinal);
 
         public RuleSet(IReadOnlyList<Quest> quests, IReadOnlyDictionary<Rule, string> sourceOf)
         {
@@ -453,6 +454,7 @@ public static partial class Quests
             foreach (var g in rules.GroupBy(r => (r.GetType(), AreaOf(r))).Where(g => g.Key.Item2 is not null))
                 byArea[(g.Key.Item1, g.Key.Item2!)] = Typed(g.Key.Item1, [.. g]);
             foreach (var r in rules) if (sourceOf.GetValueOrDefault(r) is { } source) sources.Add(source);
+            foreach (var r in Of<EnteredRule>()) foreach (string f in r.Flags) if (!SetOnEntry(r, f)) marks.Add(f);
         }
 
         static Array Typed(Type type, List<Rule> rules)
@@ -526,6 +528,10 @@ public static partial class Quests
             return [.. In<EnteredRule>(areaId).Where(r => r.Until is { } until && set.Contains(until))
                 .SelectMany(r => r.Flags.Where(f => !SetOnEntry(r, f))).Distinct()];
         }
+
+        /// <summary>Whether <paramref name="flag"/> is an instance flag some area's rule sets as a character's own mark
+        /// (<see cref="MarkedWhenSet"/>).</summary>
+        public bool IsMark(string flag) => marks.Contains(flag);
 
         static bool SetOnEntry(EnteredRule rule, string flag) => rule.Until is null || !IsInstanceFlag(flag);
 
@@ -729,6 +735,7 @@ public static partial class Quests
     public static IReadOnlyList<NearExitRule> NearExits(string areaId) => Everything.NearExits(areaId);
     public static IReadOnlyList<string> OnEntered(string areaId) => Everything.OnEntered(areaId);
     public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) => Everything.MarkedWhenSet(areaId, setFlags);
+    public static bool IsMark(string flag) => Everything.IsMark(flag);
     public static IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) => Everything.OnUsed(areaId, objectType, has);
     public static IReadOnlyList<string> UseMissing(string areaId, string objectType, Func<string, bool> has) => Everything.UseMissing(areaId, objectType, has);
     public static IReadOnlyList<NearSpawnRule> NearSpawns(string areaId) => Everything.NearSpawns(areaId);
