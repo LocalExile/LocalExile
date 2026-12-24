@@ -366,9 +366,16 @@ public static partial class Game
                     blockedPct = MonsterBlockedDamagePct(monster);
                     if (blockedPct == 0) continue;
                 }
+                // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                StunHit stun = default;
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, barnacle.Gem, true, critChance,
                     critMultiplier, critRoll, hitRolls, packet, mods, penetration, rng, out int damage,
-                    out bool critical, out var resisted, out _, out _, blockedPct: blockedPct) is not { } accepted)
+                    out bool critical, out var resisted, out _, out _, blockedPct: blockedPct,
+                    beforeHit: (cull, amount, parts, crit) =>
+                    {
+                        stun = ItemSkillStun(player, barnacle.Gem, monster, amount, parts, true, crit, playerStats);
+                        return StunCullsLocked(ref stun, cull, monster, playerStats, own, now, rng);
+                    }) is not { } accepted)
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
                     AcceptedHitPoisonLocked(player, id, monster, accepted, resisted, false, critical, playerStats, own, poison, now, rng);
@@ -378,7 +385,7 @@ public static partial class Game
                     accepted = accepted with { StageStarts = false };
                 }
                 CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, BarnacleSnapEffect,
-                    playerKill: true, skill: barnacle.Gem.Stats);
+                    playerKill: true, skill: barnacle.Gem.Stats, stun: stun);
             }
         }
         return snaps;

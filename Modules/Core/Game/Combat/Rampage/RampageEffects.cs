@@ -209,10 +209,16 @@ public static partial class Game
                 ApplyMonsterBlockedDamageLocked(player, target, blockedPct, damage, 0, now, allyAt: weaponAt, byMinion: true);
                 return false;
             }
+            var cull = attack ? MinionCullLocked(player, null, weaponAt!.Value, now)
+                : Cull.Of(caster, own?.Stats, critical, spell: true);
+            // Rampage's spell hits stun without a roll: the stun counts as already won, and StunCullsLocked gates the lift.
+            if (!attack && RampageAlwaysStuns(own, target, now))
+            {
+                var won = new StunHit(damage) { PreRolledWon = true };
+                cull = StunCullsLocked(ref won, cull, target, caster, own!.Stats, now, random);
+            }
             hit = ApplyMonsterHitCoreLocked(player, target, damage, rampageSource: true, playerStats: caster, allyAt: weaponAt,
-                cull: attack ? MinionCullLocked(player, null, weaponAt!.Value, now)
-                    : Cull.Of(caster, own?.Stats, critical, spell: true),
-                cullPlayer: null, chaosDamage: 0, partOrigin: partOrigin);
+                cull: cull, cullPlayer: null, chaosDamage: 0, partOrigin: partOrigin);
             if (hit is null) return false;
             player.RecentEvents.RecordCriticalOutcome(ProjectileWorldTime(player), critical);
             if (hit.Value.StageStarts) CommitBossStage(player, id, target, ProjectileWorldTime(player));
@@ -253,12 +259,16 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats = null) =>
         DamageModel.Hits(RampageAttackHitChance(player, id, target, accuracy, now, playerStats), random.Next(100));
 
+    // Shared by the Rampage stun and the culling-strike lift; the lift is gated further by StunCullsLocked.
+    static bool RampageAlwaysStuns(RampageCatalog.SkillLevel? own, SpawnedMonster target, double now) =>
+        own is not null && own.Get(Stat.AlwaysStun) != 0 && HitReaction.CanStun(target, now);
+
     internal static RampageStunToken? RampageStatusLocked(Player player, uint id, SpawnedMonster target,
         RampageCatalog.SkillLevel? own, double now)
     {
         if (own is null || target.Dead) return null;
         RampageStunToken? stun = null;
-        if (own.Get(Stat.AlwaysStun) != 0 && !target.Mods.Effects.CannotBeStunned)
+        if (RampageAlwaysStuns(own, target, now))
         {
             target.StunSerial++;
             target.ActionGeneration++;
@@ -266,6 +276,7 @@ public static partial class Game
             target.FlinchUntil = Math.Max(target.FlinchUntil,
                 now + .35 * (1 + own.Get(Stat.BaseStunDurationPlusPct) / 100.0));
             target.BusyUntil = Math.Max(target.BusyUntil, target.FlinchUntil);
+            HitReaction.StartStunImmunity(target);
             if (!target.Walk.OnFrames(now)) target.Walk.Cancel(now);   // on frames with the 0x1d1 (TakeHitPacket)
             target.LastTarget = null;
             // Capture the accepted mutation before any LifeUpdate await or deferred projectile output.
