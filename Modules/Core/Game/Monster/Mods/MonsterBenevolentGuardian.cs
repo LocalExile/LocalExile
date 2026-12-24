@@ -7,10 +7,10 @@ using GameServer.Core.World;
 // An ally holds one carrier's immunity at a time, and loses it when the carrier dies.
 public static partial class Game
 {
-    const ushort BenevolentAllyBuff = 1848; // damage_immune_while_owner_lives (RemoveOnOwnerDeath)
-    const double BenevolentRadius = 50.0, BenevolentCooldown = 6.0, BenevolentDuration = 5.0;
+    internal const ushort BenevolentAllyBuff = 1848; // damage_immune_while_owner_lives (RemoveOnOwnerDeath)
+    internal const double BenevolentRadius = 50.0, BenevolentCooldown = 6.0, BenevolentDuration = 5.0;
     const string BenevolentStatsKey = "monster_benevolent_immunity";
-    static readonly IReadOnlyDictionary<uint, int> BenevolentStats =
+    internal static readonly IReadOnlyDictionary<uint, int> BenevolentStats =
         new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
 
     // Unload takes the immunity off: the tables empty with the module, and nothing would end the stat after that.
