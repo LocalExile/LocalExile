@@ -334,6 +334,8 @@ public static partial class MapStrongboxes
             shown = await Show(player, daemon, row, at, shared, Runner, thrownAim);
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = AreaTime(player);
+            // Who the thrown weapon's action went to: only their clients draw its weapons.
+            Player[] saw = thrown && Runner() is { } seer ? [.. Members(seer).Where(p => p.Connection.PlayerSent)] : [];
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
                 or "ChestVaalSpark" ? "" : $"radius {radius}, ";
@@ -536,7 +538,7 @@ public static partial class MapStrongboxes
                         {
                             var direction = toward.Rotate(side);
                             released++;
-                            ReleaseMercenaryProjectiles(member, [.. Members(member)], shown, body, attack, shot, null, at,
+                            ReleaseMercenaryProjectiles(member, [.. Members(member).Where(saw.Contains)], shown, body, attack, shot, null, at,
                                 direction, MonsterActionSequence, use =>
                                 {
                                     return use with
@@ -564,7 +566,7 @@ public static partial class MapStrongboxes
                     }
                     await ending;
                     // One line for the whole spiral: a release line per weapon and player would bury the log.
-                    Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: released {released} of {2 * spiral.Length} {weapon.Id} from {at}");
+                    Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {skill}: queued {released} of {2 * spiral.Length} {weapon.Id} from {at}");
                     // The daemon stays while its weapons fly: their hits name it.
                     if (Runner() is { } last) await Delay(last, SpectralThrowLegs.UndeceleratedLifetime);
                     break;
