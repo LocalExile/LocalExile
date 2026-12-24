@@ -122,7 +122,7 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 | Group | Where | Count | Status |
 |---|---|---|---|
 | Drop-disabled in 3.29: former Fated, Prophecy and league-vendor uniques, retired jewels, Replicas without a Grand Heist row, legacy-base rows | - | 115 | parity: no 3.29 source (5 also named in module code) |
-| Created by module code: Mercenaries, Blight chests, Warband strongboxes, Simulacrum, Machinarium, Sanctum (Lycia's relic uniques), Velka (Stormblood), Waxen Soul (Nameless Ritual), vendor recipes, Vaal corruption, fishing, Replica unique maps | module literal lists | 31 | built (no world.db row) |
+| Created by module code: Mercenaries, Blight chests, Warband strongboxes, Simulacrum, Machinarium, Sanctum (Lycia's relic uniques), Velka (Stormblood), Waxen Soul (Nameless Ritual), vendor recipes, Vaal corruption, fishing, Replica unique maps | module literal lists | 32 | built (no world.db row) |
 | Labyrinth treasure chests: Emperor's Cunning, Winds of Change, Xirgil's Crank | `Rules.IzaroChests` drops a rich chest's roll | 3 | not built: Izaro chest themes |
 | Temple of Atzoatl rooms: Apep's Supremacy, Fate of the Vaal, Mask of the Stitched Demon | — | 3 | not built |
 | Delirium unique bosses in maps: Calamitous Visions, Kitava's Teachings, The Siege, Natural Affinity, The Interrogation, The Front Line, One With Nothing | `DeliriumMirrorEncounter.OnDrop` (boss branch) | 7 | built (Small cluster uniques only, 12-19) |
@@ -130,7 +130,7 @@ who spawn in no area yet. The other 170, matched to each unique's poewiki page (
 | Mirage Astral monsters: Saresh's Darkness | — | 1 | not built |
 | Recipes and upgrades: Arborix, Cameria's Avarice, Lost Unity, Magna Eclipsis, Star of Wraeclast, The Goddess Scorned, Reckless Defence, Reclaimed Malevolence, The Utmost | — | 9 | not built |
 | Boss drops with no published rate: Apex Mode (The Unbreakable), Elixir of the Unbroken Circle (Medved) | — | 2 | unknown-source |
-| Unclear wiki acquisition: Apparitions, Combat Focus (its current-base row drops) | — | 2 | unknown-source |
+| Unclear wiki acquisition: Apparitions | — | 1 | unknown-source |
 
 Boss rows: a `drop_boss_items` unique with no chance rolls only for a boss without `drop_boss_pools` uniques
 (`ItemDrops.BossDrops`). The 30 such rows on bosses with a pool (Elder 12, Shaper 10, Lycia 4, Uber Neglect 3, Uber

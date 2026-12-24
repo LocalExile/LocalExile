@@ -781,7 +781,6 @@ sealed partial class VendorRecipes
         Func<string, int, bool> spend, Action<string, Ingredient[]> use)
     {
         var offered = pool.Where(i => i.Item.Rarity == ItemRarity.Unique && !i.Item.Mirrored && Empty(i.Item)).ToArray();
-        if (offered.Length < 2) return;
         var uniques = _uniques;
         Ingredient? FindNamed(string name, bool allowCorrupted = true)
         {
@@ -792,15 +791,17 @@ sealed partial class VendorRecipes
             return offered.FirstOrDefault(i => i.Left > 0 && !i.Item.Foulborn && (allowCorrupted || !i.Item.Corrupted) && i.Type.Hash == type.Hash && i.Item.NameWords.Contains(word));
         }
 
-        bool Award(string name, Ingredient[] materials)
+        // The base type picks one of several uniques of one name (Combat Focus is on three jewel bases).
+        bool Award(string name, Ingredient[] materials, string? baseType = null)
         {
-            if (uniques.Find(name) is not { } definition || definition.Name != name) return false;
+            if ((baseType is null ? uniques.Find(name) : uniques.Find(name, baseType)) is not { } definition || definition.Name != name) return false;
             // The reward cannot be below the unique's own minimum level: its base's drop level, the definition's floor and
             // the drop table's row (UniqueCatalog.Reforge applies the same three against an Ancient Orb).
             int minimum = Math.Max(Exact(definition.BaseTypeId)?.DropLevel ?? 0, definition.MinDropLevel ?? 0);
             if (DropDataProvider.Default.Current.UniqueDropLevelsOrEmpty.TryGetValue(definition.Name, out var dropLevel))
                 minimum = Math.Max(minimum, dropLevel.MinDropLevel);
-            byte itemLevel = (byte)Math.Max(materials.Min(i => i.Item.ItemLevel), minimum);
+            // A gem's own item level does not count (as the Iron Ring recipe, which keeps the ring's).
+            byte itemLevel = (byte)Math.Max(materials.Where(i => _catalog.Gem(i.Type) is null).Select(i => i.Item.ItemLevel).DefaultIfEmpty().Min(), minimum);
             if (uniques.Create(definition with { ItemLevel = itemLevel }, rng) is not { } reward) return false;
             var influence = materials[0].Item.Influences;
             if (influence is ItemInfluence.Shaper or ItemInfluence.Elder
@@ -811,7 +812,37 @@ sealed partial class VendorRecipes
             return true;
         }
 
-        var rings = offered.Where(i => i.Type.Class == "Ring").Take(60).ToArray();
+        // Combat Focus (3.20.0, poewiki and poedb): an uncorrupted gem with the Prismatic tag (GemTags
+        // "random_element", by the gem's own variant, the support gem included) at 20% quality and two different rings
+        // of Ruby, Sapphire and Topaz, of any rarity; the jewel blocks the element of the ring left out. Estimated: it
+        // comes before the other recipes, rare sets included; 20% is a minimum and the gem's level does not matter; a
+        // mirrored gem or ring does not count, any other ring does, corrupted, unidentified, split, influenced,
+        // fractured or Foulborn too; each gem and pair gives one jewel, as often as the offer allows; the jewel's item
+        // level is the lowest ring's, not below the unique's minimum; each jewel takes the least valuable gem (lowest
+        // level, then experience, then quality, then item id), the two ring types with the most rings left, ties going
+        // to the type with the cheapest ring, and the cheapest ring of each (lowest rarity, then identified, then
+        // lowest item id).
+        static (ItemRarity, bool, uint) Cost(Ingredient i) => (i.Item.Rarity, !i.Item.Identified, i.Id);
+        static Ingredient Cheapest(IEnumerable<Ingredient> rings) => rings.MinBy(Cost)!;
+        bool FocusRing(Ingredient i) => i.Left > 0 && !i.Item.Mirrored
+            && i.Type.Name is "Ruby Ring" or "Sapphire Ring" or "Topaz Ring";
+        while (pool.Where(i => i.Left > 0 && i.Item.Quality >= 20 && !i.Item.Corrupted && !i.Item.Mirrored
+                   && _catalog.Gem(i.Type) is { } gem && _gemFamilies.HasTag(i.Type.Row, gem.Variant(i.Item.GemVariant).Index, "random_element"))
+                   .OrderBy(i => _catalog.Gem(i.Type)!.Level(i.Item.GemExperience)).ThenBy(i => i.Item.GemExperience)
+                   .ThenBy(i => i.Item.Quality).FirstOrDefault() is { } prismatic
+            && pool.Where(FocusRing).GroupBy(i => i.Type.Name)
+                   .OrderByDescending(g => g.Count()).ThenBy(g => Cost(Cheapest(g))).Take(2).ToArray() is [var a, var b]
+            && Award("Combat Focus", [Cheapest(a), Cheapest(b), prismatic], (a.Key, b.Key) switch
+            {
+                ("Ruby Ring", "Topaz Ring") or ("Topaz Ring", "Ruby Ring") => "Metadata/Items/Jewels/JewelStr", // Crimson Jewel
+                ("Sapphire Ring", "Topaz Ring") or ("Topaz Ring", "Sapphire Ring") => "Metadata/Items/Jewels/JewelInt", // Cobalt Jewel
+                _ => "Metadata/Items/Jewels/JewelDex", // Viridian Jewel
+            }))
+        {
+        }
+
+        if (offered.Length < 2) return;
+        var rings = offered.Where(i => i.Left > 0 && i.Type.Class == "Ring").Take(60).ToArray();
         if (rings.Length == 60) Award("Loreweave", rings);
 
         while (has("Orb of Fusing", 1)
