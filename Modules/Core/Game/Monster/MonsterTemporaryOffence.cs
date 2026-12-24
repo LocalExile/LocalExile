@@ -159,17 +159,19 @@ public static partial class Game
             permanentMinGlobalFire, permanentMaxGlobalFire);
     }
 
-    // Damage gained during the fight adds to the mods' own increases, which the hit as built already holds.
+    // Damage gained during the fight adds to the mods' own increases, which the hit as built already holds. A monster's
+    // attacks are built when it spawns, so the gain is added here: what came from physical damage (converted or gained
+    // too) over its physical increase, the rest over the global one.
     static DamagePacket WithFightDamage(SpawnedMonster monster, DamagePacket built)
     {
         int fight = monster.Effects[MonsterModEffects.FightDamagePlusPct];
         if (fight == 0) return built;
         var mods = monster.Mods.Effects;
-        return built.Select((type, range) =>
-        {
-            double own = 100d + mods[Stat.DamagePlusPct] + (type == DamageType.Physical ? mods[Stat.PhysicalDamagePlusPct] : 0);
-            return own > 0 ? range.Scale(Math.Max(0, own + fight) / own) : range;
-        }).Round();
+        double global = Math.Max(1, 100d + mods[Stat.DamagePlusPct]);
+        double physical = Math.Max(1, 100d + mods[Stat.DamagePlusPct] + mods[Stat.PhysicalDamagePlusPct]);
+        double other = Math.Max(1, global + fight) / global, fromPhysical = Math.Max(1, physical + fight) / physical;
+        return built.Select((type, range) => range.Scale(type == DamageType.Physical ? fromPhysical : other))
+            .ScalePhysicalOrigin(fromPhysical / other).Round();
     }
 
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,

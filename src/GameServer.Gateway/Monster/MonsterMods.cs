@@ -520,12 +520,36 @@ public sealed class MonsterModEffects : IHasComponents
                 hit = scaled.Convert(conversion).Round();
             }
         }
+        // Conversion drops which damage was physical before it, and damage gained during a fight needs that where the
+        // hit lands, so a set that holds such a mod keeps it on the hit.
+        var fromPhysical = default(GameServer.Core.World.DamageRange);
+        if (this[FightGrowthStat] != 0) hit = MarkPhysicalOrigin(hit, scaled, out fromPhysical);
         int chaos = this[Stat.NonChaosDamageToAddAsChaosDamagePct];
         if (chaos <= 0) return hit;
         double minChaos = 0, maxChaos = 0;
         foreach (var (type, range) in hit.Components)
             if (type != DamageType.Chaos) { minChaos += range.Min * chaos / 100.0; maxChaos += range.Max * chaos / 100.0; }
-        return hit.Add(DamageType.Chaos, new GameServer.Core.World.DamageRange(minChaos, maxChaos).Round());
+        var gained = new GameServer.Core.World.DamageRange(minChaos, maxChaos).Round();
+        var physicalGain = fromPhysical.Scale(chaos / 100.0).Round();
+        return hit.Add(DamageType.Chaos, new GameServer.Core.World.DamageRange(gained.Min - physicalGain.Min, gained.Max - physicalGain.Max))
+            .Add(DamageType.Chaos, physicalGain, physicalOrigin: true);
+    }
+
+    // Conversion and gain start from physical damage only, so what a type holds beyond its own base came from physical.
+    static DamagePacket MarkPhysicalOrigin(DamagePacket hit, DamagePacket before, out GameServer.Core.World.DamageRange fromPhysical)
+    {
+        var marked = DamagePacket.Empty;
+        fromPhysical = hit[DamageType.Physical];
+        foreach (var (type, range) in hit.Components)
+        {
+            if (type == DamageType.Physical) { marked = marked.Add(type, range); continue; }
+            var own = before[type].Round();
+            var share = new GameServer.Core.World.DamageRange(range.Min - own.Min, range.Max - own.Max).Normalized.NonNegative;
+            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min, range.Max - share.Max))
+                .Add(type, share, physicalOrigin: true);
+            fromPhysical = fromPhysical.Add(share);
+        }
+        return marked;
     }
 
     /// <summary>Typed damage over time uses global damage modifiers; hit conversion and gain-as-extra do not apply.</summary>
@@ -550,9 +574,13 @@ public sealed class MonsterModEffects : IHasComponents
     static readonly string[] s_monsterExecutionerPctInputs = ["per_10_pct", "life", "max_life"];
 
     /// <summary>Increased damage a monster gains during a fight. <see cref="Hit"/> leaves it out, because a skill's hit
-    /// may be built from these effects when the monster uses it; it is added where the hit lands and by
-    /// <see cref="OverTime"/>, so it counts once. A server-only stat.</summary>
+    /// may be built from these effects when the monster uses it or when it spawns; it is added to the increase of each
+    /// share of the hit where it lands and by <see cref="OverTime"/>, so it counts once. A server-only stat.</summary>
     public static readonly uint FightDamagePlusPct = Stat.Of("monster_fight_damage_+%");
+
+    /// <summary>Set on the effects of a monster with a mod whose stats a module grants during the fight. A server-only
+    /// stat.</summary>
+    internal static readonly uint FightGrowthStat = Stat.Of("monster_holds_fight_growth");
 
     public double OverTime(double perSecond, DamageType type, int extraIncreased = 0)
     {
@@ -1573,7 +1601,11 @@ public sealed class MonsterModCatalog
         foreach (var m in list)
             if (mods.ByHash(m.Hash) is { } mod)
             {
-                if (!grantHeld && Array.IndexOf(_held, mod.Id) >= 0) continue;
+                if (!grantHeld && Array.IndexOf(_held, mod.Id) >= 0)
+                {
+                    stats[MonsterModEffects.FightGrowthStat] = 1;
+                    continue;
+                }
                 bool temporal = mod.Id == "MonsterModTemporalAura";
                 for (int i = 0; i < mod.Stats.Count && i < m.Values.Count; i++)
                 {

@@ -425,6 +425,8 @@ each other. `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client 
 `SupportedSpecialMods` or `AdditionalSupportedMods` counts whatever its stats are, any other by the stats the server
 applies.
 
+**Berserking** (`MonsterModBerserker`) grows as the monster loses Life: each of its stats is the roll times the share of maximum Life lost.
+
 **Dev:** `/mob_mods [id]` lists a monster's affixes and name; `/mob_mods [id] <mod …>` creates it again with those
 affixes (a Mods.dat Id, the Id without `MonsterMod`, or the name with `_` for spaces: `/mob_mods Quick of_Flames`);
 `/mob_mods [id] pool` lists what it could roll.

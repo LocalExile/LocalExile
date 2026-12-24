@@ -7795,7 +7795,8 @@ public static partial class Game
         if (attack.FrenzyPhysicalDamagePerCharge != 0)
         {
             // Vault Hunter's converted and extra damage share the same physical weapon source.
-            double baseline = Math.Max(1, 100d + monster.Mods.Effects[Stat.DamagePlusPct] + monster.Mods.Effects[Stat.PhysicalDamagePlusPct]);
+            double baseline = Math.Max(1, 100d + monster.Mods.Effects[Stat.DamagePlusPct] + monster.Mods.Effects[Stat.PhysicalDamagePlusPct]
+                + monster.Effects[MonsterModEffects.FightDamagePlusPct]);
             factor *= (baseline + charges * attack.FrenzyPhysicalDamagePerCharge) / baseline;
         }
         return attack with { Damage = attack.Damage.Scale(factor) };
