@@ -115,8 +115,16 @@ public static class ClusterJewelStats
                 uint statId = (uint)statRow + 1;
                 bool isKeystone = passive.BoolOrNull("IsKeystone") == true;
                 specials[statId] = (id, isKeystone);
-                if (isKeystone) keystones[statId] = id;
-                else result[statId] = id;
+                if (isKeystone)
+                {
+                    keystones[statId] = id;
+                    result.Remove(statId);
+                }
+                else
+                {
+                    result[statId] = id;
+                    keystones.Remove(statId);
+                }
             }
         }
 
@@ -159,13 +167,21 @@ public static class ClusterJewelStats
         Interlocked.Increment(ref _specialSkillsRevision);
     }
 
-    public static bool IsNotableStat(uint stat) =>
-        Volatile.Read(ref SpecialSkillsSnapshot).NotableIds.ContainsKey(stat)
-        || Program.Stats.Name(stat).StartsWith(NotablePrefix, StringComparison.Ordinal);
+    public static bool IsNotableStat(uint stat)
+    {
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry)) return !entry.IsKeystone;
+        return snapshot.NotableIds.ContainsKey(stat)
+            || Program.Stats.Name(stat).StartsWith(NotablePrefix, StringComparison.Ordinal);
+    }
 
-    public static bool IsKeystoneStat(uint stat) =>
-        Volatile.Read(ref SpecialSkillsSnapshot).KeystoneIds.ContainsKey(stat)
-        || Program.Stats.Name(stat).StartsWith(KeystonePrefix, StringComparison.Ordinal);
+    public static bool IsKeystoneStat(uint stat)
+    {
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry)) return entry.IsKeystone;
+        return snapshot.KeystoneIds.ContainsKey(stat)
+            || Program.Stats.Name(stat).StartsWith(KeystonePrefix, StringComparison.Ordinal);
+    }
 
     public static string? SpecialSkillId(uint stat)
     {
@@ -179,11 +195,18 @@ public static class ClusterJewelStats
     public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree = null)
     {
         var resolved = tree ?? Program.Passives;
-        var keystoneIds = Volatile.Read(ref SpecialSkillsSnapshot).KeystoneIds;
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
         foreach (var (stat, value) in Entries(jewel))
         {
             if (value == 0) continue;
-            if (keystoneIds.TryGetValue(stat, out string? mappedId)
+            if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry))
+            {
+                if (!entry.IsKeystone) continue;
+                if (resolved.FindById(entry.Id) is { IsKeystone: true } specialNode)
+                    return specialNode;
+                continue;
+            }
+            if (snapshot.KeystoneIds.TryGetValue(stat, out string? mappedId)
                 && resolved.FindById(mappedId) is { IsKeystone: true } mappedNode)
                 return mappedNode;
             string name = Program.Stats.Name(stat);
@@ -259,8 +282,8 @@ public static class ClusterJewelStats
             if (taken > 0 && taken >= passives)
             {
                 var entries = Entries(item.Item);
-                int notables = entries.Count(e => IsNotableStat(e.Stat));
-                int keystones = entries.Count(e => IsKeystoneStat(e.Stat));
+                int notables = entries.Count(e => e.Value != 0 && IsNotableStat(e.Stat));
+                int keystones = entries.Count(e => e.Value != 0 && IsKeystoneStat(e.Stat));
                 if (keystones > 0 && Keystone(item.Item, Game.PassivesFor(player)) is { } keystone)
                     foreach (var stat in keystone.Stats) yield return stat;
                 int smalls = Math.Max(0, passives - notables - keystones);
@@ -334,12 +357,13 @@ public static class ClusterJewelStats
 
     /// <summary>The jewel's keystones in ascending Stats.dat row order.</summary>
     public static List<uint> KeystoneStats(Item jewel) =>
-        [.. Entries(jewel).Select(e => e.Stat).Where(IsKeystoneStat).Order()];
+        [.. Entries(jewel).Where(e => e.Value != 0 && IsKeystoneStat(e.Stat)).Select(e => e.Stat).Order()];
 
     /// <summary>All special skills (notables and keystones) on the jewel in ascending Stats.dat row order.</summary>
     public static List<(uint Stat, bool IsKeystone)> SpecialSkills(Item jewel) =>
-        [.. Entries(jewel).Select(e => e.Stat)
-            .Where(s => IsNotableStat(s) || IsKeystoneStat(s))
+        [.. Entries(jewel)
+            .Where(e => e.Value != 0 && (IsNotableStat(e.Stat) || IsKeystoneStat(e.Stat)))
+            .Select(e => e.Stat)
             .Order()
             .Select(s => (s, IsKeystoneStat(s)))];
 

@@ -14,20 +14,111 @@ public static class AtlasClusterPassives
     public sealed record ActiveAtlasCluster(int Cell, ushort SocketNode, ClusterJewelLayout.Layout Layout, Item Jewel);
 
     readonly record struct AlsoGrantEntry(string Owner, int Rank, uint SourceStat, uint TargetStat, long Token, long Sequence);
+    readonly record struct MarkerStatEntry(string Owner, int Rank, uint StatId, long Token, long Sequence);
 
     static readonly object AlsoGrantGate = new();
     static readonly List<AlsoGrantEntry> AlsoGrantEntries = [];
     static FrozenDictionary<uint, AlsoGrantEntry[]> AlsoGrantStats = FrozenDictionary<uint, AlsoGrantEntry[]>.Empty;
     static long _nextAlsoGrantToken;
     static long _nextAlsoGrantSequence;
-    static int _markerStatId;
+
+    static readonly object MarkerStatGate = new();
+    static readonly List<MarkerStatEntry> MarkerStatEntries = [];
+    static MarkerStatEntry[] MarkerStatSnapshot = [];
+    static long _nextMarkerStatToken;
+    static long _nextMarkerStatSequence;
+    static long _markerStatRevision;
+
+    static readonly IDisposable NoOpDisposable = new AlsoGrantRegistration(() => { });
 
     /// <summary>Opt-in Atlas cluster marker stat ID (0 = disabled, matching client-extender
-    /// <c>SetAtlasClusterMarkerStatId</c>). Set via <see cref="SetMarkerStatId"/>.</summary>
-    public static uint MarkerStatId => unchecked((uint)Volatile.Read(ref _markerStatId));
+    /// <c>SetAtlasClusterMarkerStatId</c>). Layered by <c>(Rank, Sequence)</c>; configure via
+    /// <see cref="SetMarkerStatId"/>.</summary>
+    public static uint MarkerStatId => ActiveMarkerStatId(league: null);
 
-    /// <summary>Configures the opt-in Atlas cluster marker stat ID (0 to disable).</summary>
-    public static void SetMarkerStatId(uint statId) => Volatile.Write(ref _markerStatId, unchecked((int)statId));
+    internal static long MarkerStatRevision => Volatile.Read(ref _markerStatRevision);
+
+    static uint ActiveMarkerStatId(LeagueRuntime? league)
+    {
+        var snapshot = Volatile.Read(ref MarkerStatSnapshot);
+        for (int i = snapshot.Length - 1; i >= 0; i--)
+        {
+            var entry = snapshot[i];
+            bool applies = league is not null
+                ? GameEventOwners.AppliesTo(entry.Owner, entry.Rank, league)
+                : entry.Rank is GameEventOwners.ModuleRank or GameEventOwners.ModRank;
+            if (applies) return entry.StatId;
+        }
+        return 0;
+    }
+
+    /// <summary>Registers an opt-in Atlas cluster marker stat ID owned by <paramref name="owner"/> so
+    /// <see cref="GameEventOwners.Release"/> cleans it up on unload/reload; disposing the returned handle removes only
+    /// that registration. Passing <c>0</c> returns a shared no-op handle.</summary>
+    public static IDisposable SetMarkerStatId(string owner, uint statId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(owner);
+        if (statId == 0) return NoOpDisposable;
+        int rank = ModHost.RankOf(owner) ?? GameEventOwners.ModuleRank;
+        long token = Interlocked.Increment(ref _nextMarkerStatToken);
+        long sequence = Interlocked.Increment(ref _nextMarkerStatSequence);
+        var added = new MarkerStatEntry(owner, rank, statId, token, sequence);
+        lock (MarkerStatGate)
+        {
+            MarkerStatEntries.Add(added);
+            RebuildMarkerStatSnapshotLocked();
+        }
+        Interlocked.Increment(ref _markerStatRevision);
+        SourceRevisionClock.Bump();
+        var handle = new AlsoGrantRegistration(() =>
+        {
+            bool removed;
+            lock (MarkerStatGate)
+            {
+                removed = MarkerStatEntries.RemoveAll(e => e.Token == token) > 0;
+                if (removed) RebuildMarkerStatSnapshotLocked();
+            }
+            if (removed)
+            {
+                Interlocked.Increment(ref _markerStatRevision);
+                SourceRevisionClock.Bump();
+            }
+        });
+        return GameEventOwners.Own(owner, handle);
+    }
+
+    static void RebuildMarkerStatSnapshotLocked()
+    {
+        if (MarkerStatEntries.Count == 0)
+        {
+            Volatile.Write(ref MarkerStatSnapshot, []);
+            return;
+        }
+        var sorted = new List<MarkerStatEntry>(MarkerStatEntries);
+        sorted.Sort((a, b) =>
+        {
+            int byRank = a.Rank.CompareTo(b.Rank);
+            return byRank != 0 ? byRank : a.Sequence.CompareTo(b.Sequence);
+        });
+        Volatile.Write(ref MarkerStatSnapshot, [.. sorted]);
+    }
+
+    /// <summary>Whether <paramref name="theme"/> classifies <paramref name="jewel"/> as an Atlas cluster jewel, via
+    /// the theme itself (<c>SkillType == 1 || Id.StartsWith("atlas_")</c>) or the opt-in
+    /// <see cref="MarkerStatId"/>.</summary>
+    internal static bool IsAtlasTheme(ClusterJewels.Theme? theme, Item jewel, ItemCatalog? itemCatalog = null, LeagueRuntime? league = null)
+    {
+        if (theme is { IsAtlas: true }) return true;
+        uint marker = ActiveMarkerStatId(league);
+        if (marker == 0) return false;
+        var mods = (itemCatalog ?? Program.Items).Mods;
+        foreach (var mod in jewel.Mods)
+            if (mods.ByHash(mod.Hash) is { } row)
+                for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
+                    if (row.Stats[i].Id == marker && mod.Values[i] != 0)
+                        return true;
+        return false;
+    }
 
     /// <summary>Registers mappings from local "also grant" stat IDs on Atlas cluster jewels to the Atlas map stat
     /// IDs they grant. Target stat values are forwarded raw without applying the small-node effect multiplier,
@@ -38,6 +129,7 @@ public static class AtlasClusterPassives
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
         ArgumentNullException.ThrowIfNull(mappings);
+        if (mappings.Count == 0) return NoOpDisposable;
         int rank = ModHost.RankOf(owner) ?? GameEventOwners.ModuleRank;
         long token = Interlocked.Increment(ref _nextAlsoGrantToken);
         var added = new List<AlsoGrantEntry>(mappings.Count);
@@ -109,30 +201,34 @@ public static class AtlasClusterPassives
         (int)Math.Clamp(Math.Floor((double)value * effect / 100.0), int.MinValue, int.MaxValue);
 
     /// <summary>Enumerates socketed Atlas cluster jewels whose socket node is allocated in <paramref name="allocated"/>.</summary>
-    public static List<ActiveAtlasCluster> ActiveJewels(Player player, IReadOnlyCollection<ushort> allocated)
+    public static List<ActiveAtlasCluster> ActiveJewels(Player player, IReadOnlyCollection<ushort> allocated) =>
+        ActiveJewels(player, allocated, itemCatalog: null);
+
+    internal static List<ActiveAtlasCluster> ActiveJewels(Player player, IReadOnlyCollection<ushort> allocated, ItemCatalog? itemCatalog)
     {
         if (Passives.AtlasJewelSlots.Count == 0) return [];
         var catalog = Program.LeagueFor(player).HardMode ? Game.HardModeAtlasPassives : Game.AtlasPassiveNodes;
-        return ActiveJewels(Game.ItemsOf(player), allocated, catalog);
+        return ActiveJewels(Game.ItemsOf(player), allocated, catalog, itemCatalog ?? Game.ItemsFor(player));
     }
 
     // Only the Atlas theme supplies map stats. Character clusters and child sockets use a different tree.
     // When catalog is null (e.g. socket-fit checks without a player), validate against both standard and HardMode trees.
-    internal static ClusterJewelLayout.Layout? LayoutFor(int cell, Item jewel, AtlasPassives? catalog = null)
+    internal static ClusterJewelLayout.Layout? LayoutFor(int cell, Item jewel, AtlasPassives? catalog = null, ItemCatalog? itemCatalog = null)
     {
         var tree = catalog ?? Game.AtlasPassiveNodes;
+        var items = itemCatalog ?? Program.Items;
         bool checkHardMode = catalog is null && Game.HardModeAtlasPassives is { Loaded: true };
-        if (!jewel.Identified || Items.ByHash(jewel.TypeHash) is not { Cluster: { } cluster } type) return null;
+        if (!jewel.Identified || items.ByHash(jewel.TypeHash) is not { Cluster: { } cluster } type) return null;
         var theme = ClusterJewels.ThemeOf(type, jewel);
-        string? themePassive = theme is { IsAtlas: true } && theme.Size == cluster.Size ? theme.Passive : null;
+        string? themePassive = theme is not null && theme.Size == cluster.Size && IsAtlasTheme(theme, jewel, items) ? theme.Passive : null;
         if (themePassive is null
             || cluster.Size > Passives.ClusterCellSize(cell) || tree.FindById(themePassive) is null
             || (checkHardMode && Game.HardModeAtlasPassives.FindById(themePassive) is null)
-            || ClusterJewelLayout.For(cell, jewel) is not { } layout || layout.Base < 0 || layout.Base > ushort.MaxValue - layout.Total
+            || ClusterJewelLayout.For(cell, jewel, tree, items) is not { } layout || layout.Base < 0 || layout.Base > ushort.MaxValue - layout.Total
             || layout.ByOffset.Count == 0
             || !layout.ByOffset.ContainsKey(layout.EntryOffset)) return null;
         bool singleKeystone = layout.ByOffset.Count == 1 && layout.ByOffset.Values.Single() == ClusterJewelLayout.Kind.Keystone;
-        if (!singleKeystone && layout.ByOffset.Count != Game.ClusterNodeBudget(jewel, tree)) return null;
+        if (!singleKeystone && layout.ByOffset.Count != Game.ClusterNodeBudget(jewel, tree, items)) return null;
         if (layout.ByOffset.Any(kv =>
                 kv.Value is not (ClusterJewelLayout.Kind.Small or ClusterJewelLayout.Kind.Notable
                     or ClusterJewelLayout.Kind.Keystone or ClusterJewelLayout.Kind.Socket)
@@ -153,7 +249,8 @@ public static class AtlasClusterPassives
         return 99;
     }
 
-    static List<ActiveAtlasCluster> ActiveJewels(PlayerInventories items, IReadOnlyCollection<ushort> allocated, AtlasPassives catalog)
+    static List<ActiveAtlasCluster> ActiveJewels(PlayerInventories items, IReadOnlyCollection<ushort> allocated, AtlasPassives catalog,
+        ItemCatalog? itemCatalog = null)
     {
         var result = new List<ActiveAtlasCluster>();
         var byCell = new Dictionary<int, ActiveAtlasCluster>();
@@ -182,7 +279,7 @@ public static class AtlasClusterPassives
             }
             else continue;
             if (!allocated.Contains(socketNode)) continue;
-            if (LayoutFor(invItem.X, invItem.Item, catalog) is not { } layout) continue;
+            if (LayoutFor(invItem.X, invItem.Item, catalog, itemCatalog) is not { } layout) continue;
             var entry = new ActiveAtlasCluster(invItem.X, socketNode, layout, invItem.Item);
             byCell[invItem.X] = entry;
             result.Add(entry);
@@ -239,7 +336,7 @@ public static class AtlasClusterPassives
 
     // Use the same theme and HardMode vector for the tree, live maps and maps opened while their owner is offline.
     internal static List<AtlasPassives.Node> Resolve(AtlasPassives catalog, string owner, IReadOnlyCollection<ushort> allocated,
-        LeagueRuntime? league = null)
+        LeagueRuntime? league = null, ItemCatalog? itemCatalog = null)
     {
         if (Passives.AtlasJewelSlots.Count == 0)
         {
@@ -252,11 +349,12 @@ public static class AtlasClusterPassives
         bool hasAtlasSlot = false;
         foreach (ushort slotNode in Passives.AtlasJewelSlots.Values)
             if (allocated.Contains(slotNode)) { hasAtlasSlot = true; break; }
-        var active = hasAtlasSlot && PlayerInventories.TryFor(owner, Items) is { } items
-            ? ActiveJewels(items, allocated, catalog) : [];
+        var resolvedItems = itemCatalog ?? Items;
+        var active = hasAtlasSlot && PlayerInventories.TryFor(owner, resolvedItems) is { } items
+            ? ActiveJewels(items, allocated, catalog, resolvedItems) : [];
         var nodes = new List<AtlasPassives.Node>(allocated.Count);
         foreach (ushort id in allocated.Distinct())
-            if ((catalog.Find(id) ?? FindClusterNode(active, id, Items, catalog, league)) is { } node)
+            if ((catalog.Find(id) ?? FindClusterNode(active, id, resolvedItems, catalog, league)) is { } node)
                 nodes.Add(node);
         return nodes;
     }
@@ -384,11 +482,12 @@ public static class AtlasClusterPassives
     /// are currently allocated across any of the player's Atlas presets.</summary>
     public static int AllocatedClusterNodesForCell(Player player, int cell, Item jewel)
     {
+        var catalog = Program.LeagueFor(player).HardMode ? Game.HardModeAtlasPassives : Game.AtlasPassiveNodes;
         var allAllocated = player.Character.AtlasPassives.SelectMany(p => p);
-        if (ClusterJewelLayout.For(cell, jewel) is { } layout)
-            return allAllocated.Count(id => id >= layout.Base && id < layout.Base + layout.Total);
+        if (ClusterJewelLayout.For(cell, jewel, catalog, Game.ItemsFor(player)) is { } layout)
+            return allAllocated.Count(id => id >= layout.Base && id < layout.Base + layout.Total && catalog.Find(id) is null);
         if (Passives.ClusterBlockBase(cell) is int block)
-            return allAllocated.Count(id => id >= block && id < block + PassiveTree.ClusterBlockSize);
+            return allAllocated.Count(id => id >= block && id < block + PassiveTree.ClusterBlockSize && catalog.Find(id) is null);
         return 0;
     }
 }

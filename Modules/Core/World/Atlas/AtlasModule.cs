@@ -1623,9 +1623,12 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas refused");
             return;
         }
+        var jewelItems = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
         if (!allocate && (Passives.AtlasSlotForJewelNode((ushort)node) is int jewelSlot
-                && ItemsOf(player).Items(PlayerInventories.PassiveJewels).Any(i => i.X == jewelSlot)
-            || activeClusters.Any(c => c.SocketNode == (ushort)node)))
+                && jewelItems.Any(i => i.X == jewelSlot)
+            || activeClusters.Any(c => c.SocketNode == (ushort)node
+                || c.Layout.ChildSockets.Any(child => (ushort)(c.Layout.Base + child.Value) == (ushort)node
+                    && jewelItems.Any(i => i.X == child.Key)))))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: remove the socketed jewel first");
             await SendAtlasSlots(player, "Atlas jewel socket occupied");

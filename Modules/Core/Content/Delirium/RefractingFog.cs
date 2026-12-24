@@ -27,7 +27,7 @@ static class RefractingFog
         int at = item.Mods.ToList().FindIndex(m => m.Section == ModSection.Enchant && m.Hash == cluster.Passives.Hash);
         int slot = cluster.Passives.Stats.ToList().FindIndex(s => s.Id == ClusterJewels.ThemeStat);
         if (at < 0 || slot < 0 || slot >= item.Mods[at].Values.Count) return null;
-        var themes = (ClusterJewels.ThemeOf(type, item) is { IsAtlas: true } ? cluster.OfferedAtlas : cluster.Offered).ToList();
+        var themes = (AtlasClusterPassives.IsAtlasTheme(ClusterJewels.ThemeOf(type, item), item) ? cluster.OfferedAtlas : cluster.Offered).ToList();
         if (themes.Count == 0) return null;
         var values = item.Mods[at].Values.ToArray();
         values[slot] = themes[random.Next(themes.Count)].Value;
