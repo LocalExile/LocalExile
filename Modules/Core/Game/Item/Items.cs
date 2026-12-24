@@ -93,7 +93,7 @@ public static partial class Game
                         {
                             // Save the Atlas refund before PickUp removes the jewel: SaveAccountAtlasPassives checks whether
                             // the previous preset's cluster nodes are still backed by a socketed jewel.
-                            if (isAtlasJewel && subtree.Ids.Length > 0)
+                            if (isAtlasJewel)
                                 atlasRefund = SaveAtlasClusterSubtreeRefund(player, atlasActivePreset, leaving!);
                             var up = items.PickUp(row, pick.ItemId);
                             if (up is null && isAtlasJewel && atlasRefund is not null)
@@ -111,7 +111,7 @@ public static partial class Game
                     }
                     if (picked is not null)
                     {
-                        if (atlasRefund is { } refundedAtlas)
+                        if (atlasRefund is { } refundedAtlas && refundedAtlas.Nodes > 0)
                         {
                             ApplyAtlasClusterSubtreeRefund(player, refundedAtlas);
                             changedAtlasPresets = refundedAtlas.ChangedPresets;
@@ -863,6 +863,11 @@ public static partial class Game
             nextPresets[i] = kept;
             if (kept.Count != source.Count) changed.Add(i);
         }
+        if (effectiveIds.Length == 0)
+            return new(nextPresets, [], 0, 0);
+        // SaveAccountAtlasPassives preserves any preset needing reload, so refuse rather than leave orphaned nodes.
+        if (AtlasPresetsNeedingReload(player).Length > 0)
+            throw new AtlasJewelPickupAbortedException("Atlas passives need reload before removing cluster jewel");
         ushort held = AtlasRespecPoints(player);
         if (held < effectiveCost)
             throw new AtlasJewelPickupAbortedException($"refunding the subtree costs {effectiveCost} refund point(s), {held} held");
