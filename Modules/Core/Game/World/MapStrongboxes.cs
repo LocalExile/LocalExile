@@ -1113,9 +1113,10 @@ public static partial class MapStrongboxes
             CastDaemons(player, area, opened, box, new Random(unchecked((int)player.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warningOnly: false);
             SendAfter(player, OpenClipSeconds, () =>
             {
-                if (Survivor(player) is { } viewer)
+                if (player.Instance is not null
+                    && Members(player).FirstOrDefault(p => p.Connection.PlayerSent && !Returned(player, p)) is { } viewer)
                     CastDaemons(viewer, area, opened, box, new Random(unchecked((int)viewer.Seed ^ box.Index * 9973 ^ box.Cycle * 31)),
-                        warningOnly: true, openerLeft: viewer != player);
+                        warningOnly: true, leftOpener: viewer != player ? player : null);
                 return Task.CompletedTask;
             });
         }

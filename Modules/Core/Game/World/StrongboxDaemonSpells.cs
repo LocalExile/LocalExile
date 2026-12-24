@@ -13,8 +13,8 @@ using static Program;
 /// <item>ChestFirestorm, ChestLightningStorm: an impact every <c>fire_storm_fireball_delay_ms</c> for the skill's duration,
 /// at random spots in its storm area, then burning or shocking ground at each for its ground duration.</item>
 /// <item>ChestCausticCloud: a hit, then caustic ground (<c>base_chaos_damage_to_deal_per_minute</c>) for its duration.</item>
-/// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the opener) as the
-/// daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
+/// <item>ChestVaalCausticArrow: a nova of arrows (1 + <c>number_of_additional_projectiles</c>, one aimed at the player casting it)
+/// as the daemon's projectiles: they pierce and leave caustic ground, one hit per cast on each target, physical 60% converted to chaos.</item>
 /// <item>ChestFreeze, ChestIgnite: freezes or ignites (its damage per minute over its duration) the players near the box.</item>
 /// <item>StrongboxCorpseExplode: every corpse near the box explodes, each an area hit.</item>
 /// <item>ChestReviveAllWithOnslaught: the monsters that died near the box rise again with Onslaught, as its guards.</item>
@@ -113,11 +113,16 @@ public static partial class MapStrongboxes
     static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
         or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow";
 
+    /// <summary>The opener's character back on a new connection. It does not take over the casts it left, so a player alone
+    /// who leaves gets nothing more; the other members do, and it is a target like any of them.</summary>
+    static bool Returned(Player opener, Player member) => member != opener && !string.IsNullOrEmpty(opener.Character.Name)
+        && string.Equals(opener.Character.Name, member.Character.Name, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
-    /// <param name="openerLeft">The player given is a party member standing in for an opener who has left: only the shared
-    /// daemons are cast.</param>
+    /// <param name="leftOpener">The opener who has left, when the player given is a party member standing in: only the
+    /// shared daemons are cast.</param>
     static void CastDaemons(Player player, Area area, StrongboxCatalog.Definition type, Box box, Random random,
-        bool? warningOnly = null, bool openerLeft = false)
+        bool? warningOnly = null, Player? leftOpener = null)
     {
         foreach (var (mod, daemon, skills, warning) in Daemons(player, type, box))
         {
@@ -125,8 +130,8 @@ public static partial class MapStrongboxes
             var curses = skills.Where(CurseSkills.ContainsKey).ToArray();
             var cast = curses.Length > 0 ? [curses[random.Next(curses.Length)]] : skills;
             foreach (string skill in cast)
-                if ((curses.Length > 0 || IsSpell(skill)) && (!openerLeft || SharedDaemon(skill)))
-                    _ = Run(player, area, box, mod, daemon, skill, random.Next());
+                if ((curses.Length > 0 || IsSpell(skill)) && (leftOpener is null || SharedDaemon(skill)))
+                    _ = Run(player, area, box, mod, daemon, skill, random.Next(), leftOpener);
         }
     }
 
@@ -235,8 +240,11 @@ public static partial class MapStrongboxes
         }
     }
 
-    static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed)
+    static async Task Run(Player player, Area area, Box box, string mod, string daemon, string skill, int seed,
+        Player? leftOpener = null)
     {
+        // Whose character must not take the cast back: the opener's, also while a member stands in for it.
+        var opener = leftOpener ?? player;
         // A box opened by a skill (a projectile, a warcry) starts this with that skill's output guard and actor, which end
         // when the opener leaves. The daemon is the area's: it runs without them, as StagedAttack.After's work does.
         Program.ProjectileOutputGuard.Value = null;
@@ -265,13 +273,13 @@ public static partial class MapStrongboxes
             if (stopping.IsCancellationRequested) return null;
             if (world is not null)
                 return instance.PlayersExcept(player.Id).Prepend(player)
-                    .Where(p => (shared || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
+                    .Where(p => (shared && !Returned(opener, p) || p == player) && !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance)
                         && p.PlayerLife > 0 && p.Connection.PlayerSent)
                     .FirstOrDefault();
             if (InOriginalInstance(player) && (!needsLife || player.PlayerLife > 0)) return player;
             return shared
-                ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && (!needsLife || p.PlayerLife > 0)
-                    && p.Connection.PlayerSent)
+                ? frames.Players().FirstOrDefault(p => InOriginalInstance(p) && !Returned(opener, p)
+                    && (!needsLife || p.PlayerLife > 0) && p.Connection.PlayerSent)
                 : null;
         }
         // The daemon body must still be the live one before a delayed step acts (the meteors, the vortex ticks and the
@@ -304,7 +312,7 @@ public static partial class MapStrongboxes
                     * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
-            shown = await Show(player, daemon, row, at);
+            shown = await Show(player, daemon, row, at, shared, Runner);
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = AreaTime(player);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
@@ -420,8 +428,8 @@ public static partial class MapStrongboxes
                 case "ChestVaalCausticArrow":
                     {
                         // The Exquisite Vaal Vessel's Caustic Arrow daemon: Vaal Caustic Arrow's nova (1 +
-                        // number_of_additional_projectiles arrows, one aimed at the opener) as the daemon monster's own
-                        // shot, with the flight and ground of a mercenary's Vaal Caustic Arrow. A monster's action draws no
+                        // number_of_additional_projectiles arrows, one aimed at the player casting it) as the daemon
+                        // monster's own shot, with the flight and ground of a mercenary's Vaal Caustic Arrow. A monster's action draws no
                         // arrow, so the server's projectiles are the arrows the client shows: they pierce, end at terrain and leave
                         // caustic ground behind them, and one cast hits a player, golem or companion once. The hit is the
                         // daemon's attack (stat set 12194 has no spell damage), converted 60% physical to chaos.
@@ -698,8 +706,12 @@ public static partial class MapStrongboxes
         return [.. falls.OrderBy(fall => fall.At)];
     }
 
-    /// <summary>The daemon at the box, sending its skill's action so the client plays it; 0 when it cannot be created.</summary>
-    static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at)
+    /// <summary>The daemon at the box, sending its skill's action so the client plays it; 0 when it cannot be created. A
+    /// shared one (<see cref="SharedDaemon"/>) is the instance's, not the opener's: it stays when the opener leaves, and
+    /// its cast takes it away (<see cref="DropDaemon"/>). <paramref name="current"/> gives the player the cast goes
+    /// through at this moment: the one given can leave during the spawn.</summary>
+    static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
+        Func<Player?>? current = null)
     {
         var catalog = SkillsFor(player);
         if (Monsters.Find(daemon) is not { Supported: true } variety || catalog.ActionHash(effect) is not ushort hash) return 0;
@@ -734,18 +746,31 @@ public static partial class MapStrongboxes
         Set("skill_behaviour_variation", catalog.BehaviourVariation(effect));
         if (catalog.ArtVariation(effect) is > 0 and var art) stats[Stat.SkillArtVariation] = art;
         if (catalog.FindByRow(skillId, effect, level, [.. stats.Select(p => (p.Key, p.Value))]) is not { } skill) return 0;
-        uint id = await SpawnMonster(player, variety, (byte)AreaLevel(player), MonsterRarity.Normal, at.X, at.Y,
+        Task<uint> Spawn(Player by) => SpawnMonster(by, variety, (byte)AreaLevel(by), MonsterRarity.Normal, at.X, at.Y,
             friendly: true, log: false, alone: false, scripted: true, ownedSkills: [skill], placement: MonsterPlacement.Established,
-            owned: (_, m) =>
+            instanceOwned: shared, owned: (_, m) =>
             {
                 m.NoRewards = true;
                 m.Attack = null;
                 m.EncounterStats = new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
+                // A cast's body, never a monster the instance saves: SavedMonster.Save keeps none with a summoner.
+                if (shared) m.SummonerId = 0;
             });
+        var spawner = player;
+        uint id = await Spawn(spawner);
+        // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
+        while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
         if (id == 0) return 0;
-        await SendWorldRecord(player, id,
-            InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skillId, 0xffff, player.MonsterOrderFlags),
-            $"strongbox daemon {daemon}");
+        var sender = current?.Invoke() ?? spawner;
+        // The body exists now: a failed send must still give its id back, so that the cast takes it away.
+        try
+        {
+            await SendWorldRecord(sender, id,
+                InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skillId, 0xffff, sender.MonsterOrderFlags),
+                $"strongbox daemon {daemon}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
         return id;
     }
 
