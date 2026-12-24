@@ -528,11 +528,27 @@ public static partial class Game
         if (StayInArea(ref player, instance)) await SendRemainingMonsters(player);
     }
 
-    // The kill a blast grants, under the recipient's gate and as them, also while a peer runs the cleanup. Its own method,
-    // so that the ActingPlayer taken here ends with it.
-    static async Task CreditSuicideKill(Player recipient, uint id, SpawnedMonster insect, uint killerMinion)
+    // Turns this flow to recipient's own view, also from a peer's that StayInArea took: what follows is then sent and
+    // guarded as recipient's. With their update loop retired there is no loop view to take: no area update context, and
+    // output for as long as they are still in the area. Only for an async method of its own, which the view ends with.
+    static void UseOwnView(Player recipient, InstanceState instance)
     {
+        if (recipient.PlayerUpdatesState is PlayerUpdatesState updates && PlayerUpdatesCurrent(recipient, updates))
+        {
+            UseAiView(recipient, updates);
+            return;
+        }
+        AreaUpdateContext.Value = null;
+        Program.ProjectileOutputGuard.Value = () => IsStillIn(recipient, instance);
         Program.ActingPlayer.Value = recipient;
+    }
+
+    // The kill a blast grants, under the recipient's gate and in their own view, also while a peer runs the cleanup. Its
+    // own method, so that the view taken here ends with it.
+    static async Task CreditSuicideKill(Player recipient, InstanceState instance, uint id, SpawnedMonster insect,
+        uint killerMinion)
+    {
+        UseOwnView(recipient, instance);
         using (ProjectileMutation(recipient, advance: false))
         {
             // A golem's kill is a kill by what its owner owns: marked before the kill is committed, as a golem's hit
@@ -642,14 +658,14 @@ public static partial class Game
             });
         // Not queued for the sender: a peer may be running because the sender's update loop retired, which drains no queue.
         if (credited && !peerCredited)
-            await CreditSuicideKill(recipient, id, insect, killerMinion);
+            await CreditSuicideKill(recipient, instance, id, insect, killerMinion);
         else if (credited)
             // Queued on the recipient's own connection; checked again when the queue drains, as the party shares are.
             recipient.KillShares.Enqueue(async _ =>
             {
                 if (recipient.Closed || recipient.LeavingArea || !ReferenceEquals(recipient.Instance, instance))
                     return;
-                await CreditSuicideKill(recipient, id, insect, killerMinion);
+                await CreditSuicideKill(recipient, instance, id, insect, killerMinion);
                 await SendRemainingMonstersIn(recipient, instance);
             });
         await SendRemainingMonstersIn(player, accepted.Instance!);
