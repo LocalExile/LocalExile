@@ -254,7 +254,9 @@ public sealed class MonsterTable(GameArea area) : SortedDictionary<uint, Spawned
     }
 }
 
-/// <summary>Buried monsters can change without a life event or an active roster change.</summary>
+/// <summary>Buried monsters can change without a life event or an active roster change. Writes through this type
+/// advance <see cref="Version"/>; legacy writes through the restored base-typed <see cref="GameArea.DormantMonsters"/>
+/// field are observed at the next read/Version, so both paths keep the same entries.</summary>
 public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>,
     IDictionary<uint, SpawnedMonster>, ICollection<KeyValuePair<uint, SpawnedMonster>>,
     IReadOnlyDictionary<uint, SpawnedMonster>, IEnumerable<KeyValuePair<uint, SpawnedMonster>>
@@ -262,11 +264,32 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
     static readonly IComparer<KeyValuePair<uint, SpawnedMonster>> KeyOrder =
         Comparer<KeyValuePair<uint, SpawnedMonster>>.Create(static (a, b) => a.Key.CompareTo(b.Key));
 
+    sealed class KeyComparer : IComparer<uint>
+    {
+        public DormantMonsterTable? Owner;
+        public int Compare(uint x, uint y) { Owner?.Remember(x, y); return x.CompareTo(y); }
+    }
+
     readonly Dictionary<uint, SpawnedMonster> fast = [];
     KeyValuePair<uint, SpawnedMonster>[]? sorted = [];
+    // Read-only lookups through the base field visit the same keys over and over. Stamped open addressing records
+    // each visited key once in O(1) and clears in O(1); only more than TouchLimit distinct keys need the full compare.
+    const int TouchSlots = 2048, TouchLimit = 1024;
+    readonly uint[] touched = new uint[TouchSlots];
+    readonly int[] touchedStamps = new int[TouchSlots];
+    readonly uint[] touchedOrder = new uint[TouchLimit];
+    int touchedStamp = 1;
+    int touchedCount;
+    int touchedOverflow;
+    bool tracking = true;
+    int version;
+
+    public DormantMonsterTable() : this(new KeyComparer()) { }
+    DormantMonsterTable(KeyComparer comparer) : base(comparer) { comparer.Owner = this; }
 
     internal KeyValuePair<uint, SpawnedMonster>[] EnsureSorted()
     {
+        ObserveLegacyChanges();
         var cached = Volatile.Read(ref sorted);
         if (cached is not null) return cached;
         int n = fast.Count;
@@ -279,42 +302,135 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
         return arr;
     }
 
-    public int Version { get; private set; }
-    public new int Count => fast.Count;
-    public new bool ContainsKey(uint id) => fast.ContainsKey(id);
-    public new bool TryGetValue(uint id, [MaybeNullWhen(false)] out SpawnedMonster value) => fast.TryGetValue(id, out value);
-    public SpawnedMonster? GetValueOrDefault(uint id) => fast.GetValueOrDefault(id);
+    public int Version { get { ObserveLegacyChanges(); return version; } }
+    public new int Count { get { ObserveLegacyChanges(); return fast.Count; } }
+    public new bool ContainsKey(uint id) { ObserveLegacyChanges(); return fast.ContainsKey(id); }
+    public new bool TryGetValue(uint id, [MaybeNullWhen(false)] out SpawnedMonster value) { ObserveLegacyChanges(); return fast.TryGetValue(id, out value); }
+    public SpawnedMonster? GetValueOrDefault(uint id) { ObserveLegacyChanges(); return fast.GetValueOrDefault(id); }
 
     public new SpawnedMonster this[uint id]
     {
-        get => fast[id];
-        set { fast[id] = value; base[id] = value; Volatile.Write(ref sorted, null); Version++; }
+        get { ObserveLegacyChanges(); return fast[id]; }
+        set { ObserveLegacyChanges(); fast[id] = value; base[id] = value; Volatile.Write(ref sorted, null); version++; ClearTouches(); }
     }
 
-    public new void Add(uint id, SpawnedMonster monster) { fast.Add(id, monster); base.Add(id, monster); Volatile.Write(ref sorted, null); Version++; }
+    public new void Add(uint id, SpawnedMonster monster)
+    {
+        ObserveLegacyChanges(); fast.Add(id, monster); base.Add(id, monster);
+        Volatile.Write(ref sorted, null); version++; ClearTouches();
+    }
     public bool TryAdd(uint id, SpawnedMonster monster)
     {
-        if (fast.ContainsKey(id)) return false;
+        ObserveLegacyChanges();
+        if (fast.ContainsKey(id)) { ClearTouches(); return false; }
         Add(id, monster);
         return true;
     }
 
-    public new bool Remove(uint id)
+    public new bool Remove(uint id) => Remove(id, out _);
+
+    public bool Remove(uint id, out SpawnedMonster monster)
     {
-        if (!fast.Remove(id)) return false;
-        base.Remove(id);
-        Volatile.Write(ref sorted, null);
-        Version++;
+        ObserveLegacyChanges();
+        if (!fast.TryGetValue(id, out monster!)) { ClearTouches(); return false; }
+        fast.Remove(id); base.Remove(id);
+        Volatile.Write(ref sorted, null); version++; ClearTouches();
         return true;
     }
 
-    public bool Remove(uint id, out SpawnedMonster monster) => fast.TryGetValue(id, out monster!) && Remove(id);
+    public new void Clear()
+    {
+        ObserveLegacyChanges(); fast.Clear(); base.Clear();
+        Volatile.Write(ref sorted, []); version++; ClearTouches();
+    }
 
-    public new void Clear() { fast.Clear(); base.Clear(); Volatile.Write(ref sorted, []); Version++; }
+    public new MonsterTable.Enumerator GetEnumerator()
+    {
+        ObserveLegacyChanges(); return new(EnsureSorted());
+    }
+    public new KeyView Keys { get { ObserveLegacyChanges(); return new(this); } }
+    public new ValueView Values { get { ObserveLegacyChanges(); return new(this); } }
 
-    public new MonsterTable.Enumerator GetEnumerator() => new(EnsureSorted());
-    public new KeyView Keys => new(this);
-    public new ValueView Values => new(this);
+    void Remember(uint x, uint y)
+    {
+        if (!tracking) return;
+        Remember(x); Remember(y);
+    }
+    void Remember(uint id)
+    {
+        if (!tracking || Volatile.Read(ref touchedOverflow) != 0) return;
+        int stamp = Volatile.Read(ref touchedStamp);
+        int slot = (int)(id * 2654435761u) & (TouchSlots - 1);
+        while (Volatile.Read(ref touchedStamps[slot]) == stamp)
+        {
+            if (Volatile.Read(ref touched[slot]) == id) return;
+            slot = (slot + 1) & (TouchSlots - 1);
+        }
+        int count = Volatile.Read(ref touchedCount);
+        if (count >= TouchLimit) { Volatile.Write(ref touchedOverflow, 1); return; }
+        Volatile.Write(ref touched[slot], id);
+        Volatile.Write(ref touchedStamps[slot], stamp);
+        Volatile.Write(ref touchedOrder[count], id);
+        Volatile.Write(ref touchedCount, count + 1);
+    }
+    void ClearTouches()
+    {
+        Volatile.Write(ref touchedCount, 0);
+        Volatile.Write(ref touchedOverflow, 0);
+        int stamp = Volatile.Read(ref touchedStamp);
+        if (stamp == int.MaxValue)
+        {
+            Array.Clear(touchedStamps);
+            Volatile.Write(ref touchedStamp, 1);
+        }
+        else Volatile.Write(ref touchedStamp, stamp + 1);
+    }
+
+    void ObserveLegacyChanges()
+    {
+        if (fast.Count != base.Count) { version++; RebuildFromBase(); return; }
+        if (Volatile.Read(ref touchedOverflow) != 0)
+        {
+            if (MatchesBase()) ClearTouches();
+            else { version++; RebuildFromBase(); }
+            return;
+        }
+        bool changed = false;
+        int count = Volatile.Read(ref touchedCount);
+        for (int i = 0; i < count; i++)
+        {
+            uint id = Volatile.Read(ref touchedOrder[i]);
+            bool had = fast.TryGetValue(id, out var was);
+            bool trackingBefore = tracking; tracking = false;
+            bool has;
+            SpawnedMonster? now;
+            try { has = base.TryGetValue(id, out now); } finally { tracking = trackingBefore; }
+            if (had != has || (had && !ReferenceEquals(was, now))) { changed = true; break; }
+        }
+        if (changed) { version++; RebuildFromBase(); }
+        else ClearTouches();
+    }
+
+    bool MatchesBase()
+    {
+        if (fast.Count != base.Count) return false;
+        bool trackingBefore = tracking; tracking = false;
+        try
+        {
+            foreach (var entry in (SortedDictionary<uint, SpawnedMonster>)this)
+                if (!fast.TryGetValue(entry.Key, out var value) || !ReferenceEquals(value, entry.Value)) return false;
+            return true;
+        }
+        finally { tracking = trackingBefore; }
+    }
+
+    void RebuildFromBase()
+    {
+        fast.Clear();
+        foreach (var entry in (SortedDictionary<uint, SpawnedMonster>)this) fast.Add(entry.Key, entry.Value);
+        Volatile.Write(ref sorted, null);
+        ClearTouches();
+    }
 
     SpawnedMonster IDictionary<uint, SpawnedMonster>.this[uint key] { get => this[key]; set => this[key] = value; }
     ICollection<uint> IDictionary<uint, SpawnedMonster>.Keys => base.Keys;
@@ -323,10 +439,16 @@ public sealed class DormantMonsterTable : SortedDictionary<uint, SpawnedMonster>
     bool IDictionary<uint, SpawnedMonster>.Remove(uint key) => Remove(key);
     void ICollection<KeyValuePair<uint, SpawnedMonster>>.Add(KeyValuePair<uint, SpawnedMonster> item) => Add(item.Key, item.Value);
     void ICollection<KeyValuePair<uint, SpawnedMonster>>.Clear() => Clear();
-    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.Contains(KeyValuePair<uint, SpawnedMonster> item) =>
-        fast.TryGetValue(item.Key, out var v) && EqualityComparer<SpawnedMonster>.Default.Equals(v, item.Value);
-    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.Remove(KeyValuePair<uint, SpawnedMonster> item) =>
-        fast.TryGetValue(item.Key, out var v) && EqualityComparer<SpawnedMonster>.Default.Equals(v, item.Value) && Remove(item.Key);
+    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.Contains(KeyValuePair<uint, SpawnedMonster> item)
+    {
+        ObserveLegacyChanges();
+        return fast.TryGetValue(item.Key, out var v) && EqualityComparer<SpawnedMonster>.Default.Equals(v, item.Value);
+    }
+    bool ICollection<KeyValuePair<uint, SpawnedMonster>>.Remove(KeyValuePair<uint, SpawnedMonster> item)
+    {
+        ObserveLegacyChanges();
+        return fast.TryGetValue(item.Key, out var v) && EqualityComparer<SpawnedMonster>.Default.Equals(v, item.Value) && Remove(item.Key);
+    }
     void ICollection<KeyValuePair<uint, SpawnedMonster>>.CopyTo(KeyValuePair<uint, SpawnedMonster>[] array, int arrayIndex) =>
         EnsureSorted().CopyTo(array, arrayIndex);
     int ICollection<KeyValuePair<uint, SpawnedMonster>>.Count => Count;

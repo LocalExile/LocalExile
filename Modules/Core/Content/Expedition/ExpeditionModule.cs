@@ -70,7 +70,13 @@ public sealed class ExpeditionModule : IModule
             0xb4e7 => KaruiShores,
             _ => null,
         };
-        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        if (town is null) return [];
+        var placements = town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        // Gate campaign town Expedition NPCs on their HideoutNPCs.dat met/unlock LQF (1092..1095) so un-met leaders do not
+        // appear prematurely before encountering them in the field. Keep Karui Shores populated for endgame convenience.
+        if (player.Layout.Hash == 0xb4e7) return placements;
+        var lqfs = player.Character.LeagueQuestFlagsSnapshot();
+        return [.. placements.Where(p => HideoutUnlockCatalog.HideoutNpcByRegularId(p.Id)?.LeagueFlag is not int req || lqfs.Contains(req))];
     }
 
     sealed class HideoutState { public uint Locker; }
@@ -228,6 +234,12 @@ public sealed class ExpeditionModule : IModule
                     SpawnedNpc? npc;
                     lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
                     if (npc is null || ExpeditionVendor.KindOf(npc.Npc.Id) is not { } kind) return false;
+                    // Duplicate NPCTalk#2635 lacks the LeagueFlagsSet=[1096] column that #2636 has; ensure gambling after
+                    // ExpeditionTutorialCongrats (2411) completes expedition_tutorial (LQF 1096).
+                    if (kind == ExpeditionVendor.VendorKind.Gwennen
+                        && talk.Player.Character.HasQuestFlag("ExpeditionTutorialCongrats")
+                        && !talk.Player.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf))
+                        await SetLeagueQuestFlags(talk.Player, [ExpeditionTutorialCompleteLqf]);
                     await ExpeditionVendor.OpenAsync(talk.Player, talk.Player.TalkingTo, npc, kind);
                     return true;
                 }
@@ -269,16 +281,26 @@ public sealed class ExpeditionModule : IModule
             && ExpeditionTables.PluginId is not null && ExpeditionTables.RulesetRow is not null && ExpeditionLogbooks.Ready) request.HandledContent.Add("Expedition");
     }
 
-    static bool NeedsExpeditionIntro(string? character)
+    internal const int ExpeditionTutorialCompleteLqf = 1096;
+
+    static bool NeedsExpeditionIntro(AreaStatsRequest request)
     {
-        if (string.IsNullOrEmpty(character)) return false;
+        if (string.IsNullOrEmpty(request.Character)) return false;
         try
         {
-            var save = Saves.LoadCharacter(character);
-            if (save?.QuestFlags is not { } flags) return true;
-            return !flags.Contains("ExpeditionEncounterComplete");
+            var online = InGame.Keys.FirstOrDefault(p => !p.Closed
+                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+            if (online is not null)
+                return !online.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf);
+            if (CharacterSaves.AccountOf(request.Character) is { } account)
+                return !AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
+                    .LeagueQuestFlags.Contains(ExpeditionTutorialCompleteLqf);
+            return false;
         }
-        catch { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
@@ -293,7 +315,7 @@ public sealed class ExpeditionModule : IModule
         if (ExpeditionTables.AreaId(request.Area) is not { } area
             || !AllowsRandomLeagueEncounters(request.Area, area, request.Map))
             return null;
-        int? introFaction = request.Map is null && area is "2_6_2" or "2_6_4" && NeedsExpeditionIntro(request.Character)
+        int? introFaction = request.Map is null && area == "2_6_2" && NeedsExpeditionIntro(request)
             ? 0 : null;
         // The plugin state is part of the level cache key, so the roll must repeat for one area seed: derive it from the
         // area's population seed (as Delirium and Incursion do) instead of Random.Shared.

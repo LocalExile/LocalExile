@@ -24,7 +24,7 @@ public static partial class Game
     public static void EndElreonSummons(Player player, uint elreonId)
     {
         double now = AreaTime(player);
-        foreach (var (id, child) in player.Area.Monsters.Concat(player.Area.DormantMonsters))
+        foreach (var (id, child) in player.Area.Monsters.Concat(player.Area.DormantRoster))
             if (!child.Dead && child.Life > 0 && child.SummonerId == elreonId
                 && child.Variety?.Row is 7513 or 7514 or 7516)
                 EndMonsterSummonLocked(player, id, child, now);
@@ -75,7 +75,7 @@ public static partial class Game
     static bool ProtectorTotemAlive(GameArea area, ProtectorTotem totem, double now) =>
         !totem.Actor.Dead && totem.Actor.Life > 0 && now < totem.Actor.ExpiresAt
         && (ReferenceEquals(area.Monsters.GetValueOrDefault(totem.Id), totem.Actor)
-            || ReferenceEquals(area.DormantMonsters.GetValueOrDefault(totem.Id), totem.Actor));
+            || ReferenceEquals(area.DormantRoster.GetValueOrDefault(totem.Id), totem.Actor));
 
     static int ProtectorAttackSpeed(GameArea area, SpawnedMonster parent, ProtectorOwner owner, double now)
     {
@@ -100,7 +100,7 @@ public static partial class Game
         {
             owner.Totems.RemoveAll(totem => !ProtectorTotemAlive(player.Area, totem, now));
             bool present = ReferenceEquals(player.Area.Monsters.GetValueOrDefault(owner.Id), parent)
-                || ReferenceEquals(player.Area.DormantMonsters.GetValueOrDefault(owner.Id), parent);
+                || ReferenceEquals(player.Area.DormantRoster.GetValueOrDefault(owner.Id), parent);
             int speed = present ? ProtectorAttackSpeed(player.Area, parent, owner, now) : 0;
             if (owner.Presented != speed)
             {
@@ -131,7 +131,7 @@ public static partial class Game
                 continue;
             }
             bool present = player.Area.Monsters.TryGetValue(parent.Id, out var held) && ReferenceEquals(held, parent.Monster)
-                || player.Area.DormantMonsters.TryGetValue(parent.Id, out held)
+                || player.Area.DormantRoster.TryGetValue(parent.Id, out held)
                     && ReferenceEquals(held, parent.Monster);
             if (!(present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted))
             {
@@ -176,7 +176,7 @@ public static partial class Game
                 var viewer = world.Runner;
                 if (viewer is null || viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Instance, instance))
                     viewer = null;
-                foreach (var (id, child) in world.Area.Monsters.Concat(world.Area.DormantMonsters))
+                foreach (var (id, child) in world.Area.Monsters.Concat(world.Area.DormantRoster))
                     if (!child.Dead && (MonsterSummonParents.TryGetValue(child, out _)
                         || IsEssenceExplosiveInsect(child.Variety?.Id) && child.SummonerId is not null))
                         EndMonsterSummonLocked(viewer, id, child, world.Clock.Elapsed.TotalSeconds);

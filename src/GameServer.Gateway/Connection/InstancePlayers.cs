@@ -151,13 +151,15 @@ public static class InstanceEvents
 
     /// <summary>The league content category the instance is played in (S→C 0x1d +0x28, client world +0xd0;
     /// <see cref="GameServer.Core.World.LeagueCategory"/>): the client's topology pick, SpecialMapPins <c>__col5</c> and the
-    /// object types' <c>league_category</c> read it, so the Gateway generates the level with it too. The first answer of
-    /// the league's modules wins; none is 60.</summary>
+    /// object types' <c>league_category</c> read it, so the Gateway generates the level with it too. An instance has one:
+    /// the last answer wins (a mod after the modules), each asked with the answer so far
+    /// (<see cref="AreaStatsRequest.LeagueCategory"/>) and returning null to keep it; none is 60.</summary>
     public static readonly GameEvent<Func<AreaStatsRequest, int?>> LeagueCategory = new();
 
-    /// <summary>The league's first answer to <see cref="LeagueCategory"/>, or 60; a failing answer counts as none.</summary>
+    /// <summary>The league's last answer to <see cref="LeagueCategory"/>, or 60; a failing answer keeps the one before it.</summary>
     public static int ComposeLeagueCategory(LeagueRuntime league, AreaStatsRequest request)
     {
+        request = request with { LeagueCategory = null };
         foreach (var compose in LeagueCategory.For(league, request))
         {
             int? value;
@@ -167,9 +169,9 @@ public static class InstanceEvents
                 Console.WriteLine($"[gateway] league category of 0x{request.Area:x4} for {request.Character}: {ex.GetType().Name}: {ex.Message}");
                 continue;
             }
-            if (value is not null) return GameServer.Core.World.LeagueCategory.Clamp(value);
+            if (value is not null) request = request with { LeagueCategory = GameServer.Core.World.LeagueCategory.Clamp(value) };
         }
-        return GameServer.Core.World.LeagueCategory.None;
+        return request.LeagueCategory ?? GameServer.Core.World.LeagueCategory.None;
     }
 
     /// <summary>The terrain plugin states a new instance is played with (S→C 0x1d extra data, second flag byte bit 0: per
@@ -247,6 +249,10 @@ public sealed record AreaStatsRequest(string Character, string? League, ushort A
     public uint Seed { get; init; }
     public bool HardMode { get; init; }
     public IReadOnlyDictionary<uint, int>? AreaStats { get; init; }
+
+    /// <summary>In <see cref="InstanceEvents.LeagueCategory"/>, the category the subscribers before this one answered,
+    /// null while none did.</summary>
+    public int? LeagueCategory { get; init; }
 }
 
 public sealed record MonsterView((int X, int Y) At, (int X, int Y) To, uint Life)

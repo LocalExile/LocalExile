@@ -480,11 +480,22 @@ public sealed partial class AccountStash
     public bool ChangeModuleData(string key, Func<string?, string?> change) =>
         !IsInternalModuleKey(key) && Saves.Atomically(() =>
         {
+            bool hadPrevious;
+            string? previous;
             lock (_lock)
             {
-                if (change(_moduleData.GetValueOrDefault(key)) is not { } next) return false;
+                hadPrevious = _moduleData.TryGetValue(key, out previous);
+                if (change(previous) is not { } next) return false;
                 _moduleData[key] = next;
             }
+            Saves.Db.OnRollback(() =>
+            {
+                lock (_lock)
+                {
+                    if (hadPrevious) _moduleData[key] = previous!;
+                    else _moduleData.Remove(key);
+                }
+            });
             Persist();
             return true;
         });
@@ -511,21 +522,41 @@ public sealed partial class AccountStash
         }
     }
 
+    /// <summary>Result of an atomic league quest flag update on <see cref="AccountStash"/>.</summary>
+    public readonly record struct LeagueQuestFlagTransition(bool Changed, IReadOnlyList<int> NewlySet);
+
     /// <summary>The league quest flags saved for the account's characters in this stash's league.</summary>
     public IReadOnlyList<int> LeagueQuestFlags { get { lock (_lock) return [.. _leagueQuestFlags]; } }
 
-    /// <summary>Sets (or clears) league quest flags; whether any changed (only then is the stash saved).</summary>
-    public bool ChangeLeagueQuestFlags(IEnumerable<int> flags, bool on = true)
+    /// <summary>Atomically sets (or clears) league quest flags and returns whether any changed plus the newly set flags.</summary>
+    public LeagueQuestFlagTransition ApplyLeagueQuestFlags(IReadOnlyList<int> flags, bool on = true)
     {
+        List<int>? changedFlags = null;
         lock (_lock)
         {
-            var before = _leagueQuestFlags.Count;
-            if (on) _leagueQuestFlags.UnionWith(flags); else _leagueQuestFlags.ExceptWith(flags);
-            if (_leagueQuestFlags.Count == before) return false;
+            for (int i = 0; i < flags.Count; i++)
+            {
+                int flag = flags[i];
+                if (on)
+                {
+                    if (_leagueQuestFlags.Add(flag))
+                        (changedFlags ??= []).Add(flag);
+                }
+                else if (_leagueQuestFlags.Remove(flag))
+                {
+                    (changedFlags ??= []).Add(flag);
+                }
+            }
+            if (changedFlags is null)
+                return new LeagueQuestFlagTransition(false, []);
         }
         Persist();
-        return true;
+        return new LeagueQuestFlagTransition(true, on ? changedFlags : []);
     }
+
+    /// <summary>Sets (or clears) league quest flags; whether any changed (only then is the stash saved).</summary>
+    public bool ChangeLeagueQuestFlags(IEnumerable<int> flags, bool on = true) =>
+        ApplyLeagueQuestFlags(flags as IReadOnlyList<int> ?? [.. flags], on).Changed;
 
     /// <summary>Adds gold (or takes it, with a negative amount, down to 0); the account's gold after.</summary>
     public uint AddGold(long delta)
@@ -645,6 +676,19 @@ public sealed partial class AccountStash
                 now = on ? now | (1u << affinity) : now & ~(1u << affinity);
         ChangeModuleData(LockerAffinitiesKey, _ => now.ToString());
         return now;
+    }
+
+    /// <summary>Snapshot of all hideout NPC metadata ids invited for this account &amp; league.</summary>
+    public HashSet<string> InvitedHideoutNpcs()
+    {
+        lock (_lock) return InvitedHideoutNpcsLocked();
+    }
+
+    HashSet<string> InvitedHideoutNpcsLocked()
+    {
+        if (!_moduleData.TryGetValue(InvitedHideoutNpcsKey, out var raw) || string.IsNullOrEmpty(raw))
+            return new(StringComparer.OrdinalIgnoreCase);
+        return raw.Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether the given hideout NPC metadata id has been invited to this league's Hideout.</summary>

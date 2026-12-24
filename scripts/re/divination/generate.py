@@ -212,7 +212,7 @@ def equipment_rewards(db, world, base_sql):
             elif label=='Oil':selected=[b for b in bases if re.fullmatch(r'Metadata/Items/Currency/Mushrune\d+b?',b['Id'])]
             elif label=='Fossil':selected=[byid[x] for x in fossils]
             elif label=="Elderslayer's Exalted Orb":selected=[b for b in bases if b['Name'] in ["Crusader's Exalted Orb","Redeemer's Exalted Orb","Hunter's Exalted Orb","Warlord's Exalted Orb"]]
-            elif label=='Quality Currency':selected=[b for b in bases if b['Name'] in ["Armourer's Scrap","Blacksmith's Whetstone","Glassblower's Bauble","Gemcutter's Prism","Cartographer's Chisel"]]
+            elif label=='Quality Currency':selected=[b for b in bases if b['Name'] in ["Armourer's Scrap","Blacksmith's Whetstone","Glassblower's Bauble","Gemcutter's Prism"]]
             members=base_members(selected);supported=bool(members)
             if label=='Currency':
                 weights=dict(world.execute('SELECT currency_id,weight FROM drop_currency_weights WHERE enabled=1'))

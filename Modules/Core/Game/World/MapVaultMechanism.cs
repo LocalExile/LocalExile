@@ -843,7 +843,7 @@ public static class MapVaultMechanism
             if (m.Dead || m.Life <= 0) area.KilledBossRows.Add(v.Row);
             else alive = true;
         }
-        foreach (var pair in player.Area.DormantMonsters)
+        foreach (var pair in player.Area.DormantRoster)
         {
             var m = pair.Value;
             if (!m.Hostile || m.Variety is not { } v || !bossRows.Contains(v.Row)) continue;

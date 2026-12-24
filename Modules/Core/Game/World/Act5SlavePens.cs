@@ -106,13 +106,20 @@ public static partial class Game
 
     static readonly RuleTable<InstanceState, SlavePensRuntime> SlavePensRuntimes = new();
 
+    static GlyphQuest.Placement SlavePensPlacement(PlacedTileObject o) =>
+        new(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Code)
+        {
+            Flipped = o.Mirrored,
+            Scale = o.Scale,
+        };
+
     static GlyphQuest.Placement? FindSlavePensObject(Player player, string type)
     {
         if (player.Layout.Level is not { } level) return null;
         foreach (var o in level.RoomObjects)
-            if (o.Type == type) return new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, 0);
+            if (o.Type == type) return SlavePensPlacement(o);
         foreach (var o in level.TileQuestObjects)
-            if (o.Type == type) return new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, 0);
+            if (o.Type == type) return SlavePensPlacement(o);
         return null;
     }
 
@@ -124,7 +131,7 @@ public static partial class Game
         foreach (var o in level.RoomObjects.Concat(level.TileQuestObjects))
         {
             if (o.Type != SlavePensDoorsType || !seen.Add((o.X, o.Y))) continue;
-            doors.Add(new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, 0));
+            doors.Add(SlavePensPlacement(o));
         }
         return doors;
     }
@@ -132,7 +139,11 @@ public static partial class Game
     static byte[] SlavePensObjectBlob(QuestObjectTypes.Info info, GlyphQuest.Placement at, byte state)
     {
         string? model = info.OwnModel ? null : (string.IsNullOrEmpty(at.Model) ? info.Model : at.Model);
-        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state).Blob();
+        return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state)
+        {
+            Flipped = at.Flipped,
+            Scale = at.Scale,
+        }.Blob();
     }
 
     static bool HasExistingOrPendingCreate(Player player, uint id) =>
@@ -1063,6 +1074,8 @@ public static partial class Game
             Height: float.IsNaN(record.Z) ? null : record.Z, Type: type)
         {
             Components = components,
+            Flipped = record.Mirrored,
+            Scale = record.Scale,
             SourceType = "Metadata/MiscellaneousObjects/AreaTransition",
         };
 

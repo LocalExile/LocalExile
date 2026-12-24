@@ -9,6 +9,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 ### Monsters: beyond `/spawn_mob`
 
 - Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
+- Compare the Wild Hellion's burning ground radius with Harvest encounter footage.
+- Check Daresso's Dream cage animations and distant wave targeting with players at opposite gates.
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.

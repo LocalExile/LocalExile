@@ -103,12 +103,16 @@ public static partial class Game
                     () => RampageEffectCurrent(player, swing.Plan.Epoch) && !swing.Actor.Dead
                         && ProjectileWorldTime(player) < swing.Plan.ExpiresAt
                         && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(swing.Id), swing.Actor), () =>
-                    new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1,
+                {
+                    var caster = CharacterPlayerStats(player);
+                    return new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1,
                         new(from.X, from.Y), new(to.X, to.Y))
                     { Payload = new ProjectileOffense(packet, false, accuracy, 500, 150, "Rampage bow")
                         { RampageEpoch = swing.Plan.Epoch,
                             RampageAddedEffectiveness = multiplier,
-                            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(CharacterPlayerStats(player)) } });
+                            TargetCritical = TargetCriticalBonuses.From(caster, null),
+                            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(caster) } };
+                });
             }
             else
             {

@@ -160,6 +160,8 @@ public static partial class Quests
     public sealed record ExistsRule(string ObjectType, string? From, string? Until) : Rule
     {
         public string? To { get; init; }
+        /// <summary>Optional area restriction (null: applies in every area, matching client serialisation flags).</summary>
+        public string? Area { get; init; }
     }
     /// <summary>When the monster dies the NPC appears where it fell (the god Sins, SinInnocence): the real server's boss
     /// scripts spawn them, no room places them. Until <see cref="GoneWith"/> (null: it stays for the instance); with
@@ -308,6 +310,8 @@ public static partial class Quests
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
+        public static Rule Exists(string objectType, string? from, string? until, string? to, string? area) =>
+            new ExistsRule(objectType, from, until) { To = to, Area = area };
         // The 7-parameter signature compiled mods call, from before replacesBody.
         public static Rule Appears(string area, string variety, string npcType, string? goneWith, bool stayAfterReward,
             bool advanceOnAppearance, string? atObject) =>
@@ -591,9 +595,13 @@ public static partial class Quests
         public IReadOnlyList<NpcRule> Npcs(string areaId) => In<NpcRule>(areaId);
 
         /// <summary>Whether an object of the type exists for a character with these flags (<see cref="ExistsRule"/>; true without
-        /// a rule or a type).</summary>
-        public bool Exists(string? objectType, Func<string, bool> has) =>
-            objectType is null || Of<ExistsRule>().Where(r => r.ObjectType == objectType)
+        /// a rule or a type). Unscoped rules apply everywhere; rules with <see cref="ExistsRule.Area"/> apply only there.</summary>
+        public bool Exists(string? objectType, Func<string, bool> has) => Exists(null, objectType, has);
+
+        /// <summary>Whether an object of the type exists in <paramref name="areaId"/> for a character with these flags.</summary>
+        public bool Exists(string? areaId, string? objectType, Func<string, bool> has) =>
+            objectType is null || Of<ExistsRule>().Where(r => r.ObjectType == objectType
+                    && (r.Area is null || areaId is not null && r.Area == areaId))
                 .All(r => (r.From is null || has(r.From)) && (r.Until is null || !has(r.Until)));
 
         /// <summary>Where an exit of this tile type leads (<see cref="ExistsRule.To"/>), or null.</summary>
@@ -610,14 +618,16 @@ public static partial class Quests
         /// <summary>Whether a rule decides when the NPC type is in the area (<see cref="NpcRule"/>, <see cref="ExistsRule"/>,
         /// <see cref="AppearsRule"/>).</summary>
         public bool ManagesNpc(string areaId, string npcType) =>
-            In<NpcRule>(areaId).Any(r => r.NpcType == npcType) || Of<ExistsRule>().Any(r => r.ObjectType == npcType)
+            In<NpcRule>(areaId).Any(r => r.NpcType == npcType)
+            || Of<ExistsRule>().Any(r => r.ObjectType == npcType && (r.Area is null || r.Area == areaId))
             || In<AppearsRule>(areaId).Any(r => r.NpcType == npcType);
 
         /// <summary>The NPC types a room places that a rule of the area manages (its NpcRules, and the NPCs with a serialisation
         /// flag: ExistsRule), outside towns.</summary>
         public IEnumerable<string> PlacedNpcTypes(string areaId) =>
             In<NpcRule>(areaId).Select(r => r.NpcType)
-                .Concat(Of<ExistsRule>().Select(r => r.ObjectType).Where(t => t.StartsWith("Metadata/NPC/", StringComparison.Ordinal))).Distinct();
+                .Concat(Of<ExistsRule>().Where(r => r.Area is null || r.Area == areaId).Select(r => r.ObjectType)
+                    .Where(t => t.StartsWith("Metadata/NPC/", StringComparison.Ordinal))).Distinct();
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague = null) =>
@@ -625,7 +635,7 @@ public static partial class Quests
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague, bool alreadyPresent) =>
-            Exists(npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
+            Exists(areaId, npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
                 .All(r => (r.ShownBy is null || has(r.ShownBy))
                     && (r.ShownByAny is null || r.ShownByAny.Length == 0 || r.ShownByAny.Any(has))
                     && (r.GoneWith is null || !has(r.GoneWith) || alreadyPresent && r.StayInInstance)
@@ -721,6 +731,7 @@ public static partial class Quests
     public static IReadOnlyList<string> DropsOnKill(string areaId, string varietyId) => Everything.DropsOnKill(areaId, varietyId);
     public static IReadOnlyList<NpcRule> Npcs(string areaId) => Everything.Npcs(areaId);
     public static bool Exists(string? objectType, Func<string, bool> has) => Everything.Exists(objectType, has);
+    public static bool Exists(string? areaId, string? objectType, Func<string, bool> has) => Everything.Exists(areaId, objectType, has);
     public static string? ExitTo(string? objectType) => Everything.ExitTo(objectType);
     public static IEnumerable<(string Type, string To)> ExitDestinations() => Everything.ExitDestinations();
     public static bool ManagesNpc(string areaId, string npcType) => Everything.ManagesNpc(areaId, npcType);
@@ -898,9 +909,9 @@ public static partial class Quests
                 if (r.Index < 0 || r.Index > byte.MaxValue) continue;
                 if (r.IntOrNull("QuestFlagComplete") is not int flagRow || !flagNames.TryGetValue(flagRow, out string? flag)) continue;
                 byRow[(byte)r.Index] = flag;
-                // Rows without a UIFile are the tutorial completion flags (0..18) and HidePopups (77); rows with a UIFile
-                // are Help Panel articles (23..76, ArticleRead*), which stay unread individually when tutorials are skipped.
-                if (string.IsNullOrEmpty(r.TextOrNull("UIFile")) && seen.Add(flag))
+                // Retail 3.29 AllTutorials skip sets all Tutorial.dat QuestFlagComplete flags,
+                // including Help Panel ArticleRead* rows (23..76) and HidePopups (77).
+                if (seen.Add(flag))
                     allFlags.Add(flag);
             }
             if (seen.Add(CompletedAllTutorials)) allFlags.Add(CompletedAllTutorials);

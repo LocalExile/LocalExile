@@ -287,13 +287,13 @@ internal static class CampaignBossHelpers
 
     public static async Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
         uint summonerId, HashSet<uint>? track = null, bool friendly = false, bool entranceGrace = false,
-        MonsterRarity rarity = MonsterRarity.Normal, Func<bool>? ownedCurrent = null)
+        MonsterRarity rarity = MonsterRarity.Normal, Func<bool>? ownedCurrent = null, bool? unrisen = null)
     {
         if (Monsters.Find(varietyId) is not { Supported: true } v || !v.Id.Equals(varietyId, StringComparison.OrdinalIgnoreCase))
             return 0;
         var spot = WalkableNear(runner, at);
         uint id = await SpawnMonster(runner, v, level, rarity, spot.X, spot.Y,
-            friendly: friendly,
+            friendly: friendly, unrisen: unrisen,
             instanceOwned: true,
             owned: (mid, m) =>
             {

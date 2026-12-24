@@ -251,7 +251,7 @@ public static partial class Game
                         flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance));
                     var stun = OwnerStun(player, effect, enemy, damage, mitigated, melee: true, spell: false,
                         critical, playerStats, own, lifeBefore,
-                        weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), weapon.ItemClass) with { Owner = null };
+                        weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), weapon.ItemClass).NotThePlayers();
                     CommitDamage(enemyId, enemy, accepted, damage, dot: false, now, stun);
                 }
             }

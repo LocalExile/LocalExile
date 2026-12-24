@@ -42,6 +42,7 @@ public static class BreachHiveblood
     {
         public int Balance { get; set; }
         public int LifetimeSpent { get; set; }
+        public bool AlmostFullWarned { get; set; }
     }
 
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -157,18 +158,34 @@ public static class BreachHiveblood
     {
         if (rawAmount <= 0) return 0;
         int incPct = AreaLeagueStats(player).GetValueOrDefault(Stat.BrequelResourceGainedPlusPct);
-        int scaled = Math.Max(1, (int)Math.Round(rawAmount * Math.Max(0.1, (100 + incPct) / 100.0)));
+        long scaled = Math.Max(1L, (long)Math.Round(rawAmount * Math.Max(0.1, (100L + incPct) / 100.0)));
         int cap = Capacity(player);
         int added = 0;
         bool hitCap = false;
+        bool almostFull = false;
 
         Mutate(player, state =>
         {
-            int before = Math.Max(0, state.Balance);
-            int next = Math.Min(cap, before + scaled);
-            added = next - before;
-            hitCap = before < cap && before + scaled > cap;   // once, when this award reaches the cap
-            if (added <= 0) return false;
+            long before = Math.Max(0, state.Balance);
+            long total = before + scaled;
+            int next = (int)Math.Min(cap, total);
+            added = next - (int)before;
+            hitCap = before < cap && total >= cap;   // once, when this award reaches the cap
+            int warnThreshold = (int)(cap * 0.9);
+            int resetThreshold = (int)(cap * 0.8);
+            bool stateDirty = false;
+            if (next < resetThreshold && state.AlmostFullWarned)
+            {
+                state.AlmostFullWarned = false;
+                stateDirty = true;
+            }
+            if (!hitCap && !state.AlmostFullWarned && next >= warnThreshold)
+            {
+                state.AlmostFullWarned = true;
+                almostFull = true;
+                stateDirty = true;
+            }
+            if (added <= 0 && !stateDirty) return false;
             state.Balance = next;
             return true;
         }, out var updated);
@@ -177,17 +194,22 @@ public static class BreachHiveblood
             await SyncAsync(player, updated.Balance, cap, reason ?? $"award +{added}");
 
         if (hitCap)
-            await PlayerOf(player).Tell("Cannot store any more Hiveblood! Visit the Genesis Tree in the Monastery of the Keepers to consume it.");
+            await BreachTables.SendClientStringNoticeAsync(player, "BrequelResourceFull");
+        else if (almostFull)
+            await BreachTables.SendClientStringNoticeAsync(player, "BrequelResourceAlmostFullWarning");
 
         return added;
     }
 
     internal static bool TryDebit(Player player, int amount, bool countTowardTreeQuests, out int lifetimeSpent)
     {
+        int resetThreshold = (int)(Capacity(player) * 0.8);
         bool spent = Mutate(player, state =>
         {
             if (state.Balance < amount) return false;
             state.Balance -= amount;
+            if (state.Balance < resetThreshold)
+                state.AlmostFullWarned = false;
             if (countTowardTreeQuests)
                 state.LifetimeSpent = checked(state.LifetimeSpent + amount);
             return true;

@@ -314,7 +314,9 @@ scale. The client blocks cells from the wall model's own footprint where the obj
 Animated model), so without the 2.7 scale the wall was a third of its size, standing beside the gap (2026-10-19). Until 2026-10-23 the 2.7 went into all three scale floats, which the client
 multiplies, so the wall was drawn 7.3 times as wide (and blocked that footprint); now only the uniform scale carries
 it (not yet seen live).
-TriggerableBlockage has no update reader: the Gateway removes the object (0x2bd) when Hillock dies.
+On tutorial completion or skip (walls 1 and 2), or Hillock's death (wall 3), the normal quest flag path sends
+Transitionable state 2 (0x02bc) for the dissolve and a separate TriggerableBlockage open (0x01c6) for collision.
+The animation alone leaves the client's walk cells blocked.
 
 The client blocks the wall by itself, but the server's walk estimate did not: it walked on through the wall, and the
 next echo (≥ ~92 units apart) snapped the player to the far side (live 2026-10-21). The wall's centre (1403, 679) is in
@@ -348,7 +350,7 @@ never drawn, though the client read his blob and the update. Their blobs, as the
 **S→C 0x2bc to a Transitionable** (update reader `0x1421c8c80`, vtable `0x1435e7d30` slot +0xa0): data = u8 target
 state. The client steps its state (`+0x120`) one at a time toward the target and runs each step's events (the
 type's `on_transition` and `on_transition_to_N` going up, the matching events going down). TriggerableBlockage has no
-update reader (+0xa0 is a `ret`).
+0x2bc reader (+0xa0 is a `ret`). Its separate 0x01c6 record ends with a zero blocked byte when opening the wall.
 
 Core's `MapMalachai2.ot` extends `Monster` with an empty `Transitionable` (catalog sentinel 1); the native client
 accepts state 2 but crashes on state 3 in the event dispatcher `0x141df80f6`, called from `0x1421c8d47`.

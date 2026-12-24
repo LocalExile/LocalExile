@@ -779,7 +779,7 @@ public sealed class MapDevice
         {
             if (map.Run != run || map.EntryPending || !map.Left.Contains(index)) return null;
             if (map.PortalReservation is { } reservation && reservation.TryGetTarget(out var holder)
-                && !holder.Closed && !holder.PendingCharacterSelectExit)
+                && !holder.Closed && !Volatile.Read(ref holder.PendingCharacterSelectExit))
                 return null;
             var after = map with { PortalReservation = new(visitor) };
             if (Open.TryUpdate(character, after, map)) return after;

@@ -98,6 +98,7 @@ public static partial class Game
                     Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.4), () => RemoveProjectileBlade(id));
                 }
                 detonated++;
+                Effect(blade.At.X, blade.At.Y, "Metadata/Effects/Spells/bladeburst/bladeburst.ao", ProjectileRuntime.Time(.4), burstRadius);
                 hit(blade.At, burstRadius, true);
                 FindBlades(blade.At, burstRadius);
             }

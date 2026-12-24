@@ -193,6 +193,7 @@ public sealed partial class DelveModule
                     await SetQuestFlags(ready, ["DelveOwner"]);
                 }
                 await SpawnCrawler(module, modPlayer);
+                if (!module.Lifetime.IsActive) return;
             }
             if (modPlayer.AreaId != "Delve_Main") return;
             if (_states.TryGetValue(modPlayer, out var areaState))
@@ -242,7 +243,7 @@ public sealed partial class DelveModule
             if (_states.TryGetValue(modPlayer, out var deadState) && player.PlayerLife == 0
                 && (deadState.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer))))
                 deadState.ResetNeeded = true;
-            if (_states.TryGetValue(modPlayer, out var state) && state.ResetNeeded && player.PlayerLife > 0)
+            if (_states.TryGetValue(modPlayer, out var state) && state.ResetNeeded && state.Crawler != 0 && player.PlayerLife > 0)
             {
                 await ResetScene(module, modPlayer, state); state.ResetNeeded = false;
             }
@@ -352,7 +353,7 @@ public sealed partial class DelveModule
         bool completed = !forceStart && (state.Journey?.Completed == true || player.Instance.HasState(DestinationFlag(modPlayer)));
         var start = completed ? rail.Points[^1] : rail.Points[0];
         if (completed) await EnsureDestinationLight(modPlayer, state, start);
-        foreach (uint id in new[] { state.Crawler }.Concat(state.Attachments))
+        foreach (uint id in CrawlerObjects(state))
             await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.Teleport(id, start.X, start.Y, worldZ: InstanceProtocol.FollowTerrainZ));
         state.CrawlerCell = start;
         var pos = player.Walk.Position(AreaTime(player));
@@ -455,6 +456,8 @@ public sealed partial class DelveModule
         if (pendingCharacter is not null && !string.Equals(pendingCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase))
             return;
         string accountKey = PendingIntroAccountKey(player);
+        int legacyDepth = int.TryParse(WorldOf(modPlayer).AccountData.Get(DepthKey), out _)
+            ? 0 : ReadBestLegacyDepth(currentCharacter, player.Character.League);
         Saves.Atomically(() =>
         {
             int depthToApply = 0;
@@ -468,8 +471,7 @@ public sealed partial class DelveModule
                 return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };
             }, accountKey);
             if (cleared && depthToApply > 0)
-                WorldOf(modPlayer).CharacterData.Change(DepthKey,
-                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, depthToApply).ToString());
+                RecordDeepestDepthWithLegacy(WorldOf(modPlayer), depthToApply, legacyDepth);
             return cleared;
         });
 
