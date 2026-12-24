@@ -300,6 +300,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
   (3.29.3d); the later waves were not run.
 - Hybrid Widow webs give spiders speed and phasing; Liantra's marker cast no longer teleports (headless only).
+- Hybrid Widow webs give spiders movement speed and phasing (headless checks only).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard

@@ -133,8 +133,7 @@ public static partial class MonsterSkills
         if (effect is MercenarySpiderAspect or MercenaryFrostShield) return MonsterSkillShape.Self;
         if (MercenaryHeraldRow(effect) != 0) return MonsterSkillShape.Self;
         if (skills.IsAura(effect)) return null;
-        // A web on the floor, no hit; and a teleport the tables say does not teleport.
-        if (effect == AtlasSpiderWebEffect || TeleportStaysPut(skills, effect)) return MonsterSkillShape.Self;
+        if (effect == AtlasSpiderWebEffect) return MonsterSkillShape.Self; // A web on the floor, no hit.
         if (skills.EffectId(effect) == "RestoreEnergyShield") return MonsterSkillShape.Self;
         if (TargetsMonsterAlly(effect)) return MonsterSkillShape.Self;
         if (SkillCatalog.ActionTypeId(effect) == "CastGroundEffect") return null;
@@ -158,11 +157,6 @@ public static partial class MonsterSkills
         return null;
     }
 
-    /// <summary>ShavronneNoTeleportTower (<c>shavronne_teleport_no_teleport</c>): the teleport's cast where she
-    /// stands. Its name still says Teleport, so without this it played as a travel to the player.</summary>
-    internal static bool TeleportStaysPut(SkillCatalog skills, int effect) =>
-        skills.EffectStats(effect, 1).Any(s => s.Item1 == Stat.ShavronneTeleportNoTeleport && s.Item2 != 0);
-
     /// <summary>A Cyclone that spins along a walk to its target, or a whirling charge, the same walk over a longer way.</summary>
     internal static bool IsCyclone(int effect) => effect == MercenaryCyclone || SkillCatalog.ActionTypeId(effect) == "Cyclone" || IsWhirlingCharge(effect);
 
@@ -180,7 +174,6 @@ public static partial class MonsterSkills
             return new(MonsterSkillShape.Self, 0, double.PositiveInfinity, GolemData.Skill(skills, effect, level).Stats);
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
         if (effect == AtlasSpiderWebEffect) return SpiderWebUse(skills, effect, level);
-        if (TeleportStaysPut(skills, effect)) return new(MonsterSkillShape.Self, 0, 0, new Dictionary<uint, int>());
         if (ShapeOf(skills, effect) is not { } shape) return null;
         // shortcut: use the ordinary self-buff duration until the server-side enrage duration is known.
         if (effect == BramblebackEnrage)
@@ -1370,11 +1363,15 @@ public static partial class MonsterSkills
                     }, null);
                 else if (a.Effect == AtlasSpiderWebEffect)
                 {
-                    if (await SendMonsterAction(player, id, m, action, () => null, null))
-                        await SpiderWeb(player, m, id, use);
+                    // No record of its own: the web is made only while the action still stands.
+                    bool stands = false;
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        stands = true;
+                        return null;
+                    }, null);
+                    if (stands) await SpiderWeb(player, m, id, use);
                 }
-                else if (a.Effect is int stays && TeleportStaysPut(SkillsFor(player), stays))
-                    await SendMonsterAction(player, id, m, action, () => null, null);
                 else if (a.Effect == MercenarySpiderAspect)
                     await SendMonsterAction(player, id, m, action, () =>
                     {
