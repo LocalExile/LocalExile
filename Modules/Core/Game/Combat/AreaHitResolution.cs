@@ -484,8 +484,9 @@ public static partial class Game
                 OnHitChargeBuffStats),
             CritParams = CaptureSweepCritical(player, playerStats, skillStats, state.Spell, state.FinalSpellRepeat),
             CritRequiresShock = playerStats.GetValueOrDefault(global::Stat.CannotCritNonShockedEnemies) != 0,
+            // An off-hand-only splash stuns with the off hand's weapon, not the main hand's.
             SweepStun = CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
-                sweepWeaponClass, skillGet, local),
+                onlyOff ? bothOff?.ItemClass ?? "" : sweepWeaponClass, skillGet, onlyOff ? bothOff?.LocalSources : local),
             HitCoreFast = CaptureSweepHitCoreFast(player, playerStats),
             WeaponAttack = weaponAttack,
             ClawAttack = clawAttack,

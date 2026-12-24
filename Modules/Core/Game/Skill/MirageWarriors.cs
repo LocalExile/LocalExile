@@ -1218,7 +1218,7 @@ public static partial class Game
                         otherWeapon: off?.LocalSources, weaponClass: weapon.ItemClass) ?? skillStats
                     : WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
-                int critMult = SupportedCriticalMultiplier(player, skillId);
+                int critMult = SupportedCriticalMultiplier(player, skillId, weapon, swingHand);
                 bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);
                 var impale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, melee: meleeStrike);
                 var critImpale = WeaponImpaleRules(playerStats, Stats, attack: true, skillStats, weapon, critical: true, melee: meleeStrike);
