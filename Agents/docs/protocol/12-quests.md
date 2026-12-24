@@ -140,7 +140,7 @@ porting checklist: [campaign quests](../game/campaign-quests.md).
 | `On.Seen(area, variety, flags…)` | the player within 60 cells (`SightRange`) of a living one | Merveil → `a1q3-SeenMerveil` |
 | `On.Near(area, objectType, flags…)` | the player within 60 cells of a room object (from its room, below) | `PietyBlockage` → `a1q9-SeenBlockage`, `RoadBlocked` |
 | `On.NearExit(area, to, flags…)` | the player within 60 cells of an exit, shown or not | (none in Act 1) |
-| `On.Entered(area, flags…)` | entering the area | (Act 1's are the `Visited-` flags) |
+| `On.Entered(area, flags…)` | entering the area; with an `Until`, an instance flag is set instead in the instance where the character first sets `Until` | (Act 1's are the `Visited-` flags; Act 6's `BrineKingFirstKill`) |
 | `On.Used(area, objectType, flags…)` | a click (0x24) on a quest object the engine created | the Ancient Seal → `a2q8-UnleashedDarkness` |
 | `On.UsedWith(area, objectType, [needs], flags…)` | the same, only with the needs; the carried quest items whose remove_flag is among the flags are taken in the same save (`QuestItems.Consume`) | the tree with the spike and the gem → `a2q9-PoisonedTree` |
 | `On.Cleared(area, after, flags…)` | the instance's last hostile monster dying, once `after` is set | The Fetid Pool → `a1q8-Cleared` |

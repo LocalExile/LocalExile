@@ -71,11 +71,13 @@ public static partial class Quests
     /// or not.</summary>
     public sealed record NearExitRule(string Area, string To, string[] Flags) : Rule;
     /// <summary>Flags set when the player enters the area. (WorldAreas StartQuestFlags, the Visited- flags, come with the
-    /// World panel's visits already, 16-waypoints.md §4.)</summary>
+    /// World panel's visits already, 16-waypoints.md §4.) With an <see cref="Until"/>, an instance flag is not set on
+    /// entry: it marks the instance where the character first sets <see cref="Until"/> (MarkedWhenSet).</summary>
     public sealed record EnteredRule(string Area, string[] Flags) : Rule
     {
-        /// <summary>Optional completion flag that retires <see cref="Flags"/> once set (never re-set on re-entry, and
-        /// cleared when <see cref="Until"/> is set).</summary>
+        /// <summary>Optional completion flag. Once the character has it, the character flags of <see cref="Flags"/> are
+        /// no longer set on entry and are cleared when it is first set; the instance flags are set then, as that
+        /// instance's mark, and never cleared.</summary>
         public string? Until { get; init; }
     }
     /// <summary>Flags set when the player uses (C→S 0x24) a quest object of this type the engine created, when the

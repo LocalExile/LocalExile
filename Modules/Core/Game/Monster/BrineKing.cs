@@ -257,7 +257,7 @@ public static class BrineKing
         // a viewer (dead, out of the wake zone) never reaches it, and its client keeps the old stance after waking.
         readonly Dictionary<Player, bool> viewStance = [];
         bool stance2;
-        // Players outside the arena whose client was told boss_life_bar 0: retail shows the bar only near the fight.
+        // Players outside the arena whose client has the bar hidden (Hidden: disable_life_bar 1): retail shows it only near the fight.
         readonly HashSet<Player> barHidden = [];
         readonly List<(uint Id, double Ends)> effects = [];
         readonly record struct Hit(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation,
@@ -277,8 +277,9 @@ public static class BrineKing
         bool rightClaw;
         readonly double wallDps;
         int floodStep;
-        // The flood of the active phase is cast (Step's floodStep 1 at the cast): from Phases.Begin until then floodAt is
-        // NaN while a swing ends, or a time the walk back to the middle may still pass, so the water stays as it was.
+        // The active phase's flood is cast (Step sets floodStep 1 at the cast, 0 at Phases.Begin and at the flood's end).
+        // Before the cast floodAt is NaN while the swing ends, then a time the walk back may still pass: the water and
+        // the opening stay as they were until then.
         bool FloodCast => Phases.Active && floodStep > 0;
         // The water's stage: the floods completed, plus the one being cast.
         int Stage => Phases.Completed + (FloodCast ? 1 : 0);
