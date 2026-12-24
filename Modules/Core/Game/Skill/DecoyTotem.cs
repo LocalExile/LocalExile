@@ -275,15 +275,17 @@ public static partial class Game
             return;
         }
         if (totem.EncounterDecoy) return;
+        bool landed = false;
         await SendMonsterAction(player, id, attacker, action, () =>
         {
             double now = AreaTime(player);
             var from = attacker.Walk.Position(now);
             if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
+                || !(landed = TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence))) return null;
             return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
                 code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
         });
+        if (landed) await MonsterMeleeSplash(player, id, attacker, attack, totem.At, totem.Id, sequence);
     }
 
     public static bool DecoyTakeHitLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,

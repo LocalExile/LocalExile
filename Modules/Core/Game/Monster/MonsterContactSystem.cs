@@ -117,6 +117,7 @@ public static partial class Game
     static async Task CommitBatchedMonsterContacts(Player player, List<PendingMonsterContact> due)
     {
         List<(uint Id, MonsterHitOutcome Hit)>? outcomes = null;
+        List<(PendingMonsterContact Contact, (int X, int Y) At)>? splashes = null;
         try
         {
             var targets = new WorldObject[due.Count];
@@ -148,6 +149,7 @@ public static partial class Game
                                 (c as LightningStrikeContact)?.Aim, c.Sequence);
                             if (outcome is null) continue;
                             (outcomes ??= []).Add((c.Id, outcome));
+                            if (!outcome.Blocked && MonsterSplash(c.Monster, c.Attack) is not null) (splashes ??= []).Add((c, here));
                             string? log = ServerTrace.Combat
                                 ? $"0x01af monster 0x{c.Id:x} hit on the player (kind 3, sequence 0x{c.Sequence:x4})" : null;
                             (records ??= new List<OutputRecord>(due.Count)).Add(PresentedRecord(targets[i], outcome.HitPacket, log));
@@ -165,6 +167,9 @@ public static partial class Game
             for (int i = 0; i < due.Count; i++)
                 due[i].Cadence?.CompleteSwing(due[i].Monster, due[i].Action);
         }
+        if (splashes is not null)
+            foreach (var (c, at) in splashes)
+                await MonsterMeleeSplash(player, c.Id, c.Monster, c.Attack, at, player.Id, c.Sequence);
         if (outcomes is { Count: > 0 })
             await PresentMonsterHitsBatch(player, outcomes);
     }

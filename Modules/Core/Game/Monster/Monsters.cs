@@ -6350,6 +6350,7 @@ public static partial class Game
             await MonsterSummon(player, id, m, doubles, at);
         if (!sent || outcome is null) return;
         MapEssences.MiseryOnAttack(player, m, player);
+        if (!outcome.Blocked) await MonsterMeleeSplash(player, id, m, a, contact, player.Id, sequence);
         if (a.Effect == PietyArcEffect) await ChainPietyArc(player, id, m, release, sequence, a, contact);
     }
 
