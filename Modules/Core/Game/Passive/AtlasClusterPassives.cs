@@ -32,8 +32,11 @@ public static class AtlasClusterPassives
     static readonly IDisposable NoOpDisposable = new AlsoGrantRegistration(() => { });
 
     /// <summary>Opt-in Atlas cluster marker stat ID (0 = disabled, matching client-extender
-    /// <c>SetAtlasClusterMarkerStatId</c>). Global only (ModuleRank/ModRank), layered by <c>(Rank, Sequence)</c>;
-    /// configure via <see cref="SetMarkerStatId"/>.</summary>
+    /// <c>nm_atlas_cluster_set_marker_stat_id</c>). Global only (ModuleRank/ModRank), layered by
+    /// <c>(Rank, Sequence)</c> with per-handle restore on dispose; configure via <see cref="SetMarkerStatId"/>.
+    /// Note: <c>LECE#106</c>'s native C ABI (<c>nativemods_abi.h</c>) has no <c>Rank</c> parameter and no exported
+    /// per-override pop API — it uses session-scoped last-writer-wins cleared on
+    /// <c>atlas_cluster_reset_registrations</c>.</summary>
     public static uint MarkerStatId
     {
         get
@@ -47,9 +50,11 @@ public static class AtlasClusterPassives
 
     /// <summary>Registers an opt-in Atlas cluster marker stat ID owned by <paramref name="owner"/> so
     /// <see cref="GameEventOwners.Release"/> cleans it up on unload/reload; disposing the returned handle removes only
-    /// that registration. Only global (<see cref="GameEventOwners.ModuleRank"/> / <see cref="GameEventOwners.ModRank"/>)
-    /// owners are supported, matching client-wide <c>LECE#106</c> marker semantics. Passing <c>0</c> returns a shared
-    /// no-op handle.</summary>
+    /// that registration and restores the prior active marker. Only global
+    /// (<see cref="GameEventOwners.ModuleRank"/> / <see cref="GameEventOwners.ModRank"/>) owners are supported, layered
+    /// by <c>(Rank, Sequence)</c>. Passing <c>0</c> returns a shared no-op handle. Unlike Core, <c>LECE#106</c>'s
+    /// <c>nm_atlas_cluster_set_marker_stat_id</c> has no <c>Rank</c> parameter and no exported per-override pop API
+    /// (session-scoped last-writer-wins, cleared on <c>atlas_cluster_reset_registrations</c>).</summary>
     public static IDisposable SetMarkerStatId(string owner, uint statId)
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
@@ -121,7 +126,10 @@ public static class AtlasClusterPassives
     /// IDs they grant. Target stat values are forwarded raw without applying the small-node effect multiplier,
     /// matching stock client behaviour (<c>sub_141F18A00</c>) and <c>LECE#106</c>. Owned by <paramref name="owner"/>
     /// so <see cref="GameEventOwners.Release"/> cleans them up on unload; disposing the returned handle also
-    /// unregisters only that registration (safe across double-register).</summary>
+    /// unregisters only that registration (safe across double-register). Core layers entries by <c>(Rank, Sequence)</c>;
+    /// note that <c>LECE#106</c>'s <c>nm_atlas_cluster_register_also_grant</c> uses flat sequence last-writer-wins
+    /// (no <c>Rank</c> parameter) and clears via <c>nm_atlas_cluster_clear_also_grants</c> /
+    /// <c>atlas_cluster_reset_registrations</c>.</summary>
     public static IDisposable RegisterAlsoGrantStats(string owner, IReadOnlyDictionary<uint, uint> mappings)
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);

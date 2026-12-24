@@ -128,6 +128,8 @@ public static partial class Game
         return [.. Enumerable.Range(0, saved.Count).Where(preset => AtlasPresetNeedsReload(player, preset, saved[preset]))];
     }
 
+    internal sealed class AtlasPassivesCasExhaustedException(string message) : InvalidOperationException(message);
+
     public static void SaveAccountAtlasPassives(Player player, IReadOnlyList<IReadOnlyList<ushort>> presets, ushort points)
     {
         const int MaxCasAttempts = 32;
@@ -159,7 +161,7 @@ public static partial class Game
             });
             if (committed) return;
         }
-        throw new InvalidOperationException($"Failed to save account Atlas passives after {MaxCasAttempts} concurrent update attempts.");
+        throw new AtlasPassivesCasExhaustedException($"Failed to save account Atlas passives after {MaxCasAttempts} concurrent update attempts.");
     }
 
     public static string? SelectedAtlasLayout(Player player) =>

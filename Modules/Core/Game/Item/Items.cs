@@ -4,7 +4,7 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
-    sealed class AtlasJewelPickupAbortedException(string message) : Exception(message);
+    sealed class AtlasJewelPickupAbortedException(string message, Exception? innerException = null) : Exception(message, innerException);
 
     // C→S 0x28: a click on an item. It moves to the cursor inventory (row 12) in one save (PlayerInventories.PickUp): one 0xbf
     // removes it from its inventory, another adds it to the cursor at (0, 0). Refused (logged) when the cursor already holds an
@@ -103,7 +103,7 @@ public static partial class Game
                             return up;
                         });
                     }
-                    catch (Exception ex) when (ex is AtlasJewelPickupAbortedException or InvalidOperationException)
+                    catch (AtlasJewelPickupAbortedException ex)
                     {
                         atlasRefund = null;
                         passiveRefusal = ex.Message;
@@ -852,7 +852,9 @@ public static partial class Game
             {
                 IReadOnlyList<ushort> source = saved is not null ? saved.Presets[i] : player.Character.AtlasPassives[i];
                 if (source.Any(InFallbackBlock))
-                    throw new AtlasJewelPickupAbortedException("Atlas cluster jewel layout is unavailable; refusing to remove.");
+                    throw new AtlasJewelPickupAbortedException(ClusterSize(leaving.Item) is null
+                        ? "Atlas socket still has allocated cluster passive nodes in its fallback block; refusing to remove."
+                        : "Atlas cluster jewel layout is unavailable; refusing to remove.");
                 nextPresets[i] = [.. source];
             }
             return new(nextPresets, [], 0, 0);
@@ -887,7 +889,14 @@ public static partial class Game
         if (held < effectiveCost)
             throw new AtlasJewelPickupAbortedException($"refunding the subtree costs {effectiveCost} refund point(s), {held} held");
         ushort refunds = (ushort)(held - effectiveCost);
-        SaveAccountAtlasPassives(player, nextPresets, saved?.Points ?? player.Character.AtlasPassivePoints);
+        try
+        {
+            SaveAccountAtlasPassives(player, nextPresets, saved?.Points ?? player.Character.AtlasPassivePoints);
+        }
+        catch (AtlasPassivesCasExhaustedException ex)
+        {
+            throw new AtlasJewelPickupAbortedException(ex.Message, ex);
+        }
         if (effectiveCost > 0) SetAtlasRespecPoints(player, refunds);
         return new(nextPresets, [.. changed], effectiveIds.Length, effectiveCost);
     }
