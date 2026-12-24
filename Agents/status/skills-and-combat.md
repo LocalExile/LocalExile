@@ -284,6 +284,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Vaal Ice Shot's Mirage Sharpshooters standing in a half circle. [11](../docs/protocol/11-skills.md)
 - Vaal Power Siphon draws directly; only fragments show by trap or totem. [Doc](../docs/game/projectile-skills.md)
 - Vaal Power Siphon draws its beams directly and by trap or ballista totem; by mine it is unchecked. [Doc](../docs/game/projectile-skills.md)
+- Vaal Power Siphon draws its beams directly, by trap and by totem; mines unchecked. [Doc](../docs/game/projectile-skills.md)
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
   have server timing, repath and deadzone tiers, buff refresh and beam chaining.
   Held aim reaches release skills before the next frame.
