@@ -75,7 +75,11 @@ public static class BrineKing
     public static bool ArenaGateLocked(Player player, AreaTransitionObject transition) =>
         player.Layout.Id == Area && IsArenaPad(transition)
         && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey)
-        && Fights.TryGetValue(instance, out var fight) && fight.Holds;
+        && (Fights.TryGetValue(instance, out var fight) ? fight.Holds : LivingBossIn(player.Area));
+    // A module reload clears Fights while the instance keeps its start: until the next Tick binds a Fight again,
+    // the king himself tells whether the fight holds. Reached only for the arena pad of a started Reef instance.
+    static bool LivingBossIn(GameArea area) =>
+        area.Monsters.Any(p => IsBoss(p.Value.Variety) && !p.Value.Dead && p.Value.Life > 0);
     /// <summary>A locked arena pad shows disabled on the client (the model stays; no label, click or map icon), as in retail;
     /// Quests.TransitionDisabled.</summary>
     static async Task ArenaGateChanged(Player runner, string why)
