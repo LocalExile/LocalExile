@@ -355,7 +355,8 @@ public static partial class MapStrongboxes
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = 0;
             shown = await Show(player, daemon, row, at, shared, Runner, thrownAim,
-                (reached, when) => (saw, sent) = (reached, when));
+                (reached, when) => (saw, sent) = (reached, when),
+                mapArea: mapMods?[Stat.BaseSkillAreaOfEffectPlusPct] ?? 0);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
                 or "ChestVaalSpark" ? "" : $"radius {radius}, ";
@@ -879,7 +880,7 @@ public static partial class MapStrongboxes
     /// throws takes the body away and throws on.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
         Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null,
-        Action<SpawnedMonster>? spawnedBody = null)
+        Action<SpawnedMonster>? spawnedBody = null, int mapArea = 0)
     {
         var catalog = SkillsFor(player);
         if (Monsters.Find(daemon) is not { Supported: true } variety || catalog.ActionHash(effect) is not ushort hash) return 0;
@@ -892,9 +893,10 @@ public static partial class MapStrongboxes
         int GetKey(uint key) => stats.GetValueOrDefault(key);
         // The client scales a skill's nova, storm and ground from these two; without them it shows its own default ring
         // instead of the skill's (the shrine's Ice Nova sets them the same way).
-        // The map's increased monster area goes to the client with the skill, so the drawn area matches the hit.
-        if (DaemonAreaMods(player)?[Stat.BaseSkillAreaOfEffectPlusPct] is int area and not 0)
-            stats[Stat.BaseSkillAreaOfEffectPlusPct] = stats.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) + area;
+        // A box daemon (mapArea, from the map's monster modifiers) sends its increased area to the client with the skill,
+        // so the drawn area matches the hit.
+        if (mapArea != 0)
+            stats[Stat.BaseSkillAreaOfEffectPlusPct] = stats.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) + mapArea;
         // The Vaal Blade Vortex's own base 15 is shared with the hit path (the base fell through to DefaultRadius,
         // drawing ~50 cells against the 36 the blades hit at); every other daemon keeps its fallback.
         int baseRadius = SkillCatalog.ActionTypeId(effect) == "VaalBladeVortex"
