@@ -187,7 +187,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
-- Cast speed skips Glacial Cage, Stone Gaze, Freezebolt, Chilling, Seismic, Summoning ([doc](../docs/game/blight.md))
+- Blight tower cooldowns ignore cast speed: Glacial Cage, Stone Gaze, Freezebolt, Chilling, Seismic and
+  Summoning Towers ([Blight](../docs/game/blight.md)).
 
 ## Partly working
 
