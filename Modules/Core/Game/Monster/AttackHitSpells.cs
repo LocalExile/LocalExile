@@ -57,7 +57,8 @@ public static partial class Game
             var spell = shaped with
             {
                 Effect = effect,
-                Damage = m.Effects.Hit(shaped.Damage, m.Level, shaped.SkillPhysicalToFire, shaped.SkillPhysicalToCold,
+                // The mods' own hit: MonsterTemporaryHit adds the temporary stats when it lands.
+                Damage = m.Mods.Effects.Hit(shaped.Damage, m.Level, shaped.SkillPhysicalToFire, shaped.SkillPhysicalToCold,
                     shaped.SkillPhysicalToLightning),
                 AreaRadius = shaped.AreaRadius * m.Effects.AreaScaleFactor,
             };

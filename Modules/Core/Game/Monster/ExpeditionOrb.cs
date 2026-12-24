@@ -45,7 +45,8 @@ public static partial class Game
                 ProjectileEndReason.Enemy, ProjectileEndReason.Terrain, ProjectileEndReason.Distance,
             },
         }, hit with { Effect = ExpeditionOrbBurst, Spell = true,
-            Damage = m.Effects.Hit(damage, m.Level, hit.SkillPhysicalToCold) });
+            // The mods' own hit: MonsterTemporaryHit adds the temporary stats when it lands.
+            Damage = m.Mods.Effects.Hit(damage, m.Level, hit.SkillPhysicalToCold) });
     }
 
     static string? ExpeditionGeometryArt(int row) =>

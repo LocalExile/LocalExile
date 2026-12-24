@@ -42,7 +42,8 @@ public static partial class Game
         var fire = legacy
             ? new DamageRange(Get(Stat.MinimumFireDamagePerFuseArrowOrb), Get(Stat.MaximumFireDamagePerFuseArrowOrb))
             : new DamageRange(Get(Stat.ExplosiveArrowExplosionMinimumAddedFireDamage), Get(Stat.ExplosiveArrowExplosionMaximumAddedFireDamage));
-        var extra = shot.Monster.Effects.Hit(DamagePacket.Empty.Add(DamageType.Fire, fire), shot.Monster.Level);
+        // The mods' own hit: MonsterTemporaryHit adds the temporary stats when it lands.
+        var extra = shot.Monster.Mods.Effects.Hit(DamagePacket.Empty.Add(DamageType.Fire, fire), shot.Monster.Level);
         if (!legacy)
             extra = extra.Add(shot.Attack.Damage.Scale(Math.Max(0, 1 + Get(Stat.ExplosiveArrowExplosionBaseDamagePlusPermyriad) / 10000d)));
         group.Damage = group.Damage.Add(extra);
