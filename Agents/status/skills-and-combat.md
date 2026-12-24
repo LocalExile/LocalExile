@@ -33,6 +33,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Vaal Earthquake spends souls for a slam and delayed aftershock, then deals footstep hits while moving.
 - Vaal Cleave spends souls and grants kill buffs. Vaal Double Strike creates two doubles that strike and expire.
 - Vaal Glacial Hammer raises an ice ring on hit. Vaal Volcanic Fissure releases projectiles at each of six eruptions.
+- Vaal Lightning Arrow's volley draws from direct, trap and totem use. [Doc](../docs/game/projectile-skills.md)
 - Mods can observe monster hits and typed damage over time on players. [Combat hooks](../docs/dev/modding.md#hooks)
 - Equipment-granted Fire, Cold, Lightning and Elemental Aegis shields absorb matching elemental hits and recharge
   after ten seconds; Balefire's Scorching Ray, Ruthless Arborix's Dash, Eber's Unification's Void Gaze,
@@ -261,6 +262,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Vaal Siphon/Lightning Arrow totems fire once; both skills' mines unchecked. [Doc](../docs/game/projectile-skills.md)
 - Lockstep Cyclone/Vaal Cyclone, Flicker/Vaal Flicker, Whirling Blades, Leap Slam, Flame Dash and Static Strike
   have server timing, repath and deadzone tiers, buff refresh and beam chaining.
   Held aim reaches release skills before the next frame.

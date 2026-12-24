@@ -191,6 +191,12 @@ public static partial class Game
             // queued to write it. A redirect replaces the pending move instead of being dropped as superseded.
             public byte[][]? PendingGlide;
             public bool GlideQueued;
+            // The latest move's duration, whether it is still to be written, and the game time it ends at once written.
+            public float GlideSeconds;
+            public bool GlideUnsent;
+            public long GlideEnds;
+            // A flight that has ended but whose object flies on: its pending move is still written.
+            public bool FliesOn;
             // An ended flight whose stop keeps the object (an impact clip, a stuck arrow) is still created when its
             // creation snapshot runs late: the shot then appears at its impact rather than not at all.
             public bool StaysAfterEnd;
@@ -2545,6 +2551,20 @@ public static partial class Game
             else if (value.Kind == ProjectileEventKind.End && visuals.TryGetValue(p.Id, out var end) && !end.Ended)
             {
                 end.Ended = true;
+                // The client draws nothing itself for a device's Vaal Power Siphon, and a near contact is simulated before
+                // the object is even written: stopped there, only the farthest beam shows. Like the client's own beams of
+                // a direct use, it flies on past its target and goes when its move is done. A contact that forks or
+                // splits the projectile ends it too, under that reason.
+                if (value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Fork or ProjectileEndReason.Split
+                    && p.Use.Payload is ProjectileOffense device
+                    && (device.FromTotem || device.FromTrapOrMine)
+                    && SkillsFor(Player).EffectId(device.Effect) == VaalPowerSiphonEffect)
+                {
+                    end.StaysAfterEnd = end.FliesOn = true;
+                    // A move still unsent after its own length plus 10 s is given up: too early only cuts one beam short.
+                    RemoveAfterGlide(p.Id, end, Runtime.Now + ProjectileRuntime.Time(end.GlideSeconds + 10));
+                    return;
+                }
                 // A lobbed shot's landing is its impact too (the mortar's "end" clip plays where it comes down).
                 bool arrowTerrainAttached = false, arrowTerrainBlocked = false;
                 if (value.Reason == ProjectileEndReason.Terrain
@@ -2603,6 +2623,29 @@ public static partial class Game
                 if (p.Use.Payload is ProjectileOffense { AreaVisual: { } ao })
                     Effect(x, y, ao, presentation.EffectLifetime, value.Radius);
             }
+        }
+
+        // Removes an ended flight's object once its last move is over, counted from when that move was written.
+        void RemoveAfterGlide(long projectile, Visual visual, long deadline)
+        {
+            // A short move still unsent is looked at again after 33 ms at the soonest.
+            long at = visual.GlideUnsent ? Runtime.Now + ProjectileRuntime.Time(Math.Max(.033, visual.GlideSeconds))
+                : Math.Max(Runtime.Now, visual.GlideEnds);
+            Runtime.Schedule(at, () =>
+            {
+                if (Active && (visual.GlideUnsent ? Runtime.Now < deadline : visual.GlideEnds > Runtime.Now))
+                {
+                    RemoveAfterGlide(projectile, visual, deadline);
+                    return;
+                }
+                visual.FliesOn = false;
+                visuals.Remove(projectile);
+                WorldRecords(visual.Id, () =>
+                {
+                    Player.UntrackProjectileObject(visual.Id);
+                    return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
+                }, remove: true);
+            });
         }
 
         internal void Effect(int x, int y, string ao, long? lifetime, double? radius = null, (string Ao, string Bone)? attach = null,
@@ -2758,7 +2801,7 @@ public static partial class Game
             WorldRecords(visual.Id, () =>
             {
                 visual.GlideQueued = false;
-                if (visual.Ended || !visual.Created || visual.PendingGlide is not { } glide)
+                if (visual.Ended && !visual.FliesOn || !visual.Created || visual.PendingGlide is null)
                 {
                     Player.Connection.Performance.Count("projectile move dropped");
                     if (ServerTrace.Projectiles && !Quiet(p.Use.Payload))
@@ -2771,10 +2814,16 @@ public static partial class Game
         }
 
         // The pending move as it is projected: the next one built stops at the simulated position first.
-        static byte[][]? Projected(Visual visual)
+        byte[][]? Projected(Visual visual)
         {
             if (visual.PendingGlide is not null)
             {
+                if (visual.GlideUnsent)
+                {
+                    visual.GlideUnsent = false;
+                    visual.GlideEnds = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player)))
+                        + ProjectileRuntime.Time(visual.GlideSeconds);
+                }
                 visual.Glided = true;
                 visual.Orientation = visual.PendingOrientation;
             }
@@ -2821,6 +2870,8 @@ public static partial class Game
                 }
             }
             float duration = (float)Math.Max(.001, (end - start).Length / p.Speed);
+            visual.GlideSeconds = duration;
+            visual.GlideUnsent = true;
             byte[] move = endHeight.MoveTo(visual.Id, (int)Math.Round(end.X), (int)Math.Round(end.Y), duration);
             if (ServerTrace.Projectiles && !Quiet(p.Use.Payload))
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile glide object={visual.Id} entity={p.Id}"

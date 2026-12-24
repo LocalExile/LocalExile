@@ -44,6 +44,11 @@ public static partial class Game
     static readonly RuleTable<TotemState.Totem, TotemSkillSource> TotemSources = new();
     sealed record FormationTarget((int X, int Y) At);
     static readonly RuleTable<TotemState.Totem, FormationTarget> FormationTargets = new();
+    // A totem's shaped Vaal volley (ShapesVaalProxyVolley) was paid for at placement and is released once. That is kept
+    // here and not in NextCast, so the totem goes on ticking and following its owner. The released mark is on the
+    // totem. Due, when the latest cast releases, is this load's only: a reload drops that cast.
+    sealed class TotemVaalVolley { public long Due; }
+    static readonly RuleTable<TotemState.Totem, TotemVaalVolley> TotemVaalVolleys = new();
     public static bool SpellTotemEffect(Player player, int effect) => SpellTotemExecutorEffect(player, effect);
 
     const string BladeBlastDaggerDetonation = "BladeBlastAltY";
@@ -499,6 +504,13 @@ public static partial class Game
                     continue;
                 }
                 if (CrabWalkTracks.TryGetValue(totem, out var idleTrack)) idleTrack.Following = false;
+            }
+            // The paid volley is released, or its cast has not released yet: nothing more to cast.
+            if (totem.VolleyReleased
+                || TotemVaalVolleys.TryGetValue(totem, out var paid) && ProjectilesFor(player).Runtime.Now < paid.Due)
+            {
+                if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
             }
             // Focused Ballista: due, but no owner attack to spend, no attack. It spends one when due, found a target or not.
             if (!FocusedBallistaMayAttack(player, totem)) continue;
@@ -1481,11 +1493,11 @@ public static partial class Game
                 });
                 continue;
             }
+            bool VolleyCurrent() => castInterruption == totem.CastInterruption && ReferenceEquals(lifetime, CombatLifetime)
+                && SpellTotemCurrent(player, totem);
             if (totem.Ballista && IsBarrageGem(SkillsFor(player).EffectId(gem.Effect)))
             {
-                ScheduleBarrage(player, session, totem.SkillId, gem.Effect, now, seconds, sequence,
-                    () => castInterruption == totem.CastInterruption && ReferenceEquals(lifetime, CombatLifetime)
-                        && SpellTotemCurrent(player, totem),
+                ScheduleBarrage(player, session, totem.SkillId, gem.Effect, now, seconds, sequence, VolleyCurrent,
                     _ => ClientDrawnVolley(player, session, totem.SkillId, gem,
                         CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
                             CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0));
@@ -1493,9 +1505,14 @@ public static partial class Game
             }
             long releaseAt = ProjectileRuntime.Time(totem.NextCast);
             if (formation is not null) totem.NextCast = double.PositiveInfinity;
-            session.Schedule(releaseAt,
-                () => castInterruption == totem.CastInterruption && ReferenceEquals(lifetime, CombatLifetime)
-                    && SpellTotemCurrent(player, totem),
+            Action? released = formation is null ? null : () => totem.Until = Math.Min(totem.Until, AreaTime(player));
+            if (ShapesVaalProxyVolley(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                TotemVaalVolleys.GetValue(totem, static _ => new()).Due = releaseAt;
+                // Not called for a cast that was stunned, found no target or had no projectile path: it is cast again.
+                released += () => totem.VolleyReleased = true;
+            }
+            session.Schedule(releaseAt, VolleyCurrent,
                 () =>
                 {
                     var use = CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
@@ -1509,8 +1526,10 @@ public static partial class Game
                         session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence));
                         use = use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, scourgeStages, scourgeStages) };
                     }
-                    return ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0);
-                }, released: formation is null ? null : () => totem.Until = Math.Min(totem.Until, AreaTime(player)));
+                    return ShapeVaalProxyVolley(player, totem.SkillId, SkillsFor(player).EffectId(gem.Effect),
+                        ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0), totem.At, () => seconds,
+                        VolleyCurrent);
+                }, released);
         }
     }
 }
