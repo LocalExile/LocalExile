@@ -528,6 +528,24 @@ public static partial class Game
         if (StayInArea(ref player, instance)) await SendRemainingMonsters(player);
     }
 
+    // The kill a blast grants, under the recipient's gate and as them, also while a peer runs the cleanup. Its own method,
+    // so that the ActingPlayer taken here ends with it.
+    static async Task CreditSuicideKill(Player recipient, uint id, SpawnedMonster insect, uint killerMinion)
+    {
+        Program.ActingPlayer.Value = recipient;
+        using (ProjectileMutation(recipient, advance: false))
+        {
+            // A golem's kill is a kill by what its owner owns: marked before the kill is committed, as a golem's hit
+            // kill is (CommitMinionHitLocked), so the rules that count such a kill as the owner's see it.
+            if (killerMinion != 0) OwnedKillLocked(insect, 0);
+            // The Vaal soul comes only with the kill: a blast that grants none gives none, as before.
+            CollectVaalSoulAtDeathLocked(recipient, insect);
+        }
+        // The kill's rewards (experience, flask charges, on-kill effects, drops). A blast on a golem is its owner's minion
+        // kill (the golem as the killer, as CommitAcceptedKillLocked credits the golem's own kills), not a personal kill.
+        await MonsterKilledBy(recipient, id, insect, playerKill: killerMinion == 0, byHit: false, killerId: killerMinion);
+    }
+
     public static EssenceInsectBlast? CommitEssenceInsectExplosionLocked(Player player, uint id, SpawnedMonster insect, int action)
     {
         var varietyId = insect.Variety?.Id;
@@ -593,24 +611,15 @@ public static partial class Game
             }
         // grant_kill_to_target_when_exploding_self: the player the monster exploded on (recipient) gets the kill (below).
         bool credited = !insect.NoRewards && !recipient.Closed && !recipient.LeavingArea && ReferenceEquals(recipient.Instance, instance);
-        // A peer credited with the kill collects the soul on its own connection (below); sender collects its own here.
+        // A peer credited with the kill is paid on its own connection (below); sender is paid here.
         bool peerCredited = credited && !ReferenceEquals(recipient, sender);
-        // The death cleanup of a hit kill (Combat.cs), after the hits, which read the monster's buffs. The Vaal soul comes
-        // only with the kill: a blast that grants none gives none, as before.
+        // The death cleanup of a hit kill (Combat.cs), after the hits, which read the monster's buffs.
         // Through a player still in that area: a departed player's Area is another one.
         if (StayInArea(ref player, accepted.Instance))
             using (ProjectileMutation(player, advance: false))
             {
                 insect.Aggro = false;
                 CleanupDeadMonsterLocked(player.Area, id, insect, null);
-                if (credited && !peerCredited)
-                {
-                    // A golem's kill is a kill by what its owner owns: marked before the kill is committed, as a golem's hit
-                    // kill is (CommitMinionHitLocked), so the rules that count such a kill as the owner's see it.
-                    if (killerMinion != 0) OwnedKillLocked(insect, 0);
-                    // The sender's kill, also when a peer runs the cleanup for them: the soul is theirs.
-                    CollectVaalSoulAtDeathLocked(recipient, insect);
-                }
                 // A blast that gives no kill never reaches MonsterKilledBy: the corpse is still dealt with as a hit kill's.
                 if (!credited)
                 {
@@ -631,24 +640,16 @@ public static partial class Game
                 // StopCorpseBlocking's part that is the area's; its stop-blocking record has no player to go to.
                 RememberCursedCorpse(area, id, insect);
             });
-        // The credited player gets the kill through MonsterKilledBy (experience, flask charges, on-kill effects, drops), once.
-        // A blast on a golem is its owner's minion kill (the golem as the killer, as CommitAcceptedKillLocked credits
-        // the golem's own kills), not the owner's personal kill.
-        bool playerKill = killerMinion == 0;
+        // Not queued for the sender: a peer may be running because the sender's update loop retired, which drains no queue.
         if (credited && !peerCredited)
-            await MonsterKilledBy(recipient, id, insect, playerKill: playerKill, byHit: false, killerId: killerMinion);
+            await CreditSuicideKill(recipient, id, insect, killerMinion);
         else if (credited)
             // Queued on the recipient's own connection; checked again when the queue drains, as the party shares are.
             recipient.KillShares.Enqueue(async _ =>
             {
                 if (recipient.Closed || recipient.LeavingArea || !ReferenceEquals(recipient.Instance, instance))
                     return;
-                using (ProjectileMutation(recipient, advance: false))
-                {
-                    if (killerMinion != 0) OwnedKillLocked(insect, 0);
-                    CollectVaalSoulAtDeathLocked(recipient, insect);
-                }
-                await MonsterKilledBy(recipient, id, insect, playerKill: playerKill, byHit: false, killerId: killerMinion);
+                await CreditSuicideKill(recipient, id, insect, killerMinion);
                 await SendRemainingMonstersIn(recipient, instance);
             });
         await SendRemainingMonstersIn(player, accepted.Instance!);
