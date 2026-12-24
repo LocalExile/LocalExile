@@ -1022,8 +1022,9 @@ public sealed class AreaFrames
 
     /// <summary>Whether a record about <paramref name="entity"/> ordered before the creates (an action) and put into the
     /// area's delta now is written to this player's connection: the frame end that takes it is due for the player and its
-    /// output is open. That is the next one, or the one after while the entity's create waits for the next. A pause does
-    /// not count: it stops the whole area's Clock, and the record waits or goes in a paused frame.</summary>
+    /// output is open. That is the next end that takes the delta, or the one after while the entity's create waits for
+    /// the next. A pause does not count: it stops the whole area's Clock, and the record waits or goes in a paused
+    /// frame.</summary>
     public bool Writes(Player player, uint entity)
     {
         double frame = Program.FrameMs / 1000d;
@@ -1031,8 +1032,14 @@ public sealed class AreaFrames
         lock (gate)
         {
             var member = members.Find(m => ReferenceEquals(m.Player, player));
-            return member is not null && !member.Detached && Due(member, Math.Max(Time, taken) + ends * frame, frame)
-                && !Program.OutputEnded(player);
+            if (member is null || member.Detached || Program.OutputEnded(player)) return false;
+            // The delta waits while no member is due, so the end that takes it is not before the first one due to
+            // anybody. Time is NaN until the driver's first step.
+            double first = double.PositiveInfinity;
+            foreach (var m in members)
+                if (m.Framed && !m.Detached) first = Math.Min(first, m.First);
+            double last = double.IsNaN(Time) ? taken : Math.Max(Time, taken);
+            return Due(member, Math.Max(last, first) + ends * frame, frame);
         }
     }
 
