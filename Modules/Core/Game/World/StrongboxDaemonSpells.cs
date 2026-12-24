@@ -916,7 +916,7 @@ public static partial class MapStrongboxes
             double when = 0;
             if (await SendWorldRecord(sender, id, () =>
                 {
-                    (reached, when) = (ReachedThrough(sender), AreaTime(sender));
+                    (reached, when) = (ReachedThrough(sender, id), AreaTime(sender));
                     return InstanceProtocol.ActionStarted(id, at.X, at.Y, (aim ?? at).X, (aim ?? at).Y, skillId, 0xffff,
                         sender.MonsterOrderFlags);
                 }, $"strongbox daemon {daemon}"))
@@ -932,11 +932,11 @@ public static partial class MapStrongboxes
         return id;
     }
 
-    /// <summary>Who a world record sent through <paramref name="sender"/> at this moment reaches: in the area's frame,
-    /// every member there whose next frame takes the area's delta (AreaFrames.Writes); otherwise the sender alone.</summary>
-    static Player[] ReachedThrough(Player sender) => sender.Area.Owned && sender.Connection.WorldOutput.Started
+    /// <summary>Who the daemon's action sent through <paramref name="sender"/> at this moment reaches: in the area's frame,
+    /// every member there who is written the frame that takes it (AreaFrames.Writes); otherwise the sender alone.</summary>
+    static Player[] ReachedThrough(Player sender, uint id) => sender.Area.Owned && sender.Connection.WorldOutput.Started
         ? [.. Members(sender).Where(p => ReferenceEquals(p.Area, sender.Area) && p.Connection.PlayerSent
-            && sender.Frames.Writes(p))]
+            && sender.Frames.Writes(p, id))]
         : [sender];
 
     /// <summary>A monster's action draws no projectile without a count on the record (as with mortars, Monsters.cs), so

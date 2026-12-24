@@ -1020,16 +1020,18 @@ public sealed class AreaFrames
     // Whether the frame end at the boundary is the member's: from the one a frame length after it joined.
     static bool Due(Member m, double boundary, double frame) => m.Framed && boundary >= m.First + frame - 1e-9;
 
-    /// <summary>Whether a record put into the area's delta now is written to this player's connection: the next frame end
-    /// is due for it and its output is open. A pause does not count: it stops the whole area's Clock, and the record
-    /// waits or goes in a paused frame.</summary>
-    public bool Writes(Player player)
+    /// <summary>Whether a record about <paramref name="entity"/> ordered before the creates (an action) and put into the
+    /// area's delta now is written to this player's connection: the frame end that takes it is due for the player and its
+    /// output is open. That is the next one, or the one after while the entity's create waits for the next. A pause does
+    /// not count: it stops the whole area's Clock, and the record waits or goes in a paused frame.</summary>
+    public bool Writes(Player player, uint entity)
     {
         double frame = Program.FrameMs / 1000d;
+        int ends = Area?.Delta.Holds(entity) == true ? 2 : 1;
         lock (gate)
         {
             var member = members.Find(m => ReferenceEquals(m.Player, player));
-            return member is not null && !member.Detached && Due(member, Math.Max(Time, taken) + frame, frame)
+            return member is not null && !member.Detached && Due(member, Math.Max(Time, taken) + ends * frame, frame)
                 && !Program.OutputEnded(player);
         }
     }
