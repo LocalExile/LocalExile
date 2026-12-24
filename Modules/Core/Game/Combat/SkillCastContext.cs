@@ -147,6 +147,7 @@ public static partial class Game
     sealed class AreaSweepSnapshot
     {
         public required IReadOnlyDictionary<uint, int> PlayerStats { get; init; }
+        public long PlayerStatsVersion { get; init; } = -1L;
         public required Func<uint, int> PlayerGet { get; init; }
         public required Func<uint, int> SkillGet { get; init; }
         public double AilmentArea { get; init; } = 1;

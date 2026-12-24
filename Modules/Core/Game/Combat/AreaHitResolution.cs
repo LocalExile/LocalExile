@@ -438,6 +438,7 @@ public static partial class Game
         var snapshotResult = new AreaSweepSnapshot
         {
             PlayerStats = playerStats,
+            PlayerStatsVersion = overlay.SuspendedSpell is null ? PlayerStatVersion(player, playerStats) : -1L,
             PlayerGet = playerGet,
             SkillGet = skillGet,
             AilmentArea = ailmentArea,
@@ -1193,9 +1194,12 @@ public static partial class Game
                 }
             }
 
-            // Only the first victim has a freshly built player snapshot. After notification awaits, resolve the
-            // current raw source for Rampage so a refund between victims cannot keep granting from the old snapshot.
-            var rampagePlayer = freshPlayer ? playerStats : null;
+            // Only reuse playerStats for Rampage when it is still the active frame graph's unchanged snapshot
+            // (no graph step, invalidation, or transfer between victims). Otherwise resolve fresh so a refund or
+            // change between victims cannot keep granting from the old snapshot.
+            var rampagePlayer = freshPlayer
+                || (snap.PlayerStatsVersion >= 0 && PlayerStatVersion(player, playerStats) == snap.PlayerStatsVersion)
+                    ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
             bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
