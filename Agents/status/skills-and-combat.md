@@ -689,6 +689,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ice Crash lands in three timed circles with one contact per enemy.
   Cadence uses the swinging hand's radius and requires two compatible weapons.
 - Consecrated Path and its Endurance variant select a target near the aim, land at contact, and create timed ground.
+  The ground radius scales with the skill's area of effect.
 - Earthshatter and both variants resolve travelling fissures and spikes triggered by slams, warcries or the timer.
 - Bonespire Support raises bone spires on supported self-used warcries.
   The player's slams detonate the spires and inflict bleeding.
