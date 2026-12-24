@@ -748,12 +748,23 @@ public sealed class MonsterModEffects : IHasComponents
                 [baseArmour, flatArmour, incPct, finalPct]), 0, int.MaxValue);
     }
 
+    /// <summary>Maximum life left after <c>maximum_life_%_to_convert_to_maximum_energy_shield</c> (the rogue exile
+    /// Baracus Phraxisanct), at least 1. <see cref="MaxEnergyShield"/> takes the converted part from the life before.</summary>
+    public uint LifeAfterConversion(uint life)
+    {
+        int convertPct = Math.Min(100, this[Stat.MaximumLifePctToConvertToMaximumEnergyShield]);
+        return convertPct <= 0 ? life : (uint)Math.Max(1, life * (long)(100 - convertPct) / 100);
+    }
+
     /// <summary>Maximum energy shield from base ES (MonsterTypes.EnergyShield × 40% of base life) plus
     /// <c>maximum_life_%_to_add_as_maximum_energy_shield</c> (Resplendent, of Discipline, of Arcane Energy) scaled by
     /// <c>maximum_energy_shield_+%</c>.</summary>
-    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife)
+    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife) => MaxEnergyShield(baseEnergyShield, maxLife, 0);
+
+    /// <summary>As above, with <paramref name="convertPct"/> of <paramref name="maxLife"/> converted on top.</summary>
+    public uint MaxEnergyShield(int baseEnergyShield, uint maxLife, int convertPct)
     {
-        int addPct = this[Stat.MaximumLifePctToAddAsMaximumEnergyShield];
+        int addPct = Math.Max(0, this[Stat.MaximumLifePctToAddAsMaximumEnergyShield]) + Math.Clamp(convertPct, 0, 100);
         int incPct = this[Stat.MaximumEnergyShieldPlusPct];
         double addedFromLife = maxLife * Math.Max(0, addPct) / 100.0;
         double total = (Math.Max(0, baseEnergyShield) + addedFromLife) * Math.Max(0, 1 + incPct / 100.0);

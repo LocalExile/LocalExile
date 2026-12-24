@@ -75,12 +75,31 @@ public static partial class Game
 
     /// <summary>Computes a hostile monster's maximum Energy Shield from its variety's base ES and its current
     /// <see cref="MonsterModEffects"/>. Returns 0 when <c>monster_es_enabled</c> is 0.</summary>
-    public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife, MonsterModEffects effects)
+    public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife, MonsterModEffects effects) =>
+        ComputeMonsterMaxEnergyShield(variety, level, baseLife, maxLife, effects, hostile: true);
+
+    /// <summary>As above; only a <paramref name="hostile"/> monster's life was converted to shield.</summary>
+    public static uint ComputeMonsterMaxEnergyShield(MonsterCatalog.Variety? variety, int level, long baseLife, uint maxLife,
+        MonsterModEffects effects, bool hostile)
     {
         if (!MonsterEsEnabled) return 0;
         int baseEs = (variety is not null ? Monsters.BaseEnergyShield(variety, level, baseLife) ?? 0 : 0)
             + Math.Max(0, effects[Stat.BaseMaximumEnergyShield]);
-        return effects.MaxEnergyShield(baseEs, maxLife);
+        int convertPct = hostile ? effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield] : 0;
+        if (convertPct > 0)
+        {
+            // maxLife is what the conversion left: scale the unconverted figure by any life change outside the effects.
+            uint raw = (uint)effects.MaxLife((int)Math.Clamp(baseLife, 1, int.MaxValue), level);
+            maxLife = (uint)Math.Min(uint.MaxValue, Math.Round((double)raw * maxLife / effects.LifeAfterConversion(raw)));
+        }
+        return effects.MaxEnergyShield(baseEs, maxLife, convertPct);
+    }
+
+    // chill_and_freeze_duration_based_on_%_energy_shield: chill effect and freeze duration read the shield, not life.
+    static void SetMonsterColdThreshold(SpawnedMonster m, uint maxEs)
+    {
+        int pct = m.Effects[Stat.ChillAndFreezeDurationBasedOnPctEnergyShield];
+        if (pct > 0) m.Ailments.ColdThreshold = maxEs * (double)pct / 100;
     }
 
     public static void RefreshMonsterMaxEnergyShieldLocked(GameArea area, uint id, SpawnedMonster monster)
@@ -89,7 +108,8 @@ public static partial class Game
         if (!MonsterEsEnabled || monster.Dead || monster.Life == 0) return;
         long baseLife = monster.Variety is { } variety
             ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
-        uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, monster.Effects);
+        uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, monster.Effects,
+            monster.Hostile);
         SyncMonsterMaxEnergyShieldLocked(area, id, monster, maximum);
     }
 
@@ -108,6 +128,7 @@ public static partial class Game
             AreaMonsterEsCounts.GetValue(area, _ => new AreaMonsterEsCounter()).Count++;
         }
         state.Max = maxEs;
+        SetMonsterColdThreshold(m, maxEs);
         state.Current = InitialMonsterEnergyShield(m.Effects, maxEs);
         state.LastHitAt = double.NegativeInfinity;
         state.RechargeCarry = state.RegenerationCarry = state.LeechCarry = 0;
@@ -137,6 +158,7 @@ public static partial class Game
             if (AreaMonsterEsCounts.TryGetValue(area, out var c) && c.Count > 0) c.Count--;
         }
         state.Max = newMax;
+        SetMonsterColdThreshold(m, newMax);
         if (newMax > oldMax)
         {
             uint gained = newMax - oldMax;

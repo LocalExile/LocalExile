@@ -134,8 +134,15 @@ public static class HitReaction
         return true;
     }
 
-    public static double Threshold(SpawnedMonster m) =>
-        (m.MaxLifeWithoutParty ?? m.MaxLife) * Math.Max(.01, 1 + m.Effects.StunThresholdPlusPct / 100d);
+    public static double Threshold(SpawnedMonster m)
+    {
+        double basis = m.MaxLifeWithoutParty ?? m.MaxLife;
+        // stun_threshold_based_on_energy_shield_instead_of_life, without the party's share as with life.
+        if (m.Effects[Stat.StunThresholdBasedOnEnergyShieldInsteadOfLife] != 0
+            && Game.MonsterEnergyShieldOf(m).Max is > 0 and var shield)
+            basis = m.MaxLifeWithoutParty is uint solo && m.MaxLife > 0 ? (double)shield * solo / m.MaxLife : shield;
+        return basis * Math.Max(.01, 1 + m.Effects.StunThresholdPlusPct / 100d);
+    }
 
     /// <summary>Rolls the stun; true when a new recovery started (<c>FlinchUntil</c>), to present. Call in the area's frame.</summary>
     public static bool TryFlinch(SpawnedMonster m, StunHit hit, double now, Random random) =>

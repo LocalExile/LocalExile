@@ -289,6 +289,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   bosses and strongboxes and change their drops (extra jewels; fully linked, fractured, corrupted, duplicated items).
   Rewards follow retained world ids across players and reentry; Anarchy scarab counts and strongbox guards seen live.
   All 71 exile varieties played headless; other map modifiers and boss guards not yet seen live.
+  Baracus Phraxisanct converts 99% of life to Energy Shield, which his chill, freeze and stun thresholds read.
   Left out: Flameblast and Toxic Rain (no radius found), Desecrate's corpses, the tether's break by distance, the
   alternate-minion skills (Raise Zombie, Summon Raging Spirit, Ice Golem), Cremation's and Volatile Dead's flights;
   possessed exiles (Torment) and the special and exceptional rewards' contents are guesses or missing; the active Atlas
