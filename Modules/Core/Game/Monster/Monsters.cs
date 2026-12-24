@@ -7437,6 +7437,7 @@ public static partial class Game
         var hex = Array.Find(MonsterHitRandomHexes, h => h.Effect == effect);
         var stats = MonsterSkills.CursePlayerStats(native);
         stats[hex.Flag] = 1;
+        if (effect == "Vulnerability") stats[Stat.CursedByVulnerability] = 1;
         list.Add(new(hex.Buff, stats, duration / 1000d));
     }
 
