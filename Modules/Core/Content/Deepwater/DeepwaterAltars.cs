@@ -87,7 +87,8 @@ internal static class DeepwaterAltars
                 }
                 if (Of(buff) is not { } plain || Of(buff + "_buffed") is not { } buffed) continue;
                 buffed = buffed with { Kept = [.. plain.Stats.Where(p => buffed.Stats.All(b => b.Stat != p.Stat))] };
-                loaded[hard][i] = new(new ItemMod(ModSection.Implicit, (ushort)mod.Int("HASH16"), [.. stats.Select(s => s.Value)]),
+                // Explicit: the hover lists no effect lines for a mod sent as implicit (3.29.3c client).
+                loaded[hard][i] = new(new ItemMod(ModSection.Explicit, (ushort)mod.Int("HASH16"), [.. stats.Select(s => s.Value)]),
                     [.. stats], plain, buffed);
             }
         Rows = loaded;
