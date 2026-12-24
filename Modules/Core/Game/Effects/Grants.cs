@@ -612,6 +612,10 @@ public static partial class Game
 
     // All callbacks of one stat rebuild see the same before/after pair. Use the maximum
     // captured before the rebuild, never a maximum another callback has already scaled.
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects) =>
+        RebuiltMonsterMaximum(baseline, was, effects, converted: false);
+
+    /// <summary>As above; <paramref name="converted"/> for a <see cref="SpawnedMonster.LifeConvertedToShield"/> monster.</summary>
     public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects, bool converted)
     {
         int before = Math.Max(1, was.MaxLife(100000)), after = effects.MaxLife(100000);
