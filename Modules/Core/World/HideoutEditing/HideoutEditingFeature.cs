@@ -203,12 +203,24 @@ static partial class HideoutEditingFeature
     {
         int value = MusicOverrideStatValue(musicRow);
         var state = MusicStateOf(area);
+        long prevValue;
+        long version;
         lock (state)
         {
+            prevValue = state[0];
             state[0] = value;
-            state[1]++;
-            return (state, value, state[1]);
+            version = ++state[1];
         }
+        if (Saves.Db.InAtomic)
+            Saves.Db.OnRollback(() =>
+            {
+                lock (state)
+                {
+                    state[0] = prevValue;
+                    state[1]++;
+                }
+            });
+        return (state, value, version);
     }
 
     static bool IsMusicRecipient(Player member, GameArea area, InstanceState? instance) =>
@@ -500,6 +512,7 @@ static partial class HideoutEditingFeature
                     if (member.Closed || member.LeavingArea) continue;
                     member.Furniture = null;
                     await global::Game.SpawnHideoutDevice(member);
+                    if (member.Closed || member.LeavingArea) continue;
                     await SyncHideoutRulesBinding(member, clearIfNone: hadLeaderboard);
                     if (MapDevice.AtEntrance(member.Layout.Hash, member.InstanceNumber) is { PortalsLeft: > 0 } open)
                         await PortalsRules.SpawnMapPortals(member, open);
@@ -575,8 +588,11 @@ static partial class HideoutEditingFeature
         var area = player.Area;
         var frames = player.Frames;
         var instance = player.Instance;
-        global::Game.SetAccountHideoutMusic(player, player.Layout.Id, musicRow);
-        var (state, value, version) = SetAreaMusicValue(area, musicRow);
+        var (state, value, version) = Saves.Atomically(() =>
+        {
+            global::Game.SetAccountHideoutMusic(player, player.Layout.Id, musicRow);
+            return SetAreaMusicValue(area, musicRow);
+        });
         await BroadcastHideoutMusic(player, area, frames, instance, state, value, version);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0255 hideout music set to row {musicRow} ({track}), saved");
     }
@@ -1057,12 +1073,19 @@ static partial class HideoutEditingFeature
         ushort? musicRow = HideoutCatalog.HideoutMusicRowByHash16(layout.MusicHash);
 
         uint? previousDeviceHash = global::Game.AccountMapDevice(player)?.Hash;
-        if (!global::Game.ReplaceAccountHideoutLayout(player, player.Layout.Id, importedPlacements, importedDecorations, musicRow, importedDevice))
-            return;
         var musicArea = player.Area;
         var musicFrames = player.Frames;
         var musicInstance = player.Instance;
-        (long[] State, int Value, long Version)? importedMusic = musicRow is not null ? SetAreaMusicValue(musicArea, musicRow) : null;
+        (long[] State, int Value, long Version)? importedMusic = null;
+        bool replaced = Saves.Atomically(() =>
+        {
+            if (!global::Game.ReplaceAccountHideoutLayout(player, player.Layout.Id, importedPlacements, importedDecorations, musicRow, importedDevice))
+                return false;
+            if (musicRow is not null)
+                importedMusic = SetAreaMusicValue(musicArea, musicRow);
+            return true;
+        });
+        if (!replaced) return;
 
         int spawned = 0;
         try
