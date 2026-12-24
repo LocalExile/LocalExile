@@ -610,6 +610,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [04](../docs/protocol/04-player-entity.md#44-life-0x141e72890-55-bytes).
 - Wild Hellions leave five seconds of burning ground on death.
   Neither the living monster nor its spectre casts the ground skill as an attack.
+- A rare with Caustic Orb on Death leaves three Toxic Volatiles that chase at a constant speed, burst and leave
+  caustic ground; the Sanctum version does not roll.
 - The Breach Hellion's Empowering Howl (effects 6261, and its spectre version 6262) carries
   `empowering_cry_physical_damage_added_as_fire_damage_%` per gem level on the use's own stats.
   `MonsterSkills.UseOf` adds it to the use's `PhysicalDamagePctToAddAsFire`, so the howler's hits
