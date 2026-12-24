@@ -295,6 +295,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Greust's archers rain 10 pairs of arrows through their cascade, without needing sight (headless checks only).
 - Greust's archers rain 10 pairs of arrows through their cascade; Alira's cascade needs no sight (headless only).
 - The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill (headless checks only).
+- Greust's archers rain 10 pairs of arrows through their cascade (the client draws only the launch and one splash on
+  the player); Alira's cascade needs no sight (headless only).
+- The Harvest devourer snake's spit trails chilled ground, at an assumed 10% chill. The client draws the patches.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot

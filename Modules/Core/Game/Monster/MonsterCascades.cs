@@ -127,9 +127,9 @@ public static partial class Game
         var (instance, area) = (player.Instance, player.Area);
         // A rain with additional arrows (Greust's) scatters them around each spike as a monster's Blast Rain does.
         int extra = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), rain.Effect ?? -1, monster.Level),
-            Stat.NumberOfAdditionalArrows);
+            Stat.NumberOfAdditionalArrows) + monster.Effects.AdditionalProjectiles;
         double scatter = extra > 0 && ActionClasses.OfEffect(rain.Effect ?? -1)?.BaseRadius is int baseRadius and > 0
-            ? rain.AreaRadius / (double)baseRadius : 0;
+            ? scaled.AreaRadius / (double)baseRadius : 0;
         for (int i = 0; i < cells.Count; i++)
         {
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
