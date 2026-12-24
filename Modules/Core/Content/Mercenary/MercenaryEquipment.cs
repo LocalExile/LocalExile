@@ -384,7 +384,8 @@ public static class MercenaryEquipment
                     // A Mercenary-exclusive unique may be on a base outside the general drops (Hand of Heresy's Martyr Gloves,
                     // Lash of Retribution's Vanguard Belt). Only Armour has Attributes to match.
                     || ExclusiveUniques.Contains(d.Name) && t.ClassRow == row && t.DropLevel <= level
-                        && (!t.Components.Contains("Armour") || t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag)))))
+                        && (!t.Components.Contains("Armour") || kind.AttributeTagIds.Count == 0
+                            || t.Tags.Any(tag => kind.AttributeTagIds.Contains(tag)))))
             .OrderBy(d => d.Name, StringComparer.Ordinal).ToList();
 
         // An Infamous Mercenary wears at least one unique: choose from non-Body slots that have eligible uniques at this
