@@ -834,7 +834,8 @@ public static partial class Game
                 if (tempPower > 0)
                 {
                     buf[Stat.CriticalStrikeChancePlusPct] = 200 * tempPower;
-                    if (m.Effects[Stat.CastSpeedPlusPctPerPowerCharge] is not 0 and var castSpeed)
+                    // Hostile only: a mercenary companion's and a minion's gear already counts this stat.
+                    if (m.Hostile && m.Effects[Stat.CastSpeedPlusPctPerPowerCharge] is not 0 and var castSpeed)
                         buf[Stat.BaseCastSpeedPlusPct] = buf.GetValueOrDefault(Stat.BaseCastSpeedPlusPct)
                             + castSpeed * tempPower;
                 }
