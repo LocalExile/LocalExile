@@ -79,6 +79,7 @@ public sealed partial class DelveModule
             previousShapes = previousShapes.Append(previousRail.Shape());
         var shapes = previousShapes.ToArray();
         DelveMine.Plan? prepared = null;
+        DelveRailRoute? preparedRails = null;
         for (int retry = 0; retry < 12; retry++)
         {
             DelveMine.Plan candidate;
@@ -92,11 +93,12 @@ public sealed partial class DelveModule
             string shape = rails.Shape();
             if (shapes.Any(old => DelveRailRoute.Similar(old, shape))) { ServerLevels.ForgetDelve(candidate.SceneSeed); continue; }
             prepared = candidate with { TerrainHash = scene.TileHash, RailShape = shape };
+            preparedRails = rails;
             break;
         }
         if (prepared is null) { await PublishChart(module, modPlayer); await modPlayer.Tell("A new connected mine route could not be generated. No sulphite was spent."); return; }
         plan = prepared;
-        var attempt = new Attempt(plan, world.AccountData) { Player = modPlayer, Owner = CharacterName(player) };
+        var attempt = new Attempt(plan, world.AccountData) { Player = modPlayer, Owner = CharacterName(player), StartCell = preparedRails?.Points[0] };
         _attempts[plan.Id] = attempt;
         if (!DelveMine.Change(world.AccountData, m => m.Pending is null && m.Current == plan.From
             ? m with { Pending = plan, SceneSeeds = plan.SceneSeed == 0 ? m.SceneSeeds : [.. (m.SceneSeeds ?? []).Append(plan.SceneSeed)] } : null))
@@ -139,7 +141,7 @@ public sealed partial class DelveModule
         int depth = attempt.Plan.Depth, cost = attempt.Plan.Cost;
         var depthScale = DelveMine.Scaling(depth);
         byte level = depthScale.Level;
-        var trip = new DelveJourney(rail.Points, cost, depth);
+        var trip = new DelveJourney(rail.Points, cost, depth, started: inPlace);
         if (attempt.Cancelled || player.LeavingArea || player.Closed || player.PlayerLife == 0) return;
         state.Journey = trip;
         if (!attempt.RouteConfirmed)
@@ -150,8 +152,11 @@ public sealed partial class DelveModule
         }
         if (!ClientHasQuestFlag(player, DelveInProgressFlag))
             await SetQuestFlags(player, [DelveInProgressFlag]);
-        await ResetScene(module, modPlayer, state, forceStart: true, skipTeleportIfNear: inPlace);
-        await ShowStartBoundary(modPlayer, state, trip.At(0).At);
+        await ResetScene(module, modPlayer, state, forceStart: true, skipTeleportIfNear: true);
+        if (inPlace)
+            await RemoveStartBoundary(modPlayer, state, immediate: true);
+        else
+            await ShowStartBoundary(modPlayer, state, player.Layout.Near(trip.TriggerAt));
         // Moving blockers are removed before departure. The authored Crawler type itself is nonblocking.
         foreach (uint blocker in state.Blockers)
         {
@@ -164,8 +169,8 @@ public sealed partial class DelveModule
         foreach (uint id in CrawlerObjects(state))
             await global::Game.SendWorldRecord(player, id, InstanceProtocol.Teleport(id, start.X, start.Y, 0x7fffffff, InstanceProtocol.FollowTerrainZ), "Place Crawler at rail start");
         await global::Game.SendWorldRecord(player, state.Crawler, InstanceProtocol.Orientation(state.Crawler, trip.Heading(0), locked: false), null);
-        Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}");
-        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail, attempt);
+        Console.WriteLine($"[gateway] {player.Connection.Remote} Delve trip armed (smooth motion + trail): {rail.Points.Count} rail points, {trip.Length:0.0} cells, cost {cost}, monster level {level}, inPlace={inPlace}");
+        _ = RunTrip(module, modPlayer, state, trip, depthScale, rail, attempt, immediateStart: inPlace);
     }
 
     // Leaving the wake radius does not defeat a defender.
@@ -207,7 +212,7 @@ public sealed partial class DelveModule
     }
 
     async Task RunTrip(IModuleContext module, IPlayer modPlayer, State state, DelveJourney trip,
-        DelveMine.DepthScale depthScale, DelveRailRoute rail, Attempt attempt)
+        DelveMine.DepthScale depthScale, DelveRailRoute rail, Attempt attempt, bool immediateStart = false)
     {
         byte level = depthScale.Level;
         var player = PlayerOf(modPlayer);
@@ -234,6 +239,7 @@ public sealed partial class DelveModule
                 .Where(p => p.Entries.Any(e => Monsters.Find(e.Variety.ToString()) is { Supported: true })).ToArray();
         double previous = AreaTime(player);
         bool moving = false;
+        bool departureAnnounced = false;
         double nextLamp = 30;
         double lastLampAt = -1;
         uint previousLamp = 0;
@@ -271,11 +277,17 @@ public sealed partial class DelveModule
                 if (!trip.Started)
                 {
                     if (!trip.TryStart(position)) continue;
-                    await RemoveStartBoundary(modPlayer, state);
+                    await RemoveStartBoundary(modPlayer, state, immediate: false);
                     if (!valid() || player.PlayerLife == 0) return;
+                }
+                if (!departureAnnounced)
+                {
+                    departureAnnounced = true;
                     await modPlayer.Send(InstanceDelve.TripSulphiteCost((uint)trip.Cost),
                         $"0x022d Delve trip sulphite cost: {trip.Cost}");
-                    module.Log($"Delve trip started: player left the {DelveJourney.StartRadius}-cell starting circle");
+                    module.Log(immediateStart
+                        ? "Delve trip started immediately (in-place route)"
+                        : $"Delve trip started: player entered DelveRobotTrigger near {trip.TriggerAt}");
                     if (!ClientHasQuestFlag(player, DelveInProgressFlag))
                         await SetQuestFlags(player, [DelveInProgressFlag]);
                 }

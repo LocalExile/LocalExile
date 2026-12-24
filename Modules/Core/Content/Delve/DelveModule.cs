@@ -997,20 +997,30 @@ public sealed partial class DelveModule : IModule
         var rails = world.AreaHash == InstanceDelve.MineArea ? DelveRailRoute.Load(player.AreaId, PlayerOf(player).Seed) : null;
         state.Rail = rails;
         if (world.AreaHash == InstanceDelve.MineArea && rails is null) { state.RailUnavailable = true; return; }
-        bool savedDestination = world.AreaHash == InstanceDelve.MineArea && PlayerOf(player).Instance.HasState(DestinationFlag(player));
+        bool mine = world.AreaHash == InstanceDelve.MineArea;
+        bool savedDestination = mine && PlayerOf(player).Instance.HasState(DestinationFlag(player));
+        var pending = mine ? Mine(module, player).Pending : null;
+        if (mine && !savedDestination && pending is null
+            && ServerLevels.DelveTerrain(owner.Seed) is { } loadedTerrain
+            && DelveTerrain.CellOrigin(loadedTerrain, MineOf(player).Current) is { } currentOrigin)
+        {
+            var end = rails!.Points[^1];
+            if (end.X >= currentOrigin.X && end.X < currentOrigin.X + 575
+                && end.Y >= currentOrigin.Y && end.Y < currentOrigin.Y + 575)
+                savedDestination = true;
+        }
         var (x, y) = world.AreaHash == Hub ? CrawlerAt : rails!.Points[savedDestination ? ^1 : 0];
         await ResetPresentation(player, state);
-        bool mine = world.AreaHash == InstanceDelve.MineArea;
         float rotation = mine ? new DelveJourney(rails!.Points, 0).Heading(0) : CrawlerRotation;
-        var pending = mine ? Mine(module, player).Pending : null;
         await CreateCrawlerBody(module, player, state, x, y, rotation, robot: mine);
         if (state.Crawler == 0 || !module.Lifetime.IsActive) return;
         if (!mine) await BlockCrawler(module, player, state, x, y, rotation);
+        if (mine && savedDestination) await EnsureDestinationLight(player, state, (x, y));
         // Mine nodes replace the old DelveMapViewer checkpoint pads: DelveNodeNoEncounter at the entrance,
         // DelveNode (with its StateMachine) at the destination; SpawnMineNodes creates them once.
-        // Recreate the waiting boundary only while a route is pending (after Niko's first mine encounter).
+        // Recreate the waiting trigger only while a route is pending (after Niko's first mine encounter).
         if (mine && pending is not null && !savedDestination)
-            await ShowStartBoundary(player, state, rails!.Points[0]);
+            await ShowStartBoundary(player, state, owner.Layout.Near(new DelveJourney(rails!.Points, 0).TriggerAt));
     }
 
     static Task RemoveSceneObject(IPlayer modPlayer, uint id) => RemoveSceneObject(modPlayer, id, null);

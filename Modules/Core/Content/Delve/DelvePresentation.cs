@@ -10,7 +10,7 @@ public sealed partial class DelveModule
 
     static async Task ResetPresentation(IPlayer player, State state)
     {
-        await RemoveStartBoundary(player, state);
+        await RemoveStartBoundary(player, state, immediate: true);
         if (state.DestinationLight != 0)
         {
             uint id = state.DestinationLight;
@@ -28,31 +28,32 @@ public sealed partial class DelveModule
     static async Task ShowStartBoundary(IPlayer player, State state, (int X, int Y) at)
     {
         if (state.StartTrigger != 0 && state.StartTriggerAt == at) return;
-        await RemoveStartBoundary(player, state);
+        await RemoveStartBoundary(player, state, immediate: true);
         uint id = WorldOf(player).NewObjectId();
         state.StartTrigger = id;
         state.StartTriggerAt = at;
         await global::Game.SendWorldCreate(player, id, InstanceEntities.CreateObject(id,
             InstanceEntities.ObjectTypeHash(DelveRobotTriggerObject.MetadataPath), new DelveRobotTriggerObject(at.X, at.Y).Blob()),
-            "0x02bb DelveRobotTrigger: waiting for player to leave the starting circle");
+            $"0x02bb DelveRobotTrigger at {at}: step inside to start the Crawler");
         await global::Game.SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id));
     }
 
-    static async Task RemoveStartBoundary(IPlayer player, State state)
+    static async Task RemoveStartBoundary(IPlayer player, State state, bool immediate = false)
     {
         if (state.StartTrigger == 0) return;
         uint id = state.StartTrigger;
         state.StartTrigger = 0;
         state.StartTriggerAt = null;
         var real = PlayerOf(player);
-        if (!real.Closed && !real.LeavingArea)
+        if (real.Closed || real.LeavingArea) return;
+        if (immediate)
         {
-            await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 3, 2),
-                "0x02bc DelveRobotTrigger state 1->2");
-            await AreaDelay(real, 0.25);
-        }
-        if (!real.Closed && !real.LeavingArea)
             await RemoveSceneObject(player, id);
+            return;
+        }
+        await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, 3, 2),
+            "0x02bc DelveRobotTrigger state 1->2");
+        global::Game.RemoveAfterDelay(real, id, 2.0, $"0x02bd remove DelveRobotTrigger 0x{id:x}");
     }
 
     static async Task EnsureDestinationLight(IPlayer player, State state, (int X, int Y) at)

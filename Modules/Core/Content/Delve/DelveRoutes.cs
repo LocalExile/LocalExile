@@ -34,6 +34,7 @@ public sealed partial class DelveModule
         public string Owner = "";
         public volatile bool Cancelled;
         public bool RouteConfirmed;
+        public (int X, int Y)? StartCell;
         public readonly HashSet<Player> Departures = [];
         public uint Seed => Plan.SceneSeed == 0 ? DelveTerrain.Seed(Plan.From, Plan.To) : Plan.SceneSeed;
     }
@@ -290,7 +291,7 @@ public sealed partial class DelveModule
             PendingIntroAccountKey(modPlayer));
         if (_states.TryGetValue(modPlayer, out var state))
         {
-            if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea) await RemoveStartBoundary(modPlayer, state);
+            if (!PlayerOf(modPlayer).Closed && !PlayerOf(modPlayer).LeavingArea) await RemoveStartBoundary(modPlayer, state, immediate: true);
             state.ResetNeeded = true;
             if (state.Journey is { } journey)
             {
@@ -362,7 +363,7 @@ public sealed partial class DelveModule
         if (!skipTeleportIfNear || DelveRailRoute.Distance(pos, start) > 45)
         {
             Interlocked.Increment(ref player.ActionCount);
-            await global::Game.FadeTeleportPlayer(player, (start.X + 10, start.Y), "Delve scene reset");
+            await global::Game.FadeTeleportPlayer(player, player.Layout.Near((start.X + 10, start.Y)), "Delve scene reset");
         }
         await global::Game.SendWorldRecord(modPlayer, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1));
         if (forceStart) return; // StartTrip removes any parked blockers before the Crawler moves.
@@ -375,7 +376,8 @@ public sealed partial class DelveModule
         var player = PlayerOf(modPlayer);
         lock (attempt.Departures) attempt.Departures.Add(player);
         await ChangeArea(player,
-            new PendingTransfer(InstanceDelve.MineArea, 0, true, AtSpawn: true) { Seed = attempt.Seed, TransitionType = InstanceTransfer.TransitionWaypoint }, "Delve route segment");
+            new PendingTransfer(InstanceDelve.MineArea, 0, true, AtSpawn: attempt.StartCell is null, ArriveAt: attempt.StartCell)
+            { Seed = attempt.Seed, TransitionType = InstanceTransfer.TransitionWaypoint }, "Delve route segment");
         if (!player.LeavingArea) await AbortTrip(module, modPlayer, attempt, "departure refused");
     }
 
