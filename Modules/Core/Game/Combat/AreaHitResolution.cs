@@ -485,7 +485,7 @@ public static partial class Game
             CritParams = CaptureSweepCritical(player, playerStats, skillStats, state.Spell, state.FinalSpellRepeat),
             CritRequiresShock = playerStats.GetValueOrDefault(global::Stat.CannotCritNonShockedEnemies) != 0,
             SweepStun = CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
-                sweepWeaponClass, skillGet),
+                sweepWeaponClass, skillGet, local),
             HitCoreFast = CaptureSweepHitCoreFast(player, playerStats),
             WeaponAttack = weaponAttack,
             ClawAttack = clawAttack,

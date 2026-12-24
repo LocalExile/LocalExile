@@ -321,7 +321,7 @@ public static partial class Game
 
     internal static SweepStun CaptureSweepStun(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int>? own, int effect, bool melee, bool spell, string? weaponClass,
-        Func<uint, int> ownLookup)
+        Func<uint, int> ownLookup, IReadOnlyDictionary<uint, int>? weaponLocal)
     {
         int Get(uint key) => playerStats.GetValueOrDefault(key) + (own?.GetValueOrDefault(key) ?? 0);
         bool tinctureWeapon = !spell && Get(Stat.TinctureApplied) != 0;
@@ -376,7 +376,8 @@ public static partial class Game
             BaseThresholdReduction = Get(Stat.BaseStunThresholdReductionPlusPct),
             TinctureThresholdReduction = Get(Stat.StunThresholdReductionPlusPctWithTincturedWeapons),
             LightningThresholdReduction = lightningReduction,
-            LocalStunReduction = spell ? 0 : MainHandLocalSources(player)?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
+            // The swinging weapon's own "reduced Enemy Stun Threshold": an off-hand swing takes the off hand's.
+            LocalStunReduction = spell ? 0 : weaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
             DoubleDurationChance = Get(Stat.ChanceToDoubleStunDurationPct),
             LifeGainedOnStun = Get(Stat.GainXLifeOnStun),
             AggravateBleedChance = aggravate,

@@ -624,6 +624,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Dual wielding: each attack use swings the hand the client picks from its sequence (main, off, mainâ€¦), with that
   weapon's time, damage, critical chance, accuracy and local mods; a hand the skill's weapon list excludes never
   swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once. Not checked live.
+  The swinging weapon's local stun threshold reduction applies; both-hand hits still use the main hand's.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.
 - Holy Sweep's hammers hit, with the client's draws: Hammerfalls' waves fall where the client draws them and follow
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
