@@ -374,5 +374,3 @@ The client draws the Vaalsmithed Thrown Weapon's spectral weapons itself from th
 the action's skill record carries one spiral's projectile count, and the client mirrors the spiral.
 The server releases the same pairs from the action's contact and does not show its projectiles.
 One hit window on each target for all weapons of a cast is our reading of the skill's override stat.
-
-A monster's action draws no spark: the Spark daemon's server projectiles are the sparks the client shows.

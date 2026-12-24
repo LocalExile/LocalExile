@@ -323,13 +323,14 @@ public static partial class MapStrongboxes
                     * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
+            var aimer = Runner() ?? player;
             // The thrown weapon's action is aimed at the player casting it: the client starts its spiral from that
             // heading, and the server's weapons must start from the same one.
             bool thrown = skill == "ChestVaalThrownWeapon";
-            var thrownAim = thrown ? player.Walk.Position(AreaTime(player)) : at;
+            var thrownAim = thrown ? aimer.Walk.Position(AreaTime(aimer)) : at;
             // A caster on the box's own cell gives no heading: aim some walkable way, so both sides start the same.
             if (thrown && thrownAim == at)
-                thrownAim = SnakingFissureFallback(player, at, SkillArea.Radius(14, GetKey, spell: false));
+                thrownAim = SnakingFissureFallback(aimer, at, SkillArea.Radius(14, GetKey, spell: false));
             shown = await Show(player, daemon, row, at, shared, Runner, thrownAim);
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = AreaTime(player);
@@ -342,7 +343,7 @@ public static partial class MapStrongboxes
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
             // spell appear the moment the box opened (live 2026-11-23). The end comes with the effect, so the client's
             // release animation and the server's hit land together.
-            // The thrown weapons leave at the action's contact, half way through the cast, and their action ends with the
+            // The thrown weapons leave at the action's contact, half way through it, and their action ends with its
             // cast (beside the loop below).
             // Showing the daemon can wait on a send, and its opener may die or leave meanwhile: with nobody left to
             // carry the cast on, it ends now, not after its wind-up.
@@ -486,13 +487,11 @@ public static partial class MapStrongboxes
                     }
                 case "ChestVaalThrownWeapon":
                 {
-                    // The Exquisite Vaal Vessel's thrown weapon daemon (Vaal Spectral Throw). The client's action draws the
-                    // weapons itself once its record carries the projectile count; a
-                    // server ThrownWeapon object has no weapon mesh, so these projectiles are not shown. The client draws two
-                    // mirrored spirals of the record's count: each pair leaves the box at its time in the spiral, the first at
-                    // the action's contact, flies out as far as an unscaled Spectral Throw (the skill's +60% speed does not
-                    // lengthen the drawn flight) and comes back. The hit is the daemon's attack. The weapons of one cast share
-                    // one hit window on each target: Spectral Throw's interval is per attack, not per projectile (poewiki).
+                    // The client's action draws the weapons itself once its record carries the projectile count (a server
+                    // ThrownWeapon object has no mesh): two mirrored spirals, each pair leaving the box at its time, the first at
+                    // the action's contact, flying as far as an unscaled Spectral Throw (the skill's +60% speed does not
+                    // lengthen the drawn flight) and back. The hit is the daemon's attack. The weapons of one cast share one
+                    // hit window on each target: Spectral Throw's interval is per attack, not per projectile (poewiki).
                     if (body is null || catalog.ActionHash(row) is not ushort hash
                         || catalog.Projectile("Metadata/Projectiles/ThrownWeapon") is not { } weapon
                         || Monsters.Find(daemon) is not { } variety) return;
@@ -889,7 +888,7 @@ public static partial class MapStrongboxes
                 // A cast's body, never a monster the instance saves: SavedMonster.Save keeps none with a summoner.
                 if (shared) m.SummonerId = 0;
             });
-        var spawner = player;
+        var (spawner, home) = (player, player.Area);
         uint id = await Spawn(spawner);
         // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
         while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
@@ -904,12 +903,16 @@ public static partial class MapStrongboxes
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
+        catch (OperationCanceledException) // The caller never learns the id, so the body is taken away here.
+        {
+            if (home.Monsters.GetValueOrDefault(id) is { } body) DropDaemon(home, spawner.Instance, id, body, "daemon start cancelled");
+            throw;
+        }
         return id;
     }
 
-    /// <summary>The daemon's thrown weapon record: a monster's action draws no projectile without a count on the record
-    /// (as with mortars, Monsters.cs), so it carries the number of weapons of one
-    /// spiral; the client draws its mirror by itself.</summary>
+    /// <summary>A monster's action draws no projectile without a count on the record (as with mortars, Monsters.cs), so
+    /// the daemon's carries the number of weapons of one spiral; the client draws its mirror by itself.</summary>
     static void AddThrownWeaponCount(Dictionary<uint, int> stats)
     {
         int extras = stats.GetValueOrDefault(Stat.NumberOfAdditionalProjectiles);
