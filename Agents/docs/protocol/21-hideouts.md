@@ -1130,9 +1130,16 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     button they bring back the template's device.
   - `C→S 0x5e` (3 bytes, writer `0x140e27920`, sender `0x140213f10`): u8 mode (0 reclaims all custom decorations, 1 also
     resets saved station placements; refused while any Item Display Case holds a stored item).
-  - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0xffff` = default);
-    persisted in the hideout save and reported by `/save_hideout`. 3.29.3c has no `S→C 0x255` handler because the
-    client starts local track playback in `0x140bb7f57` before sending (re-entry replay is not wired).
+  - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0` or `0xffff` = default);
+    persisted in the hideout save and reported by `/save_hideout`. Selecting a new row in `0x140bb7f10` only updates
+    UI highlight and sends `0x255` (only re-clicking the already-selected `Random` row, `HASH16 0xb027`, calls
+    `0x14102d540` directly). Playback is driven by `World::UpdateMusic` (`0x141658e10`, ticked from `0x141659a87`),
+    which reads primary area stat `map_music_override` (`0x21e5` / `8677`, `Stat.MapMusicOverride`) from `[rdi + 0x120]`,
+    indexes `Music.dat[val]` (`0` = default environment music, `1` = Silence, `2` = Random, `> 2` = track row), and calls
+    `MusicManager::SetMusic` (`0x14102d230`) on change. The server broadcasts `S→C 0x019e` (`AreaStatUpdate`) for
+    `Stat.MapMusicOverride` to everyone in the hideout on `0x255`, on `0x0213` import when `layout.MusicHash` resolves
+    to an available hideout row (or `0` for default), and replays it on `PlayerEntered` when the saved override is
+    non-zero.
   - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component is
     read by `0x141e6bf30` (vtable `0x1435b39c8` slots 17 and 20 thunk to slot 22; `ClientItemDisplayCase`'s
     `0x1400ecff0` is the empty one): `u8 flags`, bit0 an unframed `Item` payload follows (reader `0x1421f2d00`), bit1 a
