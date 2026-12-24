@@ -4,7 +4,8 @@ using GameServer.Core.World;
 // The rare monster mod Soul Eater (MonsterModSoulEater, buff template MonsterArchnemesisSoulEater). The carrier eats a
 // soul when a hostile monster dies within the template's aura, each soul giving the mod's own grant_*_to_aura_owner_on_death
 // stats (souls cap at 45 and are lost as on every non-player: SoulEaterState), and while it is engaged its daemon
-// (GrantedEffects SSMArchnemesisSoulEaterPhantasm) brings one Shackled Phantasm each cooldown.
+// (GrantedEffects SSMArchnemesisSoulEaterPhantasm) brings one Shackled Phantasm each cooldown, up to the server's
+// MaxSummoned alive per carrier (the tables give the skill no limit).
 public static partial class Game
 {
     const string MonsterSoulEaterMod = "MonsterModSoulEater";
@@ -34,8 +35,8 @@ public static partial class Game
         m.Hostile && m.Mods.Mods.Count != 0 && HasMod(m.Mods, mod);
 
     // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
-    // that skip both: a summon ending, an explosive insect, a volatile core. Each death gives its soul once, and a dead
-    // carrier leaves the area's list.
+    // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. Each death gives
+    // its soul once, and a dead carrier leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
         if (!dead.Hostile || !SoulEaterCarriers.TryGetValue(area, out var carriers) || carriers.Count == 0) return;
@@ -135,12 +136,27 @@ public static partial class Game
             if (!Current()) continue;
             var at = parent.Walk.Position(AreaTime(player));
             await SpawnMonster(player, variety, parent.Level, MonsterRarity.Normal, at.X, at.Y, alone: true, unrisen: false,
-                ownedAdmission: Current,
+                ownedAdmission: () => Current() && SoulEaterPhantasmRoomLocked(area, parentId, summon),
                 owned: (_, phantasm) =>
                 {
                     RegisterMonsterSummonLocked(phantasm, parentId, parent, summon);
                     phantasm.Aggro = true;
                 });
         }
+    }
+
+    // As SummonReadyLocked for a skill with no limit of its own: fewer than MaxSummoned of this carrier's alive.
+    static bool SoulEaterPhantasmRoomLocked(GameArea area, uint parentId, SkillCatalog.MonsterSummonInfo summon)
+    {
+        area.SyncLivingMonsters();
+        var summons = area.LivingSummons;
+        int count = 0;
+        for (int i = 0; i < summons.Count; i++)
+        {
+            var s = summons[i].Monster;
+            if (s.SummonerId == parentId && !s.Dead && s.Life > 0 && IsSummonedVariety(s, summon) && ++count >= MaxSummoned)
+                return false;
+        }
+        return true;
     }
 }

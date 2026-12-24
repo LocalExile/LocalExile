@@ -433,6 +433,7 @@ static partial class KitavaActTen
                 foreach (uint ally in new[] { sinId, innocenceId }) await Basic(c, ally, 5775, now, 16.8, id);
                 CampaignBossHelpers.SetInvulnerable(c, id, body, false, BossForms.CannotBeDamagedBuff);
                 body.Life = 0; body.Dead = true; body.ActionGeneration++;
+                using (ProjectileMutation(c, advance: false)) MonsterSoulEaterDeathLocked(c.Area, id, body, AreaTime(c));
                 if (heart is not null)
                 {
                     if (heartId != 0) CampaignBossHelpers.SetInvulnerable(c, heartId, heart, false, BossForms.CannotBeDamagedBuff);
