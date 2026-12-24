@@ -14,7 +14,9 @@ effect. They fire the held weapon's projectile: Projectiles.dat has skill art by
 Barrage uses one accepted attack with per-arrow admission. Galvanic Arrow and Ensnaring Arrow use their own projectile
 recipes. Snipe still needs its dedicated stages. Vaal Power Siphon and Vaal Lightning Arrow keep their all-target and
 redirecting volleys through traps, mines and ballista totems (`VaalPowerSiphon.cs`). A totem releases the paid volley
-of these two once; other Vaal projectile skills on a totem still repeat their plain shot. A device's Vaal Power Siphon
+of these two once; other Vaal projectile skills on a totem still repeat their plain shot.
+A totem that dies, expires or is replaced mid-volley drops its remaining Vaal Lightning Arrow arrows.
+A device's Vaal Power Siphon
 projectile stays in the world until its glide ends even after an enemy contact, fork or split: the client draws the
 beam as the moving object's trail, and near contacts happen before the object is written.
 
