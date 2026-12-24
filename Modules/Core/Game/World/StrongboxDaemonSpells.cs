@@ -34,8 +34,8 @@ using static Program;
 /// marker for 3 casts before each blast and hits the players in the stage radius with fire damage scaled by the stack.</item>
 /// <item>ChestVaalThrownWeapon (Exquisite Vaal Vessel, Vaalsmithed daemon): Vaal Spectral Throw's two mirrored spirals
 /// of spectral weapons (<c>base_number_of_projectiles_in_spiral_nova</c> + <c>number_of_additional_projectiles</c> in
-/// each) from the box, centred on the opener, as the daemon's projectiles: they pierce and return to the box, and one
-/// cast hits a target at most once every <c>spectral_throw_forget_hit_list_time_override</c>.</item>
+/// each) from the box, centred on the player casting it, as the daemon's projectiles: they pierce and return to the box,
+/// and one cast hits a target at most once every <c>spectral_throw_forget_hit_list_time_override</c>.</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
@@ -323,11 +323,11 @@ public static partial class MapStrongboxes
                     * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             var random = new Random(seed);
             var at = (box.X, box.Y);
-            // The thrown weapon's action is aimed at the opener: the client starts its spiral from that heading, and the
-            // server's weapons must start from the same one.
+            // The thrown weapon's action is aimed at the player casting it: the client starts its spiral from that
+            // heading, and the server's weapons must start from the same one.
             bool thrown = skill == "ChestVaalThrownWeapon";
             var thrownAim = thrown ? player.Walk.Position(AreaTime(player)) : at;
-            // An opener on the box's own cell gives no heading: aim some walkable way, so both sides start the same.
+            // A caster on the box's own cell gives no heading: aim some walkable way, so both sides start the same.
             if (thrown && thrownAim == at)
                 thrownAim = SnakingFissureFallback(player, at, SkillArea.Radius(14, GetKey, spell: false));
             shown = await Show(player, daemon, row, at, shared, Runner, thrownAim);
