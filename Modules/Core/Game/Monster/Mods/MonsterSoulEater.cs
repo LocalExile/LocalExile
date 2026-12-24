@@ -28,7 +28,7 @@ public static partial class Game
     static readonly RuleTable<SpawnedMonster, MonsterSoulEaterState> MonsterSoulEaters = new();
     static readonly RuleTable<SpawnedMonster, object> SoulsGiven = new();
     static readonly RuleTable<GameArea, List<SoulEaterSummon>> SoulEaterSummons = new();
-    // The carriers the area's step has seen: a death in an area without one costs this lookup alone.
+    // The carriers the area's step has seen: a death in an area without one only marks the body as counted.
     static readonly RuleTable<GameArea, List<(uint Id, SpawnedMonster Monster)>> SoulEaterCarriers = new();
 
     // A carrier turned ally for a time keeps its step, so the souls it holds are still lost.
@@ -41,10 +41,15 @@ public static partial class Game
 
     // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
     // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. Each death gives
-    // its soul once, and a dead carrier leaves the area's list.
+    // its soul once, also when a second path reports it after a carrier has come, and a dead carrier leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
-        if (!dead.Hostile || !SoulEaterCarriers.TryGetValue(area, out var carriers) || carriers.Count == 0) return;
+        if (!dead.Hostile) return;
+        if (!SoulEaterCarriers.TryGetValue(area, out var carriers) || carriers.Count == 0)
+        {
+            SoulsGiven.GetValue(dead, static body => body);
+            return;
+        }
         if (MonsterSoulEaters.TryGetValue(dead, out var own))
         {
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
@@ -119,12 +124,25 @@ public static partial class Game
                 area.Buffs.Set(id, new(MinionSoulEaterBuffRow, id, Stacks: (ushort)stacks));
             }
         }
-        // The client applies no size modifier of its own. Said again while souls are held: others write the size without
-        // them (Union of Souls, a shrine aura, a Tormented Spirit), and an unchanged value sends nothing.
-        area.Stats.Set(id, Stat.ActorScalePlusPct, ActorScale.Derive(m.Effects.ActorScalePct,
-            granted[Stat.CappedActorScalePlusPct] + scale, m.Effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad],
-            limit: m.Effects[Stat.ActorScalePlusPctLimit]));
+        // The client applies no size modifier of its own. Said again while souls are held: Union of Souls and a shrine aura
+        // write the size without them through the area's stats. An unchanged value sends nothing.
+        area.Stats.Set(id, Stat.ActorScalePlusPct, MonsterSoulSize(m, stacks));
     }
+
+    static int MonsterSoulSize(SpawnedMonster m, int stacks)
+    {
+        var granted = m.Mods.Effects;
+        return ActorScale.Derive(m.Effects.ActorScalePct,
+            granted[Stat.CappedActorScalePlusPct] + stacks * granted[Stat.GrantActorScalePlusPctToAuraOwnerOnDeath],
+            m.Effects[Stat.MetamorphosisBossActorScalePlusPctPermyriad], limit: m.Effects[Stat.ActorScalePlusPctLimit]);
+    }
+
+    // The size of a monster with the mod, for a writer that sends its own stats record (MapTorment.Show): a size in such
+    // a record is not seen by the area's stats, which would then take the client to hold the size it last published.
+    internal static int? MonsterSoulEaterSize(SpawnedMonster m) =>
+        Items?.Mods.ById(MonsterSoulEaterMod) is { } mod && IsMonsterSoulEater(m, mod.Hash)
+            ? MonsterSoulSize(m, MonsterSoulEaters.TryGetValue(m, out var state) ? Math.Max(0, state.Stacks) : 0)
+            : null;
 
     // The runner brings the phantasms the step asked for; they are the carrier's minions and die with it.
     public static async Task TickMonsterSoulEaterPhantasms(Player player)
