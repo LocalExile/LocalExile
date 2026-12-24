@@ -139,7 +139,7 @@ public static class ClusterJewelStats
             string stat = names[row];
             if (!stat.StartsWith(NotablePrefix, StringComparison.Ordinal)) continue;
             uint statId = (uint)row + 1;
-            if (result.ContainsKey(statId)) continue;
+            if (result.ContainsKey(statId) || keystones.ContainsKey(statId) || specials.ContainsKey(statId)) continue;
             string suffix = stat[NotablePrefix.Length..] switch
             {
                 "arcane_focus" => "arcane_adept",
@@ -353,7 +353,7 @@ public static class ClusterJewelStats
     /// <summary>The jewel's notables in the client's placement order: ascending Stats.dat row of their notable stat
     /// (Path of Building's notableSortOrder). The layout's notable positions take them in this order.</summary>
     public static List<uint> Notables(Item jewel) =>
-        [.. Entries(jewel).Select(e => e.Stat).Where(IsNotableStat).Order()];
+        [.. Entries(jewel).Where(e => e.Value != 0 && IsNotableStat(e.Stat)).Select(e => e.Stat).Order()];
 
     /// <summary>The jewel's keystones in ascending Stats.dat row order.</summary>
     public static List<uint> KeystoneStats(Item jewel) =>
@@ -377,7 +377,12 @@ public static class ClusterJewelStats
     static PassiveTree.Node? NotableNode(Item jewel, int order)
     {
         var notables = Notables(jewel);
-        return order < notables.Count && Volatile.Read(ref SpecialSkillsSnapshot).NotableIds.TryGetValue(notables[order], out string? id)
+        if (order >= notables.Count) return null;
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        uint stat = notables[order];
+        if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry))
+            return entry.IsKeystone ? null : Program.Passives.FindById(entry.Id);
+        return snapshot.NotableIds.TryGetValue(stat, out string? id)
             ? Program.Passives.FindById(id) : null;
     }
 

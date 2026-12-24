@@ -32,34 +32,31 @@ public static class AtlasClusterPassives
     static readonly IDisposable NoOpDisposable = new AlsoGrantRegistration(() => { });
 
     /// <summary>Opt-in Atlas cluster marker stat ID (0 = disabled, matching client-extender
-    /// <c>SetAtlasClusterMarkerStatId</c>). Layered by <c>(Rank, Sequence)</c>; configure via
-    /// <see cref="SetMarkerStatId"/>.</summary>
-    public static uint MarkerStatId => ActiveMarkerStatId(league: null);
+    /// <c>SetAtlasClusterMarkerStatId</c>). Global only (ModuleRank/ModRank), layered by <c>(Rank, Sequence)</c>;
+    /// configure via <see cref="SetMarkerStatId"/>.</summary>
+    public static uint MarkerStatId
+    {
+        get
+        {
+            var snapshot = Volatile.Read(ref MarkerStatSnapshot);
+            return snapshot.Length > 0 ? snapshot[^1].StatId : 0;
+        }
+    }
 
     internal static long MarkerStatRevision => Volatile.Read(ref _markerStatRevision);
 
-    static uint ActiveMarkerStatId(LeagueRuntime? league)
-    {
-        var snapshot = Volatile.Read(ref MarkerStatSnapshot);
-        for (int i = snapshot.Length - 1; i >= 0; i--)
-        {
-            var entry = snapshot[i];
-            bool applies = league is not null
-                ? GameEventOwners.AppliesTo(entry.Owner, entry.Rank, league)
-                : entry.Rank is GameEventOwners.ModuleRank or GameEventOwners.ModRank;
-            if (applies) return entry.StatId;
-        }
-        return 0;
-    }
-
     /// <summary>Registers an opt-in Atlas cluster marker stat ID owned by <paramref name="owner"/> so
     /// <see cref="GameEventOwners.Release"/> cleans it up on unload/reload; disposing the returned handle removes only
-    /// that registration. Passing <c>0</c> returns a shared no-op handle.</summary>
+    /// that registration. Only global (<see cref="GameEventOwners.ModuleRank"/> / <see cref="GameEventOwners.ModRank"/>)
+    /// owners are supported, matching client-wide <c>LECE#106</c> marker semantics. Passing <c>0</c> returns a shared
+    /// no-op handle.</summary>
     public static IDisposable SetMarkerStatId(string owner, uint statId)
     {
         ArgumentException.ThrowIfNullOrEmpty(owner);
-        if (statId == 0) return NoOpDisposable;
         int rank = ModHost.RankOf(owner) ?? GameEventOwners.ModuleRank;
+        if (rank is not (GameEventOwners.ModuleRank or GameEventOwners.ModRank))
+            throw new ArgumentException($"Atlas cluster marker stat owner '{owner}' has unsupported rank {rank}; only global ModuleRank ({GameEventOwners.ModuleRank}) and ModRank ({GameEventOwners.ModRank}) owners are supported.", nameof(owner));
+        if (statId == 0) return NoOpDisposable;
         long token = Interlocked.Increment(ref _nextMarkerStatToken);
         long sequence = Interlocked.Increment(ref _nextMarkerStatSequence);
         var added = new MarkerStatEntry(owner, rank, statId, token, sequence);
@@ -106,10 +103,10 @@ public static class AtlasClusterPassives
     /// <summary>Whether <paramref name="theme"/> classifies <paramref name="jewel"/> as an Atlas cluster jewel, via
     /// the theme itself (<c>SkillType == 1 || Id.StartsWith("atlas_")</c>) or the opt-in
     /// <see cref="MarkerStatId"/>.</summary>
-    internal static bool IsAtlasTheme(ClusterJewels.Theme? theme, Item jewel, ItemCatalog? itemCatalog = null, LeagueRuntime? league = null)
+    internal static bool IsAtlasTheme(ClusterJewels.Theme? theme, Item jewel, ItemCatalog? itemCatalog = null)
     {
         if (theme is { IsAtlas: true }) return true;
-        uint marker = ActiveMarkerStatId(league);
+        uint marker = MarkerStatId;
         if (marker == 0) return false;
         var mods = (itemCatalog ?? Program.Items).Mods;
         foreach (var mod in jewel.Mods)
