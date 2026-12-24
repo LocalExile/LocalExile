@@ -616,7 +616,8 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::DaressoKaomEncounters.AtlasColosseum, global::DaressoKaomEncounters.TickColosseum));
         module.Lifetime.Own(global::DaressoKaomEncounters.CleanupOnUnload());
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DaressoKaomEncounters.Leaving(player));
-        GameEvents.AreaTick.Add(id, GameEvents.InArea(global::AncientSculptorStatues.Area, global::AncientSculptorStatues.Tick));
+        foreach (string sculptorArea in global::AncientSculptorStatues.Areas)
+            GameEvents.AreaTick.Add(id, GameEvents.InArea(sculptorArea, global::AncientSculptorStatues.Tick));
         foreach (string earlyArea in global::EarlyActBossPolish.Areas)
             GameEvents.AreaTick.Add(id, GameEvents.InArea(earlyArea, global::EarlyActBossPolish.Tick));
         GameEvents.MonsterKilled.Add(id, global::EarlyActBossPolish.OnMonsterKilled);
