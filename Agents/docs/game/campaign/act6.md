@@ -112,7 +112,7 @@ Not created by any room data: `Metadata/NPC/Act6/NessaBrineKing`, `SinTukohama`,
 | Beacon statue | `BlackCrest_BeaconInteract` (InteractionAction, Transitionable 3 states; "Beacon") | tile record `beacon_stairs_v01_01_BeaconStatue_Scaled` | implemented | 2 on lever; interact with the flag → `a6q1-DeliveredFlag`, 3 |
 | The Black Crest (beacon) | `BlackCrest_Beacon` (Transitionable) | `lighthouse.arm` (479, 867) | implemented | transition on `DeliveredFlag` |
 | Weylam (beacon) | `WeylamBeacon` (NPC, Transitionable: hidden/untargetable until transitioned) | `lighthouse.arm` (421, 890) | implemented | transitioned when `a6q1-DeliveredFlag`; NPCTalk 1005/1006 transport |
-| Weylam (landing) | `WeylamReef1` (NPC) | `Act6/Area15/Rooms/entrance_1.arm` (106, 164) | not created | create (gossip only) |
+| Weylam (landing) | `WeylamReef1` (NPC) | `Act6/Area15/Rooms/entrance_1.arm` (106, 164) | implemented | room NPC (`On.Npc`), gossip only |
 | Weylam (throne) | `WeylamReef2` (NPC, Transitionable states 1/2) | `boss_1.arm` (305, 210) | implemented | state 2 when the instance flag `BrineKingSlain` is set; NPCTalk 1010 transport |
 | The Black Crest (reef) | `BlackCrest_Reef` (Transitionable) | `boss_1.arm` (380, 254) | implemented | transition on `BrineKingSlain` |
 | Brine King | MV 5493 `Metadata/Monsters/BrineKing/BrineKing` | WorldAreas Bosses, `boss_1.arm` mapboss (211, 278) | placed (spawnable, boss bar) if the room is fitted | kill trigger → `a6q1-KilledBoss`; `a6q1-SeenBoss` on sight |
