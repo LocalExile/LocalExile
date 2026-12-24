@@ -657,7 +657,7 @@ public static partial class Game
         Action<SpawnedMonster, double>? beforeAdvance = null, Func<SpawnedMonster, double, double>? chaosFactor = null)
     {
         if (activeSet.Count == 0) return;
-        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
+        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool HasSource)>();
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
@@ -717,12 +717,12 @@ public static partial class Game
                 }
                 if (!set.Burning) EndDotBuffLocked(player, id, set);
                 if (set.Idle) (done ??= []).Add(id);
+                var spreadOwner = set.TakeDamageSpreadOwner();
                 if (damage == 0) continue;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaosDamage, AreaTime(player));
                 bool stageStarts = false;
-                var spreadOwner = set.DamageSpreadOwner;
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
@@ -742,14 +742,14 @@ public static partial class Game
                     (done ??= []).Add(id);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now);
-                hits.Add((id, m, m.Life, damage, owner is null));
+                hits.Add((id, m, m.Life, damage, spreadOwner is not null));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);
             if (proliferatedIgnites is not null)
                 foreach (uint id in proliferatedIgnites) player.Area.ActiveIgniteMonsters.Add(id);
         }
-        foreach (var (id, m, life, damage, unowned) in hits)
+        foreach (var (id, m, life, damage, hasSource) in hits)
         {
             if (life == 0)
             {
@@ -762,11 +762,7 @@ public static partial class Game
                     $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
             else
                 Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
-            if (life == 0)
-            {
-                if (unowned) await MonsterKilled(player, id, m, byMinion: true);
-                else await DotKilled(player, id, m);
-            }
+            if (life == 0) await DispatchDotKill(player, id, m, hasSource);
         }
     }
 }

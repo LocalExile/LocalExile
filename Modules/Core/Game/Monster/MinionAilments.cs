@@ -216,7 +216,8 @@ public static partial class Game
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
         if (target.Ignites.TryApply(ignite, critical, now,
-            AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
+            AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player),
+            damageTakenPct: 0, out _, spreadOwner: player))
         {
             if (target.Hostile && WatchesItemEvent(minion, GearCondition.IgnitedEnemy))
                 MinionItemEvents.GetOrCreateValue(minion).Record(StatConditions.IgnitedEnemy, now);

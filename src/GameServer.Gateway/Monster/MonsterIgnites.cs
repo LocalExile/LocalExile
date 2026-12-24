@@ -356,14 +356,14 @@ public sealed class MonsterIgnites
                 double dps = Effective(ignite);
                 if (dps <= strongest) continue;
                 strongest = dps;
-                spreadOwner = ignite.Proliferated || ignite.Spread == 0 ? ignite.SpreadOwner : null;
+                spreadOwner = ignite.SpreadOwner;
             }
             return strongest;
         }
         double total = 0;
         foreach (var ignite in live.OrderByDescending(Effective).Take(limit))
         {
-            if (total == 0 && (ignite.Proliferated || ignite.Spread == 0)) spreadOwner = ignite.SpreadOwner;
+            if (total == 0) spreadOwner = ignite.SpreadOwner;
             total += Effective(ignite);
         }
         return total;
@@ -393,7 +393,7 @@ public sealed class MonsterIgnites
                 if (dps <= strongest) continue;
                 strongest = dps;
                 strongestChaos = ignite.TakenAsChaos;
-                spreadOwner = ignite.Proliferated || ignite.Spread == 0 ? ignite.SpreadOwner : null;
+                spreadOwner = ignite.SpreadOwner;
             }
             if (strongestChaos) chaosRate = strongest;
             else nonChaosRate = strongest;
@@ -403,7 +403,7 @@ public sealed class MonsterIgnites
         foreach (var ignite in live.OrderByDescending(Mitigated).Take(limit))
         {
             double dps = Mitigated(ignite);
-            if (first && dps > 0 && (ignite.Proliferated || ignite.Spread == 0))
+            if (first && dps > 0)
             {
                 spreadOwner = ignite.SpreadOwner;
                 first = false;
@@ -433,6 +433,14 @@ public sealed class MonsterIgnites
     public DegenLootSource? DamageLoot { get; private set; }
     public double DamageLootAt { get; private set; }
     public Player? DamageSpreadOwner { get; private set; }
+
+    /// <summary>Consume the committed tick's source, so an expired ignite does not retain its player.</summary>
+    public Player? TakeDamageSpreadOwner()
+    {
+        var owner = DamageSpreadOwner;
+        DamageSpreadOwner = null;
+        return owner;
+    }
 
     public DegenLootSource? EarliestLootAt(double now)
     {
@@ -595,7 +603,11 @@ public sealed class MonsterIgnites
 
     /// <summary>Runs out the active ignites without dealing damage (a broken-out Legion shell): no expiry damage
     /// while the monster is out of target selection.</summary>
-    public void ExpireWithoutDamage(double until) => Advance(until, 0);
+    public void ExpireWithoutDamage(double until)
+    {
+        Advance(until, 0);
+        DamageSpreadOwner = null;
+    }
 
     /// <summary>When the last of its ignites ends.</summary>
     public double Until
@@ -725,8 +737,10 @@ public sealed class MonsterIgnites
         perSecond = min + (Math.Max(min, max) - min) * random.NextDouble();
         if (settings.DoubleDamageChance > 0 && RandomRolls.Chance(settings.DoubleDamageChance, 100, random))
             perSecond *= 2;
+        // The area tick can run on a different party member. The original ignite and its copies
+        // both need the source player when the winning damage is credited.
         bool added = Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, settings.Spread > 0 ? spreadOwner : null, malediction);
+            settings.Stacks, settings.Loot, spreadOwner, malediction);
         if (added && settings.TakenAsChaos) SetLastTakenAsChaos();
         if (added && settings.PreventsWitherExpiry) SetLastPreventsWitherExpiry();
         return added;
@@ -910,10 +924,17 @@ public sealed class MonsterIgnites
             if (totalRate > 0 && seconds > 0)
             {
                 lastDamageAt = cuts[k];
+                // Credit the interval that reaches lethal whole damage. Fire and chaos carry
+                // separate fractions from the previous tick, unlike the continuous loot clock.
+                double fire = pending - pendingChaos + Math.Floor(nonChaosAcc);
+                double chaos = pendingChaos + Math.Floor(chaosAcc);
+                double shield = Math.Floor(Math.Max(0, shieldToKill));
+                double lifeDamage = chaosBypassesShield ? chaos + Math.Max(0, fire - shield)
+                    : Math.Max(0, fire + chaos - shield);
+                if (lifeDamage < lifeToKill) DamageSpreadOwner = spreadOwner;
                 if (lifeLeft > 0)
                 {
                     DamageLoot = EarliestLootAt(mid);
-                    DamageSpreadOwner = spreadOwner;
                     double timeToKill;
                     if (!double.IsFinite(lifeLeft))
                         timeToKill = seconds;

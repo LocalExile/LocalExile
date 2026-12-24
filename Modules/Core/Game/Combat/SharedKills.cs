@@ -201,14 +201,23 @@ public static partial class Game
         life == 0 && !(m.Variety is { } variety && Monsters.DegenDeathClipDiffers(variety.Id))
             ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal;
 
-    // An ignite, bleed or poison killed the monster on the runner's tick: the kill is the one's whose hit landed last,
-    // on their own connection (their client gets the corpse, their kill effects and rewards; the others their shares).
-    public static async Task DotKilled(Player player, uint id,
-        SpawnedMonster m)
+    // Run the kill on its owner's connection. Other players receive their usual shares.
+    public static Task DotKilled(Player player, uint id, SpawnedMonster m) =>
+        DispatchDotKill(player, id, m, hasSource: false);
+
+    static async Task DispatchDotKill(Player player, uint id, SpawnedMonster m, bool hasSource)
     {
         if (OtherDotKillOwner(player, m) is { } by)
         {
             by.KillShares.Enqueue(_ => MonsterKilled(by, id, m, byHit: false));
+            return;
+        }
+        // The source can leave while the runner sends death records. An explicitly sourced
+        // ignite must not fall back to giving personal kill effects to the runner.
+        if (hasSource && !ReferenceEquals(m.LastHitBy, player))
+        {
+            m.LastHitBy = null;
+            await MonsterKilled(player, id, m, byMinion: true);
             return;
         }
         await MonsterKilled(player, id, m, byHit: false);
