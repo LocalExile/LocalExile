@@ -267,6 +267,8 @@ public static partial class MonsterSkills
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
+        // The Perandus variant is the same ActiveSkill (tempest_shield); its family name does not say so.
+        if (effect == Game.PerandusTempestShield) row = AuraCatalog.BuffRow("TempestShield");
         if (effect is MercenaryArcticArmour or HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {

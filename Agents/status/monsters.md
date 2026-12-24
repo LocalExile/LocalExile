@@ -698,6 +698,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Asphyxia and the Avatar of the Tempest gain a Power charge per quarter of life lost and cast faster (headless).
 
 - Benevolent rares give allies within 50 five seconds of damage immunity every six seconds (not seen on the client).
+- A Marketplace statue or Perandus guard under Tempest Shield hits back with lightning when it blocks (headless only).
 
 ## Not working yet
 

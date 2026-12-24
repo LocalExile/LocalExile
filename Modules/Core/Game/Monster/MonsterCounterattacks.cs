@@ -5,6 +5,9 @@ public static partial class Game
 {
     internal const int LightningReprisal = 2370;
     internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574, MercenaryTempestShield = 1572;
+    internal const int PerandusTempestShield = 1575, MonsterTempestShield = 1576;
+    // Every monster-side Tempest Shield lashes back on a block; only one can stand on a monster.
+    static readonly int[] MonsterTempestShields = [MercenaryTempestShield, GrennTempestShield, MonsterTempestShield, PerandusTempestShield];
     internal const ushort ColdThornsBuffRow = 379;
 
     static bool MonsterBlocksPlayerHit(Player player, SpawnedMonster monster, Random random, bool spell, double now,
@@ -18,13 +21,10 @@ public static partial class Game
 
     static void QueueMonsterTempestShieldLocked(Player player, SpawnedMonster monster, double now)
     {
-        int effect = MercenaryTempestShield;
-        var buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
-        if (buff is null)
-        {
-            effect = GrennTempestShield;
-            buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
-        }
+        int effect = 0;
+        IReadOnlyDictionary<uint, int>? buff = null;
+        foreach (int candidate in MonsterTempestShields)
+            if ((buff = MonsterSkills.ActiveSkillBuff(monster, effect = candidate, now)) is not null) break;
         if (buff is null) return;
         int maximum = buff.GetValueOrDefault(Stat.SpellMaximumBaseLightningDamage);
         if (maximum <= 0) return;
