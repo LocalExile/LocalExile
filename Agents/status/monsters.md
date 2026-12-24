@@ -257,6 +257,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   leech in `MonsterSkills.cs`).
 - Species Vulnerability and Enfeeble on hit apply at the mod level; their Flammability on hit does nothing yet.
 - Rare monsters can roll of Fleeing (flight behind Frost Walls), but not on essence, Legion, mine or Abyss ones.
+- Rares roll of Fleeing, but not essence, Legion, mine or Abyss ones ([14](../docs/protocol/14-monster-packs.md)).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).

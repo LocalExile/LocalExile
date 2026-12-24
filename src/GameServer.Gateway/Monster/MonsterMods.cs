@@ -1296,7 +1296,9 @@ public sealed class MonsterModCatalog
         int cap = Math.Min(count, Math.Max(1, maxPrefix + maxSuffix));
         int prefixCap = Math.Max(maxPrefix, cap);
         int suffixCap = Math.Max(maxSuffix, cap);
-        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone: false, level, RollUnsupported);
+        // The carriers here are on the players' side, where of Fleeing's flight never starts.
+        var pool = Array.FindAll(CachedPool(tables, variety, MonsterRarity.Rare, alone: false, level, RollUnsupported),
+            c => c.Mod.Id != "MonsterModFleeing");
         var chosen = new List<ModCatalog.Mod>(cap);
         DrawAffixesCore(chosen, pool, prefixCap, suffixCap, cap, rng, existing: null);
         return RollSortedExplicit(chosen, rng);

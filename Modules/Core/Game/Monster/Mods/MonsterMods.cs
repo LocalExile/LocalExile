@@ -213,6 +213,8 @@ public static partial class Game
             AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp", "MonsterModTreantHorde" },
         };
         MonsterModRolls.WarmUp();
+        LegionVarietyRows = GameServer.Core.ClientTables.TableOrEmpty("LegionMonsterVarieties")
+            .Select(r => r.Int("MonsterVarietiesKey")).ToHashSet();
         LoadMonsterChargesData();
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();
@@ -309,11 +311,14 @@ public static partial class Game
         }
     }
 
-    /// <summary>The tag an area or encounter adds to its monsters' spawn tags: every monster of the Azurite Mine is a
-    /// delve_monster, every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by
-    /// its caller.</summary>
+    static HashSet<int> LegionVarietyRows = [];
+
+    /// <summary>The tag an area or encounter adds to its monsters' spawn tags: a LegionMonsterVarieties monster is a
+    /// legion_monster (the Faridun soldiers' rows lack the tag), every monster of the Azurite Mine a delve_monster, every
+    /// Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by its caller.</summary>
     internal static string? MonsterSpawnTag(Player player, MonsterCatalog.Variety variety) =>
-        player.Layout.Id == "Delve_Main" ? "delve_monster"
+        LegionVarietyRows.Contains(variety.Row) ? "legion_monster"
+        : player.Layout.Id == "Delve_Main" ? "delve_monster"
         : variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyss", StringComparison.Ordinal) ? "abyss_monster"
         : null;
 

@@ -785,12 +785,24 @@ public static partial class Game
     static void PlanTricksterFlee(in MonsterPlanStep step)
     {
         var (player, id, m, plan, cadence, now, at, target) = step;
-        if (!m.Hostile || !m.Aggro) return;
         var mods = m.Mods.Mods;
         int index = 0;
         while (index < mods.Count && mods[index].Hash != TricksterModHash) index++;
         if (index == mods.Count) return;
         var cycle = TricksterCycles.GetValue(m, _ => new());
+        void EndFlight()
+        {
+            cycle.FleeUntil = 0;
+            m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
+            m.FleeTo = null;
+            MonsterBrains.SetFleeing(m, false, now);
+        }
+        if (!m.Hostile || !m.Aggro)
+        {
+            // A converted monster drops the flight's stats at once, one that lost its target when the flight's time is up.
+            if (cycle.FleeUntil > 0 && (!m.Hostile || now >= cycle.FleeUntil)) EndFlight();
+            return;
+        }
         bool FleeFromPlayer()
         {
             int size = Math.Max(0, LivingCollision.Size(m));
@@ -809,10 +821,7 @@ public static partial class Game
         if (cycle.FleeUntil <= 0) return;
         if (now >= cycle.FleeUntil)
         {
-            cycle.FleeUntil = 0;
-            m.RemoveTemporaryStats(MapStatMonsters.TricksterSource);
-            m.FleeTo = null;
-            MonsterBrains.SetFleeing(m, false, now);
+            EndFlight();
             return;
         }
         if (now >= cycle.NextWall)
