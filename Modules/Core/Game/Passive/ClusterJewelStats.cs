@@ -192,11 +192,14 @@ public static class ClusterJewelStats
     }
 
     // The item's local stat and the PassiveSkills ID sometimes use different names.
-    public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree = null)
+    public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree = null) =>
+        Keystone(jewel, tree, itemCatalog: null);
+
+    public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree, ItemCatalog? itemCatalog)
     {
         var resolved = tree ?? Program.Passives;
         var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
-        foreach (var (stat, value) in Entries(jewel))
+        foreach (var (stat, value) in Entries(jewel, itemCatalog))
         {
             if (value == 0) continue;
             if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry))
@@ -357,8 +360,12 @@ public static class ClusterJewelStats
 
     /// <summary>The jewel's notables in the client's placement order: ascending Stats.dat row of their notable stat
     /// (Path of Building's notableSortOrder). The layout's notable positions take them in this order.</summary>
-    public static List<uint> Notables(Item jewel) =>
-        [.. Entries(jewel).Where(e => e.Value != 0 && IsNotableStat(e.Stat)).Select(e => e.Stat).Order()];
+    public static List<uint> Notables(Item jewel) => Notables(jewel, itemCatalog: null);
+
+    /// <summary>The jewel's notables in ascending Stats.dat row order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<uint> Notables(Item jewel, ItemCatalog? itemCatalog) =>
+        [.. Entries(jewel, itemCatalog).Where(e => e.Value != 0 && IsNotableStat(e.Stat)).Select(e => e.Stat).Order()];
 
     /// <summary>The jewel's keystones in ascending Stats.dat row order.</summary>
     public static List<uint> KeystoneStats(Item jewel) => KeystoneStats(jewel, itemCatalog: null);

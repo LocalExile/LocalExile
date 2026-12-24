@@ -421,7 +421,7 @@ public static class AtlasClusterPassives
             {
                 if (layout.NotableOrders.TryGetValue(offset, out int notableOrder))
                 {
-                    var notables = ClusterJewelStats.Notables(active.Jewel);
+                    var notables = ClusterJewelStats.Notables(active.Jewel, items);
                     if (notableOrder < notables.Count && ClusterJewelStats.SpecialSkillId(notables[notableOrder]) is { } notableId
                         && catalog?.FindById(notableId) is { } notableNode)
                         return notableNode with { GraphId = nodeId, IsNotable = true };
@@ -431,7 +431,7 @@ public static class AtlasClusterPassives
             }
             if (kind == ClusterJewelLayout.Kind.Keystone)
             {
-                var keystones = ClusterJewelStats.KeystoneStats(active.Jewel);
+                var keystones = ClusterJewelStats.KeystoneStats(active.Jewel, items);
                 int keystoneOrder = layout.KeystoneOrders.TryGetValue(offset, out int order) ? order : 0;
                 if (keystoneOrder < keystones.Count && ClusterJewelStats.SpecialSkillId(keystones[keystoneOrder]) is { } keystoneId
                     && catalog?.FindById(keystoneId) is { } keystoneNode)
@@ -443,7 +443,7 @@ public static class AtlasClusterPassives
                 && ClusterJewels.ThemeOf(type, active.Jewel) is { } theme
                 && catalog?.FindById(theme.Passive) is { } source)
             {
-                var entries = ClusterJewelStats.Entries(active.Jewel);
+                var entries = ClusterJewelStats.Entries(active.Jewel, items);
                 long effectSum = 100;
                 foreach (var e in entries)
                     if (e.Stat == Stat.LocalAfflictionJewelSmallNodesHaveEffectPlusPct)
@@ -484,7 +484,7 @@ public static class AtlasClusterPassives
         if (ClusterJewelLayout.For(cell, jewel, catalog, Game.ItemsFor(player)) is { } layout)
             return allAllocated.Count(id => id >= layout.Base && id < layout.Base + layout.Total && catalog.Find(id) is null);
         if (Passives.ClusterBlockBase(cell) is int block)
-            return allAllocated.Count(id => id >= block && id < block + 12 && catalog.Find(id) is null);
+            return allAllocated.Count(id => id >= block && id < block + PassiveTree.LargeClusterRingSize && catalog.Find(id) is null);
         return 0;
     }
 }

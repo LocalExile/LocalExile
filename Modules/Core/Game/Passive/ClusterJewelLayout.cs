@@ -149,7 +149,6 @@ public static class ClusterJewelLayout
         int total = template.Total;
         if (total <= 0) return null;
 
-        var entries = ClusterJewelStats.Entries(jewel, itemCatalog);
         int sockets = Math.Min(Game.ClusterSocketCount(jewel, itemCatalog), template.Socket.Length);
         var specialSkills = ClusterJewelStats.SpecialSkills(jewel, itemCatalog);
         int keystones = specialSkills.Count(s => s.IsKeystone);

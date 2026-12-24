@@ -94,7 +94,7 @@ public static partial class Game
                             // Save the Atlas refund before PickUp removes the jewel: SaveAccountAtlasPassives checks whether
                             // the previous preset's cluster nodes are still backed by a socketed jewel.
                             if (isAtlasJewel && subtree.Ids.Length > 0)
-                                atlasRefund = SaveAtlasClusterSubtreeRefund(player, atlasActivePreset, leaving!, subtree.Ids, subtree.RefundCost);
+                                atlasRefund = SaveAtlasClusterSubtreeRefund(player, atlasActivePreset, leaving!);
                             var up = items.PickUp(row, pick.ItemId);
                             if (up is null && isAtlasJewel && atlasRefund is not null)
                                 throw new AtlasJewelPickupAbortedException("Atlas cluster jewel disappeared during pick-up.");
@@ -117,7 +117,7 @@ public static partial class Game
                             changedAtlasPresets = refundedAtlas.ChangedPresets;
                         }
                         else if (refund is { } refunded) ApplyClusterSubtreeRefund(player, refunded);
-                        refundedSubtree = subtree.Ids.Length > 0;
+                        refundedSubtree = atlasRefund is { } a ? a.Nodes > 0 : subtree.Ids.Length > 0;
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -832,34 +832,44 @@ public static partial class Game
     /// <summary>A leaving Atlas cluster jewel's subtree refund: the presets that stay and which presets changed.</summary>
     sealed record AtlasClusterSubtreeRefund(List<ushort>[] Presets, int[] ChangedPresets, int Nodes, int Cost);
 
-    static AtlasClusterSubtreeRefund SaveAtlasClusterSubtreeRefund(Player player, int active, InventoryItem leaving, ushort[] ids, int cost)
+    static AtlasClusterSubtreeRefund SaveAtlasClusterSubtreeRefund(Player player, int active, InventoryItem leaving)
     {
-        ushort held = AtlasRespecPoints(player);
-        if (held < cost)
-            throw new AtlasJewelPickupAbortedException($"refunding the subtree costs {cost} refund point(s), {held} held");
         var catalog = Program.LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
-        var atlasLayout = AtlasClusterPassives.LayoutFor(leaving.X, leaving.Item, catalog, ItemsFor(player));
-        Func<ushort, bool>? inBlock = atlasLayout is null ? null
-            : id => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
+        var atlasLayout = AtlasClusterPassives.LayoutFor(leaving.X, leaving.Item, catalog, ItemsFor(player))
+            ?? throw new AtlasJewelPickupAbortedException("Atlas cluster jewel layout is unavailable; refusing to remove.");
+        bool InBlock(ushort id) => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
         var saved = LoadAccountAtlasPassives(PersonalStashOf(player));
         int presetCount = saved?.Presets.Count ?? player.Character.AtlasPassives.Length;
         if (active < 0 || active >= presetCount)
             throw new AtlasJewelPickupAbortedException($"Atlas active preset {active} is out of range.");
         var nextPresets = new List<ushort>[presetCount];
         var changed = new List<int>();
+        ushort[] effectiveIds = [];
+        int effectiveCost = 0;
         for (int i = 0; i < presetCount; i++)
         {
             IReadOnlyList<ushort> source = saved is not null ? saved.Presets[i] : player.Character.AtlasPassives[i];
-            if (i != active && inBlock is not null && source.Any(inBlock))
-                throw new AtlasJewelPickupAbortedException("refund the cluster jewel's passives on other Atlas presets first");
-            var kept = i == active ? source.Where(id => Array.IndexOf(ids, id) < 0).ToList() : [.. source];
+            if (i != active)
+            {
+                if (source.Any(InBlock))
+                    throw new AtlasJewelPickupAbortedException("refund the cluster jewel's passives on other Atlas presets first");
+                nextPresets[i] = [.. source];
+                continue;
+            }
+            effectiveIds = [.. source.Where(InBlock).Distinct().Order()];
+            effectiveCost = effectiveIds.Count(id => atlasLayout.ByOffset.GetValueOrDefault(id - atlasLayout.Base)
+                is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
+            var kept = source.Where(id => Array.IndexOf(effectiveIds, id) < 0).ToList();
             nextPresets[i] = kept;
             if (kept.Count != source.Count) changed.Add(i);
         }
-        ushort refunds = (ushort)(held - cost);
+        ushort held = AtlasRespecPoints(player);
+        if (held < effectiveCost)
+            throw new AtlasJewelPickupAbortedException($"refunding the subtree costs {effectiveCost} refund point(s), {held} held");
+        ushort refunds = (ushort)(held - effectiveCost);
         SaveAccountAtlasPassives(player, nextPresets, saved?.Points ?? player.Character.AtlasPassivePoints);
-        if (cost > 0) SetAtlasRespecPoints(player, refunds);
-        return new(nextPresets, [.. changed], ids.Length, cost);
+        if (effectiveCost > 0) SetAtlasRespecPoints(player, refunds);
+        return new(nextPresets, [.. changed], effectiveIds.Length, effectiveCost);
     }
 
     static void ApplyAtlasClusterSubtreeRefund(Player player, AtlasClusterSubtreeRefund refund)
@@ -1308,7 +1318,7 @@ public static partial class Game
                     && (!checkHardMode || HardModeAtlasPassives.FindById(id) is { IsKeystone: true })))
                     return 1;
             }
-            else if (ClusterJewelStats.Keystone(item) is not null)
+            else if (ClusterJewelStats.Keystone(item, tree: null, items) is not null)
                 return 1;
         }
         return Math.Max(0, local.GetValueOrDefault(Stat.LocalJewelExpansionPassiveNodeCount));
