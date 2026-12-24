@@ -96,18 +96,18 @@ public static partial class Game
         bool HasLeague(int f) => player.Character.HasLeagueQuestFlag(f);
         var quests = QuestsOf(player);
         bool Wanted(QuestNpc c) => c.Present(quests, Has, HasLeague) && KitavaActTen.PreFightNpcShown(player, c.Npc.Id);
+        (bool, byte) TransitionOf(QuestNpc c)
+        {
+            lock (player.QuestNpcs)
+                return (quests.NpcTransitioned(area, c.Npc.Id, Has) || quests.NpcFreed(area, c.Npc.Id, player.Character.KilledVarieties),
+                    quests.Npcs(area).FirstOrDefault(r => r.NpcType == c.Npc.Id && r.TransitionedTo is not null
+                        && (r.TransitionedBy is { } flag && Has(flag) || r.FreedBy is { } boss && player.Character.KilledVarieties.Contains(boss)))
+                        ?.TransitionedTo ?? NpcTransitionStates(c.Npc));
+        }
         foreach (var c in candidates)
         {
             bool want = Wanted(c);
-            bool transitioned;
-            byte transitionState;
-            lock (player.QuestNpcs)
-            {
-                transitioned = quests.NpcTransitioned(area, c.Npc.Id, Has) || quests.NpcFreed(area, c.Npc.Id, player.Character.KilledVarieties);
-                transitionState = quests.Npcs(area).FirstOrDefault(r => r.NpcType == c.Npc.Id && r.TransitionedTo is not null
-                    && (r.TransitionedBy is { } flag && Has(flag) || r.FreedBy is { } boss && player.Character.KilledVarieties.Contains(boss)))
-                    ?.TransitionedTo ?? NpcTransitionStates(c.Npc);
-            }
+            var (transitioned, transitionState) = TransitionOf(c);
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
@@ -141,10 +141,16 @@ public static partial class Game
                         await StepNpcTransition(player, c.Id, spawned, "quest NPC entrance");
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
+                // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so it
+                // moves on here from the state it was created in (nothing is sent when that is still the state).
+                (transitioned, transitionState) = TransitionOf(c);
             }
             else if (!want)
+            {
                 await RemoveQuestNpc(player, c, why);
-            else if (want && transitioned && transitionable)
+                continue;
+            }
+            if (want && transitioned && transitionable)
             {
                 byte last = transitionState;
                 bool advance = false;
