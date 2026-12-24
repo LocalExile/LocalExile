@@ -552,6 +552,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
+- In shared areas, a minion's lethal ignite credits its summoner while they remain in the instance.
 - Enemies whose ignite, chill, freeze or shock proliferates show the client's proliferation art (aura-source buffs).
   Docs: [20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters).
 - A player's killing hit inflicts its ignite, bleed and poison on the corpse too; the corpse's ignite proliferates.
