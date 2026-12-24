@@ -347,8 +347,12 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 player.Golems.IncomingHits.Remove(hit);
-                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
-                    hit.Monster.BusyUntil = now;
+                // A death or area change moves the generation before the swing is shown; the order's hold still lifts
+                // unless a script or a newer swing holds the monster. 0 is past on the clock of an area the player left.
+                if (!hit.Started && !hit.Monster.ScriptHeld && double.IsPositiveInfinity(hit.Monster.BusyUntil)
+                    && !HasGolemIncomingHit(player.Golems.IncomingHits, hit.Enemy, hit.Monster.ActionGeneration)
+                    && !HasCompanionIncomingHit(player, hit.Enemy, hit.Monster.ActionGeneration))
+                    hit.Monster.BusyUntil = player.Area.Monsters.GetValueOrDefault(hit.Enemy) == hit.Monster ? now : 0;
                 continue;
             }
             if (!hit.Started || now < hit.ContactAt) continue;
