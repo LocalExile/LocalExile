@@ -2046,8 +2046,8 @@ stats are re-sent when the bar changes.
 - **Kills** give every flask 1 charge × (1 + the monster rarity mod's `monster_slain_flask_charges_granted_+%`: Mods.dat
   MonsterMagic6 +250, MonsterRare6 +500, MonsterUnique6 +1000), that is 1 / 3.5 / 6 / 11 as poewiki gives them. Acts 6
   to 10 and maps give fewer (poewiki) by an amount the tables don't give; that is not applied. A variety's own
-  `monster_slain_flask_charges_granted_+%` (its Mods.dat rows) adds to the rarity's; above 0 it gives charges even
-  without experience and items (`KaomArcherEmerge`). Values in single monsters' .ot files are not applied.
+  positive `monster_slain_flask_charges_granted_+%` (its Mods.dat rows) adds to the rarity's and gives charges even
+  without experience and items (`KaomArcherEmerge`). Negative rows and values in monsters' .ot files are not applied.
 - **Every gain** is × (1 + the character's `flask_charges_gained_+%`) × (1 + the flask's `local_charges_added_+%`,
   "increased Charge Recovery"), which "stack multiplicatively"; partial charges are kept to two decimals per flask
   (`FlaskCharges.Carry`, for the connection: they are not saved).
