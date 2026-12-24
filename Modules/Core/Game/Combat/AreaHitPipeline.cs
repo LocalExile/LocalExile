@@ -77,13 +77,13 @@ public static partial class Game
         {
             try
             {
-                // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
-                // Only live hits fill this. A scheduled hit must not yield; its session commits the charges.
-                await AwaitCritFlasksAsync(state.CritFlasks, unwinding);
+                conduitCast?.Dispose();
             }
             finally
             {
-                conduitCast?.Dispose();
+                // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
+                // Only live hits fill this. A scheduled hit must not yield; its session commits the charges.
+                await AwaitCritFlasksAsync(state.CritFlasks, unwinding);
             }
         }
     }

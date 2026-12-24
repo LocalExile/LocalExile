@@ -1150,6 +1150,7 @@ public static partial class Game
                             snap.SweepWeaponClass, skillStats, playerStats: playerStats,
                             secondWeaponClass: snap.SecondSweepWeaponClass, target: m, skillEffect: state.EffectId);
                     ReflectImpalesOnCutLocked(player, id, m, impaleRules, playerStats, skillId, skillStats);
+                    if (m.Dead || m.Life == 0) flickerCuts.ClearTarget(id);
                     if (critical) return default(VictimHitOutcome) with { CriticalCut = true };
                 }
                 return default;

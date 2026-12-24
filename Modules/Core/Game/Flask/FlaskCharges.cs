@@ -447,7 +447,7 @@ public static partial class Game
         static async Task ObserveAsync(Task task)
         {
             try { await task; }
-            catch { }
+            catch (Exception ex) { Console.WriteLine($"[gateway] crit flask charge gain failed during unwind: {ex}"); }
         }
     }
 

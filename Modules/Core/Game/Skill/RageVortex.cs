@@ -77,7 +77,8 @@ public static partial class Game
             more, more, berserking ? "rage vortex of berserking" : "rage vortex",
             cryExerted == true, otherWarcries, rallyingDamage, critical);
         ProjectilesFor(player).PlaceRageVortex(gem, attack, at, aim, berserking, limit, radius, sequence, now, Cadence,
-            duration, baseDrainPerSec, accelPctPerSec, ruthless, cryExerted, rallyingDamage, otherWarcries);
+            duration, baseDrainPerSec, accelPctPerSec, ruthless, cryExerted, rallyingDamage, otherWarcries,
+            initialInterval: attackSeconds / speedFactor);
         return true;
     }
 
@@ -137,7 +138,7 @@ public static partial class Game
             (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, RetainedAreaAttack attack,
             (int X, int Y) origin, (int X, int Y) aim, bool followsPlayer, int limit, int radius, ushort sequence,
             double now, Func<double> interval, double duration, double baseDrainPerSec, double accelPctPerSec,
-            RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage, int otherWarcries = 0)
+            RuthlessUse ruthless, bool? cryExerted, int? rallyingDamage, int otherWarcries = 0, double initialInterval = TickSeconds)
         {
             rageVortices ??= [];
             while (rageVortices.Count >= limit) RemoveRageVortex(rageVortices[0]);
@@ -229,7 +230,8 @@ public static partial class Game
             if (expires < long.MaxValue)
                 Runtime.Schedule(expires, () => RemoveRageVortex(storm));
 
-            double lastInterval = TickSeconds;
+            double lastInterval = double.IsFinite(initialInterval) && initialInterval > 0
+                ? Math.Max(TickSeconds, initialInterval) : TickSeconds;
             SchedulePulse(start + NextInterval());
 
             bool Current() => Active && !visual.Ended && Player.PlayerLife != 0 && !Player.LeavingArea && !Player.Closed;
