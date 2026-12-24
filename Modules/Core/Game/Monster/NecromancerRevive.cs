@@ -4,7 +4,8 @@ using static Game;
 /// <summary>The Necromancers' Revive (GrantedEffects 2189 to 2191): a corpse that they can raise stands up again. The client
 /// marks such a monster with undead_description (Mods MonsterNecromancerRaisable) and gives a Necromancer the rarity
 /// levels above normal that it raises (necromancer_additional_rarity_levels_can_be_raised). The tables have no cooldown:
-/// the corpse skills' floor of 3 s, full life and once for a body are this server's choices. Unique corpses stay down.</summary>
+/// the floor each kit gives a corpse skill (3 s; 2 s for a unique caster, built by BossKits), full life and once for
+/// a body are this server's choices. Unique corpses stay down.</summary>
 public static partial class MonsterSkills
 {
     internal static bool IsNecromancerRevive(int? effect) => effect is 2189 or 2190 or 2191;

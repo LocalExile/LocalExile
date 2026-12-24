@@ -1206,7 +1206,8 @@ The pairing of the two stats is inferred; no AI script was read.
 
 **Necromancer Revive (2189-2191):** raises a corpse that has `undead_description` (`MonsterNecromancerRaisable`), up to
 `necromancer_additional_rarity_levels_can_be_raised` rarity levels above normal, never a unique one.
-The 3 s between casts, full life and once a body are the server's choice.
+The least time between casts (3 s; 2 s for a unique caster, the floor its kit gives every corpse skill), full life and
+once a body are the server's choice.
 
 ## 7. The death screen
 
