@@ -176,6 +176,22 @@ public static partial class Game
             ? (0u, experience.Gems) : experience;
     }
 
+    /// <summary>Call BEFORE committing kill quest flags: whether this kill is a first-time campaign kill for the killer
+    /// or for a peer in the instance who takes its quest credit (SharedKills), so its first-kill loot rolls once.
+    /// Every kill path (direct hit, minion, projectile) asks this.</summary>
+    public static bool AnyFirstKill(Player killer, string varietyId)
+    {
+        if (HasUnsetKillQuestFlag(killer, varietyId)) return true;
+        if (killer.Instance is not { } instance) return false;
+        foreach (var peer in instance.Presence.PlayersExcept(killer.Id))
+        {
+            if (peer is not { Closed: false, LeavingArea: false } other || !other.Connection.PlayerSent
+                || HardcoreProgressBlocked(other)) continue;
+            if (HasUnsetKillQuestFlag(other, varietyId)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Call BEFORE committing kill quest flags or quest item drops: returns true if this kill advances a
     /// first-time campaign kill objective for <paramref name="player"/> (<c>On.Killed</c>, <c>On.KilledAll</c> when
     /// the last boss in the group falls, Act 10 Kitava's Heart before <see cref="Quests.EndGameAvailable"/> is earned,
