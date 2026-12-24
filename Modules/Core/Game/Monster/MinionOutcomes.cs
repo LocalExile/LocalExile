@@ -546,11 +546,14 @@ public static partial class Game
         if (Current()) await RunMinionDeathHits(player);
         var state = player.Minions;
         List<SpawnedMonster>? survivors = null;
+        PlayerMinions.Output? previous = null;
         while (true)
         {
-            PlayerMinions.Output output;
             if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0) break;
-            output = state.OutputQueue[0];
+            var output = state.OutputQueue[0];
+            // Admission can reject a send before its projection runs. Leave the head for a later drain.
+            if (ReferenceEquals(previous, output) || player.Connection.WorldOutput.Closed) return;
+            previous = output;
             if (output.Kind == PlayerMinions.OutputKind.QuestKill)
             {
                 if (player.Connection.LockstepClient)
