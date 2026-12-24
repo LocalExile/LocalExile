@@ -9,11 +9,16 @@ public static partial class Game
 {
     const string ArcaneNovaModId = "MonsterModEnergyShieldStunNova";
     const int ArcaneNovaEffect = 7370; // GrantedEffects GSArchnemesisEnergyShieldBurst
-    const int ArcaneNovaRadius = 30; // GeometryAttack 891
-    const double ArcaneNovaCooldownSeconds = 2.5; // GrantedEffectsPerLevel 49255
-    const string ArcaneNovaAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
+    // Shared with the stolen mod (UniqueBelts).
+    public const int ArcaneNovaRadius = 30; // GeometryAttack 891
+    public const double ArcaneNovaCooldownSeconds = 2.5; // GrantedEffectsPerLevel 49255
+    public const string ArcaneNovaAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
 
-    sealed class ArcaneNovaQueue { public readonly List<SpawnedMonster> Pending = []; }
+    sealed class ArcaneNovaQueue
+    {
+        public readonly List<SpawnedMonster> Pending = [];
+        public readonly List<(uint Id, double Until)> Shown = [];
+    }
     sealed class ArcaneNovaState { public double NextAt; }
     static readonly RuleTable<GameArea, ArcaneNovaQueue> ArcaneNovas = new();
     static readonly RuleTable<SpawnedMonster, ArcaneNovaState> ArcaneNovaCooldowns = new();
@@ -33,8 +38,16 @@ public static partial class Game
     static async Task TickArcaneNovas(Player player)
     {
         var area = player.Area;
-        if (!ArcaneNovas.TryGetValue(area, out var queue) || queue.Pending.Count == 0
-            || player.Instance is not { } instance) return;
+        if (!ArcaneNovas.TryGetValue(area, out var queue)) return;
+        // The area retires its effects: whoever set one off may have left before it ends.
+        if (queue.Shown.Count > 0)
+        {
+            double time = AreaTime(player);
+            uint[] ended = [.. queue.Shown.Where(fx => fx.Until <= time).Select(fx => fx.Id)];
+            queue.Shown.RemoveAll(fx => fx.Until <= time);
+            ArenaHazards.RetireObjects(area, ended);
+        }
+        if (queue.Pending.Count == 0 || player.Instance is not { } instance) return;
         SpawnedMonster[] due = [.. queue.Pending];
         queue.Pending.Clear();
         foreach (var monster in due)
@@ -58,7 +71,7 @@ public static partial class Game
                 AlwaysStuns = NativeMonsterStat(stats, Stat.AlwaysStun) != 0,
                 StunDurationIncrease = NativeMonsterStat(stats, Stat.BaseStunDurationPlusPct),
             };
-            await ShowArcaneNova(player, at);
+            await ShowArcaneNova(player, queue, at, now + 1.0);
             foreach (var member in instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray())
                 await ArenaHazards.Hit(member, id, monster, attack,
                     cell => Dist(cell, at) <= radius,
@@ -66,13 +79,13 @@ public static partial class Game
         }
     }
 
-    static async Task ShowArcaneNova(Player runner, (int X, int Y) at)
+    static async Task ShowArcaneNova(Player runner, ArcaneNovaQueue queue, (int X, int Y) at, double until)
     {
         uint fxId = runner.TakeObjectId();
         var blob = new EffectObject(at.X, at.Y, ArcaneNovaAo).Blob();
         if (await SendWorldCreate(runner, fxId,
             () => InstanceEntities.CreateObject(fxId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
             null, wake: true, awaitBirth: false))
-            RemoveAfterDelay(runner, fxId, 1.0, "arcane energy nova");
+            queue.Shown.Add((fxId, until));
     }
 }

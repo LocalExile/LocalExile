@@ -19,7 +19,6 @@ static class UniqueBeltsFeature
     const ushort LifeRegenAuraBuffRow = 90;      // monster_aura_life_regen ("Life Regen Aura", of Recovery)
     const string MagmaBarrierShieldAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield.ao";
     const string MagmaBarrierExplodeAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/flameblood_volatile_shield_explode.ao";
-    const string ArcaneBufferBurstAo = "Metadata/Effects/Spells/monsters_effects/League_Archnemesis/mechanics/arcane_guarded_es_burst.ao";
     const ushort BenevolentAuraBuffRow = 135;    // monster_aura_cannot_die (Benevolent Guardian aura visual)
     const ushort BenevolentImmunityBuffRow = 1848; // damage_immune_while_owner_lives
     const ushort HinderAuraSourceBuffRow = 1521; // generic_buff_aura (BuffTemplates 382 MonsterModHinderAura)
@@ -40,9 +39,7 @@ static class UniqueBeltsFeature
     static readonly uint[] LifeRegenAuraValues = [240];
     static readonly uint[] ProximityShieldValues = [32];
 
-    const int ArcaneBufferBurstRadius = 30;       // GeometryAttack 891, Id 914
     const int ArcaneBufferStunDurationPct = 200;  // GrantedEffectStatSets row 7375
-    const double ArcaneBufferBurstCooldown = 2.5; // GrantedEffectsPerLevel row 49255
     const int StolenHasteRadius = 50; // BuffTemplates row 63.
     static readonly object ReceivedStolenHaste = new();
     static readonly RuleTable<GameArea, HashSet<uint>> StolenHasteRecipients = new();
@@ -1033,7 +1030,7 @@ static class UniqueBeltsFeature
         if (!Specials.TryGetValue(player, out var state) || state.ArcaneBufferUntil <= now
             || state.NextArcaneBufferBurstAt > now) return;
 
-        state.NextArcaneBufferBurstAt = now + ArcaneBufferBurstCooldown;
+        state.NextArcaneBufferBurstAt = now + global::Game.ArcaneNovaCooldownSeconds;
         var area = player.Area;
         var origin = player.Walk.Position(now);
 
@@ -1051,14 +1048,14 @@ static class UniqueBeltsFeature
                     if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.EntranceGrace) continue;
                     var at = target.Walk.Position(knockbackAt);
                     double dx = at.X - origin.X, dy = at.Y - origin.Y;
-                    if (dx * dx + dy * dy > ArcaneBufferBurstRadius * ArcaneBufferBurstRadius) continue;
+                    if (dx * dx + dy * dy > global::Game.ArcaneNovaRadius * global::Game.ArcaneNovaRadius) continue;
                     global::Game.KnockbackOnHitLocked(player, target, stats, null, knockbackAt, random, origin, guaranteed: true);
                     targets.Add((id, target));
                 }
             }
             // A positive stun input selects the guaranteed recovery without applying life damage.
             var stun = new StunHit(1, DurationPct: ArcaneBufferStunDurationPct, Guaranteed: true);
-            var effect = ShowStolenBurst(player, origin, ArcaneBufferBurstAo, "Stolen Arcane Energy", 0.35);
+            var effect = ShowStolenBurst(player, origin, global::Game.ArcaneNovaAo, "Stolen Arcane Energy", 0.35);
             await Task.WhenAll(targets.Select(t => global::Game.SendMonsterFlinch(player, t.Id, t.Target, stun, log: false)).Append(effect));
         });
     }
