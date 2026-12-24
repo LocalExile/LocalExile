@@ -7416,6 +7416,9 @@ public static partial class Game
                 int pick = random.Next(i, order.Length);
                 (order[i], order[pick]) = (order[pick], order[i]);
                 var hex = MonsterHitRandomHexes[order[i]];
+                // The skill's own hex of this row (the screech's level 15) stays: a later level 1 entry would replace it.
+                int own = list.FindIndex(x => x.Row == hex.Buff);
+                if (own >= 0 && own < baseDebuffs.Count + hitDebuffs.Count) continue;
                 var native = ItemCurseStats(skills, hex.Effect, 1);
                 var curseStats = MonsterSkills.CursePlayerStats(native);
                 curseStats[hex.Flag] = 1;
