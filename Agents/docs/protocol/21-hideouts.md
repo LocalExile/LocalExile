@@ -354,8 +354,10 @@ closes the map and its remaining portals with a chat line, instead of spending o
 `/map_portal [type] [created] [open ms] [model]` (dev) places one test portal.
 
 **Timing and order.** The portals left come up one after another, `Game_MAP_PORTAL_GAP_MS` (150) apart; each is listed
-in 0x008f `Game_MAP_PORTAL_LIST_MS` (100) after its create; on entering the hideout the first waits
-`Game_MAP_PORTAL_ENTRY_MS` (1500). With a list delay of 0 each portal is drawn only by the next one's list, so the last
+in 0x008f `Game_MAP_PORTAL_LIST_MS` (100) after its create; on entering an area the first entry sync also waits
+`Game_MAP_PORTAL_ENTRY_MS` (100, formerly 1500). The area-generated handshake precedes `PlayerEntered`, so the fixed
+1.5 s wait only delayed the standing map portals and return portals; the later `Game_MAP_PORTAL_RELIST_MS` keeps
+covering a slow client. With a list delay of 0 each portal is drawn only by the next one's list, so the last
 never is (live). The open map keeps the places left (0–5 on the ring), so the portal taken is the one missing later.
 
 **Opening or idle.** The 0x008f handler keeps every listed entry in a world table keyed by the portal object, and stores
