@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using System.Diagnostics;
+using System.Net.Sockets;
 
 /// <summary>
 /// A client's connection: the socket session (stream, ciphers, keys), the client's mode and frames, what the server
@@ -25,7 +26,11 @@ public sealed partial class Connection(Player player)
     /// <summary>Set for a player the server drives, which has no client (Program.DriveByServer): what it takes part in.</summary>
     public ServerDriven? Driven { get; internal set; }
     /// <summary>Drops the client's connection; its reading ends and the connection closes.</summary>
-    public void Disconnect() => Session.Stream?.Close();
+    public void Disconnect()
+    {
+        try { Session.Stream?.Close(); }
+        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
+    }
     /// <summary>The key a ticket of this connection's keyring gives (the next instance's connect, S→C 0x14).</summary>
     public byte[] TicketKey(uint ticket) => Session.Keyring.Key(ticket);
     /// <summary>The ticket-bound 8-byte Data8 nonce for S→C 0x27, verified against C→S 0x0E SipHash-2-4.</summary>
@@ -33,9 +38,21 @@ public sealed partial class Connection(Player player)
     public readonly ConnectionPerformance Performance = new();
     // Why the server closed the connection (the DISCONNECT line).
     public volatile string? CloseReason;
+    /// <summary>Records <paramref name="reason"/> as <see cref="CloseReason"/> only when unset (first-writer-wins).</summary>
+    public void SetCloseReasonIfUnset(string reason)
+    {
+#pragma warning disable CS0420 // Interlocked.CompareExchange provides full memory-fence semantics.
+        Interlocked.CompareExchange(ref CloseReason, reason, null);
+#pragma warning restore CS0420
+    }
     /// <summary>Completes once the connection has ended and everything it saves is written (Program.EndAsync waits for it,
     /// so a connection that takes over the character loads what this one saved, never an older copy).</summary>
     public readonly TaskCompletionSource Ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    int _endingNotified;
+    int _characterSelectExitStarted;
+    internal bool TryBeginEndingNotification() => Interlocked.Exchange(ref _endingNotified, 1) == 0;
+    /// <summary>Claims the one-shot <c>FinishCharacterSelectExit</c> transition so timer and <c>0x02cd</c> paths cannot race.</summary>
+    public bool TryBeginCharacterSelectExit() => Interlocked.Exchange(ref _characterSelectExitStarted, 1) == 0;
     public bool PlayerSent;
     // Server frames ended so far (0x2b7).
     public long ServerFrame;

@@ -3309,7 +3309,7 @@ public static partial class Game
                 : (2u, 0u, 3u, 2u);
         foreach (var row in InstanceInventories.PlayerDefaults)
         {
-            var slot = GameEvents.ResolveInventorySlot(player, row);
+            var slot = GameEvents.ResolveInventorySlot(player, PlayerInventories.SlotFor(row.Row));
             var inside = GameEvents.ResolveInventoryItems(player, slot.Row) ?? items.Items(slot.Row);
             uint invId = PlayerInventories.InventoryId(slot.Row);
             byte flags = slot.Flags;

@@ -210,7 +210,7 @@ public static partial class Game
             else
             {
                 timeless = null;
-                foreach (var jewel in items.Items(PlayerInventories.PassiveJewels).OrderBy(i => i.X))
+                foreach (var jewel in items.Items(PlayerInventories.PassiveJewels).Where(i => !Passives.IsAtlasJewelSlot(i.X)).OrderBy(i => i.X))
                     if (jewel.Item.Identified && TimelessJewelCatalog.Read(jewel.Item, mods) is { } spec)
                         (timeless ??= []).Add((jewel.X, spec));
                 memo.Timeless = timeless;

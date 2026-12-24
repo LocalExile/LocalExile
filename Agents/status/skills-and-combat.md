@@ -81,6 +81,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Sentinel's shield modifier doubles hits from compatible triggered socketed skills. Triple damage takes precedence.
 - Bonechill increases cold damage taken while its chill lasts. Supported chilling areas remove that bonus on leave.
 - Multistrike reselects targets for the player's repeat swings using the first aim and targets picked earlier.
+  The repeat damage bonus of Lightning Strike and Molten Strike projectiles applies when their hit
+  is resolved on a target.
 - Tawhoa's Felling triggers Tawhoa's Chosen from the active weapon on non-Vaal Slams and Strikes near an enemy.
   The mirage approaches its target and repeats the attack under the shared trigger cooldown. Its own
   position anchors knockback and returning projectiles. Double Strike, the slam waves, the Boneshatter
@@ -446,8 +448,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mine Mastery makes each armed mine raise damage taken and lower damage dealt by enemies near it, up to 10%.
   Elemental Mastery's chance to deal 300% of Physical Damage as a random element rolls on each hit that picks a random
   element (attacks, skill, totem and mirage hits), not on kill explosions or warcries.
-  Mace Mastery gives Culling Strike to stunning hits of the default attack and area skills (spells too), not yet
-  to Molten Strike's melee hit, totem, mirage warrior or projectile hits.
+  Mace Mastery gives Culling Strike to the stunning hits of many skill paths, not all of them yet (some proxy,
+  reservation and minion hits, for example).
+  Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
+  stun chance, threshold and duration modifiers, with or without the mastery.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Life recovery that outpaces Righteous Fire, damaging ailments, ground degeneration or Blood Rage keeps Full Life.
   Righteous Fire and the damaging ailments are not checked in game yet.
@@ -1150,6 +1154,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fourteen Harvest alt-quality weapon and armour enchants are wired with per-hand local weapon crit and range.
 - Onslaught on kill and from a Silver Flask. Docs: [13](../docs/protocol/13-items.md) Â§8a.
 - Rampage and Soul Eater from item stats, with Soul Ascension's souls from hits on rare and unique enemies.
+  Rampage's own stun keeps the repeat stun immunity of bosses and uniques.
   Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Stats: the client's stat keys and the player's base pools, plus item-requirement stats (`main_hand_weapon_type`,
   `virtual_*_for_requirements`), dual-wield snapshot sync, and light radius virtual stats (`virtual_light_radius_+%`,
@@ -1208,6 +1213,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   It drenches enemies along its path, applies cold and lightning Exposure, and pulses using its current ailments.
 - Tornado absorbs projectiles while travelling, then chases enemies and reflects part of the absorbed damage.
   Elemental Turbulence chases from release and can keep three tornadoes active.
+  An absorbed hit takes the projectile's per-hit damage rolls and exerted damage.
+  An absorbed Rampage daemon shot rolls as its enemy hit does, with no player damage roll, and not after its streak.
 - Galvanic Field grants a buff that the player's next Shock consumes.
   Its attached field fires timed beams with per-enemy cooldowns.
   The base gem scales from the triggering Shock.

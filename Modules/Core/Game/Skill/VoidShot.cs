@@ -256,13 +256,22 @@ public static partial class Game
                 int chance = AttackHitChanceAt(player, id, monster, now, contact, playerStats);
                 if (!contact.CannotBeEvaded && !monster.AttackEvasion.Hits(chance, now, player.AttackAccuracyRandom))
                     continue;
-                uint lifeBefore = monster.Life;
                 double arctic = MonsterArcticArmourFactor(monster, ProjectileWorldTime(player));
+                // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                StunHit stun = default;
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
                     baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
-                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale,
-                    ailmentsFollow: true) is not { } accepted)
+                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale,
+                    criticalImpale: criticalImpale, ailmentsFollow: true,
+                    beforeHit: (cull, amount, mitigated, crit) =>
+                    {
+                        stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(amount, arctic), mitigated,
+                            melee: false, spell: false, crit, playerStats, gem.Stats,
+                            localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct),
+                            weaponClass: resolvedWeapon.ItemClass) with { Owner = player };
+                        return StunCullsLocked(ref stun, cull, monster, playerStats, gem.Stats, now, rng);
+                    }) is not { } accepted)
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
                     AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
@@ -273,9 +282,6 @@ public static partial class Game
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                     accepted = accepted with { StageStarts = false };
                 }
-                var stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(damage, arctic), resisted, melee: false, spell: false,
-                    critical, playerStats, gem.Stats, lifeBefore,
-                    local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), resolvedWeapon.ItemClass) with { Owner = player };
                 CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats, stun: stun);
                 ApplyMonsterReflectToPlayerLocked(player, id, monster, MonsterArcticPacket(resisted, arctic),
                     MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, takenRules);
