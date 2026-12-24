@@ -372,7 +372,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Unarmed melee attacks apply Rigwald's Curse's claw-speed increase and Seven Teachings' final multiplier. The default
   attack's skill record uses the same speed as the server. Live attack timing remains to be checked.
 - Vaal Immortal Call protects the last point of Life from on-kill Life loss while active.
-- The player's Vaal Burning Arrow explosion has base radius 16. [11](../docs/protocol/11-skills.md)
+- The player's Vaal Burning Arrow explosion uses the player skill's own radius. [11](../docs/protocol/11-skills.md)
 - Aura-dependent recovery, mana-spent charges and the wearer's Withered hit modifiers resolve on the server.
 - The equipped weapon and the target's pre-hit ailments govern qualified hit recovery and debuffs.
 - Recent critical strikes can grant Tailwind. Glacial Cage counts a player's applied chill intervals once, including
