@@ -2300,7 +2300,8 @@ public static class BossKits
         attack = attack with
         {
             Debuffs = nativeDebuffs.Count > 0 ? nativeDebuffs : SkillDebuffs(catalog, effect, kind, Get, names),
-            AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0,
+            AlwaysBleedsOnHit = attack.AlwaysBleedsOnHit || Get(Stat.GlobalBleedOnHit) != 0
+                || !attack.Spell && Get(Stat.MainHandBleedOnHit) != 0,
         };
 
         string? namedProjectile = effectId switch

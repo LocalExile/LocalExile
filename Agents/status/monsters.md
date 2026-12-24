@@ -262,6 +262,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
 - The alt gem Gemling Corpsemage's zombies land and hit but show no fall on the client. No fire golem yet.
+- Brute hook hits always inflict a short, heavier bleeding (headless checks only).
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
