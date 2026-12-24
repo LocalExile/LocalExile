@@ -59,7 +59,12 @@ public static partial class Game
     /// <see cref="Stat.FlaskChargesGainedFromKillsPlusPctFinalFromUnique"/> and
     /// <see cref="Stat.UniqueJewelFlaskChargesGainedPlusPctFinalFromKills"/>.</summary>
     public static double ScaledKillFlaskCharges(Player player, MonsterRarity rarity, int grantedPct,
-        IReadOnlyDictionary<uint, int>? playerStats = null, int speciesPct = 0)
+        IReadOnlyDictionary<uint, int>? playerStats = null) =>
+        ScaledKillFlaskCharges(player, rarity, grantedPct, playerStats, 0);
+
+    /// <summary>The same, with the slain variety's own increase (<see cref="FlaskCharges.SpeciesKillIncrease"/>).</summary>
+    public static double ScaledKillFlaskCharges(Player player, MonsterRarity rarity, int grantedPct,
+        IReadOnlyDictionary<uint, int>? playerStats, int speciesPct)
     {
         if (FlaskCharges.FullShortcut) return int.MaxValue;
         var stats = playerStats ?? PlayerStatValues(player);

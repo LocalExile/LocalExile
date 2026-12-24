@@ -42,9 +42,12 @@ public static class FlaskCharges
     static readonly string[] s_flaskMaxChargesInputs = ["base_max", "local_extra"];
     static readonly string[] s_flaskChargesPerUseInputs = ["base_used", "local_used", "character_used"];
 
+    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct) =>
+        KillCharges(rarity, mods, grantedPct, 0);
+
     /// <param name="speciesPct">The monster variety's own <see cref="SpeciesKillIncrease"/>: the same stat as the
     /// rarity mod's, so the two add.</param>
-    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct, int speciesPct = 0)
+    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct, int speciesPct)
     {
         int rarityIncrease = (rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods)) + speciesPct;
         double code = KillBase * Math.Max(0, 100 + rarityIncrease) / 100.0 * Math.Max(0, 100.0 + grantedPct) / 100.0;

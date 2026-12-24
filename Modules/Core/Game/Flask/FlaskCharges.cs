@@ -408,7 +408,7 @@ public static partial class Game
         return GainFlaskCharges(player, (_, _) =>
         {
             if (killGain is double computed) return computed;
-            double gain = ScaledKillFlaskCharges(player, rarity, grantedPct, speciesPct: speciesPct);
+            double gain = ScaledKillFlaskCharges(player, rarity, grantedPct, null, speciesPct);
             killGain = gain;
             return gain;
         }, why, killIncrease);
