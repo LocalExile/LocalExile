@@ -269,7 +269,8 @@ public static partial class MonsterSkills
                 : MonsterCastShieldRadius;
             return new(shape, BuffRows.GetValueOrDefault("proximity_shield_aura"), seconds ?? SelfSeconds, stats, Radius: radius);
         }
-        if (effect == 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
+        // AddBuffToTarget of the Abberath goat shamans and of the Solaris casters: the same stats, the same buff.
+        if (effect is 6823 or 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
         if (shape == MonsterSkillShape.Self && row != 0 && BuffRows.GetValueOrDefault("immortal_call") == row)
         {
             stats[Stat.PhysicalImmunity] = 1;
@@ -644,7 +645,7 @@ public static partial class MonsterSkills
     }
 
     internal static bool TargetsMonsterAlly(int effect) =>
-        effect is 6193 or 6824 or MinerLanternHeal or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
+        effect is 6193 or 6823 or 6824 or MinerLanternHeal or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
 
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, uint casterId, SpawnedMonster caster, int effect, double now)
     {
