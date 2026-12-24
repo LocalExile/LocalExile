@@ -1950,7 +1950,8 @@ public static partial class Game
                 && !mods.AppliedSources.Contains(titanicLegend))
             {
                 FlushEffects();
-                mods = MonsterModRolls.AddRareAffixes(mods, variety, level, legendAffixes, AreaRng(player), packId == 0);
+                mods = MonsterModRolls.AddRareAffixes(mods, variety, level, legendAffixes, AreaRng(player), packId == 0,
+                    MonsterSpawnTag(player, variety));
                 mods = mods with { AppliedSources = [.. mods.AppliedSources, titanicLegend] };
             }
             var mapLeague = LeagueFor(player);

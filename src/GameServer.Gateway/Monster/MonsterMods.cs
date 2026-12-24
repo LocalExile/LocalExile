@@ -957,7 +957,7 @@ public sealed class MonsterModCatalog
         ModCatalog.Mod[] DomainAffixesSupported,
         ModCatalog.Mod[] DomainAffixesAll,
         ModCatalog.Mod[][] InnateByRarity,
-        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone, int Level, bool Unsupported), (ModCatalog.Mod Mod, int Weight)[]> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone, int Level, bool Unsupported, string? SpawnTag), (ModCatalog.Mod Mod, int Weight)[]> Pools,
         System.Collections.Concurrent.ConcurrentDictionary<(int VarietyRow, MonsterRarity Rarity, bool Alone), ModTagBits> VarietyTagBits,
         System.Collections.Concurrent.ConcurrentDictionary<ModTagBits, CachedMonsterNames> RareNames);
 
@@ -1169,6 +1169,7 @@ public sealed class MonsterModCatalog
         "MonsterModApplyRandomMark",
         "MonsterModStrongerMinions",
         "MonsterModFlameBeacon", "MonsterModFrostBeacon", "MonsterModLightningBeacon",
+        "MonsterModFleeing",
     ];
 
     /// <summary>Whether a monster mod can be honoured (the pool's filter, and the PR's table). A mod with a buff, a
@@ -1234,11 +1235,18 @@ public sealed class MonsterModCatalog
         return [.. result];
     }
 
+    // spawnTag: a tag the spawn adds that no MonsterVarieties row carries (essence_monster, abyss_monster, an area's
+    // delve_monster); Mods.SpawnWeight_Tags weighs some affixes 0 for it.
     (ModCatalog.Mod Mod, int Weight)[] CachedPool(MonsterModTables tables, MonsterCatalog.Variety variety,
-        MonsterRarity rarity, bool alone, int level, bool unsupported) =>
-        tables.Pools.GetOrAdd((variety.Row, rarity, alone, level, unsupported), key =>
+        MonsterRarity rarity, bool alone, int level, bool unsupported, string? spawnTag = null) =>
+        tables.Pools.GetOrAdd((variety.Row, rarity, alone, level, unsupported, spawnTag), key =>
         {
             var tagBits = TagBitsOf(tables, key.VarietyRow, key.Rarity, key.Alone);
+            if (key.SpawnTag is { } tag)
+            {
+                ushort id = ModTagRegistry.Id(tag);
+                tagBits = tagBits.WithIds([id], id);
+            }
             return Pool(tables, in tagBits, key.Level, key.Unsupported);
         });
 
@@ -1302,7 +1310,14 @@ public sealed class MonsterModCatalog
     /// not checked (the /mob_mods command).
     /// </summary>
     public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone = false,
-        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null)
+        int? count = null, IReadOnlyList<ModCatalog.Mod>? forced = null) =>
+        Roll(variety, level, rarity, rng, alone, count, forced, spawnTag: null);
+
+    /// <summary><see cref="Roll(MonsterCatalog.Variety, int, MonsterRarity, Random, bool, int?, IReadOnlyList{ModCatalog.Mod}?)"/>
+    /// for a spawn that adds <paramref name="spawnTag"/> to the monster's tags (essence_monster, abyss_monster,
+    /// delve_monster).</summary>
+    public MonsterModSet Roll(MonsterCatalog.Variety variety, int level, MonsterRarity rarity, Random rng, bool alone,
+        int? count, IReadOnlyList<ModCatalog.Mod>? forced, string? spawnTag)
     {
         var tables = CurrentTables();
         var innateMods = (uint)rarity < (uint)tables.InnateByRarity.Length ? tables.InnateByRarity[(int)rarity] : [];
@@ -1314,7 +1329,7 @@ public sealed class MonsterModCatalog
             {
                 chosen ??= new List<ModCatalog.Mod>(target);
                 var (maxPrefix, maxSuffix) = MaxAffixes(rarity);
-                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported);
+                var pool = CachedPool(tables, variety, rarity, alone, level, RollUnsupported, spawnTag);
                 DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, target, rng, existing: null);
             }
         }
@@ -1413,7 +1428,10 @@ public sealed class MonsterModCatalog
     }
 
     public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
-        Random rng, bool alone)
+        Random rng, bool alone) => AddRareAffixes(set, variety, level, count, rng, alone, spawnTag: null);
+
+    public MonsterModSet AddRareAffixes(MonsterModSet set, MonsterCatalog.Variety variety, int level, int count,
+        Random rng, bool alone, string? spawnTag)
     {
         if (count <= 0) return set;
         var tables = CurrentTables();
@@ -1421,7 +1439,7 @@ public sealed class MonsterModCatalog
         for (int i = 0; i < set.Mods.Count; i++)
             if (mods.ByHash(set.Mods[i].Hash) is { } found) existingList.Add(found);
         var existing = existingList.Count == 0 ? null : existingList.ToArray();
-        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone, level, RollUnsupported);
+        var pool = CachedPool(tables, variety, MonsterRarity.Rare, alone, level, RollUnsupported, spawnTag);
         var (maxPrefix, maxSuffix) = MaxAffixes(MonsterRarity.Rare);
         var chosen = new List<ModCatalog.Mod>(count);
         DrawAffixesCore(chosen, pool, maxPrefix, maxSuffix, count, rng, existing);

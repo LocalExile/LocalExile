@@ -261,11 +261,17 @@ public static partial class Game
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
 
     public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods, spawnTag: null);
+
+    /// <summary>Overload for a spawn that adds a tag to the monster's tags, such as an essence's monster.</summary>
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods, string? spawnTag)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
         var rolls = MonsterModRolls;
+        spawnTag ??= MonsterSpawnTag(player, variety);
         int magicExtra = rarity == MonsterRarity.Magic
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
             : 0;
@@ -277,9 +283,9 @@ public static partial class Game
         {
             var rng = AreaRng(player);
             int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
-            return rolls.Roll(variety, level, rarity, rng, alone, count: count);
+            return rolls.Roll(variety, level, rarity, rng, alone, count, forced: null, spawnTag);
         }
-        if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
+        if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
         if (magicExtra == 0)
         {
             if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
@@ -302,6 +308,14 @@ public static partial class Game
             return existing;
         }
     }
+
+    /// <summary>The tag an area or encounter adds to its monsters' spawn tags: every monster of the Azurite Mine is a
+    /// delve_monster, every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by
+    /// its caller.</summary>
+    internal static string? MonsterSpawnTag(Player player, MonsterCatalog.Variety variety) =>
+        player.Layout.Id == "Delve_Main" ? "delve_monster"
+        : variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyss", StringComparison.Ordinal) ? "abyss_monster"
+        : null;
 
     static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level, int want, bool alone, Random rng)
     {
