@@ -206,6 +206,8 @@ public static partial class Game
             && BurningTarget(player, minion.Monster, now);
         var ignite = profile.Ignite with
         {
+            // The summoner gets the kill, but neither this ailment nor its spread was inflicted by the player.
+            KillCreditOnly = true,
             Loot = loot,
             Chance = alwaysIgnites && minion.Monster.Effects[Stat.NeverIgnite] == 0
                 ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + bonuses.ElementalChance + target.Effects[Stat.ChanceToBeIgnitedPct]),

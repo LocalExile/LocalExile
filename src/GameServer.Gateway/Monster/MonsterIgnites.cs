@@ -62,6 +62,7 @@ public sealed class MonsterIgnites
         public bool PreventsWitherExpiry { get; init; }
         /// <summary>Its target takes the ignite's damage as chaos damage (Blackflame). It is still worked out as fire damage.</summary>
         public bool TakenAsChaos { get; init; }
+        public bool KillCreditOnly { get; init; }
         public bool CriticalNeedsIgniteChance { get; init; }
         public DamageRanges? ChilledTarget { get; init; }
         public ControlledBlazeProfile? ControlledBlaze { get; init; }
@@ -212,6 +213,7 @@ public sealed class MonsterIgnites
         public int PhysicalConversion { get; init; }
         public double BaseSeconds { get; init; }
         public bool TakenAsChaos { get; init; }
+        public bool KillCreditOnly { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         // Whose ignite a proliferated copy comes from, over every monster it passed.
         public MonsterIgnites? Holder { get; init; }
@@ -221,6 +223,7 @@ public sealed class MonsterIgnites
     {
         public bool Malediction { get; init; }
         public bool TakenAsChaos { get; init; }
+        public bool KillCreditOnly { get; init; }
         public bool PreventsWitherExpiry { get; init; }
         /// <summary>The ignites it is one of, for the copies of it that spread on.</summary>
         public MonsterIgnites? Holder { get; init; }
@@ -805,7 +808,7 @@ public sealed class MonsterIgnites
         // The area tick can run on a different party member. The original ignite and its copies
         // both need the source player when the winning damage is credited.
         bool added = Add(now, perSecond, settings.Seconds, settings.Aggravated, settings.Spread, damageTakenPct,
-            settings.Stacks, settings.Loot, spreadOwner, malediction);
+            settings.Stacks, settings.Loot, spreadOwner, malediction, settings.KillCreditOnly);
         if (added && settings.TakenAsChaos) SetLastTakenAsChaos();
         if (added && settings.PreventsWitherExpiry) SetLastPreventsWitherExpiry();
         return added;
@@ -850,7 +853,7 @@ public sealed class MonsterIgnites
         Add(now, perSecond, seconds, false, 0, 0, 1, loot, spreadOwner, malediction: false);
 
     bool Add(double now, double perSecond, double seconds, bool aggravated, int spread, int damageTakenPct, int concurrentLimit,
-        KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false)
+        KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false, bool killCreditOnly = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
         if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
@@ -858,7 +861,7 @@ public sealed class MonsterIgnites
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: spreadOwner) { Malediction = malediction, BaseSeconds = seconds });
+            SpreadOwner: spreadOwner) { Malediction = malediction, BaseSeconds = seconds, KillCreditOnly = killCreditOnly });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -1164,7 +1167,7 @@ public sealed class MonsterIgnites
             if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
-                    Holder = this };
+                    Holder = this, KillCreditOnly = i.KillCreditOnly };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -1188,6 +1191,7 @@ public sealed class MonsterIgnites
             var current = active[at];
             if (source is { } same && radius == current.Spread && same.DamagePerSecond == current.DamagePerSecond && same.Until == current.Until
                 && same.Loot == current.Loot && same.DamageTakenPct == current.DamageTakenPct && same.Owner == current.SpreadOwner
+                && same.KillCreditOnly == current.KillCreditOnly
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
                 && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
@@ -1200,7 +1204,7 @@ public sealed class MonsterIgnites
         active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
-                PreventsWitherExpiry = s.PreventsWitherExpiry });
+                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly });
         if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;
         return true;
