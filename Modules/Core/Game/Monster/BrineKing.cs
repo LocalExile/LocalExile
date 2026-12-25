@@ -488,6 +488,16 @@ public static class BrineKing
             }
         }
 
+        // The fight's first bar, once, if the king has one: ShowBar sends it when send is set (the watchdog sets it only
+        // with a target), then the origin's states follow.
+        async Task FirstBar(Player player, bool send = true)
+        {
+            if (boss.BossBarShown || boss.Variety is not { BossHealthBar: true } || !(boss.States?.IndexOf("boss_life_bar") >= 0)) return;
+            boss.BossBarShown = true;
+            if (send) await ShowBar();
+            SyncOriginStates(player);
+        }
+
         // BossLifeBar.ot keeps the bar on boss_life_bar 0; only disable_life_bar 1 takes it down (Kitava, Sirus).
         static StateMachineData Hidden(StateMachineData states) => states.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
 
@@ -563,12 +573,7 @@ public static class BrineKing
                         await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
                         nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
                         graceAt = 0;
-                        if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
-                        {
-                            boss.BossBarShown = true;
-                            if (hasTarget) await ShowBar();
-                            SyncOriginStates(player);
-                        }
+                        await FirstBar(player, send: hasTarget);
                         Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
                         return;
                     }
@@ -610,20 +615,10 @@ public static class BrineKing
                 nextCleave = now + 4.5;
                 nextCharge = now + 6.5;
                 nextRush = now + 12.0;
-                if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
-                {
-                    boss.BossBarShown = true;
-                    await ShowBar();
-                    SyncOriginStates(player);
-                }
+                await FirstBar(player);
                 return;
             }
-            if (!boss.BossBarShown && boss.Variety is { BossHealthBar: true } && boss.States?.IndexOf("boss_life_bar") >= 0)
-            {
-                boss.BossBarShown = true;
-                await ShowBar();
-                SyncOriginStates(player);
-            }
+            await FirstBar(player);
             if (Phases.Begin(boss.Life, boss.MaxLife))
                 CampaignBossHelpers.PublishBossBarProtection(area, id, boss, true);
             if (rushUntil > 0 && (now >= rushUntil || Phases.Active))
