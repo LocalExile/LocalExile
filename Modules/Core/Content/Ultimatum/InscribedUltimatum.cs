@@ -281,7 +281,7 @@ public sealed partial class UltimatumModule
             await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(SacrificeSlot),
                 items.NextRevision(SacrificeSlot), [wager.Id], []));
         }
-        catch (Exception e) when (Disconnected(p, e)) { await EndFight(p, live); return; }
+        catch (Exception e) when (IsOutputFailure(p, e)) { await EndFight(p, live); return; }
         await StartWave(p, live);
         await Publish(p, live);
     }

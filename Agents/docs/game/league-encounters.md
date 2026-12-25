@@ -87,7 +87,8 @@ The objective bar reads the big-endian float sent in `0x0164` kind 3. The handle
 writes to instance +0xd7d4, read at `0x14069cd3b`. Clear it for spectators and after the fight.
 `UltimatumRules` (row 114) sub 0 binds the preview inventory at decision boundaries (`0xffffffff` on teardown);
 sub 3 carries one signed byte (`0x141760b30`), sent as `[0x03, 0x00]` once on entry (including ongoing trials)
-and once on personal or trial exit. Wave ends send `0x0163` type 9 with zero. Rune arrows are sent only when
+and once on personal or trial exit. Leaving the ring sends `0x0163` type 9 with 5 s remaining; re-entry, forfeiture,
+and wave end clear it to zero. Rune arrows are sent only when
 their cells change; exit sends one empty list. Survival base durations grow by round (15 to 24 s over waves
 1-7, +2 s thereafter) before the map time stat. Row 12 (`TimedSurvivalWavesGolems`) uses the elemental Golem
 population (excluded under Ruinous Wager until elemental Ruin Golems are supported).
@@ -122,7 +123,8 @@ Reload restores each challenger's Ruin count. Check for seven stacks again after
 and before banking the round. A final hit can land during cleanup.
 The Ruin archer's Blast Rain (5292) times five impacts from arrow release. Each checks nearby
 challengers independently, even if the original target has left the area.
-Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
+Native votes use `0x0170`. Round 1 choice leaves the world unpaused; Rounds 2+ hold the instance clock and send the
+client pause (`0x01d3`). The `0x016f` Trialmaster override byte is set when `live.Run.BossRound` is true;
 Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
 Several players can capture separate circles; standing together never multiplies one circle's progress.
 
