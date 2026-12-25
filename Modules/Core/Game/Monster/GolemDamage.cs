@@ -199,49 +199,98 @@ public static partial class Game
         return true;
     }
 
-    static (GolemState.Golem? G, double Distance) GolemTargetLocked(Player player, uint id, SpawnedMonster enemy,
-        (int X, int Y) here, double now, double ownerDistance)
+    sealed class LivingTargetableMinionsCache
+    {
+        public GameArea? Area;
+        public long Frame = -1;
+        public int MonstersVersion = -1;
+        public long MotionRevision = -1;
+        public double Now = double.NaN;
+        public int GolemCount, ReservationCount, SummonCount;
+        public readonly List<(GolemState.Golem Golem, int X, int Y)> Entries = [];
+    }
+    static readonly RuleTable<Player, LivingTargetableMinionsCache> LivingTargetableMinions = new();
+
+    static (GolemState.Golem? G, double Distance) GolemTargetLocked(
+        Player player, uint id, SpawnedMonster enemy, (int X, int Y) here, double now, double ownerDistance)
     {
         var golems = player.Golems.All;
         var reservations = player.Reservations.Fighters;
         var summons = player.Summons.Fighters;
         if (golems.Count + reservations.Count + summons.Count == 0) return default;
-        GolemState.Golem? bestG = null;
-        bool bestTaunted = false;
-        double bestDist = 0;
-        var summonDefs = player.Summons.Definitions;
-        double aggroRange = enemy.AggroRange;
-        bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
-        Scan(golems);
-        Scan(reservations);
-        Scan(summons);
-        return (bestG, bestDist);
-
-        void Scan(Dictionary<uint, GolemState.Golem> source)
+        var area = player.Area;
+        var cache = LivingTargetableMinions.GetOrCreateValue(player);
+        if (!ReferenceEquals(cache.Area, area)
+            || cache.Frame != area.Frame
+            || cache.MonstersVersion != area.MonstersVersion
+            || cache.MotionRevision != area.MonsterMotionRevision
+            || cache.Now != now
+            || cache.GolemCount != golems.Count
+            || cache.ReservationCount != reservations.Count
+            || cache.SummonCount != summons.Count)
         {
-            if (source.Count == 0) return;
-            foreach (var g in source.Values)
+            cache.Area = area;
+            cache.Frame = area.Frame;
+            cache.MonstersVersion = area.MonstersVersion;
+            cache.MotionRevision = area.MonsterMotionRevision;
+            cache.Now = now;
+            cache.GolemCount = golems.Count;
+            cache.ReservationCount = reservations.Count;
+            cache.SummonCount = summons.Count;
+            var entries = cache.Entries;
+            entries.Clear();
+            var summonDefs = player.Summons.Definitions;
+            void Collect(Dictionary<uint, GolemState.Golem> source)
             {
-                if (g.Monster.Dead || g.Monster.Life == 0) continue;
-                if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
-                    && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
-                double dist = Dist(here, g.Monster.Walk.Position(now));
-                if (dist > aggroRange
-                    || !EnemyCanReachAlly(player, id, enemy, g.Monster, dist, now, lowLifeSuicide)) continue;
-                bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
-                if (dist >= ownerDistance && !taunted) continue;
-                // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
-                if (!taunted && g.Definition.Kind == "Purity" && enemy.Rarity == MonsterRarity.Unique
-                    && double.IsFinite(now) && now >= 0 && now / 2.0 <= long.MaxValue
-                    && (((long)(now / 2.0) % 3) + (id % 3)) % 3 == 0) continue;
-                if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && dist < bestDist))
+                if (source.Count == 0) return;
+                foreach (var g in source.Values)
                 {
-                    bestG = g;
-                    bestTaunted = taunted;
-                    bestDist = dist;
+                    if (g.Monster.Dead || g.Monster.Life == 0) continue;
+                    if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
+                        && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
+                    var pos = g.Monster.Walk.Position(now);
+                    entries.Add((g, pos.X, pos.Y));
                 }
             }
+            Collect(golems);
+            Collect(reservations);
+            Collect(summons);
         }
+        var list = cache.Entries;
+        if (list.Count == 0) return default;
+        GolemState.Golem? bestG = null;
+        bool bestTaunted = false;
+        long bestDistSq = long.MaxValue;
+        double aggroRange = enemy.AggroRange;
+        if (aggroRange < 0) return default;
+        bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
+        bool nanOwnerDistance = double.IsNaN(ownerDistance);
+        for (int i = 0; i < list.Count; i++)
+        {
+            var entry = list[i];
+            var g = entry.Golem;
+            if (g.Monster.Dead || g.Monster.Life == 0) continue;
+            long dx = (long)here.X - entry.X, dy = (long)here.Y - entry.Y;
+            long distSq = dx * dx + dy * dy;
+            double d = Math.Sqrt(distSq);
+            if (d > aggroRange
+                || !EnemyCanReachAlly(player, id, enemy, g.Monster, d, now, lowLifeSuicide))
+                continue;
+            bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
+            if (!nanOwnerDistance && !taunted && (ownerDistance <= 0 || d >= ownerDistance)) continue;
+            // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
+            if (!taunted && g.Definition.Kind == "Purity" && enemy.Rarity == MonsterRarity.Unique
+                && double.IsFinite(now) && now >= 0 && now / 2.0 <= long.MaxValue
+                && (((long)(now / 2.0) % 3) + (id % 3)) % 3 == 0)
+                continue;
+            if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && distSq < bestDistSq))
+            {
+                bestG = g;
+                bestTaunted = taunted;
+                bestDistSq = distSq;
+            }
+        }
+        return bestG is null ? default : (bestG, Math.Sqrt(bestDistSq));
     }
 
     static byte[]? GolemIncomingPresentation(Player player, PlayerMinions.Output output)
@@ -1585,6 +1634,8 @@ public static partial class Game
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         GolemActionClocks.Remove(g);
+        PendingFlinchTeardowns.Remove(g);
+        PendingMinionSkillRefreshes.Remove(g);
         ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
         ResolveMercenaryPestilentMinionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);

@@ -140,7 +140,7 @@ public static partial class Game
                     destination = cell;
                 }
             }
-            var visual = new Visual(Player.TakeObjectId(), default);
+            var visual = new Visual(Player.TakeObjectId(), default, Player.Area);
             long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             long expires = start + ProjectileRuntime.Time(duration);
             long travelTime = sandPace > 0 && destination != origin ? ProjectileRuntime.Time(Dist(origin, destination) / sandPace) : 0;
@@ -151,11 +151,11 @@ public static partial class Game
             const string sandArt = "Metadata/Effects/Spells/blood_sand_storm/storm_SAND.ao";
             var effect = new EffectObject(origin.X, origin.Y, sand ? sandArt : BloodBladestormArt)
                 { Flags0 = EffectObject.FixedRotation, Scale = radius / (float)BladestormRadius };
+            unremoved[visual.Id] = visual;
             Player.TrackProjectileObject(visual.Id);
             Create(visual.Id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(visual.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (travelTime > 0)
@@ -312,15 +312,8 @@ public static partial class Game
 
         void ClearBladestorms()
         {
-            if (bladestorms is { } active)
-            {
-                foreach (var storm in active)
-                {
-                    storm.Visual.Ended = true;
-                    RetireSkillEffectObject(storm.Visual.Id);
-                }
-                bladestorms = null;
-            }
+            // Invalidate retires their visuals from unremoved.
+            bladestorms = null;
             ClearBladestormBlind();
             PublishBladestormBonuses(default);
         }
@@ -329,7 +322,7 @@ public static partial class Game
         {
             var visual = storm.Visual;
             if (visual.Ended) return;
-            visual.Ended = true;
+            visual.End();
             bladestorms?.Remove(storm);
             WorldRecords(visual.Id, () =>
             {

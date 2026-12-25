@@ -68,18 +68,22 @@ public static partial class Game
         double duration = SkillDurationModifiers.Seconds(stats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
             key => source.Effects[key], stats.GetValueOrDefault);
         if (duration <= 0) return Task.CompletedTask;
+        int radius = (int)Math.Round(SkillArea.Radius(ConsecratedPathGroundRadius,
+            key => key == SkillArea.Increase ? stats.GetValueOrDefault(key) + source.Effects[key] : stats.GetValueOrDefault(key),
+            spell: false) * source.Effects.AreaScaleFactor);
+        if (radius <= 0) return Task.CompletedTask;
 
         return SendMonsterAction(player, id, source, action, () =>
         {
             if (!ReferenceEquals(player.Area, area) || !source.Hostile) return null;
             MonsterConsecratedGrounds.GetOrCreateValue(area).Add(
-                CreateMonsterConsecrationLocked(area, [player], at, AreaTime(player), ConsecratedPathGroundRadius, duration));
+                CreateMonsterConsecrationLocked(area, [player], at, AreaTime(player), radius, duration));
             return null;
         });
     }
 
     static void CreateConsecratedPathGroundLocked(Player player, (int X, int Y) at,
-        IReadOnlyDictionary<uint, int> skillStats, double now)
+        IReadOnlyDictionary<uint, int> skillStats, int effect, double now, double radiusMore = 1)
     {
         var stats = CharacterPlayerStats(player);
         int Skill(uint key) => skillStats.GetValueOrDefault(key);
@@ -87,12 +91,17 @@ public static partial class Game
         double seconds = SkillDurationModifiers.Seconds(Skill(Stat.BaseSkillEffectDuration), PlayerStat, Skill);
         if (seconds <= 0) return;
 
+        // The ground takes the skill's area of effect, as Purifying Flame's does.
+        int radius = (int)Math.Round(SkillRadius(player, ConsecratedPathGroundRadius, skillStats, spell: false, effect, stats)
+            * radiusMore);
+        if (radius <= 0) return;
+
         bool Has(uint key) => Skill(key) != 0 || PlayerStat(key) != 0;
         bool profane = Has(Stat.ConsecratedPathAndPurifyingFlameCreateProfaneGroundInsteadOfConsecratedGround)
             || Has(Stat.CreateProfaneGroundInsteadOfConsecratedGround);
         var ground = profane
-            ? CreateOwnProfaneGroundLocked(player, at, ConsecratedPathGroundRadius, now + seconds, stats)
-            : CreateOwnConsecratedGroundLocked(player, at, ConsecratedPathGroundRadius, now + seconds, stats);
+            ? CreateOwnProfaneGroundLocked(player, at, radius, now + seconds, stats)
+            : CreateOwnConsecratedGroundLocked(player, at, radius, now + seconds, stats);
         player.FlaskGrounds.Add(ground);
         PresentNearby(player);
     }

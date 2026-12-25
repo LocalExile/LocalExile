@@ -133,6 +133,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Chests, breakables, quest containers and strongboxes drop loot the frame after they open (not checked live).
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
 
 - A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
@@ -328,6 +329,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Gateway generates them (`server_level_areas`); a live capture of each (2026-11-19, a one-room chart and a 3 × 3
   Voyage) matches the port in walk and projectile grids, cell heights and doodads
   (`levelgen walk`, `heights`, `doodads`).
+  Allflame start capsules search radial reachable offsets away from the Bathysphere; deck exit clears env under fade.
   An unattended tour of every WorldAreas row with a topology (2026-10-27, `scripts/re/levelgen/tourloop.py`, which
   restarts and logs in the client by itself) left 234 of the 1932 rows with no client-side level to match: 17 without a
   topology, 202 that need data from the server (Incursion temples, Delve cells and biomes, Heist contracts, Synthesis
@@ -498,6 +500,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.
+  Dimensional Foothold converts a rolled Breach into a ground Hive with walkable placement fallback.
   Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).

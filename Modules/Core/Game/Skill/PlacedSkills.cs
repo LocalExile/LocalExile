@@ -2098,6 +2098,9 @@ public static partial class Game
             bool nestedTrap = !placed.Mine && MinedLightningTraps.TryGetValue(original.Own, out _);
             bool RuntimeCurrent() => session.Active && ReferenceEquals(lifetime, CombatLifetime)
                 && (!nestedTrap || placed.Source is { } source && player.GemSourceLifetimes.IsCurrent(source));
+            // A volley released over time (Barrage, Vaal Lightning Arrow) stops with its owner and its linked gem.
+            bool VolleyCurrent() => RuntimeCurrent() && player.PlayerLife > 0
+                && (placed.Source is null || player.GemSourceLifetimes.IsCurrent(placed.Source));
             ProjectileUse Capture()
             {
                 var distillerOwner = nestedTrap ? original : placed;
@@ -2138,14 +2141,14 @@ public static partial class Game
                     Presentation = WithProjectileClips(offense.Presentation, SkillsFor(player).Clips(use.Profile.Id),
                         use.Profile.Range / Math.Max(1, use.Profile.Speed)) } };
                 if (!placed.Mine) use = MaybeAttachTrapShockedGround(player, use, placed.Own, placed.Offense?.Caster ?? CharacterPlayerStats(player));
-                return use;
+                return ShapeVaalProxyVolley(player, effect, use, at,
+                    () => AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence),
+                        startingPair: false, selfUsed: false), VolleyCurrent) ?? use;
             }
             if (IsBarrageGem(effect))
                 ScheduleBarrage(player, session, placed.Skill, placed.Effect, now,
                     AttackSecondsForHand(player, placed.Skill, AttackHandFor(player, placed.Skill, sequence), startingPair: false,
-                        selfUsed: false), sequence,
-                    () => RuntimeCurrent() && player.PlayerLife > 0
-                        && (placed.Source is null || player.GemSourceLifetimes.IsCurrent(placed.Source)),
+                        selfUsed: false), sequence, VolleyCurrent,
                     _ => Capture());
             else
                 session.Schedule(session.Runtime.Now, RuntimeCurrent, Capture);

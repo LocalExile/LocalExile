@@ -21,6 +21,7 @@ public static partial class Game
         public readonly List<(uint Id, (int X, int Y) At, double AtTime)> RecentSpawnedCorpses = [];
         public HashSet<SpawnedMonster> Covered = [];
         public HashSet<SpawnedMonster> Current = [];
+        public readonly HashSet<uint> SeenIds = [];
 
         public void SyncArea(Player player, double now)
         {
@@ -281,36 +282,42 @@ public static partial class Game
         int glacialCage = playerStats.GetValueOrDefault(Stat.PermanentDamagePlusPctPerSecondOfChill);
         ulong source = CorpsePactAuraSource(player);
         state.Current.Clear();
-        foreach (var m in player.Area.Monsters.Values)
+        var seen = state.SeenIds;
+        seen.Clear();
+        int maxRadius = AreaMaxMonsterRadius(player.Area);
+        for (int ci = 0; ci < spawned.Count; ci++)
         {
-            if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable) continue;
-            var pos = m.Walk.Position(now);
-            bool near = false;
-            for (int i = 0; i < spawned.Count; i++)
-                if (Dist(pos, spawned[i].At) <= NecromancerCorpseRadius) { near = true; break; }
-            if (!near) continue;
-            double beforeChill = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
-            double beforeShock = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
-            var chill = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, 0.5, now,
-                AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: coldTaken, owner: player.Id);
-            if (chill is not null)
+            var corpseAt = spawned[ci].At;
+            foreach (var (id, m) in player.Area.MonstersNear(corpseAt, NecromancerCorpseRadius + maxRadius, now,
+                includeNonTargetable: true))
             {
-                InflictedLocked(player, m, AilmentType.Chill, chill.Until, countAsInflicted: true, playerStats: playerStats);
-                if (!state.Covered.Contains(m)) RecoverLifeOnNewChillLocked(player, m, chill, playerStats);
-                player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
+                if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable) continue;
+                if (Dist(m.Walk.Position(now), corpseAt) > NecromancerCorpseRadius) continue;
+                if (!seen.Add(id)) continue;
+                double beforeChill = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now);
+                double beforeShock = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+                var chill = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Chill, source, 0.5, now,
+                    AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: coldTaken, owner: player.Id);
+                if (chill is not null)
+                {
+                    InflictedLocked(player, m, AilmentType.Chill, chill.Until, countAsInflicted: true,
+                        playerStats: playerStats);
+                    if (!state.Covered.Contains(m)) RecoverLifeOnNewChillLocked(player, m, chill, playerStats);
+                    player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
+                }
+                RecordGlacialCageAuraChill(m, player.Id, source, now, chill?.Until ?? now, glacialCage);
+                var shock = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, source, 0.5, now,
+                    AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: false, owner: player.Id);
+                if (shock is not null)
+                {
+                    InflictedLocked(player, m, AilmentType.Shock, shock.Until);
+                    player.ProjectileRuntime?.GalvanicOnShock(m, now);
+                }
+                if (chill is not null || shock is not null) state.Current.Add(m);
+                if (beforeChill != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)
+                    || beforeShock != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now))
+                    m.PresentationChanged?.Invoke();
             }
-            RecordGlacialCageAuraChill(m, player.Id, source, now, chill?.Until ?? now, glacialCage);
-            var shock = m.Ailments.ApplyAuraEffect(MonsterElementalAilments.Kind.Shock, source, 0.5, now,
-                AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: false, owner: player.Id);
-            if (shock is not null)
-            {
-                InflictedLocked(player, m, AilmentType.Shock, shock.Until);
-                player.ProjectileRuntime?.GalvanicOnShock(m, now);
-            }
-            if (chill is not null || shock is not null) state.Current.Add(m);
-            if (beforeChill != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now)
-                || beforeShock != m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now))
-                m.PresentationChanged?.Invoke();
         }
         foreach (var monster in state.Covered)
             if (!state.Current.Contains(monster)) RemoveCorpsePactAura(player, monster, source, now);

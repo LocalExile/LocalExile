@@ -177,9 +177,15 @@ public static partial class Game
                 return [InstanceEntities.PlayerExperienceUpdate(Player.Id, value)];
             });
         }
-        sealed class Visual(uint id, ProjectileHeight height)
+        sealed class Visual(uint id, ProjectileHeight height, GameArea? area = null)
         {
             public readonly uint Id = id;
+            // Where it is shown: given for every visual in unremoved (damage grounds are not).
+            public readonly GameArea Area = area!;
+            // The removal has one emitter: the queued removal that claims it as it is projected, or TakeFromArea. While
+            // the create is being sent, TakeFromArea leaves the emitting to its sender, after the create. All three
+            // under MoveGate.
+            public bool RemovalClaimed, Creating, RemoveAfterCreate;
             public ProjectileHeight Height = height;
             public bool Created, Ended, SecondFormStarted;
             public ProjectileArc? Arc;
@@ -191,11 +197,53 @@ public static partial class Game
             // queued to write it. A redirect replaces the pending move instead of being dropped as superseded.
             public byte[][]? PendingGlide;
             public bool GlideQueued;
+            // The latest move's duration, whether it is still to be written, and the game time it ends at once written.
+            public float GlideSeconds;
+            public bool GlideUnsent;
+            public long GlideEnds;
+            // A flight that has ended but whose object flies on: its pending move is still written.
+            public bool FliesOn;
+            // The simulation builds a flight's moves while the output task writes them: the two meet under this for a move's
+            // creation, sending and removal. Some reads, on the simulation side and in the output side's record
+            // snapshots, are unlocked. Never held across an await.
+            public readonly Lock MoveGate = new();
             // An ended flight whose stop keeps the object (an impact clip, a stuck arrow) is still created when its
             // creation snapshot runs late: the shot then appears at its impact rather than not at all.
             public bool StaysAfterEnd;
+            // A create on the output side and a teardown that asks whether there is an object to remove meet under
+            // MoveGate: the create sees the teardown and builds nothing, or the teardown sees the create and removes it.
+            // A flight commits with CreateCommitted, because its Created waits for the move its create carries.
+            public bool CreateCommitted;
+            public bool TryCreate()
+            {
+                lock (MoveGate)
+                {
+                    if (Ended) return false;
+                    return Created = true;
+                }
+            }
+            public bool ClaimRemoval()
+            {
+                lock (MoveGate)
+                {
+                    if (RemovalClaimed) return false;
+                    return RemovalClaimed = true;
+                }
+            }
+            public bool End()
+            {
+                lock (MoveGate)
+                {
+                    Ended = true;
+                    return Created || CreateCommitted;
+                }
+            }
         }
         readonly Dictionary<long, Visual> visuals = [];
+        // Objects whose removal has not gone out, by object id: flights, effects and their children, Bladestorms, Rage
+        // Vortex storms, Brine Torrent and Judgement visuals. Invalidate retires them from here, whatever list of their
+        // own they have left.
+        readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Visual> unremoved = new();
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
         readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
         // Sleeping bodies can return with the same key. Detached bodies with no other owner can be collected.
@@ -204,6 +252,8 @@ public static partial class Game
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
         bool invalid;
+        readonly Lock yieldCtsGate = new();
+        CancellationTokenSource? outputYieldCts = new();
         readonly IDisposable? lifetime;
         public ProjectileRuntime Runtime { get; }
         public Task OutputCompleted { get; }
@@ -532,6 +582,7 @@ public static partial class Game
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
+            lock (yieldCtsGate) outputYieldCts?.Cancel();
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -588,9 +639,10 @@ public static partial class Game
             }
             // Clear publishes teardown events that remove the visuals. Once invalid, their queued
             // removals cannot run, so pass live objects to the replacement generation first.
-            foreach (var visual in visuals.Values)
-                if (visual.Created) RetireSkillEffectObject(visual.Id);
-                else Player.UntrackProjectileObject(visual.Id);
+            // invalid is already set and End marks the visual under MoveGate: a create not committed by then builds
+            // nothing.
+            foreach (var visual in unremoved.Values) RemoveInactive(visual, visual.End());
+            unremoved.Clear();
             Runtime.Clear();
             foreach (var cached in actorOf.Values) cached.Motion.Detach();
             actorOf.Clear();
@@ -599,7 +651,11 @@ public static partial class Game
             Array.Clear(actorSlots);
             vaalCausticTrailStarts?.Clear();
             visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear();
-            lock (later) later.Clear();
+            lock (later)
+            {
+                later.Clear();
+                laterScheduled = false;
+            }
             output.Writer.TryComplete();
         }
 
@@ -609,6 +665,73 @@ public static partial class Game
             // the remaining owned objects through the normal world-output fence.
             if (Player.UntrackProjectileObject(id) && !Player.LeavingArea && !Player.Closed)
                 Player.RetiredCombatObjects.Add(id);
+        }
+
+        // A removal once the session is inactive (Invalidate, or a remove call around it). A closed session sends nothing
+        // more and a leaving one has its records dropped, so the area takes the object here; a staying session's object is
+        // retired to the replacement combat generation.
+        void RemoveInactive(Visual visual, bool made, string? log = null)
+        {
+            if (!made) { Player.UntrackProjectileObject(visual.Id); return; }
+            RetireSkillEffectObject(visual.Id);
+            if (Player.Closed || Player.LeavingArea) TakeFromArea(visual, log);
+        }
+
+        // A removal outside the output queue, once. A teardown does not take the send gate, so the create may still be
+        // being sent: its sender then removes the object, so that no record of the create follows the removal.
+        void TakeFromArea(Visual visual, string? log = null)
+        {
+            lock (visual.MoveGate)
+            {
+                if (!visual.ClaimRemoval()) return;
+                if (visual.Creating) { visual.RemoveAfterCreate = true; return; }
+            }
+            RemoveFromArea(visual, log);
+        }
+
+        // From the area's replay table and its other players' view.
+        void RemoveFromArea(Visual visual, string? log = null)
+        {
+            var area = visual.Area;
+            var remove = InstanceProtocol.RemoveObject(visual.Id);
+            area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
+            if (area.Owned) area.Delta.RemoveSharedObject(visual.Id, remove, log);
+            else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
+        }
+
+        async Task SendOwnCreate(uint id, Func<byte[]?> create, string? log, bool wake,
+            Func<IReadOnlyList<byte[]>?>? afterCreation = null)
+        {
+            if (unremoved.TryGetValue(id, out var visual))
+                lock (visual.MoveGate) visual.Creating = true;
+            bool built = false, refused = false;
+            byte[]? Build()
+            {
+                var bytes = create();
+                built |= bytes is not null;
+                return bytes;
+            }
+            try
+            {
+                bool admitted = await SendWorldCreate(Player, id, Build, log, wake: wake, awaitBirth: false,
+                    afterCreation: afterCreation);
+                refused = built && !admitted;
+            }
+            finally
+            {
+                if (visual is not null)
+                {
+                    bool remove;
+                    lock (visual.MoveGate)
+                    {
+                        visual.Creating = false;
+                        (remove, visual.RemoveAfterCreate) = (visual.RemoveAfterCreate, false);
+                        // A create built and then refused (the output closed) went nowhere: nothing is left to remove.
+                        if (refused) (remove, visual.RemovalClaimed) = (false, true);
+                    }
+                    if (remove) RemoveFromArea(visual);
+                }
+            }
         }
 
         public void Enqueue(Func<Task> intent) =>
@@ -714,6 +837,8 @@ public static partial class Game
         readonly Queue<(Func<Task> Work, long Since)> later = new();
         bool laterScheduled;
         static readonly TimeSpan LaterYield = TimeSpan.FromSeconds(2);
+        const double LaterSliceMs = 8.0;
+        const double OutputSliceMs = 12.0;
         public void EnqueueLater(Func<Task> work)
         {
             bool overflow;
@@ -734,19 +859,61 @@ public static partial class Game
 
         async Task RunLater()
         {
-            while (Active)
+            bool handedOff = false;
+            bool cleared = false;
+            try
             {
-                Func<Task> work;
+                long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                int ran = 0;
+                while (Active)
+                {
+                    Func<Task> work;
+                    lock (later)
+                    {
+                        if (!later.TryPeek(out var next))
+                        {
+                            laterScheduled = false;
+                            cleared = true;
+                            return;
+                        }
+                        if (Volatile.Read(ref queuedOutputIntents) > 0
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
+                            break;
+                        if (ran > 0 && Player.Frames.Running
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart)
+                                .TotalMilliseconds >= LaterSliceMs)
+                            break;
+                        work = later.Dequeue().Work;
+                    }
+                    await work();
+                    ran++;
+                }
+                if (!Active || Player.Closed || Player.LeavingArea)
+                {
+                    if ((Player.Closed || Player.LeavingArea) && !invalid)
+                        Invalidate();
+                    else
+                        lock (later) { later.Clear(); laterScheduled = false; }
+                    cleared = true;
+                    return;
+                }
                 lock (later)
                 {
-                    if (!later.TryPeek(out var next)) { laterScheduled = false; return; }
-                    if (Volatile.Read(ref queuedOutputIntents) > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
-                        break;
-                    work = later.Dequeue().Work;
+                    if (later.Count == 0 || !Active)
+                    {
+                        laterScheduled = false;
+                        cleared = true;
+                        return;
+                    }
                 }
-                await work();
+                Write(RunLater, keepsWorldGroup: true);
+                handedOff = true;
             }
-            Write(RunLater, keepsWorldGroup: true);
+            finally
+            {
+                if (!handedOff && !cleared)
+                    lock (later) laterScheduled = false;
+            }
         }
 
         readonly Lock chargePresentationGate = new();
@@ -854,12 +1021,12 @@ public static partial class Game
             {
                 bool completed = false;
                 // The shared create path also retains predictive out-of-frame flights for joining viewers.
-                await SendWorldCreate(Player, id, () =>
+                await SendOwnCreate(id, () =>
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
                     return create();
-                }, log, awaitBirth: false, afterCreation: glide);
+                }, log, wake: false, afterCreation: glide);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
@@ -961,12 +1128,19 @@ public static partial class Game
         {
             while (Active)
             {
-                bool completed = false;
+                bool completed = false, claimed = false;
+                Visual? removed = null;
+                if (remove) unremoved.TryGetValue(id, out removed);
                 byte[][]? Project()
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
                     if (snapshot() is not { } records) return null;
+                    if (removed is not null)
+                    {
+                        if (!removed.ClaimRemoval()) return null;
+                        claimed = true;
+                    }
                     if (create || remove) return records;
                     List<byte[]>? kept = null;
                     for (int i = 0; i < records.Length; i++)
@@ -981,29 +1155,76 @@ public static partial class Game
                     return kept is null ? records : [.. kept];
                 }
                 if (create)
-                    await SendWorldCreate(Player, id, () => Project() is { } records ? records.Single() : null,
-                        log, wake: wake, awaitBirth: false);
+                    await SendOwnCreate(id, () => Project() is { } records ? records.Single() : null, log, wake);
                 else if (remove)
-                    await SendWorldRecordsEndingInRemoval(Player, id, Project, log);
+                {
+                    bool sent = false;
+                    try { sent = await SendWorldRecordsEndingInRemoval(Player, id, Project, log); }
+                    // Claimed but refused (the connection closed under it): the area still loses the object.
+                    finally { if (claimed && !sent) RemoveFromArea(removed!); }
+                }
                 else
                     await SendWorldRecords(Player, id, Project, log);
+                if (completed && remove) unremoved.TryRemove(id, out _);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
+        }
+
+        Task<bool> YieldOutputFrameAsync()
+        {
+            if (!Active || Player.Closed || Player.LeavingArea) return Task.FromResult(false);
+            if (!Player.Frames.Running) return Task.FromResult(true);
+            CancellationToken token;
+            lock (yieldCtsGate)
+            {
+                if (outputYieldCts is not { } cts) return Task.FromResult(false);
+                token = cts.Token;
+            }
+            return Player.Frames.WaitNextFrameAsync(token);
         }
 
         async Task RunOutput()
         {
             try
             {
-                await foreach (var intent in output.Reader.ReadAllAsync())
-                    if (Active)
+                while (await output.Reader.WaitToReadAsync())
+                {
+                    long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    while (output.Reader.TryRead(out var intent))
                     {
                         Interlocked.Decrement(ref queuedOutputIntents);
+                        if (!Active) continue;
+                        long frameBefore = Player.Frames.Frame;
                         ProjectileOutputGuard.Value = () => Active;
                         try { await intent(); }
                         finally { ProjectileOutputGuard.Value = null; }
+                        if (!Active || Player.Closed || Player.LeavingArea) continue;
+                        if (Player.Frames.Frame != frameBefore)
+                        {
+                            sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        }
+                        else if (Player.Frames.Running && output.Reader.Count > 0
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart)
+                                .TotalMilliseconds >= OutputSliceMs)
+                        {
+                            if (!await YieldOutputFrameAsync())
+                            {
+                                if (!Active || Player.Closed || Player.LeavingArea) { Invalidate(); return; }
+                                sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                                break;
+                            }
+                            sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        }
                     }
+                }
+            }
+            catch (OperationCanceledException) when (!Active || !CurrentGameWork)
+            { Invalidate(); }
+            catch (OperationCanceledException ex)
+            {
+                Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output canceled: {ex.Message}");
+                Invalidate();
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             { Player.Closed = true; Invalidate(); }
@@ -1011,6 +1232,17 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output failed: {ex}");
                 Player.Closed = true; Invalidate();
+            }
+            finally
+            {
+                CancellationTokenSource? yieldCts;
+                lock (yieldCtsGate)
+                {
+                    yieldCts = outputYieldCts;
+                    outputYieldCts = null;
+                }
+                yieldCts?.Cancel();
+                yieldCts?.Dispose();
             }
         }
 
@@ -2493,28 +2725,37 @@ public static partial class Game
                     : IsTerrainFollowingProjectile(p)
                         ? ProjectileHeight.Terrain
                         : FlightHeightAt(Height(x, y), presentation);
-                var visual = new Visual(id, height) { SpawnedAt = value.Position };
-                visuals[p.Id] = visual; Player.TrackProjectileObject(id);
+                var visual = new Visual(id, height, Player.Area) { SpawnedAt = value.Position };
+                visuals[p.Id] = unremoved[id] = visual; Player.TrackProjectileObject(id);
                 if (p.Profile.Lobbed) BeginArc(p, visual);
                 CreateFlight(id, () =>
                 {
                     // A flight that ended before this snapshot is created only when its stop keeps the object (the impact
                     // clip or stuck arrow then shows where it hit); otherwise a create followed by its removal is a flash.
-                    if (visual.Ended && !visual.StaysAfterEnd) return null;
+                    // Nothing below refuses the create, so this is where it commits (see Visual.CreateCommitted).
+                    lock (visual.MoveGate)
+                    {
+                        if (!Active || visual.Ended && !visual.StaysAfterEnd) return null;
+                        visual.CreateCommitted = true;
+                    }
                     // Created where it was released, not where the simulation has it when this snapshot is taken: an arrow
                     // covers a cell every 3 ms, so the late snapshot put it one to ten cells past the bow (live 2026-10-29).
                     // The first glide starts here too; the visual trails the simulation by the output delay and catches
                     // up at its stop.
                     var at = visual.SpawnedAt;
                     float angle = (float)Math.Atan2(p.Direction.X, -p.Direction.Y);
-                    visual.Orientation = angle;
-                    visual.PendingOrientation = angle;
+                    ProjectileArc? arc;
+                    ProjectileHeight level;
+                    lock (visual.MoveGate)
+                    {
+                        visual.Orientation = visual.PendingOrientation = angle;
+                        (arc, level) = (visual.Arc, visual.Height);
+                    }
                     var obj = new ProjectileObject(p.Profile.Id, (int)Math.Round(at.X), (int)Math.Round(at.Y),
                         angle,
                         Team: p.Use.Team == 1 ? (ushort)0 : (ushort)1,
-                        Height: (visual.Arc is { } arc ? arc.Height(arc.Fraction(p.Distance)) : visual.Height).ObjectHeight)
+                        Height: (arc is { } curve ? curve.Height(curve.Fraction(p.Distance)) : level).ObjectHeight)
                         { AnimatedObject = flightVisual };
-                    visual.Created = true;
                     if (p.ParentId == 0 && ServerTrace.Projectiles && !Quiet(p.Use.Payload))
                         Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile visual use={p.UseId} entity={p.Id} object={id}"
                             + $" metadata={p.Profile.Id} created={at} simulated={p.Position} direction={p.Direction}"
@@ -2525,7 +2766,14 @@ public static partial class Game
                     var anim = presentation.FlightClip is { } clip
                         ? InstanceProtocol.AnimationUpdate(id, 0, clip, presentation.FlightClipSpeed)
                         : null;
-                    var moves = Projected(visual);
+                    // Created only now, with the move this create carries: a move built before this rides along, a later
+                    // one is queued, and neither is sent twice.
+                    byte[][]? moves;
+                    lock (visual.MoveGate)
+                    {
+                        visual.Created = true;
+                        moves = Projected(visual);
+                    }
                     if (anim is null) return moves;
                     return moves is { Length: > 0 } ? [anim, .. moves] : [anim];
                 });
@@ -2544,7 +2792,21 @@ public static partial class Game
             }
             else if (value.Kind == ProjectileEventKind.End && visuals.TryGetValue(p.Id, out var end) && !end.Ended)
             {
-                end.Ended = true;
+                // The client draws nothing itself for a device's Vaal Power Siphon, and a near contact is simulated before
+                // the object is even written: stopped there, only the farthest beam shows. Like the client's own beams of
+                // a direct use, it flies on past its target and goes when its move is done. A contact that forks or
+                // splits the projectile ends it too, under that reason.
+                if (value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Fork or ProjectileEndReason.Split
+                    && p.Use.Payload is ProjectileOffense device
+                    && (device.FromTotem || device.FromTrapOrMine)
+                    && SkillsFor(Player).EffectId(device.Effect) == VaalPowerSiphonEffect)
+                {
+                    // Together: a queued move that saw the flight ended but not flying on would be dropped.
+                    lock (end.MoveGate) end.Ended = end.StaysAfterEnd = end.FliesOn = true;
+                    // A move still unsent after its own length plus 10 s is given up: too early only cuts one beam short.
+                    RemoveAfterGlide(p.Id, end, Runtime.Now + ProjectileRuntime.Time(end.GlideSeconds + 10));
+                    return;
+                }
                 // A lobbed shot's landing is its impact too (the mortar's "end" clip plays where it comes down).
                 bool arrowTerrainAttached = false, arrowTerrainBlocked = false;
                 if (value.Reason == ProjectileEndReason.Terrain
@@ -2554,12 +2816,13 @@ public static partial class Game
                     arrowTerrainBlocked = !arrowTerrainAttached;
                 }
                 bool stayOnImpact = presentation.StayOnImpact && !arrowTerrainBlocked || arrowTerrainAttached;
-                end.StaysAfterEnd = (presentation.ImpactClip is not null || stayOnImpact)
+                bool stays = (presentation.ImpactClip is not null || stayOnImpact)
                         && (value.Reason is ProjectileEndReason.Enemy or ProjectileEndReason.Terrain or ProjectileEndReason.Landing
                             || value.Reason == ProjectileEndReason.Lifetime && p.Profile.EndArea is not null
                                 && p.Profile.EndAreaReasons?.Contains(ProjectileEndReason.Lifetime) == true)
                     || presentation.StayAtEndOfRange
                         && value.Reason is ProjectileEndReason.Distance or ProjectileEndReason.Terrain;
+                lock (end.MoveGate) (end.StaysAfterEnd, end.Ended) = (stays, true);
                 var height = end.Arc is { } arc ? arc.Height(arc.Fraction(p.Distance))
                     : endRay is { } ray ? ray.MarkerAt(value.Position)
                     : end.Height != ProjectileHeight.Terrain && TerrainHeightAt(value.Position) is int stopGround
@@ -2605,6 +2868,34 @@ public static partial class Game
             }
         }
 
+        // Removes an ended flight's object once its last move is over, counted from when that move was written.
+        void RemoveAfterGlide(long projectile, Visual visual, long deadline)
+        {
+            // A short move still unsent is looked at again after 33 ms at the soonest.
+            long at;
+            lock (visual.MoveGate)
+                at = visual.GlideUnsent ? Runtime.Now + ProjectileRuntime.Time(Math.Max(.033, visual.GlideSeconds))
+                    : Math.Max(Runtime.Now, visual.GlideEnds);
+            Runtime.Schedule(at, () =>
+            {
+                bool waits;
+                lock (visual.MoveGate)
+                    waits = Active && (visual.GlideUnsent ? Runtime.Now < deadline : visual.GlideEnds > Runtime.Now);
+                if (waits)
+                {
+                    RemoveAfterGlide(projectile, visual, deadline);
+                    return;
+                }
+                lock (visual.MoveGate) visual.FliesOn = false;
+                visuals.Remove(projectile);
+                WorldRecords(visual.Id, () =>
+                {
+                    Player.UntrackProjectileObject(visual.Id);
+                    return visual.Created ? [InstanceProtocol.RemoveObject(visual.Id)] : null;
+                }, remove: true);
+            });
+        }
+
         internal void Effect(int x, int y, string ao, long? lifetime, double? radius = null, (string Ao, string Bone)? attach = null,
             uint attachParent = 0, byte animatedFlags = 0, byte positionedFlags0 = 0, uint animationWord = 0,
             float animationValue = 0, uint animatedId = 0, int? artRadius = null, (uint Clip, long Length)? endClip = null,
@@ -2627,13 +2918,12 @@ public static partial class Game
             if (radius is not null && ServerTrace.Projectiles)
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile area object={id} position=({x}, {y})"
                     + $" radius={radius:0.###} art={ao} scale={scale:0.###}");
-            var effectArea = Player.Area;
-            var visual = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default, Player.Area);
+            bool removed = false;
             Player.TrackProjectileObject(id);
             Create(id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (thenClip is { } next && (lifetime is null || next.After < lifetime))
@@ -2654,21 +2944,14 @@ public static partial class Game
                 ? InstanceProtocol.MoveTo(id, toX, toY, seconds, InstanceProtocol.FollowTerrain) : null));
             void Remove()
             {
-                if (visual.Ended) return;
-                visual.Ended = true;
+                // Not visual.Ended: Invalidate ends the object, and on a closed session this call, made after it by the
+                // connection's closing, still has to take the object from the area and its other players.
+                if (removed) return;
+                removed = true;
+                bool made = visual.End();
                 if (!Active)
                 {
-                    RetireSkillEffectObject(id);
-                    if ((Player.Closed || Player.LeavingArea) && visual.Created)
-                    {
-                        var remove = InstanceProtocol.RemoveObject(id);
-                        effectArea.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
-                        if (effectArea.Driven)
-                        {
-                            if (effectArea.Owned) effectArea.Delta.RemoveSharedObject(id, remove);
-                            else effectArea.Defer(a => a.Delta.RemoveSharedObject(id, remove));
-                        }
-                    }
+                    RemoveInactive(visual, made);
                     return;
                 }
                 WorldRecords(id, () =>
@@ -2684,18 +2967,17 @@ public static partial class Game
             // keeps the parent bone's rotation: the arrow then follows aux_projectile_attach instead of lying flat.
             var childEffect = new EffectObject(x, y, child.Ao)
                 { Parent = attachParent != 0 ? attachParent : id, Bone = child.Bone, AttachKind = 0, AttachFlags = 3 };
-            var childVisual = new Visual(childId, default);
+            var childVisual = unremoved[childId] = new Visual(childId, default, Player.Area);
             Player.TrackProjectileObject(childId);
             Create(childId, () =>
             {
-                if (childVisual.Ended) return null;
-                childVisual.Created = true;
+                if (!childVisual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(childId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), childEffect.Blob());
             });
             World(childId, () => childVisual.Created ? InstanceProtocol.EnterWakeZone(childId) : null);
             Runtime.Schedule(Runtime.Now + childLifetime, () =>
             {
-                childVisual.Ended = true;
+                childVisual.End();
                 WorldRecords(childId, () =>
                 {
                     Player.UntrackProjectileObject(childId);
@@ -2709,7 +2991,9 @@ public static partial class Game
             if (PresentationFor(p).SecondFormClip is not { } clip) return;
             World(visual.Id, () =>
             {
-                if (visual.Ended || !visual.Created || p.Form == 0 || visual.SecondFormStarted) return null;
+                lock (visual.MoveGate)
+                    if (visual.Ended || !visual.Created) return null;
+                if (p.Form == 0 || visual.SecondFormStarted) return null;
                 // Continuation children may already be in their second form at birth.
                 visual.SecondFormStarted = true;
                 return InstanceProtocol.AnimationUpdate(visual.Id, 0, clip, 1);
@@ -2723,15 +3007,14 @@ public static partial class Game
             {
                 // A guessed absolute parabola can run entirely underground. Let the client sample the ground
                 // until both endpoints are known; XY landing/damage and bounce chronology remain authoritative.
-                visual.Arc = null;
-                visual.Height = ProjectileHeight.Terrain;
+                lock (visual.MoveGate) (visual.Arc, visual.Height) = (null, ProjectileHeight.Terrain);
                 return;
             }
             int start = p.GroundBounces == 0
                 ? FlightHeightAt(startGround, PresentationFor(p)).Marker
                 : startGround;
             var arc = new ProjectileArc(p.Distance, p.Remaining, start, endGround, p.Profile.ArcHeight);
-            visual.Arc = arc;
+            lock (visual.MoveGate) visual.Arc = arc;
             for (int segment = 1; segment < ProjectileArc.Segments; segment++)
             {
                 double at = Runtime.Now + Math.Ceiling(arc.Distance * segment / ProjectileArc.Segments / p.Speed * ProjectileRuntime.QuantaPerSecond);
@@ -2750,35 +3033,54 @@ public static partial class Game
             // record built when the queue reached it described a flight that was already over, and a record dropped
             // for being superseded was never replaced (live 2026-11-17: every Kinetic Blast projectile stood at its
             // release point until its removal, and a fast one was never created at all).
-            visual.PendingGlide = GlideRecords(p, visual);
-            // Before the create is projected the create carries this move (CreateFlight); after it, one intent at a
-            // time carries the latest move.
-            if (!visual.Created || visual.GlideQueued) return;
-            visual.GlideQueued = true;
+            lock (visual.MoveGate)
+            {
+                visual.PendingGlide = GlideRecords(p, visual);
+                // Before the create is projected the create carries this move (CreateFlight); after it, one intent at
+                // a time carries the latest move.
+                if (!visual.Created || visual.GlideQueued) return;
+                visual.GlideQueued = true;
+            }
             WorldRecords(visual.Id, () =>
             {
-                visual.GlideQueued = false;
-                if (visual.Ended || !visual.Created || visual.PendingGlide is not { } glide)
+                bool dropped, ended, created;
+                byte[][]? moves;
+                lock (visual.MoveGate)
+                {
+                    visual.GlideQueued = false;
+                    (ended, created) = (visual.Ended, visual.Created);
+                    dropped = visual.Ended && !visual.FliesOn || !visual.Created || visual.PendingGlide is null;
+                    moves = dropped ? null : Projected(visual);
+                }
+                if (dropped)
                 {
                     Player.Connection.Performance.Count("projectile move dropped");
                     if (ServerTrace.Projectiles && !Quiet(p.Use.Payload))
                         Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile glide dropped object={visual.Id} entity={p.Id}"
-                            + $" ended={visual.Ended} created={visual.Created} position={p.Position} remaining={p.Remaining}");
-                    return null;
+                            + $" ended={ended} created={created} position={p.Position} remaining={p.Remaining}");
                 }
-                return Projected(visual);
+                return moves;
             });
         }
 
         // The pending move as it is projected: the next one built stops at the simulated position first.
-        static byte[][]? Projected(Visual visual)
+        byte[][]? Projected(Visual visual)
         {
-            if (visual.PendingGlide is not null)
+            lock (visual.MoveGate)
             {
-                visual.Glided = true;
-                visual.Orientation = visual.PendingOrientation;
+                if (visual.PendingGlide is not null)
+                {
+                    if (visual.GlideUnsent)
+                    {
+                        visual.GlideEnds = Math.Max(Runtime.Now, ProjectileRuntime.Time(AreaTime(Player)))
+                            + ProjectileRuntime.Time(visual.GlideSeconds);
+                        visual.GlideUnsent = false;
+                    }
+                    visual.Glided = true;
+                    visual.Orientation = visual.PendingOrientation;
+                }
+                return visual.PendingGlide;
             }
-            return visual.PendingGlide;
         }
 
         byte[][]? GlideRecords(ProjectileEntity p, Visual visual)
@@ -2821,6 +3123,8 @@ public static partial class Game
                 }
             }
             float duration = (float)Math.Max(.001, (end - start).Length / p.Speed);
+            visual.GlideSeconds = duration;
+            visual.GlideUnsent = true;
             byte[] move = endHeight.MoveTo(visual.Id, (int)Math.Round(end.X), (int)Math.Round(end.Y), duration);
             if (ServerTrace.Projectiles && !Quiet(p.Use.Payload))
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile glide object={visual.Id} entity={p.Id}"

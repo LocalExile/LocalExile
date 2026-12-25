@@ -1466,11 +1466,13 @@ public static partial class Game
             else
             {
                 int finalChance = criticalChance;
-                if (repeats > 0 && CriticalStrikePolicy.FinalRepeatIncrease(characterInputs, own) is long extra and not 0
+                // Blade Vortex's repeats only add blades: its hits get no final repeat bonus, so the panel shows none.
+                int bonusRepeats = own.GetValueOrDefault(Stat.SkillCannotGainRepeatBonuses) != 0 ? 0 : repeats;
+                if (bonusRepeats > 0 && CriticalStrikePolicy.FinalRepeatIncrease(characterInputs, own) is long extra and not 0
                     && !CriticalProhibitedBy(characterInputs, attack: false, own))
                     finalChance = SupportedCriticalChanceFor(player, id, release: false, extraIncrease: extra);
                 var projection = CriticalStrikePolicy.SpellPanel(characterInputs, own, criticalChance, criticalMultiplier,
-                    luck, BifurcatesSpellCritical(characterInputs, own), repeats, finalChance);
+                    luck, BifurcatesSpellCritical(characterInputs, own), bonusRepeats, finalChance);
                 damageFactor = projection.Factor;
                 criticalChance = projection.Chance;
                 stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] = projection.Effective;
