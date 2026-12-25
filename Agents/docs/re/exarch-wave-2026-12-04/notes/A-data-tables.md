@@ -2,7 +2,7 @@
 
 Scope: build **3.29.3c (327984)**, source `F:\local exile\data\client.db` (SQLite, 1000 tables decoded
 from `Content.ggpk`). Every number below is a row value unless it says otherwise.
-Raw rows: [`data/exarch-tables.json`](../data/exarch-tables.json).
+Raw table dumps are not committed (game data must stay out of git); every row quoted here can be re-read from `data/client.db` with the SQL shown in the note.
 
 Evidence classes used here (RE-database §5):
 

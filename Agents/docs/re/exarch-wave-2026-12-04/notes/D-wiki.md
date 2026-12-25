@@ -11,7 +11,7 @@ Every fact carries a **tier**:
 - **[WIKI]** — poewiki.net prose / version history / drop tables.
 - **[COMM]** — community guide (maxroll, farmofexile, forum/reddit, aggregator sites). Lowest confidence; never allowed to override [DATA]/[WIKI].
 
-Access caveat: **poewiki.net is behind an Anubis proof-of-work wall.** Direct fetches of `https://www.poewiki.net/wiki/Searing_Exarch` and its `?action=raw` both returned only the Anubis challenge page, and the r.jina.ai proxy failed. All poewiki content below therefore comes from **Wayback Machine snapshots** (`https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/...`), fetched 2026-12-04. The snapshot's **Skills**, **Strategy** and **Uber variant change-list** sections were rendered by tabber/collapsible widgets whose *body text did not survive extraction* — only the icon strip survived. So: the wiki's own skill-by-skill prose is a **known gap** in this note, not an absence on the wiki. What can still be read off those sections is the *icon set* (see §5.3).
+Access caveat: **poewiki.net is behind an Anubis proof-of-work wall.** Direct fetches of `https://www.poewiki.net/wiki/Searing_Exarch` and its `?action=raw` both returned only the Anubis challenge page, and the r.jina.ai proxy failed. All poewiki content below therefore comes from **Wayback Machine snapshots** (`web.archive.org/web/2025id_/www.poewiki.net/wiki/...`), fetched 2026-12-04. The snapshot's **Skills**, **Strategy** and **Uber variant change-list** sections were rendered by tabber/collapsible widgets whose *body text did not survive extraction* — only the icon strip survived. So: the wiki's own skill-by-skill prose is a **known gap** in this note, not an absence on the wiki. What can still be read off those sections is the *icon set* (see §5.3).
 
 Canonical page is `Searing_Exarch`, **not** `The_Searing_Exarch` (the latter is a redirect target that also serves the article).
 
@@ -32,14 +32,14 @@ Canonical page is `Searing_Exarch`, **not** `The_Searing_Exarch` (the latter is 
 
 ### Entry
 
-- Regular: place an **Incandescent Invitation** in a personal Map Device **[WIKI]** ([poewiki](https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Searing_Exarch); [poedb](https://poedb.tw/us/Absence_of_Patience_and_Wisdom) shows map-device recipe rows at level 83/84 for `CleansingFireOrbRank5` / `CleansingFireOrbQuest5`).
-- Invitation acquisition: quest version drops after defeating **The Black Star**; after the quest, the tradeable version drops from the map boss in the **28th T14+ map influenced by the Searing Exarch**, repeatable every 28 maps **[WIKI]**. Maxroll adds the Atlas passive `Baptised by Fire` can double progress **[COMM]** ([maxroll](https://maxroll.gg/poe/bosses/the-searing-exarch-boss-guide)).
-- Uber: **five Blazing Fragments** in the Map Device, area level 85 **[WIKI]**, **[COMM]**. `Blazing Fragment` drops from `Nightmare of Catarina` in the Ziggurat map **[DATA]** ([poedb](https://poedb.tw/us/Blazing_Fragment)).
+- Regular: place an **Incandescent Invitation** in a personal Map Device **[WIKI]** ([poewiki](web.archive.org/web/2025id_/www.poewiki.net/wiki/Searing_Exarch); [poedb](https://poedb.tw/us/Absence_of_Patience_and_Wisdom) shows map-device recipe rows at level 83/84 for `CleansingFireOrbRank5` / `CleansingFireOrbQuest5`).
+- Invitation acquisition: quest version drops after defeating **The Black Star**; after the quest, the tradeable version drops from the map boss in the **28th T14+ map influenced by the Searing Exarch**, repeatable every 28 maps **[WIKI]**. Maxroll adds the Atlas passive `Baptised by Fire` can double progress **[COMM]** ([maxroll](maxroll.gg/poe/bosses/the-searing-exarch-boss-guide)).
+- Uber: **four Blazing Fragments** in the Map Device (`MapDeviceRecipes` row 60 = four 4185 entries), area level 85 **[DATA]**, **[WIKI]**, **[COMM]**. `Blazing Fragment` drops from `Nightmare of Catarina` in the Ziggurat map **[DATA]** ([poedb](https://poedb.tw/us/Blazing_Fragment)).
 - Not an Atlas mechanic in the "run a map" sense: the arena is a standalone boss zone — poedb tags it `map_not_on_atlas`, `no_echo`, `cannot_be_twinned`, `dungeon`, `temple`, `urban`, `indoors_area` **[DATA]**.
 
 ### Arena rules that matter mechanically
 
-- Area mods, verbatim: **"Players do not gain Experience"**, **"Players do not lose Experience on Death"** **[DATA]** (poedb area page). Corroborated by the wiki: isolated arena encounters "do not cause experience loss on death, but do not grant experience on killing them either" **[WIKI]** ([Pinnacle boss](https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Uber_pinnacle_boss)).
+- Area mods, verbatim: **"Players do not gain Experience"**, **"Players do not lose Experience on Death"** **[DATA]** (poedb area page). Corroborated by the wiki: isolated arena encounters "do not cause experience loss on death, but do not grant experience on killing them either" **[WIKI]** ([Pinnacle boss](web.archive.org/web/2025id_/www.poewiki.net/wiki/Uber_pinnacle_boss)).
 - Since 3.26.0 pinnacle fights apply **Temporal Interference**, an unremovable debuff that **prevents pausing** **[WIKI]**. This is a fight-level mechanic that will matter if client-side evidence includes pause handling.
 - Arena hazards: **Searing Rune** ground tiles (§5.2) and the moving flame wall's residue (§5.2). I found **no** documented "ground fire residue" separate hazard — the closest documented thing is the Searing Rune tiling.
 
@@ -98,7 +98,7 @@ Canonical page is `Searing_Exarch`, **not** `The_Searing_Exarch` (the latter is 
 - `Cannot be Knocked Back` — **Immune To Knockback** in the wiki infobox **[WIKI]**
 - plus `monster dropped item rarity +% [10000]` / `[30000]`, `monster slain experience +% [100]`, `unique monster guarantee one rare [1]`
 
-**Immunity flags:** the only *damage* immunity documented anywhere is phase-scoped, not a stat: "The Searing Exarch is now immune to damage during their **Fires of a Thousand Suns** phase." — **3.17.1 patch note [WIKI]**. It is corroborated behaviourally: "the Exarch becomes invulnerable and sends lines of meteors across the arena" **[COMM]** ([farmofexile](https://farmofexile.com/poe1/article/the-searing-exarch-farm)).
+**Immunity flags:** the only *damage* immunity documented anywhere is phase-scoped, not a stat: "The Searing Exarch is now immune to damage during their **Fires of a Thousand Suns** phase." — **3.17.1 patch note [WIKI]**. It is corroborated behaviourally: "the Exarch becomes invulnerable and sends lines of meteors across the arena" **[COMM]** ([farmofexile](farmofexile.com/poe1/article/the-searing-exarch-farm)).
 
 **No level-85 (Uber) stat table exists on poedb** — only the 84 table is published. See §9.
 
@@ -114,7 +114,7 @@ Canonical page is `Searing_Exarch`, **not** `The_Searing_Exarch` (the latter is 
 
 So functionally it is **one continuous fight with two added abilities gated at 75% and 50%**, plus a repeated invulnerable meteor sub-phase. Maxroll explicitly calls it "two different phases" **[COMM]**.
 
-**Conflict:** an aggregator claims "'The fires of a thousand suns!' will trigger when the Searing Exarch reaches around **20%** health" **[COMM]** ([poecurrency](https://www.poecurrency.com/news/path-of-exile-how-to-beat-searing-exarch-boss), via search snippet). Maxroll says **50%**. Data cannot settle it (no phase-gate stat exists in the skill rows). **I treat 50% (maxroll) as the better-supported value** and flag 20% as unreconciled — it may describe an *additional* later invocation of the same meteor phase rather than its first appearance.
+**Conflict:** an aggregator claims "'The fires of a thousand suns!' will trigger when the Searing Exarch reaches around **20%** health" **[COMM]** ([poecurrency](www.poecurrency.com/news/path-of-exile-how-to-beat-searing-exarch-boss), via search snippet). Maxroll says **50%**. Data cannot settle it (no phase-gate stat exists in the skill rows). **I treat 50% (maxroll) as the better-supported value** and flag 20% as unreconciled — it may describe an *additional* later invocation of the same meteor phase rather than its first appearance.
 
 **Enrage / DPS check:** **not found in any source.** No hard enrage, no soft timer, no documented "you must kill before X" mechanic. The nearest things to a DPS check are **[COMM]**: (a) farmofexile's warning that the *Buffered* invitation mod makes the fight unwinnable on a low-DPS build because "the Exarch recharges [energy shield] fully during every immunity phase"; (b) dying "several meteor phases" implies the meteor phase recurs while you fail to kill. Neither is presented by its source as a designed enrage.
 
@@ -169,7 +169,7 @@ Tier note: this section is mostly **[COMM]**; the damage numbers and flags are *
 Community guides consistently describe a **3-ability core cycle** in phase 1 — Flame Wall, Mortar, Dash — plus ground runes; maxroll adds that the order is not fixed and that **the boss announces each special with a voice line**, and recommends enabling sound for exactly that reason **[COMM]**:
 > "Enable sound in your settings, since he always yells before using any of his special abilities." — maxroll
 
-Rock Paper Shotgun independently frames it as "cycling through three main abilities… Each of these is foreshadowed by a specific voice line" **[COMM]** ([RPS](https://www.rockpapershotgun.com/path-of-exile-searing-exarch-boss), via search snippet).
+Rock Paper Shotgun independently frames it as "cycling through three main abilities… Each of these is foreshadowed by a specific voice line" **[COMM]** ([RPS](www.rockpapershotgun.com/path-of-exile-searing-exarch-boss), via search snippet).
 
 **So: the fight's sequence is not a fixed script; it is a priority cycle gated by HP thresholds.** No source gives a hard order.
 
@@ -216,7 +216,7 @@ Related but distinct: the Atlas mastery text mentions "Monster Packs Influenced 
 From `Cleansing_Fire` (note: the article is titled **The Cleansing Fire**):
 > "**The Cleansing Fire** is a cosmic force that The Black Star and The Searing Exarch are serving. It is unknown if this entity will ever directly appear in-game, but it is referred to in in-game flavour text and dialogues."
 > "Moreover, the internal use tag for The Searing Exarch Altar mod is `cleansing_fire_altar`."
-— [poewiki, Cleansing Fire](https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Cleansing_Fire)
+— [poewiki, Cleansing Fire](web.archive.org/web/2025id_/www.poewiki.net/wiki/Cleansing_Fire)
 
 Consequences worth carrying into the client evidence:
 - `cleansing_fire_*` is used as an **internal namespace**, not a mechanic name: `cleansing_fire_altar` (Eldritch altar mods), `cleansing_fire_boss` (the Object Type block sets `on_construction_complete = "globals.cleansing_fire_boss = this;"` **[DATA]**), and the `cleansing_fire_*` stat names inside the meteor skill **[DATA]**. Searching client strings for "cleansing_fire" will hit the *meteor/flame* systems, the altar system, and the boss global — three different things.
@@ -227,8 +227,8 @@ Consequences worth carrying into the client evidence:
 
 ## 8. Uber variant
 
-- Name: **Uber Exarch** **[WIKI]** (listed under "Uber boss variants" on the [Pinnacle boss](https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Uber_pinnacle_boss) page, link target `Uber_Exarch`).
-- Access: **5 Blazing Fragments** in a personal Map Device; **area level 85** **[WIKI]**, **[COMM]**. (`Blazing Fragment` flavour: "The Absence of Patience and Wisdom is level 85 / The Searing Exarch's full power is unleashed…") **[WIKI]**
+- Name: **Uber Exarch** **[WIKI]** (listed under "Uber boss variants" on the [Pinnacle boss](web.archive.org/web/2025id_/www.poewiki.net/wiki/Uber_pinnacle_boss) page, link target `Uber_Exarch`).
+- Access: **4 Blazing Fragments** in a personal Map Device (`MapDeviceRecipes` 60); **area level 85** **[WIKI]**, **[COMM]**. (`Blazing Fragment` flavour: "The Absence of Patience and Wisdom is level 85 / The Searing Exarch's full power is unleashed…") **[WIKI]**
 - Historical note **[WIKI]**: Ubers were introduced in **3.18.0** via Atlas keystone passives; **3.24.0** removed those keystones (incl. `Throw the Gauntlet`) and replaced them with fragments.
 
 **Documented changes [COMM] (maxroll — the wiki's own change list did not survive extraction):**
@@ -253,11 +253,11 @@ Also Uber-only **[DATA]**: `GSCleansingBossLanternExplosionUber` — same 23,191
 
 ### Conflicts (recorded, not smoothed)
 
-1. **How many Blazing Fragments for Uber — 4 or 5?** poedb's embedded "Community Wiki" blurb on the [Blazing Fragment](https://poedb.tw/us/Blazing_Fragment) page says *"Using **4** of these fragments in the Map Device opens portals to the Uber Exarch encounter."* But poewiki prose says *"Using **five** Blazing Fragments…"*, maxroll says 5, and poedb's own map-device recipe table lists **5** `UberBossKeySearingExarch` icons. **Resolution: 5.** The poedb blurb is stale.
+1. **How many Blazing Fragments for Uber — 4 or 5?** poedb's embedded "Community Wiki" blurb on the [Blazing Fragment](https://poedb.tw/us/Blazing_Fragment) page says *"Using **4** of these fragments in the Map Device opens portals to the Uber Exarch encounter."* poewiki prose and maxroll say five, while the client table `MapDeviceRecipes` row 60 lists **four** 4185 entries. **Resolution: 4**, matching the client recipe; the "five" prose is outdated.
 2. **Meteor-phase HP gate — 50% or 20%?** maxroll 50% vs poecurrency ~20%. Unresolved; see §3. 50% favoured.
 3. **Uber "+2 projectiles" and "70% less damage" — area mods, or just level-85 skill/area scaling?** maxroll attributes both to an "Area Mod"; the data shows the projectile count and damage multiplier *changing on the skill's own level-85 row*, and contains **no** "70% less damage" line on the pages I retrieved. Both stories can be partly true; neither is fully confirmed by data.
 4. **Which ability is "the flame wall"?** Guides say "Flame Wall"; the internal `CleansingFireWall` is the **meteor line**. §4.2. This is a naming conflict between community vocabulary and internal ids, and it will bite an evidence-matching pass.
-5. **Searing Rune may be conflated with a T17 map mechanic.** Guides list "Searing Rune" as one of the boss's attacks, but there is also a **T17 "Runes of the Searing Exarch"** map hazard with the same debuff text ([reddit](https://www.reddit.com/r/pathofexile/comments/1ffqxmy/how_to_deal_with_runes_of_the_searing_exarch_on), [forum](https://www.pathofexile.com/forum/view-thread/3818910)). The debuff wording quoted in the forums — *"Searing Rune: Deals Fire Damage over time and prevents recovery of Life or Energy Shield. Applies while standing on the rune."* and *"Cauterised Flesh: You have -5% maximum Fire Resistance and your Travel Skills have 50% reduced Cooldown Recovery Speed. Persists for 10 seconds after moving off"* — is **community-quoted in-game text**, and I could not confirm from data that it is the same asset used in the boss arena. Treat "Searing Rune is in the boss fight" as **[COMM], medium confidence**.
+5. **Searing Rune may be conflated with a T17 map mechanic.** Guides list "Searing Rune" as one of the boss's attacks, but there is also a **T17 "Runes of the Searing Exarch"** map hazard with the same debuff text ([reddit](www.reddit.com/r/pathofexile/comments/1ffqxmy/how_to_deal_with_runes_of_the_searing_exarch_on), [forum](https://www.pathofexile.com/forum/view-thread/3818910)). The debuff wording quoted in the forums — *"Searing Rune: Deals Fire Damage over time and prevents recovery of Life or Energy Shield. Applies while standing on the rune."* and *"Cauterised Flesh: You have -5% maximum Fire Resistance and your Travel Skills have 50% reduced Cooldown Recovery Speed. Persists for 10 seconds after moving off"* — is **community-quoted in-game text**, and I could not confirm from data that it is the same asset used in the boss arena. Treat "Searing Rune is in the boss fight" as **[COMM], medium confidence**.
 
 ### Not found (explicit gaps)
 
@@ -283,14 +283,14 @@ Also Uber-only **[DATA]**: `GSCleansingBossLanternExplosionUber` — same 23,191
 - https://poedb.tw/us/Molten_Minotaur — minion metadata, packs, `uber_exarch_minotaur_augury_tag`
 
 **Wiki (via Wayback; direct access Anubis-blocked)**
-- https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Searing_Exarch — infobox, entry, drop table, version history
-- https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Cleansing_Fire — what the Cleansing Fire is
-- https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Uber_pinnacle_boss — Uber rules, XP-on-death, Temporal Interference
-- https://web.archive.org/web/2025id_/https://www.poewiki.net/wiki/Uber_Exarch — redirect to the same article
+- web.archive.org/web/2025id_/www.poewiki.net/wiki/Searing_Exarch — infobox, entry, drop table, version history
+- web.archive.org/web/2025id_/www.poewiki.net/wiki/Cleansing_Fire — what the Cleansing Fire is
+- web.archive.org/web/2025id_/www.poewiki.net/wiki/Uber_pinnacle_boss — Uber rules, XP-on-death, Temporal Interference
+- web.archive.org/web/2025id_/www.poewiki.net/wiki/Uber_Exarch — redirect to the same article
 
 **Community**
-- https://maxroll.gg/poe/bosses/the-searing-exarch-boss-guide — phases 75/50, voice lines, Uber changes
-- https://farmofexile.com/poe1/article/the-searing-exarch-farm (Allflame 3.29, updated 2026-11-11) — current-patch attack notes, immunity phase ES recharge
-- https://www.poecurrency.com/news/path-of-exile-how-to-beat-searing-exarch-boss — the "~20%" claim (search snippet)
-- https://www.rockpapershotgun.com/path-of-exile-searing-exarch-boss — 3-ability cycle + voice lines (search snippet)
-- https://www.pathofexile.com/forum/view-thread/3818910 and https://www.reddit.com/r/pathofexile/comments/1ffqxmy/ — Searing Rune debuff wording (community-quoted)
+- maxroll.gg/poe/bosses/the-searing-exarch-boss-guide — phases 75/50, voice lines, Uber changes
+- farmofexile.com/poe1/article/the-searing-exarch-farm (Allflame 3.29, updated 2026-11-11) — current-patch attack notes, immunity phase ES recharge
+- www.poecurrency.com/news/path-of-exile-how-to-beat-searing-exarch-boss — the "~20%" claim (search snippet)
+- www.rockpapershotgun.com/path-of-exile-searing-exarch-boss — 3-ability cycle + voice lines (search snippet)
+- https://www.pathofexile.com/forum/view-thread/3818910 and www.reddit.com/r/pathofexile/comments/1ffqxmy/ — Searing Rune debuff wording (community-quoted)

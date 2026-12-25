@@ -429,8 +429,8 @@ Note `CleansingFodder1` has **no `Run`-contact and no melee contact** — only i
 ## 35. Independent corroboration from the raw `.ao` (different source, same numbers)
 
 A second agent is dumping the raw GGPK `.ao`/`.act` files. Its parse of
-`Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao` (70,622 bytes) landed in
-`../data/exarch-ao.json` and contains an `AnimationController` section holding **8 clips**, with
+`Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss.ao` (70,622 bytes) contains an
+`AnimationController` section holding **8 clips**, with
 event times in **seconds**. Those are a completely separate route to the same facts — the `.ao`
 file itself, not a decoded table. Comparison against §20:
 
@@ -497,7 +497,7 @@ that *have events*. The 5 event-free clips (`attack_01`, `idle_01`, `run_01`, `f
 | `animation_skill_clips` is player-only | read-in-build (exhaustive) | 946 rows, 4 distinct skills |
 | `animation_rigs` = 7 player rigs only | read-in-build | `animation_rigs` 7 rows |
 | `bug_barrage_01` = two interleaved tracks | **inferred-from-caller** | 42 distinct positions alternating x≈−33 / x≈+45 |
-| all 8 event-bearing clips corroborated by raw `.ao` | read-in-build (independent source) | `exarch-ao.json` `AnimationController`, 54 events, all agree |
+| all 8 event-bearing clips corroborated by raw `.ao` | read-in-build (independent source) | `CleansingBoss.ao` `AnimationController`, 54 events, all agree |
 | `attack_01` hit time | **not-established** | `monster_melee_clocks` 552/553 store NULL |
 | `MiscBeams.__col2` = 1500 ms | **not-established** | column unnamed |
 | the 8 unbound `.ao` clips | **not-established** | no table lists unbound clips |

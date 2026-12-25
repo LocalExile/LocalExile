@@ -1,6 +1,6 @@
 # E — The Searing Exarch: action classes, constants and the wire
 
-Build **3.29.3c / 327984**. Read-only pass over `F:/LxClient/Game.patched.exe` (bytes read
+Build **3.29.3c / 327984**. Read-only pass over `Client/Game.patched.exe` (bytes read
 straight from the PE), `data/decomp.db`, `data/re.db` and `data/client.db`. Nothing under
 `data/*.db` or `sql/` was written.
 
@@ -71,7 +71,7 @@ the fight; it names no action class itself.
 ## 2. Every anchor, byte-exact
 
 Each anchor is the `mov edx, <HASH16>` instruction; the bytes were read from
-`F:/LxClient/Game.patched.exe` in this session. **The anchor's enclosing `.pdata` function is the
+`Client/Game.patched.exe` in this session. **The anchor's enclosing `.pdata` function is the
 constructor** (`.pdata` boundaries from `scripts/re/static/xdata.py`).
 
 | action | HASH16 | anchor VA | bytes | enclosing function | size |

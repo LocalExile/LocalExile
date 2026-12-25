@@ -1,5 +1,5 @@
 {
- "source": "F:/local exile/data/client.db",
+ "source": "data/client.db",
  "read_on": "2026-12-04",
  "note": "GrantedEffects -> Animation (slot name) -> ActiveSkills -> ActionTypes chain, rows read for the Searing Exarch. All values verbatim.",
  "rows": [

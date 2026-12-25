@@ -308,8 +308,11 @@ abstract class AtlasBossFight
         if (animationId is { } anim) obj = obj with { AnimatedFlags = 8, AnimationId = anim };
         // Positioned flags0 0x04 fixed-height pair (world z, negative = above the ground): lifts a sky effect off the
         // terrain (the Maven stand-in hovers over the arena centre).
-        if (height is { } z)
-            obj = obj with { Flags0 = 4, AnimationWord = (uint)(int)MathF.Round(-z / 7.8125f), AnimationValue = z };
+        if (height is { } z && float.IsFinite(z))
+        {
+            var (zWord, zValue) = BlobWriter.FixedHeight(z);
+            obj = obj with { Flags0 = 4, AnimationWord = (uint)zWord, AnimationValue = zValue };
+        }
         var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
         effects.Add((effect, AreaTime(player) + life));
         await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,

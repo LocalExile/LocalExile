@@ -721,7 +721,9 @@ static class AtlasBosses
         var catalog = Game.SkillsFor(player);
         var (min, max) = Monsters.BaseDamage(variety, (byte)Math.Clamp(level, 1, 100)) ?? (1, 1);
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
-        int rank = IsShaper(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
+        // Exarch's spells carry per-difficulty stat rows (7396 req 84, 7397 req 85): pick the row for the boss level
+        // instead of passing 84/85 as a gem level, which resolved the level-2 Uber row on a level-84 kill.
+        int rank = IsShaper(variety) || IsSearingExarch(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
         var damage = catalog.HitDamage(effect, rank);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))

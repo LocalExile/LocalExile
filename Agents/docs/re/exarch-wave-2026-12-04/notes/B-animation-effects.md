@@ -1,21 +1,20 @@
 # B — Animation tables and VFX assets of **The Searing Exarch** (CleansingBoss)
 
 Boss internal path: `Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss`
-Client: Path of Exile 3.29.3c, `F:/LxClient/Content.ggpk`, read **read-only** through
-`F:/LocalExile-RE-Database/scripts/re/ggdump` (`dotnet run --project scripts/re/ggdump -- Client <out> …`).
+Client: Path of Exile 3.29.3c, `Client/Content.ggpk`, read **read-only** through
+the RE database `scripts/re/ggdump` (`dotnet run --project scripts/re/ggdump -- Client <out> …`).
 `.act` / `.ao` / `.ot` / `.epk` / `.pet` / `.trl` / `.env` / `.dgr` / `.arm` / `.tsi` are all **UTF-16LE**
 (`.act` starts `FF FE 61 00 6E 00 69 00 …` = `animated_object`). Nothing in this note was produced by
 running the game; every number is transcribed from an extracted file.
 
-Machine-readable companions in `data/`:
+Machine-readable companion in `data/`:
 
 | file | what |
 |---|---|
-| [`exarch-act.json`](../data/exarch-act.json) | 6 `.act` files, full verbatim text |
-| [`exarch-ao.json`](../data/exarch-ao.json) | 62 `.ao` files: every section, every clip, every event with `time` / `position` / `filename` / `bone_*`, `melee_data`, sockets, bone groups, `AttachedAnimatedObject` |
-| [`exarch-ot.json`](../data/exarch-ot.json) | 17 `.ot` files, full verbatim text |
-| [`exarch-granted-effects-chain.json`](../data/exarch-granted-effects-chain.json) | the `GrantedEffects → Animation (slot) → ActiveSkills → ActionTypes` rows in §11, plus `MonsterVarieties` 9588 and `monster_stances` 47, all verbatim from `data/client.db` |
-| [`_parse_ao.py`](../data/_parse_ao.py) · [`_gen_json.py`](../data/_gen_json.py) | the parser used (section = tab-indented block name above an `animations = '[ … ]'` blob; the blob is JSON) |
+| [`exarch-granted-effects-chain.json`](../data/exarch-granted-effects-chain.json) | the `GrantedEffects → Animation (slot) → ActiveSkills → ActionTypes` rows in §11, plus `MonsterVarieties` 9588 and `monster_stances` 47, all read from `data/client.db` |
+
+Raw `.act` / `.ao` / `.ot` text dumps are intentionally not committed (game files must not enter git);
+the excerpts quoted in this note were read read-only from the local client archive.
 
 **Evidence grading used throughout**
 
@@ -39,7 +38,7 @@ Nothing below is a guessed clip name, bone name or time. Where a name is absent 
 | … filter `cleansing` | **178** = `cleansingfire/` **124** + `cleansingfodder_minions/` **54** |
 | `primordialboss3` (arena) | **9** terrain + **2** `.env` + **2** minimap |
 
-Extracted into `F:/LocalExile-RE-Database/Tools/re/out/exarch_ggpk/` — **233 files, 2 MB**
+Extracted into the RE database `Tools/re/out/exarch_ggpk/` — **233 files, 2 MB**
 = 231 under `metadata/` + 2 under `minimap/` (`extract finished: 220 written` for monsters+effects,
 `13 written` for terrain; `extract-errors.tsv` is 0 bytes — an artefact, not a failure).
 
@@ -547,7 +546,7 @@ client
 	GlobalAudioParamEvents
 	{
 		life_percent_param = "CleansingFireLifePercentage"
-	
+
 		life_percent_is_boolean = true
 	}
 }
@@ -676,7 +675,7 @@ spawn/death visuals — full text in §12.
 light is not a headlamp, it hangs at chest height. `aux_melee` sits 260.5 units in front of `root_jntBnd`,
 matching the 240-unit melee rectangle reach in §6.
 
-`BoneGroups` (33 groups, verbatim in [`exarch-ao.json`](../data/exarch-ao.json)) — the ones any future
+`BoneGroups` (33 groups, read from `CleansingBoss.ao`) — the ones any future
 implementation needs:
 
 | group | bones |
@@ -861,7 +860,7 @@ So **`Stance = stance2` is a literal field value**, not an inference from `creat
 
 ## 12. The minions
 
-### 12.1 `.act` files (all 6, verbatim in `data/exarch-act.json`)
+### 12.1 `.act` files (all 6)
 
 `cleansingfodder1.act` (800 B) — model `Art/Models/MONSTERS/HarpyMonster/rig.amd`, `movement_speed 500`:
 
@@ -888,7 +887,7 @@ movement speeds** (the only minion with a `movement_speed` inside a stance block
 animated_object "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2.ao"
 {
 	movement_speed 200
-	
+
 	Idle = "idle_01";
 	Run = "run_01";
 	TakeHit = "flinch_01";

@@ -1,134 +1,192 @@
-# F — 视频截帧：The Searing Exarch（焚界者）技能视觉与版本差异
+# F — Video frames: The Searing Exarch skill visuals and version differences
 
-采样日期 2026-12-22。素材来自 `scripts/dev/boss-skill-references.json` 登记的两段 B 站视频（YouTube 嵌入在本机不可直连）：
+Sampled 2026-12-22 from two Bilibili videos registered in `scripts/dev/boss-skill-references.json` (YouTube embeds
+are not reachable directly on this machine):
 
-> **术语**：**贤主 = The Maven = Maven**（同一实体，第三方协助者；在陨石阶段用紫色光束帮玩家打掉陨石开洞）。她**不是**本 Boss 焚界者（The Searing Exarch），也**不是**灭界者（The Eater of Worlds）；客户端标识符 `CleansingBossMavenZap`、`maven_projectiles_to_destroy` 保留 `Maven` 拼写。其模型位置（“场外”vs“上方/挡视野”）未建立，仅作演出。
+> **Terminology**: **The Maven** is the purple-beam helper during the Rolling Meteor phase (`CleansingBossMavenZap`,
+> `maven_projectiles_to_destroy`). She is not the boss (The Searing Exarch) and not the Eater of Worlds. Her model
+> position ("off-arena" vs "above / blocking the view") is not established; it is visual only.
 
-| key | bvid | 标题 | 发布 | 时长 | 下载 | 文件 |
+| key | bvid | title | published | length | download | file |
 |---|---|---|---|---|---|---|
-| `exarch-skill-guide` | BV1iF411J7JC | 流放之路焚界者打法攻略 | 2022-02-06 | 202 s | 480p `avc1`（未登录最高档，852×480） | `_research/exarch-video-2026-12-22/exarch-skill-guide-480p.mp4` |
-| `exarch-84-85` | BV1fo4y1F7CD | 聊一聊怎么打 84、85焚界者 | 2023-05-07 | 1624 s | 480p `avc1`（852×480） | `_research/exarch-video-2026-12-22/exarch-84-85-480p.mp4` |
+| `exarch-skill-guide` | BV1iF411J7JC | 流放之路焚界者打法攻略 | 2022-02-06 | 202 s | 480p `avc1` (852×480) | `_research/exarch-video-2026-12-22/exarch-skill-guide-480p.mp4` |
+| `exarch-84-85` | BV1fo4y1F7CD | 聊一聊怎么打 84、85焚界者 | 2023-05-07 | 1624 s | 480p `avc1` (852×480) | `_research/exarch-video-2026-12-22/exarch-84-85-480p.mp4` |
 
-工作目录 `_research/exarch-video-2026-12-22/`：`keyframes/`（原分辨率关键帧）、`keyframes_contact_sheet.jpg`（16 格总览）、`sheets_guide*/`、`sheets_long*/`（1 fps 概览）、`frames_*`（逐秒 JPG）。
-B 站字幕经 MCP 取回全文（无时间码），存于本目录（`bili_subtitle` 输出），仅用于关键词定位。
+Working folder `_research/exarch-video-2026-12-22/`: `keyframes/` (native-resolution key frames),
+`keyframes_contact_sheet.jpg` (16-tile overview), `sheets_guide*/`, `sheets_long*/` (1 fps overview),
+`frames_*` (per-second JPGs). Bilibili subtitles were fetched through MCP as full text (no time codes) and used
+only for keyword lookup.
 
-## 1. 命名冲突（重要）
+## 1. Naming conflict (important)
 
-- 视频 00:20 的技能页把四技能记为：`C-Cleansing 净化! = 接近目标一段冲刺位移`、`D-Disintegration 瓦解! = 向前发出一道移动的火墙`、`A-Annihilation 湮灭! = 跟踪的火焰投射物`、`I-Incineration 火葬! = 延迟的火焰砸地板`。
-- Wiki 写的是 `Flame Wall = "Disintegration!"`、`Push Flame Wall = "Cleansing!"`、`Mortar = "Annihilation!"`、`Lantern Explosion = "Incineration!"`。
-- 客户端 `NPCTextAudio`（`data/client.db`，`read-in-build`）的 **Id 名**直接给出归属，支持 Wiki：
-  - 12988–12990 `CleansingFireFirebug*` → `"Annihilation!"`
-  - 12991–12993 `CleansingFireLantern*` → `"Incineration!"`
-  - 12994–12996 `CleansingFirePush*` → `"Cleansing!"`
-  - 13016–13018 `CleansingFireExtraA*` → `"Disintegration!"`
-  - 13007–13009 `CleansingFireEpicMagic*` → `"The fires of a thousand suns!"`
-- 且帧 00:36.5 左下字幕同时叠了 `Disintegration! / Annihilation! / Cleansing!` 三条语音——章节标题是按该时刻语音截的，不能据此把 `Cleansing` 对应到冲刺。
-- 结论：视频章节命名不可作为技能映射依据；`Cleansing!` 仍按 Wiki + 客户端 Id 读作 Push Flame Wall（`PushMovingFlameWall`），冲刺/冲撞斩（Dash Slash）无独立台词绑定。置信度：**高**（客户端 Id + Wiki 一致）。
+- At 00:20 the 2022 video labels four skills: `C-Cleansing 净化! = dash toward the target`,
+  `D-Disintegration 瓦解! = a moving flame wall`, `A-Annihilation 湮灭! = tracking fire projectiles`,
+  `I-Incineration 火葬! = delayed fire slam`.
+- The wiki says `Flame Wall = "Disintegration!"`, `Push Flame Wall = "Cleansing!"`,
+  `Mortar = "Annihilation!"`, `Lantern Explosion = "Incineration!"`.
+- The client `NPCTextAudio` ids (`data/client.db`, read-in-build) support the wiki:
+  - 12988–12990 `CleansingFireFirebug*` → "Annihilation!"
+  - 12991–12993 `CleansingFireLantern*` → "Incineration!"
+  - 12994–12996 `CleansingFirePush*` → "Cleansing!"
+  - 13016–13018 `CleansingFireExtraA*` → "Disintegration!"
+  - 13007–13009 `CleansingFireEpicMagic*` → "The fires of a thousand suns!"
+- At frame 00:36.5 the subtitles show `Disintegration! / Annihilation! / Cleansing!` at the same moment, so the
+  chapter title was cut from overlapping voice lines and cannot be used as a skill mapping.
+- Conclusion: the video chapter labels are not a mapping source; `Cleansing!` is Push Flame Wall
+  (`PushMovingFlameWall`), and Dash Slash has no dedicated voice line. Confidence: high (client ids + wiki agree).
 
-## 2. 帧级视觉观察（以 480p 录像为准，均为 `read-from-video`）
+## 2. Frame-level visual observations (480p recordings, read-from-video)
 
-| 时间 | 现象 | 对客户端/实现的含义 |
+| time | observation | meaning for client/implementation |
 |---|---|---|
-| 攻略 00:21–00:30 | 章节页+实战：地面铺满橙色 **环形符文砖**（每块为小圆环，内圈发光、外圈点阵） | 符文是圆形 tile 贴花，不是纯色地面 |
-| 攻略 00:36.5、00:37.0 | 「Cleansing 净化!」章节截图：Boss 至玩家之间短距火焰爆发/拖尾，地面多枚灰白烟环 | 冲刺/推墙视觉为短促火焰拖尾，难以从静帧区分；需要 30 fps 连帧确认 |
-| 攻略 00:40.5、00:43、01:06 | 「Disintegration 瓦解!」：一条连续的斜向长火墙，宽约 1~2 格、长约横跨半场~全场，由密排火团组成 | 火墙是“长带”且单个持续存在；85 视频口述最多 5 条可重叠（见 §3） |
-| 攻略 00:48.5、00:51、00:53 | 「Annihilation 湮灭!」：橙色火球在玩家位置爆开，留灰白烟圈；01:10 文本“除 Incineration 外技能可连续出现两次” | 投掷物落地有爆炸+烟环残留；可连发两次属旧版本口述 |
-| 攻略 00:54.5、00:56.5 | 「Incineration 火葬!」：地面出现大范围圆环/圈线指示，约 5 s 蓄力后瞬间亮橙色大爆炸 | 指示圈半径肉眼约 ≥ 玩家两倍身位，符合 Wiki“指示圈略大于实际命中” |
-| 攻略 01:13、01:16、02:28 | 滚雷陨石线：多条红橙色火线/火弧从一侧扫过场地，部分呈同心圆弧 | 与客户端 8 标记环（每 90° 一个）方向性一致，直线在俯视下显弧；需 live 复核 |
-| 攻略 01:20、02:28 | 贤主（The Maven）紫白光束自场外/上方击中地面陨石并消灭它 | 对应 `CleansingBossMavenZap` 与 `maven_projectiles_to_destroy` |
-| 攻略 01:45、02:28 | 符文砖成排/成环密集出现；部分帧有橙红火线与符文重叠 | 符文与陨石阶段可同时存在，形成叠加压力 |
-| 85 实战 12:08、12:11 | 85 级符文砖数量显著增多（整屏几十个），红色火弧在砖阵中穿行，紫白光束多次出现 | 与视频口述“85 每块符文同步加长/最多 80 块”一致 |
-| 多帧 | 爆炸后地面残留的**灰白烟圈**持续数秒 | 仅视觉残留还是持续伤害区，数据无字段支持持续伤害；按纯 VFX 处理 |
+| guide 00:21–00:30 | chapter card + gameplay: floor covered with orange **ring rune tiles** (each a small ring, inner glow, outer dot ring) | the rune is a circular tile decal, not a flat colour floor |
+| guide 00:36.5, 00:37.0 | "Cleansing!" chapter: short fire burst/trail between boss and player, several grey smoke rings on the floor | dash/push visuals are short fire trails; hard to separate from still frames, needs 30 fps sequence |
+| guide 00:40.5, 00:43, 01:06 | "Disintegration!": one continuous diagonal long wall of fire, 1–2 cells thick, half to full arena long, built of closely packed fire blobs | the wall is a long band and persists; the 85 video says up to 5 may overlap |
+| guide 00:48.5, 00:51, 00:53 | "Annihilation!": orange fireball bursts at the player, leaving grey smoke rings; 01:10 text says skills except Incineration can appear twice in a row | projectiles leave an explosion + smoke ring; double cast is an old-version claim |
+| guide 00:54.5, 00:56.5 | "Incineration!": large circular ground indicator, about 5 s charge then a bright orange blast | indicator radius visually ≥ 2 player widths, matching the wiki "indicator slightly larger than the real hit" |
+| guide 01:13, 01:16, 02:28 | Rolling Meteor lines: red-orange fire lines/arcs sweeping across, some concentric | consistent with the client's 8-marker ring; straight lines look curved in top-down view; needs live check |
+| guide 01:20, 02:28 | Maven's purple-white beams hit ground meteors from off-screen/above and destroy them | matches `CleansingBossMavenZap` and `maven_projectiles_to_destroy` |
+| guide 01:45, 02:28 | rune tiles appear in rows/rings densely; some frames show fire lines overlapping the runes | runes and meteors can coexist, adding pressure |
+| 85 gameplay 12:08, 12:11 | 85 has many more rune tiles (dozens on screen), fire arcs cross the tile field, purple beams appear repeatedly | consistent with "85 lengthens each rune tile / up to 80 tiles" |
+| multiple frames | grey-white smoke rings linger a few seconds after explosions | visual only or damaging ground? no data field supports a damage zone; treated as pure VFX |
 
-## 3. 视频口述中与现有文档的关系（仅作低置信历史参考）
+## 3. Video claims vs current documents (low-confidence historical reference only)
 
-- 2022 攻略（3.17 时期）：`Boss 共有 3 个转阶段，分别在 2/3、1/3 和快死时` + `除 Incineration 外技能可连续出现两次` + `记忆游戏改成类似九头蛇钻火圈`。**与 3.29 当前 Wiki/客户端门限认知冲突，不可用于现版本数值**。
-- 2023 视频（3.21 时期）：
-  - `84 级 50% 血解锁火球阶段，85 级 20% 血解锁`；`场地火（符文/地板）踩上去禁疗禁回盾，离开立刻移除，另带 10 秒 −5% 最大火抗 + 位移技能 CD 翻倍`（与 Wiki 的 Cauterised Flesh 一致）。
-  - `符文像贪吃蛇：前面出一格、后面收一格、1 秒 4 格、6 格长；85 变 16 格一条、最多 80 块、重叠时占用变小`。
-  - `85 火墙非常长，最多 5 条，能站在两条甚至四条中间同时吃伤害` → 火墙区域可重叠伤害。
-  - `85 会召熔火牛头魔，持续整场；每次陨石阶段开始召一只`；Wiki 亦同（“persists throughout the fight until killed”）。牛头魔有“第三下拍地板”，伤害夸张；3.18.1 已 −25%。
-  - `陨石球的爆炸范围在 85 超级加倍，球本身大小不变`；`用陷阱/图腾/召唤物挡球会被炸，85 非常致命`；`Flame Dash 可穿过陨石线，Dash 不行`（Wiki 同）。
-  - `从 100% 直接打到 20% 会连转多个阶段`；`陨石阶段登出重进会重开阶段`；`Boss 在阶段不锁血`。
-  - `84→85 陨石数量与范围增加`，但视频没有给出精确条数；Wiki 写 8~16 → 16~18。
-- 以上均为 2022/2023 旧版本口述；仅用于视觉建模与调度参考，不直接写进当前版本逻辑。
+- 2022 guide (3.17 era): "3 phase transitions at 2/3, 1/3 and near death" + "skills except Incineration can appear
+  twice in a row" + "memory game changed to a hydra-like fire-ring dodge". Conflicts with 3.29 wiki/client phase
+  thresholds; not usable for current values.
+- 2023 video (3.21 era):
+  - "84 unlocks the meteor phase at 50% health, 85 at 20% health"; "the floor runes prevent Life/ES recovery while
+    standing, removed on leaving, and leave 10 s of −5% max fire res + doubled travel-skill cooldown" (matches
+    wiki Cauterised Flesh).
+  - "runes are like a snake: head adds a tile, tail drops one, 4 tiles/s, 6 tiles long; 85 makes 16 per snake, up
+    to 80 tiles, overlapping reduces the footprint".
+  - "85 flame wall is very long, up to 5 at once, can stand between two or four and take damage from all" →
+    overlapping wall areas stack damage.
+  - "85 summons a Molten Minotaur that persists all fight; one at each meteor phase"; wiki agrees ("persists
+    throughout the fight until killed"). The minotaur has a third slam with huge damage; 3.18.1 reduced it 25%.
+  - "meteor explosion radius is doubled on 85, orb size unchanged"; "traps/totems/minions blocking orbs get
+    exploded, very deadly on 85"; "Flame Dash passes meteor lines, Dash does not" (wiki agrees).
+  - "dropping 100% to 20% chains multiple phases"; "logging out during meteor phase restarts the phase"; "the boss
+    is not health-locked in phases".
+  - "84→85 increases meteor count and area"; no exact numbers in the video; wiki says 8–16 → 16–18.
+- All of the above are old-version (2022/2023) observations; use only for visual modelling and scheduling
+  reference, not as current-version logic.
 
-## 4. 尚未截到的画面（下一步）
+## 4. Frames not captured yet (next steps)
 
-- 熔火牛头魔的清晰近景（召唤瞬间/第三下砸击）。
-- Dash Slash 起手-位移-命中 30 fps 连帧（定位 0.333/0.506/0.833 s 的可视帧）。
-- 灯爆炸指示圈与实际命中圈的尺寸对比（需固定机位/超采样）。
-- 滚雷陨石被召唤物挡下→AOE 爆炸的连帧。
-
+- Clear close-ups of the Molten Minotaur (summon moment / third slam).
+- Dash Slash windup–movement–hit 30 fps sequence (0.333/0.506/0.833 s frames).
+- Lantern indicator vs real hit circle size comparison (fixed camera / supersampling).
+- Rolling Meteor blocked by minions → AOE explosion sequence.
 
 ---
 
-## 5. 高帧率定向截帧（第二轮，2026-12-22）
+## 5. High-frame-rate targeted capture (second round, 2026-12-22)
 
-### 5.1 新增片源
+### 5.1 New sources
 
-| key | bvid | 标题/作者 | 发布 | 时长 | 分辨率 | 本地 |
+| key | bvid | title/author | published | length | resolution | local |
 |---|---|---|---|---|---|---|
-| `exarch-85-breakdown` | BV1Vhsm69EQw | 流放1终局攻坚：85级焚界者全技能逐帧拆解 / 流放创意小铺 | 2026-11-18 | 119 s | 480×852 竖屏 | `exarch-85-breakdown-480p.mp4` |
+| `exarch-85-breakdown` | BV1Vhsm69EQw | 流放1终局攻坚：85级焚界者全技能逐帧拆解 / 流放创意小铺 | 2026-11-18 | 119 s | 480×852 vertical | `exarch-85-breakdown-480p.mp4` |
 | `exarch-summoner-85` | BV1i9eg61EgA | 流放之路s30 召唤大师 85焚界者 / earth-worm | 2026-09-17 | 144 s | 852×480 | `exarch-summoner-85-480p.mp4` |
 
-**说明**：2026-11 的拆解视频版式 = 竖屏黑底 + 文字条 + 机制示意图 + 实机小窗；地图示意里的"焚界者/你/安全走位/秒杀禁区/贤主紫光/空地安全区"是作者画的**示意**，不能当实测尺寸，但文字断言与姿态/时序表态清晰。
-高帧率目录（带时间码 JPG 连帧 + `sheets/` 拼图）：
-`hf_bd_lantern`(15–33 s @5fps)、`hf_bd_wall`(33–51 s @4fps)、`hf_bd_runes`(51–68 s @4fps)、`hf_bd_minotaur_sch`(68–83 s @4fps)、`hf_bd_meteor`(83–114 s @3fps)、`hf_minotaur85`(753–760 s @15fps，2023 长片 85 实战)、`hf_dash84`(43.5–46.5 s @30fps)、`hf_l84_lantern`(47.5–56.5 s @10fps)、`hf_sm_meteor`(50–56 s @10fps)。
-16 格汇总：`keyframes_hf/` + `hf_master_contact_sheet.jpg`。
+The 2026-11 breakdown is vertical black background + text bars + schematic diagrams + gameplay inset. The map
+diagrams ("Exarch / you / safe path / instant-death zone / Maven purple beam / safe empty area") are the author's
+**illustrations**, not measured dimensions, but the text assertions and timings are clear.
 
-### 5.2 逐技能高帧率结论
+High-fps folders (time-coded JPG sequences + `sheets/`):
+`hf_bd_lantern` (15–33 s @5fps), `hf_bd_wall` (33–51 s @4fps), `hf_bd_runes` (51–68 s @4fps),
+`hf_bd_minotaur_sch` (68–83 s @4fps), `hf_bd_meteor` (83–114 s @3fps), `hf_minotaur85` (753–760 s @15fps, 2023
+long video), `hf_dash84` (43.5–46.5 s @30fps), `hf_l84_lantern` (47.5–56.5 s @10fps), `hf_sm_meteor` (50–56 s
+@10fps). 16-tile overview: `keyframes_hf/` + `hf_master_contact_sheet.jpg`.
 
-#### 01 毁灭弹幕 / 杀光（Annihilation!）
-- 拆解 00:15–00:21：起手台词后"连射 **3 发** 穿火抗 **追踪球**"；圆形俯视图显示三颗球在初始散开后**转向追踪**；"保持横向绕圈就能全部甩开"（00:19–00:21）。
-- 与客户端 85 行 `number_of_projectiles_override 1→3`、`MMS` + `start_face` 追踪一致。**每发齐射 3 颗**已获新片源口述+俯视图印证；是"每个 contact 3 颗"还是"每次起手 3 颗"仍需实机数弹。
-- 追踪转弯导致**不横向移动会被追到**；视频把 3 发称"穿火抗"，对应 15% 火焰穿透。
+### 5.2 Per-skill high-fps conclusions
 
-#### 02 焚灯爆炸 / 烧光（Incineration!）
-- 00:22.0–00:26.8：Boss **悬空、聚拢金光**蓄力（图 02B）。
-- 00:26.8–00:29.5：喊"烧光"后引爆——示意图给出**外圈圆阵 + 内圈圆心区**两层；文字明确 **圆心（内圈）四倍伤害**；Legend 把"秒杀禁区"标红（图 02C）。
-- 00:30.0–00:32.8：**"还会留十秒火地"**；示意图把大面积中心区画成红斜线禁区，玩家绿点贴外圈跑，文字"平时贴着场地边缘拉扯他""他见聚光立刻冲出外圈""别脏中心"（图 02D）。
-- 该条直接补上 7397 `base_skill_effect_duration = 10000` 的语义：**Uber 灯爆炸后 10 秒灼烧地面**（不是单纯 buff 持续时间）。与 Wiki "指示圈略大于实际命中" 合并读：内圈危险中心 / 外圈正常命中 / 爆后留 10 s 火地。
+#### 01 Annihilation
+- Breakdown 00:15–00:21: after the voice line, "fires **3** fire-penetrating tracking orbs"; the top-down diagram
+  shows three orbs spread out and then **turn to track**; "keep circling sideways to shake them all" (00:19–00:21).
+- Consistent with client 85 row `number_of_projectiles_override 1→3`, `MMS` + `start_face` tracking. "3 per
+  volley" is now corroborated by both narration and diagram; whether it is 3 per contact or 3 per cast still
+  needs a live projectile count.
+- Tracking turns mean standing still gets hit; the "fire penetration" wording matches the 15% fire pen stat.
 
-#### 03 火焰墙 / 平推火墙（灰飞烟灭 = Disintegration! / 净化一切 = Cleansing!）
-- 拆解 00:34–00:39："第二招是**横贯半场**的平推火墙"——"喊 **灰飞烟灭**，在身前**拉起高墙**"：火墙在 Boss 身前生成（Boss 与玩家之间），横向宽**约半个场地**（图 05）。
-- 00:39–00:43："紧接着喊 **净化一切**，朝你**平推**过来"；"千万别顺着火墙往后退进死角"（墙朝玩家方向平移，退到边缘会被墙+边界夹死，图 06）。
-- 00:45–00:49："趁火墙刚立起，直接位移穿到他背后——不仅绝对安全，还能**白打四秒**输出"：安全区是 **Boss 背后的扇形**（图 07/08）。
-- **命名定论**：中文台词"灰飞烟灭→立墙"、"净化一切→推墙"，与客户端 `NPCTextAudio` Id（`CleansingFirePush* = Cleaning!` 推墙）及 Wiki 一致；2022 视频把 Cleansing 标成"冲刺位移"是作者误标。
-- "白打 4 s"与客户端 `SummonMovingFlameWall 2500 ms + PushMovingFlameWall 2000 ms ≈ 4.5 s` 的连续施法占用近似吻合（剩下时间/墙移速未建立）。
+#### 02 Incineration
+- 00:22.0–00:26.8: the boss hovers, gathers golden light (diagram 02B).
+- 00:26.8–00:29.5: after the voice line it detonates — the diagram gives an outer ring + inner centre zone; the
+  text states the **centre (inner) takes 4× damage**; the legend marks the centre as an instant-death zone (02C).
+- 00:30.0–00:32.8: "leaves ten seconds of fire ground"; the diagram paints the central area red and the player
+  hugs the outer rim; text: "kite near the edge", "run out of the outer ring when he gathers light", "don't dirty
+  the centre" (02D).
+- This gives meaning to 7397 `base_skill_effect_duration = 10000`: **Uber lantern leaves 10 s of burning ground**
+  (not just buff duration). Combined with the wiki "indicator slightly larger than real hit": inner deadly centre
+  / outer normal hit / 10 s fire ground after the blast.
 
-#### 04 圆形火符文（Searing Rune）
-- 拆解 00:51–00:57："满地亮起的圆形火符文"；**站在发光符文上 → 生命药剂彻底失效**；哪怕只蹭一下也会挂 **10 秒"灼烧之躯"**（Cauterised Flesh）；降低**火焰抗性上限**；**位移技能冷却变慢整整一半**（-50% 冷却回复速度）。
-- 00:57–01:06："扫地找空砖 / 脚下亮起符文 / 先走出去再喝药"；示意图给的是 **5 个圆形符文砖呈十字（中心 1 + 上下左右 4）+ 1 块绿色空白安全砖**，玩家（青色方块）站到安全砖（图 09/10）。
-- 与 Buff 2056/2063、Wiki（−5% 最大火抗、位移冷却回复 −50%、离符后持续 10 s）三点完全一致。示意图的 5 砖十字仅为示意，实际数量/砖径仍以客户端为准。
+#### 03 Flame Wall / Push Flame Wall
+- Breakdown 00:34–00:39: "second skill is a **half-arena-wide** pushed flame wall" — "when he shouts
+  **灰飞烟灭**, a high wall rises in front of him": the wall spawns between boss and player, about half the arena
+  wide (diagram 05).
+- 00:39–00:43: "then he shouts **净化一切** and pushes it toward you"; "never back away along the wall into a dead
+  corner" (diagram 06).
+- 00:45–00:49: "while the wall just rose, dash behind him — absolutely safe and free DPS for four seconds": the
+  safe zone is the wedge behind the boss (diagrams 07/08).
+- **Naming settled**: Chinese lines "灰飞烟灭 → wall rise", "净化一切 → push wall", matching the client
+  `NPCTextAudio` ids (`CleansingFirePush*` = Cleansing! = push) and the wiki; the 2022 video's "Cleansing = dash"
+  was a mislabel.
+- "Free 4 s" roughly matches `SummonMovingFlameWall 2500 ms + PushMovingFlameWall 2000 ms ≈ 4.5 s` cast
+  occupancy (the remaining time / wall speed is not established).
 
-#### 05 熔火牛头魔（Molten Minotaur）
-- 拆解 01:08–01:23 字幕逐句："85 级专属·熔火牛头魔 / 普通版没有它 / 85 级躲球也不消失 / 全程追着你 / **重锤砸地** / 伤害够高就在转阶段前优先秒掉它 / 秒不掉就先引去角落，骗出重锤硬直，立刻折返去空场躲球"。
-- 实机小窗（01:12，图 11）可见体型很大的橙红色带角巨兽与玩家缠斗；示意图（01:16–01:21）显示牛头魔贴身追人、角落风筝骗硬直（图 12）。
-- 与 Wiki（持续到被击杀、3.18.1 狂暴砸击 −25%）与客户端 minion 9550 / `rage_01` 砸击帧一致。
+#### 04 Searing Rune
+- Breakdown 00:51–00:57: "circular fire runes lighting up all over the floor"; **standing on a lit rune disables
+  life flasks completely**; even a brief touch leaves **10 s of "burned body"** (Cauterised Flesh); lowers the
+  **maximum fire resistance**; **travel skill cooldown becomes half as fast** (−50% cooldown recovery).
+- 00:57–01:06: "sweep the floor for empty tiles / a rune lights under your feet / step out first, then drink a
+  flask"; the diagram shows **5 circular rune tiles in a cross (1 centre + 4 around) + 1 green empty safe tile**,
+  with the player (cyan square) standing on the safe tile (diagrams 09/10).
+- Fully consistent with Buff 2056/2063 and the wiki (−5% max fire res, travel cooldown recovery −50%, persists
+  10 s after leaving). The 5-tile cross is only a schematic; real count/size still follow the client.
 
-#### 06 千阳之火·滚石阵 / 陨石线（The fires of a thousand suns!）
-- 拆解 01:24–01:52："滚石阵火球**无视格挡与法术压制**且**必定点燃**"。
-- 三条铁律（示意图）：
-  1. "紧盯场外贤主的**紫色光束**——紫光打碎火球处就是天然安全缺口"（01:31–01:37，图 13；一行橙色火球点列，一束紫光点掉其中一颗，玩家从缺口穿过）。
-  2. "横竖两排同时封路时，贴近**十字交点**，等错开**半秒**斜穿过去"（01:37–01:40，图 14；火球点阵排成横竖十字，中央露缝）。
-  3. "备个**法术图腾**或**寒冰墙**，没缝钻时往身前一放，**撞碎火球开路**"（01:44–01:49，图 15；一行火球前放白条障碍，被撞的火球点消失留出缺口）。
-- 召唤大师 85 实战 00:50–00:56 @10fps（`hf_sm_meteor`）：场地覆盖大量圆形符文砖，骷髅群居中；**多道紫白光束**反复从场外射入；红橙色火球爆炸几乎都出现在**召唤物群边缘**附近；未见干净的单发碰撞特写，但足以支持"召唤物/图腾占位可引爆火球"（与旧视频、Wiki 同向）。
+#### 05 Molten Minotaur
+- Breakdown 01:08–01:23 subtitles: "level 85 exclusive · Molten Minotaur / normal does not have it / does not
+  vanish when dodging orbs on 85 / chases you the whole fight / **heavy slam** / kill it before the phase if your
+  damage is high / if not, lure it to a corner, bait the slam recovery, then run back to the open centre to dodge
+  orbs".
+- Gameplay inset (01:12, diagram 11) shows a large orange-red horned beast fighting the player; diagram (01:16–01:21)
+  shows it chasing at melee range and corner kiting to bait recovery (diagram 12).
+- Consistent with the wiki (persists until killed, 3.18.1 rage slam −25%) and client minion 9550 / `rage_01` slam
+  frames.
 
-#### 07 冲刺斩（Dash Slash）
-- 第二轮仍未捕获清楚的"位移→接触命中"连帧。
-- `hf_dash84`(43.5–46.5 s @30fps) 实为：Boss 原地蓄光(约 44.0–45.1) → 白色指向线/细线 → 45.2–45.9 橙色圆形爆裂，**Boss 本体未明显位移**；外观与 2022 攻略标为"Cleansing 净化!"的素材一致，更可能是**推火墙/推墙命中表现**，不能当冲刺斩证据。冲刺斩的实测动画留待第三轮或客户端资产补。
+#### 06 The fires of a thousand suns (Rolling Meteor lines)
+- Breakdown 01:24–01:52: "meteor fireballs **bypass block and spell suppression** and **always ignite**".
+- Three rules (diagrams):
+  1. "Watch the **Maven's purple beam** from off-arena — where the purple beam breaks a fireball is a natural safe
+     gap" (01:31–01:37, diagram 13).
+  2. "When horizontal and vertical lines block at once, hug the **crossing** and slip diagonally through after a
+     **half-second** stagger" (01:37–01:40, diagram 14).
+  3. "Bring a **spell totem** or **frost wall**; if there is no gap, place it in front to **shatter a fireball and
+     open a path**" (01:44–01:49, diagram 15).
+- Summoner 85 gameplay 00:50–00:56 @10fps (`hf_sm_meteor`): the floor is covered with many rune tiles, skeletons
+  in the middle; **multiple purple-white beams** repeatedly hit from off-screen; red-orange fireball explosions
+  mostly appear near **the edge of the minion group**; no clean single-hit close-up, but enough to support
+  "minions/totems blocking can detonate fireballs" (same direction as old videos and wiki).
 
-### 5.3 第二轮结论变化
+#### 07 Dash Slash
+- The second round still did not capture a clear move–hit sequence.
+- `hf_dash84` (43.5–46.5 s @30fps) is actually: boss charges light in place (about 44.0–45.1) → white aiming
+  line → 45.2–45.9 orange circular burst, **the boss model does not visibly move**; this matches the 2022 footage
+  labelled "Cleansing!" and is more likely a push-wall hit effect, not Dash Slash evidence. Dash Slash animation
+  remains for a third round or client asset inspection.
 
-| 项 | 旧状态 | 现在 | 置信度 |
+### 5.3 Second-round confidence changes
+
+| item | old state | now | confidence |
 |---|---|---|---|
-| 85 Annihilation 3 发 | 仅客户端 `override 3` | 新视频 2026-11 俯视图+字幕"连射三发追踪球"，横向绕圈可甩 | **高**（每波 3 发；每 contact 笔数待实机） |
-| 灯 10 s 残留 | `duration 10000` 语义未知 | 新视频：爆后"留十秒火地"，中心红斜线禁区 | **高**（10 s 火地） |
-| 灯圆心×4 | 客户端 stat +300% | 新视频俯视图"圆心四倍伤害"，示意图双圈 | **高** |
-| 火墙命名 | 视频与 Wiki 冲突 | 新视频台词"灰飞烟灭=立墙 / 净化一切=推墙"，客户端 Id 同向 | **高** |
-| 火墙几何 | 偏 25°/长度未知 | 身前生成、横贯约半场、朝玩家平推；背后安全扇形约 4 s DPS 窗 | **中**（社区观察 4 s，对应 2.5+2.0 s 施法占位） |
-| 符文 | 归属中高、数值低 | 新视频确认踩砖禁药/离开残留 10 s/降火抗上限/位移冷却−50% | **高**（机制）/ 数值仍缺 |
-| 牛头魔 | 行为仅社区 | 2026 新视频：85 专属、躲石不消失、全程追人、重锤砸地、可诱硬直 | **高**（行为）；数值仍低 |
-| 陨石排布 | 客户端 8 marker 环 | 示意：**横排/竖排十字交叉**，紫光缺口，图腾/冰墙撞碎；间隔"错开半秒" | **中**（示意，需要 live 行为验证） |
-| 冲刺斩 | 时序高 | 实拍仍未捕获 | **未完成** |
+| 85 Annihilation 3 orbs | client override 3 only | 2026-11 video top-down + narration "three tracking orbs, circle sideways" | high (3 per volley; per-contact count needs live check) |
+| lantern 10 s ground | `duration 10000` semantics unknown | video: "ten seconds of fire ground" after blast, red central zone | high (10 s ground) |
+| lantern centre ×4 | client stat +300% | video diagram "centre 4× damage", two rings | high |
+| flame wall naming | video vs wiki conflict | video lines + client ids agree (灰飞烟灭=wall, 净化一切=push) | high |
+| flame wall geometry | 25° offset / length unknown | spawns in front, ~half arena wide, pushed toward player; safe wedge behind for ~4 s DPS | medium (community 4 s matches 2.5+2.0 s cast occupancy) |
+| runes | ownership medium-high, numbers low | video confirms flask disable / 10 s lingering / max fire res down / travel cooldown −50% | high (mechanics) / numbers still missing |
+| minotaur | community behaviour only | 2026 video: 85 only, persists, chases all fight, heavy slam, can bait recovery | high (behaviour); numbers low |
+| meteor layout | client 8-marker ring | diagram: horizontal/vertical cross, purple-beam gaps, totem/frost wall breaks; "half-second stagger" | medium (diagram, needs live verification) |
+| dash slash | timing high | still not captured on video | incomplete |
