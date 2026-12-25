@@ -707,6 +707,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vaal skill duration also lengthens Vaal Cleave's executioner and stolen-modifier buffs.
   Vaal skill duration also applies to Vaal Lightning Warp's delay, cast directly or by a proxy.
   Added projectiles lengthen the spiral; skill duration modifiers reach Vaal effects and delays.
+  Vaal skill duration lengthens the shocked ground of the player's Vaal Lightning Trap.
   Triumvirate Authority's socketed Vaal damage modifier applies to hits, ailments and skill damage over time. Its soul
   refund modifier rolls on an affordable use and preserves the normal soul gain prevention. Its mitigation bypass
   and lucky damage rolls apply to socketed Vaal hits. Its on-use modifiers grant Elusive without refreshing an existing
