@@ -109,12 +109,18 @@ static partial class Game
             }
             int bodySize = LivingCollision.Size(m);
             if (FindNextToPlayer(player, bodySize, minion.Id, requireClear: true) is not { } at) continue;
+            if (fighter is not null)
+            {
+                if (GolemActionClocks.TryGetValue(fighter, out var active) && active.Charge is not null)
+                    EndSpectreShieldCharge(player, fighter, active, now, rate: 1);
+                StopEldritchEyeChannelLocked(player, fighter, now);
+                GolemActionClocks.Remove(fighter);
+            }
             m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), bodySize, false);
             m.ActionGeneration++; m.LastTarget = null; m.BusyUntil = now;
             if (fighter is not null)
             {
                 fighter.Pending = null; fighter.Target = 0; fighter.LastStep = now;
-                GolemActionClocks.Remove(fighter);
                 fighter.Pulses.RemoveAll(p => p.Follows);
             }
             player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(minion.Id, m, at, "Convocation recall"));
