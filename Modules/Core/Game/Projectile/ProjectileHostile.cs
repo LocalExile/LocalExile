@@ -1362,8 +1362,9 @@ public static partial class Game
         // the duration scales with the final count, and it is spread over the gaps between the shots.
         double step = sweep / (basis - 1);
         double duration = span / 1000d * count / basis;
-        // Chosen here: every shot keeps the first shot's origin and aim, even if the monster has moved on since. The
-        // tables say only that the spiral ends with its caster's death (projectile_spiral_end_on_death).
+        // Chosen here: every shot keeps the first shot's origin and aim, even if the monster has moved on since, and every
+        // spiral ends with its caster's death. The tables say the latter for 1242 and 1245
+        // (projectile_spiral_end_on_death), not for Igna's 3368.
         (int X, int Y)? origin = null; // set by the first shot that leaves
         ProjectileUse? captured = null;
         ProjectileSession? capturedBy = null;
