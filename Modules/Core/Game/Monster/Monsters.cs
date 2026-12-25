@@ -562,7 +562,8 @@ public static partial class Game
             // Deliver the scaled weapon basis as the selected element, keeping only matching added damage.
             attack = attack with
             {
-                Damage = DamagePacket.Of(element, attack.Damage[DamageType.Physical].Add(attack.Damage[element])),
+                Damage = DamagePacket.Of(element, attack.Damage[element])
+                    .Add(element, attack.Damage[DamageType.Physical], physicalOrigin: true),
                 OnlyDamageType = element,
             };
         }
@@ -576,7 +577,8 @@ public static partial class Game
             var art = SkillsFor(player).Projectile("Metadata/Projectiles/CurseNova" + element);
             attack = attack with
             {
-                Damage = DamagePacket.Of(element, attack.Damage[DamageType.Physical].Add(attack.Damage[element]))
+                Damage = DamagePacket.Of(element, attack.Damage[element])
+                    .Add(element, attack.Damage[DamageType.Physical], physicalOrigin: true)
                     .Scale(1 + removed * perCurse / 100d),
                 Projectile = art is { } shot ? nova with { Metadata = shot.Id, Speed = shot.Speed } : nova,
                 OnlyDamageType = element,
