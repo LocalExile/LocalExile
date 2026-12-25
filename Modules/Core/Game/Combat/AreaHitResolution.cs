@@ -1113,6 +1113,10 @@ public static partial class Game
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
                     bool cursed = false;
+                    int weaponWither = snap.WeaponWitherChance;
+                    bool weaponChills = snap.PrimaryChills && !snap.SplitChill;
+                    var handChill = profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
+                        mitigated, fireBeforeHallow, hallowFire);
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
                         ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules,
                         (when, part, impaleToken) =>
@@ -1125,7 +1129,9 @@ public static partial class Game
                                     ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect,
                                     poison: part == CutPart.Survived ? captured.Poison : default,
                                     sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental);
+                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental,
+                                    weaponWitherChance: weaponWither, weaponAllDamageChills: weaponChills,
+                                    maceChillDamage: handChill);
                                 if (part != CutPart.Survived) return;
                             }
                             else

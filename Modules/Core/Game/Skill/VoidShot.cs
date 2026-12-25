@@ -275,8 +275,11 @@ public static partial class Game
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
                     AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
-                        gem.Stats, now, rng, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind,
-                        hitOrigin: centre);
+                        gem.Stats, now, rng, attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
+                        sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind, hitOrigin: centre,
+                        weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                        weaponAllDamageChills: !inputs.Secondary
+                            && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats, spell: false, resolvedWeapon));
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
