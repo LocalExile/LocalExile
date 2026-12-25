@@ -121,7 +121,11 @@ abstract class AtlasBossFight
             {
                 var actor = Present().FirstOrDefault() ?? player;
                 if (shielding) await Shield(actor, false);
-                if (Phases is { Active: true }) EndIntermission();
+                if (Phases is { } phaseGate && phaseGate.Active)
+                {
+                    if (RestartIntermissionWhenAbandoned) phaseGate.Cancel();
+                    else EndIntermission();
+                }
                 await OnIntermissionAborted(actor);
             }
             return;
@@ -154,6 +158,9 @@ abstract class AtlasBossFight
     protected virtual Task OnBound(Player player) => Task.CompletedTask;
     protected virtual void OnUnbound(Player player) { }
     protected virtual bool PauseOnWipe => false;
+    /// <summary>When everyone leaves/dies during an intermission, cancel the gate instead of finishing it so the
+    /// phase restarts when a player comes back (retail: logging out during Rolling Meteor restarts the phase).</summary>
+    protected virtual bool RestartIntermissionWhenAbandoned => false;
     protected virtual bool ShowBarOnBind => true;
     /// <summary>The bar comes with the fight's own reveal (a memory boss shows it as its fight starts), not with the
     /// boss's wake.</summary>

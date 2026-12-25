@@ -1074,6 +1074,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         + "CleansingFodder_Minions/ao/fodder2_rage_slam_large.ao";
 
     protected override string Name => "[SearingExarch]";
+    // Retail: logging out during Rolling Meteor usually restarts the phase; do not consume the life threshold when
+    // the arena empties mid-phase.
+    protected override bool RestartIntermissionWhenAbandoned => true;
     protected override ushort ImmunityRow => AtlasBosses.ShaperImmunityRow;
     protected override string ShieldArt => ArenaGlowArt;
     protected override string ShieldOffArt => TeleportArt;
@@ -1134,6 +1137,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     // drains the queue in Ticks so every mutable field below is touched by one loop only.
     int castEpoch;
     readonly ConcurrentQueue<(int Epoch, Action Apply)> castCallbacks = new();
+    // Set when the last living player leaves mid-intermission: no Step runs while the arena is empty, so the abort is
+    // handled on the first Step after someone returns (restart the same life gate).
+    bool abandonedIntermission;
 
     int CurrentCastEpoch => Volatile.Read(ref castEpoch);
 
@@ -1158,6 +1164,14 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         while (castCallbacks.TryDequeue(out _)) { }
         boss.ActionGeneration++;
         ExecutorFor(area).CancelOwned(boss);
+    }
+
+    protected override void OnUnbound(Player player)
+    {
+        if (!meteorPhase) return;
+        lock (players)
+            if (players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0)) return;
+        abandonedIntermission = true;
     }
 
     protected override void OnStop()
@@ -1267,6 +1281,19 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
 
     protected override async Task Ticks(Player player, double now)
     {
+        if (abandonedIntermission)
+        {
+            abandonedIntermission = false;
+            if (meteorPhase || Phases is { Active: true })
+            {
+                // Retail: logging out during Rolling Meteor usually restarts the phase. Cancel the gate (do not
+                // finish it), drop the stale phase effects and let the same threshold open the phase again.
+                Phases?.Cancel();
+                await TeardownAttackState(player, clearRunes: false);
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} RollingMeteor phase abandoned on leave; restarting");
+            }
+            return;
+        }
         DrainCastCallbacks();
         // The Maven stays fixed in mid-air over the arena centre (user, live 2026-12-22): no orbit/glide; only her
         // beams move.
@@ -2560,6 +2587,7 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
 
     async Task TeardownAttackState(Player player, bool clearRunes)
     {
+        abandonedIntermission = false;
         InvalidatePendingActions();
         meteorPhase = false;
         lantern = null;
@@ -2607,7 +2635,10 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             meteorRuneActivateAt = 0;
         }
         if (boss.WorldHidden)
+        {
             await SetWorldHidden(player, id, boss, false);
+            foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+        }
         foreach (var orb in meteorOrbs.ToArray())
         {
             await RemoveEffect(orb.Fx);
