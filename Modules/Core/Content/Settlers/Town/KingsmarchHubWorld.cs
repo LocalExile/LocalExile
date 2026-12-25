@@ -365,14 +365,30 @@ public static class KingsmarchHubWorld
         await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
         if (!Current(checkOwnership: true)) return true;
 
-        bool opened = false;
+        bool admitted = false;
+        bool clearBenchBalance = false;
         await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
             $"0x007b hideout open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
             still: () =>
             {
                 if (!Current(checkOwnership: false)) return false;
-                opened = true;
-                player.Shop = null;
+                lock (player.Npcs)
+                {
+                    if (player.Sale is not null) return false;
+                    player.Shop = null;
+                    player.TalkingTo = 0;
+                    player.InNpcTalk = false;
+                    player.NpcWindowOpen = false;
+                    player.NpcOptionPicked = false;
+                    player.NpcListReturn = null;
+                    player.NpcRewardOffer = null;
+                    player.NpcTalkScript = null;
+                    player.NpcFinishFlag = null;
+                    player.NpcFinishLeagueFlag = null;
+                    player.NpcRewardItems = [];
+                }
+                admitted = true;
+                clearBenchBalance = player.BenchOpen || (player.BenchBalanceSent && player.BenchBalanceItems.Count > 0);
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
@@ -381,9 +397,11 @@ public static class KingsmarchHubWorld
                 player.ModuleWindowAnchor = null;
                 return true;
             });
-        if (opened && !player.Closed && !player.LeavingArea && !player.RageRetired
-            && player.PendingTransfer is null && !player.BenchOpen)
-            await G.RefreshBenchBalance(player, clear: true);
+        if (admitted && clearBenchBalance)
+            await G.RefreshBenchBalance(player, clear: true,
+                still: () => !player.Closed && !player.LeavingArea && !player.RageRetired
+                    && player.PendingTransfer is null && !player.BenchOpen
+                    && G.PlayerActionCurrent(player, action));
         return true;
     }
 
