@@ -49,6 +49,22 @@ public static class DepravedTrinity
     }
     public static bool Died(Player c, string variety) => c.Instance.HasState(DeathStates[variety]);
     static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
+    // A held body can be off the area's table, which is all SharedMonsters.ReleaseMonsterRunnerLocked walks: drop here
+    // what would keep a departing player's session with the instance.
+    internal static void ReleaseHeldBodies(InstanceState instance, Player left, double now)
+    {
+        if (!Seen.TryGetValue(instance, out var seen)) return;
+        foreach (var (_, m) in seen.Values)
+        {
+            if (ReferenceEquals(m.Target, left)) m.Target = null;
+            if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
+            // A living one is in the table and keeps what the area's monsters keep.
+            if (!Dead(m)) continue;
+            if (ReferenceEquals(m.LastHitBy, left)) m.LastHitBy = null;
+            var at = m.Walk.Position(now);
+            m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
+        }
+    }
 
     public static void ConfigureRoutes(Player c)
     {

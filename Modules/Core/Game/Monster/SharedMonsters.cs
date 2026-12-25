@@ -92,11 +92,14 @@ public static partial class Game
         if (ReferenceEquals(world.Populating, left)) world.Populating = null;
         var area = left.Frames.Area ?? world.Area;
         if (area is not null)
+        {
             foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
             {
                 if (ReferenceEquals(m.Target, left)) m.Target = null;
                 if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
             }
+            DepravedTrinity.ReleaseHeldBodies(instance, left, AreaTime(left));
+        }
         var next = left.Frames.Players().FirstOrDefault(p => !ReferenceEquals(p, left) && !p.Closed && !p.LeavingArea);
         if (next is not null)
         {
