@@ -65,14 +65,16 @@ public static partial class Game
         "Metadata/Terrain/EndGame/MapTribunal/Objects/BossRoomPortal3",
     };
 
-    internal static bool KeepsCampaignTransitionableType(string? type)
+    static bool HasCampaignTransitionSpec(string? type)
     {
         if (type is null) return false;
-        if (VisibleTransitionableTypes.Contains(type)) return true;
         foreach (var spec in CampaignTransitionSpecs)
             if (string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
+
+    internal static bool KeepsCampaignTransitionableType(string? type) =>
+        type is not null && (VisibleTransitionableTypes.Contains(type) || HasCampaignTransitionSpec(type));
 
     /// <summary>MinimapIcons override (row + 1) for transition types created as the plain AreaTransition fallback, whose
     /// own .ot type (when registered) carries the icon or sets it in a client-only script.</summary>
@@ -271,14 +273,16 @@ public static partial class Game
                 continue;
             // The same terrain markers occur in maps. Keep the source for gate rules, but use
             // the ordinary exit on the wire outside the area that owns the script.
-            if (KeepsCampaignTransitionableType(transition.Type)
+            if (HasCampaignTransitionSpec(transition.Type)
                 && FindCampaignTransitionSpec(transition.Type, player.Layout.Id) is null)
             {
+                string source = transition.SourceType ?? transition.Type;
+                ushort minimapIcon = transition.MinimapIcon != 0 ? transition.MinimapIcon : CampaignTransitionMinimapIcon(source);
                 player.ReplaceAreaTransition(id, transition with
                 {
-                    SourceType = transition.SourceType ?? transition.Type,
+                    SourceType = source,
                     Type = AreaTransitionObject.MetadataPath, Components = null, StateMachine = null,
-                    TransitionState = null, Wake = true,
+                    TransitionState = null, MinimapIcon = minimapIcon, Wake = true,
                 });
                 continue;
             }

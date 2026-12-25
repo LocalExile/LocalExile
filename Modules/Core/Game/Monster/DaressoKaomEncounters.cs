@@ -1282,7 +1282,7 @@ public static class DaressoKaomEncounters
                     }
                 }
             }
-            if (!trioCompleted && !hasPendingDormantOrHeld && trioBossPoints.Count > 0)
+            if (runner.Instance.World.Populated && !trioCompleted && !hasPendingDormantOrHeld && trioBossPoints.Count > 0)
             {
                 // Recover genuinely missing required trio varieties once without bypassing kills or duplicating
                 // living, dormant, held, or already tracked members.
@@ -1308,6 +1308,8 @@ public static class DaressoKaomEncounters
                                 recoveredTrioVarieties.Add(varietyId);
                                 if (runner.Area.Monsters.TryGetValue(mid, out var sm))
                                 {
+                                    sm.NoRewards = false;
+                                    sm.Aggro = false;
                                     spawnedMonster = sm;
                                     trackedTrio[mid] = (varietyId, sm);
                                 }
@@ -1317,6 +1319,8 @@ public static class DaressoKaomEncounters
                     {
                         if (spawnedMonster is null && runner.Area.Monsters.TryGetValue(recoveredId, out var sm))
                         {
+                            sm.NoRewards = false;
+                            sm.Aggro = false;
                             spawnedMonster = sm;
                             lock (trioKillLock) trackedTrio[recoveredId] = (varietyId, sm);
                         }

@@ -1608,9 +1608,6 @@ public static class LabyrinthTrials
         float? height, bool blockage, bool blocked) =>
         Blob(components, model, x, y, angle, scale, state, height, blockage, blocked, states: null);
 
-    /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
-    /// <c>StateMachine</c> component (such as <c>OrionBlockingWall1/2</c>, whose <c>.ot</c> defines the shared state
-    /// <c>detonate</c>).</summary>
     /// <summary>The blob of an object with these components, an optional <paramref name="states"/> block, and an optional
     /// mirror flag (<c>Positioned</c> flags0 0x01).</summary>
     public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
@@ -1646,6 +1643,9 @@ public static class LabyrinthTrials
         return w.U8(0).ToArray();   // tasks
     }
 
+    /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
+    /// <c>StateMachine</c> component (such as <c>OrionBlockingWall1/2</c>, whose <c>.ot</c> defines the shared state
+    /// <c>detonate</c>).</summary>
     public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
         float? height, bool blockage, bool blocked, StateMachineData? states) =>
         Blob(components, model, x, y, angle, scale, state, height, blockage, blocked, states, flipped: false);

@@ -82,11 +82,9 @@ public static partial class Game
             {
                 // Virtual non-guild hideout with no saved owner account/character: fall back to the visitor's own
                 // unlocked hideout NPCs and quest/league flags while preserving strict owner isolation for saved owners.
-                invitedSet = PersonalStashOf(player).InvitedHideoutNpcs();
-                lock (player.Character.LeagueQuestFlags) ownerLqfs = new HashSet<int>(player.Character.LeagueQuestFlags);
-                ownerQfRows = [.. Quests.Rows(player.Character.QuestFlagsSnapshot())];
+                invitedSet = Saves.IsOpen ? PersonalStashOf(player).InvitedHideoutNpcs() : null;
             }
-            if (sameOwnerLeague)
+            if (sameOwnerLeague || owner is null)
             {
                 lock (player.Character.LeagueQuestFlags) ownerLqfs = new HashSet<int>(player.Character.LeagueQuestFlags);
                 ownerQfRows = [.. Quests.Rows(player.Character.QuestFlagsSnapshot())];

@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 
 public static partial class Game
@@ -220,11 +221,13 @@ public static partial class Game
     /// <see cref="AreaLayout.Near"/> when no placed hideout doodad applies (e.g. campaign/town devices).</summary>
     public static (int X, int Y) HideoutDeviceArrivalCell(Player player, uint deviceId, int x, int y)
     {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null)
+            return player.Layout.Near((x, y));
         HideoutCatalog.Doodad? doodad;
         lock (player.HideoutDoodads)
             player.HideoutDoodads.TryGetValue(deviceId, out doodad);
         doodad ??= HideoutFurniture(player)?.Device;
-        if (doodad is not { } d || HideoutCatalog.ByArea(player.Layout.Hash) is null)
+        if (doodad is not { } d)
             return player.Layout.Near((x, y));
         return HideoutDeviceArrivalCell(player, d);
     }
@@ -233,11 +236,14 @@ public static partial class Game
     /// accounting for variation, rotation, and mirror state) without altering portal-ring geometry.</summary>
     public static (int X, int Y) HideoutDeviceArrivalCell(Player player, HideoutCatalog.Doodad d)
     {
-        var hull = d.Type is null ? null : StationaryCollision.ResolveHull(d.Type, d.X, d.Y, d.Rotation, d.Model, mirrored: d.Mirrored);
-        double fallbackRadius = hull is null && d.Type is not null
-            ? (StationaryCollision.Resolve(d.Type, d.Model).Hull ?? 0)
+        float rotation = float.IsFinite(d.Rotation) ? d.Rotation : 0f;
+        var placed = rotation == d.Rotation ? d : d with { Rotation = rotation };
+        var hull = placed.Type is null ? null : StationaryCollision.ResolveHull(placed.Type, placed.X, placed.Y, rotation, placed.Model, mirrored: placed.Mirrored);
+        double fallbackRadius = hull is null && placed.Type is not null
+            ? (StationaryCollision.Resolve(placed.Type, placed.Model).Hull ?? 0)
             : 0;
         double minFallbackDistSq = fallbackRadius > 0 ? (fallbackRadius + 2) * (fallbackRadius + 2) : 0;
+        var bodies = player.PlayerStationaryBlockers;
 
         bool Clear(int cx, int cy)
         {
@@ -245,28 +251,32 @@ public static partial class Game
             if (hull is not null && hull.Blocks(cx, cy, 2)) return false;
             if (minFallbackDistSq > 0)
             {
-                double dx = cx - d.X, dy = cy - d.Y;
+                double dx = cx - placed.X, dy = cy - placed.Y;
                 if (dx * dx + dy * dy < minFallbackDistSq) return false;
             }
+            if (bodies.Count > 0 && ClientPathfinder.ObjectBlocks(bodies, cx, cy, LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4))
+                return false;
             return true;
         }
 
         // Front direction in world space: toward the device's button when present, otherwise local +Y rotated.
         double frontAngle;
-        if (HideoutCatalog.MapDeviceButton(d.Hash, d.Variation) is var (_, bx, by) && (bx, by) != (0, 0))
+        if (HideoutCatalog.MapDeviceButton(placed.Hash, placed.Variation) is var (_, bx, by) && (bx, by) != (0, 0))
         {
-            var btn = DeviceCell(d, bx, by);
-            frontAngle = Math.Atan2(btn.Y - d.Y, btn.X - d.X);
+            var btn = DeviceCell(placed, bx, by);
+            frontAngle = Math.Atan2(btn.Y - placed.Y, btn.X - placed.X);
         }
         else
         {
-            frontAngle = d.Rotation + Math.PI * 0.5;
+            frontAngle = rotation + Math.PI * 0.5;
         }
 
         int startRadius = hull is not null
-            ? Math.Max(6, hull.StampedExtent + 2)
+            ? 6
             : Math.Max(6, (int)Math.Ceiling(fallbackRadius) + 2);
-        int maxRadius = startRadius + 24;
+        int maxRadius = hull is not null
+            ? Math.Max(hull.StampedExtent + 26, 30)
+            : startRadius + 24;
 
         for (int r = startRadius; r <= maxRadius; r++)
         {
@@ -274,22 +284,22 @@ public static partial class Game
             {
                 if (step == 0)
                 {
-                    int cx = d.X + (int)Math.Round(Math.Cos(frontAngle) * r);
-                    int cy = d.Y + (int)Math.Round(Math.Sin(frontAngle) * r);
+                    int cx = placed.X + (int)Math.Round(Math.Cos(frontAngle) * r);
+                    int cy = placed.Y + (int)Math.Round(Math.Sin(frontAngle) * r);
                     if (Clear(cx, cy)) return (cx, cy);
                     continue;
                 }
                 double offset = step * (Math.PI / 12.0);
-                int px = d.X + (int)Math.Round(Math.Cos(frontAngle + offset) * r);
-                int py = d.Y + (int)Math.Round(Math.Sin(frontAngle + offset) * r);
+                int px = placed.X + (int)Math.Round(Math.Cos(frontAngle + offset) * r);
+                int py = placed.Y + (int)Math.Round(Math.Sin(frontAngle + offset) * r);
                 if (Clear(px, py)) return (px, py);
                 if (step == 12) continue;
-                int nx = d.X + (int)Math.Round(Math.Cos(frontAngle - offset) * r);
-                int ny = d.Y + (int)Math.Round(Math.Sin(frontAngle - offset) * r);
+                int nx = placed.X + (int)Math.Round(Math.Cos(frontAngle - offset) * r);
+                int ny = placed.Y + (int)Math.Round(Math.Sin(frontAngle - offset) * r);
                 if (Clear(nx, ny)) return (nx, ny);
             }
         }
-        return player.Layout.Near((d.X, d.Y));
+        return player.Layout.Near((placed.X, placed.Y));
     }
 
     /// <summary>After the editor moved or turned a map device: its button follows.</summary>
