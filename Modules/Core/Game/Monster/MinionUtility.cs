@@ -55,7 +55,7 @@ static partial class Game
                     else if (!recall) completed = StartOfferingLocked(player, source, gem, effect!, aim, target, release, selfCast: true);
                     else
                     {
-                        RecallMinionsLocked(player, gem, release);
+                        RecallMinionsLocked(player, gem, AreaTime(player));
                         completed = true;
                     }
                 }
@@ -96,6 +96,7 @@ static partial class Game
             n => GolemStat(playerStats, n), n => GolemStat(gem.Stats, n));
         double rate = GolemStat(gem.Stats, Stat.LifeRegenerationRatePerMinutePct)
             * Math.Max(0, 1 + GolemStat(playerStats, Stat.ConvocationBuffEffectPlusPct) / 100d);
+        bool lockstepPresent = player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient);
         foreach (var minion in player.Minions.All)
         {
             var m = minion.Monster;
@@ -111,22 +112,44 @@ static partial class Game
             if (FindNextToPlayer(player, bodySize, minion.Id, requireClear: true) is not { } at) continue;
             if (fighter is not null)
             {
-                if (GolemActionClocks.TryGetValue(fighter, out var active))
+                bool hasActive = GolemActionClocks.TryGetValue(fighter, out var active);
+                bool droppedFlinch = false;
+                bool droppedSmiteEnd = false;
+                bool activeFlinchQueued = false;
+                int expectedFlinchGen = hasActive && active!.Generation < m.ActionGeneration ? active.Generation + 1 : 0;
+                foreach (var queued in player.Minions.OutputQueue)
                 {
-                    if (active.Charge is not null)
-                        EndSpectreShieldCharge(player, fighter, active, now, rate: 1);
-                    else if (active.Generation == m.ActionGeneration && now >= m.FlinchUntil
-                        && (active.Blight is not null || fighter.Pending is { Started: true, Ability.Effect: SpectreBlight }))
+                    if (queued.TargetId != fighter.Id) continue;
+                    if (queued.Kind == PlayerMinions.OutputKind.Flinch)
+                    {
+                        if (queued.Action == m.ActionGeneration) droppedFlinch = true;
+                        if (expectedFlinchGen != 0 && queued.Action == expectedFlinchGen) activeFlinchQueued = true;
+                    }
+                    else if (queued.Action == m.ActionGeneration && queued.Log == "guardian Smite ended")
+                    {
+                        droppedSmiteEnd = true;
+                    }
+                }
+                bool flinchNeverPublished = droppedFlinch && activeFlinchQueued;
+                bool actionLiveOnClient = hasActive && ((active!.Generation == m.ActionGeneration && now >= m.FlinchUntil) || flinchNeverPublished);
+                if (hasActive)
+                {
+                    if (active!.Charge is not null)
+                        EndSpectreShieldCharge(player, fighter, active, now, rate: 1, forceEnd: flinchNeverPublished);
+                    else if (actionLiveOnClient && active.IsBlight)
                         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id, m, WorldId: fighter.Id));
                 }
-                StopEldritchEyeChannelLocked(player, fighter, now);
+                bool endedChannel = StopEldritchEyeChannelLocked(player, fighter, now, forceEnd: flinchNeverPublished);
+                if (!endedChannel && fighter.Definition.Id == "AnimateGuardianAltX" && lockstepPresent
+                    && (droppedSmiteEnd || actionLiveOnClient))
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), "guardian Smite ended", fighter.Id, m, WorldId: fighter.Id));
                 GolemActionClocks.Remove(fighter);
             }
             m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), bodySize, false);
             m.ActionGeneration++; m.LastTarget = null; m.BusyUntil = now;
             if (fighter is not null)
             {
-                fighter.Pending = null; fighter.Target = 0; fighter.LastStep = now;
+                fighter.Pending = null; fighter.Repeat = null; fighter.Target = 0; fighter.LastStep = now;
                 fighter.Pulses.RemoveAll(p => p.Follows);
             }
             player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(minion.Id, m, at, "Convocation recall"));

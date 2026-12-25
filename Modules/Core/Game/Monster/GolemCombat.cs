@@ -20,6 +20,7 @@ public static partial class Game
         public IReadOnlyDictionary<uint, int>? ChillStats;
         public Queue<(double At, Action<double> Hit)>? ReaperStrikes;
         public GolemState.Action? Blight;
+        public bool IsBlight;
         public int BlightPulse = 1;
         public SpectreChargeRun? Charge;
         public (int X, int Y)? ChannelAim;
@@ -577,11 +578,11 @@ public static partial class Game
             ResetMinionStuck(g);
             if (GolemActionClocks.TryGetValue(g, out var unpowered) && unpowered.Charge is not null)
                 EndSpectreShieldCharge(player, g, unpowered, now, rate: 1);
-            bool endedBlight = unpowered is not null && (unpowered.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight);
+            bool endedBlight = unpowered is { IsBlight: true } && unpowered.Generation == m.ActionGeneration && now >= m.FlinchUntil;
             if (endedBlight) GolemActionClocks.Remove(g);
             bool endedChannel = StopEldritchEyeChannelLocked(player, g, now);
             if (!endedChannel && (endedBlight || g.Pending is { Started: true }
-                || (unpowered is { Charge: null } && unpowered.Generation == m.ActionGeneration)))
+                || (unpowered is { Charge: null } && unpowered.Generation == m.ActionGeneration && now >= m.FlinchUntil)))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
@@ -604,7 +605,7 @@ public static partial class Game
             ResetMinionStuck(g);
             if (GolemActionClocks.TryGetValue(g, out var interrupted) && interrupted.Charge is not null)
                 EndSpectreShieldCharge(player, g, interrupted, now, rate: 1);
-            if (interrupted is not null && (interrupted.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight))
+            if (interrupted is { IsBlight: true } && interrupted.Generation == m.ActionGeneration && now >= m.FlinchUntil)
             {
                 GolemActionClocks.Remove(g);
                 m.BusyUntil = now;
@@ -1019,7 +1020,10 @@ public static partial class Game
         if (a.Effect == SpectreBlight) seconds *= SpectreBlightPulses;
         bool beamChannel = a.Effect == EldritchEyeChannel;
         double duration = seconds * (beamChannel ? EldritchEyeActionSeconds : 1);
-        var timing = new GolemActionClock(pending.Generation, clock, duration);
+        var timing = new GolemActionClock(pending.Generation, clock, duration)
+        {
+            IsBlight = a.Effect == SpectreBlight,
+        };
         if (beamChannel)
         {
             timing.ChannelAim = pending.Aim;
@@ -1220,14 +1224,14 @@ public static partial class Game
                 ? 1 : pending.Ability.Contact));
     }
 
-    static void EndSpectreShieldCharge(Player player, GolemState.Golem g, GolemActionClock timing, double now, double rate)
+    static void EndSpectreShieldCharge(Player player, GolemState.Golem g, GolemActionClock timing, double now, double rate, bool forceEnd = false)
     {
         GolemActionClocks.Remove(g);
         g.Monster.Walk.ChargesThrough = false;
         g.Monster.Walk.SetSpeed(GolemWalkSpeed(g, now, rate), now);
         SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct,
             MonsterClientMovementPct(g.Monster.Mods.Effects, g.Monster.Mods.Effects.MovementPct))]);
-        if (timing.Generation == g.Monster.ActionGeneration)
+        if (forceEnd || timing.Generation == g.Monster.ActionGeneration)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, g.Monster, WorldId: g.Id));
     }
 
