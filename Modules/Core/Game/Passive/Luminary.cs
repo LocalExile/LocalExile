@@ -873,12 +873,16 @@ public static partial class Game
             }
         }
         ApplyMercenaryStrikeContact(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now, sequence);
+        int CriticalReduction() => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
+            ? MonsterEffectiveCharges(m, ChargeType.Power)
+            : m.Effects[stat]);
         var rolled = MonsterHitAgainstAlly(player, source, attack, m, hitChance, RollHitAgainstAlly(player, source, attack, m, random, now),
-            random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
-                ? MonsterEffectiveCharges(m, ChargeType.Power)
-                : m.Effects[stat]), out bool critical)
+            random, now, CriticalReduction, out bool critical)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * SigilEnemyDamageFactor(player, source, now));
+        // Before the hit changes the charges it reads.
+        double criticalFactor = critical ? MonsterCriticalDamageFactor(source.Effects, CriticalReduction(),
+            EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         int fireConversion = ActorScale.Saturate((long)source.Ignites.ActivePhysicalConversion(now)
             + NearbyEnemyPhysToFireAuraLocked(player, source.Walk.Position(now), now));
@@ -919,7 +923,7 @@ public static partial class Game
         }
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
-        var shifted = PlayerDamageTaken.Avoid(PlayerDamageTaken.Shift(rolled, Get), Get, random, out _);
+        var shifted = PlayerDamageTaken.Avoid(PlayerDamageTaken.Shift(rolled, Get), Get, random, out var avoided);
         double finalFactor = spellHit ? DamageFactor(Get(Stat.RareMonsterModSpellDamageTakenPlusPctFinal)) : 1;
         if (Get(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) is int first and not 0
             && !(CompanionDefences.TryGetValue(comp, out var history)
@@ -1086,9 +1090,18 @@ public static partial class Game
         RecordIncoming(finalDamage > 0, suppressed, lifeDamage);
         // One charge event per accepted hit, even when the shield and life take separate portions.
         CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now, suppressed);
+        bool ailmentsRedirected = false;
+        if (!blocked && source.Hostile && !m.Dead && m.Life > 0
+            && AilmentBearerLocked(player, comp.EntityId, m.Walk.Position(now)) is { } bearer)
+        {
+            var landed = PlayerDamageTaken.Landed(rolled, Get, avoided);
+            RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
+                attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area, projectileContact);
+            ailmentsRedirected = true;
+        }
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
         {
-            bool blocksAilments = AllyBlocksElementalAilments(source, effects, suppressed, now);
+            bool blocksAilments = ailmentsRedirected || AllyBlocksElementalAilments(source, effects, suppressed, now);
             if (!blocksAilments)
                 AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
             if (!attack.Secondary)

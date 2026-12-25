@@ -137,7 +137,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   ordering, Chaos Golem Maelstrom Wither pause, Frostblink blocker clamping, default-attack crafted triggers, linear
   Journey Tattoo stacking, projectile PlayerHitAt, Blessed Call Consecrated Ground, Hallowing Flame, Gruthkul
   per-player attack slows, Pyroclast Mine exposure debuffs, Rage Vortex storms (including the attached
-  Berserking effect), Hardcore Petrified Blood cleanup,
+  Berserking effect; dynamic hit-rate scaling verified with offline checks only), Hardcore Petrified Blood cleanup,
   overlapping banner selection, Animate Weapon Lingering Blades, tattoo source-lifetime reconciliation, banner/Divine
   Blast object tracking, conditional source_onslaught pool refreshes, solved-equipment weapon conditions (including
   Varunastra axe identity), fixed white-socket Chromatic guards, and peer/return portal arrival checks resolve.
@@ -161,7 +161,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   bounded obstacle detours, invulnerable target filtering, pre-bypass Frenzy speed, and exact ContactDelay; blocked or
   out-of-range uses are refused and cost nothing.
   Each swing checks the area's living monsters in object ID order.
-  Docs: [11](../docs/protocol/11-skills.md) Â§9a.
+  Vaal Flicker Strike's cuts grant Rage as they land (live-verified); they use up Impales and the release leaves one
+  (offline checks only).
+  Docs: [11](../docs/protocol/11-skills.md) §9a.
+- Aspect of the Cat's phases follow every duration support and mastery, Swift Affliction included.
 - Cooldown bypass: the accepted skill use spends the required charge together with its cost before the charge changes.
   A cooldown skill otherwise pays its cost when accepted. Docs: [11](../docs/protocol/11-skills.md) Â§9.
 - Fortification from melee hits. Docs: [Fortification](../docs/game/fortification.md).
@@ -552,6 +555,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Locus Mine use line/arc formations, Cold Snap ground expands over time, moving channels stop walking on silence
   retirement, Spectral Wolf/Tiger inherit claw crit mods, Energy Blade reconciles
   on weapon swap, and proliferated ignites preserve increased damage taken and source attribution.
+- In shared areas, a minion's lethal ignite credits its summoner while they remain in the instance.
 - Enemies whose ignite, chill, freeze or shock proliferates show the client's proliferation art (aura-source buffs).
   Docs: [20](../docs/protocol/20-damage.md#outgoing-chill-freeze-and-shock-on-monsters).
 - A player's killing hit inflicts its ignite, bleed and poison on the corpse too; the corpse's ignite proliferates.
@@ -1288,6 +1292,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mercenary duels: Wrath adds flat lightning to attacks; Divine Ire converts once, channels ten stages and releases;
   Conflagration arrows detonate nearby with spread scaling and supported extra arrows (not checked live).
 - Garb of the Ephemeral's ally action-speed floor reaches players, minions, Mercenaries and Animate Guardians.
+- Sign of the Sin Eater moves the elemental ailments of hits on allies within 6 metres to its wearer, a player,
+  Mercenary or Animate Guardian (`AilmentRedirectAura.cs`).
+  Checked live 2026-12-23 for chill: a player takes it for their minions, and an Animate Guardian keeps it off them.
+  The chill on the Guardian itself, Mercenary wearers, party members and the other ailments are not checked live.
 - Player ailment and debuff icons (ignite, chill, freeze, shock, scorch, brittle, sap, impale, blind) show with their
   durations (not checked live; `PlayerElementalAilments.cs`, `RuleAilments.cs`).
 - Delirium `AfflictionSplit*` monster grants resolve their native `AfflictionSplitDemons` varieties via

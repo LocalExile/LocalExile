@@ -301,7 +301,7 @@ public static class MapOreTables
                 string name = row.Text("Name") ?? "";
                 if (id.StartsWith("Metadata/Items/Currency/Runegraft", StringComparison.Ordinal)
                     && !name.Contains("[DNT", StringComparison.OrdinalIgnoreCase)
-                    && !id.Equals("Metadata/Items/Currency/RunegraftTest", StringComparison.Ordinal))
+                    && !id.Equals("Metadata/Items/Currency/RunegraftTest", StringComparison.Ordinal) && !ItemDrops.IsRetired(id))
                     runegrafts.Add(id);
             }
         }

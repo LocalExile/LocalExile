@@ -4,6 +4,8 @@ using GameServer.Core.Protocol.Login;
 
 public static partial class Game
 {
+    sealed class AtlasJewelPickupAbortedException(string message, Exception? innerException = null) : Exception(message, innerException);
+
     // C→S 0x28: a click on an item. It moves to the cursor inventory (row 12) in one save (PlayerInventories.PickUp): one 0xbf
     // removes it from its inventory, another adds it to the cursor at (0, 0). Refused (logged) when the cursor already holds an
     // item or the item is not there.
@@ -24,6 +26,8 @@ public static partial class Game
         bool promotesOffhand = row is PlayerInventories.Weapon1 or PlayerInventories.Weapon2;
         string? passiveRefusal = null;
         bool refundedSubtree = false;
+        bool isAtlasJewel = false;
+        int[] changedAtlasPresets = [];
         if (equipped || promotesOffhand)
         {
             // The pickup, offhand promotion and (for an equipment row) source reconciliation are complete before either
@@ -69,27 +73,51 @@ public static partial class Game
             using (ProjectileMutation(player, advance: false, phase: "passive jewel pickup"))
             {
                 var leaving = items.Items(row).FirstOrDefault(i => i.Id == pick.ItemId);
+                isAtlasJewel = leaving is not null && Passives.IsAtlasJewelSlot(leaving.X);
+                int atlasActivePreset = isAtlasJewel ? AtlasActivePreset(player) : -1;
                 if (items.Items(PlayerInventories.Cursor).Count > 0) passiveRefusal = "something is held";
                 else if (leaving is null) passiveRefusal = "no such item";
-                else passiveRefusal = ClusterRemovalRefusal(player, leaving, refundSubtree: true)
+                else passiveRefusal = ClusterRemovalRefusal(player, leaving, refundSubtree: true, atlasActivePreset)
                     ?? AllocationBypassRemovalRefusal(player, leaving);
                 if (passiveRefusal is null)
                 {
                     // Taken before the jewel leaves its cell: the layout that names its own nodes needs the cell.
-                    var subtree = ClusterSubtree(player, leaving!) ?? ([], 0);
+                    var subtree = ClusterSubtree(player, leaving!, atlasActivePreset) ?? ([], 0);
                     var sourcesBefore = CaptureGemSourceRowsLocked(player);
                     // The refund is saved with the pick-up and reaches the character only once both committed.
                     ClusterSubtreeRefund? refund = null;
-                    picked = Saves.Atomically(() =>
+                    AtlasClusterSubtreeRefund? atlasRefund = null;
+                    try
                     {
-                        var up = items.PickUp(row, pick.ItemId);
-                        if (up is not null && subtree.Ids.Length > 0) refund = SaveClusterSubtreeRefund(player, subtree.Ids, subtree.RefundCost);
-                        return up;
-                    });
+                        picked = Saves.Atomically(() =>
+                        {
+                            // Save the Atlas refund before PickUp removes the jewel: SaveAccountAtlasPassives checks whether
+                            // the previous preset's cluster nodes are still backed by a socketed jewel.
+                            if (isAtlasJewel)
+                                atlasRefund = SaveAtlasClusterSubtreeRefund(player, atlasActivePreset, leaving!);
+                            var up = items.PickUp(row, pick.ItemId);
+                            if (up is null && isAtlasJewel && atlasRefund is not null)
+                                throw new AtlasJewelPickupAbortedException("Atlas cluster jewel disappeared during pick-up.");
+                            if (up is not null && !isAtlasJewel && subtree.Ids.Length > 0)
+                                refund = SaveClusterSubtreeRefund(player, subtree.Ids, subtree.RefundCost);
+                            return up;
+                        });
+                    }
+                    catch (AtlasJewelPickupAbortedException ex)
+                    {
+                        atlasRefund = null;
+                        passiveRefusal = ex.Message;
+                        picked = null;
+                    }
                     if (picked is not null)
                     {
-                        if (refund is { } refunded) ApplyClusterSubtreeRefund(player, refunded);
-                        refundedSubtree = subtree.Ids.Length > 0;
+                        if (atlasRefund is { } refundedAtlas && refundedAtlas.Nodes > 0)
+                        {
+                            ApplyAtlasClusterSubtreeRefund(player, refundedAtlas);
+                            changedAtlasPresets = refundedAtlas.ChangedPresets;
+                        }
+                        else if (refund is { } refunded) ApplyClusterSubtreeRefund(player, refunded);
+                        refundedSubtree = atlasRefund is { } a ? a.Nodes > 0 : subtree.Ids.Length > 0;
                         CompletePassiveJewelMutationLocked(player, sourcesBefore);
                     }
                 }
@@ -103,6 +131,8 @@ public static partial class Game
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0028 pick up {pick}: refused" +
                 (passiveRefusal is null ? "" : $" ({passiveRefusal})"));
+            if (isAtlasJewel)
+                await SendAtlasSlots(player, "Atlas cluster subtree refund refused");
             return;
         }
         if (equipmentOutputs.Count == 0)
@@ -116,7 +146,16 @@ public static partial class Game
         // The tree without the refunded subtree goes first: once the 0xbf takes the jewel, the client drops its cluster
         // graph and can no longer clear those ids (its 0x33 diff skips ids of a slot without a graph), which leaves them
         // allocated for a jewel it does not have.
-        if (refundedSubtree) await SendPassives(player);
+        if (refundedSubtree)
+        {
+            if (isAtlasJewel)
+            {
+                await SendAtlasSlots(player, "Atlas cluster subtree refunded");
+                foreach (int preset in changedAtlasPresets)
+                    GameEvents.RunAtlasPresetChanged(player, preset);
+            }
+            else await SendPassives(player);
+        }
         foreach (var (packet, label) in equipmentOutputs) await Send(player, packet, label);
         if (ItemModStats.EquipmentRows.Contains(row)) await SendEquipment(player, items);
         if (row == PlayerInventories.Flask)
@@ -124,7 +163,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (row == PlayerInventories.PassiveJewels) await SendPassiveJewelStats(player);
+        if (row == PlayerInventories.PassiveJewels && !isAtlasJewel) await SendPassiveJewelStats(player);
         await GameEvents.RunInventoryChanged(player, row);
         if (promoted is not null) await GameEvents.RunInventoryChanged(player, (byte)(row + 1));
     }
@@ -637,9 +676,18 @@ public static partial class Game
     /// size (a large tree socket takes a large jewel, a large jewel's cells medium ones, a medium one's cell small
     /// ones). The client builds the layout from the cell's size and pads a jewel that cannot fill it with the empty
     /// <c>affliction_empty_node_</c> ("Nothingness"), so a smaller jewel would offer nodes that grant nothing.</summary>
-    public static bool JewelFitsCell(int cell, Item item)
+    public static bool JewelFitsCell(int cell, Item item) => JewelFitsCell(cell, item, atlasCatalog: null, itemCatalog: null);
+
+    public static bool JewelFitsCell(int cell, Item item, AtlasPassives? atlasCatalog) =>
+        JewelFitsCell(cell, item, atlasCatalog, itemCatalog: null);
+
+    public static bool JewelFitsCell(int cell, Item item, AtlasPassives? atlasCatalog, ItemCatalog? itemCatalog)
     {
+        if (Passives.IsAtlasJewelSlot(cell)) return AtlasClusterPassives.LayoutFor(cell, item, atlasCatalog, itemCatalog) is not null;
         if (IsNormalJewel(item)) return true;
+        if ((itemCatalog ?? Items).ByHash(item.TypeHash) is { Cluster: not null } type
+            && AtlasClusterPassives.IsAtlasTheme(ClusterJewels.ThemeOf(type, item), item, itemCatalog))
+            return false;
         // A cluster jewel of a smaller size also fits a larger socket: the client pads the cell with empty nodes, so
         // the jewel's own passives are the only ones that give stats.
         return ClusterSize(item) is int size && size <= Passives.ClusterCellSize(cell);
@@ -663,7 +711,10 @@ public static partial class Game
     /// at any depth) must come out first. With its own passives allocated it leaves only by the client's Refund Subtree
     /// (<paramref name="refundSubtree"/>: a right-click pick-up the player confirmed), which needs the refund points
     /// <see cref="ClusterSubtree"/> names; a swap has no such dialog and is refused. Another jewel's passives never block it.</summary>
-    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving, bool refundSubtree = false)
+    public static string? ClusterRemovalRefusal(Player player, InventoryItem leaving, bool refundSubtree = false) =>
+        ClusterRemovalRefusal(player, leaving, refundSubtree, atlasActivePreset: null);
+
+    static string? ClusterRemovalRefusal(Player player, InventoryItem leaving, bool refundSubtree, int? atlasActivePreset)
     {
         if (ClusterSize(leaving.Item) is null) return null;
         var items = ItemsOf(player);
@@ -672,10 +723,26 @@ public static partial class Game
                 return "take the jewels out of the cluster first";
         if (ClusterOwnPassives(player, leaving) == 0) return null;
         // The tree must not keep listing nodes of a jewel the client no longer has (PassiveAllocation::IsAllocatedLeaf).
-        if (!refundSubtree || ClusterSubtree(player, leaving) is not { } subtree)
+        if (!refundSubtree || ClusterSubtree(player, leaving, atlasActivePreset) is not { } subtree)
             return "refund the cluster jewel's passives first";
-        return subtree.RefundCost <= player.Character.RefundPoints ? null
-            : $"refunding the subtree costs {subtree.RefundCost} refund point(s), {player.Character.RefundPoints} held";
+        if (Passives.IsAtlasJewelSlot(leaving.X))
+        {
+            // Intentional: an unloaded inactive preset may still hold cluster nodes in this jewel's block.
+            if (AtlasPresetsNeedingReload(player).Length > 0)
+                return "Atlas passives need reload before removing cluster jewel";
+            var catalog = Program.LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+            if (AtlasClusterPassives.LayoutFor(leaving.X, leaving.Item, catalog, ItemsFor(player)) is { } atlasLayout)
+            {
+                int active = atlasActivePreset ?? AtlasActivePreset(player);
+                bool inBlock(ushort id) => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
+                for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
+                    if (i != active && player.Character.AtlasPassives[i].Any(inBlock))
+                        return "refund the cluster jewel's passives on other Atlas presets first";
+            }
+        }
+        int held = Passives.IsAtlasJewelSlot(leaving.X) ? AtlasRespecPoints(player) : player.Character.RefundPoints;
+        return subtree.RefundCost <= held ? null
+            : $"refunding the subtree costs {subtree.RefundCost} refund point(s), {held} held";
     }
 
     /// <summary>The allocated nodes of that one cluster jewel and what refunding them all costs, as the client's Refund
@@ -683,9 +750,28 @@ public static partial class Game
     /// allocated jewel socket or keystone, none for a small or a notable. A stale id in the jewel's block (no position of
     /// its layout) goes with it for free: the blocks of two cells never overlap. Null when the jewel's layout is not known,
     /// so its own ids cannot be told from another jewel's.</summary>
-    public static (ushort[] Ids, int RefundCost)? ClusterSubtree(Player player, InventoryItem item)
+    public static (ushort[] Ids, int RefundCost)? ClusterSubtree(Player player, InventoryItem item) =>
+        ClusterSubtree(player, item, atlasActivePreset: null);
+
+    static (ushort[] Ids, int RefundCost)? ClusterSubtree(Player player, InventoryItem item, int? atlasActivePreset)
     {
         if (ClusterSize(item.Item) is null) return ([], 0);
+        if (Passives.IsAtlasJewelSlot(item.X))
+        {
+            var catalog = Program.LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+            if (AtlasClusterPassives.LayoutFor(item.X, item.Item, catalog, ItemsFor(player)) is not { } atlasLayout)
+                return ClusterOwnPassives(player, item) == 0 ? ([], 0) : null;
+            bool inBlock(ushort id) => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
+            int active = atlasActivePreset ?? AtlasActivePreset(player);
+            if (active < 0 || active >= player.Character.AtlasPassives.Length)
+                return ClusterOwnPassives(player, item) == 0 ? ([], 0) : null;
+            ushort[] atlasIds = [.. player.Character.AtlasPassives[active].Where(inBlock).Distinct().Order()];
+            // Match stock cluster jewel Refund Subtree (0x141f034e0): 1 refund point for each allocated jewel socket
+            // or keystone, 0 for small passives and notables (and stale ids with no layout position).
+            int atlasCost = atlasIds.Count(id => atlasLayout.ByOffset.GetValueOrDefault(id - atlasLayout.Base)
+                is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
+            return (atlasIds, atlasCost);
+        }
         if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout)
             return ClusterOwnPassives(player, item) == 0 ? ([], 0) : null;
         ushort[] ids = [.. player.Character.ClusterPassives.Where(id => id >= layout.Base && id < layout.Base + layout.Total).Order()];
@@ -700,7 +786,7 @@ public static partial class Game
     public static int ClusterNodeRefundCost(Player player, ushort node)
     {
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
-            if (ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout
+            if (!Passives.IsAtlasJewelSlot(jewel.X) && ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout
                 && node >= layout.Base && node < layout.Base + layout.Total)
                 return layout.ByOffset.GetValueOrDefault(node - layout.Base)
                     is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone ? 1 : 0;
@@ -713,7 +799,7 @@ public static partial class Game
     {
         var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
         foreach (var jewel in jewels)
-            if (ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
+            if (!Passives.IsAtlasJewelSlot(jewel.X) && ClusterSize(jewel.Item) is not null && ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
                 foreach (var (cell, offset) in layout.ChildSockets)
                     if (layout.Base + offset == node && jewels.Any(i => i.X == cell)) return true;
         return false;
@@ -743,6 +829,89 @@ public static partial class Game
         Console.WriteLine($"[gateway] {CharacterName(player)}: cluster subtree refunded ({refund.Nodes} node(s), {refund.Cost} refund point(s))");
     }
 
+    /// <summary>A leaving Atlas cluster jewel's subtree refund: the presets that stay and which presets changed.</summary>
+    sealed record AtlasClusterSubtreeRefund(List<ushort>[] Presets, int[] ChangedPresets, int Nodes, int Cost);
+
+    static AtlasClusterSubtreeRefund SaveAtlasClusterSubtreeRefund(Player player, int active, InventoryItem leaving)
+    {
+        var catalog = Program.LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+        var atlasLayout = AtlasClusterPassives.LayoutFor(leaving.X, leaving.Item, catalog, ItemsFor(player));
+        var saved = LoadAccountAtlasPassives(PersonalStashOf(player));
+        int presetCount = saved?.Presets.Count ?? player.Character.AtlasPassives.Length;
+        if (active < 0 || active >= presetCount)
+            throw new AtlasJewelPickupAbortedException($"Atlas active preset {active} is out of range.");
+        var nextPresets = new List<ushort>[presetCount];
+        if (atlasLayout is null)
+        {
+            int? fallbackBlock = Passives.ClusterBlockBase(leaving.X);
+            if (fallbackBlock is null && ClusterSize(leaving.Item) is not null)
+                throw new AtlasJewelPickupAbortedException("Atlas cluster jewel layout is unavailable; refusing to remove.");
+            bool InFallbackBlock(ushort id) => fallbackBlock is int b
+                && id >= b && id < b + PassiveTree.ClusterBlockSize && catalog.Find(id) is null;
+            for (int i = 0; i < presetCount; i++)
+            {
+                IReadOnlyList<ushort> source = saved is not null ? saved.Presets[i] : player.Character.AtlasPassives[i];
+                if (source.Any(InFallbackBlock))
+                    throw new AtlasJewelPickupAbortedException(ClusterSize(leaving.Item) is null
+                        ? "Atlas socket still has allocated cluster passive nodes in its fallback block; refusing to remove."
+                        : "Atlas cluster jewel layout is unavailable; refusing to remove.");
+                nextPresets[i] = [.. source];
+            }
+            return new(nextPresets, [], 0, 0);
+        }
+        bool InBlock(ushort id) => id >= atlasLayout.Base && id < atlasLayout.Base + atlasLayout.Total && catalog.Find(id) is null;
+        var changed = new List<int>();
+        ushort[] effectiveIds = [];
+        int effectiveCost = 0;
+        for (int i = 0; i < presetCount; i++)
+        {
+            IReadOnlyList<ushort> source = saved is not null ? saved.Presets[i] : player.Character.AtlasPassives[i];
+            if (i != active)
+            {
+                if (source.Any(InBlock))
+                    throw new AtlasJewelPickupAbortedException("refund the cluster jewel's passives on other Atlas presets first");
+                nextPresets[i] = [.. source];
+                continue;
+            }
+            effectiveIds = [.. source.Where(InBlock).Distinct().Order()];
+            effectiveCost = effectiveIds.Count(id => atlasLayout.ByOffset.GetValueOrDefault(id - atlasLayout.Base)
+                is ClusterJewelLayout.Kind.Socket or ClusterJewelLayout.Kind.Keystone);
+            var kept = source.Where(id => Array.IndexOf(effectiveIds, id) < 0).ToList();
+            nextPresets[i] = kept;
+            if (kept.Count != source.Count) changed.Add(i);
+        }
+        if (effectiveIds.Length == 0)
+            return new(nextPresets, [], 0, 0);
+        // SaveAccountAtlasPassives preserves any preset needing reload, so refuse rather than leave orphaned nodes.
+        if (AtlasPresetsNeedingReload(player).Length > 0)
+            throw new AtlasJewelPickupAbortedException("Atlas passives need reload before removing cluster jewel");
+        ushort held = AtlasRespecPoints(player);
+        if (held < effectiveCost)
+            throw new AtlasJewelPickupAbortedException($"refunding the subtree costs {effectiveCost} refund point(s), {held} held");
+        ushort refunds = (ushort)(held - effectiveCost);
+        try
+        {
+            SaveAccountAtlasPassives(player, nextPresets, saved?.Points ?? player.Character.AtlasPassivePoints);
+        }
+        catch (AtlasPassivesCasExhaustedException ex)
+        {
+            throw new AtlasJewelPickupAbortedException(ex.Message, ex);
+        }
+        if (effectiveCost > 0) SetAtlasRespecPoints(player, refunds);
+        return new(nextPresets, [.. changed], effectiveIds.Length, effectiveCost);
+    }
+
+    static void ApplyAtlasClusterSubtreeRefund(Player player, AtlasClusterSubtreeRefund refund)
+    {
+        for (int i = 0; i < refund.Presets.Length && i < player.Character.AtlasPassives.Length; i++)
+        {
+            if (ReferenceEquals(player.Character.AtlasPassives[i], refund.Presets[i])) continue;
+            player.Character.AtlasPassives[i].Clear();
+            player.Character.AtlasPassives[i].AddRange(refund.Presets[i]);
+        }
+        Console.WriteLine($"[gateway] {CharacterName(player)}: Atlas cluster subtree refunded ({refund.Nodes} node(s), {refund.Cost} refund point(s))");
+    }
+
     /// <summary>Every expansion cell a cluster jewel in this pane cell creates, its own sockets' included.</summary>
     public static IEnumerable<int> ClusterCells(int cell)
     {
@@ -758,6 +927,8 @@ public static partial class Game
     public static int ClusterOwnPassives(Player player, InventoryItem item)
     {
         if (ClusterSize(item.Item) is null) return 0;
+        if (Passives.IsAtlasJewelSlot(item.X))
+            return AtlasClusterPassives.AllocatedClusterNodesForCell(player, item.X, item.Item);
         var allocated = player.Character.ClusterPassives;
         // A mapped jewel (a tree socket or a measured expansion cell) owns exactly the ids its layout puts on a small or
         // notable position: an id outside that block, such as a stale one the client no longer builds, must not block
@@ -769,12 +940,13 @@ public static partial class Game
             return allocated.Count(id => id >= block && id < block + 12);
         var items = ItemsOf(player);
         int known = 0;
-        foreach (var other in items.Items(PlayerInventories.PassiveJewels).Where(i => ClusterSize(i.Item) is not null))
+        foreach (var other in items.Items(PlayerInventories.PassiveJewels)
+                     .Where(i => !Passives.IsAtlasJewelSlot(i.X) && ClusterSize(i.Item) is not null))
             if (Passives.ClusterBlockBase(other.X) is int otherBlock)
                 known += allocated.Count(id => id >= otherBlock && id < otherBlock + 12);
         int left = allocated.Count - known;
         foreach (var other in items.Items(PlayerInventories.PassiveJewels)
-                     .Where(i => ClusterSize(i.Item) is not null).OrderBy(i => i.X))
+                     .Where(i => !Passives.IsAtlasJewelSlot(i.X) && ClusterSize(i.Item) is not null).OrderBy(i => i.X))
         {
             if (Passives.ClusterBlockBase(other.X) is not null) continue;
             int share = Math.Min(left, ClusterNodeBudget(other.Item));
@@ -1061,6 +1233,45 @@ public static partial class Game
             int charmNeeds = SentLevelRequirement(item, charmType.DropLevel, ItemsFor(player).Mods);
             return RequirementLevelRefusal(player, charmType.Name, charmNeeds);
         }
+        if (Passives.IsAtlasJewelSlot(x))
+        {
+            int preset = AtlasActivePreset(player);
+            if (preset < 0 || preset >= player.Character.AtlasPassives.Length)
+                return "no active Atlas preset";
+            var atlasCatalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+            var atlasItems = ItemsFor(player);
+            var atlasJewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+            if (Passives.AtlasJewelNodeForSlot(x) is ushort atlasSocket)
+            {
+                if (!player.Character.AtlasPassives[preset].Contains(atlasSocket))
+                    return "the Atlas jewel socket is not allocated";
+            }
+            else if (!AtlasClusterSlotOpen(atlasJewels, player.Character.AtlasPassives[preset], x, atlasCatalog, atlasItems))
+            {
+                return "that cluster jewel socket is not open";
+            }
+            if (AtlasPresetsNeedingReload(player).Contains(preset))
+                return $"Atlas preset {preset + 1} has saved passives that could not be loaded";
+            if (item is null) return "no held item";
+            if (!item.Identified) return "identify the jewel before socketing it";
+            if (atlasItems.ByHash(item.TypeHash) is not { } atlasJewelType) return "unknown item type";
+            if (Passives.ClusterNodeForSlot(x) is not null
+                && ClusterSize(item) is int nestedSize
+                && TryClusterHost(Passives, atlasJewels, x, out var atlasParentHolder, out _, atlasCatalog, atlasItems)
+                && ClusterSize(atlasParentHolder.Item) is int atlasParentSize
+                && nestedSize >= atlasParentSize)
+                return $"{atlasJewelType.Name} does not fit inside this cluster socket";
+            if (!JewelFitsCell(x, item, atlasCatalog, atlasItems)) return "this socket requires a compatible Atlas cluster jewel";
+            if (TimelessJewelCatalog.IsHistoric(item, atlasItems)
+                && HistoricLimitRefusal(player, ActiveHistoricJewelCount(player, skipPassiveCell: x, atlas: true), 1) is { } atlasHistoricRefusal)
+                return atlasHistoricRefusal;
+            var atlasOtherPlaced = atlasJewels
+                .Where(placed => Passives.IsAtlasJewelSlot(placed.X) && placed.X != x).ToArray();
+            if (SocketedJewelLimitRefusal(atlasItems, UniquesFor(player), atlasOtherPlaced, item) is { } atlasLimitRefusal)
+                return atlasLimitRefusal;
+            int atlasNeeds = SentLevelRequirement(item, atlasJewelType.DropLevel, atlasItems.Mods);
+            return RequirementLevelRefusal(player, atlasJewelType.Name, atlasNeeds);
+        }
         bool expansion = Passives.ClusterNodeForSlot(x) is not null;
         if (!expansion && Passives.JewelNodeForSlot(x) is not { } node) return "not a passive jewel socket";
         if (expansion)
@@ -1075,11 +1286,12 @@ public static partial class Game
         if (!item.Identified) return "identify the jewel before socketing it";
         if (ItemsFor(player).ByHash(item.TypeHash) is not { } type) return "unknown item type";
         if (type.Class is not ("Jewel" or "AbyssJewel")) return $"{type.Class} does not go in a passive jewel socket";
+        var charItems = ItemsFor(player);
         if (!IsNormalJewel(item))
         {
             if (ClusterSize(item) is not int clusterSize) return "that cluster jewel size is not supported yet";
-            if (ClusterNodeBudget(item) <= 0) return "this cluster jewel has no passive skills to expand";
-            if (expansion && TryClusterHost(Passives, ItemsOf(player).Items(PlayerInventories.PassiveJewels), x, out var parentHolder, out _)
+            if (ClusterNodeBudget(item, atlasCatalog: null, charItems) <= 0) return "this cluster jewel has no passive skills to expand";
+            if (expansion && TryClusterHost(Passives, ItemsOf(player).Items(PlayerInventories.PassiveJewels), x, out var parentHolder, out _, atlasCatalog: null, charItems)
                 && ClusterSize(parentHolder.Item) is int parentSize && clusterSize >= parentSize)
                 return $"{type.Name} does not fit inside this cluster socket";
         }
@@ -1093,10 +1305,10 @@ public static partial class Game
                 return historicRefusal;
         }
         var otherPlaced = ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-            .Where(placed => placed.X != x).ToArray();
+            .Where(placed => !Passives.IsAtlasJewelSlot(placed.X) && placed.X != x).ToArray();
         if (SocketedJewelLimitRefusal(ItemsFor(player), UniquesFor(player), otherPlaced, item) is { } limitRefusal)
             return limitRefusal;
-        if (!JewelFitsCell(x, item)) return $"{type.Name} does not fit this socket";
+        if (!JewelFitsCell(x, item, atlasCatalog: null, ItemsFor(player))) return $"{type.Name} does not fit this socket";
         int needs = SentLevelRequirement(item, type.DropLevel, ItemsFor(player).Mods);
         return RequirementLevelRefusal(player, type.Name, needs);
     }
@@ -1109,40 +1321,70 @@ public static partial class Game
 
     /// <summary>The allocatable nodes of one cluster jewel: the "Adds N Passive Skills" count (sockets included), or
     /// Voices' empty passives plus its sockets.</summary>
-    public static int ClusterNodeBudget(Item item)
+    public static int ClusterNodeBudget(Item item) => ClusterNodeBudget(item, atlasCatalog: null, itemCatalog: null);
+
+    public static int ClusterNodeBudget(Item item, AtlasPassives? atlasCatalog, ItemCatalog? itemCatalog = null)
     {
         if (ClusterSize(item) is null) return 0;
-        var local = ItemModStats.Local(item, Items.Mods);
+        var items = itemCatalog ?? Items;
+        var local = ItemModStats.Local(item, items.Mods);
         int empty = local.GetValueOrDefault(Stat.LocalUniqueJewelGrantsXEmptyPassives);
-        if (empty > 0) return empty + ClusterSocketCount(item);
-        if (ClusterSize(item) == 0 && ClusterJewelStats.Keystone(item) is not null) return 1;
+        if (empty > 0) return empty + ClusterSocketCount(item, items);
+        if (ClusterSize(item) == 0)
+        {
+            if (atlasCatalog is not null)
+            {
+                if (ClusterJewelStats.KeystoneStats(item, items).Any(s =>
+                    ClusterJewelStats.SpecialSkillId(s) is { } id && atlasCatalog.FindById(id) is { IsKeystone: true }))
+                    return 1;
+            }
+            else if (items.ByHash(item.TypeHash) is { } type && AtlasClusterPassives.IsAtlasTheme(ClusterJewels.ThemeOf(type, item), item, items))
+            {
+                bool checkHardMode = HardModeAtlasPassives.Loaded;
+                if (AtlasPassiveNodes.Loaded && ClusterJewelStats.KeystoneStats(item, items).Any(s =>
+                    ClusterJewelStats.SpecialSkillId(s) is { } id
+                    && AtlasPassiveNodes.FindById(id) is { IsKeystone: true }
+                    && (!checkHardMode || HardModeAtlasPassives.FindById(id) is { IsKeystone: true })))
+                    return 1;
+            }
+            else if (ClusterJewelStats.Keystone(item, tree: null, items) is not null)
+                return 1;
+        }
         return Math.Max(0, local.GetValueOrDefault(Stat.LocalJewelExpansionPassiveNodeCount));
     }
 
     /// <summary>The cluster jewel nodes a character can have allocated: the allocatable nodes of every socketed cluster
     /// jewel.</summary>
-    public static int ClusterNodeBudget(Player player) =>
-        ItemsOf(player).Items(PlayerInventories.PassiveJewels)
+    public static int ClusterNodeBudget(Player player)
+    {
+        var itemCatalog = ItemsFor(player);
+        return ItemsOf(player).Items(PlayerInventories.PassiveJewels)
             .Where(i => ClusterSize(i.Item) is not null
                 && (Passives.JewelNodeForSlot(i.X) is not null || ClusterSlotOpen(player, i.X)))
-            .Sum(i => ClusterNodeBudget(i.Item));
+            .Sum(i => ClusterNodeBudget(i.Item, atlasCatalog: null, itemCatalog));
+    }
 
     /// <summary>The jewel sockets a cluster jewel creates: its own override (Voices adds three), else its socket
     /// enchantment (two on a large jewel since 3.11.1, one on a legacy large or a medium), else the base size's two for
     /// large, one for medium, none for small.</summary>
-    public static int ClusterSocketCount(Item item)
+    public static int ClusterSocketCount(Item item) => ClusterSocketCount(item, itemCatalog: null);
+
+    public static int ClusterSocketCount(Item item, ItemCatalog? itemCatalog)
     {
         int size = ClusterSize(item) ?? -1;
         if (size < 0) return 0;
-        var local = ItemModStats.Local(item, Items.Mods);
+        var items = itemCatalog ?? Items;
+        var local = ItemModStats.Local(item, items.Mods);
         int over = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCountOverride);
         if (over > 0) return over;
-        if (size == 1 && ClusterJewelStats.Entries(item).Any(e => e.Stat == Stat.LocalAfflictionJewelDisplaySmallNodesGrantNothing && e.Value != 0))
+        if (size == 1 && ClusterJewelStats.Entries(item, items).Any(e => e.Stat == Stat.LocalAfflictionJewelDisplaySmallNodesGrantNothing && e.Value != 0))
             return 0; // Megalomaniac: one empty small and three notables.
         // A jewel made before the server wrote the socket enchantment has none and keeps its size's count.
         int sizeSockets = size switch { 2 => 2, 1 => 1, _ => 0 };
         int enchanted = local.GetValueOrDefault(Stat.LocalJewelExpansionJewelsCount);
-        return enchanted > 0 ? Math.Min(enchanted, sizeSockets) : sizeSockets;
+        if (enchanted > 0) return Math.Min(enchanted, sizeSockets);
+        // Atlas rings without a socket enchantment have only small passives. Legacy character jewels keep their defaults.
+        return items.ByHash(item.TypeHash) is { } type && AtlasClusterPassives.IsAtlasTheme(ClusterJewels.ThemeOf(type, item), item, items) ? 0 : sizeSockets;
     }
 
     /// <summary>Finds the socketed cluster jewel that opens expansion <paramref name="cell"/>. Normally it sits in
@@ -1150,7 +1392,8 @@ public static partial class Game
     /// large tree socket: the client (0x141f16a00) opens the middle child's grandchild cell (11-&gt;25, 12-&gt;31,
     /// 13-&gt;37, 15-&gt;43, 17-&gt;49, 20-&gt;55) while the intermediate medium cell stays empty.</summary>
     internal static bool TryClusterHost(PassiveTree tree, IReadOnlyList<InventoryItem> jewels, int cell,
-        out InventoryItem host, out ClusterJewelLayout.Layout? layout)
+        out InventoryItem host, out ClusterJewelLayout.Layout? layout,
+        AtlasPassives? atlasCatalog = null, ItemCatalog? itemCatalog = null)
     {
         if (tree.ClusterParent(cell) is not int parent)
         {
@@ -1163,7 +1406,7 @@ public static partial class Game
             var candidate = jewels[i];
             if (candidate.X != parent) continue;
             host = candidate;
-            layout = ClusterJewelLayout.For(parent, candidate.Item);
+            layout = ClusterJewelLayout.For(parent, candidate.Item, atlasCatalog, itemCatalog);
             return true;
         }
         if (tree.ClusterParent(parent) is int grandparent)
@@ -1172,7 +1415,7 @@ public static partial class Game
             {
                 var candidate = jewels[i];
                 if (candidate.X != grandparent) continue;
-                if (ClusterJewelLayout.For(grandparent, candidate.Item) is { } grandLayout
+                if (ClusterJewelLayout.For(grandparent, candidate.Item, atlasCatalog, itemCatalog) is { } grandLayout
                     && grandLayout.ChildSockets.ContainsKey(cell))
                 {
                     host = candidate;
@@ -1190,13 +1433,16 @@ public static partial class Game
     /// <summary>Whether the pane cell's cluster jewel socket exists: it is an expansion cell whose host cell holds a
     /// cluster jewel one size larger (a large one opens its medium cells, a medium one its small cell — including a
     /// medium placed directly in an outer large tree socket) and the cell is one of the sockets that jewel has. The
-    /// tree socket must be allocated for the jewel to be there at all, which the socketing path already checks.</summary>
+    /// tree socket must be allocated for the jewel to be there at all, which the socketing path already checks.
+    /// Strictly for character passive tree cells; Atlas cluster cells use <see cref="AtlasClusterSlotOpen"/>.</summary>
     public static bool ClusterSlotOpen(Player player, int cell)
     {
-        if (Passives.ClusterNodeForSlot(cell) is null) return false;
+        if (Passives.IsAtlasJewelSlot(cell) || Passives.ClusterNodeForSlot(cell) is null) return false;
         var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
-        if (!TryClusterHost(Passives, jewels, cell, out var holder, out var layout)) return false;
+        var itemCatalog = ItemsFor(player);
+        if (!TryClusterHost(Passives, jewels, cell, out var holder, out var layout, atlasCatalog: null, itemCatalog)) return false;
         int hostCell = holder.X;
+        if (Passives.IsAtlasJewelSlot(hostCell)) return false;
         if (Passives.JewelNodeForSlot(hostCell) is ushort treeNode)
         {
             if (!player.Character.Passives.Contains(treeNode)) return false;
@@ -1206,10 +1452,57 @@ public static partial class Game
             return false;
         }
         if (ClusterSize(holder.Item) is not int size || size <= 0) return false;
-        if (ClusterSocketCount(holder.Item) <= 0) return false;
+        if (ClusterSocketCount(holder.Item, itemCatalog) <= 0) return false;
         if (layout is not null)
-            return layout.ChildSockets.TryGetValue(cell, out int offset)
-                && player.Character.ClusterPassives.Contains((ushort)(layout.Base + offset));
+        {
+            if (!layout.ChildSockets.TryGetValue(cell, out int offset)) return false;
+            return player.Character.ClusterPassives.Contains((ushort)(layout.Base + offset));
+        }
+        return Passives.ClusterSlots(hostCell).Contains(cell) && size > Passives.ClusterCellSize(cell);
+    }
+
+    /// <summary>Whether an Atlas cluster jewel expansion cell is open in the player's active Atlas preset.</summary>
+    public static bool AtlasClusterSlotOpen(Player player, int cell)
+    {
+        int preset = AtlasActivePreset(player);
+        if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return false;
+        var atlasCatalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+        return AtlasClusterSlotOpen(ItemsOf(player).Items(PlayerInventories.PassiveJewels),
+            player.Character.AtlasPassives[preset], cell, atlasCatalog, ItemsFor(player));
+    }
+
+    static bool AtlasClusterSlotOpenInAnyPreset(Player player, int cell)
+    {
+        var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        var atlasCatalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+        var itemCatalog = ItemsFor(player);
+        foreach (var preset in player.Character.AtlasPassives)
+            if (AtlasClusterSlotOpen(jewels, preset, cell, atlasCatalog, itemCatalog))
+                return true;
+        return false;
+    }
+
+    static bool AtlasClusterSlotOpen(IReadOnlyList<InventoryItem> jewels, IReadOnlyCollection<ushort> allocated, int cell,
+        AtlasPassives? atlasCatalog = null, ItemCatalog? itemCatalog = null)
+    {
+        if (!Passives.IsAtlasJewelSlot(cell) || Passives.ClusterNodeForSlot(cell) is null) return false;
+        if (!TryClusterHost(Passives, jewels, cell, out var holder, out var layout, atlasCatalog, itemCatalog)) return false;
+        int hostCell = holder.X;
+        if (Passives.AtlasJewelNodeForSlot(hostCell) is ushort atlasParent)
+        {
+            if (!allocated.Contains(atlasParent)) return false;
+        }
+        else if (!AtlasClusterSlotOpen(jewels, allocated, hostCell, atlasCatalog, itemCatalog))
+        {
+            return false;
+        }
+        if (ClusterSize(holder.Item) is not int size || size <= 0) return false;
+        if (ClusterSocketCount(holder.Item, itemCatalog) <= 0) return false;
+        if (layout is not null)
+        {
+            if (!layout.ChildSockets.TryGetValue(cell, out int offset)) return false;
+            return allocated.Contains((ushort)(layout.Base + offset));
+        }
         return Passives.ClusterSlots(hostCell).Contains(cell) && size > Passives.ClusterCellSize(cell);
     }
 
@@ -1234,6 +1527,7 @@ public static partial class Game
         // 0x1b3 carries the new maximum; the current life needs its own 0x1b1, or the client keeps it above a maximum
         // that a refund lowered (a "5000 of 4997" overfill).
         var timeless = ItemsOf(player).Items(PlayerInventories.PassiveJewels)
+            .Where(i => !Passives.IsAtlasJewelSlot(i.X))
             .Select(i => TimelessJewelCatalog.Read(i.Item, ItemsFor(player).Mods)).FirstOrDefault(s => s is not null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} passive jewel stats: life {player.Pools.Life}, mana {player.Pools.Mana}, " +
             $"melee {player.Pools.MeleePhysicalDamagePct}, " +
@@ -1293,34 +1587,61 @@ public static partial class Game
         HashSet<ushort> allocated;
         allocated = [.. player.Character.Passives, .. player.Character.DescendancyNodes];
         static int SocketDepth(int cell) =>
-            Passives.JewelNodeForSlot(cell) is not null || Passives.CharmNodeForSlot(cell) is not null ? 0
-            : Passives.ClusterParent(cell) is int p && Passives.JewelNodeForSlot(p) is not null ? 1 : 2;
+            Passives.JewelNodeForSlot(cell) is not null || Passives.CharmNodeForSlot(cell) is not null || Passives.AtlasJewelNodeForSlot(cell) is not null ? 0
+            : Passives.ClusterParent(cell) is int p && (Passives.JewelNodeForSlot(p) is not null || Passives.AtlasJewelNodeForSlot(p) is not null) ? 1 : 2;
         var catalog = ItemsFor(player);
         var uniques = UniquesFor(player);
         var pane = items.Items(PlayerInventories.PassiveJewels).ToList();
-        int wornHistoric = ActiveHistoricJewelCount(player)
-            - pane.Count(i => TimelessJewelCatalog.IsHistoric(i.Item, catalog));
-        int historicKept = 0;
-        var accepted = new List<InventoryItem>(pane.Count);
+        int charWornHistoric = ActiveHistoricJewelCount(player)
+            - pane.Count(i => !Passives.IsAtlasJewelSlot(i.X) && TimelessJewelCatalog.IsHistoric(i.Item, catalog));
+        int charHistoricKept = 0;
+        int atlasHistoricKept = 0;
+        var charAccepted = new List<InventoryItem>(pane.Count);
+        var atlasAccepted = new List<InventoryItem>();
+        var atlasCatalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+        var rejectedAtlasCells = new HashSet<int>();
+        static bool HasRejectedAtlasAncestor(int cell, HashSet<int> rejected)
+        {
+            int cur = cell;
+            for (int depth = 0; depth < 8; depth++)
+            {
+                if (Passives.ClusterParent(cur) is not int parent || parent == cur) return false;
+                if (rejected.Contains(parent)) return true;
+                cur = parent;
+            }
+            return false;
+        }
         foreach (var item in pane.OrderBy(i => SocketDepth(i.X)).ThenBy(i => i.X).ToArray())
         {
-            bool valid = item.Item.Identified && (Passives.CharmNodeForSlot(item.X) is { } charmNode
+            bool isAtlas = Passives.IsAtlasJewelSlot(item.X);
+            bool parentRejected = isAtlas && HasRejectedAtlasAncestor(item.X, rejectedAtlasCells);
+            bool valid = !parentRejected && item.Item.Identified && (Passives.CharmNodeForSlot(item.X) is { } charmNode
                 ? IsCharm(item.Item) && allocated.Contains(charmNode)
+                : Passives.AtlasJewelNodeForSlot(item.X) is { } atlasSocket
+                    ? player.Character.AtlasPassives.Any(p => p.Contains(atlasSocket)) && JewelFitsCell(item.X, item.Item, atlasCatalog, catalog)
+                : isAtlas
+                    ? AtlasClusterSlotOpenInAnyPreset(player, item.X) && JewelFitsCell(item.X, item.Item, atlasCatalog, catalog)
                 : Passives.ClusterNodeForSlot(item.X) is not null
-                    ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item)
+                    ? ClusterSlotOpen(player, item.X) && JewelFitsCell(item.X, item.Item, atlasCatalog: null, catalog)
                         && !TimelessJewelCatalog.IsTimeless(item.Item, catalog)
-                    : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item));
+                    : Passives.JewelNodeForSlot(item.X) is { } node && allocated.Contains(node) && JewelFitsCell(item.X, item.Item, atlasCatalog: null, catalog));
             bool historic = valid && TimelessJewelCatalog.IsHistoric(item.Item, catalog);
-            if (historic && HistoricLimitRefusal(player, wornHistoric + historicKept, 1) is not null)
+            if (historic && HistoricLimitRefusal(player, isAtlas ? atlasHistoricKept : charWornHistoric + charHistoricKept, 1) is not null)
                 valid = false;
+            var accepted = isAtlas ? atlasAccepted : charAccepted;
             if (valid && SocketedJewelLimitRefusal(catalog, uniques, accepted, item.Item) is not null)
                 valid = false;
             if (valid)
             {
                 accepted.Add(item);
-                if (historic) historicKept++;
+                if (historic)
+                {
+                    if (isAtlas) atlasHistoricKept++;
+                    else charHistoricKept++;
+                }
                 continue;
             }
+            if (isAtlas) rejectedAtlasCells.Add(item.X);
             if (ShapeOf(item.Item) is not { } shape
                 || items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is not { } cell)
             {
@@ -3758,7 +4079,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (done.Row == PlayerInventories.PassiveJewels)
+        if (done.Row == PlayerInventories.PassiveJewels && !Passives.IsAtlasJewelSlot(done.Placed.X))
         {
             await SendPassiveJewelStats(player);
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
@@ -3890,7 +4211,7 @@ public static partial class Game
             await ReconcileTincturesAfterFlaskBarChange(player);
             await RefreshMagebloodFlasks(player);
         }
-        if (done.Row == PlayerInventories.PassiveJewels)
+        if (done.Row == PlayerInventories.PassiveJewels && !Passives.IsAtlasJewelSlot(done.Placed.X))
         {
             await SendPassiveJewelStats(player);
             await CheckRadiusJewelAchievement(player, done.Placed.Item);
@@ -3913,14 +4234,16 @@ public static partial class Game
     }
 
     static int ActiveHistoricJewelCount(Player player, int? skipPassiveCell = null, uint? skipEquipItemId = null,
-        (uint ItemId, int Socket)? skipEquipSocket = null, bool skipActiveWeaponSet = false)
+        (uint ItemId, int Socket)? skipEquipSocket = null, bool skipActiveWeaponSet = false, bool atlas = false)
     {
         var catalog = ItemsFor(player);
         var items = ItemsOf(player);
         int count = 0;
         foreach (var placed in items.Items(PlayerInventories.PassiveJewels))
-            if (skipPassiveCell != placed.X && TimelessJewelCatalog.IsHistoric(placed.Item, catalog))
+            if (Passives.IsAtlasJewelSlot(placed.X) == atlas && skipPassiveCell != placed.X
+                && TimelessJewelCatalog.IsHistoric(placed.Item, catalog))
                 count++;
+        if (atlas) return count;
         foreach (byte eqRow in ItemModStats.EquipmentRows)
         {
             if (skipActiveWeaponSet && eqRow is PlayerInventories.Weapon1 or PlayerInventories.Offhand1) continue;

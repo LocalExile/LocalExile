@@ -131,9 +131,15 @@ public static partial class Game
         var accountAtlas = RecoverAccountAtlas(player);
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
-            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
+            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(player, atlasPresets[i]))]);
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
-            player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
+        {
+            if (i >= atlasPresets.Count) { player.Character.AtlasPassives[i] = []; continue; }
+            var activeClusters = AtlasClusterPassives.ActiveJewels(player, atlasPresets[i]);
+            player.Character.AtlasPassives[i] = [.. atlasPresets[i]
+                .Where(n => AtlasPassiveNodes.Find(n) is not null || AtlasClusterPassives.ContainsClusterNode(activeClusters, n))
+                .Distinct().Order()];
+        }
         player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;
 
         // The Atlas layout picked on the map device follows the account+league Atlas; fall back to the character save or starting node.
@@ -552,6 +558,7 @@ public static partial class Game
         foreach (var jewel in orderedJewels)
         {
             if (!jewel.Item.Identified) continue;
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             if (IsCharm(jewel.Item))
             {
                 if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
@@ -4591,7 +4598,7 @@ public static partial class Game
         var layouts = new Dictionary<int, ClusterJewelLayout.Layout>();
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
-            if (ClusterSize(jewel.Item) is null) continue;
+            if (Passives.IsAtlasJewelSlot(jewel.X) || ClusterSize(jewel.Item) is null) continue;
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
                 layouts[jewel.X] = layout;
         }
