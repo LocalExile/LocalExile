@@ -144,7 +144,8 @@ public static partial class Game
             if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
             stats[Stat.SkillIsNonPathing] = 1;
             if (SkillsFor(Player).IsAttack(source.Effect))
-                AddProxyAttackStats(Player, stats, SupportedAttackSecondsFor(Player, skillId, null, selfUsed: false)
+                AddProxyAttackStats(Player, stats, CharacterPlayerStats(Player),
+                    SupportedAttackSecondsFor(Player, skillId, null, selfUsed: false)
                     / Math.Max(.01, attackSpeedFactor));
             var skill = SkillsFor(Player).FindByRow(MirageActionSkill, source.Effect, source.Level,
                 [.. stats.Select(p => (p.Key, p.Value))]) is { } granted ? granted with { Parent = (Player.Id, skillId) } : null;

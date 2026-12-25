@@ -634,10 +634,10 @@ public static partial class MonsterSkills
                 ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
                     && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && UsableHostileCorpse(corpse)
                     && !Game.MapRevives(player.Area, bodyId),
-                owned: (_, raised) =>
+                owned: (raisedId, raised) =>
                 {
                     RegisterMonsterSummonLocked(raised, id, caster, FleshrendZombie);
-                    Game.MarkRaised(player.Area, bodyId);
+                    Game.MarkRaised(player.Area, bodyId, raisedId);
                     corpse.CorpseConsumed = true;
                     player.Area.Monsters.Remove(bodyId);
                 });

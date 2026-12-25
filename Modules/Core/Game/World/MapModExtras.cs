@@ -45,17 +45,6 @@ public static partial class Game
         // Fallen bodies a revival was queued for, under Risen's lock.
         public readonly HashSet<uint> Queued = [];
 
-        public void MarkRisen(uint id, SpawnedMonster monster)
-        {
-            lock (Risen) Risen.Add(id);
-        }
-
-        public void MarkRestlessDead(uint id, SpawnedMonster monster)
-        {
-            monster.NoRewards = true;
-            MarkRisen(id, monster);
-        }
-
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
         // A boss with a descent intro: when its grace ends (NaN until a player first comes near, 0 once over), by object id.
@@ -160,7 +149,7 @@ public static partial class Game
                 foreach (var r in due)
                 {
                     uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
-                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead, r.Corpse);
+                        r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse);
                     if (revived != 0 && r.Corpse is { } corpse)
                         await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
                 }
@@ -293,11 +282,16 @@ public static partial class Game
         lock (state.Risen) return state.Queued.Contains(id) || state.Risen.Contains(id);
     }
 
-    /// <summary>A monster a skill raised, or the body it was raised from: no other revival takes it.</summary>
-    internal static void MarkRaised(GameArea area, uint id)
+    /// <summary>The body a revival took (0 when none is kept) and the monster it raised: no other revival takes
+    /// either. <see cref="ReviveMonster"/> marks its own.</summary>
+    internal static void MarkRaised(GameArea area, uint bodyId, uint raisedId)
     {
         var state = MapExtras.GetValue(area, _ => new MapExtrasState());
-        lock (state.Risen) state.Risen.Add(id);
+        lock (state.Risen)
+        {
+            if (bodyId != 0) state.Risen.Add(bodyId);
+            state.Risen.Add(raisedId);
+        }
     }
 
     /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>

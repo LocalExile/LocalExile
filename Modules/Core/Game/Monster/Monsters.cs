@@ -953,6 +953,7 @@ public static partial class Game
         Func<bool>? current = null, bool? unrisen = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
+        var area = player.Area;
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false, bulk: bulk,
             unrisen: unrisen,
             mods: affixes, extraMods: extraMods, revivedFrom: original, ownedCurrent: current,
@@ -963,6 +964,7 @@ public static partial class Game
             onAdmission: (id, monster) =>
             {
                 // Here, not in owned: a risen one that waits buried (MonsterEmerge) never reaches owned.
+                MarkRaised(area, corpse?.ObjectId ?? 0, id);
                 if (corpse is not null) monster.NoRewards = monster.ExcludedFromRemaining = true;
                 // The body's own marks, so that no reviver makes a raised monster pay or count again.
                 monster.NoRewards |= HasAppliedSource(original.AppliedSources, RaisedNoRewards);

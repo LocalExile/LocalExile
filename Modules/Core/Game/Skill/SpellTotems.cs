@@ -84,16 +84,19 @@ public static partial class Game
         // "Curse Enemies with <Hex> on Hit" is the owner's hits too.
         foreach (var (stat, _) in ItemCurseOnHitStats) caster.Remove(stat);
         // Covered in Spiders is on the player, not on his totems.
-        caster.Remove(Stat.CoveredInSpidersDamagePlusPctFinal);
+        foreach (uint name in CoveredInSpidersStats) caster.Remove(name);
         return caster;
     }
 
-    /// <summary><see cref="TotemCasterStats"/> for a trap or mine, which keeps Covered in Spiders' less damage.</summary>
+    static readonly uint[] CoveredInSpidersStats =
+        [Stat.CoveredInSpidersDamagePlusPctFinal, Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal];
+
+    /// <summary><see cref="TotemCasterStats"/> for a trap or mine, which keeps Covered in Spiders.</summary>
     public static Dictionary<uint, int> PlacedCasterStats(IReadOnlyDictionary<uint, int> owner)
     {
         var caster = TotemCasterStats(owner);
-        if (owner.TryGetValue(Stat.CoveredInSpidersDamagePlusPctFinal, out int covered))
-            caster[Stat.CoveredInSpidersDamagePlusPctFinal] = covered;
+        foreach (uint name in CoveredInSpidersStats)
+            if (owner.TryGetValue(name, out int covered)) caster[name] = covered;
         return caster;
     }
 
@@ -127,12 +130,11 @@ public static partial class Game
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
         if (SkillsFor(player).EffectId(gem.Effect) == WitheringStepEffect) return TickSeconds;
-        var owner = CharacterPlayerStats(player);
+        var owner = TotemCasterStats(CharacterPlayerStats(player));
         var stats = MergeSkillStats(owner, gem.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
-        // Covered in Spiders is on the player, not on the totem.
-        int Read(uint name) => name == Stat.IsTotem || name == Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal ? 0 : Get(name);
+        int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
         int speed = FinalCastSpeedPct(Read, player,
             CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct) + arcaneSurgeCastSpeed
@@ -199,16 +201,18 @@ public static partial class Game
             payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
         if (TotemProxySpeed(player, gem.Effect, skill, null, 0) is int speed)
             payload[Stat.CastSpeedPlusPct] = speed;
-        if (SkillsFor(player).IsAttack(gem.Effect)) AddProxyAttackStats(player, payload, TotemAttackSeconds(player, skill));
+        if (SkillsFor(player).IsAttack(gem.Effect))
+            AddProxyAttackStats(player, payload, TotemCasterStats(CharacterPlayerStats(player)), TotemAttackSeconds(player, skill));
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
     }
 
     /// <summary>The owner's weapon on an attack another actor plays for him (a ballista totem, a Mirage Archer): its
     /// weapon stats, type and attack rate, so the client finds the weapon's attack animation at that speed.</summary>
-    static void AddProxyAttackStats(Player player, Dictionary<uint, int> payload, double attackSeconds)
+    static void AddProxyAttackStats(Player player, Dictionary<uint, int> payload, IReadOnlyDictionary<uint, int> caster,
+        double attackSeconds)
     {
-        foreach (var (key, value) in WeaponStats(player, WeaponFor(player), CharacterPlayerStats(player))) payload[key] = value;
+        foreach (var (key, value) in WeaponStats(player, WeaponFor(player), caster)) payload[key] = value;
         payload[Stat.MainHandAttackSpeedPlusPct] = (int)Math.Round(100 * (WeaponFor(player).AttackMs / (attackSeconds * 1000) - 1));
         payload[Stat.HundredTimesAttacksPerSecond] = (int)Math.Round(100 / attackSeconds);
         if (Stat.MainHandWeaponType is var weaponType)

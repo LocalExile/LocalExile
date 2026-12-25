@@ -186,7 +186,7 @@ public static partial class Game
                 uint revived = await SpawnPackMonster(0, player, corpse.Variety!, level, corpse.Rarity, at.X, at.Y,
                     log: false, alone: false, unrisen: false, mods: rolls, revivedFrom: original, ownedAdmission: ConsumeCorpse,
                     owned: (_, monster) => MonsterBrains.SetAggro(monster, true),
-                    onAdmission: (_, monster) => { MarkRaised(area, id); monster.NoRewards = true; KeepRevivalMarks(monster); });
+                    onAdmission: (raisedId, monster) => { MarkRaised(area, id, raisedId); monster.NoRewards = true; KeepRevivalMarks(monster); });
                 if (revived != 0) await SendWorldRemoval(player, id, "Soul Conduit revives a corpse");
             }
         }
