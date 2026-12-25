@@ -486,6 +486,8 @@ public static partial class Game
                     area.Delta.Add(other.Id, bytes,
                         kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{other.Id:x} ({CharacterName(other)}) at ({otherAt.X}, {otherAt.Y})" : null,
                         kind, only: player);
+                if (ReferenceEquals(other.Area, area))
+                    other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
             }
         var selfAt = player.Walk.Position(now);
         ShowPlayer(player, now,
