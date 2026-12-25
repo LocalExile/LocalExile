@@ -1506,7 +1506,8 @@ public static partial class Game
             }
             if (SkillsFor(player).IsChannelled(gem.Effect)) return 0;
             if (IsDashEffect(SkillsFor(player).EffectId(gem.Effect)))
-                return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player);
+                return SkillsFor(player).CastTimeMs(gem.Effect) / 1000d / PlayerActionFactor(player)
+                    * (1d + DashRepeatCount(player, skill, gem.Effect, supported.Stats, CharacterPlayerStats(player)));
             // The native spell duration divides the virtual base by cast speed (0x1419f1960).
             // The repeat counter restarts the same action (0x1419e6370); hold through every cast, not just its first.
             // Reuse the cast path's skill-specific speed and action speed; a refused cast holds no action.

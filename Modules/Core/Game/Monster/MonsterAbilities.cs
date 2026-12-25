@@ -141,7 +141,7 @@ sealed class MeleeWalkUpPolicy : IAbilityPolicy
     public static MeleeWalkUpPolicy Instance { get; } = new();
     public string Name => "walk-up";
     public MonsterAttack? Select(in MonsterAbilityContext context) =>
-        BossKits.WalkUp(context.Monster, context.Now, context.Distance);
+        BossKits.WalkUp(context.Monster, context.Now, context.Distance, context.Usable);
 }
 
 /// <summary>Boss-specific restrictions kept out of the generic selector. The selector asks whether a policy allows an

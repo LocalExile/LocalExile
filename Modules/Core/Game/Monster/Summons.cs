@@ -1243,9 +1243,15 @@ public static partial class Game
                     monster.DamageImmune = true;
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
-                if (!pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution")
+                bool ascendedEmerge = !pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" }
+                    && definition.Family == "VaalAbsolution";
+                if (ascendedEmerge)
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
-                if (newlySummoned && !arrival && !pools.Fatal && definition.Id is "RaiseZombie" or "SummonSkeletons"
+                if (newlySummoned && !arrival && !pools.Fatal && !ascendedEmerge
+                    && definition.Id != "RaiseZombieAltY"
+                    && definition.Family is not ("Clone" or MistyReflectionEffect or "RagingSpirit" or "HolyRelic"
+                        or "DoedresEffigy" or "AnimatedWeapon" or "VaalAnimatedWeapon" or "AnimatedGuardian"
+                        or "HolyArmament" or "ItemHarbinger")
                     && Emerges.SkillId is ushort emerge && Emerges.ClipIndex(variety) is not null)
                 {
                     var at = monster.Walk.Position(committed);

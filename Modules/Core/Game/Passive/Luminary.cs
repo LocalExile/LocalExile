@@ -308,21 +308,26 @@ public static partial class Game
         bool taunted = false;
         double distance = bestOtherDistance;
         AllyTarget? target = null;
-        if (current != null && CompanionAliveInArea(player, current) && MonsterAttackCanReach(current.Monster, attack)
+        if (current != null && CompanionAliveInArea(player, current)
             && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
         {
             double d = Dist(here, current.Monster.Walk.Position(now));
             bool forced = IsTauntedByPlayerCompanion(player, enemy, now);
-            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance))
+            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance)
+                && EnemyCanReachAlly(player, id, enemy, current.Monster, d, now))
             {
                 taunted = forced;
                 distance = d;
                 target = new(current.EntityId, current.Monster, current, null);
             }
         }
-        if (!taunted && !otherTaunted && ClosestObservedAlly(player, enemy, here, now, ref distance) is { } observed)
+        if (!taunted && !otherTaunted
+            && ClosestObservedAlly(player, id, enemy, here, now, ref distance) is { } observed)
             target = observed;
         if (target is not { } comp) return false;
+        if (!TryChooseAllyAttackLocked(player, id, enemy, comp.Monster, distance, now, lowLifeSuicide: false,
+            out attack))
+            return false;
         var to = comp.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(comp.Monster);
         if (distance > reach)
@@ -330,10 +335,18 @@ public static partial class Game
             if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
-            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
+            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt)
+            {
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             // Back off when a previous chase onto this target ended short/blocked instead of spamming moves at 30 Hz.
             if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
-                return taunted;
+            {
+                if (!taunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
@@ -343,10 +356,13 @@ public static partial class Game
                     // otherwise back off cleanly rather than stalling forever.
                     if (distance <= reach + 2) goto SwingAtCompanion;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                    return taunted;
+                    if (!taunted) return false;
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
+                    return true;
                 }
                 if (InAreaFrame(player))
                 {
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
                     int gen = ++enemy.ActionGeneration;
                     enemy.LastTarget = to;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
@@ -360,13 +376,23 @@ public static partial class Game
             if (enemy.Walk.Destination == here)
             {
                 enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                return taunted;
+                if (!taunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
             }
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
     SwingAtCompanion:
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, AllyOrderReadyAt(player, now)))
+        {
+            if (!taunted) return false;
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
+            return true;
+        }
+        CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
         // A transient NPC can disappear with the ordering connection before the
         // client sees the swing. Leave no infinite hold for the next connection.
@@ -386,6 +412,12 @@ public static partial class Game
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
+        if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
+        {
+            hit.Monster.BusyUntil = now;
+            hit.Monster.ActionGeneration++;
+            return null;
+        }
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
@@ -393,6 +425,7 @@ public static partial class Game
         hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
+        if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
             hit.Sequence, player.MonsterOrderFlags, hit.Target.EntityId);
     }
@@ -409,7 +442,8 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
+                if (hit.Monster.ActionGeneration == hit.Generation
+                    && (!hit.Started || double.IsPositiveInfinity(hit.Monster.BusyUntil)))
                     hit.Monster.BusyUntil = now;
                 continue;
             }
@@ -425,7 +459,8 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
+                hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
             {
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,

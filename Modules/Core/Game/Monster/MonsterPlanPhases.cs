@@ -138,8 +138,10 @@ public static partial class Game
                 SwapToLowLifeSuicideLocked(player, m);
         }
         var decoy = DecoyTarget(m, now);
-        if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
-            && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
+        if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id))
+        {
+            if (GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
+        }
         if (!m.Aggro && (distance <= MonsterNoticeRange(m) * playerNoticeFactor
             || (playerNoticeFactor > 0 && MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
         {

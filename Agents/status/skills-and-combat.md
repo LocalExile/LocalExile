@@ -8,6 +8,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
   Targeted summons keep their aim.
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
+  Generalized to other fresh non-arrival summons with an emerge clip, excluding falling zombies, clones,
+  Misty Reflection, Holy Armament, and instant/animated families.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
@@ -1332,6 +1334,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   Leap Slam checks both walk and sight barriers.
   Code: `Messages.cs`, `GolemCombat.cs`, `MercenaryCompanion.cs`, `CooldownTriggers.cs`, `CraftedAspects.cs`,
   `LeapSlam.cs`.
+- Cyclone LoS, Echoing Shrine, Flameblast stage-1 tap, Orb of Storms suppression, totem MTX, and Skeletal Mages:
+  Cyclone/Tumult/Vaal Cyclone check `MeleeArcSight`; Echoing Shrine repeats Dash and eligible attacks (including
+  default attacks) and multiplies `EchoingShrineAttackSpeedPlusPctFinal`; Flameblast starts at stage 1 so early
+  release detonates; self-cast Orb of Storms suppresses duplicate caster orb/ring and sends peer/late-joiner objects
+  with isolated destroy/teleport; totem MTX slots expose non-primary support gem slots and resolve `TotemArtVariation`
+  from active and linked totem support gems; Skeletal Mages map `SkeletonMinionProjectile*` to `PlayerSkill`
+  projectiles. Checked live on 3.29.3d (`d68d54dcdc`, 2026-12-25: Cyclone open hits + Lower Prison wall-LoS block,
+  Echoing Shrine Dash double landing + attack-speed/repeat stats, Flameblast quick-tap stage-1 hit, Orb of Storms zero
+  self-cast `0x02bb` with 10 strikes, Summon Skeletons emergence, Skeletal Mages `SkeletonMinionProjectileCold`/`Fire`,
+  `0x01f3` `Spell Totem Support` `type 1` slot + `Fireball` totem; co-op peer orb replay and paid totem skin record
+  verified by code/metadata audit).
+  Code: `AreaHitPipeline.cs`, `Combat.cs`, `Resync.cs`, `Lockstep.cs`, `GemSupports.Rules.cs`, `AttackHands.cs`,
+  `ProjectileRanged.cs`, `Flameblast.cs`, `OrbOfStorms.cs`, `TimedAreaSpells.cs`, `SharedMonsters.cs`,
+  `Totems.Rules.cs`, `Cosmetics.Rules.cs`, `PlacedSkills.cs`, `Skills.cs`, `SkillCatalog.cs`.
 
 ## Not working yet
 

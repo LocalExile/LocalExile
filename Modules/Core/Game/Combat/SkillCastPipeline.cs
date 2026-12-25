@@ -938,7 +938,7 @@ public static partial class Game
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.Current));
         if (gem.Name is not null && IsTotemSkill(player, skillId)
-            && TotemVariety(player, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)
+            && TotemVariety(player, skillId, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)
         {
             _ = PlaceTotem(player, skillId, gem.Effect, gem.Level, totem,
                 TotemPlacementPoint(player, skillId, state.From, state.To), state.TotemPlacementCurrent,

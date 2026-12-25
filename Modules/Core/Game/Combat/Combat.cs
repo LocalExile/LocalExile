@@ -1974,6 +1974,9 @@ public static partial class Game
         bool paymentPublished, completed, nativeCommitted;
         public IReadOnlyList<(SingleUseCooldownState State, int Version, ushort Skill)> SharedUses { get; init; } = [];
         public double MovementDuration { get; init; }
+        public double SegmentDuration { get; init; }
+        public int RepeatCount { get; init; }
+        public int ActionInterruption { get; init; } = -1;
         public ushort Flags { get; init; }
         public bool CooldownReset { get; init; }
         public int ResetBaseMilliseconds { get; init; }
@@ -2020,6 +2023,7 @@ public static partial class Game
             ReferenceEquals(Player, player) && CurrentGameRules && ReferenceEquals(Lifetime, CombatLifetime)
             && player.ProjectileActive(ProjectileEpoch) && player.PlayerLife > 0 && !player.Paused
             && player.PendingTransfer is null && player.ActionCount == ActionToken
+            && (ActionInterruption < 0 || player.ActionInterruptionGeneration == ActionInterruption)
             && CurrentDashSourceLocked(player, SkillId, Effect, out _)?.Identity == Source;
     }
 
@@ -2098,9 +2102,11 @@ public static partial class Game
                 return RefuseDash(player, skillId, aim, "action blocked");
             var source = CurrentDashSourceLocked(player, skillId, effect, out var supported);
             if (source is null) return RefuseDash(player, skillId, aim, "no active source");
-            var cooldown = CooldownPlan(player, supported, CharacterPlayerStats(player));
+            var playerStats = CharacterPlayerStats(player);
+            var cooldown = CooldownPlan(player, supported, playerStats);
             int key = CooldownKey(player, effect, skillId);
             bool quickDodge = IsDashEffect(SkillsFor(player).EffectId(effect));
+            int repeatCount = quickDodge ? DashRepeatCount(player, skillId, effect, supported.Stats, playerStats) : 0;
             double acceptedAt;
             if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame)
             {
@@ -2153,18 +2159,56 @@ public static partial class Game
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
-            RecordActiveSkillImmunity(player, action, supported.Stats, acceptedAt, dashDuration);
+            RecordActiveSkillImmunity(player, action, supported.Stats, acceptedAt,
+                quickDodge ? dashDuration * (1 + repeatCount) : dashDuration);
             receipt = new(player, CombatLifetime!, skillId, effect, source.Identity, action, player.ProjectileEpoch,
                 acceptedAt, from, to, state, state.UseVersion, manaCost, lifeCost)
             {
                 SharedUses = sharedUses,
-                MovementDuration = quickDodge ? dashDuration : 0,
+                MovementDuration = quickDodge ? dashDuration * (1 + repeatCount) : 0,
+                SegmentDuration = quickDodge ? dashDuration : 0,
+                RepeatCount = repeatCount,
+                ActionInterruption = player.ActionInterruptionGeneration,
                 Flags = flags,
                 CooldownReset = cooldownReset,
                 ResetBaseMilliseconds = cooldownReset ? plan.BaseMilliseconds : 0,
             };
             return true;
         }
+    }
+
+    internal static int DashRepeatCount(Player player, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int> skillStats, IReadOnlyDictionary<uint, int> playerStats) =>
+        Math.Clamp(SpellRepeats(player, skillId, effect, k =>
+            k == Stat.DisableSkillRepeats
+                ? skillStats.GetValueOrDefault(k) | playerStats.GetValueOrDefault(k)
+                : ActorScale.Saturate((long)skillStats.GetValueOrDefault(k) + playerStats.GetValueOrDefault(k))), 0, 4);
+
+    static async Task RunDashRepeats(Player player, DashUseReceipt dash, (int X, int Y) originalAim)
+    {
+        try
+        {
+            var previousLanding = dash.To;
+            for (int r = 1; r <= dash.RepeatCount; r++)
+            {
+                double segmentAt = dash.AcceptedAt + r * dash.SegmentDuration;
+                if (!await WaitProjectileTime(player, segmentAt, dash.ProjectileEpoch)) return;
+                using (ProjectileMutation(player))
+                {
+                    if (!dash.CurrentLocked(player)) return;
+                    double now = ProjectileWorldTime(player);
+                    if (PlayerActionBlocked(player, now, now)) return;
+                    var repeatAim = DashRepeatAim(player.Layout, previousLanding, dash.From, originalAim);
+                    if (!TryDashLandingFrom(player, dash.Effect, previousLanding, repeatAim, out var nextTo,
+                            dash.SkillId, dash.Flags))
+                        return;
+                    player.Walk.SlideToRoundedCell(previousLanding, nextTo, dash.SegmentDuration, segmentAt);
+                    player.LandingUntil = Math.Max(player.LandingUntil, segmentAt + dash.SegmentDuration);
+                    previousLanding = nextTo;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     static async Task<bool> AcknowledgeDashUse(Player player, DashUseReceipt dash, (int X, int Y) aim,
@@ -2185,6 +2229,8 @@ public static partial class Game
         if (!acknowledged) return false;
         ResyncAfter(player, Math.Max(dash.MovementDuration, MovementSeconds(player, dash.Effect, level, dash.SkillId)), name);
         await SendNativeCooldownRefresh(player);
+        if (dash.RepeatCount > 0 && dash.SegmentDuration > 0)
+            _ = AreaFrames.Start(() => RunDashRepeats(player, dash, aim));
         return true;
     }
 
