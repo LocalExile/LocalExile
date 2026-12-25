@@ -430,7 +430,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the fatal timer, portal decay, solo mode, Void on
   death and league-completion requirements do not.
 - Reliquary vaults (Atlas module, `ReliquaryVaults`): the Voidborn and ten pinnacle boss keys open a Relic Vault
-  that drops one foil unique (not checked live; the Ancient, Timeworn and Vaal vaults stay empty).
+  that drops one foil unique (the Ancient, Timeworn and Vaal vaults stay empty).
 - Divination Scarab of Pilfering: default bosses steal cards, gain per card, heal, and return them stacked and doubled.
 - Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
   Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
