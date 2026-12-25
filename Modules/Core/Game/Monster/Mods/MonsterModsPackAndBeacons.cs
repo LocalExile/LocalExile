@@ -371,7 +371,7 @@ public static partial class Game
                         at => Dist(at, blast.At) <= blast.Radius,
                         () => CurrentGameWork && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, blast.Instance));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     Console.WriteLine($"[monsters] beacon death blast 0x{blast.SourceId:x} on {Program.CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
                 }

@@ -141,7 +141,7 @@ public static partial class Game
                             at => Dist(at, blast.At) <= blast.Radius,
                             () => CurrentGameWork && ReferenceEquals(member.Instance, blast.Instance));
                     }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         Console.WriteLine($"[monsters] Martyr death explosion 0x{blast.SourceId:x} on {Program.CharacterName(member)} failed: {ServerLog.Describe(ex)}");
                     }

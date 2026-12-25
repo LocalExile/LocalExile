@@ -839,6 +839,7 @@ public static class DeliriumVolatiles
                     await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
                         () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
                 }
+                // Cancellations too: the core's removal below must still run.
                 catch (Exception ex)
                 {
                     Console.WriteLine($"[delirium] volatile 0x{core.Id:x} blast on {Program.CharacterName(member)} failed: {ServerLog.Describe(ex)}");

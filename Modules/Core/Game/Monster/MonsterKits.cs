@@ -1089,7 +1089,7 @@ public static class MonsterKits
                     // awaited application earlier in the loop lets it walk out of the radius.
                     if (Dist(at, peer.Walk.Position(AreaTime(peer))) > curseRadius) continue;
                     try { await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds); }
-                    catch (Exception ex)
+                    catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         Console.WriteLine($"[monsters] on-death curse 0x{id:x} on {CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
                     }
@@ -1124,7 +1124,7 @@ public static class MonsterKits
                         if (Still() && ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
                         {
                             try { await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at); }
-                            catch (Exception ex)
+                            catch (Exception ex) when (ex is not OperationCanceledException)
                             {
                                 Console.WriteLine($"[monsters] on-death cloud 0x{id:x} for {CharacterName(peer)} failed: {ServerLog.Describe(ex)}");
                             }
