@@ -195,8 +195,8 @@ STEPS = [
   point reader must keep chest types (the generic room-points fitter only keeps `mapboss`/packs).
 - Beacon escort and encounters are implemented; compare the escort circle's radius and encounter density against the original.
 - NPC script transport `AreaTransitionTo(area, index, 0.5)` + `FadeToBlack` (NPCTalk 1006, 1010; also act 5's 893)
-  is implemented, but the player always arrives at the target area's spawn and the index (0/1) is unused; compare the
-  arrival spot against the original.
+  is implemented: these rows land the player at the target area's spawn, and the index (0/1) does not pick the arrival
+  spot (it is only logged); compare the arrival spot against the original.
 - The Reef's mermaid is attached to Tsoagoth's model. Campaign footage puts about 20 seconds between Nessa's
   class-specific line and the start of Emerge. The 3333 ms clip has contact at 2566 ms.
   The native Upheaval action uses `ArenaMiddle` to choose its own path. The server plays the `surfsup` clip
