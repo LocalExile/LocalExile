@@ -352,6 +352,11 @@ state. The client steps its state (`+0x120`) one at a time toward the target and
 type's `on_transition` and `on_transition_to_N` going up, the matching events going down). TriggerableBlockage has no
 0x2bc reader (+0xa0 is a `ret`). Its separate 0x01c6 record ends with a zero blocked byte when opening the wall.
 
+Core's `MapMalachai2.ot` extends `Monster` with an empty `Transitionable` (catalog sentinel 1); the native client
+accepts state 2 but crashes on state 3 in the event dispatcher `0x141df80f6`, called from `0x1421c8d47`.
+Campaign `Malachai2.ot` explicitly declares eight states. The encounter keeps logical heart progression separate
+from the map variant's bounded visual state; campaign visual transitions remain 2 through 8.
+
 **The gate** (live 2026-10-19): without `a1q1-KilledHillock` in the client's quest flags it shows shut with nothing to
 hover; once the Gateway sends the flag (Hillock's death) it can be clicked and leads into Lioneye's Watch. It opens
 without its animation: created as a plain AreaTransition, it has no Transitionable. Created as its own type it crashed

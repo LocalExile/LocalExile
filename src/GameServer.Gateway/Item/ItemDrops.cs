@@ -1699,10 +1699,22 @@ public sealed class ItemDrops
         return drops;
     }
 
-    /// <summary>Curated Act 1 Twilight Strand Hillock starter drop: life/mana flasks, Scrolls of Wisdom, a linked
-    /// magic class-appropriate weapon, and a linked armour piece.</summary>
+    const string QuickstepGemId = "Metadata/Items/Gems/SkillGemQuickstep";
+    const string QuickstepEffectId = "QuickstepHardMode";
+
+    /// <summary>Curated Act 1 Twilight Strand Hillock starter drop: in HardMode (Ruthless), Quickstep instead of the
+    /// ordinary starter kit; otherwise life/mana flasks, Scrolls of Wisdom, a linked magic class-appropriate weapon,
+    /// and a linked armour piece.</summary>
     public IReadOnlyList<Drop> RollHillockStarterDrop(int classRow, Random rng)
     {
+        if (hardMode)
+        {
+            if (league?.AllowsGemBase(QuickstepGemId) != false
+                && league?.AllowsGemEffect(QuickstepEffectId) != false
+                && catalog.ById(QuickstepGemId) is { Supported: true } quickstep)
+                return [new Drop(ItemCatalog.Create(quickstep), quickstep)];
+            return [];
+        }
         var pools = CurrentState().Pools;
         var drops = new List<Drop>(5);
         void AddPlain(string id, ushort stack = 1)

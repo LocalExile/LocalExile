@@ -1773,7 +1773,7 @@ public static partial class Game
         if (owned is null && damagedLife < life)
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, damagedLife.Value), !log ? null : $"0x01b1 monster 0x{id:x} life {damagedLife}/{life}");
         if (!friendly && QuestKillCommitOutput is null)
-            await BrineKing.EnsureArenaMiddleAsync(player, variety, x, y);
+            await BrineKing.EnsureArenaMiddleAsync(player, variety);
         if (!friendly && MonsterControllers.For(variety) is { } controller
             && player.Area.Monsters.TryGetValue(id, out var boundMonster))
             await controller.Bind(player, id, boundMonster);

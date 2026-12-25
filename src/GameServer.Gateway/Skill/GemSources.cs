@@ -3,10 +3,10 @@ using System.Text.Json;
 using GameServer.Core;
 
 /// <summary>
-/// Which gems can drop from monsters (19-gems.md §5). The data's SkillGems table also holds rows that never drop in 3.29:
-/// Graft skills (the Chayula gems), item-granted and legacy skills (Envy, Death Aura, Quickstep, the single-level utility
-/// rows) and placeholders such as "...". The drop pool is therefore the gems the game actually gives a player: the
-/// QuestRewardOffers gems of every class, each class's starting gems (Characters StartSkillGem/StartSupportGem), the
+/// Which gems can drop from monsters (19-gems.md §5). The data's SkillGems table also holds rows that never drop from
+/// the random drop pool in 3.29: Graft skills (the Chayula gems), item-granted and legacy skills (Envy, Death Aura,
+/// Quickstep — only a curated Ruthless Hillock starter drop — the single-level utility rows) and placeholders such as
+/// "...". The drop pool is therefore the gems the game actually gives a player: the QuestRewardOffers gems of every class, each class's starting gems (Characters StartSkillGem/StartSupportGem), the
 /// drop-only exceptional supports (Empower, Enhance, Enlighten), and any runtime overlay gems registered via
 /// <see cref="RegisterOverlay"/>.
 /// </summary>
