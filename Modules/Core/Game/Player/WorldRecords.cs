@@ -307,12 +307,15 @@ public static partial class Game
         }, still);
     }
 
-    public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null) =>
+    public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null,
+        Func<bool>? still = null, string? sync = null) =>
         SendWorldRecordsResult(player, id, records, log, still, sync);
 
     /// <remarks>Do not call inside <see cref="Program.SendBatched"/> when not Lockstep or InAreaFrame: deferred batch
-    /// callbacks execute after <c>Send</c> returns, so the returned bool reflects only synchronous gate execution.</remarks>
-    internal static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null)
+    /// callbacks execute after <c>Send</c> returns, so the returned bool reflects only synchronous gate
+    /// execution.</remarks>
+    internal static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
+        string? log = null, Func<bool>? still = null, string? sync = null)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
@@ -331,7 +334,8 @@ public static partial class Game
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return false;
         var target = player.Connection.WorldOutput.PublishedObject(id);
-        return await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ => records() is { } batch
+        return await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
+            records() is { } batch
             ? new(batch.Where(p => p.Length > 0).Select(p => PresentedRecord(target, p, log)).ToArray()) : null,
             still);
     }

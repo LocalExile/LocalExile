@@ -2,8 +2,10 @@ using System.Runtime.InteropServices;
 
 /// <summary>Windows ends every timer wait on its clock tick, 15.6 ms unless a process asks for a finer one, so the
 /// Gateway's 33 ms frames went out 31 or 47 ms apart and a lockstep frame end up to a tick late (07 §6). While a player is
-/// in game the Gateway asks for 1 ms. Every launcher starts it without a window, and Windows 11 applies EcoQoS and ignores
-/// a hidden process's timer request unless the process opts out of power throttling, so it does that too. Elsewhere nothing
+/// in game the Gateway asks for 1 ms. Every launcher starts it without a window, and Windows 11 applies EcoQoS and
+/// ignores
+/// a hidden process's timer request unless the process opts out of power throttling, so it does that too. Elsewhere
+/// nothing
 /// changes.</summary>
 public static class WindowsTimerResolution
 {
@@ -38,8 +40,10 @@ public static class WindowsTimerResolution
                 string throttling = applied switch
                 {
                     ExecutionSpeed | IgnoreTimerResolution => "power throttling opt-out (EcoQoS + timer)",
-                    ExecutionSpeed => $"power throttling opt-out (EcoQoS only; combined flag refused, error {firstError})",
-                    _ => $"power throttling opt-out refused (combined error {firstError}, EcoQoS error {fallbackError})",
+                    ExecutionSpeed =>
+                        $"power throttling opt-out (EcoQoS only; combined flag refused, error {firstError})",
+                    _ => "power throttling opt-out refused "
+                        + $"(combined error {firstError}, EcoQoS error {fallbackError})",
                 };
                 Console.WriteLine($"[gateway] timer resolution: {(granted ? "1 ms" : "1 ms refused")}, {throttling}");
             }

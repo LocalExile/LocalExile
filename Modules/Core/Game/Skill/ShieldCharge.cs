@@ -212,7 +212,8 @@ public static partial class Game
         if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run))
             return false;
         ShieldChargeTraveling(player, AreaTime(player));
-        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled
+        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted
+            || run.FollowUpDisabled
             || run.InterruptionGeneration != player.ActionInterruptionGeneration || !ChargeActionCurrent(player, run))
             return false;
         double left = player.NextAttackAt - AreaTime(player);
@@ -292,13 +293,15 @@ public static partial class Game
         run.EndCompleted = nextStart + 1e-9 >= end;
     }
 
-    public static void EndShieldChargeIfInterrupted(Player player) => EndShieldChargeIfInterrupted(player, isMove: false);
+    public static void EndShieldChargeIfInterrupted(Player player) =>
+        EndShieldChargeIfInterrupted(player, isMove: false);
 
     internal static void EndShieldChargeIfInterrupted(Player player, bool isMove)
     {
         if (!ShieldChargeRuns.TryGetValue(player, out var run)) return;
         bool wasTraveling = run.Traveling;
-        bool stationaryBashMoveCancel = isMove && !player.Connection.LockstepClient && !wasTraveling && run.LengthSq == 0;
+        bool stationaryBashMoveCancel = isMove && !player.Connection.LockstepClient && !wasTraveling
+            && run.LengthSq == 0;
         if (!run.Arrived && !run.EndCompleted && !stationaryBashMoveCancel) run.Interrupted = true;
         if (run.Traveling || run.Percent != 0 || player.Walk.ChargesThrough)
             EndShieldChargeMovement(player, run);
@@ -308,7 +311,8 @@ public static partial class Game
             run.FollowUp = null;
             run.MoveCancelActionToken = 0;
         }
-        else if (player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || wasTraveling)
+        else if (player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted
+            || run.FollowUpDisabled || wasTraveling)
             run.MoveCancelActionToken = 0;
     }
 
@@ -330,7 +334,8 @@ public static partial class Game
             hadBonus |= previous.Traveling || previous.Percent != 0;
             nextToken = previous.Token + 1;
         }
-        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId, InterruptionGeneration = player.ActionInterruptionGeneration };
+        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId,
+            InterruptionGeneration = player.ActionInterruptionGeneration };
         ShieldChargeRuns.AddOrUpdate(player, run);
         var supported = SupportedSkill(player, skillId);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);

@@ -93,7 +93,8 @@ public sealed class PlayerMinions
         public bool Private { get; init; }
 
         /// <summary>When set on a direct skill-roster <see cref="OutputKind.Packet"/> output (requires <c>WorldId</c>),
-        /// invalidates that minion's committed skill signature only when admitted on either the batched or single-item path.</summary>
+        /// invalidates that minion's committed skill signature only when admitted on either the batched or single-item
+        /// path.</summary>
         public object? InvalidatesSkillSignature { get; init; }
 
         // Preserve the grounded fallback, but sample elevation only when the correction is admitted.

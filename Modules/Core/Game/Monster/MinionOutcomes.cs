@@ -598,22 +598,28 @@ public static partial class Game
         if (output.Kind == PlayerMinions.OutputKind.QuestTransition)
             return []; // The declared transition records are built in the same admission below.
         if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
-            return player.QuestRoomObjects.ContainsKey(output.TargetId!.Value) ? null : InstanceProtocol.RemoveObject(output.TargetId.Value);
+            return player.QuestRoomObjects.ContainsKey(output.TargetId!.Value) ? null
+                : InstanceProtocol.RemoveObject(output.TargetId.Value);
         if (output.Kind == PlayerMinions.OutputKind.Passives) return PassivesMessage(player).Bytes;
         if (output.Kind == PlayerMinions.OutputKind.GemInventory)
         {
             // The kill's S→C 0x00c3, the same as a direct kill's; or the earning hosts as they are now (0x00bf).
-            if (output.Packet.Length > 0 && CommittedGemExperienceStillLands(player, output.GemLayout)) return output.Packet;
+            if (output.Packet.Length > 0
+                && CommittedGemExperienceStillLands(player, output.GemLayout)) return output.Packet;
             var items = ItemsOf(player);
             items.GemRowsResent();
-            return [.. output.GemRows!.SelectMany(gems => InstanceItems.InventoryChange(PlayerInventories.InventoryId(gems.Row),
+            return [.. output.GemRows!.SelectMany(gems =>
+                InstanceItems.InventoryChange(PlayerInventories.InventoryId(gems.Row),
                 items.NextRevision(gems.Row), gems.Items,
-                [.. items.Items(gems.Row).Where(item => gems.Items.Contains(item.Id)).Select(item => EnergyBladeItem(player, gems.Row, item))]))];
+                [.. items.Items(gems.Row).Where(item => gems.Items.Contains(item.Id)).Select(item =>
+                    EnergyBladeItem(player, gems.Row, item))]))];
         }
-        if (output.Kind == PlayerMinions.OutputKind.Charges) return AcceptedChargePresentationLocked(player, player.Connection.Remote);
+        if (output.Kind == PlayerMinions.OutputKind.Charges) return AcceptedChargePresentationLocked(player,
+            player.Connection.Remote);
         if (output.Kind == PlayerMinions.OutputKind.RighteousFireRing)
             return RighteousFireRingCurrentLocked(player, output.RighteousFireRing!) ? output.Packet : null;
-        if (output.Target is not null && output.TargetId is uint id && !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), output.Target)) return null;
+        if (output.Target is not null && output.TargetId is uint id
+            && !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), output.Target)) return null;
         if (output.Kind == PlayerMinions.OutputKind.GolemAction)
         {
             actionRecords = GolemActionRecords(player, output, pendingSkillSignatures);
@@ -628,14 +634,17 @@ public static partial class Game
         if (output.Action != 0 && output.Target?.ActionGeneration != output.Action) return null;
         return output.Kind switch
         {
-            PlayerMinions.OutputKind.Life => output.Target!.Life == 0 && output.DeathKind != InstanceProtocol.DeathKindNormal
+            PlayerMinions.OutputKind.Life => output.Target!.Life == 0
+                && output.DeathKind != InstanceProtocol.DeathKindNormal
                 ? InstanceProtocol.LifeUpdate(output.TargetId!.Value, 0, u2c: output.DeathKind) : [],
             PlayerMinions.OutputKind.Vaal => VaalSoulPresentation(player),
-            PlayerMinions.OutputKind.Experience => InstanceEntities.PlayerExperienceUpdate(player.Id, CurrentExperience(player)),
+            PlayerMinions.OutputKind.Experience =>
+                InstanceEntities.PlayerExperienceUpdate(player.Id, CurrentExperience(player)),
             PlayerMinions.OutputKind.Flinch => output.Target is { Dead: false } m && m.ActionGeneration == output.Action
                 && output.Until > AreaTime(player) ? TakeHitPacket(player, output.TargetId!.Value, m, output.Until,
                     AreaTime(player)) : null,
-            PlayerMinions.OutputKind.Packet when output.TargetId is uint teleportId && output.Target is { } teleportMonster
+            PlayerMinions.OutputKind.Packet when output.TargetId is uint teleportId
+                && output.Target is { } teleportMonster
                 && output.At is { } teleportAt && output.TeleportGroundZ is float groundZ
                 => MonsterPositionCorrection(teleportId, teleportMonster, teleportAt, groundZ: groundZ),
             PlayerMinions.OutputKind.Packet when output.Packet.Length == 0 && output.At is { } moveTo
@@ -710,7 +719,8 @@ public static partial class Game
                                 {
                                     walkersSteppedForMoves = true;
                                     double planningNow = AreaTime(player);
-                                    if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } moveFrame)
+                                    if (player.Connection.LockstepClient
+                                        && player.Connection.LockstepFrame is { } moveFrame)
                                     {
                                         StepWalkers(player, moveFrame.Start);
                                         planningNow = moveFrame.Start;
@@ -719,7 +729,8 @@ public static partial class Game
                                 }
                                 var targetObj = targetMap[wid];
                                 projecting = true;
-                                byte[]? bytes = ProjectMinionOutput(player, item, out var multi, pendingSkillSignatures);
+                                byte[]? bytes = ProjectMinionOutput(player, item, out var multi,
+                                    pendingSkillSignatures);
                                 head++;
                                 projecting = false;
                                 int recordsBefore = records.Count;
@@ -742,7 +753,8 @@ public static partial class Game
                         }
                         catch
                         {
-                            // Drain items already mutated before the throw plus the throwing projection (never unexecuted head+1).
+                            // Drain items already mutated before the throw plus the throwing projection (never
+                            // unexecuted head+1).
                             int failedHead = projecting && head < batch.Count && head < state.OutputQueue.Count
                                 && ReferenceEquals(state.OutputQueue[head], batch[head].Output) ? head + 1 : head;
                             DrainOutputPrefix(state.OutputQueue, failedHead);

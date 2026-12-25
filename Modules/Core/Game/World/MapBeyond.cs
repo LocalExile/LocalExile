@@ -324,7 +324,8 @@ public static partial class MapBeyond
                     if (failed)
                     {
                         try { Keep(player, area); }
-                        catch (Exception ex) { Console.WriteLine($"[beyond] failed to persist partial state after Step error: {ex}"); }
+                        catch (Exception ex) { Console
+                            .WriteLine($"[beyond] failed to persist partial state after Step error: {ex}"); }
                     }
                     else
                     {

@@ -172,7 +172,8 @@ public static partial class Game
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
         bool TryPickCandidate(uint targetId, SpawnedMonster t)
         {
-            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) return false;
+            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t)
+                || !chooseSkill && !MonsterAttackCanReach(t, a)) return false;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = t == taunter || ReferenceEquals(initial, t) && d <= range

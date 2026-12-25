@@ -1703,7 +1703,8 @@ public static partial class Game
                 changed |= RefreshSupportedSummonLimitsLocked(player, playerStats, now);
             }
             bool trackLoyalFew = playerStats is not null && GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0;
-            bool sharedSkeletonCapAll = playerStats is not null && GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0;
+            bool sharedSkeletonCapAll = playerStats is not null
+                && GolemStat(playerStats, Stat.KeystoneAbyssGhastly) != 0;
             Dictionary<ushort, SupportedGem>? supportedCache = null;
             Dictionary<(string Kind, string Family, uint Variant, bool SpiritGuards), int>? poolCounts = null;
             int sharedSkeletonFalse = 0, sharedSkeletonTrue = 0;
@@ -1779,7 +1780,9 @@ public static partial class Game
                     }
                     // A Spectre child whose parent is gone dies where it stands too; only a Volatile Anomaly is removed at once.
                     RemoveSummonLocked(player, fighter, now, dies: fighter.Definition.Kind != VolatileAnomalyFamily);
-                    if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeRem - state.Fighters.Count != 1)) RebuildPoolCounts();
+                    if (poolCounts is not null
+                        && (fighter.Definition.Kind == "Spectre"
+                            || beforeRem - state.Fighters.Count != 1)) RebuildPoolCounts();
                     loyalFew = null; changed = true; continue;
                 }
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0)
@@ -1795,7 +1798,9 @@ public static partial class Game
                             int beforeDead = state.Fighters.Count;
                             DecrementPoolCount(fighter);
                             RemoveSummonLocked(player, fighter, now, dies: false);
-                            if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeDead - state.Fighters.Count != 1)) RebuildPoolCounts();
+                            if (poolCounts is not null
+                                && (fighter.Definition.Kind == "Spectre"
+                                    || beforeDead - state.Fighters.Count != 1)) RebuildPoolCounts();
                             loyalFew = null; changed = true; continue;
                         }
                         if (CanReformSpectreLocked(player, fighter, now))
@@ -1807,7 +1812,9 @@ public static partial class Game
                     int beforeDead2 = state.Fighters.Count;
                     DecrementPoolCount(fighter);
                     RemoveSummonLocked(player, fighter, now, dies: true);
-                    if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeDead2 - state.Fighters.Count != 1)) RebuildPoolCounts();
+                    if (poolCounts is not null
+                        && (fighter.Definition.Kind == "Spectre"
+                            || beforeDead2 - state.Fighters.Count != 1)) RebuildPoolCounts();
                     loyalFew = null; changed = true; continue;
                 }
                 if (playerStats is null) { GolemStepLocked(player, fighter, now); continue; }
@@ -1853,7 +1860,9 @@ public static partial class Game
                     int beforeRet = state.Fighters.Count;
                     DecrementPoolCount(fighter);
                     RetireSummonWithDeathEffectsLocked(player, fighter, now);
-                    if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeRet - state.Fighters.Count != 1)) RebuildPoolCounts();
+                    if (poolCounts is not null
+                        && (fighter.Definition.Kind == "Spectre"
+                            || beforeRet - state.Fighters.Count != 1)) RebuildPoolCounts();
                     loyalFew = null; changed = true; continue;
                 }
                 gem = gem with { Stats = MergeSummonStats(gem.Stats, fighter.RetainedSkillStats) };
@@ -1861,16 +1870,20 @@ public static partial class Game
                 var summon = state.Definitions[fighter.Id];
                 var limitPool = SummonLimitPool(summon);
                 int liveLimit = spiritGuards ? RangedAnimatedWeaponLimit(playerStats) : SummonLimit(player, summon, gem);
-                bool sharedSkeletonCap = sharedSkeletonCapAll && fighter.Definition.Kind is "Skeleton" or "VaalSkeleton";
+                bool sharedSkeletonCap = sharedSkeletonCapAll
+                    && fighter.Definition.Kind is "Skeleton" or "VaalSkeleton";
                 int currentPoolCount = sharedSkeletonCap
                     ? (spiritGuards ? sharedSkeletonTrue : sharedSkeletonFalse)
-                    : poolCounts!.GetValueOrDefault((fighter.Definition.Kind, limitPool.Family, limitPool.Variant, spiritGuards));
+                    : poolCounts!.GetValueOrDefault((fighter.Definition.Kind, limitPool.Family, limitPool.Variant,
+                        spiritGuards));
                 if (liveLimit <= 0 || currentPoolCount > liveLimit)
                 {
                     int beforeRetire = state.Fighters.Count;
                     DecrementPoolCount(fighter);
                     RetireSummonWithDeathEffectsLocked(player, fighter, now);
-                    if (poolCounts is not null && (fighter.Definition.Kind == "Spectre" || beforeRetire - state.Fighters.Count != 1)) RebuildPoolCounts();
+                    if (poolCounts is not null
+                        && (fighter.Definition.Kind == "Spectre"
+                            || beforeRetire - state.Fighters.Count != 1)) RebuildPoolCounts();
                     loyalFew = null; changed = true; continue;
                 }
                 int actorLevel = GolemStat(gem.Stats, fighter.Definition.Kind == "Spectre" ? Stat.RaisedSpectreLevel : Stat.BaseDisplayMinionActorLevel);
@@ -1893,8 +1906,11 @@ public static partial class Game
                 RefreshGolemLocked(player, fighter, playerStats, now, loyalFew);
                 if (farrulModsChanged) SyncFarrulSpectreOriginModsLocked(player, fighter);
                 PresentPhantasmalMightLocked(player, fighter, playerStats, now);
-                GolemStepLocked(player, fighter, now, playerStats, refreshed: !farrulModsChanged && fighter.Definition.Kind != "Phantasm");
-                if (poolCounts is not null && (state.Fighters.Count != fightersBeforeStep || fighter.Monster.Dead != wasDeadBeforeStep)) RebuildPoolCounts();
+                GolemStepLocked(player, fighter, now, playerStats, refreshed: !farrulModsChanged
+                    && fighter.Definition.Kind != "Phantasm");
+                if (poolCounts is not null
+                    && (state.Fighters.Count != fightersBeforeStep
+                        || fighter.Monster.Dead != wasDeadBeforeStep)) RebuildPoolCounts();
             }
         }
         foreach (var (old, definition) in reforming)

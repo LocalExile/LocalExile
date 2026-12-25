@@ -1210,7 +1210,8 @@ public static partial class Game
             await EndGracePeriod(player, action: true);
             bool predicted = up.Charge && PredictsMovementAction(player, null, sequence, shieldCharge: true);
             await SendWalkUp(player,
-                $"{(predicted && !player.Connection.LockstepClient ? "0x01ac predicted" : "0x01ab")} ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", () =>
+                $"{(predicted && !player.Connection.LockstepClient ? "0x01ac predicted" : "0x01ab")} "
+                + $"ground spell {gem.Name} 0x{skill:x4} at ({aim.X}, {aim.Y}), walks up to range {reach}", () =>
                 {
                     using (ProjectileMutation(player, phase: "send"))
                     {
@@ -1275,7 +1276,9 @@ public static partial class Game
             await EndGracePeriod(player, action: true);
             bool predicted = PredictsMovementAction(player, null, use.Sequence, shieldCharge: true);
             await SendWalkUp(player,
-                $"{(predicted && !player.Connection.LockstepClient ? "0x01ac predicted" : "0x01ab")} Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, walks up to range {up.Reach} + {up.Tolerance}",
+                $"{(predicted && !player.Connection.LockstepClient ? "0x01ac predicted" : "0x01ab")} "
+                + $"Shield Charge 0x{use.SkillId:x4} on 0x{use.TargetId:x}, "
+                + $"walks up to range {up.Reach} + {up.Tolerance}",
                 () =>
                 {
                     using (ProjectileMutation(player, phase: "send")) return LockstepAttackAtGate(player, attack, use, requestedAt);

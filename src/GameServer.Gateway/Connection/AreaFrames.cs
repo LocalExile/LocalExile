@@ -574,8 +574,10 @@ public sealed class AreaFrames
         return waiter.Task;
     }
 
-    /// <summary>Waits until <see cref="Frame"/> advances past its current value. Returns <c>true</c> when the next frame
-    /// begins, or <c>false</c> if no driver is running, the driver stops or prunes empty, or <paramref name="ct"/> cancels.</summary>
+    /// <summary>Waits until <see cref="Frame"/> advances past its current value. Returns <c>true</c> when the next
+    /// frame
+    /// begins, or <c>false</c> if no driver is running, the driver stops or prunes empty, or <paramref name="ct"/>
+    /// cancels.</summary>
     public Task<bool> WaitNextFrameAsync(CancellationToken ct = default)
     {
         if (ct.IsCancellationRequested) return Task.FromResult(false);

@@ -91,7 +91,8 @@ public sealed class AreaBuffs(GameArea area)
         internal long Revision;
         internal long ClearRevision;
         public long Version => Volatile.Read(ref Revision);
-        /// <summary>Monotonically increases whenever <see cref="ClearAll"/> or <see cref="Removed"/> runs for this entity.</summary>
+        /// <summary>Monotonically increases whenever <see cref="ClearAll"/> or <see cref="Removed"/> runs for this
+        /// entity.</summary>
         public long ClearVersion => Volatile.Read(ref ClearRevision);
     }
 

@@ -21,7 +21,8 @@ public static partial class Game
     static readonly uint ClawCritMultiplierAppliesToMinion = Stat.Of("modifiers_to_claw_critical_strike_multiplier_apply_minion_critical_strike_multiplier");
     static readonly DamageType[] AvatarOfFireConversionSources = [DamageType.Physical, DamageType.Cold, DamageType.Lightning];
 
-    // Covers client stats 1..table.Names.Count; server-only stats (>= FirstServerId) on golem.Own use the fallback in GolemModifiers.
+    // Covers client stats 1..table.Names.Count; server-only stats (>= FirstServerId) on golem.Own use the fallback in
+    // GolemModifiers.
     sealed class MinionStatIndex
     {
         public readonly uint[] RelevantIds;
@@ -58,7 +59,8 @@ public static partial class Game
                     mappings.Add((key, key));
                 }
                 if (key is WakenedFuryChance or WakenedFuryMultiplier
-                    || name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem")
+                    || name is "is_totem" or "base_skill_is_totemified"
+                        or "skill_is_totemified" or "is_ranged_attack_totem")
                 {
                     ownTargets[i] = uint.MaxValue;
                 }
@@ -378,7 +380,9 @@ public static partial class Game
                 if (key is WakenedFuryChance or WakenedFuryMultiplier) continue;
                 string name = Stats.Name(key) ?? "";
                 // Spell Totem changes the summoning skill, not the actor that skill summons.
-                if (name is "is_totem" or "base_skill_is_totemified" or "skill_is_totemified" or "is_ranged_attack_totem") continue;
+                if (name is "is_totem" or "base_skill_is_totemified"
+                    or "skill_is_totemified" or "is_ranged_attack_totem")
+                    continue;
                 id = name.StartsWith("minion_", StringComparison.Ordinal) ? MinionSourceStat(name) : key;
             }
             values[id] = ActorScale.Saturate((long)values.GetValueOrDefault(id) + value);

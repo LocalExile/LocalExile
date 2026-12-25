@@ -1690,8 +1690,10 @@ public static partial class Game
                 var wbAim = m.Walk.Position(t);
                 var wbLanding = MovementLanding(player, gem.Effect, wbFrom, wbAim, use.SkillId, use.Flags);
                 sampledWhirlingBlades = (wbFrom, wbAim, wbLanding, wbAt);
-                seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom, wbLanding);
-                return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt, seconds);
+                seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom,
+                    wbLanding);
+                return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt,
+                    seconds);
             }
             return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Sequence);
         }
@@ -1809,8 +1811,10 @@ public static partial class Game
             }
             else if (moves && chargeBonus == 0)
             {
-                landing = sampledWhirlingBlades?.Landing ?? MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
-                player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : whirlingBlades ? walkAt : castAt);
+                landing = sampledWhirlingBlades?.Landing
+                    ?? MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : whirlingBlades ? walkAt
+                    : castAt);
             }
         }
         CooldownUseTicket? spellUse;
@@ -1852,10 +1856,12 @@ public static partial class Game
                 : IsWhirlingBlades(moveEffect) ? () =>
                 {
                     if (sampledWhirlingBlades is { } wb)
-                        return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, wb.From, wb.Aim, atObject: true);
+                        return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, wb.From, wb.Aim,
+                            atObject: true);
                     double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
-                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(walkAt),
+                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect,
+                        player.Walk.Position(walkAt),
                         m.Walk.Position(t), atObject: true);
                 } : null);
         if (!admitted)
@@ -1903,8 +1909,14 @@ public static partial class Game
         }
         bool Acknowledge() => spellAcknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
             () => spellUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, castAction));
-        bool predictedMovement = PredictsMovementAction(player, SkillsFor(player).EffectId(gem.Effect), use.Sequence, shieldCharge: shieldCharge);
-        string acknowledgement = $"{(predictedMovement ? $"0x01ac predicted {gem.Name} acknowledged" : "0x01ab player skill")} 0x{use.SkillId:x4} cast on monster 0x{use.TargetId:x} ({m.Label}) from ({stand.X}, {stand.Y}) to ({aim.X}, {aim.Y}), flags 0x{use.Flags:x4} (t={castAt:0.000})";
+        bool predictedMovement = PredictsMovementAction(player, SkillsFor(player).EffectId(gem.Effect), use.Sequence,
+            shieldCharge: shieldCharge);
+        string ackPrefix = predictedMovement
+            ? $"0x01ac predicted {gem.Name} acknowledged"
+            : "0x01ab player skill";
+        string acknowledgement = $"{ackPrefix} 0x{use.SkillId:x4} cast on monster 0x{use.TargetId:x} "
+            + $"({m.Label}) from ({stand.X}, {stand.Y}) to ({aim.X}, {aim.Y}), "
+            + $"flags 0x{use.Flags:x4} (t={castAt:0.000})";
         // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
         if (walkedUp && shieldCharge)
         {

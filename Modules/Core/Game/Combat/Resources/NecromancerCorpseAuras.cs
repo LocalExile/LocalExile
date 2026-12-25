@@ -288,7 +288,8 @@ public static partial class Game
         for (int ci = 0; ci < spawned.Count; ci++)
         {
             var corpseAt = spawned[ci].At;
-            foreach (var (id, m) in player.Area.MonstersNear(corpseAt, NecromancerCorpseRadius + maxRadius, now, includeNonTargetable: true))
+            foreach (var (id, m) in player.Area.MonstersNear(corpseAt, NecromancerCorpseRadius + maxRadius, now,
+                includeNonTargetable: true))
             {
                 if (!m.Hostile || m.Dead || m.Life == 0 || m.Invulnerable) continue;
                 if (Dist(m.Walk.Position(now), corpseAt) > NecromancerCorpseRadius) continue;
@@ -299,7 +300,8 @@ public static partial class Game
                     AilmentStat, n => m.Effects[n], stated: null, coldTakenFromChill: coldTaken, owner: player.Id);
                 if (chill is not null)
                 {
-                    InflictedLocked(player, m, AilmentType.Chill, chill.Until, countAsInflicted: true, playerStats: playerStats);
+                    InflictedLocked(player, m, AilmentType.Chill, chill.Until, countAsInflicted: true,
+                        playerStats: playerStats);
                     if (!state.Covered.Contains(m)) RecoverLifeOnNewChillLocked(player, m, chill, playerStats);
                     player.RecentEvents.Record(StatConditions.ChilledEnemy, now);
                 }

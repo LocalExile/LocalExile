@@ -361,7 +361,8 @@ public static partial class Game
             {
                 foreach (var a in player.Auras.Values)
                 {
-                    if (a.SelfOnly || !SharedPlayerAura(a.EffectId) || !(linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
+                    if (a.SelfOnly || !SharedPlayerAura(a.EffectId)
+                        || !(linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
                         continue;
                     (auraList ??= []).Add(a with
                     {
@@ -373,7 +374,8 @@ public static partial class Game
             foreach (var a in SharedAvianAuras(player))
             {
                 if (!Reaches(player.Id, a.Aura.SkillId)) continue;
-                (auraList ??= []).Add(a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
+                (auraList ??= []).Add(a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect
+                    + ownEffect) });
             }
         }
         if (player.SharedAuras.Count > 0)
@@ -391,7 +393,8 @@ public static partial class Game
             for (int pi = 0; pi < peers.Length; pi++)
             {
                 var p = peers[pi];
-                if (p.Id == player.Id || !InstancePresence.IsInGame(p) || p.PlayerLife == 0 || p.SharedAuras.Count == 0) continue;
+                if (p.Id == player.Id || !InstancePresence.IsInGame(p) || p.PlayerLife == 0
+                    || p.SharedAuras.Count == 0) continue;
                 foreach (var a in p.SharedAuras)
                 {
                     if (!Reaches(p.Id, a.Aura.SkillId)) continue;
@@ -401,7 +404,8 @@ public static partial class Game
         }
         var auras = auraList ?? [];
         var shared = immuneToAllyBuffs ? [] : SelectMinionAuras(player, id, auras, 0);
-        var values = auras.Count == 0 ? new Dictionary<uint, int>() : AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        var values = auras.Count == 0 ? new Dictionary<uint, int>()
+            : AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
         if (minion && auras.Count > 0)
         {
             List<AuraCatalog.Aura>? aspects = null;

@@ -672,7 +672,12 @@ removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `
 `PlayerMinions.cs`, `GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without
 re-running `PerfBench`. PR #2565 review fixes (`8d3049453b`, `72d877804a`, `2bd283e150`) also updated `Messages.cs`, `ShieldCharge.cs`, `Combat.cs`,
 `SkillCastPipeline.cs`, `AreaBuffs.cs`, `OwnAuras.cs`, `ReceivedAuras.cs`, `GolemCombat.cs`, `GolemDamage.cs`,
-`SpectreChargeRoars.cs`, and `MinionLifetap.cs` without re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
+`SpectreChargeRoars.cs`, and `MinionLifetap.cs` without re-running `PerfBench`. Follow-up fixes (`e54e36f693..06ab03fe3f`
+and subsequent style-wrap cleanup) also updated `Connection.cs`, `Messages.cs`, `ShieldCharge.cs`, `WhirlingBlades.cs`,
+`GolemCombat.cs`, `GolemSkills.cs`, `MinionOutcomes.cs`, `MinionUtility.cs`, `Monsters.cs`, and `SpectreReactions.cs`
+(preserving pause `ChannelEndId` / solo stall `ResumeHoldGraceChannelEnds`, deferring `PlayerSkillsChange` via
+`PendingMinionSkillRefreshes`, flushing Convocation recall teardowns, and tracking `PublishedFlinchGenerations` /
+`PendingFlinchTeardowns`) without re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
 while `PerfBench` `KB` figures (`stats`, `statflips`, `fight`, `lockstep`) are binary `1024`-based KiB (printed as `KB`
 by `PerfBench`):
 

@@ -760,10 +760,12 @@ public static partial class Game
                             cleared = true;
                             return;
                         }
-                        if (Volatile.Read(ref queuedOutputIntents) > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
+                        if (Volatile.Read(ref queuedOutputIntents) > 0
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
                             break;
                         if (ran > 0 && Player.Frames.Running
-                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds >= LaterSliceMs)
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart)
+                                .TotalMilliseconds >= LaterSliceMs)
                             break;
                         work = later.Dequeue().Work;
                     }
@@ -1075,7 +1077,8 @@ public static partial class Game
                             sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
                         }
                         else if (Player.Frames.Running && output.Reader.Count > 0
-                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart).TotalMilliseconds >= OutputSliceMs)
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart)
+                                .TotalMilliseconds >= OutputSliceMs)
                         {
                             if (!await YieldOutputFrameAsync())
                             {

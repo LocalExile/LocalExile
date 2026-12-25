@@ -96,7 +96,8 @@ static partial class Game
             n => GolemStat(playerStats, n), n => GolemStat(gem.Stats, n));
         double rate = GolemStat(gem.Stats, Stat.LifeRegenerationRatePerMinutePct)
             * Math.Max(0, 1 + GolemStat(playerStats, Stat.ConvocationBuffEffectPlusPct) / 100d);
-        bool lockstepPresent = player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient);
+        bool lockstepPresent = player.Connection.LockstepClient
+            || player.Frames.Players().Any(p => p.Connection.LockstepClient);
         foreach (var minion in player.Minions.All)
         {
             var m = minion.Monster;
@@ -114,14 +115,16 @@ static partial class Game
             {
                 if (GolemActionClocks.TryGetValue(fighter, out var active))
                 {
-                    bool clientActionLive = !active.ActionEndedSent && PublishedFlinchGeneration(m) <= active.Generation;
+                    bool clientActionLive = !active.ActionEndedSent
+                        && PublishedFlinchGeneration(m) <= active.Generation;
                     if (active.Charge is not null)
                         EndSpectreShieldCharge(player, fighter, active, now, rate: 1, forceEnd: clientActionLive);
                     if (clientActionLive && active.IsEldritchEyeChannel)
                     {
                         active.ChannelAim = null;
                         active.ActionEndedSent = true;
-                        player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(fighter.Id, active.ChannelSequence),
+                        player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(fighter.Id,
+                            active.ChannelSequence),
                             .. InstanceProtocol.ActionEnded(fighter.Id)], null, fighter.Id, m, WorldId: fighter.Id));
                     }
                     else if (active.ChannelAim is not null)
@@ -131,13 +134,15 @@ static partial class Game
                     if (clientActionLive && active.IsBlight)
                     {
                         active.ActionEndedSent = true;
-                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id, m, WorldId: fighter.Id));
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id,
+                            m, WorldId: fighter.Id));
                     }
                     if (clientActionLive && active.Charge is null && !active.IsEldritchEyeChannel && !active.IsBlight
                         && fighter.Definition.Id == "AnimateGuardianAltX" && lockstepPresent)
                     {
                         active.ActionEndedSent = true;
-                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), GuardianSmiteEndedLog, fighter.Id, m, WorldId: fighter.Id));
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id),
+                            GuardianSmiteEndedLog, fighter.Id, m, WorldId: fighter.Id));
                     }
                     GolemActionClocks.Remove(fighter);
                     PendingFlinchTeardowns.Remove(fighter);

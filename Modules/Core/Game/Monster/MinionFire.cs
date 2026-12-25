@@ -15,7 +15,8 @@ public static partial class Game
         public readonly HashSet<uint> ActiveBurningEnemies = [];
         public readonly List<uint> StaleEnemyBuffed = [];
         public readonly HashSet<uint> ClaimedByField = [];
-        public readonly List<(uint Id, SpawnedMonster Target, (int X, int Y) At, GolemState.Golem Minion, double Dps)> OwnedTargets = [];
+        public readonly List<(uint Id, SpawnedMonster Target, (int X, int Y) At, GolemState.Golem Minion,
+            double Dps)> OwnedTargets = [];
         public readonly List<uint> StaleCarry = [];
     }
 
@@ -181,7 +182,8 @@ public static partial class Game
             var f = fields[fi];
             foreach (var (id, target) in player.Area.MonstersNear(f.At, f.Radius + maxRadius, now))
             {
-                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep) continue;
+                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable
+                    || target.Asleep) continue;
                 if (Dist(f.At, target.Walk.Position(now)) > f.Radius + LivingCollision.Size(target)) continue;
                 if (claimed.Add(id) && f.Owner == player.Id)
                     ownedTargets.Add((id, target, f.At, f.Minion, f.Dps));
