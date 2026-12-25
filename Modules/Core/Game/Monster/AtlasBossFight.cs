@@ -175,8 +175,15 @@ abstract class AtlasBossFight
 
     /// <summary>The same, for a skill whose numbers the controller adjusts (a slam that hits harder than the melee it is
     /// built from); <paramref name="effect"/> still names the clip.</summary>
-    protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0,
-        Action<double, double, ushort, int>? actionStarted = null)
+    protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area = false, double radius = 0)
+        => SwingWith(player, attack, effect, area, radius, null);
+
+    protected void SwingWith(Player player, MonsterAttack attack, int effect,
+        Action<double, double, ushort, int>? actionStarted)
+        => SwingWith(player, attack, effect, false, 0, actionStarted);
+
+    protected void SwingWith(Player player, MonsterAttack attack, int effect, bool area, double radius,
+        Action<double, double, ushort, int>? actionStarted)
     {
         double now = AreaTime(player);
         var at = boss.Walk.Position(now);
@@ -205,7 +212,7 @@ abstract class AtlasBossFight
         try
         {
             bool sent = await MonsterSwingCore(player, id, boss, action, attack, area, radius,
-                onActionStarted: actionStarted);
+                null, null, null, actionStarted);
             // A clip-only action reports whether its order went out: a dropped one leaves the caller's timed parts
             // (a marker, a blast) playing without the boss's clip.
             if (attack.NoContact && !sent)
@@ -296,8 +303,12 @@ abstract class AtlasBossFight
         await RemoveEffect(old);
     }
 
-    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1, float rotation = 0,
-        uint? animationId = null, float? height = null)
+    protected Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale = 1,
+        float rotation = 0)
+        => Effect(player, at, ao, life, scale, rotation, null);
+
+    protected async Task<uint> Effect(Player player, (int X, int Y) at, string ao, double life, float scale,
+        float rotation, uint? animationId, float? height = null)
     {
         uint effect = player.TakeObjectId();
         // A PermanentServerEffect does not start the .ao's default_animation by itself (protocol 25-gem-supports.md,
@@ -308,11 +319,8 @@ abstract class AtlasBossFight
         if (animationId is { } anim) obj = obj with { AnimatedFlags = 8, AnimationId = anim };
         // Positioned flags0 0x04 fixed-height pair (world z, negative = above the ground): lifts a sky effect off the
         // terrain (the Maven stand-in hovers over the arena centre).
-        if (height is { } z && float.IsFinite(z))
-        {
-            var (zWord, zValue) = BlobWriter.FixedHeight(z);
-            obj = obj with { Flags0 = 4, AnimationWord = (uint)zWord, AnimationValue = zValue };
-        }
+        if (height is { } z && float.IsFinite(z) && MonsterFlight.ToFixedHeight(z) is { } fixedHeight)
+            obj = obj with { Flags0 = 4, AnimationWord = (uint)fixedHeight.I, AnimationValue = fixedHeight.F };
         var create = InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), obj.Blob());
         effects.Add((effect, AreaTime(player) + life));
         await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, effect, () => create,

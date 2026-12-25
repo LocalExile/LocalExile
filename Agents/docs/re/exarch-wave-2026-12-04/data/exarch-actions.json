@@ -1,6 +1,6 @@
 {
   "build": "3.29.3c / 327984",
-  "binary": "F:\\LxClient\\Game.patched.exe",
+  "binary": "Game.patched.exe (client build 3.29.3c)",
   "boss": {
     "display": "The Searing Exarch",
     "monster_variety_row": 9588,

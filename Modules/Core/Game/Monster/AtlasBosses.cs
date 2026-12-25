@@ -153,7 +153,8 @@ static class AtlasBosses
     internal const int ExarchDashSlashEffect = 7372;
     internal const int ExarchMinotaurSummonEffect = 3628;
     internal static readonly int[] ExarchMeteorEffects =
-        [ExarchFireWallEffect, ExarchFireWall2Effect, ExarchFireWall3Effect, ExarchFireWall4Effect, ExarchFireWall5Effect];
+        [ExarchFireWallEffect, ExarchFireWall2Effect, ExarchFireWall3Effect, ExarchFireWall4Effect,
+            ExarchFireWall5Effect];
 
     // Maven & Nucleus GrantedEffects (memory uses server-owned sectors, without a native action start).
     internal const int MavenProjectileEffect = 11748;
@@ -723,7 +724,8 @@ static class AtlasBosses
         bool melee = effect == BasicEffect(variety) && MeleeLike(variety);
         // Exarch's spells carry per-difficulty stat rows (7396 req 84, 7397 req 85): pick the row for the boss level
         // instead of passing 84/85 as a gem level, which resolved the level-2 Uber row on a level-84 kill.
-        int rank = IsShaper(variety) || IsSearingExarch(variety) || effect is 6094 or 6107 ? catalog.MonsterEffectLevel(effect, level) : level;
+        int rank = IsShaper(variety) || IsSearingExarch(variety) || effect is 6094 or 6107 ?
+            catalog.MonsterEffectLevel(effect, level) : level;
         var damage = catalog.HitDamage(effect, rank);
         if (IsSirus(variety)) damage = SirusDamage(effect, min, max);
         else if (damage.MaxTotal <= 0 && effect is not (CelestialBeamEffect or SiphonEffect or SuperSiphonEffect or FearGigaBeamEffect))
@@ -736,7 +738,8 @@ static class AtlasBosses
         // the actor's level: raw HitDamage returned 14-31 instead of 23,191-34,786 for Incineration (7396/7397), so
         // the lamp played its clip and hit for nothing (live 2026-12-22). Scale the base packet the same way as
         // GolemData does for monster kits; non-FloatStats skills (e.g. melee 422) keep the HitDamage/base fallback.
-        if (IsSearingExarch(variety) && InterpolatedSpellDamage(catalog, effect, level) is { } exarchDamage) damage = exarchDamage;
+        if (IsSearingExarch(variety) && !melee && InterpolatedSpellDamage(catalog, effect, level) is { } exarchDamage)
+            damage = exarchDamage;
         double seconds = melee ? Math.Max(0.3, variety.AttackMs / 1000.0) : Math.Max(0.3, catalog.CastTimeMs(effect) / 1000.0);
         double reach = melee ? variety.AttackRange : 45;
         if (melee && swing is not null) return swing with { SkillId = Skill(variety, effect), Scripted = true };

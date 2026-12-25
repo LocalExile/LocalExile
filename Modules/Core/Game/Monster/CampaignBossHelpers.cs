@@ -226,9 +226,14 @@ internal static class CampaignBossHelpers
                 $"[BossHealOnPlayerDeath] boss 0x{id:x} heals to {life}");
     }
 
+    public static Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
+        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true,
+        Func<bool>? still = null)
+        => SpawnTimedEffect(runner, list, at, aoPath, ends, scale, rotation, fixedRotation, still, null);
+
     public static async Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
-        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true, Func<bool>? still = null,
-        uint? animationId = null)
+        string aoPath, double ends, float scale, float rotation, bool fixedRotation, Func<bool>? still,
+        uint? animationId)
     {
         uint id = runner.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, aoPath)

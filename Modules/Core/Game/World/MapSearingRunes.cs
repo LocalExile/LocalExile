@@ -23,8 +23,8 @@ public static partial class MapAmbushes
                 fire = DamagePacket.Of(DamageType.Fire, dps, dps);
             }
             await CampaignBossHelpers.SpawnTimedEffect(runner, runes, at, SearingExarchFight.SnakeRuneArt,
-                now + SearingExarchFight.ExarchRuneAmbushSeconds, SearingExarchFight.RuneScale, still: () => field.Current,
-                animationId: SearingExarchFight.RuneIdleClip);
+                now + SearingExarchFight.ExarchRuneAmbushSeconds, SearingExarchFight.RuneScale, 0f, true,
+                () => field.Current, SearingExarchFight.RuneIdleClip);
         }
 
         bool Inside((int X, int Y) at) => runes.Any(r => SearingExarchFight.OnRuneTile(at, r.At));

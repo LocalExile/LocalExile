@@ -3338,10 +3338,14 @@ public static partial class Game
         double? begunAt = null) =>
         MonsterSwingCore(player, id, m, action, use, area, areaRadius, sequence, begunAt, cadence: null);
 
-    internal static async Task<bool> MonsterSwingCore(Player player, uint id,
+    internal static Task<bool> MonsterSwingCore(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack? use = null, bool area = false, double areaRadius = 0, ushort? sequence = null,
-        double? begunAt = null, MonsterAiCadence? cadence = null,
-        Action<double, double, ushort, int>? onActionStarted = null)
+        double? begunAt = null, MonsterAiCadence? cadence = null)
+        => MonsterSwingCore(player, id, m, action, use, area, areaRadius, sequence, begunAt, cadence, null);
+
+    internal static async Task<bool> MonsterSwingCore(Player player, uint id,
+        SpawnedMonster m, int action, MonsterAttack? use, bool area, double areaRadius, ushort? sequence,
+        double? begunAt, MonsterAiCadence? cadence, Action<double, double, ushort, int>? onActionStarted)
     {
         if ((use ?? m.Attack) is not { } a) return false;
         if (StagedAttack.HeldGeneral(m) || MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
