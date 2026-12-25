@@ -46,15 +46,18 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Golem, GolemActionClock> PendingFlinchTeardowns = new();
 
+    static bool NeedsPendingFlinchTeardownLocked(GolemState.Golem g, GolemActionClock timing) =>
+        !timing.ActionEndedSent
+        && timing.Generation < g.Monster.ActionGeneration
+        && PublishedFlinchGeneration(g.Monster) <= timing.Generation
+        && (timing.Charge is not null || timing.IsBlight || timing.IsEldritchEyeChannel
+            || g.Definition.Id == "AnimateGuardianAltX");
+
     static void EvictGolemActionClockLocked(GolemState.Golem g, GolemActionClock? timing = null)
     {
         if (timing is null) GolemActionClocks.TryGetValue(g, out timing);
         GolemActionClocks.Remove(g);
-        if (timing is not null && !timing.ActionEndedSent
-            && timing.Generation < g.Monster.ActionGeneration
-            && PublishedFlinchGeneration(g.Monster) <= timing.Generation
-            && (timing.Charge is not null || timing.IsBlight || timing.IsEldritchEyeChannel
-                || g.Definition.Id == "AnimateGuardianAltX"))
+        if (timing is not null && NeedsPendingFlinchTeardownLocked(g, timing))
             PendingFlinchTeardowns.AddOrUpdate(g, timing);
     }
 
@@ -164,7 +167,9 @@ public static partial class Game
         || now < golem.Monster.FlinchUntil
         || golem.Pending is not null
         || MonsterActionFactor(golem.Monster, now) == 0
-        || (GolemActionClocks.TryGetValue(golem, out var timing) && timing.Generation == golem.Monster.ActionGeneration)
+        || (GolemActionClocks.TryGetValue(golem, out var timing)
+            && (timing.Generation == golem.Monster.ActionGeneration
+                || NeedsPendingFlinchTeardownLocked(golem, timing)))
         || HasLivePendingFlinchTeardownLocked(golem);
 
     static void EnqueueGolemSkillsChangeLocked(Player player, GolemState.Golem golem)
