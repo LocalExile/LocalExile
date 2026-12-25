@@ -2979,9 +2979,15 @@ public sealed partial class MercenaryModule
             {
                 comp.ActiveSummons.RemoveAt(i);
                 if (s.FiringTotem is { } expired) comp.WeaponFighters.Remove(expired.ObjectId);
-                if (s.SourceEffect == 11830 && s.FiringTotem is { } orb)
+                if (s.FiringTotem is { } orb && (s.SourceEffect == 11830 || s.SourceEffect is 4616 or 4623))
                 {
-                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb)) (removals ??= []).Add(orb.ObjectId);
+                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb))
+                    {
+                        if (s.SourceEffect is 4616 or 4623 && CompanionMinimapIconIndex(orb.Variety) is int mi)
+                            player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId, (byte)mi), null,
+                                WorldId: orb.ObjectId));
+                        (removals ??= []).Add(orb.ObjectId);
+                    }
                 }
                 continue;
             }
@@ -5529,6 +5535,9 @@ public sealed partial class MercenaryModule
                             extraMods: CompanionMinionLuminaryMods(player, comp, includeDamage: false),
                             ownedLooks: looks, extraStats: [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)],
                             ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                            // Clones share the mercenary's variety (Mercenary.ot carries a sticky MinimapIcon).
+                            // Hide it on creation (and therefore MonsterOrigins replay) so temp clones leave no icon.
+                            shape: o => o with { HideMinimapIcon = true, HasDialogue = false, NpcFlags = 0, InteractionFlags = 0 },
                             owned: (id, body) =>
                             {
                                 double born = AreaTime(player);
@@ -5541,8 +5550,13 @@ public sealed partial class MercenaryModule
                                     comp.ActiveSummons.Remove(previous);
                                     comp.WeaponFighters.Remove(old.ObjectId);
                                     if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
+                                    {
+                                        if (CompanionMinimapIconIndex(old.Variety) is int mi)
+                                            player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(old.ObjectId, (byte)mi), null,
+                                                WorldId: old.ObjectId));
                                         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
                                             WorldId: old.ObjectId, RemovesObject: true));
+                                    }
                                 }
                                 body.SummonerId = comp.EntityId;
                                 body.NoRewards = true;
@@ -8625,6 +8639,14 @@ public sealed partial class MercenaryModule
                 session.RainArt(point, impact, 1, radius);
             });
         }
+    }
+
+    static int? CompanionMinimapIconIndex(MonsterCatalog.Variety? variety)
+    {
+        if (variety?.ComponentsOrBase is not { } components) return null;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == "MinimapIcon") return i;
+        return null;
     }
 
     static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
