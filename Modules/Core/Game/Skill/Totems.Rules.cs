@@ -1672,6 +1672,10 @@ public static partial class Game
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
+                    weaponWitherChance: weapon?.ItemClass is not null
+                        ? weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
+                    weaponAllDamageChills: !inputs.Secondary
+                        && MasteryMechanics.WeaponAllDamageCanChill(caster, skill.Stats, spell: !attack, weapon),
                     extraShockChance: extraShockChance, cascadeBurst: cascade?.Burst ?? CascadeBurst.None,
                     decay: new(DecayActor.Totem, totem.Id, More: decayMore), who: CombatActors.Totem);
                 var hitIgnite = !ReferenceEquals(hitInputs, inputs)

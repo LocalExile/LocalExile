@@ -1534,7 +1534,9 @@ public static partial class Game
                         AilmentsOnHitLocked(player, id, m, mitigated, spell: false, critical, multiplier, playerStats, ailmentStats, now,
                             AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                             sourceEffect: gem.Effect, poison: ailmentMore == 1 ? hitPoisonSettings : RepeatAilment(hitPoisonSettings, ailmentMore),
-                            sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
+                            sourceSkill: skillId, blind: WithWeaponHandBlind(
+                                BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(off?.LocalSources),
+                                playerStats, skillStats, swingHand == AttackHand.Off),
                             ownHit: false, playerAilmentOwned: false,
                             weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon)
                                 || offInputs is not null && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, off),

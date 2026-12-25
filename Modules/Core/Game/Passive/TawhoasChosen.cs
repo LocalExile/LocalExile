@@ -706,6 +706,8 @@ public static partial class Game
                             sourceSkill: skillId, blind: BlindHitInput.Capture(playerStats, skillStats, local),
                             ownHit: false, playerAilmentOwned: false,
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                            weaponAllDamageChills: !capturedInputs.Secondary
+                                && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon),
                             witherAttacker: chieftain.Id);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
