@@ -559,6 +559,9 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.PlayerLeaving.Add(id, (player, _) => global::DominusEncounter.Leaving(player));
         module.Lifetime.Own(MonsterKitHooks.AddEffectFilter((variety, effect, _) => !Rules.UsesPalaceChillingBond(variety, effect)));
         module.Lifetime.Own(MonsterKitHooks.AddEffectFilter(Act6To8SideBossPolish.AllowKitEffect));
+        // The Uber Exarch's Molten Minotaur swings a multi-hit combo whose every cone/slam hit the fight lands itself
+        // from the .ao times (SearingExarchFight.StepMinotaurs); its native single contact lands nothing.
+        module.Lifetime.Own(MonsterKitHooks.AddContactOwner(SearingExarchFight.OwnsMinotaurContact));
         GameEvents.AreaTick.Add(id, Rules.GuardianAreaTick("MapWorldsPalace", Rules.TickPalaceChillingBond));
         GameEvents.AreaTick.Add(id, Rules.GuardianAreaTick("MapAtlasPalace", Rules.TickPalaceChillingBond));
         GameEvents.PlayerLeaving.Add(id, (player, _) => Rules.LeavePalaceBond(player));

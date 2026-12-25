@@ -92,14 +92,25 @@ Cast 1333 ms, action `DashSlash` (slot 86); hit `GeometryAttack` 916. Teleports 
   the 16–18 line range.
 
 ### 2.7 Molten Minotaur — `SSMUberExarchMinotaur` (3628) → `CleansingFodder2Uber` (9550) (P1)
-- Uber only, one per Rolling Meteor phase start on a living player (`SummonedSpecificMonsters` 610), persists
-  until killed and dies with the Exarch.
+- Uber only, one is added at each Rolling Meteor phase start on a living player (`SummonedSpecificMonsters` 610),
+  persists until killed and dies with the Exarch.
 - Variety 9550 grants 420/422 (melee physical / 75% fire), 7378 `GACleansingBossSlam`, 7385 `GACleansingBossSlamBigUber`.
-- Implementation: `SummonMinotaur` spawns the variety with the two melee kit slots; AI chases and starts swings.
-  `OwnsMinotaurContact` makes the native contact a no-op and `StepMinotaurs` lands the cone/slam hits from the
-  `.ao` timings (`attack_01` 0.524 s, `attack_02` 2.202 s; enrage `ChangeToStance2` `rage_01` slams at 1.7005 /
-  1.7675 s; stance 2 `rage_attack_01` swipes 0.222 / 0.417 s and big slam 2.267 s). Enrage trigger and cone
-  left/right offsets are placeholders (no `.ais` ships).
+- Three client loops (from `CleansingFodder2.act/.ao/.ot` + VaalCultistBeast `rig.amd`):
+  - stance 1: `Melee = attack_01 then attack_02` (1666+1666 ms), two cones (`angle 2.3911 rad`, length 210 world
+    units ~ 19.3 cells +2 padding), hits at 0.5243 s and 1.666+0.5359 = 2.2019 s; each swing uses the AI-chosen kit
+    slot (420 physical / 422 75% fire, alternated);
+  - `ChangeToStance2 = rage_01` (2333 ms, one-way): `slam` events at 1.70051 / 1.76746 s each land GE 7378 (radius 7);
+    enrage trigger placeholder: after the first stance-1 combo (or 8 s after summon) with a living player within 18
+    cells;
+  - stance 2 (`movement_speed 800` vs 200, `Melee = rage_attack_01` 3133 ms): hits at 0.22162 (left cone), 0.41711
+    (right cone) and 2.26701 s (third `slam` = GE 7385 SlamBigUber, radius 32, always hit / cannot be blocked,
+    dodged or suppressed); movement speed x4; `SetMonsterStanceAsync(..., 1)` (Actor byte 1 = stance2); kit
+    `Seconds` changed to 3.133. The client `.ot` plays the burn decal on `on_event_slam_for_rage_attack_01`.
+- Wiring: `OwnsMinotaurContact` (registered in `GameModule` via `MonsterKitHooks.AddContactOwner`) makes the native
+  420/422 contacts a no-op (both ordered and lockstep walk-up paths); `StepMinotaurs` lands every cone/slam hit from
+  the `.ao` times and shapes, scaled by the `BusyUntil` span. `rage_01` slam positions use the minotaur's cell
+  (model-space fist offsets not mapped), cone Left/Right offsets are not modelled, the 7385 `-15% fire res` and
+  `InterruptSkillEventType` are not wired.
 
 ### 2.8 Searing Rune — Buff 2056 / 2063
 - Wiki: "Tiled rune patterns move across the arena…" — Searing Rune (Fire Damage over time, prevents Life/ES
@@ -107,21 +118,25 @@ Cast 1333 ms, action `DashSlash` (slot 86); hit `GeometryAttack` 916. Teleports 
   speed, persists 10 s after leaving).
 - Buff stats (`CDB`): 2056 stats 2022 `base_fire_damage_taken_per_minute`, 1936 `cannot_recover_life`, 7958
   `no_energy_shield_recovery`; 2063 stats 944 `base_maximum_fire_damage_resistance_%`, 16248
-  `travel_skill_cooldown_speed_+%_final_from_fire_rune` (also referenced by Uber lantern `GeometryAttack` 926
-  with values [-50,-50]).
+  `travel_skill_cooldown_speed_+%_final_from_fire_rune` (also referenced by Uber lantern `GeometryAttack` 926 with
+  values [-50,-50]).
 - No GrantedEffect among the boss's 16 maps to the rune (achievement 376 `…WithSearingRune`); the rune is a
   server-scripted ground hazard reusing `CleansingFireCell` / `UberMapExarchDaemon` (10308). The T17 map hazard
   `MapSearingRunes` (`Stat.MapExarchTraps` → 10308 ambush) shares `UpdateRune`.
-- Current code (2026-12-22 PR scope): `Act` places 3 random `snake_rune.ao` circles around the target every 12 s
-  (max 8, 14 s); `InsideRune` radius 6; `UpdateRune` applies 2056 while inside, 2063 extended to 10 s
-  (`Math.Max` so it never truncates a longer lantern debuff) and clears it after leaving; 0.5 s Fire DoT ticks at
-  0.43 × flame-wall max damage (LOW placeholder); stats come from `AtlasBosses.PlayerStats` reading
-  `SearingRuneUntil` (−5% max fire res, −50% travel cooldown speed).
-- Known gaps: tile geometry/pattern, unlock timing and count, DoT value are not established in client data; the
-  current three-circle approximation and 12 s cadence are LOW.
-
-### 2.9 Teleport
-The boss teleports back to the arena centre after the meteor phase (`boss.Walk.Teleport`, hidden until phase end).
+- Client asset: `Metadata/Monsters/CleansingFireCell/CleansingFireCell.ao` (10308's AO) uses the
+  `snake_rune/rig.amd` clips 0 `idle_off`, 1 `idle_on` (loop 1250 ms), 2 `off`, 3 `on`; `EffectObject` requires an
+  explicit `AnimationId` to draw (1 idle loop, 3 one-shot ignition). Current `RuneScale = 0.42` (live visual
+  calibration; 1.0 filled the screen, 0.1 was tiny), `RuneSquareHalfCells = 2.45` (square damage region, forum
+  3818910). `rune_fx.sm` bounds ±266.8 AO units; the visible sigil is about 1/4 of the mesh.
+- Current code: `UpdateRune` applies 2056 while standing, extends 2063 to 10 s with `Math.Max` (never truncating a
+  longer lantern debuff) and clears 2063 after leaving; 0.5 s Fire DoT ticks at 0.43 × flame-wall max damage ×
+  `min(overlap, 4)` (LOW placeholder); stats come from `AtlasBosses.PlayerStats` reading `SearingRuneUntil`
+  (−5% max fire res, −50% travel cooldown speed).
+- Distribution: a single **static sparse rectangle** of independent sigils stamped once on the floor (no movement,
+  no chasing snake): 4×6 = 24 tiles normal / 4×8 = 32 tiles Uber, pitch 10 cells; unlock: 85 from the start, 84 at
+  50% boss life lost; frozen in phases (no new spawns / no movement). Logs `SearingRune rectangle spawned …`.
+  Gaps inside/beyond the rectangle are not procedurally filled; the community descriptions of a moving
+  "snake" (6/16 tiles, 30/80 tiles) remain unconfirmed by client tables and are LOW.
 
 ## Passive / phase framework
 
@@ -135,7 +150,11 @@ The boss teleports back to the arena centre after the meteor phase (`boss.Walk.T
 
 ## Modified files
 
-- `Modules/Core/Game/Monster/EldritchBossFights.cs` — `SearingExarchFight` implementation.
+- `Modules/Core/Game/Monster/EldritchBossFights.cs` — `SearingExarchFight` implementation (including the Molten
+  Minotaur three-loop script and the Searing Rune ground hazard).
+- `Modules/Core/Game/Monster/CampaignBossHelpers.cs` — `SpawnTimedEffect` optional `animationId` (T17 rune AAO).
+- `Modules/Core/Game/World/MapSearingRunes.cs` — shared rune constants and square tile test.
+- `Modules/Core/Game/GameModule.cs` — `MonsterKitHooks.AddContactOwner(SearingExarchFight.OwnsMinotaurContact)`.
 - `Modules/Core/Game/Monster/AtlasBossFight.cs` — `Effect()` optional animation id / height (`float.IsFinite`,
   `BlobWriter.FixedHeight`), `RemoveEffect` destroys awake effects via `SendWorldDestroy`.
 - `Modules/Core/Game/Monster/AtlasBosses.cs` — Exarch damage interpolation and per-level stat row selection
@@ -170,6 +189,9 @@ The boss teleports back to the arena centre after the meteor phase (`boss.Walk.T
 ## Progress
 
 - 2026-12-22: Incineration (damage/timing/radius), flame wall, barrage and meteor phase implemented; PR #2562 opened.
+- 2026-12-23: Molten Minotaur three-loop combo/enrage/stance 2 implemented via contact ownership; Searing Rune
+  reworked to the CleansingFireCell AO with an explicit AnimationId and a static sparse rectangle (4×6/4×8, 10-cell
+  pitch, square 4.9-cell hazard, 10 s Cauterised Flesh, overlap stacks up to 4).
 - 2026-12-24: review blockers addressed: co-op broadcast/tracking for arena rune and beams, cast-epoch guards and
   intermission cleanup of pre-intermission attacks, rune Cauterised Flesh no longer truncated, Exarch per-level
   stat rows for level 84, finite-height guard, zap-loop guards, spread clamp, avatar-segment safety TTL, removed

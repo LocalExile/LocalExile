@@ -3377,6 +3377,9 @@ public static partial class Game
             ushort begunSeq;
             bool nativeClock;
             if (!MonsterActionCurrent(player, id, m, action)) return false;
+            // A module that owns this contact lands the hit on its own clock: this walk-up path honors the same hook
+            // the ordered-swing path below checks (a clip-only action still completes its cadence).
+            if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
             double factor = MonsterActionFactor(m, begun);
             if (factor == 0) return false;
             begunSeconds = MonsterSwingSeconds(player, m, begun) / factor;

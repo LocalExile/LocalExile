@@ -432,9 +432,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dread run dedicated multi-phase controllers with `world.db` `drop_boss_items` tables.
   Searing Exarch abilities (85 Uber first): Incineration radius 83 with its Uber fire ground and Cauterised Flesh,
   a 37-segment flame wall that pauses then glides at 24 cells/s and is removed on expiry, the 42-contact Annihilation
-  barrage, and the tier-driven Rolling Meteor phase with a hovering Maven stand-in, palm-to-orb beams, glowing arena
-  runes and the boss hidden until the phase ends. Unfixed or placeholder: phase thresholds, Searing Rune, Dash Slash,
-  Molten Minotaur, melee windows and every LOW-calibrated size/speed/radius; see
+  barrage, the tier-driven Rolling Meteor phase with a hovering Maven stand-in, palm-to-orb beams, glowing arena
+  runes and the boss hidden until phase ends, and the Uber Molten Minotaur's three loops (two stance-1 cones,
+  ChangeToStance2 enrage double slam, stance 2 swipes plus the 2.267 s big slam at x4 speed). Searing Rune is a
+  static sparse rectangle of CleansingFireCell sigils (4x6 / 4x8, 10-cell pitch, 10 s Cauterised Flesh). Placeholders:
+  phase thresholds, Dash Slash, melee windows, rune pattern/DoT and every LOW-calibrated size/speed/radius; see
   [REPAIR](../docs/re/exarch-wave-2026-12-04/REPAIR.md).
   In Seething Chyme, both Infinite Hunger intermissions use the side room and its exit. A 3.29.3d client
   returned on the 14-second timer and by reaching the exit. The server applies damage and slow without
