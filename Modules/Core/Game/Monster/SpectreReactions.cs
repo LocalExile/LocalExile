@@ -12,9 +12,12 @@ public static partial class Game
     {
         if (!GolemActionClocks.TryGetValue(g, out var timing) || timing.ChannelAim is null) return false;
         timing.ChannelAim = null;
-        if (forceEnd || (timing.Generation == g.Monster.ActionGeneration && now >= g.Monster.FlinchUntil))
+        if (!timing.ActionEndedSent && (forceEnd || (timing.Generation == g.Monster.ActionGeneration && now >= g.Monster.FlinchUntil)))
+        {
+            timing.ActionEndedSent = true;
             player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(g.Id, timing.ChannelSequence),
                 .. InstanceProtocol.ActionEnded(g.Id)], null, g.Id, g.Monster, WorldId: g.Id));
+        }
         return true;
     }
 

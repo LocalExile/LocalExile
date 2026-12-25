@@ -21,6 +21,7 @@ public static partial class Game
         public Queue<(double At, Action<double> Hit)>? ReaperStrikes;
         public GolemState.Action? Blight;
         public bool IsBlight;
+        public bool ActionEndedSent;
         public int BlightPulse = 1;
         public SpectreChargeRun? Charge;
         public (int X, int Y)? ChannelAim;
@@ -40,6 +41,7 @@ public static partial class Game
     static bool SpectreShieldCharge(int effect) => effect is 247 or 250;
     // shortcut: bound the AI's channelling time until the native AI hold condition is available.
     public const int SpectreBlightPulses = 5;
+    const string GuardianSmiteEndedLog = "guardian Smite ended";
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
@@ -578,11 +580,10 @@ public static partial class Game
             ResetMinionStuck(g);
             if (GolemActionClocks.TryGetValue(g, out var unpowered) && unpowered.Charge is not null)
                 EndSpectreShieldCharge(player, g, unpowered, now, rate: 1);
-            bool endedBlight = unpowered is { IsBlight: true } && unpowered.Generation == m.ActionGeneration && now >= m.FlinchUntil;
-            if (endedBlight) GolemActionClocks.Remove(g);
             bool endedChannel = StopEldritchEyeChannelLocked(player, g, now);
-            if (!endedChannel && (endedBlight || g.Pending is { Started: true }
-                || (unpowered is { Charge: null } && unpowered.Generation == m.ActionGeneration && now >= m.FlinchUntil)))
+            bool pendingStarted = g.Pending is { Started: true } p && p.Generation == m.ActionGeneration && now >= m.FlinchUntil;
+            bool activeUnpowered = unpowered is { Charge: null } && unpowered.Generation == m.ActionGeneration && now >= m.FlinchUntil;
+            if (!endedChannel && unpowered is not { ActionEndedSent: true } && (pendingStarted || activeUnpowered))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
@@ -605,11 +606,21 @@ public static partial class Game
             ResetMinionStuck(g);
             if (GolemActionClocks.TryGetValue(g, out var interrupted) && interrupted.Charge is not null)
                 EndSpectreShieldCharge(player, g, interrupted, now, rate: 1);
-            if (interrupted is { IsBlight: true } && interrupted.Generation == m.ActionGeneration && now >= m.FlinchUntil)
+            if (interrupted is { Charge: null, ActionEndedSent: false }
+                && interrupted.Generation == m.ActionGeneration && now >= m.FlinchUntil)
             {
-                GolemActionClocks.Remove(g);
-                m.BusyUntil = now;
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
+                if (interrupted.IsBlight)
+                {
+                    GolemActionClocks.Remove(g);
+                    m.BusyUntil = now;
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
+                }
+                else if (g.Definition.Id == "AnimateGuardianAltX"
+                    && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
+                {
+                    GolemActionClocks.Remove(g);
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), GuardianSmiteEndedLog, g.Id, m, WorldId: g.Id));
+                }
             }
             StopEldritchEyeChannelLocked(player, g, now);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
@@ -1163,22 +1174,28 @@ public static partial class Game
             if (arrived) EndSpectreShieldCharge(player, g, timing, now, rate);
             return;
         }
-        if (m.ActionGeneration == timing.Generation && timing.Blight is { } blight)
+        if (m.ActionGeneration == timing.Generation && timing.IsBlight)
         {
             if (m.FlinchUntil > now)
             {
                 GolemActionClocks.Remove(g);
                 return;
             }
-            double interval = timing.Duration / SpectreBlightPulses;
-            while (timing.BlightPulse < SpectreBlightPulses
-                && timing.Clock.Deadline((timing.BlightPulse + 1) * interval) <= now)
+            if (timing.Blight is { } blight)
             {
-                double at = timing.Clock.Deadline(++timing.BlightPulse * interval);
-                PulseSpectreBlight(player, g, blight, at);
+                double interval = timing.Duration / SpectreBlightPulses;
+                while (timing.BlightPulse < SpectreBlightPulses
+                    && timing.Clock.Deadline((timing.BlightPulse + 1) * interval) <= now)
+                {
+                    double at = timing.Clock.Deadline(++timing.BlightPulse * interval);
+                    PulseSpectreBlight(player, g, blight, at);
+                }
             }
             if (now >= m.BusyUntil)
+            {
+                timing.ActionEndedSent = true;
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
+            }
         }
         if (timing.ChannelAim is { } aim)
         {
@@ -1203,11 +1220,11 @@ public static partial class Game
         {
             GolemActionClocks.Remove(g);
             // Lockstep needs the end of the guardian's Smite before it can play the next movement or attack.
-            if (m.ActionGeneration == timing.Generation && !m.Dead && m.Life > 0
-                && g.Definition.Id == "AnimateGuardianAltX"
+            if (m.ActionGeneration == timing.Generation && now >= m.FlinchUntil && !timing.ActionEndedSent
+                && !m.Dead && m.Life > 0 && g.Definition.Id == "AnimateGuardianAltX"
                 && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
-                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), "guardian Smite ended",
-                    g.Id, m, Action: timing.Generation, WorldId: g.Id));
+                player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), GuardianSmiteEndedLog,
+                    g.Id, m, WorldId: g.Id));
             return;
         }
         if (timing.LastIcePatch is { } last)
@@ -1231,8 +1248,11 @@ public static partial class Game
         g.Monster.Walk.SetSpeed(GolemWalkSpeed(g, now, rate), now);
         SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct,
             MonsterClientMovementPct(g.Monster.Mods.Effects, g.Monster.Mods.Effects.MovementPct))]);
-        if (forceEnd || timing.Generation == g.Monster.ActionGeneration)
+        if (!timing.ActionEndedSent && (forceEnd || (timing.Generation == g.Monster.ActionGeneration && now >= g.Monster.FlinchUntil)))
+        {
+            timing.ActionEndedSent = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, g.Monster, WorldId: g.Id));
+        }
     }
 
     static void PlaceCycloneIceLocked(Player player, GolemActionClock timing, (int X, int Y) at, double now)
