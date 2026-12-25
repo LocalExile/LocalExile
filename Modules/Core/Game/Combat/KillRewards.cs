@@ -35,6 +35,12 @@ public static partial class Game
     public static bool MonsterGivesNoRewards(SpawnedMonster m) =>
         m.NoRewards || BossMods.NoRewards(m.Variety);
 
+    /// <summary>The final Maven body is flagged MonsterNoDropsOrExperience in its own row (the Nucleus was the
+    /// drop source in the old flow). The fight's loot pool and XP belong to the final Maven bar's death in
+    /// MavenBoss, so that one kill is allowed past the no-reward gate.</summary>
+    public static bool RewardsFinalMaven(Player player, SpawnedMonster m) =>
+        player.Layout.Id == "MavenBoss" && m.Variety is { } variety && AtlasBosses.IsMaven(variety);
+
     // shortcut: the invitation rate is unpublished, replace this estimate when a measured rate is available.
     internal static bool RollFearedBossUnique(Random rng) => rng.Next(10) == 0;
 
@@ -296,7 +302,7 @@ public static partial class Game
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0") return [];
         var mapMods = MapModsOf(player);
-        if (m.AnimatedStrongboxWeapon is null && (MonsterGivesNoItems(m)
+        if (m.AnimatedStrongboxWeapon is null && ((MonsterGivesNoItems(m) && !RewardsFinalMaven(player, m))
             // "Monsters drop no Items" (map_monster_no_drops, a Valdo modifier).
             || mapMods?.Get(Stat.MapMonsterNoDrops) > 0) || !GameEvents.AllowsLoot(player))
         {

@@ -886,9 +886,10 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         while (s.Wells.Count > MavenEncounter.WellMaxCount)
         {
             var oldest = s.Wells[0];
-            await RemoveEffect(oldest.FxId);
+            // Dequeue before the await: Intermission/OnCleanup can clear s.Wells while RemoveEffect yields.
             s.Wells.RemoveAt(0);
             MavenEncounter.Save(player);
+            await RemoveEffect(oldest.FxId);
         }
         // Gravity Wells belong to this controller for both damage and art. A well scheduled by the Nucleus arrives
         // with FxId == 0 (and a restored well after a reload too): create its effect here, with a lifetime that
