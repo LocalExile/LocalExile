@@ -902,11 +902,12 @@ public static partial class MapStrongboxes
         if (SkillCatalog.ActionTypeId(effect) == "ThrownWeaponProjectile") AddThrownWeaponCount(stats);
         if (catalog.FindByRow(skillId, effect, level, [.. stats.Select(p => (p.Key, p.Value))]) is not { } skill) return 0;
         SpawnedMonster? spawned = null;
+        uint spawnedId = 0;
         Task<uint> Spawn(Player by) => SpawnMonster(by, variety, (byte)AreaLevel(by), MonsterRarity.Normal, at.X, at.Y,
             friendly: true, log: false, alone: false, scripted: true, ownedSkills: [skill], placement: MonsterPlacement.Established,
-            instanceOwned: shared, owned: (_, m) =>
+            instanceOwned: shared, owned: (made, m) =>
             {
-                spawned = m;
+                (spawned, spawnedId) = (m, made);
                 m.NoRewards = true;
                 m.Attack = null;
                 m.EncounterStats = new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
@@ -917,16 +918,16 @@ public static partial class MapStrongboxes
         // Nobody from current: no daemon. The player given may be the one that can no longer be written to.
         if ((current is null ? player : current()) is not { } spawner) return 0;
         var (home, instance) = (player.Area, player.Instance);
-        uint id = await Spawn(spawner);
-        // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
-        while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
-        if (id == 0) return 0;
-        // Nobody alive to carry the cast on (the opener dead or gone during the spawn): the caller takes the body away.
-        if ((current is null ? spawner : current()) is not { } sender) return id;
-        // A send that throws stops the cast before any hit, as nothing was drawn. The caller never learns the id, so the
-        // body is taken away here.
+        // A send that throws, also the create's write once the body is admitted, stops the cast before any hit. The
+        // caller never learns the id, so the body is taken away here.
         try
         {
+            uint id = await Spawn(spawner);
+            // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
+            while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
+            if (id == 0) return 0;
+            // Nobody alive to carry the cast on (the opener dead or gone during the spawn): the caller takes the body away.
+            if ((current is null ? spawner : current()) is not { } sender) return id;
             Player[] reached = [];
             double when = 0;
             if (await SendWorldRecord(sender, id, () =>
@@ -937,14 +938,14 @@ public static partial class MapStrongboxes
                 }, $"strongbox daemon {daemon}"))
                 started?.Invoke(reached, when);
             else Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: refused");
+            return id;
         }
         catch
         {
             // No lookup here: this may run off the area's frame, and DropDaemon checks the body once it is on it.
-            if (spawned is not null) DropDaemon(home, instance, id, spawned, "daemon start failed");
+            if (spawned is not null) DropDaemon(home, instance, spawnedId, spawned, "daemon start failed");
             throw;
         }
-        return id;
     }
 
     /// <summary>Whether a cast can go through this player: not on the way out of the area, and its connection still written
