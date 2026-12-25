@@ -12,6 +12,11 @@ public static partial class Game
         public const string Area = "MavenBoss";
         public const string Maven = "Metadata/Monsters/MavenBoss/TheMaven";
         public const string Nucleus = "Metadata/Monsters/MavenBoss/MavenBrainBoss";
+        /// <summary>The frost orb entity (volatile orb): variety MavenBrainOrbitDaemon (Volatile Core,
+        /// ACT TheCollectorBrainOrbitDaemon.act -> brain/projectiles/sml_projectile.ao, idle clip: the round blue
+        /// orb with crackling electric arcs and an orb trail, matching the reference footage). The TheMavenMap*Orb
+        /// kit (buffing_orbs/buff_orbs.ao) is the crystal ring orb and was the wrong look.</summary>
+        public const string OrbVariety = "Metadata/Monsters/MavenBoss/MavenBrainOrbitDaemon";
         public const int HitCapPct = 8;
         public const int Phase1Radius = 22;
         public const int Phase2Radius = 12;

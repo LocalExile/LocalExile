@@ -380,6 +380,8 @@ public static partial class Game
             if (!formed && Monsters.Find(formedId) is { Supported: true } phaseBoss && phaseBoss.Id == formedId)
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} {m.Label} died: {phaseBoss.Name} forms at ({where.X}, {where.Y})");
+                // The Maven's Nucleus is spawned by MavenArena/the fight controller, never by this device-recipe
+                // path (MavenBoss is excluded from FormsAfter above).
                 await SpawnMonster(player, phaseBoss, m.Level, MonsterRarity.Unique, where.X, where.Y);
                 if (MapBossFights.StormsWith(formedId) && Monsters.Find(MapBossFights.StormVariety) is { Supported: true } storm
                     && storm.Id == MapBossFights.StormVariety)

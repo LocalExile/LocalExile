@@ -134,6 +134,10 @@ sealed class MavenArena
                 arena.brain = m;
                 m.EntranceGrace = true;
                 m.RestoreAtEntry = true;
+                // The Nucleus is not the kill that pays: it collapses into the final core. Its loot pool is rolled
+                // by the final Maven death (KillRewards maps TheMaven to AtlasBosses.MavenBrain), so an early kill
+                // grants nothing.
+                m.NoRewards = true;
             });
         arena.Persist(player.Instance);
         if (arena.body is { } maven)
@@ -204,7 +208,7 @@ sealed class MavenArena
             {
                 body = m;
                 m.EntranceGrace = Memory;
-                m.NoRewards = true;
+                // The final Maven bar's death is the victory: let its kill roll the mapped loot pool.
                 m.RestoreAtEntry = true;
             });
     }
@@ -213,7 +217,9 @@ sealed class MavenArena
     {
         if (finished || transitioning || brain is null || body is null) return;
         uint id = brain.ObjectId;
-        if (brain.Dead || brain.Life == 0)
+        // The fight ends when the Maven body itself falls on the final bar. The Nucleus is collapsed into the
+        // final core rather than killed, and an early death of it must not tear the arena down.
+        if (body.Dead || body.Life == 0)
         {
             transitioning = true;
             finished = true;
@@ -302,5 +308,31 @@ sealed class MavenArena
             // MavenPlatform_2 (i=1) blocks during forcefield body phase (!outer && field).
             if (i < 2) await SendWorldRecord(player, id, InstanceEntities.BlockageUpdate(id, i == 0 ? outer : !outer && field), null);
         }
+    }
+
+    /// <summary>Switches the three ring objects' forcefield state (component 3): 1 = corrupted (Maven phases),
+    /// 0 = uncorrupted. The .ot's client state machine swaps the platform effect packs on this transition
+    /// (corrupt.epk / uncorrupt.epk); the corrupt to uncorrupt switch is the golden wash over the whole platform
+    /// block that marks the Brain Blast transition. Unlike <see cref="SetOuterPlatforms"/> this never touches the
+    /// TriggerableBlockage, so it can be combined freely with it.</summary>
+    internal async Task SetForcefieldVisual(Player player, bool corrupt)
+    {
+        for (int i = 0; i < rings.Length; i++)
+            if (rings[i] != 0)
+                await SendWorldRecord(player, rings[i], InstanceEntities.StateMachineUpdate(rings[i], 3, new([corrupt ? 1 : 0], 0)), null);
+    }
+
+    /// <summary>Opens or closes the two outer safe platforms for a Brain Blast (only the TriggerableBlockage, never
+    /// the forcefield StateMachine, which drives the platform's fadein/fadeout visual). The blockages are the whole
+    /// mechanism: MavenPlatform_1's walk hull (MavenPlatform_01.ao, walk_tri) covers the arena ring r~81..134
+    /// except two ~40 degree wedges centred on east (0 degrees) and west (180 degrees), where the two outer platforms
+    /// sit (PlatformA/B at ~98 cells out); MavenPlatform_2's hull (MavenPlatform_02.ao) covers the full ring. Blocked
+    /// inner + open middle therefore leaves exactly those two wedges walkable; open inner + blocked middle closes the
+    /// whole ring again (the state MavenArena.Step's emerged transition leaves it in).</summary>
+    internal async Task SetOuterPlatforms(Player player, bool open)
+    {
+        if (rings[0] == 0 || rings[1] == 0) return;
+        await SendWorldRecord(player, rings[0], InstanceEntities.BlockageUpdate(rings[0], open), null);
+        await SendWorldRecord(player, rings[1], InstanceEntities.BlockageUpdate(rings[1], !open), null);
     }
 }

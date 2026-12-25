@@ -42,6 +42,18 @@ public static partial class BossMoves
     public static readonly Dictionary<string, (int Count, double Seconds)> Barrages = new(StringComparer.Ordinal)
     {
         ["MerveilIceSpear"] = (4, .18),
+        // The Maven's Cascade of Pain: the cannon cast (11740 MavenEASCannon, clip cannon_01) fires five sequential
+        // piercing cold projectiles (wiki: "fires 5 sequential balls of ice that pierce all targets"; 11749).
+        ["MavenEASCannon"] = (5, .14),
+        ["MavenCannonColdProjectile"] = (5, .14),
+        // The Nucleus' Ball Lightning: five sequential slow balls (11727).
+        ["MavenBrainProjectileBlast"] = (5, .25),
+        // Small barrage (11729) — the wiki gives no count; the server's old BrainSmallShot used 6 and keeps it.
+        ["MavenBrainSmallProjectileBarrage"] = (6, .15),
+        // Large barrage (11728), the five big slow lightning balls: five shots 0.8 s apart, each re-aimed.
+        ["MavenBrainLargeProjectileBarrage"] = (5, .60),
+        // Decelerating Projectiles: three (wiki; 11752..11754, number_of_projectiles_override 1 each).
+        ["MavenBrainDeceleratingProjectile"] = (3, .30),
     };
 
     /// <summary>The extra casts of a projectile spell: the client's spell action plays again and releases at the same contact
@@ -63,19 +75,28 @@ public static partial class BossMoves
             : Math.Clamp(get(Stat.BaseSpellRepeatCount) + get(Stat.SkillRepeatCount), 0, 255);
 
     /// <summary>The barrage a skill fires, or null for a single shot. A repeated spell's shots are one cast
-    /// (<paramref name="seconds"/>) apart.</summary>
-    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds)
+    /// (<paramref name="seconds"/>) apart. Any per-cast override is clamped to 1..256 before scheduling.</summary>
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds,
+        int? countOverride = null)
     {
-        if (ShotRepeats(catalog, effect, level) is > 0 and var repeats) return (1 + repeats, Math.Max(.033, seconds));
-        return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
+        int withinBounds(int count) => Math.Clamp(count, 1, 256);
+        int? requested = countOverride is int requestedCount ? withinBounds(requestedCount) : null;
+        if (ShotRepeats(catalog, effect, level) is > 0 and var repeats)
+            return (requested ?? withinBounds(1 + repeats), Math.Max(.033, seconds));
+        return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1
+            ? (requested ?? withinBounds(barrage.Count), barrage.Seconds) : null;
     }
+
+    /// <summary>The four-argument signature kept for compiled callers (forwards to the level-aware overload).</summary>
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds) =>
+        BarrageOf(catalog, effect, level, seconds, countOverride: null);
 
     /// <summary>The barrage a skill fires, or null for a single shot (kept for compiled callers).</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
     {
         if (effect == 2361
             && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
-            return (1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
+            return (Math.Clamp(1 + repeats, 1, 256), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
     }
 

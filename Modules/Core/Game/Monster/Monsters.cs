@@ -2300,6 +2300,24 @@ public static partial class Game
                     layout.SpawnX + extra * 4, layout.SpawnY, log: true, alone: false);
             }
         }
+        // MavenBoss lists two area bosses in WorldAreas (TheMaven 9018 + MavenBrainBoss 9021), but the generated area
+        // population currently contains only the Maven's mapboss point. The Nucleus is a second, scripted boss entity:
+        // it starts outside the arena, then MavenBrainFight moves it to the centre for each Brain Blast / Nucleus bar.
+        // Do not spawn the map-witnessing TheMavenMap*Orb varieties here; the Nucleus controller spawns 9023/9024 during
+        // the encounter itself.
+        if (layout.Id == MavenNucleus.Area
+            && !player.Area.Monsters.Values.Any(m => m.Variety?.Id == MavenNucleus.Nucleus)
+            && Monsters.Find(MavenNucleus.Nucleus) is { Supported: true } nucleus)
+        {
+            var centre = CampaignBossHelpers.AreaPlacements(player).Of("Metadata/MiscellaneousObjects/ArenaMiddle").FirstOrDefault() is { } middle
+                ? (middle.X, middle.Y)
+                : (layout.SpawnX + 98, layout.SpawnY);
+            var at = (2 * centre.Item1 - layout.SpawnX, 2 * centre.Item2 - layout.SpawnY);
+            await SpawnMonster(player, nucleus, level, MonsterRarity.Unique, at.Item1, at.Item2,
+                log: true, alone: false, unrisen: false,
+                owned: (_, m) => { m.NoRewards = true; m.ExcludedFromRemaining = true; m.DamageImmune = true; m.Aggro = true; });
+            extra++;
+        }
         // The league encounters of a new instance (Rogue Exiles, …): their modules place them now, and the instance keeps
         // them with the packs.
         await GameEvents.RunAreaPopulated(new AreaPopulated(player, level, AreaPopulation.PopulationSeed(layout.Hash, player.Seed),
@@ -2311,20 +2329,6 @@ public static partial class Game
             $"; waiting to rise: {MonsterEmerge.Unrisen(player).Count} ({MonsterEmerge.Buried(player).Count} buried)" +
             $"; unique: {string.Join(", ", spawns.Where(s => s.Rarity == MonsterRarity.Unique).Select(s => $"{Monsters.Find(s.Variety.ToString())!.Name} at ({s.X}, {s.Y})").DefaultIfEmpty("none"))}");
         Settled();
-    }
-
-    public static async Task<int> SpawnMavenRing(Player player, IReadOnlyList<string> ids, (int X, int Y) centre, int radius, byte level)
-    {
-        int n = 0;
-        foreach (var (id, x, y) in MavenNucleus.Around(ids, centre, radius))
-        {
-            if (Monsters.Find(id) is not { Supported: true } extra || extra.Id != id) continue;
-            n++;
-            await SpawnMonster(player, extra, level, MonsterRarity.Unique, x, y, log: true, alone: false);
-        }
-        if (n > 0)
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Maven fight extras: {n} around ({centre.X}, {centre.Y})");
-        return n;
     }
 
     public sealed class MonsterAiPlan
@@ -3340,7 +3344,8 @@ public static partial class Game
 
     internal static async Task<bool> MonsterSwingCore(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack? use = null, bool area = false, double areaRadius = 0, ushort? sequence = null,
-        double? begunAt = null, MonsterAiCadence? cadence = null)
+        double? begunAt = null, MonsterAiCadence? cadence = null,
+        Action<double, double, ushort, int>? onActionStarted = null)
     {
         if ((use ?? m.Attack) is not { } a) return false;
         if (StagedAttack.HeldGeneral(m) || MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
@@ -3644,6 +3649,7 @@ public static partial class Game
             : null)) return false;
         if (trace && seconds != requestedSeconds)
             Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) skill 0x{a.SkillId:x4} sequence {seq} accepted at {startedAt:0.000}, duration {seconds:0.000} s");
+        onActionStarted?.Invoke(startedAt, seconds, seq, action);
         if (MonsterKitHooks.HasActionLifecycleObservers && BossKits.EffectOf(m, a) is int observedEffect)
         {
             MonsterKitHooks.NotifyActionLifecycle(player, id, m, observedEffect, MonsterKitHooks.ActionLifecyclePhase.Started, startedAt);
@@ -4325,7 +4331,7 @@ public static partial class Game
                 return false;
             }
             if (a.Projectile is not null && a.Effect is int barrageEffect
-                && BossMoves.BarrageOf(SkillsFor(player), barrageEffect, m.Level, CastPeriod(player, seconds)) is { } pendingBarrage)
+                && BossMoves.BarrageOf(SkillsFor(player), barrageEffect, m.Level, CastPeriod(player, seconds), a.BarrageCountOverride) is { } pendingBarrage)
                 m.BusyUntil = Math.Max(m.BusyUntil,
                     startedAt + MonsterLaunchDelay(a, contact, seconds) + (pendingBarrage.Count - 1) * pendingBarrage.Seconds + player.LockstepActionTail);
             if (player.Connection.LockstepClient && a.Effect != MercenaryConflagrationEffect
@@ -4336,7 +4342,7 @@ public static partial class Game
                 double firstShot = MonsterLaunchDelay(a, contact, seconds);
                 LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, projectileAim, LockstepShotAt(startedAt, firstShot), seq);
                 if (a.Effect is int nativeEffect
-                    && BossMoves.BarrageOf(SkillsFor(player), nativeEffect, m.Level, CastPeriod(player, seconds)) is { } casts)
+                    && BossMoves.BarrageOf(SkillsFor(player), nativeEffect, m.Level, CastPeriod(player, seconds), a.BarrageCountOverride) is { } casts)
                     for (int i = 1; i < casts.Count; i++)
                         LaunchMonsterProjectile(player, id, m, a, nativeProjectile, action, null,
                             LockstepShotAt(startedAt, firstShot + i * casts.Seconds), seq, turn: true);
@@ -4877,7 +4883,7 @@ public static partial class Game
         SkillCatalog.MonsterProjectileInfo projectile, int action, ushort sequence, double seconds, bool hideVisual = false)
     {
         if (a.Effect is not int effect
-            || BossMoves.BarrageOf(SkillsFor(player), effect, m.Level, CastPeriod(player, seconds)) is not { } barrage) return;
+            || BossMoves.BarrageOf(SkillsFor(player), effect, m.Level, CastPeriod(player, seconds), a.BarrageCountOverride) is not { } barrage) return;
         double releaseNow = AreaTime(player);
         m.BusyUntil = Math.Max(m.BusyUntil, releaseNow + (barrage.Count - 1) * barrage.Seconds + player.LockstepActionTail);
         for (int i = 1; i < barrage.Count; i++)
@@ -6260,7 +6266,7 @@ public static partial class Game
         double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit)
     {
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
-        if (!CurrentGameWork || !m.CanFight(player)) return null;
+        if (!CurrentGameWork || a.NoPlayerDamage || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
         if (MercenaryChainHookContact(player, id, m, a, here, now, sequence)) return null;
         bool spellHit = a.Spell && !a.Secondary, attackHit = !a.Spell && !a.Secondary;
@@ -6455,7 +6461,9 @@ public static partial class Game
         baseHit = PlayerDamageTaken.Landed(baseHit, StatOf, avoided);
         var mitigated = hitRolls.MitigateIncomingHit(taken, type =>
             new DamageModel.ResistanceValue(Resistance(player, type), MaxResistance(player, type),
-                Penetration: PlayerResistanceCannotBePenetrated(stats, type) ? 0 : Math.Max(0, MonsterPenetration(m.Effects, type))), player.IncomingHitRandom);
+                Penetration: PlayerResistanceCannotBePenetrated(stats, type) ? 0
+                    : Math.Max(0, MonsterPenetration(m.Effects, type)
+                        + (DamageTypes.IsElemental(type) ? a.ElementalPenetrationPct : 0))), player.IncomingHitRandom);
         var immune = PlayerImmunities(player, stats);
         // Uncharged attacks keep the ordinary block draw position.
         bool blocked = phaseRunBlocked ?? RollBlock();

@@ -435,6 +435,24 @@ Part of [Status](../Status.md); what to build next in this area is in
   the Drowning visual that crashed the client during submersion.
   Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `ItemDrops.cs`, `sql/updates/pending_world/`.
   Docs: [21](../docs/protocol/21-hideouts.md).
+- Normal Sirus: entry, four phases and rewards; AI/drop tuning provisional ([14](../docs/protocol/14-monster-packs.md)).
+- Act 11 pinnacle boss arenas/spawns verified live in 3.29.3d; full AI/combat tuning remains pending. Exarch kit order
+  and lantern contact follow client data; its duplicate lantern warning is removed. Eater Hunger Slam is restored and
+  the unsupported Livewire reward is removed. `boss_skill_review.py` captures one requested skill occurrence and links
+  its Wiki/Bilibili reference; it observes normal AI and does not force a skill. Doom window/sphere count/dwell use
+  Wiki/video estimates and are not live-verified. First Exarch live observation timed out without a `0x4070` action;
+  repeated player `0x0103` actions appeared in the log, so the skill check is inconclusive.
+  The Maven and its Nucleus run under one controller (`MavenFight.cs`): three Maven bars each followed by a Brain
+  Blast and a Nucleus bar, then a final bar with five rotating beams. Every skill, damage card, timing, open item and
+  dev control is recorded in [maven](../docs/re/maven.md) §8.1; debug requests need the `Game_MAVEN_DEBUG` opt-in and
+  the Voidstone, achievements and the Nucleus loot pool are credited on the final Maven bar.
+  Existing suites pass
+  (50/570/47). Infinite Hunger has its drown swamp; Black Star its astral polarity; Eater its energising orbs; Exarch
+  its ball phase; and Incarnations of Neglect, Fear, and Dread their dedicated multi-phase controllers. Each uses
+  `world.db` `drop_boss_items` tables.
+  Code: `Modules/Core/Game/Monster/PinnacleBosses/`, `MavenFight.cs`, `MavenDebug.cs`, `ItemDrops.cs`,
+  `sql/updates/pending_world/`.
+  Docs: [21](../docs/protocol/21-hideouts.md), [maven](../docs/re/maven.md).
 - Memory Incarnations use staged attacks. Moving under Mark of the Synthete draws turret fire in Augmented Memory.
 - Incarnation of Fear (verified live in 3.29.3d): Valdo's study memory (props dissolving, young Zana's and Valdo's
   lines, the boss hidden and untargetable until the transform) and its poewiki kit on the `PrisonerBoss.act` clips,

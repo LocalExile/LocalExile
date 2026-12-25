@@ -604,7 +604,9 @@ public static class AtlasFeature
     const string UberElderElderVariety = "Metadata/Monsters/AtlasBosses/TheElder/TheElderUber";
     const string UberElderShaperVariety = "Metadata/Monsters/AtlasBosses/TheShaperBossUberElder";
     const string SirusVariety = "Metadata/Monsters/AtlasExiles/AtlasExile5";
-    const string MavenBrainVariety = "Metadata/Monsters/MavenBoss/MavenBrainBoss";
+    const string MavenVariety = "Metadata/Monsters/MavenBoss/TheMaven";
+    const string MavenEnragedVariety = "Metadata/Monsters/MavenBoss/TheMavenEnraged_";
+    const string MavenEnragedGauntletVariety = "Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet";
     const string EaterVariety = "Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss";
     const string ExarchVariety = "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss";
     const string VenariusVariety = "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss";
@@ -617,7 +619,7 @@ public static class AtlasFeature
         ElderVariety => areaId == "MapWorldsElderArena",
         UberElderElderVariety or UberElderShaperVariety => areaId == "MapWorldsElderArenaUber",
         SirusVariety => areaId == "AtlasExilesBoss5",
-        MavenBrainVariety => areaId == MavenWitnessing.MavenBossAreaId,
+        MavenVariety or MavenEnragedVariety or MavenEnragedGauntletVariety => areaId == MavenWitnessing.MavenBossAreaId,
         EaterVariety => areaId == "MapWorldsPrimordialBoss4",
         ExarchVariety => areaId == "MapWorldsPrimordialBoss3",
         VenariusVariety => areaId == "Synthesis_MapBoss",
@@ -677,7 +679,9 @@ public static class AtlasFeature
                 flags.Add("SirusDefeated");
                 if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberSirus)) flags.Add("UberSirusDefeated");
                 break;
-            case MavenBrainVariety:
+            case MavenVariety:
+            case MavenEnragedVariety:
+            case MavenEnragedGauntletVariety:
                 flags.Add("MavenEnragedDefeated");
                 if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberMaven)) flags.Add("UberMavenDefeated");
                 break;

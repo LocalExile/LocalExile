@@ -394,7 +394,8 @@ public static partial class Game
                 StopOnEnemy = true, EndArea = null };
         if (!profile.Lobbed)
         {
-            bool alwaysPierce = nativeEffect == LitaniusCurseNova
+            // A catalog override of -1 means always pierce (MavenCannonColdProjectile); keep it out of the clamp.
+            bool alwaysPierce = profile.Pierce < 0 || nativeEffect == LitaniusCurseNova
                 || nativeEffect == MercenaryScourgeMenace && SkillStat(Stat.BaseArrowsAlwaysPierce) != 0
                 || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
                 || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;
@@ -846,6 +847,47 @@ public static partial class Game
                 EffectAnimatedFlags = 8,
                 EffectLifetime = ProjectileRuntime.Time(1.4),
             };
+        // The Maven's Sun Projectile (11750): f_projectile.ao's own `impact` clip is only a sound, so the explosion
+        // (cannon_01/fire_projectiles/aoe_impact.ao, its `impact` animation with the burst particles and screen shake)
+        // is spawned where the shot stops — on the player, on terrain, or at the end of its flight. The End event
+        // fires as the projectile object is retired on contact.
+        if (projectile.Metadata == AtlasBosses.MavenSuperFireProjectile)
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                EventEffect = value => value.Kind == ProjectileEventKind.End ? AtlasBosses.MavenSuperFireImpactArt : null,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.2),
+            };
+        // The Maven's Decelerating Projectiles (11752..11754): fly straight to the aimed point, turn into the small
+        // orb there and decelerate while homing on the player; contact ends the flight for the hit and the Gravity
+        // Well its OnEnd hook leaves.
+        if (nativeEffect is AtlasBosses.BrainDecelProjEffect or 11753 or 11754)
+            (profile, presentation) = MavenDeceleratingProjectile.Shape(profile, presentation, player, session, origin, aim);
+
+        // The Maven's Large Projectile Barrage (11728/11731): the big slow blue-white lightning balls. A contact with
+        // a player, terrain or the end of its range bursts into the big lightning AoE (MavenLargeBarrageImpactRadius,
+        // 1.5x the lightning chaser's blast) with the impact effect big_projectile_impact.ao.
+        if (nativeEffect is AtlasBosses.BrainLargeBarrageCastEffect or AtlasBosses.BrainLargeBarrageEffect)
+        {
+            profile = profile with
+            {
+                DirectDamage = true, StopOnEnemy = true,
+                EndArea = new("maven-large-lightning-impact", AtlasBosses.MavenLargeBarrageImpactRadius)
+                    { ReplacesDirectContact = true },
+                EndAreaReasons = new HashSet<ProjectileEndReason>
+                {
+                    ProjectileEndReason.Enemy, ProjectileEndReason.Terrain,
+                    ProjectileEndReason.Distance, ProjectileEndReason.Lifetime,
+                },
+            };
+            presentation = (presentation ?? new ProjectilePresentation()) with
+            {
+                EventEffect = value => value.Kind == ProjectileEventKind.End
+                    ? AtlasBosses.MavenLargeBarrageImpactArt : null,
+                EffectAnimatedFlags = 8,
+                EffectLifetime = ProjectileRuntime.Time(1.4),
+            };
+        }
         Console.WriteLine($"[gateway] {session.Player.Connection.Remote} monster 0x{id:x} ({m.Label}) releases {projectile.Metadata} from {origin}"
             + $" ({ahead:0.0} cells toward the aim, {(release?.Point is { } up ? up.HeightSteps.ToString() : "default")} steps up"
             + $"{(release is null ? "" : $", clip {release.Clip} at {release.Fraction:0.000} of the attack{(release.FacesAway ? ", facing away" : "")}")})"
@@ -888,6 +930,10 @@ public static partial class Game
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                            : a.Effect is AtlasBosses.BrainDecelProjEffect or 11753 or 11754
+                                ? at => MavenEncounter.QueueGravityWell(player, at)
+                            : a.Effect is AtlasBosses.BrainSmallBarrageCastEffect or AtlasBosses.BrainSmallBarrageEffect
+                                ? at => { MavenEncounter.QueueFrostOrbAt(player, at); return Task.CompletedTask; }
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {
@@ -1023,6 +1069,9 @@ public static partial class Game
         double landing, double straightRange) => new(projectile.Metadata)
     {
         Speed = speed, Radius = projectile.CollisionRadius, Count = Math.Max(1, projectile.Count), Lobbed = projectile.Lobbed,
+        // Carry the per-skill pierce override (MavenCannonColdProjectile: always pierce) into the profile the stat
+        // pass reads; without this the field was set on the catalog entry and silently ignored.
+        Pierce = projectile.Pierce,
         SpreadRadians = projectile.SpreadRadians,
         Range = projectile.Lobbed ? landing : straightRange,
         DirectDamage = !projectile.Lobbed,

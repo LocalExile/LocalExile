@@ -81,8 +81,6 @@ public static partial class Game
             ("Metadata/Monsters/MavenBoss/TheMaven", "DefeatTheMaven"),
             ("Metadata/Monsters/MavenBoss/TheMavenEnraged_", "DefeatTheMaven"),
             ("Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet", "DefeatTheMaven"),
-            ("Metadata/Monsters/MavenBoss/MavenBrainBoss", "DefeatTheMaven"),
-            ("Metadata/Monsters/MavenBoss/MavenBrainBossGauntlet_", "DefeatTheMaven"),
             ("Metadata/Monsters/AtlasInvaders/BlackStarMonsters/BlackStarBoss", "DefeatScarsOfTheAtlasBoss1"),
             ("Metadata/Monsters/AtlasInvaders/DoomMonsters/DoomBoss_", "DefeatScarsOfTheAtlasBoss2"),
             ("Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss", "DefeatScarsOfTheAtlasBoss3"),
