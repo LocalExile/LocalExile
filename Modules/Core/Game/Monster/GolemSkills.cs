@@ -917,6 +917,8 @@ public static partial class Game
         var minionHand = MinionWeaponProfile(player, golem);
         int? ownerAttackCrit = MinionOwnerAttackCritical(player, playerStats);
         int Own(uint name) => GolemStat(golem.Own, name);
+        // "Minions gain #% less Added Damage" scales what the minion adds to its hit, not its base damage.
+        double addedDamageMore = Math.Max(0, 1 + Own(Stat.ActiveSkillMinionAddedDamagePlusPctFinal) / 100d);
         int shieldLeechIncrease = Own(Stat.DamagePlusPctWhileEsLeeching);
         if (shieldLeechIncrease != 0 && !MinionShieldLeeching(golem, now)) shieldLeechIncrease = 0;
         int abyssalIncrease = GolemStat(playerStats, Stat.MinionDamagePlusPctVsAbyssalMonsters);
@@ -1049,10 +1051,10 @@ public static partial class Game
             }
             if (shieldChaos > 0 && damage.MaxTotal > 0 && Raw(Stat.BaseDealNoDamage) == 0)
             {
-                double added = shieldChaos * AddedEffectiveness(player, effect, skillLevel);
+                double added = shieldChaos * AddedEffectiveness(player, effect, skillLevel) * addedDamageMore;
                 damage = damage.Add(DamageType.Chaos, new(added, added));
             }
-            double addedDamageEffectiveness = catalog.DamageCoefficients(effect, skillLevel).Added / 10000d;
+            double addedDamageEffectiveness = catalog.DamageCoefficients(effect, skillLevel).Added / 10000d * addedDamageMore;
             // Flat damage augments an existing hit; it must not turn movement, auras or DoTs into attacks.
             if (addedDamageEffectiveness > 0 && damage.MaxTotal > 0 && Raw(Stat.BaseDealNoDamage) == 0)
                 foreach (var type in DamageTypes.ConversionOrder)

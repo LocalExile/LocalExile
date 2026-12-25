@@ -156,8 +156,8 @@ static class DivinationEquipmentRewards
         if (rule.Special == "delirium")
         {
             const int layers = 5;
-            // Active 3.29 Delirium reward types (matching DeliriumMirrorEncounter.MirrorRewardPool; excludes retired Abyss=7, Generic=18, Talismans=19, Incubators=22 and includes Delirium=25).
-            ReadOnlySpan<int> rewards = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 20, 23, 24, 25];
+            // Active 3.29 Delirium reward types, in step with DeliriumMirrorEncounter.MirrorRewardPool.
+            ReadOnlySpan<int> rewards = [0, 1, 2, 3, 4, 5, 6, 8, 11, 13, 14, 17, 20, 23, 25];
             if (items.Mods.ById("MapDeliriumEverywhere") is not { } delirium
                 || items.Mods.ById("AfflictionMapDeliriumStacks") is not { } stacks) return null;
             var slots = ClientTables.TableOrEmpty("AfflictionRewardMapMods").Take(layers)

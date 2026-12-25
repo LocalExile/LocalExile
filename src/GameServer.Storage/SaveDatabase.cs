@@ -31,6 +31,7 @@ public sealed class SaveDatabase : IDisposable
     int _txStartChanges;
     SqliteTransaction? _tx;
     List<Action>? _undo;
+    List<Action>? _commit;
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
@@ -111,11 +112,13 @@ public sealed class SaveDatabase : IDisposable
         {
             if (_inAtomic) return work();
             _inAtomic = true;
+            bool committed = false;
             try
             {
                 T result = work();
                 BeforeCommit?.Invoke(this, HasTransactionWrites);
                 if (_tx is not null) _tx.Commit();
+                committed = true;
                 return result;
             }
             catch
@@ -131,9 +134,16 @@ public sealed class SaveDatabase : IDisposable
                 // Reuse the small rollback list on normal saves without retaining a bulk transaction's buffer.
                 if (_undo is { Capacity: > 64 }) _undo = null;
                 else _undo?.Clear();
+                Action[]? commits = committed && _commit is { Count: > 0 } ? [.. _commit] : null;
+                if (_commit is { Capacity: > 64 }) _commit = null;
+                else _commit?.Clear();
                 _inAtomic = false;
-                AfterAtomic?.Invoke(this);
                 if (hadTx) _ended++;
+                AfterAtomic?.Invoke(this);
+                if (commits is not null)
+                    for (int i = 0; i < commits.Length; i++)
+                        try { commits[i](); }
+                        catch (Exception e) { Console.WriteLine($"[saves] post-commit hook failed: {ServerLog.Describe(e)}"); }
             }
         }
     }
@@ -187,6 +197,17 @@ public sealed class SaveDatabase : IDisposable
         {
             if (!_inAtomic) throw new InvalidOperationException("OnRollback outside a transaction");
             (_undo ??= []).Add(undo);
+        }
+    }
+
+    /// <summary>Within a transaction: <paramref name="work"/> runs once the transaction commits, while the
+    /// database lock is still held (never when it rolls back).</summary>
+    public void OnCommit(Action work)
+    {
+        lock (_gate)
+        {
+            if (!_inAtomic) throw new InvalidOperationException("OnCommit outside a transaction");
+            (_commit ??= []).Add(work);
         }
     }
 

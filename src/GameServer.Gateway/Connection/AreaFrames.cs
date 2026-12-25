@@ -867,7 +867,7 @@ public sealed class AreaFrames
     }
 
     // Classifies non-shared-ID monster creates synchronously on the area frame so EndWorldFrame/EndPausedFrame never
-    // read unsynchronized Area.Monsters/Area.DormantMonsters off-frame while Pumping runs continuations.
+    // read unsynchronized Area.Monsters/Area.DormantRoster off-frame while Pumping runs continuations.
     static HashSet<uint>? CollectMonsterCreates(GameArea area, IReadOnlyList<AreaDelta.Record> delta, IReadOnlyList<Player>? players)
     {
         HashSet<uint>? monsters = null;
@@ -875,7 +875,7 @@ public sealed class AreaFrames
         {
             var record = delta[i];
             if (record.Kind == AreaDelta.Kind.Create && (record.Entity & 0xF8000000) != 0x08000000
-                && (area.Monsters.ContainsKey(record.Entity) || area.DormantMonsters.ContainsKey(record.Entity)))
+                && (area.Monsters.ContainsKey(record.Entity) || area.DormantRoster.ContainsKey(record.Entity)))
                 (monsters ??= []).Add(record.Entity);
         }
         if (players is not null)
@@ -888,7 +888,7 @@ public sealed class AreaFrames
                 {
                     uint id = pending[i];
                     if ((id & 0xF8000000) != 0x08000000
-                        && (area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)))
+                        && (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)))
                         (monsters ??= []).Add(id);
                 }
         }

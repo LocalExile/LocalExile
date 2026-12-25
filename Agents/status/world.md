@@ -197,7 +197,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
-  Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
+  Rogue Exiles spawn on ambush.
+  The Vaalsmithed Firestorm, Caustic Arrow and Flameblast daemons and the Of the Vaal suffix's Blade Vortex daemon act
+  (`StrongboxDaemonSpells.cs`); the other Vaalsmithed daemons remain open (roadmap, "Vaal Vessels").
+  Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
@@ -501,6 +504,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
+  Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
+  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on completion.
+  Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
+  voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin

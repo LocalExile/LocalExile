@@ -276,7 +276,7 @@ public sealed partial class BestiaryEncounter
             uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, mods: mods, extraMods: rageMods,
                 extraStats: [(Stat.MonsterMinimapIcon, red ? RedBeastIcon : YellowBeastIcon)]);
             if (id != 0 && (player.Area.Monsters.TryGetValue(id, out var body)
-                || player.Area.DormantMonsters.TryGetValue(id, out body)))
+                || player.Area.DormantRoster.TryGetValue(id, out body)))
             {
                 run.Add(id, body, red);
                 ArmNet(player.Area, live, id, body);
@@ -460,7 +460,7 @@ public sealed partial class BestiaryEncounter
                     else if (body.MaxLife > 0 && (ulong)body.Life * 100 <= (ulong)body.MaxLife * ArrivalLifePercent && run.TryArrive())
                         await ArriveEinhar(player, live, body.Walk.Position(now));
                 }
-                else if (run.Received && !player.Area.DormantMonsters.ContainsKey(beast.Id))
+                else if (run.Received && !player.Area.DormantRoster.ContainsKey(beast.Id))
                 {
                     lostBeast = true;
                 }

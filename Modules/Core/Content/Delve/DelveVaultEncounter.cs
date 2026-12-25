@@ -207,8 +207,8 @@ public sealed partial class DelveModule
 
         if (ids.Count == 0) return false;
         while (valid() && player.PlayerLife > 0
-            && (ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantMonsters.ContainsKey(id))
-                || trip.DestinationMonsters.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantMonsters.ContainsKey(id))))
+            && (ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantRoster.ContainsKey(id))
+                || trip.DestinationMonsters.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantRoster.ContainsKey(id))))
             await AreaDelay(player, 0.2);
         if (!valid() || player.PlayerLife == 0) return false;
         if (!_attempts.TryGetValue(attempt.Plan.Id, out var active) || !ReferenceEquals(active, attempt)) return false;

@@ -648,7 +648,8 @@ public static partial class Game
             profile = ChaoticShotProfile(profile, SkillStat, distance);
         // Mercenary follow-ups mirror the player's straight projectile skills: their range is the client's 15 m cap,
         // not the melee/spell reach their kit action uses.
-        if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or MercenarySoulrendEffect)
+        if (nativeEffect is MercenaryWildStrikeEffect or MercenaryVaalCausticArrow or ChestVaalCausticArrow
+            or MercenarySoulrendEffect)
             profile = profile with { Range = SystemSettings.Default.ProjectileMaximumRangeCells };
         if (nativeEffect == MercenaryFireballImpact && SkillStat(Stat.ProjectilesFireAtGround) != 0)
         {
@@ -693,11 +694,13 @@ public static partial class Game
             };
         }
         MonsterGroundSpec? mercenaryTrail = null;
-        if (nativeEffect == MercenaryVaalCausticArrow)
+        if (nativeEffect is MercenaryVaalCausticArrow or ChestVaalCausticArrow)
         {
             System.Diagnostics.Debug.Assert(profile.Pierce == -1);
             double range = profile.Range;
             profile = profile with { Legs = _ => new VaalCausticArrowLegs(speed, range) };
+            // The box daemon's skill is projectiles_nova: its arrows leave all round.
+            if (nativeEffect == ChestVaalCausticArrow) profile = profile with { SpreadRadians = Math.Tau };
             mercenaryTrail = MercenaryCausticTrail(m, SkillStat, now);
         }
         MonsterDebuffSpec? travelDebuff = null;
@@ -1468,7 +1471,7 @@ public static partial class Game
             });
     }
 
-    static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
+    internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
         MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
         ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null)
     {

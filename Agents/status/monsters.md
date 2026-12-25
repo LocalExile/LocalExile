@@ -405,6 +405,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   kit shaping (`BossKits.ArtShot`, including `ScavengerThrow` variation 0, sibling `ActionType`s, `SkillArtProjectile`
   variant-0 fallback, ahead of the shared-skill borrow); the default attack (`MavenNucleus.Shot`) still has none.
 - `SlaveCatcherNetThrow` (the Slavers' net) leaves Tar ground (-80% movement, 2 s) where each of its three shots ends.
+- Suicide chasers, low-life Incinerators and Hazarat explode on a player or targetable summon, not a decoy or ally
+  ([14](../docs/protocol/14-monster-packs.md)).
 - `mortar_with_ground_effects` and `decelerating_projectile` skills take their projectile from the tables in the
   client's code (by `monster_projectile_variation` and `skill_art_variation`). Only the Slavers' were seen live.
 - Spell-form mortars (`monster_mortar`: Tide Striders) draw their own MonsterMortar row, not `MortarMolten`.
@@ -519,8 +521,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   Casticus summons five ravens, throws a shattering shield and hits with two overlapping Lacerate waves.
   The boss bar turns gold during Avarius's and Innocence's summons, Tukohama's shield and the Brine King's floods.
   Shavronne and Brutus each show their own immunity during the handoff and possession.
-  Avarius and Innocence shield themselves during summons. Active Guardians Maim on hit. Dormant Guardians block
+  Avarius and Innocence shield themselves during summons, play `NPCTextAudio` 1446/1447/1448, and spawn waves at
+  `AvariusTemplarMarker*` placements. Active Guardians Maim on hit. Dormant Guardians block
   Divine Beam and Purging Orb projectiles ([Act 5](../docs/game/campaign/act5.md)).
+  `StatueFingerMageSpawner` statues awaken into Twisted Effigies on approach (`1_5_3`, `1_5_3b`, `1_5_8`, `2_10_2`).
+  Utula (`5770`) plays `NPCTextAudio` 1435/1436, throws `SpectralThrowUtula`, and uses `UtulaRemoteSlam` (6781).
+  Risen Matriarch (`5318`) uses `MatriachFireMortarZombie` (6660); Dishonoured Queen leaves burning ground arrows.
   Tukohama keeps chasing and attacking at half life until the last Protection totem falls, then loses his shield.
   In the Reef, Nessa speaks while Tsoagoth is disguised. His emergence hits before the life bar opens. The
   fight includes both claw sweeps, moving warnings for cold cascades, a slowing Tidal Rush and three floods with a

@@ -103,9 +103,9 @@ public static class InstanceDelve
     /// Mines/Azurite quest cell. The nested block uses little-endian fields, unlike the enclosing packet.</summary>
     public static byte[] FirstMineTerrain() =>
         [0x20, 0, // extra-world-data flags: Delve terrain block
-         0, 0, 0, 0, 0, 0, 0x21, 0, // block origin, zero auxiliary fields, width 1 / height 2, no extra stat groups
-         1, 0x10, 0, 0, 0, // Mine Entrance, Mines biome, north connection
-         7, 0x40, 0, 0, 0]; // first Azurite quest encounter, reciprocal south connection
+         0, 0, 0, 0, 0xff, 0xff, 0x21, 0, // block origin, no pending route, width 1 / height 2, no extra stat groups
+         1, 0x10, 0x01, 0, 1, // Mine Entrance, Mines biome, south connection (slot 1), IS_NODE
+         7, 0x40, 0x20, 0, 1]; // first Azurite quest encounter, reciprocal north connection (slot 2), IS_NODE
 
     public readonly record struct TerrainChartBlock(short BlockX, short BlockY, ulong Mask);
 

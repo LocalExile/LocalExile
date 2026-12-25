@@ -12,7 +12,7 @@ namespace GameServer.Modules.Incursion;
 public sealed class IncursionModule : IModule
 {
     const string AlvaNpc = "Metadata/NPC/League/Incursion/TreasureHunter";
-    const int LqfFirstIncursionComplete = 606;
+    internal const int LqfFirstIncursionComplete = 606;
     static readonly TownNpcs.Town BridgeEncampment = TownWith(0x2a6d, new TownNpcs.Line(AlvaNpc, 55, 399, 0.694289f));
     static readonly TownNpcs.Town Oriath = TownWith(0xf580, new TownNpcs.Line(AlvaNpc, 395, 404, -1.37492f));
     static readonly TownNpcs.Town KaruiShores = TownWith(0xb4e7, new TownNpcs.Line(AlvaNpc, 751, 646, -2.13623f));

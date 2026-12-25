@@ -875,7 +875,7 @@ public static partial class Game
         public bool Active(GameArea area, double now) => now < Ends && (Source is not { } source
             || source is { Hostile: true, Dead: false, Life: > 0 } && now < source.ExpiresAt
                 && (ReferenceEquals(area.Monsters.GetValueOrDefault(source.ObjectId), source)
-                    || ReferenceEquals(area.DormantMonsters.GetValueOrDefault(source.ObjectId), source)));
+                    || ReferenceEquals(area.DormantRoster.GetValueOrDefault(source.ObjectId), source)));
         public bool Covers((int X, int Y) at) => Dist(At, at) <= Radius;
     }
     static readonly RuleTable<GameArea, List<MonsterConsecration>> MonsterConsecratedGrounds = new();

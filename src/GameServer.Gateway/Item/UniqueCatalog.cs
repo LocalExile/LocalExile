@@ -877,13 +877,16 @@ public sealed partial class UniqueCatalog
     public StatRoll? RollsOf(Item item) =>
         DefinitionOf(item) is { } definition ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
 
-    /// <summary>Legacy base type of saved Eyes of the Greatwolf items from before the 3.29 TalismanGreatwolf move. The
-    /// client still ships Talisman4, so saved items keep that base and are resolved to the moved definition here.</summary>
-    const string LegacyEyesOfTheGreatwolfBaseId = "Metadata/Items/Amulets/Talismans/Talisman4";
+    /// <summary>Uniques whose definition moved to another base type, with the base their saved items still have. The client
+    /// ships the old bases too, so saved items keep them and are resolved to the moved definition here.</summary>
+    static readonly Dictionary<string, string> LegacyBaseIds = new(StringComparer.Ordinal)
+    {
+        ["Eyes of the Greatwolf"] = "Metadata/Items/Amulets/Talismans/Talisman4",
+        ["Drillneck"] = "Metadata/Items/Quivers/Quiver12",
+    };
 
-    bool IsLegacyEyesOfTheGreatwolfBase(Definition definition, uint itemType) =>
-        definition.Name == "Eyes of the Greatwolf"
-        && items.ByHash(itemType)?.Id == LegacyEyesOfTheGreatwolfBaseId;
+    bool IsLegacyBase(Definition definition, uint itemType) =>
+        LegacyBaseIds.TryGetValue(definition.Name, out var id) && items.ByHash(itemType)?.Id == id;
 
     /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
     public Definition? DefinitionOf(Item item)
@@ -894,7 +897,7 @@ public sealed partial class UniqueCatalog
         for (int i = 0; i < words.Count; i++)
             if (snap.ByBaseAndWord.TryGetValue((item.TypeHash, words[i]), out var direct))
                 return direct;
-        // Fallback for unique maps (catalogued on tier-1 key, dropped on any MapKey tier) and legacy Eyes of the Greatwolf.
+        // Fallback for unique maps (catalogued on tier-1 key, dropped on any MapKey tier) and uniques on a legacy base.
         for (int i = 0; i < words.Count; i++)
         {
             if (!snap.ByWordHash.TryGetValue(words[i], out var defs)) continue;
@@ -903,7 +906,7 @@ public sealed partial class UniqueCatalog
                 var d = defs[j];
                 if (items.Find(d.BaseTypeId) is { } baseType
                     && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash)
-                        || IsLegacyEyesOfTheGreatwolfBase(d, item.TypeHash)))
+                        || IsLegacyBase(d, item.TypeHash)))
                     return d;
             }
         }

@@ -32,7 +32,6 @@ public static partial class Game
         new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", null, "a5q1-UsedResonator"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_4_3", "a4q3-KilledKaom"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_5_2", "a4q4-KilledDaresso"),
-        new("Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse", "1_4_5_2", "a4q4-FinishedArenas"),
     ];
 
     static CampaignTransitionSpec? FindCampaignTransitionSpec(string? type, string? areaId)
@@ -55,6 +54,9 @@ public static partial class Game
     static readonly HashSet<string> VisibleTransitionableTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverseReturn",
+        // Also in Act 6's 2_6_13 and MapWorldsArena; Grand Arena's exits must keep their native subtype after
+        // a4q4-FinishedArenas. This is not a campaign gate.
+        "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse",
         "Metadata/MiscellaneousObjects/PortalToggleableReverse",
         "Metadata/MiscellaneousObjects/PortalToggleableReverseSmall",
         "Metadata/MiscellaneousObjects/AreaTransitionToggleable",

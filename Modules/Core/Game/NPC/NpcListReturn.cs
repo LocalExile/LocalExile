@@ -23,8 +23,11 @@ public static partial class Game
         player.NpcWindowOpen = false;
         player.NpcOptionPicked = false;
         player.NpcListReturn = null;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
         player.NpcTalkScript = null;
         player.NpcRewardOffer = null;
         player.NpcRewardItems.Clear();
@@ -54,8 +57,9 @@ public static partial class Game
         player.NpcOptionPicked = false;
         player.NpcListReturn = null;
         NpcWalkOffAt.Remove(player);
-        await FlushPendingTalk534OnTeardown(player);
         await GameEvents.RunNpcDialogueClosing(player);
+        await FlushPendingNpcFinishFlags(player);
+        await FlushPendingTalk534OnTeardown(player);
         ClearNpcDialogueState(player);
         lock (player.Npcs) player.Shop = null;
         if (!hadSale) await Send(player, InstanceNpcs.Talk(0), log);

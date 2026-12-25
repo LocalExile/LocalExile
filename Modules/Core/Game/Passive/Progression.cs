@@ -131,9 +131,15 @@ public static partial class Game
         var accountAtlas = RecoverAccountAtlas(player);
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
-            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
+            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(player, atlasPresets[i]))]);
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
-            player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
+        {
+            if (i >= atlasPresets.Count) { player.Character.AtlasPassives[i] = []; continue; }
+            var activeClusters = AtlasClusterPassives.ActiveJewels(player, atlasPresets[i]);
+            player.Character.AtlasPassives[i] = [.. atlasPresets[i]
+                .Where(n => AtlasPassiveNodes.Find(n) is not null || AtlasClusterPassives.ContainsClusterNode(activeClusters, n))
+                .Distinct().Order()];
+        }
         player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;
 
         // The Atlas layout picked on the map device follows the account+league Atlas; fall back to the character save or starting node.
@@ -333,7 +339,8 @@ public static partial class Game
                 EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
             }
 
-            if (player.Character.HasQuestFlag("a6q4-AreaCleared") || player.Character.HasQuestFlag("a6q4-QuestRewardTaken"))
+            if (player.Character.HasQuestFlag(GemVendorStock.LillyUnlock)
+                || player.Character.HasQuestFlag("a6q4-QuestRewardSeen"))
                 EnsureLqf(Quests.League.LillyHideoutUnlocked);
 
             if (player.Character.HasQuestFlag(Quests.EndGameAvailable)
@@ -551,6 +558,7 @@ public static partial class Game
         foreach (var jewel in orderedJewels)
         {
             if (!jewel.Item.Identified) continue;
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             if (IsCharm(jewel.Item))
             {
                 if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
@@ -3892,10 +3900,9 @@ public static partial class Game
         long spellCriticalChance = SpellCriticalIncrease(weapons, Get);
         int criticalMultiplier = ActorScale.Saturate(AttackCriticalMultiplierBonus(weapons, Get));
         int spellCriticalMultiplier = ActorScale.Saturate(SpellCriticalMultiplierBonus(weapons, Get));
-        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks and spells.
-        int nearbyMultiplier = (int)Slayer.CritMultiplierFromNearby(Get);
-        criticalMultiplier += nearbyMultiplier;
-        spellCriticalMultiplier += nearbyMultiplier;
+        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks, spells and
+        // secondary hits (GlobalCriticalMultiplierBonus already includes it for spells and secondary hits).
+        criticalMultiplier += (int)Slayer.CritMultiplierFromNearby(Get);
         // Accuracy passives: generic flat and increased, the weapon-specific flat and increased stats, and the Accuracy
         // Mastery's conversions, plus its two target-conditional "more" effects (below; TargetAccuracy applies them to
         // the hit's own target at the roll). Other conditional accuracy stays unmodelled. Unarmed attacks count as dual
@@ -4591,7 +4598,7 @@ public static partial class Game
         var layouts = new Dictionary<int, ClusterJewelLayout.Layout>();
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
-            if (ClusterSize(jewel.Item) is null) continue;
+            if (Passives.IsAtlasJewelSlot(jewel.X) || ClusterSize(jewel.Item) is null) continue;
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
                 layouts[jewel.X] = layout;
         }

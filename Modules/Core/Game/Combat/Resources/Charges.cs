@@ -232,8 +232,8 @@ public static partial class Game
         bool marked = m.HasCurses && m.Curses.HasMark(player.Id, now);
         return (m.Life == 0 && m.FrozenAtDeath == true || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.BurningAt(now), marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            AfterCorrosion(m, m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0), 5000) == 0,
-            AfterCorrosion(m, m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0), 1000) <= 0);
+            HasNoArmour(m, now),
+            HasNoEvasion(m, now, player));
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
@@ -592,15 +592,15 @@ public static partial class Game
 
     static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased,
-        double hitMore, int additionalFlat = 0)
+        double hitMore, int additionalFlat = 0, bool projectile = false, int overwhelm = 0)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
-            + additionalIncreased);
+        int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell,
+            projectile: projectile) + additionalIncreased);
         var reduction = PlayerDamageReduction(player, stats);
         int value = Math.Max(0, PlayerHitMitigation.AfterResistance(player.Pools, type, resisted,
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
-            imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
+            imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0, overwhelm: overwhelm)
             + PlayerDamageTaken.Flat(type, attack, Get) + additionalFlat);
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);

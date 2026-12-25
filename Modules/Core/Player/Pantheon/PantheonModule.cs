@@ -158,8 +158,19 @@ static class PantheonRules
     /// and the place allows it; the client hears the choice back either way (a refusal shows the gods it had).</summary>
     internal static async Task ChooseGod(Player player, byte wire)
     {
+        if (global::Game.HardcoreProgressBlocked(player))
+        {
+            await SendGods(player, "refused (dead hardcore)");
+            return;
+        }
         // The god's panel league flags, when the kill that unlocked it happened in this area (no entry since).
         await SyncPanelLeagueFlags(player);
+        if (player.Closed || player.LeavingArea) return;
+        if (global::Game.HardcoreProgressBlocked(player))
+        {
+            await SendGods(player, "refused (dead hardcore)");
+            return;
+        }
         var god = PantheonCatalog.Default.ByWire(wire);
         if (god is null || !PantheonCatalog.Unlocked(god, f => ClientHasQuestFlag(player, f)))
         {
@@ -175,6 +186,7 @@ static class PantheonRules
         }
         if (god.Major) player.Character.PantheonMajor = god.Id; else player.Character.PantheonMinor = god.Id;
         CharacterSaves.SetPantheon(CharacterName(player), player.Character.PantheonMajor, player.Character.PantheonMinor);
+        global::Game.MarkPlayerStats(player, PlayerStatStep.Sources);
         player.Pools = PoolsFor(player, player.Pools.Level);
         player.ApplyMovementSpeed();
         Console.WriteLine($"[gateway] {player.Connection.Remote} {CharacterName(player)}: {(god.Major ? "major" : "minor")} Pantheon god {god.Name} ({god.Id})");
@@ -203,14 +215,32 @@ static class PantheonRules
         if (soul is null)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: UnlockPantheonPowerFromItem has no PantheonSouls row for {talk.StartFlag}");
-            await Send(player, InstanceChat.ChatLine("You do not have the required captured soul vessel."), "0x0017 Pantheon vessel missing");
-            if (player.TalkingTo != 0)
-                await Send(player, InstanceNpcs.Talk(player.TalkingTo), "0x0084 refresh Sin dialogue");
+            await AbortSoulUnlock(player, "You do not have the required captured soul vessel.");
             return false;
         }
         uint vesselHash = InstanceEntities.ObjectTypeHash(soul.VesselItemId);
         var vessel = ItemsOf(player).Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Item.TypeHash == vesselHash);
-        return vessel is not null && await ApplyCapturedSoul(player, PlayerInventories.MainInventory, vessel, soul, direct: false);
+        if (vessel is null)
+        {
+            await AbortSoulUnlock(player, "You do not have the required captured Divine Vessel in your inventory.");
+            return false;
+        }
+        return await ApplyCapturedSoul(player, PlayerInventories.MainInventory, vessel, soul, direct: false);
+    }
+
+    static async Task AbortSoulUnlock(Player player, string message)
+    {
+        player.InNpcTalk = false;
+        player.NpcTalkScript = null;
+        lock (player.Npcs)
+        {
+            player.NpcFinishFlag = null;
+            player.NpcFinishLeagueFlag = null;
+        }
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        await Send(player, InstanceChat.ChatLine(message), "0x0017 Pantheon vessel missing");
+        if (player.TalkingTo != 0 && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            await Send(player, InstanceNpcs.Talk(player.TalkingTo), "0x0084 refresh Sin dialogue");
     }
 
     internal static Task<bool> UseCapturedSoul(Player player, byte row, InventoryItem item, ItemCatalog.BaseType type) =>

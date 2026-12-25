@@ -54,6 +54,17 @@ public sealed partial class BetrayalEncounter
                 if (job == Job.Research) flags.Add("JunMission-FailedLab");
                 if (job == Job.Transportation) flags.Add("JunMission-FailedCart");
             }
+            else
+            {
+                // Campaign failure: clear stale JunMission-Received/Seen* flags rather than setting map-only FailedAll.
+                string suffix = job switch
+                {
+                    Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
+                };
+                string[] stale = [.. new[] { "JunMission-Received", "JunMission-Seen" + suffix, "JunMission-EnteredLab" }
+                    .Where(f => ClientHasQuestFlag(player, f))];
+                if (stale.Length > 0) await SetQuestFlags(player, stale, on: false);
+            }
         }
         string[] clear = [.. new[] { ChoicesReadyFlag, StartedFlag }.Where(f => ClientHasQuestFlag(player, f))];
         if (clear.Length > 0) await SetQuestFlags(player, clear, on: false);

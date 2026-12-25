@@ -295,6 +295,10 @@ public static partial class Game
                 ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: from, cannotKill: cull.PreventsKill(m, now), byMinion: true, byTotem: totem, skillStats: skill.Stats);
                 return;
             }
+            // Before the hit is applied: its stun can give it Culling Strike.
+            var stun = OwnerStun(player, skill.Effect, m, StunDamage(player, m, damage), mitigated, melee: false,
+                spell: true, crit, caster, skill.Stats).NotThePlayers();
+            cull = StunCullsLocked(ref stun, cull, m, caster, skill.Stats, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull,
                 critical: crit, breakdown: mitigated) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
@@ -330,8 +334,6 @@ public static partial class Game
             }
             if (totem) TotemKillLocked(m, accepted.Life);
             else OwnedKillLocked(m, accepted.Life);
-            var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
-                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
                 stun: stun, skill: skill.Stats, killerId: emitter);
             if (accepted.Life == 0 && m.Hostile)
