@@ -225,8 +225,8 @@ public static partial class Game
             }
         }
         readonly Dictionary<long, Visual> visuals = [];
-        // Flight, effect and child objects whose removal has not gone out, by object id. A finished flight leaves
-        // visuals while its removal is still queued, and an effect is never in it.
+        // Objects whose removal has not gone out, by object id: flights, effects and their children, Bladestorms, Brine
+        // Torrent and Judgement visuals. Each leaves its own list while its removal is still queued, or has none.
         readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Visual> unremoved = new();
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
         readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];

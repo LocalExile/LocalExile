@@ -182,14 +182,13 @@ public static partial class Game
         uint CreateJudgementVisual((int X, int Y) at, string art, int radius, Func<bool> current)
         {
             uint id = Player.TakeObjectId();
-            var visual = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default);
             (judgementVisuals ??= []).Add(id, visual);
             Player.TrackProjectileObject(id);
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(radius, art) };
             Create(id, () =>
             {
-                if (visual.Ended || !current()) return null;
-                visual.Created = true;
+                if (!current() || !visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true, log: $"Judgement effect {art} at {at}");
             return id;

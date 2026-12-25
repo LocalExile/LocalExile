@@ -259,14 +259,13 @@ public static partial class Game
         {
             if (art is null || !Active) return 0;
             uint id = Player.TakeObjectId();
-            var visual = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default);
             (brineVisuals ??= []).Add(id, visual);
             Player.TrackProjectileObject(id);
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale };
             Create(id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true, log: log);
             return id;

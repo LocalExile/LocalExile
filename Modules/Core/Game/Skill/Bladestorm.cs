@@ -151,11 +151,11 @@ public static partial class Game
             const string sandArt = "Metadata/Effects/Spells/blood_sand_storm/storm_SAND.ao";
             var effect = new EffectObject(origin.X, origin.Y, sand ? sandArt : BloodBladestormArt)
                 { Flags0 = EffectObject.FixedRotation, Scale = radius / (float)BladestormRadius };
+            unremoved[visual.Id] = visual;
             Player.TrackProjectileObject(visual.Id);
             Create(visual.Id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(visual.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (travelTime > 0)
