@@ -8,6 +8,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
   Targeted summons keep their aim.
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
+- Summon Skeletons of Mages minions fire visible projectiles.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
@@ -265,6 +266,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Not checked on the client: Vaal Summon Skeletons mages fire their projectiles on the server, and Dead Reckoning
+  mages share the same skills.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)

@@ -1480,7 +1480,15 @@ public static partial class Game
             return;
         }
         if (a.Projectile is not null)
-        { GolemLaunch(player, g, a, action.Aim, now, nova: a.Effect == 5026); return; }
+        {
+            // Skeleton Mages' bolts leave for where the victim stands at release, not where it stood at booking.
+            var aim = a.Effect is 886 or 893 or 899 && action.Victim is { } victim
+                && ReferenceEquals(victim, player.Area.Monsters.GetValueOrDefault(action.Target))
+                && ValidMinionCombatTarget(player, victim)
+                ? victim.Walk.Position(now) : action.Aim;
+            GolemLaunch(player, g, a, aim, now, nova: a.Effect == 5026);
+            return;
+        }
         if (a.Effect is 3347 or 10799 or 10800
             || g.Definition.Kind == "Spectre" && SkillCatalog.ActionTypeId(a.Effect) == "Upheaval"
                 && GolemStat(a.Stats, Stat.UpheavalNumberOfSpikes) > 0)
