@@ -22,6 +22,20 @@ public static partial class Game
     static bool AllyNonMeleeAttackExecutable(MonsterAttack attack) =>
         AllyAttackExecutable(attack) && (!MonsterAttackIsMelee(attack) || attack.AreaRadius > 0);
 
+    static bool EnemyCanReachAlly(SpawnedMonster enemy, SpawnedMonster target, bool lowLifeSuicide = false)
+    {
+        if (MonsterFlight.IsMeleeReachable(target)) return true;
+        if (enemy.Attack is { } current && MonsterAttackCanReach(target, current)) return true;
+        if (lowLifeSuicide || enemy.Kit.Count == 0 || enemy.ClientSwingAt is not null) return false;
+        for (int i = 0; i < enemy.Kit.Count; i++)
+        {
+            var entry = enemy.Kit[i];
+            if (!entry.ContinuationOnly && entry.TriggerThreshold == 0 && AllyNonMeleeAttackExecutable(entry.Attack))
+                return true;
+        }
+        return false;
+    }
+
     static double AllyOrderReadyAt(Player player, double now) =>
         player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
             ? Math.Min(now, frame.Start)
@@ -40,8 +54,9 @@ public static partial class Game
             && enemy.ClientSwingAt is null)
         {
             var usable = MonsterFlight.IsMeleeReachable(target) ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
+            double readyAt = AllyOrderReadyAt(player, now);
             if (MonsterAbilitySelection.Select(
-                new(player, id, enemy, now, distance, Usable: usable, CachedAreaLists: true)) is not { } chosen)
+                new(player, id, enemy, readyAt, distance, Usable: usable, CachedAreaLists: true)) is not { } chosen)
                 return false;
             attack = chosen;
             return true;
@@ -159,6 +174,7 @@ public static partial class Game
         double bestDist = 0;
         var summonDefs = player.Summons.Definitions;
         double aggroRange = enemy.AggroRange;
+        bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
         Scan(golems);
         Scan(reservations);
         Scan(summons);
@@ -170,7 +186,7 @@ public static partial class Game
             foreach (var g in source.Values)
             {
                 if (g.Monster.Dead || g.Monster.Life == 0
-                    || enemy.Attack is { } attack && !MonsterAttackCanReach(g.Monster, attack)) continue;
+                    || !EnemyCanReachAlly(enemy, g.Monster, lowLifeSuicide)) continue;
                 if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
                     && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
                 double dist = Dist(here, g.Monster.Walk.Position(now));
@@ -271,7 +287,7 @@ public static partial class Game
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
                 area: false, reflectedPhysical: false, sequence: sequence);
                 if (attack.Effect == MercenaryFireLightningStrike)

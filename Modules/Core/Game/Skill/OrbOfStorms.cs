@@ -30,17 +30,20 @@ public static partial class Game
     }
 
     /// <summary>A monster that fights one of the player's allies casts its orb there. False when the attack is no orb.</summary>
-    static bool ReleaseStormOrbAtAlly(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
-        (int X, int Y) at, double now)
+    static bool ReleaseStormOrbAtAlly(Player player, uint id, SpawnedMonster monster, SpawnedMonster target,
+        MonsterAttack attack, (int X, int Y) at, double now)
     {
         if (!MonsterStormOrb(attack.Effect)) return false;
         ProjectilesFor(player).ReleaseHostileStormOrb(id, monster, attack, at);
         // An order against an ally repeats the attack last chosen, and a new orb would take this one away.
         // Cooldown was consumed at swing start in GolemIncomingPresentation / CompanionIncomingPresentation.
         if (monster.Kit.Count > 0)
+        {
+            var usable = MonsterFlight.IsMeleeReachable(target) ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
             monster.Attack = MonsterAbilitySelection.Select(
-                new(player, id, monster, now, Dist(monster.Walk.Position(now), at),
-                    Usable: AllyAttackExecutable, CachedAreaLists: true));
+                new(player, id, monster, AllyOrderReadyAt(player, now), Dist(monster.Walk.Position(now), at),
+                    Usable: usable, CachedAreaLists: true));
+        }
         return true;
     }
 

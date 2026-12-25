@@ -308,7 +308,7 @@ public static partial class Game
         bool taunted = false;
         double distance = bestOtherDistance;
         AllyTarget? target = null;
-        if (current != null && CompanionAliveInArea(player, current) && MonsterAttackCanReach(current.Monster, attack)
+        if (current != null && CompanionAliveInArea(player, current) && EnemyCanReachAlly(enemy, current.Monster)
             && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
         {
             double d = Dist(here, current.Monster.Walk.Position(now));
@@ -439,7 +439,8 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
+                if (hit.Monster.ActionGeneration == hit.Generation
+                    && (!hit.Started || double.IsPositiveInfinity(hit.Monster.BusyUntil)))
                     hit.Monster.BusyUntil = now;
                 continue;
             }
@@ -455,7 +456,7 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
             {
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
