@@ -354,8 +354,8 @@ public static partial class Quests
         public override string ToString() => $"Act {Number} ({Table.Count} quests)";
     }
 
-    // The registered acts, by who gave them (a module's id); the joined quests and rules are rebuilt on each change and
-    // read without a lock.
+    // The registered acts, by who gave them (a module's id), changed and read under RegistryGate; the joined quests and
+    // rules are rebuilt on each change and read without a lock.
     static readonly Lock RegistryGate = new();
     static readonly Dictionary<string, IReadOnlyList<Act>> Registered = new(StringComparer.Ordinal);
     static volatile RuleSet _everything = RuleSet.Empty;
@@ -721,7 +721,10 @@ public static partial class Quests
         if (sources.Length == 0) return RuleSet.Empty;
         if (sources.Length == _sourceList.Length) return everything;
         string key = string.Join(',', sources);
-        return _bySources.GetOrAdd(key, _ => Build(sources));
+        if (_bySources.TryGetValue(key, out var cached)) return cached;
+        // A miss builds under the registry's gate: Build reads Registered, which Register and its disposal change, and the
+        // set goes into the cache of the registry it was built from.
+        lock (RegistryGate) return _bySources.GetOrAdd(key, _ => Build(sources));
     }
 
     // The registry's static queries: every registered table (Everything).
