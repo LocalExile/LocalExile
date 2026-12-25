@@ -1005,7 +1005,7 @@ public static partial class Game
     {
         if (Quests.IsInstanceFlag(flag))
             return flag == LabyrinthDay.PlazaDoorOpen ? player.LabyrinthEntry is not null
-                : player.Instance.HasState(flag) || Quests.IsMark(flag) && player.Instance.HasState(OwnInstanceFlag(player, flag));
+                : player.Instance.HasState(flag) || QuestsOf(player).IsMark(flag) && player.Instance.HasState(OwnInstanceFlag(player, flag));
         if (player.Character.HasQuestFlag(flag)) return true;
         if (GameEvents.HasAreaQuestFlag(player, flag)) return true;
         if (Quests.Rows([flag]) is not [int row]) return false;
