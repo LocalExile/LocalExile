@@ -328,6 +328,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Gateway generates them (`server_level_areas`); a live capture of each (2026-11-19, a one-room chart and a 3 × 3
   Voyage) matches the port in walk and projectile grids, cell heights and doodads
   (`levelgen walk`, `heights`, `doodads`).
+  Allflame start capsules search radial reachable offsets away from the Bathysphere; deck exit clears env under fade.
   An unattended tour of every WorldAreas row with a topology (2026-10-27, `scripts/re/levelgen/tourloop.py`, which
   restarts and logs in the client by itself) left 234 of the 1932 rows with no client-side level to match: 17 without a
   topology, 202 that need data from the server (Incursion temples, Delve cells and biomes, Heist contracts, Synthesis
@@ -531,4 +532,3 @@ Part of [Status](../Status.md); what to build next in this area is in
   seed does. Quest flags are derived from visited areas and waypoints, not from quests
   ([16](../docs/protocol/16-waypoints.md) "Open").
 - Allflame Capsule space is shared by a voyage party, and each deposit goes to its owner's surface collection.
-  Start capsules search radial reachable offsets away from the Bathysphere; deck exit clears env under fade.

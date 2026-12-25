@@ -930,7 +930,8 @@ public sealed class RitualEncounter
     static bool ExcludedVariety(string? id) =>
         string.IsNullOrEmpty(id)
         || HarbingerCatalog.IsManagedVariety(id)
-        || id.StartsWith("Metadata/Monsters/LeagueBetrayal/", StringComparison.Ordinal);
+        || id.StartsWith("Metadata/Monsters/LeagueBetrayal/", StringComparison.Ordinal)
+        || id.Equals("Metadata/Monsters/Totems/BetrayalHealingTotem", StringComparison.Ordinal);
 
     static bool ExcludedMonster(SpawnedMonster m) =>
         m.Variety is null

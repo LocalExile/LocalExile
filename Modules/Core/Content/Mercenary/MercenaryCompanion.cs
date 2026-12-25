@@ -2983,10 +2983,18 @@ public sealed partial class MercenaryModule
                 {
                     if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb))
                     {
-                        if (s.SourceEffect is 4616 or 4623 && CompanionMinimapIconIndex(orb.Variety) is int mi)
-                            player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId, (byte)mi), null,
-                                WorldId: orb.ObjectId));
-                        (removals ??= []).Add(orb.ObjectId);
+                        if (s.SourceEffect is 4616 or 4623)
+                        {
+                            if (CompanionMinimapIconIndex(orb.Variety) is int mi)
+                                player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId, (byte)mi), null,
+                                    WorldId: orb.ObjectId));
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(orb.ObjectId), null,
+                                WorldId: orb.ObjectId, RemovesObject: true));
+                        }
+                        else
+                        {
+                            (removals ??= []).Add(orb.ObjectId);
+                        }
                     }
                 }
                 continue;
@@ -8656,7 +8664,9 @@ public sealed partial class MercenaryModule
         sentinel.Life = 0;
         sentinel.ActionGeneration++;
         player.Area.Monsters.Remove(id);
+        player.Area.MonstersVersion++;
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        player.MinionOrigins.TryRemove(id, out _);
         player.Minions.Attacks.Remove(id);
         return true;
     }
