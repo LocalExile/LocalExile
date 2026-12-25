@@ -335,7 +335,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and can be re-entered; a Rogue's Marker portal closes once used.
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
   A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
-  Chests open in place and drop their loot at their model's drop_loot event.
+  Chests open in place and drop their loot at their model's drop_loot event, else like ordinary chests.
   Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples
   (not checked live).
   Rogues sit at their max job levels (3.27+); contracts grant no rogue job XP and send no 0x0277 line.

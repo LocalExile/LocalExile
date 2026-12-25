@@ -424,7 +424,8 @@ public static partial class Game
 
     // What the model wears: the equipped items, dressed in the worn cosmetics (CosmeticEffects). A skin replaces the item's
     // art in its entry's first reference and a weapon effect fills the second; attachments and character effects fill the
-    // model slots no item uses, which go out empty when nothing is worn there so taking one off clears it.
+    // model slots no item uses, which go out empty when nothing is worn there so taking one off clears it. An armour or
+    // jewellery skin shows with nothing equipped in its slot too; the hands and the quiver need their item.
     public static IReadOnlyList<VisibleItem> Looks(Player player, PlayerInventories items)
     {
         var looks = items.Equipped(LookOf).ToList();
@@ -476,7 +477,17 @@ public static partial class Game
             // the quiver on the back ("Changes the appearance of any equipped Quiver").
             if (weapon is { Class: "Bow" } && model is 0 or 1) model = model == 0 ? (byte)1 : (byte)7;
             int at = looks.FindIndex(l => l.Slot == model);
-            if (at < 0 || looks[at].VisualIdentity == 0) continue;   // nothing equipped there to dress
+            if (at < 0) continue;
+            if (looks[at].VisualIdentity == 0)
+            {
+                // Nothing equipped there: the skin is an entry of its own, as in the cosmetic-only slots. A weapon the
+                // character does not hold would change its stance and which skills the client allows.
+                if (slot.IsWeaponEffect || fx.Visual == 0) continue;
+                if (EmptySlotClass(model) is not int slotClass || !fx.Fits(slotClass)) continue;
+                looks[at] = new VisibleItem(model, fx.Visual)
+                    { SkinVisual = fx.Visual, SkinHash = worn.MtxTypeHash, SkinTier = tier };
+                continue;
+            }
             if (!classes.TryGetValue(model, out int itemClass) || !fx.Fits(itemClass)) continue;   // not an item it dresses
             if (slot.IsWeaponEffect && fx.WeaponEffect != 0)
                 looks[at] = looks[at] with { EffectVisual = fx.WeaponEffect, EffectHash = worn.MtxTypeHash, EffectTier = tier };
@@ -485,6 +496,20 @@ public static partial class Game
         }
         return [.. looks, .. cosmeticSlots.Values];
     }
+
+    // The ItemClasses row of what goes in a model slot whose skin shows without an item, or null for the hands and
+    // the quiver.
+    static int? EmptySlotClass(byte model) => model switch
+    {
+        2 => 24,        // Body Armour
+        4 => 25,        // Helmet
+        5 => 22,        // Gloves
+        6 => 23,        // Boots
+        8 or 9 => 5,    // Ring
+        10 => 21,       // Belt
+        11 => 4,        // Amulet
+        _ => null,
+    };
 
     // The stats worn cosmetics give the character (footprints, apparitions, …), summed per stat. A pet is the stat the client
     // spawns it from: pet_slot1 for the first Pet slot (MicrotransactionSlot 18), pet_slot2 for the second (19).
