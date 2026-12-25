@@ -450,7 +450,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Reservation Mastery's increased duration applies to non-curse aura skills.
   Mace Mastery's double damage chance applies to the default attack and area attack skills that take longer than
   1 second; Molten Strike's melee hit, totem, mirage warrior and projectile attacks do not roll it yet.
-  Mace Mastery crushes enemies on hit with maces and sceptres.
+  Mace Mastery crushes on hit with maces and sceptres, including attack totem, mirage, Tawhoa's and Devastation hits.
   Stun Mastery grants Adrenaline when you are stunned, for a time scaled by the stun duration.
   Stun Mastery stops hits against you from being critical strikes if you were stunned recently.
   Sword Mastery makes off hand accuracy equal to main hand accuracy while wielding a sword.

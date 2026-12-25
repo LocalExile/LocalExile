@@ -1506,11 +1506,15 @@ public static partial class Game
         var criticalRoll = sharedCritical ?? CaptureSkillCriticalRoll(player, totem.SkillId);
         var penetration = WithLowManaLightningPenetration(player, caster, skill.Stats,
             Penetration.Of(caster, Stats, attack, skill.Stats));
-        var weaponLocal = attack && !SkillsFor(player).RequiresShield(skill.Effect)
-            ? HandWeapon(player, AttackHand.Main).LocalSources : null;
+        var weapon = attack && !SkillsFor(player).RequiresShield(skill.Effect)
+            ? HandWeapon(player, AttackHand.Main) : null;
+        var weaponLocal = weapon?.LocalSources;
         var resistance = HitResistMods(caster, skill.Stats, weaponLocal);
         var blind = BlindHitInput.Capture(caster, skill.Stats, weaponLocal);
-        var ailmentSkillStats = attack ? WithWeaponAilmentStats(skill.Stats, weaponLocal) : skill.Stats;
+        // As the player's area hits: the weapon hand's debuffs need a weapon (not a shield attack or an unarmed hit).
+        var ailmentSkillStats = weapon?.ItemClass is not null
+            ? WithWeaponHandDebuffStats(skill.Stats, caster, weaponLocal, weaponClass: weapon.ItemClass) ?? skill.Stats
+            : WithWeaponAilmentStats(skill.Stats, weaponLocal);
         var hitRolls = HitRollsFor(caster).ForSkill(skill.Stats.GetValueOrDefault, spell: !attack,
             elementalSkill: IsElementalSkill(player, skill.Effect), area: SkillsFor(player).IsArea(skill.Effect))
             .ForWeapon(weaponLocal);
@@ -1562,7 +1566,8 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, attacker: caster) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster, playerId: 0,
+                weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));

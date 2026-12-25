@@ -1211,7 +1211,10 @@ public static partial class Game
                     ? SupportedAccuracy(player, skillId, AttackHand.Off) : null;
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var mainPen = splitDualStrike ? WithLowManaLightningPenetration(player, playerStats, skillStats, pen) : pen;
-                var ailmentStats = WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
+                var ailmentStats = shieldWeapon is null && weapon.ItemClass is not null
+                    ? WithWeaponHandDebuffStats(skillStats, playerStats, local, offHand: swingHand == AttackHand.Off,
+                        otherWeapon: off?.LocalSources, weaponClass: weapon.ItemClass) ?? skillStats
+                    : WithWeaponAilmentStats(skillStats, local, otherWeapon: off?.LocalSources);
                 var resMods = HitResistMods(playerStats, skillStats, local);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
                 bool meleeStrike = SkillsFor(player).IsMelee(gem.Effect);

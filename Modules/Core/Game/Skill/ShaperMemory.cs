@@ -150,7 +150,9 @@ public static partial class Game
                     AttackMorePct = Get(NonInstantAttackMore),
                 });
             var hit = Resolve(raw);
-            var ailmentStats = WithWeaponAilmentStats(own, weapon.LocalSources);
+            var ailmentStats = weapon.ItemClass is not null
+                ? WithWeaponHandDebuffStats(own, playerStats, weapon.LocalSources, weaponClass: weapon.ItemClass) ?? own
+                : WithWeaponAilmentStats(own, weapon.LocalSources);
             var blind = BlindHitInput.Capture(playerStats, own, weapon.LocalSources);
             var rolls = HitRollsFor(playerStats).ForSkill(own.GetValueOrDefault, spell: false).ForWeapon(weapon.LocalSources);
             var resistance = HitResistMods(playerStats, own, weapon.LocalSources);
@@ -195,7 +197,7 @@ public static partial class Game
                     if (Dist(at, aim) > radius) continue;
                     byte angle = HitAngle(at.X - aim.X, at.Y - aim.Y);
                     int blockedPct = -1;
-                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats))
+                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats, playerId: 0, weapon: weapon))
                     {
                         session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
                             flags: MonsterHitFlags(blocked: true, critical: false), kind: 3, angle: angle));
