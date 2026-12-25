@@ -126,7 +126,7 @@ internal static class DeepwaterAltars
         // The latest connection that had them, for the unload.
         public volatile WeakReference<Player>? Wearer;
         public bool In(InstanceState at) => _instance.TryGetTarget(out var mine) && mine == at;
-        public bool Any => Level.Any(level => level != 0);
+        public bool Any => Level.AsSpan().ContainsAnyExcept((byte)0);
     }
 
     // The module has unloaded: no Blessing is given and no icon added any more.
@@ -245,10 +245,11 @@ internal static class DeepwaterAltars
 
     /// <summary>The held Blessings' icons, as buffs of the area's <see cref="AreaBuffs"/>: every client there gets them,
     /// a later joiner too. Stated every tick as well, since a reload, a death or a failed area change drops a player's
-    /// buffs from the component.</summary>
+    /// buffs from the component. A player holding none costs a lookup: what removes an icon calls <see cref="Present"/>
+    /// itself.</summary>
     public static void State(Player player)
     {
-        if (Ended || player.Closed || player.LeavingArea || Of(player) is not { } held) return;
+        if (Ended || player.Closed || player.LeavingArea || Of(player) is not { Any: true } held) return;
         if (held.Wearer is not { } wearer || !wearer.TryGetTarget(out var last) || last != player)
             held.Wearer = new(player);
         Present(player, held.Level);
@@ -289,7 +290,6 @@ internal static class DeepwaterAltars
         InvalidatePlayerStatSources(player);
     }
 
-
     /// <summary>GameEvents.BuffCancel: a right-click on a Blessing's icon ends that one.</summary>
     public static async Task<bool> Cancel(IModuleContext module, Player player, ushort buff)
     {
@@ -302,7 +302,8 @@ internal static class DeepwaterAltars
                 || (offering.Plain.Row != row && offering.Buffed.Row != row)) continue;
             lock (Writes) held.Level[i] = 0;
             Changed(player);
-            State(player);
+            // Not State: after the last one the player holds none.
+            Present(player, held.Level);
             module.Log($"{CharacterName(player)}: {Offerings[i].Buff} cancelled");
             try { await DeepwaterBuffs.SendStats(player, "cancelled"); }
             catch (Exception e)
