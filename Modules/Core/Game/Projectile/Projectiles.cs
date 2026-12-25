@@ -201,8 +201,8 @@ public static partial class Game
             public long GlideEnds;
             // A flight that has ended but whose object flies on: its pending move is still written.
             public bool FliesOn;
-            // The simulation builds a flight's moves while the output task writes them: what a move's creation, sending
-            // and removal share between the two is read and written under this. Never held across an await.
+            // The simulation builds a flight's moves while the output task writes them: the two meet under this for a move's
+            // creation, sending and removal. Some reads on the simulation side are unlocked. Never held across an await.
             public readonly Lock MoveGate = new();
             // An ended flight whose stop keeps the object (an impact clip, a stuck arrow) is still created when its
             // creation snapshot runs late: the shot then appears at its impact rather than not at all.
