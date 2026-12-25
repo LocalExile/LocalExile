@@ -739,7 +739,6 @@ public static partial class Quests
     public static IReadOnlyList<NearExitRule> NearExits(string areaId) => Everything.NearExits(areaId);
     public static IReadOnlyList<string> OnEntered(string areaId) => Everything.OnEntered(areaId);
     public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) => Everything.MarkedWhenSet(areaId, setFlags);
-    public static bool IsMark(string flag) => Everything.IsMark(flag);
     public static IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) => Everything.OnUsed(areaId, objectType, has);
     public static IReadOnlyList<string> UseMissing(string areaId, string objectType, Func<string, bool> has) => Everything.UseMissing(areaId, objectType, has);
     public static IReadOnlyList<NearSpawnRule> NearSpawns(string areaId) => Everything.NearSpawns(areaId);
