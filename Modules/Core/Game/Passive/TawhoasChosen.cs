@@ -531,6 +531,8 @@ public static partial class Game
             bool directContact = false;
             bool frostBlades = IsFrostBlades(gem.Effect);
             ProjectileStrikeContact? frostContact = null;
+            bool moltenStrike = GatewayProjectileSkillProfiles.IsMoltenStrike(effect);
+            List<ProjectileVector> moltenContacts = [];
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
@@ -738,6 +740,9 @@ public static partial class Game
                         wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                    // An area sweep hits neighbours too; only the struck target launches balls then, as for the player.
+                    if (moltenStrike && direct && (!isArea || id == chieftain.TargetId) && !m.Invulnerable)
+                        moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
                     if (!direct || !elementalHit || m.Invulnerable) continue;
                     int burstRadius = elementalRadiusBonus
@@ -765,6 +770,7 @@ public static partial class Game
             }
 
             if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
+                && (!moltenStrike || moltenContacts.Count > 0)
                 && (wildStrikeFollowup is null || wildStrikeContact is not null))
             {
                 var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, from: origin,
@@ -798,6 +804,11 @@ public static partial class Game
                 if (wildStrikeElement is { } wildElement && wildStrikeFollowup is { } wildSource
                     && wildStrikeContact is { Excluded: { } wildPrimary } strike)
                     ReleaseWildStrikeFollowup(player, session, volley, mirageShot, wildSource, playerStats, origin, wildPrimary, strike.At, wildElement);
+                else if (moltenStrike)
+                    EmitMoltenStrikeBallsLocked(player, session, skillId, gem, origin, aim, criticalRoll,
+                        sequence: 0xffff, repeatsLeft: 0, releaseDelay: 0, repeatMore: 1, moltenContacts,
+                        AreaRng(player), fifthAttack: false, cryExerted: false, otherWarcryExertions: 0,
+                        rallyingDamage: null, ancestralExerted: false, prepared: volley);
                 else
                     session.ReleaseNow(volley);
             }
