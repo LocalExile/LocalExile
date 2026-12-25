@@ -219,6 +219,7 @@ public sealed partial class DeepwaterModule
         await DeepwaterExtraction.SyncFlags(player, run);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
+        bool syncedEnv = false;
         if (run.Phase != DeepwaterRun.RunPhase.Ended)
         {
             ushort activeEnv = run.CollapseState > 0
@@ -232,22 +233,22 @@ public sealed partial class DeepwaterModule
         {
             bool extracting;
             lock (run.Gate)
-                extracting = (run.Extracting || run.ExtractionRiders.Count > 0) && Volatile.Read(ref run.EnvClearedAtMs) == 0;
+                extracting = (run.Extracting || run.ExtractionRiders.Count > 0) && !Volatile.Read(ref run.EnvCleared);
             if (!extracting)
             {
                 try
                 {
                     await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -1e-7f,
                         "0x00df clear stale Deepwater environment on entry");
-                    long clearedAt = Volatile.Read(ref run.EnvClearedAtMs);
-                    if (clearedAt != 0 && Environment.TickCount64 - clearedAt < 10_000)
-                        await modPlayer.Send(DeepwaterExtraction.BuildDeepwaterEnvClearPacket(),
-                            "0x00df clear raced Deepwater environment on entry");
+                    await AreaEnvironments.SyncWithFadeOut(player, DeepwaterExtraction.DeepwaterEnvFallbackRows, -1e-7f,
+                        "0x00df sync Deepwater environment on entry");
+                    syncedEnv = true;
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             }
         }
-        await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
+        if (!syncedEnv)
+            await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
         if (firstOwnerEntry) Greet(player, run);
         if (run.Phase == DeepwaterRun.RunPhase.Ended && (ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub)
             || run.Board.OnDeck(player.Walk.Position(AreaTime(player)))))

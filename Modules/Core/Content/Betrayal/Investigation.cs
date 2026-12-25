@@ -319,7 +319,7 @@ internal static class Investigation
                     if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token))
                     {
                         committed = true;
-                        RegisterJunSafe(player, instance, area, offFrame);
+                        RegisterJunSafe(player, instance, area);
                     }
                 }
                 else if (missingOrDead)
@@ -329,7 +329,7 @@ internal static class Investigation
                 else if (offFrame)
                 {
                     if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token))
-                        RegisterJunSafe(player, instance, area, offFrame: true);
+                        RegisterJunSafe(player, instance, area);
                 }
                 else if (!area.Monsters.TryGetValue(relocateId, out var stillAlive)
                     || stillAlive.Dead || stillAlive.Variety?.Id != actor)
@@ -338,7 +338,7 @@ internal static class Investigation
                 }
                 else if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token))
                 {
-                    RegisterJunSafe(player, instance, area, offFrame: false);
+                    RegisterJunSafe(player, instance, area);
                 }
             }
             return committed;
@@ -396,13 +396,13 @@ internal static class Investigation
                     if (offFrame)
                     {
                         if (state.TryUpdate(JunKey, replaceId.ToString(CultureInfo.InvariantCulture), token))
-                            RegisterJunSafe(player, instance, area, offFrame: true);
+                            RegisterJunSafe(player, instance, area);
                     }
                     else if (area.Monsters.TryGetValue(replaceId, out var stillOld)
                         && !stillOld.Dead && stillOld.Variety?.Id == actor)
                     {
                         if (state.TryUpdate(JunKey, replaceId.ToString(CultureInfo.InvariantCulture), token))
-                            RegisterJunSafe(player, instance, area, offFrame: false);
+                            RegisterJunSafe(player, instance, area);
                     }
                     else
                     {
@@ -417,7 +417,7 @@ internal static class Investigation
             else if (state.TryUpdate(JunKey, id.ToString(CultureInfo.InvariantCulture), token))
             {
                 spawned = true;
-                RegisterJunSafe(player, instance, area, offFrame);
+                RegisterJunSafe(player, instance, area);
             }
             else
             {
@@ -436,14 +436,23 @@ internal static class Investigation
                     var liveCarrier = LiveAreaPlayer(player, instance)
                         ?? instance.World.Frames.Players().FirstOrDefault(p =>
                             !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+                    bool deferred = false;
                     if (area.Driven && !area.Owned)
-                        area.Defer(RemoveOrphan);
+                    {
+                        deferred = true;
+                        area.Defer(world =>
+                        {
+                            RemoveOrphan(world);
+                            world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id),
+                                $"0x02bd remove orphaned Jun 0x{id:x}");
+                        });
+                    }
                     else if (liveCarrier is not null)
                         using (ProjectileMutation(liveCarrier)) RemoveOrphan(liveCarrier.Area);
                     else
                         RemoveOrphan(area);
                     instance.World.MonsterOrigins.TryRemove(id, out _);
-                    if (liveCarrier is not null && (!area.Driven || area.Owned))
+                    if (!deferred && liveCarrier is not null)
                     {
                         try { await SendWorldRemoval(liveCarrier, id, $"0x02bd remove orphaned Jun 0x{id:x}"); }
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
@@ -458,9 +467,9 @@ internal static class Investigation
         return spawned;
     }
 
-    static void RegisterJunSafe(Player player, InstanceState instance, GameArea area, bool offFrame)
+    static void RegisterJunSafe(Player player, InstanceState instance, GameArea area)
     {
-        if (offFrame)
+        if (area.Driven && !area.Owned)
         {
             area.Defer(_ =>
             {

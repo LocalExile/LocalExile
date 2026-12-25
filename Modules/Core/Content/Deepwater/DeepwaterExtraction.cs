@@ -902,8 +902,15 @@ internal static class DeepwaterExtraction
             {
                 member.Area.SetStatBuff(new EntityId(member.Id), ExtractionProtectionOwner, ExtractionProtectionStats);
                 if (!member.Closed && !member.LeavingArea)
-                    await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Bathysphere hatch close");
-                await PlayHatch(member, device, open: false);
+                {
+                    try
+                    {
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Bathysphere hatch close");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                }
+                try { await PlayHatch(member, device, open: false); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             }
             await CommitMembersAndEnd(module, run, committed, success);
             var rider = player;
@@ -1011,18 +1018,30 @@ internal static class DeepwaterExtraction
     {
         await Leftovers(module, member);
         await DeepwaterDredge.Clear(module, member);
-        await SetQuestFlags(member,
-            [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
-                .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
+        try
+        {
+            await SetQuestFlags(member,
+                [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
+                    .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
     }
 
     static async Task CommitMembersAndEnd(IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
     {
-        await DeepwaterLanterns.ClearTransfer(run, members);
+        try { await DeepwaterLanterns.ClearTransfer(run, members); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         foreach (var member in members)
-            await CommitMember(module, member);
+        {
+            try { await CommitMember(module, member); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        }
         // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns Valerie and props in the new quest stage.
-        if (run.OnEnd is { } ended) await ended(members, success);
+        if (run.OnEnd is { } ended)
+        {
+            try { await ended(members, success); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        }
     }
 
     /// <summary>The ride up: everyone in the run goes to the deck's <c>default</c> point with the run's flags off and 3625
@@ -1290,14 +1309,21 @@ internal static class DeepwaterExtraction
             if (placed is null) continue;
             moved.Add(it.Id);
             if (player.Closed || player.LeavingArea) continue;
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), [it.Id], []),
-                $"0x00bf inventory 113: remove item {it.Id} (ride up)");
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
-                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: add item {placed.Id} from the capsule (ride up)");
+            try
+            {
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), [it.Id], []),
+                    $"0x00bf inventory 113: remove item {it.Id} (ride up)");
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: add item {placed.Id} from the capsule (ride up)");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
         DeepwaterDredge.Untrack(player, moved);
         if (collected > 0)
-            await SetQuestFlags(player, [DeepwaterConstants.StoredItems]);
+        {
+            try { await SetQuestFlags(player, [DeepwaterConstants.StoredItems]); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        }
         module.Log($"{CharacterName(player)}: ride up with {left.Count} items in the capsule: {collected} to the collection, {carried} to the inventory (G)");
     }
 
@@ -1378,7 +1404,7 @@ internal static class DeepwaterExtraction
         return members;
     }
 
-    static readonly ushort[] DeepwaterEnvFallbackRows =
+    internal static readonly ushort[] DeepwaterEnvFallbackRows =
     [
         DeepwaterConstants.EnvChartEncounter,
         DeepwaterConstants.EnvVoyageEncounter,
@@ -1387,22 +1413,15 @@ internal static class DeepwaterExtraction
         DeepwaterConstants.EnvVoyageEscape,
     ];
 
-    internal static byte[] BuildDeepwaterEnvClearPacket() =>
-        InstanceEnvironments.Data([.. DeepwaterEnvFallbackRows.Select(r => (r, (double)-1e-7f))]);
-
     internal static async Task ClearDeepwaterEnvironment(Player target, DeepwaterRun run, string log)
     {
+        Volatile.Write(ref run.EnvCleared, true);
         try
         {
             await AreaEnvironments.Clear(target, DeepwaterConstants.EnvKey, -1e-7f, log,
                 fallbackRows: DeepwaterEnvFallbackRows);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
-        finally
-        {
-            long clearedAt = Environment.TickCount64;
-            Volatile.Write(ref run.EnvClearedAtMs, clearedAt == 0 ? 1 : clearedAt);
-        }
     }
 
     // ---- the haul ----

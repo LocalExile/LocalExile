@@ -64,8 +64,17 @@ internal static class DeepwaterDredge
         }
         if (!live) return;
         foreach (var (row, list) in changed)
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [.. list.Select(i => i.Id)], list),
-                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} items no longer Dredge (header flags 0x{DredgeFlags:x4})");
+        {
+            try
+            {
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [.. list.Select(i => i.Id)], list),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} items no longer Dredge (header flags 0x{DredgeFlags:x4})");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+            {
+                break;
+            }
+        }
     }
 
     /// <summary>A Bathysphere end: what the player carries is theirs, and unmarked.</summary>

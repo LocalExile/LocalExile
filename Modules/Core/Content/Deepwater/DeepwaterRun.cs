@@ -191,8 +191,8 @@ internal sealed class DeepwaterRun
     public readonly List<Player> ExtractionRiders = [];
     /// <summary>True while an extraction ride (Bathysphere or backup capsule) is in progress before the deck return clears the environment.</summary>
     public bool Extracting;
-    /// <summary>TickCount64 timestamp when the Deepwater encounter environment was cleared (0 while still active).</summary>
-    public long EnvClearedAtMs;
+    /// <summary>True once the Deepwater encounter environment has been cleared for this ended run.</summary>
+    public bool EnvCleared;
     public readonly object Gate = new();
     public readonly HashSet<uint> DeathsHandled = [];
 
