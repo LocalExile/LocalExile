@@ -682,7 +682,9 @@ static class AtlasBosses
         return own;
     }
 
-    /// <summary>The Maven's and the Nucleus' resolved skill damage at level 84 (poedb). Cast-only rows return Empty:/n    /// the controller lands their hits on its own clock (NoContact casts), so a contact never deals a stray or double hit.</summary>
+    /// <summary>The Maven's and the Nucleus' resolved skill damage at level 84 (poedb). Cast-only rows return Empty:
+    /// the controller lands their hits on its own clock (NoContact casts), so a contact never deals a stray or
+    /// double hit.</summary>
     internal static DamagePacket MavenBaseDamage(int effect) => effect switch
     {
         MavenProjectileEffect => DamagePacket.Of(DamageType.Lightning, new DamageRange(1938, 5815)),
@@ -1122,7 +1124,8 @@ static class AtlasBosses
         state.InescapableDoomStacks = 0;
         if (player.Closed) return;
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
-            MavenPunishmentRow, MavenCutterBeamRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
+            MavenPunishmentRow, MavenCutterBeamRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow,
+            EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
             player.Area.Buffs.ClearRow(player.Id, row);
     }

@@ -24,6 +24,8 @@ public static class MavenWitnessing
     public const string CrescentSplinterId = "Metadata/Items/MapFragments/CurrencyMavenKeyFragment";
     public const string MavenWritId = "Metadata/Items/MapFragments/CurrencyMavenKey";
     public const string MavenBossVariety = "Metadata/Monsters/MavenBoss/TheMaven";
+    public const string MavenEnragedVariety = "Metadata/Monsters/MavenBoss/TheMavenEnraged_";
+    public const string MavenEnragedGauntletVariety = "Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet";
     public const string MavenBrainBossVariety = "Metadata/Monsters/MavenBoss/MavenBrainBoss";
 
     /// <summary>S→C 0x007b screen kind for <c>MavenInvitationMapDeviceScreen</c> (<c>0x140dcbb20</c>).</summary>
@@ -1265,8 +1267,9 @@ public static class MavenWitnessing
             // Ring/platform control (Ruleset 112: 0x001e named events and 0x02c9 sub-ids 1/2) belongs to the fight
             // controller now: it opens the two outer platforms for each Brain Blast and closes them after. The boss
             // deaths no longer send ring packets here (the old sends fired on the wrong entity deaths).
-            // The Ceremonial Voidstone is awarded on the Maven's own final death, not on the Nucleus' earlier one.
-            if (monster.VarietyId == MavenBossVariety)
+            // The Ceremonial Voidstone is awarded on the Maven's own final death, not on the Nucleus' earlier one;
+            // the Uber variants count as the same final kill.
+            if (monster.VarietyId is MavenBossVariety or MavenEnragedVariety or MavenEnragedGauntletVariety)
             {
                 foreach (var peer in InstancePeers(player))
                 {

@@ -196,21 +196,21 @@ static partial class MavenEncounter
             s.MavenBar = Math.Clamp(p.MavenBar, 0, 3);
             s.NucleusBar = Math.Clamp(p.NucleusBar, 0, 2);
             s.BlastRunning = p.BlastRunning;
-            s.BlastStart = p.BlastStart;
-            s.BlastAt = p.BlastAt;
+            s.BlastStart = Finite(p.BlastStart);
+            s.BlastAt = Finite(p.BlastAt);
             s.BlastHit = p.BlastHit;
             s.NucleusActive = p.NucleusActive;
             s.NucleusDone = p.NucleusDone;
             s.Final = p.Final;
             s.FinalBeamsOn = p.FinalBeamsOn;
-            s.FinalBeamsStart = p.FinalBeamsStart;
+            s.FinalBeamsStart = Finite(p.FinalBeamsStart);
             s.Uber = p.Uber;
             s.UberClassified = p.UberClassified;
             s.PlatformsKnown = p.PlatformsKnown;
             s.PlatformA = (p.Ax, p.Ay);
             s.PlatformB = (p.Bx, p.By);
-            s.RingSpinStart = p.RingSpinStart;
-            s.RingBaseAngle = p.RingBaseAngle;
+            s.RingSpinStart = Finite(p.RingSpinStart);
+            s.RingBaseAngle = Finite(p.RingBaseAngle);
             s.RingFrozen = p.RingFrozen;
             // A channel that was mid-flight when the module reloaded lost its dome art: restart its clock so the
             // next tick rebuilds the dome and the full 4 s warning before any damage can land.
@@ -223,16 +223,19 @@ static partial class MavenEncounter
             if (p.Adds is { Length: > 0 }) s.Adds.AddRange(p.Adds);
             if (p.Wells is { Length: > 0 })
                 foreach (var w in p.Wells)
-                    s.Wells.Add(new Well { X = w.X, Y = w.Y, Radius = w.Radius, Until = w.Until, FxId = 0 });
-            s.NucleusAttackAt = p.NucleusAttackAt;
+                    s.Wells.Add(new Well
+                    {
+                        X = w.X, Y = w.Y, Radius = Math.Clamp(w.Radius, 1, 200), Until = Finite(w.Until), FxId = 0,
+                    });
+            s.NucleusAttackAt = Finite(p.NucleusAttackAt);
             // The orbs are monsters that outlive a module reload or save: adopt them by id (TickOrbs drops any whose
             // entity is gone).
             foreach (var o in p.Orbs ?? [])
                 s.Orbs[o.Id] = new OrbState
                 {
-                    Id = o.Id, Phase = (OrbPhase)Math.Clamp(o.Phase, 0, 1), DetonateAt = o.DetonateAt,
-                    BlastAt = (o.X, o.Y), Angle = o.Angle, OuterTrack = o.OuterTrack,
-                    Lightning = o.Lightning, ChaseStarted = o.ChaseStarted,
+                    Id = o.Id, Phase = (OrbPhase)Math.Clamp(o.Phase, 0, 1), DetonateAt = Finite(o.DetonateAt),
+                    BlastAt = (o.X, o.Y), Angle = Finite(o.Angle), OuterTrack = o.OuterTrack,
+                    Lightning = o.Lightning, ChaseStarted = Finite(o.ChaseStarted),
                 };
         }
         catch (JsonException) { }
@@ -355,6 +358,13 @@ static partial class MavenEncounter
     }
 
     internal static int NucleusBarPercent(int bar) => bar switch { 0 => 100, 1 => 66, _ => 33 };
+
+    /// <summary>A restored persisted double: non-finite values would stall deadlines forever, so fall back to 0.
+    /// </summary>
+    internal static double Finite(double value) => double.IsFinite(value) ? value : 0;
+
+    /// <summary>Safety cap on live Gravity Wells; past it the oldest well (and its art) is evicted.</summary>
+    internal const int WellMaxCount = 24;
 
     internal static double Dist((int X, int Y) a, (int X, int Y) b) =>
         Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
@@ -872,6 +882,14 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
             }
         }
 
+        // Cap the wells (Final/Uber wells never expire on their own): evict the oldest well and its effect.
+        while (s.Wells.Count > MavenEncounter.WellMaxCount)
+        {
+            var oldest = s.Wells[0];
+            await RemoveEffect(oldest.FxId);
+            s.Wells.RemoveAt(0);
+            MavenEncounter.Save(player);
+        }
         // Gravity Wells belong to this controller for both damage and art. A well scheduled by the Nucleus arrives
         // with FxId == 0 (and a restored well after a reload too): create its effect here, with a lifetime that
         // outlives the fight so the visual never expires while the damage stays (AtlasBossFight.Expire owns the
@@ -1605,7 +1623,18 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
     async Task FinishMemory(Player player, double now, (int X, int Y) centre, bool succeeded)
     {
         if (mem == Memory.Failing) return; // failure already resolving
-        mem = succeeded ? Memory.None : Memory.Failing;
+        // Set the whole failure state (mode + clock + centre) before the first await: a re-entrant TickMemory
+        // during the teardown below must never see Failing with memFailAt 0/stale and fire the blast early.
+        if (succeeded)
+        {
+            mem = Memory.None;
+        }
+        else
+        {
+            mem = Memory.Failing;
+            memFailAt = now + 4.0;
+            memFailCentre = centre;
+        }
         await RemoveEffect(memRingFx);
         memRingFx = 0;
         foreach (var fx in memSectorFx.Values) await RemoveEffect(fx);
@@ -1632,8 +1661,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         // its own, so play `once` (1-based index 1) explicitly and land damage exactly at that 4.0 s impact.
         // The impact itself resolves from TickMemory on the encounter clock, so losing the runner (disconnect,
         // transfer, pause) during the wait cannot skip the immunity removal, blast or beam restart.
-        memFailAt = now + 4.0;
-        memFailCentre = centre;
         await TrySend(() => PlayMavenClip(21), "memory fail clip"); // memory_finish_01
         await TrySend(() => Announce("Memory Game failed!"), "memory fail announce");
         busyUntil = now + 4.6;
@@ -1725,7 +1752,10 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
             s.BlastAt = 0;
             s.BlastHit = false;
             MavenEncounter.Save(player);
-            string line = s.MavenBar switch { 0 => "Pain will be returned tenfold.", 1 => "Time contorts.", _ => "Reality bends." };
+            string line = s.MavenBar switch
+            {
+                0 => "Pain will be returned tenfold.", 1 => "Time contorts.", _ => "Reality bends.",
+            };
             // Delivery is isolated from the transition: a failed send must not throw out of Intermission and
             // leave BlastRunning set with no channel. The next ticks retry the halt/open pieces from Ticks.
             await TrySend(() => Announce(line), "blast announce");
@@ -1755,7 +1785,8 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         FindBrain(player, out var brain);
         if (brain is null)
         {
-            brain = await EnsureNucleus(player, s, centre, MavenEncounter.NucleusBarPercent(s.NucleusBar), retireDead: false);
+            brain = await EnsureNucleus(player, s, centre, MavenEncounter.NucleusBarPercent(s.NucleusBar),
+                retireDead: false);
             if (brain is null) return;
         }
         bool brainDead = brain.Dead || brain.Life == 0;
@@ -1812,7 +1843,7 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         MavenEncounter.Save(player);
         if (!s.Uber && !UberEncounter)
         {
-            foreach (var well in s.Wells) await RemoveEffect(well.FxId);
+            foreach (var well in s.Wells.ToArray()) await RemoveEffect(well.FxId);
             s.Wells.Clear();
             s.PendingWells.Clear();
             wellExposure.Clear();
@@ -1854,7 +1885,8 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
 
     /// <summary>Returns a live Nucleus, recreating it at the arena centre when its roster entry or body is gone
     /// (a missing entry must never be read as a death). The new body takes the life the bar starts at.</summary>
-    async Task<SpawnedMonster?> EnsureNucleus(Player player, MavenEncounter.Sync s, (int X, int Y) centre, int lifePercent, bool retireDead)
+    async Task<SpawnedMonster?> EnsureNucleus(Player player, MavenEncounter.Sync s, (int X, int Y) centre,
+        int lifePercent, bool retireDead)
     {
         uint existingId = FindBrain(player, out var existing);
         if (existingId != 0 && existing is not null)
@@ -1865,7 +1897,8 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         }
         var gauntlet = s.Uber ? Monsters.Find(AtlasBosses.MavenBrainGauntlet) : null;
         var variety = gauntlet is { Supported: true } ? gauntlet : Monsters.Find(AtlasBosses.MavenBrain);
-        if (variety is not { Supported: true } || variety.Id is not (AtlasBosses.MavenBrain or AtlasBosses.MavenBrainGauntlet)) return null;
+        if (variety is not { Supported: true }
+            || variety.Id is not (AtlasBosses.MavenBrain or AtlasBosses.MavenBrainGauntlet)) return null;
         uint nid = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Unique, centre.X, centre.Y, log: true,
             alone: false, unrisen: false, owned: (_, m) =>
             {
@@ -1876,9 +1909,10 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         if (nid == 0 || !player.Area.Monsters.TryGetValue(nid, out var spawned)) return null;
         uint life = (uint)Math.Max(1, (ulong)spawned.MaxLife * (uint)Math.Clamp(lifePercent, 1, 100) / 100);
         spawned.Life = life;
-        await TrySend(() => SendWorldRecord(player, nid, InstanceProtocol.LifeUpdate(nid, spawned.Life), "[MavenBrain] recovered nucleus"),
-            "recovered nucleus life");
-        Console.WriteLine($"[MavenBrain] 0x{nid:x} missing nucleus recreated at ({centre.X},{centre.Y}) bar={s.NucleusBar} life={spawned.Life}/{spawned.MaxLife}");
+        await TrySend(() => SendWorldRecord(player, nid, InstanceProtocol.LifeUpdate(nid, spawned.Life),
+            "[MavenBrain] recovered nucleus"), "recovered nucleus life");
+        Console.WriteLine($"[MavenBrain] 0x{nid:x} missing nucleus recreated at ({centre.X},{centre.Y})"
+            + $" bar={s.NucleusBar} life={spawned.Life}/{spawned.MaxLife}");
         return spawned;
     }
 
@@ -1954,7 +1988,8 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
         // The arena spawns the Nucleus behind EntranceGrace while Maven's own bars are being fought. This Brain Blast
         // is the hand-off: from here the Nucleus must be a real target. Without clearing grace, Invulnerable stays
         // true even after MavenBrainFight clears DamageImmune, so both player hits and /kill do zero damage.
-        var nucleus = await EnsureNucleus(player, s, centre, MavenEncounter.NucleusBarPercent(s.NucleusBar), retireDead: true);
+        var nucleus = await EnsureNucleus(player, s, centre, MavenEncounter.NucleusBarPercent(s.NucleusBar),
+            retireDead: true);
         if (nucleus is not null)
         {
             uint brainId = FindBrain(player, out _);
@@ -2012,7 +2047,7 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
             s.FinalBeamsOn = false;
             await MavenEncounter.ClearOrbs(player, s);
             if (s.Adds.Count > 0) { await CampaignBossHelpers.RetireMonsters(player, s.Adds.ToArray()); s.Adds.Clear(); }
-            foreach (var well in s.Wells) await RemoveEffect(well.FxId);
+            foreach (var well in s.Wells.ToArray()) await RemoveEffect(well.FxId);
             s.Wells.Clear();
             s.PendingWells.Clear();
         }
@@ -2046,8 +2081,11 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
     protected override async Task OnIntermissionAborted(Player player)
     {
         mem = Memory.None;
+        memFailAt = 0;
         showIndex = 0;
         memProgress.Clear(); memLastSector.Clear(); memLastStepAt.Clear();
+        memSolved.Clear(); memDetonated.Clear();
+        await RemoveEffect(memRingFx); memRingFx = 0;
         await RemoveEffect(memCircleFx); memCircleFx = 0;
         foreach (var fx in memSectorFx.Values) await RemoveEffect(fx);
         memSectorFx.Clear();
@@ -2188,7 +2226,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
         var s = Sync(player);
         var centre = Stage(player);
         if (s.Adds.Count > 0
-            && s.Adds.RemoveAll(id => !player.Area.Monsters.TryGetValue(id, out var add) || add.Dead || add.Life == 0) > 0)
+            && s.Adds.RemoveAll(id => !player.Area.Monsters.TryGetValue(id, out var add)
+                || add.Dead || add.Life == 0) > 0)
             MavenEncounter.Save(player);
         // A Brain Blast preempts every Nucleus cast in flight: in particular the Ion Cannon charge (which would
         // otherwise still burst at its own 6 s deadline after the blast) and the thin beams' rotation source.
@@ -2426,7 +2465,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             s.PendingWells.Remove((x, y, at));
             s.Wells.Add(new MavenEncounter.Well
             {
-                X = x, Y = y, Radius = MavenEncounter.GravityWellRadius, Until = now + MavenEncounter.GravityWellLifetimeSeconds, FxId = 0,
+                X = x, Y = y, Radius = MavenEncounter.GravityWellRadius,
+                Until = now + MavenEncounter.GravityWellLifetimeSeconds, FxId = 0,
             });
             MavenEncounter.Save(player);
         }
@@ -2671,8 +2711,10 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
     async Task TickIonCannon(Player player, double now)
     {
-        if (!ionActive) return;
-        if (!ionBeamAlive && now >= ionBeamFxAt)
+        // Cleanup stays independent of hit admission: ionActive turns false at the hit, but the beam art still
+        // lives until ionBeamUntil, so the method must keep ticking while either flag is set.
+        if (!ionActive && !ionBeamAlive) return;
+        if (ionActive && !ionBeamAlive && now >= ionBeamFxAt)
         {
             ionBeamAlive = true;
             // One full-width central beam plus two narrower parallels at ±2.5 cells: same rotation, perpendicular
@@ -2687,7 +2729,7 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
             foreach (var beam in ionBeams) await RemoveEffect(beam);
             ionBeams.Clear();
         }
-        if (now < ionHitAt) return;
+        if (!ionActive || now < ionHitAt) return;
         ionActive = false;
         var higher = sync?.Uber == true || boss.Level >= 85;
         var attack = new MonsterAttack(AtlasBosses.Skill(Variety, AtlasBosses.BrainIonCannonEffect), 1.0, 45, IonDamage(higher))
@@ -2837,8 +2879,11 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
         List<uint>? gone = null;
         var foes = Watchers();
-        foreach (var (oid, orbState) in s.Orbs)
+        // Snapshot across the awaits below: ClearOrbs or a re-entrant tick can mutate s.Orbs while a send is
+        // awaited. Membership is re-checked before every mutation so a cleared/finished orb is left alone.
+        foreach (var (oid, orbState) in s.Orbs.ToArray())
         {
+            if (!s.Orbs.TryGetValue(oid, out var liveOrb) || !ReferenceEquals(liveOrb, orbState)) continue;
             if (!player.Area.Monsters.TryGetValue(oid, out var orb) || orb.Dead || orb.Life == 0)
             {
                 (gone ??= []).Add(oid);
@@ -2881,7 +2926,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                     Art + (orbState.Lightning ? "projectiles/enraged_volatile_explode.ao" : "projectiles/volatile_explode.ao"),
                     1.2, 1.4f);
                 await CampaignBossHelpers.RetireMonsters(player, [oid]);
-                (gone ??= []).Add(oid);
+                if (s.Orbs.TryGetValue(oid, out var still) && ReferenceEquals(still, orbState))
+                    (gone ??= []).Add(oid);
                 if (MavenDebug.Read().Trace)
                     Console.WriteLine($"[MavenOrb] detonated 0x{oid:x} at {orbState.BlastAt} lightning={orbState.Lightning}");
                 continue;
@@ -2934,6 +2980,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
                         if (chaseTo != at)
                         {
                             await SlideOrb(player, oid, orb, at, chaseTo, seconds, now);
+                            if (!s.Orbs.TryGetValue(oid, out var chasing) || !ReferenceEquals(chasing, orbState))
+                                continue;
                             // The move order's Run animation maps back to @Idle (the blue idle clip) on the client, so
                             // re-assert the purple enraged clip right after every slide or the orb turns blue again.
                             foreach (var peer in Present())
@@ -3005,7 +3053,8 @@ sealed class MavenBrainFight(uint id, SpawnedMonster boss, Player player) : Atla
 
     protected override Task OnIntermissionAborted(Player player)
     {
-        if (sync is not null) { sync.NucleusDone = true; MavenEncounter.Save(player); }
+        // Do not mark the Nucleus bar done here: an abort outside the normal life-gate hold (e.g. no watchers)
+        // would skip the rest of the bar. The gate re-enters Intermission on resume and marks it then.
         return Task.CompletedTask;
     }
 

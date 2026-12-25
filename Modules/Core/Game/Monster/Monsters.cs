@@ -2239,7 +2239,8 @@ public static partial class Game
             }
         }
         // MavenBoss lists two area bosses in WorldAreas (TheMaven 9018 + MavenBrainBoss 9021), but the generated area
-        // population currently contains only the Maven's mapboss point. The Nucleus is a second, scripted boss entity:/n        // it starts outside the arena, then MavenBrainFight moves it to the centre for each Brain Blast / Nucleus bar.
+        // population currently contains only the Maven's mapboss point. The Nucleus is a second, scripted boss entity:
+        // it starts outside the arena, then MavenBrainFight moves it to the centre for each Brain Blast / Nucleus bar.
         // Do not spawn the map-witnessing TheMavenMap*Orb varieties here; the Nucleus controller spawns 9023/9024 during
         // the encounter itself.
         if (layout.Id == MavenNucleus.Area

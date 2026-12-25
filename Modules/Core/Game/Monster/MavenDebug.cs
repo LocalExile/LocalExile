@@ -90,15 +90,14 @@ static class MavenDebug
                 }
                 DateTime stamp = File.GetLastWriteTimeUtc(path);
                 if (seen && path == loadedPath && stamp == lastWriteUtc) return current;
+                consumedId = null; // a replaced file starts a fresh request id space
                 if (new FileInfo(path).Length > MaxFileBytes)
                     throw new JsonException($"file larger than {MaxFileBytes} bytes");
                 string text = File.ReadAllText(path);
                 using (var doc = JsonDocument.Parse(text))
                 {
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("root must be an object");
-                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var property in doc.RootElement.EnumerateObject())
-                        if (!seen.Add(property.Name)) throw new JsonException($"duplicate key {property.Name}");
+                    ValidateNoDuplicates(doc.RootElement);
                 }
                 var parsed = JsonSerializer.Deserialize<Controls>(text, new JsonSerializerOptions
                 {
@@ -107,24 +106,28 @@ static class MavenDebug
                 if (TooLong(parsed.Request?.Id) || TooLong(parsed.Request?.Actor) || TooLong(parsed.Request?.Skill)
                     || TooLong(parsed.PinnedSkill) || TooLong(parsed.ForcePhase))
                     throw new JsonException("string field too long");
+                string? phase = parsed.ForcePhase?.Trim().ToLowerInvariant();
                 parsed = parsed with
                 {
                     ForceMavenBar = parsed.ForceMavenBar is >= 1 and <= 4 ? parsed.ForceMavenBar : null,
                     ForceNucleusBar = parsed.ForceNucleusBar is >= 1 and <= 3 ? parsed.ForceNucleusBar : null,
-                    ForcePhase = parsed.ForcePhase?.ToLowerInvariant() is "maven" or "nucleus" or "blast" or "final"
-                        ? parsed.ForcePhase.Trim().ToLowerInvariant() : null,
+                    ForcePhase = phase is "maven" or "nucleus" or "blast" or "final" ? phase : null,
                     PinnedSkill = NormalizePinned(parsed.PinnedSkill),
                     Request = parsed.Request is null ? null : parsed.Request with { Skill = Normalize(parsed.Request.Skill) ?? "" },
                 };
+                // A request needs a non-empty id (it is the acknowledgement key); an id-less one is ignored.
+                if (parsed.Request is { Id.Length: 0 }) parsed = parsed with { Request = null };
                 string? ack = ReadAckId(path);
-                current = parsed.Request is { Id.Length: > 0 } request && request.Id == ack
+                current = parsed.Request is { } request && request.Id == ack
                     ? parsed with { Request = null }
                     : parsed;
                 loadedPath = path;
                 lastWriteUtc = stamp;
                 seen = true;
                 warned = null;
-                Console.WriteLine($"[MavenDebug] loaded {path}; autoPhase={current.AutoPhase}, pause={current.PauseRotation}, pinned={current.PinnedSkill ?? "none"}, request={current.Request?.Actor + "/" + current.Request?.Skill ?? "none"}");
+                string requestText = current.Request is { } shown ? $"{shown.Actor}/{shown.Skill}" : "none";
+                Console.WriteLine($"[MavenDebug] loaded {path}; autoPhase={current.AutoPhase},"
+                    + $" pause={current.PauseRotation}, pinned={current.PinnedSkill ?? "none"}, request={requestText}");
                 return current;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -134,6 +137,7 @@ static class MavenDebug
                 seen = true;
                 loadedPath = path;
                 lastWriteUtc = DateTime.MinValue;
+                consumedId = null;
                 string message = $"{path}: {ex.Message}";
                 if (message != warned)
                 {
@@ -159,25 +163,51 @@ static class MavenDebug
         return Normalize(value);
     }
 
-    /// <summary>Takes the pending request once per id for the actor (maven or brain); the caller acknowledges it
-    /// after executing it, so an unacknowledged request stays pending until a target can admit it.</summary>
+    /// <summary>Takes the pending request once per id for the actor (maven or brain). The id is only marked consumed
+    /// when <see cref="Acknowledge"/> succeeds after execution, so a failed acknowledgement leaves the request
+    /// pending instead of silently dropping it.</summary>
     internal static SkillRequest? Consume(string actor)
     {
         var request = Read().Request;
-        if (request is null || !string.Equals(request.Actor, actor, StringComparison.OrdinalIgnoreCase)) return null;
+        if (request is null || request.Id.Length == 0
+            || !string.Equals(request.Actor, actor, StringComparison.OrdinalIgnoreCase)) return null;
         lock (Gate)
         {
             if (request.Id == consumedId) return null;
-            consumedId = request.Id;
         }
         return request;
     }
 
-    internal static void Acknowledge(SkillRequest request)
+    internal static bool Acknowledge(SkillRequest request)
     {
-        try { AtomicJson(AckPath(ConfigPath), new Ack { Id = request.Id }); }
+        try
+        {
+            AtomicJson(AckPath(ConfigPath), new Ack { Id = request.Id });
+            lock (Gate) consumedId = request.Id;
+            return true;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-        { Console.WriteLine($"[MavenDebug] could not acknowledge request {request.Id}: {ex.Message}"); }
+        {
+            Console.WriteLine($"[MavenDebug] could not acknowledge request {request.Id}: {ex.Message}");
+            return false;
+        }
+    }
+
+    static void ValidateNoDuplicates(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var property in element.EnumerateObject())
+            {
+                if (!names.Add(property.Name)) throw new JsonException($"duplicate key {property.Name}");
+                ValidateNoDuplicates(property.Value);
+            }
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in element.EnumerateArray()) ValidateNoDuplicates(item);
+        }
     }
 
     static bool TooLong(string? text) => text is { Length: > MaxTextLength };

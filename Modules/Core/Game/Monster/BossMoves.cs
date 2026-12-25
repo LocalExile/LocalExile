@@ -87,7 +87,7 @@ public static partial class BossMoves
             ? (requested ?? withinBounds(barrage.Count), barrage.Seconds) : null;
     }
 
-    /// <summary>The four-argument signature kept for compiled callers (it forwards to the level-aware overload).</summary>
+    /// <summary>The four-argument signature kept for compiled callers (forwards to the level-aware overload).</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds) =>
         BarrageOf(catalog, effect, level, seconds, countOverride: null);
 

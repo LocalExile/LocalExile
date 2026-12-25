@@ -394,7 +394,8 @@ public static partial class Game
                 StopOnEnemy = true, EndArea = null };
         if (!profile.Lobbed)
         {
-            bool alwaysPierce = nativeEffect == LitaniusCurseNova
+            // A catalog override of -1 means always pierce (MavenCannonColdProjectile); keep it out of the clamp.
+            bool alwaysPierce = profile.Pierce < 0 || nativeEffect == LitaniusCurseNova
                 || nativeEffect == MercenaryScourgeMenace && SkillStat(Stat.BaseArrowsAlwaysPierce) != 0
                 || EffectStat(Stat.AlwaysPierce) != 0 || EffectStat(Stat.ArrowsAlwaysPierce) != 0
                 || SkillStat(Stat.AlwaysPierce) != 0 || SkillStat(Stat.ArrowsAlwaysPierce) != 0;

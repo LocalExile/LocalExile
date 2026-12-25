@@ -376,7 +376,8 @@ public static partial class Game
                             : boss.Id;
                     // The Maven's loot pool and Uber check are keyed to the Nucleus; roll them when the final Maven
                     // bar falls (the Nucleus is the stuck core at that point, not a separate kill).
-                    if (player.Layout.Id == "MavenBoss" && AtlasBosses.IsMaven(boss)) dropBossId = AtlasBosses.MavenBrain;
+                    if (player.Layout.Id == "MavenBoss" && AtlasBosses.IsMaven(boss))
+                        dropBossId = AtlasBosses.MavenBrain;
                     var data = DropDataProvider.Default.Current;
                     bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;

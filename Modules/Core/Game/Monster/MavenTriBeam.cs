@@ -22,7 +22,8 @@ sealed partial class MavenFight
     const double TriBeamHitInterval = .1;           // Lvanb BV1R142147ts measured 0.1 s spell hits
     const int TriBeamImpactEffect = 1872;           // MavenLaserBeamImpacts
     const ushort TriBeamArtRow = 422;               // MiscBeams MavenSweepBeam -> MiscAnimated 5247 MavenMassLaser
-    const ushort TriBeamPunishmentBuff = AtlasBosses.MavenCutterBeamRow; // GeometryAttack Id 948 BuffDefinition maven_cutter_beam_debuff
+    // GeometryAttack Id 948 BuffDefinition maven_cutter_beam_debuff
+    const ushort TriBeamPunishmentBuff = AtlasBosses.MavenCutterBeamRow;
     const double TriBeamFallbackRadius = 14;        // GeometryAttack Id 590/948 __col6
     // Development motion values: the client's MoveDaemon rows 78-83 are not decoded yet.
     const double TriBeamStartLateral = 24;          // lateral distance of each group from the central axis (cells)
@@ -100,11 +101,12 @@ sealed partial class MavenFight
                         await PlayMavenClip(3, 1f); // carpet_bomb_01, natural 5500 ms
                 });
                 if (MavenDebug.Read().Trace)
-                    Console.WriteLine($"[MavenTriBeam] action={generation} record={duration:0.000}s clip={TriBeamClipSeconds:0.000}s"
-                        + $" marker={TriBeamMarkerSeconds:0.000}s sweepEnd={TriBeamSweepEndSeconds:0.000}s rank={rank}"
-                        + $" behaviour={variation} radius={radius:0.#} dmg=fire {damage[DamageType.Fire].Min}-{damage[DamageType.Fire].Max}"
-                        + $" punish={(punishes ? $"{punishBuff}/{punishSeconds:0.###}s" : "none")} objects=6+6 hitInterval={TriBeamHitInterval:0.###}"
-                        + " geometry=dev-two-group-parallel-pulled-balls");
+                    Console.WriteLine($"[MavenTriBeam] action={generation} record={duration:0.000}s"
+                        + $" clip={TriBeamClipSeconds:0.000}s marker={TriBeamMarkerSeconds:0.000}s"
+                        + $" sweepEnd={TriBeamSweepEndSeconds:0.000}s rank={rank} behaviour={variation}"
+                        + $" radius={radius:0.#} dmg=fire {damage[DamageType.Fire].Min}-{damage[DamageType.Fire].Max}"
+                        + $" punish={(punishes ? $"{punishBuff}/{punishSeconds:0.###}s" : "none")} objects=6+6"
+                        + $" hitInterval={TriBeamHitInterval:0.###} geometry=dev-two-group-parallel-pulled-balls");
             });
     }
 
@@ -238,15 +240,18 @@ sealed partial class MavenFight
         foreach (var peer in Watchers())
         {
             var at = peer.Walk.Position(now);
-            bool covered = Enumerable.Range(0, 6).Any(lane =>
+            bool covered = false;
+            for (int lane = 0; lane < 6 && !covered; lane++)
             {
                 var (lead, ball) = TriBeamSegment(cast, lane, progress);
-                return Distance(at, ball) <= cast.Radius
+                covered = Distance(at, ball) <= cast.Radius
                     || MavenEncounter.PointSegmentDistance(at, lead, ball) <= TriBeamLineHalfWidth;
-            });
+            }
             if (!covered) continue;
             await HitTraced(peer, cast.Hit, cast.Origin); // Normal spell block and suppression remain enabled.
-            if (cast.Punish && !SuppressPlayerDamage && !InGracePeriod(peer) && peer.PlayerLife > 0)
+            // The hit awaited: re-check the peer is still here before touching its buffs/stats.
+            if (cast.Punish && !SuppressPlayerDamage && !peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0
+                && !InGracePeriod(peer))
             {
                 var st = AtlasBosses.EffectsOf(peer);
                 st.MavenNoRegenActive = true;
@@ -260,6 +265,7 @@ sealed partial class MavenFight
 
     async Task ClearTriBeam()
     {
+        pendingFlyingLasers = null;
         var cast = flyingLasers;
         flyingLasers = null;
         if (cast is null) return;

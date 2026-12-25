@@ -561,3 +561,17 @@ BV1R142147ts（bilibili），作者 **Lvanb**，API `pubdate=1721838093`（2024-
 - **调试工具**：`MavenDebug` 默认完全不读文件，必须由进程环境变量 `Game_MAVEN_DEBUG` 显式指向 JSON 才启用；解析限制 32 KiB、拒绝重复 key、超长字符串与非法值，替换文件格式错误时重置为 inert（不再保留旧控制）；`Consume` 不再提前回执，Maven/Brain 在确有存活目标并执行后才 `Acknowledge`。
 - **API/投射物/性能**：`BossMoves.BarrageOf` 恢复 4 参数重载并转发，删除未用的 3 参数重载，count override 统一 `Clamp(1, 256)`；`MonsterProjectileProfile` 透传 `projectile.Pierce`（Cascade 的 `Pierce = -1` 真正生效）；`TickOrbs` 不再每 tick 拷贝字典或为每个球分配 `Watchers()` 数组，Tri-Beam 逐次日志改为 `Trace` 门控；`MavenFight.MemoryMaxSpeed` 死常量移除。
 - **文档**：`status/monsters.md` 的 Maven 段落压缩为 4 行并链接本文；`maven.md` §8.1.5/旧绕场球/2 s 缓冲段标注已作废，Ion 形态改为 ±2.5 格平行束、命中半宽 5；`MavenArena.SetForcefieldVisual/SetOuterPlatforms` 的重复 summary 分开；移除不存在的 `scripts/dev/maven_iterate.ps1` 引用。
+
+## 8.1.15 审查第三轮修复（2026-12-25，against fbe9c0f74）
+
+- **Cascade 穿透**：`ProjectileHostile` 的 `alwaysPierce` 加入 `profile.Pierce < 0`，catalog 的 `Pierce = -1`（`MavenCannonColdProjectile`）不再被 `Math.Clamp(..., 0, 64)` 夹回 0。
+- **记忆失败时序**：`FinishMemory` 在第一个 `await` 之前同时写入 `mem = Failing`、`memFailAt = now + 4.0`、`memFailCentre = centre`，重入的 `TickMemory` 不会看到 `memFailAt == 0` 而提前爆炸。
+- **迭代快照**：`TickOrbs` 用 `s.Orbs.ToArray()` 快照并逐次复查 `TryGetValue/ReferenceEquals` 后才修改或标记移除；`Intermission` 与 `OnCleanup` 的井清理用 `s.Wells.ToArray()`。
+- **Ion Cannon 收尾**：`TickIonCannon` 的早退改为 `if (!ionActive && !ionBeamAlive) return;`，命中判定加 `ionActive` 条件，光束对象在 `ionBeamUntil` 仍被清理。
+- **Uber 石头旗标**：`MavenWitnessing` 的 `LqfMavenVoidstoneUnlocked` 同时匹配 `TheMaven`、`TheMavenEnraged_`、`TheMavenEnragedGauntlet`。
+- **存档有限性与井上限**：`Restore` 对所有持久化 double 经 `MavenEncounter.Finite`（非有限归 0），井半径 `Clamp(1,200)`；`MavenEncounter.WellMaxCount = 24`，`MavenFight.Ticks` 超出时淘汰最旧井并移除其特效。
+- **飞天拉丝细节**：`Enumerable.Range` 改为 `for` 循环；`await HitTraced` 后复查 `!peer.Closed && !peer.LeavingArea && peer.PlayerLife > 0` 再改 Buff/刷新属性；`ClearTriBeam` 同步清 `pendingFlyingLasers`。
+- **中断清理**：`MavenFight.OnIntermissionAborted` 增删 `memRingFx`、`memFailAt`、`memSolved`、`memDetonated`、`memLastStepAt`；`MavenBrainFight.OnIntermissionAborted` 不再无条件写 `NucleusDone = true`（恢复后由生命门 Intermission 再置位）。
+- **MavenDebug**：递归校验嵌套对象的重复 key；空 `Request.Id` 忽略；文件替换/非法文件重置 `consumedId`；`Consume` 不提前标记，`Acknowledge` 成功后才记 `consumedId`（失败则请求保持 pending）；`ForcePhase` 先 `Trim()` 再小写；修正日志中空 request 的格式化。
+- **杂项**：修正 `AtlasBosses.cs`/`Monsters.cs` 注释里的字面 `/n`；本轮新增 C# 行均折到 ≤120 字符。
+- **仍未完成（需实机/基准环境）**：在最新 head 的客户端实机验证（最终五束激光、平台开关、Ion 爆发对齐、记忆失败惩罚）；`AtlasBosses.PlayerStats` 分支的 `stat-builds` 前后 CPU 数值。
