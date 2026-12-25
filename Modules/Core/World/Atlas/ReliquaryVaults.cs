@@ -202,29 +202,35 @@ public static class ReliquaryVaults
             });
         }
         // Rolled and put on the ground before anything is awaited: an opener who leaves meanwhile loses nothing.
-        var random = AreaRng(player);
-        bool voidborn = vault.Bosses.Length == 0;
-        var outcomes = voidborn ? _voidborn : BossOutcomes(player, vault);
-        byte level = voidborn ? VoidbornItemLevel : PinnacleItemLevel;
+        // As for other chests, with drops off or refused to the opener the vault still opens, and gives nothing.
+        bool loot = Environment.GetEnvironmentVariable("Game_DROPS") != "0" && GameEvents.AllowsLoot(player);
         List<(uint Id, WorldItemObject Item, string Log)> drops = [];
-        var outcome = Roll(outcomes, random);
-        if (outcome is not null && Create(player, outcome, level, naturalDropSockets: !voidborn, random) is { } item)
+        Outcome? outcome = null;
+        if (loot)
         {
-            var at = player.Layout.Near((chest.X + 1, chest.Y + 1));
-            var ground = new WorldItemObject(at.X, at.Y, item);
-            drops.Add((targetInstance.Ground.Add(ground, player), ground,
-                $"Reliquary reward {outcome.Reward} (foil {outcome.Foil})"));
-            Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: {outcome.Reward} (foil {outcome.Foil}) at ({at.X}, {at.Y})");
+            var random = AreaRng(player);
+            bool voidborn = vault.Bosses.Length == 0;
+            var outcomes = voidborn ? _voidborn : BossOutcomes(player, vault);
+            byte level = voidborn ? VoidbornItemLevel : PinnacleItemLevel;
+            outcome = Roll(outcomes, random);
+            if (outcome is not null && Create(player, outcome, level, naturalDropSockets: !voidborn, random) is { } item)
+            {
+                var at = player.Layout.Near((chest.X + 1, chest.Y + 1));
+                var ground = new WorldItemObject(at.X, at.Y, item);
+                drops.Add((targetInstance.Ground.Add(ground, player), ground,
+                    $"Reliquary reward {outcome.Reward} (foil {outcome.Foil})"));
+                Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: {outcome.Reward} (foil {outcome.Foil}) at ({at.X}, {at.Y})");
+            }
+            else
+                Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: "
+                    + (outcome is null ? $"no reward ({outcomes.Count} outcomes)" : $"{outcome.Reward} could not be created"));
         }
-        else
-            Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: "
-                + (outcome is null ? $"no reward ({outcomes.Count} outcomes)" : $"{outcome.Reward} could not be created"));
         // The opening is PresentDrops' send, as for other chests: the reward is published even when it fails.
         var presented = PresentDrops(player, drops, ChestAnimations.ChestDropDelaySeconds,
             () => SendWorldRecord(player, oldId, InstanceProtocol.AnimationUpdate(oldId, 0, 0, 1),
                 $"0x02bc Relic Vault 0x{oldId:x} opens"));
         bool stillHere = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, targetInstance);
-        if (stillHere && drops.Count == 0)
+        if (loot && stillHere && drops.Count == 0)
             await PlayerOf(player).Tell(outcome is null ? "The Relic Vault is empty: world.db has no enabled outcome for it."
                 : $"The Relic Vault is empty: its reward ({outcome.Reward}) is not available.");
         await presented;
