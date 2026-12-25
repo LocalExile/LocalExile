@@ -376,7 +376,10 @@ public sealed partial class DeepwaterModule
         {
             CharacterSaves.ChangeModuleData(plan.Owner, EnteredChartKey, _ => "");
             if (!player.Closed && player.Character.HasQuestFlag(DeepwaterConstants.EnterTheChart))
-                await SetQuestFlags(player, [DeepwaterConstants.EnterTheChart], on: false);
+            {
+                try { await SetQuestFlags(player, [DeepwaterConstants.EnterTheChart], on: false); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            }
             await ReturnActive(module, player, $"the run did not start: {reason}", forceSend: true);
             return;
         }
@@ -438,8 +441,12 @@ public sealed partial class DeepwaterModule
             });
             module.Log($"{CharacterName(player)}: the active chart {it.Id} {(placed is null ? "stays in 109 (no room)" : $"goes back to row {row}")} ({reason})");
             if (placed is null || player.Closed || (!forceSend && player.LeavingArea)) continue;
-            await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id}");
-            await SendRow(player, row, [], [placed], $"add item {placed.Id} (the chart back)");
+            try
+            {
+                await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id}");
+                await SendRow(player, row, [], [placed], $"add item {placed.Id} (the chart back)");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }
 

@@ -217,6 +217,22 @@ internal static class DeepwaterExtraction
 
     /// <summary>The Bathysphere that can be used now (a Chart's start one, a Voyage's called one once landed) opens its
     /// hatch on every member's connection; once per Bathysphere.</summary>
+    static async Task BroadcastDeviceUpdate(IEnumerable<Player> members, Func<Player, Task> send)
+    {
+        var previousView = Program.ViewOf.Value;
+        try
+        {
+            foreach (var member in members)
+            {
+                if (member.Closed || member.LeavingArea) continue;
+                Program.ViewOf.Value = member;
+                try { await send(member); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     public static async Task OpenHatch(Player player, DeepwaterRun run)
     {
         Device? device;
@@ -226,7 +242,7 @@ internal static class DeepwaterExtraction
             if (device is null || device.HatchOpen || run.Phase == DeepwaterRun.RunPhase.Ended) return;
             device.HatchOpen = true;
         }
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => PlayHatch(member, device, open: true));
+        await BroadcastDeviceUpdate(DeepwaterLoot.Members(player), member => PlayHatch(member, device, open: true));
     }
 
     static async Task Transition(Player player, Device device)
@@ -328,7 +344,7 @@ internal static class DeepwaterExtraction
                     device.Called = true;
                 }
                 module.Log($"{modPlayer.Character} <= 0x0024 Allflame backup capsule 0x{device.Id:x}: an early exit, a failure");
-                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, device));
+                await BroadcastDeviceUpdate(DeepwaterLoot.Members(player), member => Transition(member, device));
                 await global::Game.AreaDelay(player, BackupTakeoffSeconds);
                 await End(module, player, run, backup: true);
                 break;
@@ -910,21 +926,7 @@ internal static class DeepwaterExtraction
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                 }
             }
-            bool sharedHatchSent = false;
-            foreach (var member in committed)
-            {
-                if (member.Closed || member.LeavingArea) continue;
-                bool framedShared = Program.ViewOf.Value is null
-                    && member.Area.Owned && member.Connection.WorldOutput.Started
-                    && member.Area.Delta.ViewerOf(device.Id, member) is null;
-                if (framedShared && sharedHatchSent) continue;
-                try
-                {
-                    await PlayHatch(member, device, open: false);
-                    if (framedShared) sharedHatchSent = true;
-                }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
-            }
+            await BroadcastDeviceUpdate(committed, member => PlayHatch(member, device, open: false));
             await CommitMembersAndEnd(module, run, committed, success);
             var rider = player;
             var instance = player.Instance;
