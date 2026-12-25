@@ -412,7 +412,7 @@ public static partial class Game
         int Flat(string bound) => player.Minions.Owns(id) && Stats.Key($"non_golem_minion_global_{bound}_added_physical_damage") is uint key
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
-            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + allyIncrease) / 100.0)));
+            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + m.Effects[MonsterModEffects.FightDamagePlusPct] + allyIncrease) / 100.0)));
         bool critical = false, controlledBlaze = false;
         int recentIgnites = 0;
         double ailmentFactor = 1;
@@ -744,7 +744,8 @@ public static partial class Game
         var ruthless = Get(Stat.SupportRuthlessBigHitMaxCount) > 0 && MinionSupportMatches(effect, "SupportRuthless")
             ? CaptureRuthlessUse(BeastRuthlessCounts.GetValue(beast, _ => []), attack.SkillId, Get) : RuthlessUse.None;
         if (repeats == 0 && ruthless == RuthlessUse.None) return null;
-        double seconds = repeats == 0 ? attack.Seconds : Math.Max(.1, attack.Seconds /
+        double buffed = MonsterBuffedSkillSeconds(minion, attack, attack.Seconds);
+        double seconds = repeats == 0 ? buffed : Math.Max(.1, buffed /
             Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100d));
         return new(attack, startsAt, seconds, 0, repeats)
         {

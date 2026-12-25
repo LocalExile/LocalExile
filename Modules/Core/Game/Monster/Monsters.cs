@@ -5820,17 +5820,18 @@ public static partial class Game
     {
         if (sequence == 0) sequence = player.NextActionSequence();
         (int X, int Y) aim = default;
-        double startedAt = 0;
+        double startedAt = 0, seconds = a.Seconds;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             startedAt = AreaTime(player);
             var from = m.Walk.Position(startedAt);
             aim = player.Walk.Position(startedAt);
-            m.BusyUntil = startedAt + a.Seconds;
+            seconds = MonsterBuffedSkillSeconds(m, a, a.Seconds);
+            m.BusyUntil = startedAt + seconds;
             m.SwingGeneration = action;
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, a.SkillId, sequence, player.MonsterOrderFlags, targetObjectId: player.Id);
         }, $"0x01ab monster 0x{id:x} ({m.Label}) uses area skill 0x{a.SkillId:x4}, radius {radius:0.#}")) return;
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + a.Seconds * 0.5)) return;
+        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * 0.5)) return;
         await MonsterAreaHit(player, id, m, a, action, aim, radius, sequence);
     }
 
@@ -7772,7 +7773,7 @@ public static partial class Game
         return MonsterBuffedSkillSeconds(m, a, seconds, extra);
     }
 
-    static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
+    internal static double MonsterBuffedSkillSeconds(SpawnedMonster m, MonsterAttack attack, double seconds, int extra = 0)
     {
         var effects = m.Effects;
         var mods = m.Mods.Effects;

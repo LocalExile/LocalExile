@@ -204,7 +204,7 @@ public static partial class Game
                 }
                 if (rival is null) return false;
                 var aim = rival.Walk.Position(now);
-                m.BusyUntil = now + Math.Max(.1, attack.Seconds);
+                m.BusyUntil = now + Math.Max(.1, MonsterBuffedSkillSeconds(m, attack, attack.Seconds));
                 player.Minions.OutputQueue.Add(new(GameServer.Core.Protocol.Instance.InstanceProtocol.ActionStarted(
                     id, at.X, at.Y, aim.X, aim.Y, attack.SkillId, m.NextSequence(), player.MonsterOrderFlags,
                     targetObjectId: target), null, id, m, WorldId: id));

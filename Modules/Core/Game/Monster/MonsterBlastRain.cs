@@ -83,7 +83,7 @@ public static partial class Game
         var (speed, percent) = MonsterRainStats(stats, effects);
         int arrows = effect == MercenaryIcicleRain ? Math.Max(1, stats.GetValueOrDefault(Stat.BaseNumberOfArrows)) : 1;
         int count = Math.Max(1, arrows + stats.GetValueOrDefault(Stat.NumberOfAdditionalArrows) + effects.AdditionalProjectiles);
-        double first = BlastRainFirstImpact(speed, attack.Seconds);
+        double first = BlastRainFirstImpact(speed, MonsterBuffedSkillSeconds(monster, attack, attack.Seconds));
         double spacing = BlastRainInterval(stats.GetValueOrDefault(Stat.BlastRainArrowDelayMs));
         if (ActionClasses.OfEffect(effect)?.BaseRadius is not int baseRadius) return;
         int radius = baseRadius * (100 + percent) / 100;

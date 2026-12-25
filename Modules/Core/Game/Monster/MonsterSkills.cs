@@ -2483,7 +2483,7 @@ public static partial class MonsterSkills
         bool whirl = a.Effect is int spin && IsWhirlingCharge(spin);
         // Whom the spin reaches takes its first blow harder (ESTIMATED: counted for each target, not for the spin).
         int firstMore = CycloneStat(Stat.ComboAttackFirstHitDamagePlusPctFinal);
-        double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
+        double hitInterval = Math.Clamp(MonsterBuffedSkillSeconds(m, a, a.Seconds) * 0.5, 0.22, 0.5);
         double startedAt = 0, arrives = 0, baselineSpeed = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
