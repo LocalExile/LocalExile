@@ -1163,6 +1163,8 @@ public sealed class BreachFortress
     /// Hiveblood and every completion reward are lost, and the state stays failed, so the Fortress cannot be run again.</summary>
     async Task Fail(Player runner, List<Player> members, FortressState state)
     {
+        var area = runner.Area;
+        var instance = runner.Instance;
         state.PendingKills.Clear();
         state.PayoutPending = !state.WholeArea;
         await Broadcast(members, InstanceProtocol.PlaySoundEffect(0, BombFailSound), "0x01c9 BreachBombFail");
@@ -1180,18 +1182,36 @@ public sealed class BreachFortress
             if (state.BossBarShown)
             {
                 state.BossBarShown = false;
-                await SetMonsterStates(runner, bossId, ("boss_life_bar", 0));
+                try { await SetMonsterStates(instance, area, bossId, ("boss_life_bar", 0)); }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[breach] Hive Fortress failed to hide boss bar for 0x{bossId:x}: {e.Message}");
+                }
             }
-            await BreachBosses.DismissWildBoss(runner, bossId);
-            if (runner.Area.Monsters.TryGetValue(bossId, out var boss) && !boss.Dead && boss.Life > 0)
+            bool dismissed = false;
+            try
             {
-                boss.Life = 0;
+                await BreachBosses.DismissWildBoss(instance, area, bossId);
+                dismissed = true;
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[breach] Hive Fortress failed to dismiss Vruun 0x{bossId:x}: {e.Message}");
+            }
+            bool removed = area.Monsters.Remove(bossId, out var boss)
+                || area.DormantRoster.Remove(bossId, out boss);
+            if (removed && boss is not null)
+            {
                 boss.Dead = true;
+                boss.Life = 0;
                 boss.Aggro = false;
                 boss.ActionGeneration++;
-                runner.Area.Monsters.Remove(bossId);
-                runner.Instance.World.MonsterOrigins.TryRemove(bossId, out _);
-                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, bossId, null));
+            }
+            if (removed || !dismissed)
+            {
+                instance.World.MonsterOrigins.TryRemove(bossId, out _);
+                area.Buffs.Removed(bossId);
+                await BreachBosses.SendRemovalToMembers(instance, members, bossId, bossId);
             }
         }
         await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));

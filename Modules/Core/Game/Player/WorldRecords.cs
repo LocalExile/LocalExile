@@ -430,7 +430,13 @@ public static partial class Game
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
         TrySendWorldRemoval(player, id, log, still, atGate);
 
-    public static async Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null)
+    public static Task<bool> TrySendWorldRemoval(
+        Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
+        TrySendWorldRemoval(player, id, log, still, atGate, onAdmitted: null, sendRemaining: true);
+
+    public static async Task<bool> TrySendWorldRemoval(
+        Player player, uint id, string? log, Func<bool>? still, Func<byte[]?>? atGate,
+        Action? onAdmitted, bool sendRemaining)
     {
         bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
@@ -449,6 +455,7 @@ public static partial class Game
                 return current;
             });
             admitted = sent;
+            if (admitted) onAdmitted?.Invoke();
         }
         else
         {
@@ -461,13 +468,17 @@ public static partial class Game
                 BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
                 return new(OutputRecord.Remove(target, WorldOrder.Last, bytes, log));
             }, still);
-            if (admitted && QuestKillCommitOutput is null) await target.Removed;
+            if (admitted)
+            {
+                onAdmitted?.Invoke();
+                if (QuestKillCommitOutput is null) await target.Removed;
+            }
         }
         // A monster can leave the area without dying here (a minion's body, a wisp, a scripted encounter's removal; the
         // golem and minion queues send theirs through this same call): the map overlay's "X monsters remain" (S→C 0x1a0)
         // counts the living ones again. A corpse that is consumed changes nothing, and the count is only sent when it
         // really differs (MonsterRemaining.cs).
-        await SendRemainingMonsters(player);
+        if (sendRemaining) await SendRemainingMonsters(player);
         return admitted;
     }
 
