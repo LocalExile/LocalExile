@@ -142,8 +142,10 @@ public static partial class Game
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
                 // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so it
-                // moves on here from the state it was created in (nothing is sent when that is still the state).
-                (transitioned, transitionState) = TransitionOf(c);
+                // moves on here. Without such a flag it stays where its creation or its one entrance step put it.
+                var now = TransitionOf(c);
+                if (now == (transitioned, transitionState)) continue;
+                (transitioned, transitionState) = now;
             }
             else if (!want)
             {
