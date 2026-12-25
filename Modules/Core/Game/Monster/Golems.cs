@@ -681,6 +681,7 @@ public static partial class Game
         player.Golems.IncomingHits.RemoveAll(hit => ReferenceEquals(hit.Target, golem));
         golem.Pending = null;
         GolemActionClocks.Remove(golem);
+        PendingFlinchTeardowns.Remove(golem);
         PendingMinionSkillRefreshes.Remove(golem);
         foreach (var hazard in golem.Hazards) if (hazard.Object is uint art)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(art), null, WorldId: art, RemovesObject: true));

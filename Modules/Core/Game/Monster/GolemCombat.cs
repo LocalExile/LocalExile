@@ -57,6 +57,40 @@ public static partial class Game
                 || g.Definition.Id == "AnimateGuardianAltX"))
             PendingFlinchTeardowns.AddOrUpdate(g, timing);
     }
+
+    static (byte[] Packet, string? Log)? TakePendingFlinchTeardownLocked(Player player, GolemState.Golem g,
+        bool? lockstepPresent = null)
+    {
+        if (!PendingFlinchTeardowns.TryGetValue(g, out var evicted)) return null;
+        PendingFlinchTeardowns.Remove(g);
+        var m = g.Monster;
+        if (evicted.ActionEndedSent || PublishedFlinchGeneration(m) > evicted.Generation) return null;
+        if (evicted.Charge is not null || evicted.IsBlight)
+        {
+            evicted.ActionEndedSent = true;
+            return (InstanceProtocol.ActionEnded(g.Id), null);
+        }
+        if (evicted.IsEldritchEyeChannel)
+        {
+            evicted.ChannelAim = null;
+            evicted.ActionEndedSent = true;
+            return ([.. InstanceProtocol.ChannelFinished(g.Id, evicted.ChannelSequence),
+                .. InstanceProtocol.ActionEnded(g.Id)], null);
+        }
+        if (g.Definition.Id == "AnimateGuardianAltX"
+            && (lockstepPresent ?? (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient))))
+        {
+            evicted.ActionEndedSent = true;
+            return (InstanceProtocol.ActionEnded(g.Id), GuardianSmiteEndedLog);
+        }
+        return null;
+    }
+
+    static void FlushPendingFlinchTeardownLocked(Player player, GolemState.Golem g, bool? lockstepPresent = null)
+    {
+        if (TakePendingFlinchTeardownLocked(player, g, lockstepPresent) is { } teardown)
+            player.Minions.OutputQueue.Add(new(teardown.Packet, teardown.Log, g.Id, g.Monster, WorldId: g.Id));
+    }
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
@@ -690,6 +724,7 @@ public static partial class Game
         if (follows && Dist(here, owner) > recallDistance)
         {
             ResetMinionStuck(g);
+            FlushPendingFlinchTeardownLocked(player, g);
             var at = NextToPlayer(player, LivingCollision.Size(m), g.Id);
             m.Walk = NewOwnedMinionWalk(player, g, at, walkSpeed);
             m.ActionGeneration++; m.LastTarget = null;
@@ -1058,7 +1093,6 @@ public static partial class Game
             timing.ChannelAim = pending.Aim;
             timing.ChannelSequence = NextMonsterMoveSequence(player, g.Monster);
         }
-        PendingFlinchTeardowns.Remove(g);
         GolemActionClocks.AddOrUpdate(g, timing);
         pending.Started = true;
         pending.At = clock.Deadline(duration * (beamChannel ? 1 : a.Contact));
@@ -1111,14 +1145,16 @@ public static partial class Game
             GolemStartCooldown(g, a, now);
             var chargeAction = InstanceProtocol.ActionStarted(id, from.X, from.Y, destination.Item1, destination.Item2, a.Skill,
                 NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags);
+            byte[]? priorChargeEnd = TakePendingFlinchTeardownLocked(player, g)?.Packet;
             if (!ShouldEmitMinionSkills(player, g, a, beam: null, out var pendingChargeSig, pendingSkillSignatures))
-                return [chargeAction];
+                return priorChargeEnd is null ? [chargeAction] : [priorChargeEnd, chargeAction];
             if (pendingChargeSig is not null)
             {
                 if (pendingSkillSignatures is not null) pendingSkillSignatures.Add((g, pendingChargeSig));
                 else PublishedMinionSkillSignatures.AddOrUpdate(g, pendingChargeSig);
             }
-            return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [a]), []), chargeAction];
+            var chargeSkills = InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, [a]), []);
+            return priorChargeEnd is null ? [chargeSkills, chargeAction] : [priorChargeEnd, chargeSkills, chargeAction];
         }
         if (pending.RepeatIndex == 0)
         {
@@ -1133,11 +1169,15 @@ public static partial class Game
         // The generic start for MoveDaemon deadlocks the 3.29.3d client. The moving wave
         // actor carries the presentation at contact, after the normal cast and cooldown.
         if (a.Effect == NavalTidalWave) return [];
+        byte[]? priorActionEnd = TakePendingFlinchTeardownLocked(player, g)?.Packet;
         // The skeleton dash needs movement presentation. A generic skill start can crash the 3.29.3d client.
         // Contact publishes the authoritative landing position after checking the path again.
         if (IsSkeletonDashEffect(a.Effect))
-            return [InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y,
-                0x2909, NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags)];
+        {
+            var dashAction = InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y,
+                0x2909, NextMonsterMoveSequence(player, g.Monster), player.MonsterOrderFlags);
+            return priorActionEnd is null ? [dashAction] : [priorActionEnd, dashAction];
+        }
         var action = a.Effect is 9927 or 9928
             ? InstanceProtocol.InstantAction(id, a.Skill, pending.Aim.X, pending.Aim.Y)
             : InstanceProtocol.ActionStarted(id, from.X, from.Y, pending.Aim.X, pending.Aim.Y, a.Skill,
@@ -1146,14 +1186,15 @@ public static partial class Game
         var presented = seconds == a.Attack.Seconds ? a : a with { Attack = a.Attack with { Seconds = seconds } };
         var beam = beamChannel ? g.Abilities.FirstOrDefault(skill => skill.Effect == EldritchEyeBeam) : null;
         if (!ShouldEmitMinionSkills(player, g, presented, beam, out var pendingSig, pendingSkillSignatures))
-            return [action];
+            return priorActionEnd is null ? [action] : [priorActionEnd, action];
         if (pendingSig is not null)
         {
             if (pendingSkillSignatures is not null) pendingSkillSignatures.Add((g, pendingSig));
             else PublishedMinionSkillSignatures.AddOrUpdate(g, pendingSig);
         }
         GolemState.Ability[] published = beam is not null ? [presented, beam] : [presented];
-        return [InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, published), []), action];
+        var skillChange = InstanceEntities.PlayerSkillsChange(id, GolemNativeSkills(player, g.Monster.Level, published), []);
+        return priorActionEnd is null ? [skillChange, action] : [priorActionEnd, skillChange, action];
     }
 
     static void UpdateGolemActionLocked(Player player, GolemState.Golem g, double now, double rate)
@@ -1242,8 +1283,11 @@ public static partial class Game
             if (m.ActionGeneration == timing.Generation && now >= m.FlinchUntil && !timing.ActionEndedSent
                 && !m.Dead && m.Life > 0 && g.Definition.Id == "AnimateGuardianAltX"
                 && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
+            {
+                timing.ActionEndedSent = true;
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), GuardianSmiteEndedLog,
                     g.Id, m, WorldId: g.Id));
+            }
             return;
         }
         if (timing.LastIcePatch is { } last)
@@ -1406,6 +1450,7 @@ public static partial class Game
         if (double.IsNaN(stuck.StuckSince)) stuck.StuckSince = now;
         if (now - stuck.StuckSince < delay) return;
         int size = Math.Max(0, LivingCollision.Size(g.Monster));
+        FlushPendingFlinchTeardownLocked(player, g);
         var at = NextToPlayer(player, size, g.Id);
         g.Monster.Walk = NewOwnedMinionWalk(player, g, at, walk.Speed);
         g.Monster.ActionGeneration++; g.Monster.LastTarget = null;
@@ -1491,6 +1536,7 @@ public static partial class Game
             if (InAreaFrame(player))
             {
                 if (!HasMinionMoveBudget(player)) return;
+                FlushPendingFlinchTeardownLocked(player, g);
                 g.NextMove = now + .5;
                 int generation = ++m.ActionGeneration;
                 player.Minions.OutputQueue.Add(new([], null, g.Id, m, Action: generation, At: to, WorldId: g.Id));
@@ -1523,6 +1569,7 @@ public static partial class Game
             return;
         }
         ConsumeMinionMoveBudget(player);
+        FlushPendingFlinchTeardownLocked(player, g);
         g.NextMove = now + .5;
         m.LastTarget = to; int gen = ++m.ActionGeneration;
         player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(g.Id, from.X, from.Y, aim.X, aim.Y,

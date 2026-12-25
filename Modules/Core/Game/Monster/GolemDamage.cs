@@ -1496,6 +1496,7 @@ public static partial class Game
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         GolemActionClocks.Remove(g);
+        PendingFlinchTeardowns.Remove(g);
         PendingMinionSkillRefreshes.Remove(g);
         ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
         ResolveMercenaryPestilentMinionDeath(player, g, now, canReform && !ownerConsumed);

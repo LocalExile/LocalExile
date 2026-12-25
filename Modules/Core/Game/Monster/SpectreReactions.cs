@@ -8,11 +8,11 @@ public static partial class Game
     const double EldritchEyeBeamLength = 65, EldritchEyeStartSeconds = 1.25, EldritchEyeLoopSeconds = .5;
     const double EldritchEyeEndSeconds = 2.799, EldritchEyeActionSeconds = 3.25;
 
-    static bool StopEldritchEyeChannelLocked(Player player, GolemState.Golem g, double now, bool forceEnd = false)
+    static bool StopEldritchEyeChannelLocked(Player player, GolemState.Golem g, double now)
     {
         if (!GolemActionClocks.TryGetValue(g, out var timing) || timing.ChannelAim is null) return false;
         timing.ChannelAim = null;
-        if (!timing.ActionEndedSent && (forceEnd || (timing.Generation == g.Monster.ActionGeneration && now >= g.Monster.FlinchUntil)))
+        if (!timing.ActionEndedSent && timing.Generation == g.Monster.ActionGeneration && now >= g.Monster.FlinchUntil)
         {
             timing.ActionEndedSent = true;
             player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(g.Id, timing.ChannelSequence),
