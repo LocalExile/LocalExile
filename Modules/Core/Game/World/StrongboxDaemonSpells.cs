@@ -192,6 +192,11 @@ public static partial class MapStrongboxes
     /// (estimated).</summary>
     internal static async Task CastElderNova(Player player, (int X, int Y) at)
     {
+        // Started from a player's tick, under that player's output guard and actor, which end when the player leaves.
+        // The nova is the area's: it runs without them, as Run does.
+        Program.ProjectileOutputGuard.Value = null;
+        AreaUpdateContext.Value = null;
+        Program.ActingPlayer.Value = null;
         var instance = player.Instance;
         var area = player.Area;
         var frames = player.Frames;
