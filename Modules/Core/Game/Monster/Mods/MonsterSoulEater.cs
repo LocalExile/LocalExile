@@ -38,11 +38,13 @@ public static partial class Game
     static bool SoulEaterMaySummon(SpawnedMonster m) =>
         m is { Hostile: true, Aggro: true, Asleep: false, EntranceGrace: false, WorldHidden: false };
 
-    // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and the deaths
-    // that skip both: a summon ending, an explosive insect, a volatile core, a scripted boss defeat. A Bestiary capture
-    // comes through the cleanup and gives its soul; a scripted removal (a Delirium pod or vanishing monster, the Depraved
-    // Trinity's dismissed children) gives none. Each death gives its soul once, also when a second path reports it after a
-    // carrier has come, and a dead carrier, whatever its side, leaves the area's list.
+    // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and these
+    // deaths that skip both: a summon ending with its parent (or by Elreon's or a ring ballista's own rule), an
+    // explosive insect, a volatile core, a defeated Harbinger and Kitava's dying body. A Bestiary capture comes through
+    // the cleanup and gives its soul. A removal that does not report here gives none: a summon that expires or makes
+    // room for a newer one (RetireSummonedMonsters), a module unload, and scripted removals such as a Delirium pod or
+    // vanishing monster or the Depraved Trinity's dismissed children. Each death gives its soul once, also when a second
+    // path reports it after a carrier has come, and a dead carrier, whatever its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
         // Every monster's death comes through here: without the mod or a carrier in the area it allocates nothing
@@ -159,7 +161,7 @@ public static partial class Game
         SoulEaterRunnerServes(player) && SoulEaterSummons.TryGetValue(player.Area, out var queued) && queued.Count > 0
             ? BringSoulEaterPhantasms(player, player.Area, queued) : Task.CompletedTask;
 
-    // Asked at the start and again after each spawn's await: the player may have paused or left in between.
+    // Asked at the start and again after each spawn's await: the player may have paused, left or moved in between.
     static bool SoulEaterRunnerServes(Player player) =>
         CurrentGameWork && !player.Closed && !player.LeavingArea && !player.Paused && IsMonsterRunner(player);
 
@@ -172,15 +174,17 @@ public static partial class Game
             DiesWhenParentDeleted = true,
         };
         double now = AreaTime(player);
+        // A co-op runner who has moved to another area leaves this area's requests to its next runner.
+        bool Here() => SoulEaterRunnerServes(player) && ReferenceEquals(player.Area, area);
         // Taken one at a time: a spawn that throws leaves the other carriers' requests queued.
-        while (queued.Count > 0 && SoulEaterRunnerServes(player))
+        while (queued.Count > 0 && Here())
         {
             var (parentId, parent, asked) = queued[0];
             queued.RemoveAt(0);
             // A request no runner served before the area's next step (the runner was leaving) is dropped.
             if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
-            bool Current() => SoulEaterRunnerServes(player) && ReferenceEquals(player.Area, area)
-                && SoulEaterMaySummon(parent) && MonsterSummonerCurrentLocked(player, parentId, parent);
+            bool Current() => Here() && SoulEaterMaySummon(parent)
+                && MonsterSummonerCurrentLocked(player, parentId, parent);
             if (!Current()) continue;
             // Asked before the phantasm is built, and again where it is admitted.
             using (ProjectileMutation(player, advance: false))
