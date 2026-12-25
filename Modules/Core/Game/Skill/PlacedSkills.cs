@@ -2072,9 +2072,10 @@ public static partial class Game
                 if (supported.Effect != placed.Effect) return;
                 try
                 {
-                    ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id,
+                    ReleaseArrowRain(session, placed.Skill, payload, rain, critical, (ushort)placed.Id, mirage: false,
                         transform: releaseMore == 1 ? null : s => s.ScaleDamage(releaseMore),
-                        podDamageFactor: releaseMore, from: at, capturedSkill: AreaGem(supported), killerId: placed.Id);
+                        podDamageFactor: releaseMore, totem: null, from: at, capturedSkill: AreaGem(supported),
+                        killerId: placed.Id, placedMine: placed.Mine);
                 }
                 catch (InvalidOperationException ex)
                 {
