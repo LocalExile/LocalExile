@@ -479,8 +479,13 @@ public sealed partial class BetrayalEncounter
             await SetQuestFlags(player, group.Select(p => p.Key), group.Key);
         if (owner)
         {
-            if (ready) AdvanceBoard(player, all);
-            if (ready || complete) await Investigation.Progress(player, BetrayalBoard.Load(player));
+            bool changed = ready && AdvanceBoard(player, all);
+            if (ready || complete)
+            {
+                var board = BetrayalBoard.Load(player);
+                await Investigation.Progress(player, board);
+                if (changed) await Investigation.Show(player, board);
+            }
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
             if (complete) BetrayalReceipts.Settled(player);
         }
@@ -1022,7 +1027,10 @@ public sealed partial class BetrayalEncounter
             await ClearResearchHud(player);
         if (cleared && !instance.ContentState.ContainsKey(FailedKey))
         {
-            if (Owner(player) is { } owner) AdvanceBoard(owner, all);
+            if (Owner(player) is { } owner)
+            {
+                if (AdvanceBoard(owner, all)) await Investigation.Show(owner, BetrayalBoard.Load(owner));
+            }
             else if (all.All(l => l.Run.Plan.Raid == null)) BetrayalReceipts.MarkHosted(player);
         }
         if ((plan.Raid == null || !live.Reinforcement) && (run.Choice == 0 || !player.Area.Objects.Has(run.Choice)))
@@ -1103,10 +1111,12 @@ public sealed partial class BetrayalEncounter
             if (Owner(player) is { } leader)
             {
                 // Every defender is down: save the turn now, so the choices outlive this Gateway.
-                if (AllOf(player) is var all && all.All(Settled) && !player.Instance.ContentState.ContainsKey(FailedKey))
-                    AdvanceBoard(leader, all);
+                bool changed = AllOf(player) is var all && all.All(Settled) && !player.Instance.ContentState.ContainsKey(FailedKey)
+                    && AdvanceBoard(leader, all);
                 await MissionTracker(leader, plan, true, true, false);
-                await Investigation.Progress(leader, BetrayalBoard.Load(leader));
+                var board = BetrayalBoard.Load(leader);
+                await Investigation.Progress(leader, board);
+                if (changed) await Investigation.Show(leader, board);
             }
             else if (AllOf(player) is var all && all.All(Settled) && all.All(l => l.Run.Plan.Raid == null)
                 && !player.Instance.ContentState.ContainsKey(FailedKey))
@@ -1224,28 +1234,52 @@ public sealed partial class BetrayalEncounter
 
     // ---- the choice ----------------------------------------------------------------------------------------------
 
-    static void AdvanceBoard(Player owner, Live[] all)
+    static bool AdvanceBoard(Player owner, Live[] all)
     {
-        if (all.Any(l => l.Run.Plan.Raid != null)) return;
+        if (all.Any(l => l.Run.Plan.Raid != null)) return false;
         var state = owner.Instance.ContentState;
+        if (state.ContainsKey(FailedKey)) return false;
         const string turn = "Betrayal.interrogation.turn";
-        if (state.ContainsKey(turn) || state.ContainsKey(FailedKey)) return;
+        int[] rows = [.. all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row).Distinct()];
+        bool needTurn = !state.ContainsKey(turn);
+        bool needReveal = rows.Any(r => !state.ContainsKey($"Betrayal.reveal.{r}"));
+        if (!needTurn && !needReveal) return false;
         var text = state.GetValueOrDefault("Betrayal.interrogation.pending", "{}");
         // Before the term was saved, existing instances held a list of rows, all with Started = 0.
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
             : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
-        // The turn, hosted marker, and receipt flush in one transaction: neither survives a restart alone.
+        bool changed = false;
+        // The turn, per-member reveals, hosted marker, and receipt flush in one transaction: neither survives a restart alone.
         Saves.Atomically(() =>
         {
             if (state.ContainsKey(FailedKey)) return;
-            if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
-                BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending,
-                    all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row)))) return;
-            BetrayalReceipts.Record(owner, all[0].Run.Level, all[0].Run.Plan.Job,
-                [.. all.Where(l => l.Run.Member != 0 && l.Run.Current == BetrayalRun.Stage.Defeated
-                    && l.Run.Plan.MastermindStage == 0).Select(l => l.Run.Plan.Member.Row)]);
-            BetrayalReceipts.Saved(owner);
+            if (!state.ContainsKey(turn))
+            {
+                if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
+                    BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending, rows))) return;
+                foreach (int r in rows) BetrayalBoard.ClaimProgress(owner, $"Betrayal.reveal.{r}");
+                BetrayalReceipts.Record(owner, all[0].Run.Level, all[0].Run.Plan.Job,
+                    [.. all.Where(l => l.Run.Member != 0 && l.Run.Current == BetrayalRun.Stage.Defeated
+                        && l.Run.Plan.MastermindStage == 0).Select(l => l.Run.Plan.Member.Row)]);
+                BetrayalReceipts.Saved(owner);
+                changed = true;
+                return;
+            }
+            // Divisions #2 and #3 still reveal encountered/defeated members without advancing prison turns again.
+            int[] unrevealed = [.. rows.Where(r => !state.ContainsKey($"Betrayal.reveal.{r}"))];
+            if (unrevealed.Length == 0) return;
+            bool allKnown = false;
+            if (BetrayalBoard.Change(owner, b =>
+            {
+                if (!b.Reveal(unrevealed)) { allKnown = true; return false; }
+                foreach (int r in unrevealed) BetrayalBoard.ClaimProgress(owner, $"Betrayal.reveal.{r}");
+                return true;
+            }))
+                changed = true;
+            else if (allKnown)
+                foreach (int r in unrevealed) state.TryAdd($"Betrayal.reveal.{r}", "1");
         });
+        return changed;
     }
 
     // ClientStrings 4418–4422 distinguish single uniques/maps from bundles of currency, veils and scarabs.
