@@ -905,7 +905,9 @@ public static partial class MapStrongboxes
                 if (shared) m.SummonerId = 0;
             });
         // Through whoever can carry it now: a spawn through an ended output throws instead of spawning nothing.
-        var (spawner, home, instance) = (current?.Invoke() ?? player, player.Area, player.Instance);
+        // Nobody from current: no daemon. The player given may be the one that can no longer be written to.
+        if ((current is null ? player : current()) is not { } spawner) return 0;
+        var (home, instance) = (player.Area, player.Instance);
         uint id = await Spawn(spawner);
         // Leaving before the create is admitted returns 0 with nothing spawned: a member still there spawns it.
         while (id == 0 && current?.Invoke() is { } next && next != spawner) id = await Spawn(spawner = next);
