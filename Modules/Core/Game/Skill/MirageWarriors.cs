@@ -1337,6 +1337,7 @@ public static partial class Game
                 var offPen = splitDualStrike ? WithLowManaLightningPenetration(player, playerStats, skillStats,
                     Penetration.Of(playerStats, Stats, attack: true, skillStats, off?.LocalSources)) : default;
                 var (mainMore, dualMore) = splitDualStrike ? (handMain, handDual) : (1d, 1d);
+                bool targetSwept = victims.Any(v => v.Id == targetId);
                 for (int i = 0; i < victims.Count; i++)
                 {
                     var (id, m, targetAt) = victims[i];
@@ -1574,7 +1575,8 @@ public static partial class Game
                             dotPackets.AddRange(bld);
                     }
                     if (i == 0 && !m.Invulnerable && IsLightningStrike(gem.Effect)) meleeExcludedId = id;
-                    if (i == 0 && moltenStrike && !m.Invulnerable)
+                    // A sweep's order says nothing of the target; only the struck target launches balls, as for the player.
+                    if (moltenStrike && (isArea ? id == targetId || !targetSwept : i == 0) && !m.Invulnerable)
                         moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     if (i == 0 && frostBlades && !m.Invulnerable)
                         frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
@@ -1601,6 +1603,12 @@ public static partial class Game
                                 splashMore[nearId] = splashSettings.More;
                         }
                     }
+                }
+                // A sweep without its target still launches from one hit, the one nearest the aim.
+                if (isArea && moltenContacts.Count > 1)
+                {
+                    var aimed = ProjectileSession.Vector(aim);
+                    moltenContacts = [moltenContacts.MinBy(at => (at - aimed).Length)];
                 }
             }
 

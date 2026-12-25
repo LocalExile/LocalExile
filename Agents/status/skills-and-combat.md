@@ -1367,8 +1367,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mirage Warriors give transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path
   the same area shape, projectile pattern or teleport as the player's use.
   Tawhoa's Chosen does the same for transfigured Earthshatter and Ground Slam.
-  Tawhoa's Chosen launches the magma balls of Molten Strike and Zenith from its struck target, and none without a hit.
-  If its sweep no longer reaches that target, they launch from the enemy hit nearest its aim.
+  Mirage Warriors and Tawhoa's Chosen launch the magma balls of Molten Strike and Zenith from their struck target only:
+  none if it evades or blocks, even when other enemies are hit. If the sweep does not reach that target, they launch from
+  the enemy hit nearest the aim. The player's extra Strike targets also launch balls; the mirages pick no extra ones.
   Mirage Warriors and Tawhoa's Chosen do not apply Molten Strike's fifth attack.
   Mirage Warriors do not apply Reave stages.
   Each Mirage Warrior strike with Reave of Refraction converts to a random element, like the player's use.
