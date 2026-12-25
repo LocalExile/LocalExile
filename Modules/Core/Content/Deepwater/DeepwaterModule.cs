@@ -315,6 +315,7 @@ public sealed partial class DeepwaterModule : IModule
         });
         GameEvents.AreaTick.Add(id, GameEvents.Always(async (player, _) =>
         {
+            DeepwaterAltars.State(player);
             await DeepwaterBuffs.Tick(module, player);
             await DeepwaterUpgrades.TickAdrenaline(module, player);
             await DeepwaterProgression.TickQuestPickups(player);
@@ -427,7 +428,7 @@ public sealed partial class DeepwaterModule : IModule
         // The Blessings of the Deep: modifiers like passives', and right-click removable.
         GameEvents.PlayerModifiers.Add(id, DeepwaterAltars.Modifiers);
         GameEvents.BuffCancel.Add(id, (player, buff) => DeepwaterAltars.Cancel(module, player, buff));
-        // A refused move leaves the player here: an icon an altar changed meanwhile is sent again.
+        // A refused move leaves the player here: the icons and stats of what an altar changed meanwhile are sent again.
         GameEvents.TransferFailed.Add(id, player => DeepwaterAltars.Show(module, player));
         // The Blessings of the Deep turn common currency into rarer as it drops.
         GameEvents.GroundItemPreparing.Add(id, DeepwaterAltars.Convert);
