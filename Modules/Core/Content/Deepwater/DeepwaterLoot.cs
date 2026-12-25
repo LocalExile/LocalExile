@@ -281,41 +281,37 @@ internal static class DeepwaterLoot
 
     /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that member's
     /// own copy, and one area send reaches only the first framed member's, so it goes to each who holds one, under that
-    /// view (one who does not yet gets its current state with its create). A shared object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).
-    /// A member's failed send does not stop the others'.</summary>
+    /// view (one who does not yet gets its current state with its create). A shared object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
     internal static async Task SendAbout(IEnumerable<Player> members, uint id, Func<Player, Task> send)
     {
         var list = members.ToArray();
         if (!list.Any(m => m.Area.Delta.ViewerOf(id, m) is not null))
         {
-            await SendEach(list, id, send);
+            await global::Game.SendToAreaMembers(list, send);
             return;
         }
-        send = Isolated(id, send);
+        await SendOwn(list, m => m.Area.Delta.ViewerOf(id, m) is not null, $"send about 0x{id:x}", DeepwaterClientCalls.Log, send);
+    }
+
+    /// <summary>Sends to each live member that <paramref name="takes"/> it, under that member's view (a record about its
+    /// own copy of an object); a member's failed send does not stop the others'.</summary>
+    internal static async Task SendOwn(IEnumerable<Player> members, Func<Player, bool> takes, string what, Action<string> log,
+        Func<Player, Task> send)
+    {
         var previousView = Program.ViewOf.Value;
         try
         {
-            foreach (var member in list)
+            foreach (var member in members)
             {
-                if (member.Closed || member.LeavingArea || member.Area.Delta.ViewerOf(id, member) is null) continue;
+                if (member.Closed || member.LeavingArea || !takes(member)) continue;
                 Program.ViewOf.Value = member;
-                await send(member);
+                try { await send(member); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                { log($"{CharacterName(member)}: Allflame {what} failed: {ex.Message}"); }
             }
         }
         finally { Program.ViewOf.Value = previousView; }
     }
-
-    /// <summary><see cref="Game.SendToAreaMembers"/> for records about object <paramref name="id"/>; a member's failed
-    /// send does not stop the others'.</summary>
-    internal static Task SendEach(IEnumerable<Player> members, uint id, Func<Player, Task> send) =>
-        global::Game.SendToAreaMembers(members, Isolated(id, send));
-
-    static Func<Player, Task> Isolated(uint id, Func<Player, Task> send) => async member =>
-    {
-        try { await send(member); }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        { DeepwaterClientCalls.Log($"{CharacterName(member)}: Allflame send about 0x{id:x} failed: {ex.Message}"); }
-    };
 
     // ---- the plan ----
 
@@ -699,7 +695,7 @@ internal static class DeepwaterLoot
             total = run.Sulphur;
         }
         var members = Members(player).ToList();
-        await SendEach(members, lantern.Id, member => DeepwaterLanterns.Flare(member, lantern));
+        await global::Game.SendToAreaMembers(members, member => DeepwaterLanterns.Flare(member, lantern));
         foreach (var node in due)
             await SendAbout(members, node.Id, member => SendStates(member, node));
         foreach (var member in members)
@@ -863,7 +859,7 @@ internal static class DeepwaterLoot
             var members = Members(ticking).ToList();
             foreach (var member in members) member.RemoveBlocker(was);
             await SendAbout(members, was, member => global::Game.SendWorldRemoval(PlayerOf(member), was));
-            await SendEach(members, thing.Id, member => Create(member, thing, thing.Id));
+            await global::Game.SendToAreaMembers(members, member => Create(member, thing, thing.Id));
             if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
                 foreach (var member in members)
                     member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest,

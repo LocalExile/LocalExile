@@ -139,23 +139,10 @@ internal static class DeepwaterTraps
             InstanceProtocol.AnimationUpdate(trap.Id, 0, clip, 1), $"0x01b2 Allflame {trap.Kind.Name} 0x{trap.Id:x} clip {clip}"));
 
     // Each member has its own object of the trap (Show runs in that member's view), so a record about it goes to each
-    // under that view; a member's failed send does not stop the others'.
-    static async Task ToMembers(IModuleContext module, Player player, Trap trap, string step, Func<Player, Task> send)
-    {
-        var previousView = Program.ViewOf.Value;
-        try
-        {
-            foreach (var member in DeepwaterLoot.Members(player).ToArray())
-            {
-                if (member.Closed || member.LeavingArea || member.Instance != player.Instance) continue;
-                Program.ViewOf.Value = member;
-                try { await send(member); }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                { module.Log($"{CharacterName(member)}: Allflame {trap.Kind.Name} {step} failed: {ex.Message}"); }
-            }
-        }
-        finally { Program.ViewOf.Value = previousView; }
-    }
+    // under that view.
+    static Task ToMembers(IModuleContext module, Player player, Trap trap, string step, Func<Player, Task> send) =>
+        DeepwaterLoot.SendOwn(DeepwaterLoot.Members(player).ToArray(), member => member.Instance == player.Instance,
+            $"{trap.Kind.Name} {step}", module.Log, send);
 
     static bool Within((int X, int Y) at, Trap trap)
     {

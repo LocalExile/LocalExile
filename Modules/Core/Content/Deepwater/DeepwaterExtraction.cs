@@ -757,7 +757,7 @@ internal static class DeepwaterExtraction
         {
             var members = DeepwaterLoot.Members(player).ToList();
             await DeepwaterLoot.SendAbout(members, capsule.Id, member => Transition(member, capsule));
-            await DeepwaterLoot.SendEach(members, bathysphere.Id, member => Create(member, bathysphere, 0));
+            await global::Game.SendToAreaMembers(members, member => Create(member, bathysphere, 0));
             if (start is not null)
                 await DeepwaterLoot.SendAbout(members, start.Id, async member =>
                 {
@@ -1285,8 +1285,9 @@ internal static class DeepwaterExtraction
                     ? recipient : current.FirstOrDefault();
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             var live = LiveMembers();
-            if (deck is not null && run.DeckChest != 0 && live.Count > 0)
-                await global::Game.SendToAreaMembers(live, member => ShowDeckChest(member, run));
+            // Each member's own, as on entry.
+            if (deck is not null && run.DeckChest != 0)
+                await BroadcastDeviceUpdate(live, member => ShowDeckChest(member, run));
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             live = LiveMembers();
             if (deck is not null && sulphur > 0 && SelectRecipient(live) is { } dropTarget)

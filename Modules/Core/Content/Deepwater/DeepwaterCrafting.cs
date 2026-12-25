@@ -1079,7 +1079,7 @@ public static class DeepwaterCrafting
             member.RemoveBlocker(oldId);
         await DeepwaterLoot.SendAbout(members, oldId, member =>
             global::Game.SendWorldRemoval(PlayerOf(member), oldId, $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}"));
-        await DeepwaterLoot.SendEach(members, vat.Id, member => CreateVat(member, vat));
+        await global::Game.SendToAreaMembers(members, member => CreateVat(member, vat));
         if (VatInfo is { Blocking: true } info)
             foreach (var member in members)
                 member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest,
