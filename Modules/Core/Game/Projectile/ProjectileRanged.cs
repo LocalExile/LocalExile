@@ -356,9 +356,7 @@ public static partial class Game
             {
                 // This projection is for the default attack record. Gem skills start with the shared character speed
                 // and apply their own melee and weapon conditions.
-                var weaponStats = weapon.Melee
-                    ? WeaponStats(player, weapon, new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed })
-                    : WeaponStats(player, weapon, character, defaultMainHandSpeed: defaultSpeed);
+                var weaponStats = WeaponStats(player, weapon, character, defaultMainHandSpeed: defaultSpeed);
                 foreach (var (key, value) in weaponStats)
                     if (key is Stat.MainHandAttackSpeedPlusPct or Stat.HundredTimesAttacksPerSecond or Stat.HundredTimesDamagePerSecond)
                         (overrides ??= [])[key] = value;

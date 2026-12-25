@@ -3288,15 +3288,15 @@ public static class BossKits
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         MercenaryRetaliationReady(monster, attack.Effect, now)
-        && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
+        && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect)
+        && (usable is null || usable(attack)) && (player is not null
             ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
                     || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster, now))
                     && (!UsesPitSerpentCrystals(monster.Variety, attack.Effect)
                         || PitSerpentCanUse(player, monster, attack.Effect, now))
                 && MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
             : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
-                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))
-                && (usable is null || usable(attack)));
+                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState

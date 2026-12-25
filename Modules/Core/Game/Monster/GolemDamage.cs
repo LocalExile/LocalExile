@@ -68,7 +68,8 @@ public static partial class Game
         bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
         if (!lowLifeSuicide && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
-        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.Distance, now, lowLifeSuicide, out var attack))
+        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.Distance, now, lowLifeSuicide, out var attack)
+            || !MonsterAttackCanReach(golem.G.Monster, attack))
             return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
@@ -124,6 +125,12 @@ public static partial class Game
             return true;
         }
     SwingAtGolem:
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, now))
+        {
+            if (!golemTaunted) return false;
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
+            return true;
+        }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
         enemy.BusyUntil = double.PositiveInfinity; enemy.LastTarget = null;
@@ -184,6 +191,12 @@ public static partial class Game
         if (hit.Started || hit.Monster.Dead || hit.Monster.ActionGeneration != hit.Generation || hit.Target.Monster.Dead) return null;
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
+        if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
+        {
+            if (double.IsPositiveInfinity(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
+            hit.Monster.ActionGeneration++;
+            return null;
+        }
         var from = hit.Monster.Walk.Position(now); var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
         ushort sequence = hit.Monster.NextSequence();

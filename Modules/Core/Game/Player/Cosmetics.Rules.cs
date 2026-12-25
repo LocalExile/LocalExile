@@ -229,10 +229,10 @@ public static partial class Game
     }
 
     // The Cosmetics tab's skill slots: one per active gem type socketed in the equipment (a gem that grants a skill)
-    // or support gem with non-primary effect slot types (e.g. TotemSkin on Spell Totem / Ballista Totem / Multiple
-    // Totems supports), naming the first socket that holds it (the panel finds the gem item there). Keys start at 50,
-    // past the fixed slots, and identify target lifetimes, not positions in this list. Refresh only at the send gate:
-    // queued work must not publish an obsolete binding.
+    // or support gem with non-primary effect slot types (e.g. TotemSkin on Spell/Ballista/Multiple Totems supports) or
+    // explicit skill effects (e.g. Earthbreaker Support), naming the first socket that holds it (the panel finds the gem
+    // item there). Keys start at 50, past the fixed slots, and identify target lifetimes, not positions in this list.
+    // Refresh only at the send gate: queued work must not publish an obsolete binding.
     public static List<(byte Row, byte Socket, uint Gem, byte SlotType)> SkillCosmeticPlaces(Player player)
     {
         var items = ItemsFor(player);

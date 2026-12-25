@@ -171,7 +171,9 @@ public sealed class MtxCatalog
 public sealed class CosmeticEffects
 {
     sealed record RegisteredOverlay(long Id, string Owner, uint MtxTypeHash, Effect Effect);
-    sealed record Snapshot(Dictionary<uint, Effect> Effects, long OverlayRevision);
+    sealed record Snapshot(Dictionary<uint, Effect> Effects,
+        Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> ExplicitSkills,
+        long OverlayRevision);
 
     sealed class OverlayUndo(Action undo) : IDisposable
     {
@@ -365,7 +367,23 @@ public sealed class CosmeticEffects
     public CosmeticEffects(string folder = "data")
     {
         _data = Load(folder);
-        _snapshot = new(_data.Effects, -1);
+        _snapshot = new(_data.Effects, IndexExplicitSkills(_data.Effects), -1);
+    }
+
+    static Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> IndexExplicitSkills(Dictionary<uint, Effect> effects)
+    {
+        var index = new Dictionary<(int, int), List<SkillRestriction>>();
+        foreach (var effect in effects.Values)
+        {
+            if (effect.Skill is not { Gems.Count: > 0 } skill) continue;
+            foreach (int gemRow in skill.Gems)
+            {
+                var key = (gemRow, skill.SlotType);
+                if (!index.TryGetValue(key, out var list)) index[key] = list = [];
+                list.Add(skill);
+            }
+        }
+        return index;
     }
 
     Snapshot CurrentSnapshot()
@@ -389,7 +407,7 @@ public sealed class CosmeticEffects
                 foreach (var entry in overlays)
                     effects[entry.MtxTypeHash] = entry.Effect;
             }
-            var rebuilt = new Snapshot(effects, revision);
+            var rebuilt = new Snapshot(effects, IndexExplicitSkills(effects), revision);
             Volatile.Write(ref _snapshot, rebuilt);
             return rebuilt;
         }
@@ -400,10 +418,9 @@ public sealed class CosmeticEffects
 
     internal bool HasExplicitSkillEffect(ItemCatalog.BaseType gem, int slotType)
     {
-        foreach (var effect in CurrentSnapshot().Effects.Values)
-            if (effect.Skill is { } skill && skill.SlotType == slotType
-                && skill.Gems.Count > 0 && skill.Gems.Contains(gem.Row)
-                && (skill.Classes.Count == 0 || skill.Classes.Contains(gem.ClassRow)))
+        if (!CurrentSnapshot().ExplicitSkills.TryGetValue((gem.Row, slotType), out var restrictions)) return false;
+        foreach (var skill in restrictions)
+            if (skill.Classes.Count == 0 || skill.Classes.Contains(gem.ClassRow))
                 return true;
         return false;
     }

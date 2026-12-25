@@ -384,6 +384,12 @@ public static partial class Game
             return true;
         }
     SwingAtCompanion:
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, now))
+        {
+            if (!taunted) return false;
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
+            return true;
+        }
         CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
         // A transient NPC can disappear with the ordering connection before the
@@ -404,6 +410,12 @@ public static partial class Game
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
+        if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
+        {
+            if (double.IsPositiveInfinity(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
+            hit.Monster.ActionGeneration++;
+            return null;
+        }
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;

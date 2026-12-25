@@ -146,7 +146,6 @@ public static partial class Game
         if (skillCosmetics.Count == 0 || supported.Host == 0 || supported.Supports.Count == 0) return (0, 0);
         var sockets = ItemsOf(player).SocketHost(supported.Host)?.Sockets;
         if (sockets is null) return (0, 0);
-        int totemArt = 0, skillEffectArt = 0;
         foreach (var support in supported.Supports)
         {
             if (support.Gem.ItemModifierId is not null || (uint)support.Gem.Socket >= (uint)sockets.Count) continue;
@@ -158,15 +157,18 @@ public static partial class Game
                 if (CharacterSaves.SkillCosmeticGem(key) == supportHash
                     && Mtx.Resolve(worn) is { } record
                     && SavedSkillEffect(player, supportHash, key, record.MtxTypeHash) is { } fx)
+                {
+                    int totemArt = 0, skillEffectArt = 0;
                     foreach (var (k, v) in fx.Stats)
                     {
                         if (v == 0) continue;
                         if (k == Stat.TotemArtVariation && totemArt == 0) totemArt = v;
                         else if (k == Stat.SkillEffectArtVariationFromTotem && skillEffectArt == 0) skillEffectArt = v;
                     }
-            if (totemArt != 0 && skillEffectArt != 0) break;
+                    if (totemArt != 0) return (totemArt, skillEffectArt);
+                }
         }
-        return (totemArt, skillEffectArt);
+        return (0, 0);
     }
 
     static MonsterCatalog.Variety? TotemVarietyWithSkin(Player player, int effect, IReadOnlyDictionary<uint, int>? stats, int? skinOverride)

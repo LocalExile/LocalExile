@@ -1250,17 +1250,14 @@ public static partial class Game
                         if (k == artKey) wornArt = v;
                         appliedSkillCosmetic = true;
                     }
-            if (stats.GetValueOrDefault(Stat.IsTotem) != 0)
+            if (stats.GetValueOrDefault(Stat.IsTotem) != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0)
             {
                 var (supportTotemArt, supportSkillArt) = LinkedTotemCosmeticStats(player, supported, skillCosmetics);
-                if (supportTotemArt != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0)
+                if (supportTotemArt != 0)
                 {
                     stats[Stat.TotemArtVariation] = supportTotemArt;
-                    appliedSkillCosmetic = true;
-                }
-                if (supportSkillArt != 0 && stats.GetValueOrDefault(Stat.SkillEffectArtVariationFromTotem) == 0)
-                {
-                    stats[Stat.SkillEffectArtVariationFromTotem] = supportSkillArt;
+                    if (supportSkillArt != 0 && stats.GetValueOrDefault(Stat.SkillEffectArtVariationFromTotem) == 0)
+                        stats[Stat.SkillEffectArtVariationFromTotem] = supportSkillArt;
                     appliedSkillCosmetic = true;
                 }
             }
