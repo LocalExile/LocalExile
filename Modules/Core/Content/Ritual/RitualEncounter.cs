@@ -937,7 +937,6 @@ public sealed class RitualEncounter
         m.Variety is null
         || m.NoRewards
         || m.ExcludedFromRemaining
-        || m.LifePhases is not null
         || m.ScriptHeld
         || ExcludedVariety(m.Variety.Id);
 
@@ -1272,7 +1271,8 @@ public sealed class RitualEncounter
         var monsters = altar.Credit.Select(c => new Revived { Path = c.Path, Rarity = c.Rarity, N = 1 })
             .Concat(state.Revived.Select(m => new Revived { Path = m.Path, Rarity = m.Rarity, N = m.N + 1 }))
             .Concat(state.VesselMonsters.Select(v => new Revived { Path = v.Path, Rarity = v.Rarity, N = 1 }))
-            // A Blood-filled Vessel or altar snapshot saved before the capture filter can still contain a Harbinger or Betrayal actor.
+            // A Blood-filled Vessel or altar snapshot saved before the capture filter can still contain a Harbinger or
+            // Betrayal actor.
             .Where(m => !ExcludedVariety(m.Path))
             .ToList();
         Shuffle(monsters, rng);
@@ -1426,7 +1426,8 @@ public sealed class RitualEncounter
                 (int X, int Y)? cell = null;
                 for (int i = 0; i < run.Order.Count && cell is null; i++)
                     cell = Snap(layout, RitualTables.LocatorCell(altar.Cell, altar.Rotation, run.Order[(run.Next + i) % run.Order.Count]), run.Arena);
-                if (cell is not { } at || ExcludedVariety(m.Path) || Monsters.Find(m.Path) is not { Supported: true } variety
+                if (cell is not { } at || ExcludedVariety(m.Path)
+                    || Monsters.Find(m.Path) is not { Supported: true } variety
                     || !variety.Id.Equals(m.Path, StringComparison.Ordinal)) continue;
                 uint id = await Spawn(player, state, variety.Row, m.Rarity, at, mine: true, rune: altar.Rune, altar: run.Altar);
                 if (id == 0) continue;

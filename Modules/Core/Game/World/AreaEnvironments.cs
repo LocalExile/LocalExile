@@ -107,7 +107,8 @@ public static class AreaEnvironments
     /// <summary>Sends one atomic <c>0x00df</c> packet to a single entering player combining all currently active layers
     /// with <paramref name="fadeOutSeconds"/> clears for any row in <paramref name="fadeOutRows"/> that was embedded
     /// into this player's <c>0x001d</c> snapshot before being cleared from the instance.</summary>
-    public static Task SyncWithFadeOut(Player player, IReadOnlyList<ushort> fadeOutRows, float fadeOutSeconds, string? log = null)
+    public static Task SyncWithFadeOut(Player player, IReadOnlyList<ushort> fadeOutRows, float fadeOutSeconds,
+        string? log = null)
     {
         if (player.Instance is not { } instance) return Task.CompletedTask;
         EntryOverrideRows.TryGetValue(player, out var entryRows);

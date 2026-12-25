@@ -28,7 +28,8 @@ public sealed partial class BetrayalEncounter
                 return [drop];
             if (BetrayalRewards.CreateVeiledUnique(uniques, basis, drop.Item.ItemLevel, rng) is not { } veiled)
                 return [drop];
-            return [drop with { Item = UniqueCatalog.WithUniqueSockets(veiled, drop.Type, items, rng, naturalDropSockets: true) }];
+            return [drop with { Item = UniqueCatalog.WithUniqueSockets(veiled, drop.Type, items, rng,
+                naturalDropSockets: true) }];
         });
     }
 

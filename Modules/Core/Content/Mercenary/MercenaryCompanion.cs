@@ -2986,7 +2986,8 @@ public sealed partial class MercenaryModule
                         if (s.SourceEffect is 4616 or 4623)
                         {
                             if (CompanionMinimapIconIndex(orb.Variety) is int mi)
-                                player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId, (byte)mi), null,
+                                player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId,
+                                    (byte)mi), null,
                                     WorldId: orb.ObjectId));
                             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(orb.ObjectId), null,
                                 WorldId: orb.ObjectId, RemovesObject: true));
@@ -5545,7 +5546,9 @@ public sealed partial class MercenaryModule
                             ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
                             // Clones share the mercenary's variety (Mercenary.ot carries a sticky MinimapIcon).
                             // Hide it on creation (and therefore MonsterOrigins replay) so temp clones leave no icon.
-                            shape: o => o with { HideMinimapIcon = true, HasDialogue = false, NpcFlags = 0, InteractionFlags = 0 },
+                            shape: o =>
+                                o with { HideMinimapIcon = true, HasDialogue = false, NpcFlags = 0,
+                                    InteractionFlags = 0 },
                             owned: (id, body) =>
                             {
                                 double born = AreaTime(player);
@@ -5560,7 +5563,8 @@ public sealed partial class MercenaryModule
                                     if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
                                     {
                                         if (CompanionMinimapIconIndex(old.Variety) is int mi)
-                                            player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(old.ObjectId, (byte)mi), null,
+                                            player.Minions.OutputQueue
+                                                .Add(new(InstanceEntities.HideMinimapIcon(old.ObjectId, (byte)mi), null,
                                                 WorldId: old.ObjectId));
                                         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
                                             WorldId: old.ObjectId, RemovesObject: true));

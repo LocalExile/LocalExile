@@ -77,9 +77,14 @@ internal sealed class BreachCheckpoint<T> where T : class
 public sealed class BreachWorldHost
 {
     public BreachEncounter Unstable { get; } = new();
-    public BreachHive Hives { get; } = new();
+    public BreachHive Hives { get; }
     public BreachFortress Fortresses { get; } = new();
     public BreachBosses Bosses { get; } = new();
+
+    public BreachWorldHost()
+    {
+        Hives = new() { Unstable = Unstable };
+    }
 
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
 
@@ -366,7 +371,7 @@ public sealed class BreachEncounter
 
     readonly ConditionalWeakTable<InstanceState, Encounter> encounters = new();
     readonly ConditionalWeakTable<InstanceState, SemaphoreSlim> delvePopulateGates = new();
-    static readonly ConcurrentDictionary<(string Area, byte Level), AreaInfo?> areaInfos = new();
+    readonly ConcurrentDictionary<(string Area, byte Level), AreaInfo?> areaInfos = new();
     readonly JsonSerializerOptions serialization = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
     static readonly ConditionalWeakTable<MonsterCatalog.Variety, MonsterCatalog.Variety> Transitioned = new();
     volatile bool unloaded;
@@ -635,23 +640,52 @@ public sealed class BreachEncounter
             || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
     }
 
-    static AreaInfo? AreaInfoOf(string layoutId, byte level) =>
-        areaInfos.GetOrAdd((layoutId, level), static k =>
+    AreaInfo? AreaInfoOf(string layoutId, byte level)
+    {
+        var key = (layoutId, level);
+        if (areaInfos.TryGetValue(key, out var cached)) return cached;
+        try
         {
-            try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
-            catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException) { return null; }
-        });
+            var loaded = AreaInfo.Load(GamePack.Default.TryRead, layoutId, level);
+            areaInfos[key] = loaded;
+            return loaded;
+        }
+        catch (Exception e) when (e is ArgumentException or KeyNotFoundException)
+        {
+            areaInfos[key] = null;
+            return null;
+        }
+        catch (IOException)
+        {
+            // Transient I/O error: leave uncached so a later attempt can retry.
+            return null;
+        }
+    }
+
+    internal static AreaInfo? LoadAreaInfoUncached(string layoutId, byte level)
+    {
+        try { return AreaInfo.Load(GamePack.Default.TryRead, layoutId, level); }
+        catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>True when <c>Dimensional Foothold</c> (<c>MapOnlyBreachHives</c>) converts a successful Breach roll
-    /// in this map into a ground Hive (matching <see cref="UnstableBreaches"/> suppressing Unstable Breaches).</summary>
-    internal static bool RolledDimensionalFootholdHive(Player player)
+    /// in this map into a ground Hive (matching <see cref="UnstableBreaches"/> suppressing Unstable
+    /// Breaches).</summary>
+    internal bool RolledDimensionalFootholdHive(Player player) =>
+        RolledDimensionalFootholdHive(player, AreaInfoOf);
+
+    internal static bool RolledDimensionalFootholdHive(Player player, Func<string, byte, AreaInfo?> loadAreaInfo)
     {
         if (player.Instance?.KeptAreaStats is not { } kept) return false;
         if (kept.GetValueOrDefault(Stat.MapOnlyBreachHives) == 0
             || kept.GetValueOrDefault(Stat.MapOnlyUnstableBreaches) != 0) return false;
-        if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is not null)
+        if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league
+            && LeagueChances.Forced(league.Id) is not null)
             return false;
-        if (AreaInfoOf(player.Layout.Id, AreaLevel(player)) is not { } info) return false;
+        if (loadAreaInfo(player.Layout.Id, AreaLevel(player)) is not { } info) return false;
         var stats = kept.ToDictionary(s => (int)s.Key, s => s.Value);
         uint seed = unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed));
         return RollBreach(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },

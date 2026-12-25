@@ -106,7 +106,8 @@ internal static class BetrayalRewards
             "The Devouring Diadem", "Bitterbind Point", "Cinderswallow Urn", "The Queen's Hunger", "Cane of Kulemak",
         };
 
-    internal static Item? CreateVeiledUnique(UniqueCatalog uniques, UniqueCatalog.Definition basis, byte itemLevel, Random rng)
+    internal static Item? CreateVeiledUnique(UniqueCatalog uniques, UniqueCatalog.Definition basis, byte itemLevel,
+        Random rng)
     {
         if (!VeiledUniqueSlots.TryGetValue(basis.Name, out var slots)) return null;
         var keptGroups = basis.RollGroups?
@@ -145,7 +146,8 @@ internal static class BetrayalRewards
         if (name == null || uniques.Find(name) is not { } basis) yield break;
         Item? unique = VeiledUniqueSlots.ContainsKey(basis.Name)
             ? CreateVeiledUnique(uniques, basis, itemLevel, rng)
-            : uniques.Create(basis with { ItemLevel = itemLevel }, rng) is { } plain ? plain with { Identified = false } : null;
+            : uniques.Create(basis with { ItemLevel = itemLevel }, rng) is { } plain ? plain with { Identified = false }
+                : null;
         if (unique is not null) yield return unique;
     }
 

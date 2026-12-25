@@ -23,7 +23,8 @@ public sealed partial class BetrayalEncounter
     /// shows the start but not where the character stood when it came].</summary>
     public const int StartDistance = 55;
 
-    /// <summary>Field Jun is created asleep (spots can exceed the 171-cell wake zone) and woken once a viewer is within this range.</summary>
+    /// <summary>Field Jun is created asleep (spots can exceed the 171-cell wake zone) and woken once a viewer is within
+    /// this range.</summary>
     const int FieldJunWakeDistance = 140;
 
     /// <summary>The member does not die: a hit that would kill it stops at this much of its life and it kneels instead.</summary>
@@ -111,7 +112,14 @@ public sealed partial class BetrayalEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, List<Live>> lives = new();
-    readonly RuleTable<Player, HashSet<uint>> wokenJunByViewer = new();
+    readonly RuleTable<Player, Dictionary<uint, int>> wokenJunAttempts = new();
+    const int MaxFieldJunWakeAttempts = 3;
+
+    internal static bool IsDisconnected(Player player) =>
+        player.Closed
+        || player.LeavingArea
+        || player.Connection.WorldOutput.Closed
+        || player.Connection.Ended.Task.IsCompleted;
 
     /// <summary>Drops the module's state (module unload); the instance's monsters stay as the area's own.</summary>
     public void Clear()
@@ -122,7 +130,7 @@ public sealed partial class BetrayalEncounter
             if (instance.ContentState.ContainsKey(GardenKey))
                 _ = ClearGardenRitual(instance);
         lives.Clear();
-        wokenJunByViewer.Clear();
+        wokenJunAttempts.Clear();
     }
 
     Live[] AllOf(Player player)
@@ -619,7 +627,8 @@ public sealed partial class BetrayalEncounter
             for (int i = 0; i < list.Count; i++)
             {
                 var r = list[i].Run;
-                if (r.Current == BetrayalRun.Stage.Waiting && r.Jun != 0 && r.Plan.Raid == null && r.Plan.MastermindStage == 0)
+                if (r.Current == BetrayalRun.Stage.Waiting && r.Jun != 0 && r.Plan.Raid == null
+                    && r.Plan.MastermindStage == 0)
                 {
                     anyWakeable = true;
                     break;
@@ -636,7 +645,8 @@ public sealed partial class BetrayalEncounter
             var live = snapshot[i];
             var run = live.Run;
             uint expectedJun = run.Jun;
-            if (run.Current != BetrayalRun.Stage.Waiting || expectedJun == 0 || run.Plan.Raid != null || run.Plan.MastermindStage != 0)
+            if (run.Current != BetrayalRun.Stage.Waiting || expectedJun == 0 || run.Plan.Raid != null
+                || run.Plan.MastermindStage != 0)
                 continue;
             var junPos = run.Plan.Jun;
             for (int v = 0; v < viewers.Count; v++)
@@ -647,31 +657,41 @@ public sealed partial class BetrayalEncounter
                     || !ReferenceEquals(viewer.Instance, instance)
                     || Distance(viewer.Walk.Position(now), junPos) > FieldJunWakeDistance)
                     continue;
-                if (wokenJunByViewer.TryGetValue(viewer, out var seen))
+                if (wokenJunAttempts.TryGetValue(viewer, out var seen))
                 {
-                    lock (seen) if (seen.Contains(expectedJun)) continue;
+                    lock (seen)
+                        if (seen.TryGetValue(expectedJun, out int prev)
+                            && prev >= MaxFieldJunWakeAttempts)
+                            continue;
                 }
                 if (!await live.Gate.WaitAsync(0)) continue;
                 try
                 {
-                    if (live.Run.Current != BetrayalRun.Stage.Waiting || live.Run.Jun != expectedJun
-                        || viewer.Closed || viewer.LeavingArea || viewer.Frames.WaitingFirstFrame(viewer)
+                    if (live.Run.Current != BetrayalRun.Stage.Waiting
+                        || live.Run.Jun != expectedJun
+                        || viewer.Closed
+                        || viewer.LeavingArea
+                        || viewer.Frames.WaitingFirstFrame(viewer)
                         || !ReferenceEquals(viewer.Instance, instance))
                         continue;
-                    var woken = wokenJunByViewer.GetOrCreateValue(viewer);
-                    bool added;
-                    lock (woken) added = woken.Add(expectedJun);
-                    if (!added) continue;
+                    var woken = wokenJunAttempts.GetOrCreateValue(viewer);
+                    lock (woken)
+                    {
+                        if (woken.TryGetValue(expectedJun, out int prev)
+                            && prev >= MaxFieldJunWakeAttempts)
+                            continue;
+                        woken[expectedJun] = prev + 1;
+                    }
                     try
                     {
-                        await Private(viewer, () => SendWorldRecord(viewer, expectedJun, InstanceProtocol.EnterWakeZone(expectedJun),
+                        await Private(viewer, () => SendWorldRecord(
+                            viewer, expectedJun, InstanceProtocol.EnterWakeZone(expectedJun),
                             $"0x01a9 field Jun 0x{expectedJun:x} enters wake zone"));
+                        lock (woken) woken[expectedJun] = int.MaxValue;
                     }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
-                    {
-                        if (!viewer.Closed && !viewer.LeavingArea)
-                            lock (woken) woken.Remove(expectedJun);
-                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                        or System.Net.Sockets.SocketException && IsDisconnected(viewer))
+                    { }
                 }
                 finally
                 {
@@ -1209,7 +1229,8 @@ public sealed partial class BetrayalEncounter
         if (live.Pending == PendingGrant.Veils && plan.Raid == null)
         {
             var rng = AreaRng(player);
-            // Allow veiled rares in both campaign Acts 9-10 and maps (50% base estimate, plus Atlas bonuses when present).
+            // Allow veiled rares in both campaign Acts 9-10 and maps (50% base estimate, plus Atlas bonuses when
+            // present).
             drops = rng.Next(100) < 50 ? 1 : 0;
             if (MapModsOf(player) is { } mods)
             {
@@ -1231,7 +1252,8 @@ public sealed partial class BetrayalEncounter
             if (Owner(player) is { } leader)
             {
                 // Every defender is down: save the turn now, so the choices outlive this Gateway.
-                bool changed = AllOf(player) is var all && all.All(Settled) && !player.Instance.ContentState.ContainsKey(FailedKey)
+                bool changed = AllOf(player) is var all && all.All(Settled)
+                    && !player.Instance.ContentState.ContainsKey(FailedKey)
                     && AdvanceBoard(leader, all);
                 await MissionTracker(leader, plan, true, true, false);
                 var board = BetrayalBoard.Load(leader);
@@ -1369,7 +1391,8 @@ public sealed partial class BetrayalEncounter
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
             : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
         bool changed = false;
-        // The turn, per-member reveals, hosted marker, and receipt flush in one transaction: neither survives a restart alone.
+        // The turn, per-member reveals, hosted marker, and receipt flush in one transaction: neither survives a restart
+        // alone.
         Saves.Atomically(() =>
         {
             if (state.ContainsKey(FailedKey)) return;

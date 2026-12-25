@@ -14,7 +14,8 @@ public sealed partial class BetrayalEncounter
 
     static (int X, int Y)? ResearchParentCell(Player player) =>
         player.Layout.Level?.Exits
-            .FirstOrDefault(e => e.Feature == LaboratoryFeature && e.FeatureWorldArea >= 0 && e.Enabled && e.Target is not null)
+            .FirstOrDefault(e => e.Feature == LaboratoryFeature && e.FeatureWorldArea >= 0 && e.Enabled
+                && e.Target is not null)
             ?.Object is { } exit
             ? player.Layout.Near((exit.X, exit.Y))
             : null;
@@ -35,7 +36,8 @@ public sealed partial class BetrayalEncounter
 
     internal static void SyncResearchExitPortal(Player player)
     {
-        if (player.Instance?.ContentState.TryGetValue(ResearchPortalKey, out var saved) != true || saved is null) return;
+        if (player.Instance?.ContentState.TryGetValue(ResearchPortalKey, out var saved) != true
+            || saved is null) return;
         var parts = saved.Split(',');
         if (parts.Length != 5
             || !uint.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id) || id == 0
@@ -47,7 +49,8 @@ public sealed partial class BetrayalEncounter
         RegisterResearchExitOn(player, id, ResearchExitGate(player, (x, y), (dx, dy)));
     }
 
-    /// <summary>Spawns a return portal beside Jun inside the resolved Research lab targeting the parent map's entrance.</summary>
+    /// <summary>Spawns a return portal beside Jun inside the resolved Research lab targeting the parent map's
+    /// entrance.</summary>
     internal static async Task EnsureResearchExitPortal(Player player, BetrayalRun run)
     {
         if (run.Plan.Job != Job.Research || run.Plan.Raid != null || run.Plan.MastermindStage != 0) return;
@@ -59,7 +62,8 @@ public sealed partial class BetrayalEncounter
             return;
         }
         if (ResearchParentCell(player) is not { } dest) return;
-        if (!state.TryAdd(ResearchPortalKey, "")) return;
+        string pending = $"pending:{Guid.NewGuid():N}";
+        if (!state.TryAdd(ResearchPortalKey, pending)) return;
         var junCell = run.ChoiceCell ?? run.Plan.MemberCell;
         var junAt = player.Layout.Near((junCell.X + 8, junCell.Y - 4));
         var at = player.Layout.Near((junCell.X + 12, junCell.Y - 2));
@@ -68,6 +72,7 @@ public sealed partial class BetrayalEncounter
         uint id = instance.World.TakeObjectId();
         var gate = ResearchExitGate(player, at, dest);
         bool created = false;
+        bool orphan = false;
         try
         {
             created = await SendWorldCreate(player, id,
@@ -77,12 +82,33 @@ public sealed partial class BetrayalEncounter
         }
         finally
         {
-            if (!created) state.TryRemove(new KeyValuePair<string, string>(ResearchPortalKey, ""));
+            if (!created)
+            {
+                state.TryRemove(new KeyValuePair<string, string>(ResearchPortalKey, pending));
+            }
             else
             {
-                state[ResearchPortalKey] = string.Create(CultureInfo.InvariantCulture, $"{id},{at.X},{at.Y},{dest.X},{dest.Y}");
-                foreach (var viewer in Clients(player)) RegisterResearchExitOn(viewer, id, gate);
+                string payload = string.Create(CultureInfo.InvariantCulture,
+                    $"{id},{at.X},{at.Y},{dest.X},{dest.Y}");
+                if (state.TryUpdate(ResearchPortalKey, payload, pending))
+                {
+                    foreach (var viewer in Clients(player)) RegisterResearchExitOn(viewer, id, gate);
+                }
+                else
+                {
+                    orphan = true;
+                }
             }
+        }
+        if (orphan)
+        {
+            try
+            {
+                await SendWorldRemoval(player, id, $"0x02bd remove orphaned Research exit portal 0x{id:x}");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException
+                or System.Net.Sockets.SocketException && IsDisconnected(player))
+            { }
         }
     }
 
@@ -176,7 +202,8 @@ public sealed partial class BetrayalEncounter
             }
             body.Life = Math.Max(1u, (uint)((long)body.MaxLife * (5 - damage) / 5));
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, body.Life), "Betrayal evidence life");
-            if ((body.States ?? variety.StateMachine) is { } states && variety.StateMachineComponentIndex is int index and >= 0)
+            if ((body.States ?? variety.StateMachine) is { } states
+                && variety.StateMachineComponentIndex is int index and >= 0)
             {
                 body.States = states.Set("damaged", damage);
                 if (player.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))

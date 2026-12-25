@@ -67,10 +67,13 @@ internal static class DeepwaterDredge
         {
             try
             {
-                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [.. list.Select(i => i.Id)], list),
-                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} items no longer Dredge (header flags 0x{DredgeFlags:x4})");
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                    items.NextRevision(row), [.. list.Select(i => i.Id)], list),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: "
+                    + $"{list.Count} items no longer Dredge (header flags 0x{DredgeFlags:x4})");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets
+                .SocketException)
             {
                 break;
             }
@@ -132,10 +135,12 @@ internal static class DeepwaterDredge
         {
             try
             {
-                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), list, []),
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                    items.NextRevision(row), list, []),
                     $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} Dredge items lost");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets
+                .SocketException)
             {
                 break;
             }

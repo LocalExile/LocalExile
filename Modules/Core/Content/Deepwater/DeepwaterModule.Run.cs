@@ -244,7 +244,8 @@ public sealed partial class DeepwaterModule
                     await AreaEnvironments.SyncWithFadeOut(player, DeepwaterExtraction.DeepwaterEnvFallbackRows, -1e-7f,
                         "0x00df sync Deepwater environment on entry");
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets
+                    .SocketException) { }
             }
         }
         if (!syncedEnv)
