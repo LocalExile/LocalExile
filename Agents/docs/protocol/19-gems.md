@@ -284,8 +284,9 @@ known): a gem from `GemSources.DropPool` whose `DropLevel` is at most the monste
 rarity roll. The pool is the obtainable gems only: every class's quest reward gems
 (`QuestRewardOffers`), the starting gems (Characters `StartSkillGem`/`StartSupportGem`) and the drop-only exceptional
 supports (Empower, Enhance, Enlighten). The data's Graft skills (the Chayula gems), item-granted and legacy skills
-(Envy, Death Aura, Quickstep, the single-level rows) and placeholders such as "..." never drop. Because of the level
-gate a low-level monster only drops low-drop-level gems. Checked live 2026-10-26 (rare monsters
+(Envy, Death Aura, Quickstep, the single-level rows) and placeholders such as "..." never drop from the random drop
+pool (Quickstep is only a curated Ruthless Hillock starter drop). Because of the level gate a low-level monster only
+drops low-drop-level gems. Checked live 2026-10-26 (rare monsters
 dropped normal skill and support gems). The first live attempt dropped the data's item-granted/legacy rows (Envy,
 Death Aura, "...") at monster level 1 and led to this pool.
 
