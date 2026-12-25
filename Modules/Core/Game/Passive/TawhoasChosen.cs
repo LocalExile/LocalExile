@@ -282,7 +282,7 @@ public static partial class Game
         var weapon = WeaponFor(player);
         bool slam = Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
         int reach = slam ? SkillRadius(player, gem.Stats, spell: false, gem.Effect)
-            : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, gem.Stats) + 2, 8) + 2;
+            : MirageChieftainStrikeReach(player, weapon, gem.Effect, gem.Stats);
         if (Dist(here, at) <= reach + Math.Max(0, LivingCollision.Size(target)) && MeleeArcSight(player, here, at))
         {
             actor.Monster.Walk.Cancel(now);
@@ -299,6 +299,11 @@ public static partial class Game
         moves.Add((actor, at));
         return null;
     }
+
+    // How far from a target, before its size, the approach stops and starts an attack that is not a Slam.
+    static int MirageChieftainStrikeReach(Player player, SkillCatalog.Unarmed weapon, int effect,
+        IReadOnlyDictionary<uint, int> skillStats) =>
+        Math.Max(MeleeSkillReach(player, weapon, effect, skillStats) + 2, 8) + 2;
 
     static async Task SpawnMirageChieftainAsync(Player player, TawhoaState state, ushort skillId,
         (int X, int Y) from, (int X, int Y) to, uint targetId, TawhoaGrant grant)
@@ -571,10 +576,15 @@ public static partial class Game
                 List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> victims;
                 if (isArea)
                 {
+                    // A Strike's area can stop short of a large target the approach already started on.
+                    int ownReach = SkillsFor(player).IsStrike(gem.Effect)
+                        ? MirageChieftainStrikeReach(player, weapon, gem.Effect, skillStats) : 0;
                     victims = [.. player.Area.Monsters
                         .Where(e => MirageMeleeVictim(e.Value))
                         .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                        .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value)))];
+                        .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value))
+                            || ownReach > 0 && e.Key == chieftain.TargetId
+                                && Dist(origin, e.At) <= ownReach + Math.Max(0, LivingCollision.Size(e.Value)))];
                 }
                 else
                 {
@@ -625,6 +635,7 @@ public static partial class Game
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 int contactCount = victims.Count;
+                bool targetSwept = victims.Any(v => v.Id == chieftain.TargetId);
                 for (int i = 0; i < victims.Count; i++)
                 {
                     var (id, m, targetAt) = victims[i];
@@ -741,7 +752,7 @@ public static partial class Game
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     // An area sweep hits neighbours too; only the struck target launches balls then, as for the player.
-                    if (moltenStrike && direct && (!isArea || id == chieftain.TargetId) && !m.Invulnerable)
+                    if (moltenStrike && direct && (!isArea || id == chieftain.TargetId || !targetSwept) && !m.Invulnerable)
                         moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
                     if (!direct || !elementalHit || m.Invulnerable) continue;
@@ -759,6 +770,12 @@ public static partial class Game
                         if ((burstRadius <= 0 || distance > burstRadius) && splash is { } burstSplash)
                             splashMore[nearId] = burstSplash.More;
                     }
+                }
+                // A sweep without its target still launches from one hit, the one nearest the aim.
+                if (isArea && moltenContacts.Count > 1)
+                {
+                    var aimed = ProjectileSession.Vector(aim);
+                    moltenContacts = [moltenContacts.MinBy(at => (at - aimed).Length)];
                 }
             }
 
