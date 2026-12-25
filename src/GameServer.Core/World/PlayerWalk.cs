@@ -35,7 +35,7 @@ public sealed class PlayerWalk
         set
         {
             bool pathChanged = _segments_.Count != 0 || value.Count != 0;
-            _segments_ = value;
+            Volatile.Write(ref _segments_, value);
             if (pathChanged) PathChanged?.Invoke();
             Changed?.Invoke();
         }
@@ -433,7 +433,7 @@ public sealed class PlayerWalk
 
     /// <summary>The walker's cell at <paramref name="now"/> (seconds, any monotonic clock).</summary>
     public (int X, int Y) Position(double now) =>
-        SkipFrameAtRest && _segments.Count == 0 ? _rest : At(Frame(now), out _);
+        SkipFrameAtRest && Volatile.Read(ref _segments_).Count == 0 ? _rest : At(Frame(now), out _);
 
     /// <summary>Whether positions between these instants stay inside their endpoints' box.
     /// A path can turn back, so check the intermediate walked cells as well as segment boundaries.</summary>
@@ -536,8 +536,9 @@ public sealed class PlayerWalk
         {
             bool movedRest = w._rest != _rest;
             w._onGround = _onGround;
-            (w._segments, w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
-                (_segments, _rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
+            (w._rest, w._target, w._restSince, w._kept, w._maxRange, w._tolerance, w._precision) =
+                (_rest, _target, _restSince, _kept, _maxRange, _tolerance, _precision);
+            w._segments = _segments;
             (w.Reached, w._goalReached, w.WalksThrough, w.ChargesThrough, w.Slides) = (_reached, _goalReached, _walksThrough, _chargesThrough, _slides);
             w._travel = _travel;
             w._distance = _distance;
@@ -569,7 +570,8 @@ public sealed class PlayerWalk
     private (int X, int Y) At(double now, out double fraction)
     {
         fraction = 0;
-        foreach (var s in _segments)
+        var segments = Volatile.Read(ref _segments_);
+        foreach (var s in segments)
         {
             if (now >= s.End) continue;
             double steps = Math.Max(0, (now - s.T0) / s.Step);
@@ -577,7 +579,7 @@ public sealed class PlayerWalk
             if (s.Displacement is null) fraction = steps - done;
             return done == 0 ? s.From : s.Cells[done - 1];
         }
-        return _segments.Count == 0 ? _rest : _segments[^1].Cells[^1];
+        return segments.Count == 0 ? _rest : segments[^1].Cells[^1];
     }
 
     /// <summary>A new walk order at <paramref name="now"/> (a Move click, C→S 0x25). Returns where the walker is now
@@ -643,9 +645,9 @@ public sealed class PlayerWalk
         _orderSpeedScale = 1.0;
         _orderBodies = null;
         bool relocated = HasPath || _rest != (x, y);
-        _segments = EmptySegments;
         _rest = (x, y);
         _restSince = now;
+        _segments = EmptySegments;
         Reached = true;
         _goalReached = true;
         WalksThrough = false;
@@ -672,7 +674,14 @@ public sealed class PlayerWalk
     }
 
     /// <summary>When the current walk ends (when it ended, once the walker stands), holds included.</summary>
-    public double ArrivesAt => _segments.Count == 0 ? _restSince : _segments[^1].End;
+    public double ArrivesAt
+    {
+        get
+        {
+            var walk = Volatile.Read(ref _segments_);
+            return walk.Count == 0 ? _restSince : walk[^1].End;
+        }
+    }
 
     /// <summary>Whether the walker is under way: it has a walk left and is not held (<see cref="Pause"/>).</summary>
     public bool Moving(double now)

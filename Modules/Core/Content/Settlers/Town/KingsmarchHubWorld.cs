@@ -311,7 +311,8 @@ public static class KingsmarchHubWorld
             doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
         if (doodad?.Type != TypeRecombinatingBench) return false;
 
-        if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+            || player.PlayerLife == 0
             || player.Trade is not null
             || !G.OwnHideout(player)
             || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
@@ -324,7 +325,8 @@ public static class KingsmarchHubWorld
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await G.AreaDelay(player, arrive - now);
         // Movement speed changes (e.g. a flask expiring mid-walk) or frame rounding can extend ArrivesAt without cancelling action.
-        while (!player.Closed && !player.LeavingArea && !player.RageRetired && G.PlayerActionCurrent(player, action))
+        while (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null
+            && player.Trade is null && G.PlayerActionCurrent(player, action))
         {
             double t = G.AreaTime(player);
             double remaining = player.Walk.ArrivesAt - t;
@@ -335,7 +337,8 @@ public static class KingsmarchHubWorld
 
         bool Current(bool checkOwnership)
         {
-            if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0
+            if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+                || player.PlayerLife == 0
                 || player.Trade is not null
                 || (checkOwnership && !G.OwnHideout(player))
                 || !G.PlayerActionCurrent(player, action)
@@ -377,7 +380,8 @@ public static class KingsmarchHubWorld
                 player.ModuleWindowAnchor = null;
                 return true;
             });
-        if (opened && !player.Closed && !player.LeavingArea && !player.BenchOpen)
+        if (opened && !player.Closed && !player.LeavingArea && !player.RageRetired
+            && player.PendingTransfer is null && !player.BenchOpen)
             await G.RefreshBenchBalance(player, clear: true);
         return true;
     }
