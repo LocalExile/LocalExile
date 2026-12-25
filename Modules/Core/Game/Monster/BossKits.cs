@@ -1107,7 +1107,11 @@ public static class BossKits
             // resolves to none is left out: its hit would land with nothing in flight.
             // Every skill of a unique is shaped, its default one too: a default that does not shape stays the attack it
             // had before the kit.
-            if (unique)
+            // A delayed spark's cast leaves its daemon's nova (DelayedSparks.cs), so one with no hit of its own (the
+            // Atlas uber's 7810) stays too, in the area shape MonsterKits gives it.
+            bool sparkOnly = unique && attack.Damage.IsZero && Game.SparkSummonOf(variety, effect) is not null;
+            if (sparkOnly) attack = attack with { AreaRadius = 16, Range = Math.Min(variety.AggroRange, 28) };
+            else if (unique)
             {
                 // A totem's skill is its body's to use: the summon is kept only when that body has something to do.
                 if (attack.Summon is { Effect: >= 0 } totem)
@@ -1142,7 +1146,7 @@ public static class BossKits
             }
             if (keepUnshaped && attack.Ranged && attack.Range < 45)
                 attack = attack with { Range = 45 };
-            if (!Acts(attack) && !kept) continue;
+            if (!Acts(attack) && !kept && !sparkOnly) continue;
             // A storm (Fire Fury's Firestorm) is not cast again while its last one still falls: its falls already run
             // the skill's whole duration, and back-to-back casts stacked three storms on the player at once.
             if (attack.Storm is { DurationMs: > 0 } storm) cooldown = Math.Max(cooldown, storm.DurationMs / 1000d);
