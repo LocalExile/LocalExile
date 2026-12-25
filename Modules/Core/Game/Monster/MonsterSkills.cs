@@ -491,7 +491,7 @@ public static partial class MonsterSkills
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) : revives ? !RevivableCorpse(player.Area, corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) || raises && Game.MapRevives(player.Area, id) : revives ? !RevivableCorpse(player.Area, corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
