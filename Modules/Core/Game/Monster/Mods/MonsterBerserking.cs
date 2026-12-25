@@ -22,11 +22,13 @@ public static partial class Game
     }
 
     // A slain monster has lost all its Life, however few hits that took: what it does on death takes the whole growth,
-    // though the step above skips the dead.
-    internal static void GrowSlainMonsterBerserking(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m)
+    // though the step above skips the dead. Its death cleanup calls this, whether or not a corpse or death skills follow.
+    internal static void GrowSlainMonsterBerserking(GameArea area, uint id, SpawnedMonster m)
     {
-        if (m.MaxLife == 0 || !m.Mods.HeldBack || MonsterModRolls.Mods.ById(BerserkingModId) is not { } mod) return;
-        GrowMonsterBerserkingLocked(area, frames, id, m, mod, m.MaxLife);
+        if (!m.Dead || m.MaxLife == 0 || !m.Mods.HeldBack || MonsterModRolls.Mods.ById(BerserkingModId) is not { } mod)
+            return;
+        // Nothing is sent for the dead, so no frames are passed.
+        GrowMonsterBerserkingLocked(area, null, id, m, mod, m.MaxLife);
         // The death's skills are built at once, ahead of the next stats phase.
         m.RebuildStats();
     }

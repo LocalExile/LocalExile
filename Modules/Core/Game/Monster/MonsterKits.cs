@@ -1043,7 +1043,6 @@ public static class MonsterKits
             && !HasDeathDaemon(variety.Id)) return;
         // A no-reward type let through for its death spell or daemon still leaves none of the altar's grounds.
         bool altarGrounds = !BossMods.NoRewards(variety);
-        Game.GrowSlainMonsterBerserking(player.Area, player.Frames, id, m);
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
@@ -1087,7 +1086,7 @@ public static class MonsterKits
                 || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
                 || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
                 return;
-            int damagePerMinute = (int)Math.Clamp((long)baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
+            int damagePerMinute = (int)Math.Clamp(Game.WithFightDamage(m, baseAttack.Damage).MaxTotal * rate / 100, 0, int.MaxValue);
             if (damagePerMinute > 0)
                 await PlaceHostileGround(player, id, ground,
                     new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);

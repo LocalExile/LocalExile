@@ -1091,7 +1091,8 @@ public static class EldritchAltars
         if (burning > 0)
         {
             // The chance stat does not specify fire damage. Use the attacker's base damage for the ground's DPS.
-            int damagePerMinute = (int)(60 * Math.Clamp(attacker.Attack?.Damage.MaxTotal ?? 1, 1, int.MaxValue / 60));
+            double hardest = attacker.Attack is { } swing ? global::Game.WithFightDamage(attacker, swing.Damage).MaxTotal : 1;
+            int damagePerMinute = (int)(60 * Math.Clamp(hardest, 1, int.MaxValue / 60));
             TryDrop(2, burning, "Fire", Stat.BaseFireDamageTakenPerMinute, damagePerMinute);
         }
 

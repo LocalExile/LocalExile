@@ -161,8 +161,9 @@ public static partial class Game
 
     // Damage gained during the fight adds to the mods' own increases, which the hit as built already holds. A monster's
     // attacks are built when it spawns, so the gain is added here: what came from physical damage (converted or gained
-    // too) over its physical increase, the rest over the global one.
-    static DamagePacket WithFightDamage(SpawnedMonster monster, DamagePacket built)
+    // too) over its physical increase, the rest over the global one. Whatever takes another number from an attack as
+    // built, with no hit landing, takes it through here too.
+    public static DamagePacket WithFightDamage(SpawnedMonster monster, DamagePacket built)
     {
         int fight = monster.Effects[MonsterModEffects.FightDamagePlusPct];
         if (fight == 0) return built;

@@ -148,6 +148,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only the 98 supported mods roll; the other 13 are listed in [14](../docs/protocol/14-monster-packs.md)
   §5. Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   Only 96 of the 111 mods the server can honour roll ([14](../docs/protocol/14-monster-packs.md)
+  Only 96 of the 111 mods roll, those the server can honour ([14](../docs/protocol/14-monster-packs.md)
   §5). Monster species mods, base armour from GameConstants `MonsterDamageReductionImprovement` (level 84: 41,326, not
   the DefaultMonsterStats Armour column), ES/evasion/accuracy/crit/ailment thresholds, pack aggro and leash also apply.
   Code: `MonsterMods.cs`, `Modules/Core/Game/Monster/Mods/MonsterMods.cs`, `MagicProperties.cs`.

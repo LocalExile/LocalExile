@@ -510,6 +510,8 @@ public static partial class Game
             && ReferenceEquals(m.ActiveArea, area))
             InterruptMonsterWalk(m, area.Time);
         ForgetMonsterAction(area, m);
+        // First: what reads a slain monster from here on takes its whole growth.
+        GrowSlainMonsterBerserking(area, id, m);
         if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         UnionOfSoulsDeathLocked(area, id, m);

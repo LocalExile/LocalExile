@@ -5525,7 +5525,7 @@ public static partial class Game
                 melee = melee with
                 {
                     Effect = DoubleMeleeEffect,
-                    Damage = ownerAttack.Damage,
+                    Damage = WithFightDamage(m, ownerAttack.Damage),
                     Ailments = ownerAttack.Ailments,
                     BleedChanceOnHitPct = bleed,
                     AlwaysBleedsOnHit = ownerAttack.AlwaysBleedsOnHit,
