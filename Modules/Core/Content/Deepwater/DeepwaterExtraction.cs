@@ -936,7 +936,11 @@ internal static class DeepwaterExtraction
         }
         catch
         {
-            lock (run.Gate) run.ExtractionRiders.Clear();
+            lock (run.Gate)
+            {
+                run.Extracting = false;
+                run.ExtractionRiders.Clear();
+            }
             foreach (var member in committed)
             {
                 member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
@@ -958,6 +962,7 @@ internal static class DeepwaterExtraction
         Player[] riders;
         lock (run.Gate)
         {
+            run.Extracting = false;
             if (run.ExtractionRiders.Count == 0) return;
             riders = [.. run.ExtractionRiders];
             run.ExtractionRiders.Clear();
@@ -993,6 +998,7 @@ internal static class DeepwaterExtraction
             bool done = run.Voyage ? run.Phase == DeepwaterRun.RunPhase.Extractable : run.Phase == DeepwaterRun.RunPhase.Collapsing;
             success = !backup && done && (cap == 0 || sulphur * 4 >= cap);
             run.Phase = DeepwaterRun.RunPhase.Ended;
+            run.Extracting = true;
             run.LandAt = 0;
             run.CollapseEndAt = 0;
             run.Outcome = success ? "success" : backup ? "failure: the backup capsule" : !done ? "failure: not finished" : $"failure: {sulphur}/{cap} Sulphur";
@@ -1030,8 +1036,15 @@ internal static class DeepwaterExtraction
         if (!TryCommitExtraction(run, backup, bathysphere: null, out int sulphur, out bool success)) return [];
         var members = DeepwaterLoot.Members(player).ToList();
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} ends by the {(backup ? "backup capsule" : "Bathysphere")}: {run.Outcome}, {sulphur} Sulphur, {members.Count} players ride up");
-        await CommitMembersAndEnd(module, run, members, success);
-        return await CompleteRideUp(module, player, run, sulphur, success, members);
+        try
+        {
+            await CommitMembersAndEnd(module, run, members, success);
+            return await CompleteRideUp(module, player, run, sulphur, success, members);
+        }
+        finally
+        {
+            lock (run.Gate) run.Extracting = false;
+        }
     }
 
     static async Task<IReadOnlyList<Player>> CompleteRideUp(IModuleContext module, Player player, DeepwaterRun run,
@@ -1134,7 +1147,7 @@ internal static class DeepwaterExtraction
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                     }));
                     if (!module.Lifetime.Stopping.IsCancellationRequested)
-                        await ClearDeepwaterEnvironment(player, "0x00df clear Deepwater environment on deck return");
+                        await ClearDeepwaterEnvironment(player, run, "0x00df clear Deepwater environment on deck return");
                     foreach (var (member, to) in deckRiders)
                     {
                         if (module.Lifetime.Stopping.IsCancellationRequested) return [];
@@ -1176,7 +1189,7 @@ internal static class DeepwaterExtraction
                 }
                 else if (!module.Lifetime.Stopping.IsCancellationRequested)
                 {
-                    await ClearDeepwaterEnvironment(player, "0x00df clear Deepwater environment on extraction end");
+                    await ClearDeepwaterEnvironment(player, run, "0x00df clear Deepwater environment on extraction end");
                 }
             }
             finally
@@ -1219,7 +1232,11 @@ internal static class DeepwaterExtraction
         }
         finally
         {
-            lock (run.Gate) run.ExtractionRiders.Clear();
+            lock (run.Gate)
+            {
+                run.Extracting = false;
+                run.ExtractionRiders.Clear();
+            }
             foreach (var member in committedMembers)
                 member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
             foreach (var member in members)
@@ -1305,14 +1322,20 @@ internal static class DeepwaterExtraction
         var removed = left.Where(it => items.Remove(CapsuleRow, it.Id) is not null).Select(it => it.Id).ToList();
         if (removed.Count > 0) module.Log($"{CharacterName(member)}: {removed.Count} items left in the capsule are lost");
         await DeepwaterDredge.Remove(module, member, live, reason);
-        if (!live) return;
-        if (removed.Count > 0)
-            await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
-                $"0x00bf inventory 113: {removed.Count} items lost");
         if (member.ModuleWindow == CapsuleWindow)
         {
             member.ModuleWindow = null;
             member.ModuleWindowAnchor = null;
+        }
+        if (!live) return;
+        if (removed.Count > 0)
+        {
+            try
+            {
+                await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
+                    $"0x00bf inventory 113: {removed.Count} items lost");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }
 
@@ -1333,11 +1356,13 @@ internal static class DeepwaterExtraction
             run.OpenCapsule.Clear();
         }
         var members = DeepwaterLoot.Members(player).Append(player).Distinct().ToList();
-        await DeepwaterLanterns.ClearTransfer(run, members);
+        try { await DeepwaterLanterns.ClearTransfer(run, members); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} {run.Outcome}");
         foreach (var member in members)
         {
-            await LoseUnextractedItems(module, member, run, reason);
+            try { await LoseUnextractedItems(module, member, run, reason); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             if (member.Closed || member.LeavingArea) continue;
             try
             {
@@ -1348,7 +1373,7 @@ internal static class DeepwaterExtraction
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
-        await ClearDeepwaterEnvironment(player, "0x00df clear Deepwater environment on run failure");
+        await ClearDeepwaterEnvironment(player, run, "0x00df clear Deepwater environment on run failure");
         if (run.OnEnd is { } ended) await ended(members, false);
         return members;
     }
@@ -1362,7 +1387,10 @@ internal static class DeepwaterExtraction
         DeepwaterConstants.EnvVoyageEscape,
     ];
 
-    internal static async Task ClearDeepwaterEnvironment(Player target, string log)
+    internal static byte[] BuildDeepwaterEnvClearPacket() =>
+        InstanceEnvironments.Data([.. DeepwaterEnvFallbackRows.Select(r => (r, (double)-1e-7f))]);
+
+    internal static async Task ClearDeepwaterEnvironment(Player target, DeepwaterRun run, string log)
     {
         try
         {
@@ -1370,6 +1398,11 @@ internal static class DeepwaterExtraction
                 fallbackRows: DeepwaterEnvFallbackRows);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        finally
+        {
+            long clearedAt = Environment.TickCount64;
+            Volatile.Write(ref run.EnvClearedAtMs, clearedAt == 0 ? 1 : clearedAt);
+        }
     }
 
     // ---- the haul ----

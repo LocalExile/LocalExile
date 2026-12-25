@@ -230,11 +230,22 @@ public sealed partial class DeepwaterModule
         }
         else
         {
-            bool hatchClosing;
-            lock (run.Gate) hatchClosing = run.ExtractionRiders.Count > 0;
-            if (!hatchClosing)
-                await DeepwaterExtraction.ClearDeepwaterEnvironment(player,
-                    "0x00df clear stale Deepwater environment on entry");
+            bool extracting;
+            lock (run.Gate)
+                extracting = (run.Extracting || run.ExtractionRiders.Count > 0) && Volatile.Read(ref run.EnvClearedAtMs) == 0;
+            if (!extracting)
+            {
+                try
+                {
+                    await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -1e-7f,
+                        "0x00df clear stale Deepwater environment on entry");
+                    long clearedAt = Volatile.Read(ref run.EnvClearedAtMs);
+                    if (clearedAt != 0 && Environment.TickCount64 - clearedAt < 10_000)
+                        await modPlayer.Send(DeepwaterExtraction.BuildDeepwaterEnvClearPacket(),
+                            "0x00df clear raced Deepwater environment on entry");
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            }
         }
         await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
         if (firstOwnerEntry) Greet(player, run);

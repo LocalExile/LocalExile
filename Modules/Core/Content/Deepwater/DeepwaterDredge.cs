@@ -120,8 +120,17 @@ internal static class DeepwaterDredge
             + (removed.Count > 0 ? $" from rows {string.Join(", ", removed.Keys)}" : ""));
         if (!live) return;
         foreach (var (row, list) in removed)
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), list, []),
-                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} Dredge items lost");
+        {
+            try
+            {
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), list, []),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} Dredge items lost");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+            {
+                break;
+            }
+        }
     }
 
     static HashSet<uint> HeldIds(Player player)
