@@ -98,7 +98,7 @@ public static partial class Game
                 || !enemy.Hostile || enemy.Attack is not { Damage.IsZero: false }) continue;
             var allyAt = ally.Body.Walk.Position(now);
             double d = Dist(here, allyAt);
-            if (d >= distance || d > enemy.AggroRange || !EnemyCanReachAlly(player, id, enemy, ally.Body, d)) continue;
+            if (d >= distance || d > enemy.AggroRange || !EnemyCanReachAlly(player, id, enemy, ally.Body, d, now)) continue;
             // A monster behind a closed door leaves the ally working at it alone, as it does the player.
             if (player.SightBarrier.Count > 0 && DoorSides.Apart(player, player.Walk.Position(now), here, allyAt)) continue;
             distance = d;

@@ -25,30 +25,33 @@ public static partial class Game
     static bool HasLiveClientSwing(Player player, SpawnedMonster enemy) =>
         enemy.ClientSwingAt is not null
         && player.Connection.LockstepClient
+        && ReferenceEquals(enemy.Target, player)
         && enemy.ClientSwingAction == enemy.ActionGeneration
         && enemy.SwingGeneration is null
         && enemy.Aggro;
 
     static bool EnemyCanReachAlly(Player player, uint id, SpawnedMonster enemy, SpawnedMonster target,
-        double distance, bool lowLifeSuicide = false)
+        double distance, double now, bool lowLifeSuicide = false)
     {
-        if (MonsterFlight.IsMeleeReachable(target)) return true;
+        bool meleeReachable = MonsterFlight.IsMeleeReachable(target);
         if (lowLifeSuicide)
-            return enemy.Attack is { } blast && MonsterAttackCanReach(target, blast);
+            return enemy.Attack is { } blast && (meleeReachable || MonsterAttackCanReach(target, blast));
+        Func<MonsterAttack, bool> usable = meleeReachable ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
         if (enemy.Kit.Count == 0
             || (enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
             || HasLiveClientSwing(player, enemy))
-            return enemy.Attack is { } current && AllyNonMeleeAttackExecutable(current);
+            return enemy.Attack is { } current && usable(current);
         if (StagedAttack.HeldGeneral(enemy)) return false;
+        var context = new MonsterAbilityContext(player, id, enemy, AllyOrderReadyAt(player, now), distance,
+            Usable: usable, CachedAreaLists: true);
         for (int i = 0; i < enemy.Kit.Count; i++)
         {
             var entry = enemy.Kit[i];
-            if (entry.ContinuationOnly || entry.TriggerThreshold > 0) continue;
-            if (!AllyNonMeleeAttackExecutable(entry.Attack)) continue;
-            if (MonsterCandidateCues.IsPayloadOnly(enemy.Variety, entry.Effect)) continue;
+            if (entry.ContinuationOnly) continue;
+            if (entry.TriggerThreshold > 0 && enemy.KitDamageTaken.GetValueOrDefault(entry.Effect) < entry.TriggerThreshold) continue;
             if (!MonsterAbilityPolicies.Allows(enemy, entry.Effect)) continue;
             if (entry.MinRange > 0 && distance < entry.MinRange) continue;
-            return true;
+            if (BossKits.SkillUsable(context, entry.Attack)) return true;
         }
         return false;
     }
@@ -204,7 +207,7 @@ public static partial class Game
                 if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
                     && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
                 double dist = Dist(here, g.Monster.Walk.Position(now));
-                if (dist > aggroRange || !EnemyCanReachAlly(player, id, enemy, g.Monster, dist, lowLifeSuicide)) continue;
+                if (dist > aggroRange || !EnemyCanReachAlly(player, id, enemy, g.Monster, dist, now, lowLifeSuicide)) continue;
                 bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
                 if (dist >= ownerDistance && !taunted) continue;
                 // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.

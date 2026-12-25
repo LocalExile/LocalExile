@@ -314,7 +314,7 @@ public static partial class Game
             double d = Dist(here, current.Monster.Walk.Position(now));
             bool forced = IsTauntedByPlayerCompanion(player, enemy, now);
             if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance)
-                && EnemyCanReachAlly(player, id, enemy, current.Monster, d))
+                && EnemyCanReachAlly(player, id, enemy, current.Monster, d, now))
             {
                 taunted = forced;
                 distance = d;
