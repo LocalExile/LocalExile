@@ -276,7 +276,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   need live verification.
 
 - Packs with only fixed entries now roll their extra slots from those entries when the size range is positive.
-- A `DominusBloodBall` lobbed from open floor that bursts at a wall no longer hurts a player behind it (headless).
+- A wall shields players from lobbed monster bursts, not Firestorm's fall; only `DominusBloodBall` checked (headless).
 - Room, scattered and roaming boss packs respect required and excluded tile corners on generated layouts.
 - Vorici returns after his slam. His five slashes can hit or miss independently as the target moves.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).

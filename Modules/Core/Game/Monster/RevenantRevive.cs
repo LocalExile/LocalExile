@@ -29,12 +29,14 @@ public static partial class MonsterSkills
         // The skill's effect duration is the use's Seconds (UseOf takes it out of the stats).
         var burst = new Game.ReviveBurst(a,
             use.Stats.GetValueOrDefault(Stat.Of("revenant_revive_explode_damage_%")), use.Seconds);
-        bool Current() => MonsterActionCurrent(player, id, caster, action);
+        // The kill of a body can still be in progress here: whichever revival takes the body first keeps it.
+        bool Current() => MonsterActionCurrent(player, id, caster, action) && !Game.MapRevives(area, corpseId);
         uint revived = await ReviveMonster(player, corpse.Variety!, (byte)corpse.Level, corpse.Rarity,
             corpse.Walk.Position(AreaTime(player)), corpse.Mods, MonsterModSet.None, onRevived: (raisedId, raised) =>
             {
                 Game.ReviveBursts.AddOrUpdate(raised, burst);
                 Game.MarkRaised(area, raisedId);
+                Game.MarkRaised(area, corpseId);
                 corpse.CorpseConsumed = true;
                 area.Monsters.Remove(corpseId);
                 instance?.World.MonsterOrigins.TryRemove(corpseId, out _);
