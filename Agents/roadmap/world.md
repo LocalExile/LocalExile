@@ -164,6 +164,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   3. Deferred niche crafting orbs: Resonator leftovers.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
+  5. Brine King's Domain shrines: check the three placed shrines in the client. Their guard packs are not built: the
+     encounter areas have no `MonsterPacks` row (room packs come from the room's biome), and which pack guards a shrine
+     is unknown.
 - **Done when:** an Allflame character plays the full league progression (Coast → The Sovereign → Charts & Voyages →
   Ship Upgrades → Fairgraves → Vesper Crafting → Kishara's Rest Velka & Cressie → Velka Bloodline) with live-client
   verification.
