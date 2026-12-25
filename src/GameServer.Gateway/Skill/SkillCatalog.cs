@@ -2236,13 +2236,16 @@ public sealed class SkillCatalog
             else if (name is "monster_projectile_weapon" or "monster_projectile_weapon_cast_triggerable")
                 equipmentProjectileSkills.Add(i);
             else if (name == "skeleton_projectile_fire"
-                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileFirePlayerSkill", out int skelFireRow))
+                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileFirePlayerSkill",
+                    out int skelFireRow))
                 skeletonPlayerProjectileSkills[i] = skelFireRow;
             else if (name == "skeleton_projectile_cold"
-                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileColdPlayerSkill", out int skelColdRow))
+                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileColdPlayerSkill",
+                    out int skelColdRow))
                 skeletonPlayerProjectileSkills[i] = skelColdRow;
             else if (name == "skeleton_projectile_lightning"
-                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileLightningPlayerSkill", out int skelLightningRow))
+                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileLightningPlayerSkill",
+                    out int skelLightningRow))
                 skeletonPlayerProjectileSkills[i] = skelLightningRow;
         }
         int magmaOrbRow = projectileRowById.GetValueOrDefault("Metadata/Projectiles/MagmaOrbShort", -1);
@@ -2302,9 +2305,11 @@ public sealed class SkillCatalog
                 (projectileRow, classAnimationKey, lobbed, variation) = (iceSpearRow, "SpellProjectile", false, 0);
             }
             else if (skeletonPlayerProjectileSkills.TryGetValue(activeRow, out int skelProjectileRow)
-                && e.TextOrNull("Id") is "SkeletonMinionProjectileFire" or "SkeletonMinionProjectileCold" or "SkeletonMinionProjectileLightning")
+                && e.TextOrNull("Id") is "SkeletonMinionProjectileFire"
+                    or "SkeletonMinionProjectileCold" or "SkeletonMinionProjectileLightning")
             {
-                (projectileRow, classAnimationKey, lobbed, variation) = (skelProjectileRow, "SpellProjectile", false, 0);
+                (projectileRow, classAnimationKey, lobbed, variation) = (skelProjectileRow, "SpellProjectile", false,
+                    0);
             }
             else if (spectralThrowSkills.Contains(activeRow) && fairgravesThrowRow >= 0
                 && e.TextOrNull("Id") == "FairgravesThrownWeapon")

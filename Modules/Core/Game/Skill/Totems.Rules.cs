@@ -112,10 +112,12 @@ public static partial class Game
     public static MonsterCatalog.Variety? TotemVariety(Player player, int effect) =>
         TotemVarietyWithSkin(player, effect, null, skinOverride: null);
 
-    public static MonsterCatalog.Variety? TotemVariety(Player player, int effect, IReadOnlyDictionary<uint, int>? stats) =>
+    public static MonsterCatalog.Variety? TotemVariety(Player player, int effect, IReadOnlyDictionary<uint,
+        int>? stats) =>
         TotemVarietyWithSkin(player, effect, stats, skinOverride: null);
 
-    public static MonsterCatalog.Variety? TotemVariety(Player player, ushort skillId, int effect, IReadOnlyDictionary<uint, int>? stats) =>
+    public static MonsterCatalog.Variety? TotemVariety(Player player, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int>? stats) =>
         TotemVarietyWithSkin(player, effect, stats, ResolveTotemArtVariation(player, skillId, stats));
 
     static int? ResolveTotemArtVariation(Player player, ushort skillId, IReadOnlyDictionary<uint, int>? stats)
@@ -150,7 +152,8 @@ public static partial class Game
         {
             if (support.Gem.ItemModifierId is not null || (uint)support.Gem.Socket >= (uint)sockets.Count) continue;
             var entry = sockets[support.Gem.Socket];
-            if (entry.Colour is SocketColour.Abyss or SocketColour.Delve || entry.Gem is not { TypeHash: > 0 } supportGem)
+            if (entry.Colour is SocketColour.Abyss or SocketColour.Delve
+                || entry.Gem is not { TypeHash: > 0 } supportGem)
                 continue;
             uint supportHash = supportGem.TypeHash;
             foreach (var (key, worn) in skillCosmetics)
@@ -171,7 +174,8 @@ public static partial class Game
         return (0, 0);
     }
 
-    static MonsterCatalog.Variety? TotemVarietyWithSkin(Player player, int effect, IReadOnlyDictionary<uint, int>? stats, int? skinOverride)
+    static MonsterCatalog.Variety? TotemVarietyWithSkin(Player player, int effect, IReadOnlyDictionary<uint,
+        int>? stats, int? skinOverride)
     {
         var catalog = SkillsFor(player);
         bool dedicated = catalog.HasType(effect, TotemSkillType)

@@ -638,7 +638,11 @@ public static partial class Game
     // A player leaves the area: the others' clients take its object and its minions away.
     internal static void LeaveArea(Player player)
     {
-        if (player.Instance is null || !player.Area.Owned) return;
+        if (player.Instance is null) return;
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(other.Area, player.Area))
+                other.ProjectileRuntime?.PruneSuppressedStormOrbViewer(player);
+        if (!player.Area.Owned) return;
         var remove = InstanceProtocol.RemoveObject(player.Id);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
         player.Area.Delta.Add(player.Id, remove, $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, except: player);
@@ -681,6 +685,9 @@ public static partial class Game
             bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
             if ((!m.Dead && m.Life > 0) || corpse) AddMonsterCreate(player, id, m, now, except: player);
         }
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(other.Area, player.Area) && !other.Closed && !other.LeavingArea)
+                other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
     }
 
     /// <summary>A new monster type in the area (S->C 0x20 registers "Id@level"; a create of that type needs it first):

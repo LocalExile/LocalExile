@@ -78,7 +78,8 @@ public static partial class Game
         string? effect = SkillsFor(player).EffectId(source.Effect);
         bool bloodSacrament = effect == BloodSacramentEffect;
         long extra = bloodSacrament ? 0
-            : Math.Max(0L, (long)CharacterPlayerStats(player).GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
+            : Math.Max(0L,
+                (long)CharacterPlayerStats(player).GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
                 + source.Stats.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages));
         var channel = new FlameblastChannel(source, skill, action, generation, player.ProjectileEpoch,
             player.ActionInterruptionGeneration, sequence, aim, AreaTime(player), effect == "FlameblastAltX")

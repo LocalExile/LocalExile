@@ -1115,7 +1115,8 @@ public static partial class Game
             ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
 
     static int DefaultRangedAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
-        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
+        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0
+            || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
             ? 0
             : (int)Math.Clamp((long)Math.Max(0, stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount))
                 + Math.Max(0, stats.GetValueOrDefault(Stat.SkillRepeatCount)), 0, 4);
@@ -1139,7 +1140,8 @@ public static partial class Game
         {
             if (effect is "VaalSweep" or VaalReaveEffect)
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
-            return (int)Math.Clamp((long)gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats + genericRepeats, 0, 4);
+            return (int)Math.Clamp((long)gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats
+                + genericRepeats, 0, 4);
         }
         long total = repeats;
         if (!skills.IsVaal(gem.Effect)) total += (long)self + genericRepeats;

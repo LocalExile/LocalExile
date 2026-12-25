@@ -3297,7 +3297,8 @@ public static class BossKits
                         || PitSerpentCanUse(player, monster, attack.Effect, now))
                 && MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
             : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
-                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now)));
+                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect)
+                    || LioneyeRetractArrows.HasArrows(monster, now)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState
@@ -3326,7 +3327,8 @@ public static class BossKits
     /// it walks to (seconds, seconds, cells; ours).</summary>
     public static double MeleeTurnSeconds = 10, WalkUpSeconds = 5, WalkUpFarthest = 60;
 
-    static MonsterAttack? WalkUpFor(SpawnedMonster monster, double now, double distance, Func<MonsterAttack, bool>? usable)
+    static MonsterAttack? WalkUpFor(SpawnedMonster monster, double now, double distance, Func<MonsterAttack,
+        bool>? usable)
     {
         // Only bosses/uniques periodically walk into melee between ranged casts; ordinary casters stay at spell range.
         if (monster.Variety is { } v && monster.Rarity != MonsterRarity.Unique && !v.BossHealthBar && !IsCampaignBoss(v))
@@ -3338,7 +3340,8 @@ public static class BossKits
         {
             var k = monster.Kit[i];
             if (!k.ContinuationOnly && !k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
-                && k.Attack.Use is null && k.Attack.Summon is null && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect)
+                && k.Attack.Use is null && k.Attack.Summon is null
+                    && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect)
                 && (usable is null || usable(k.Attack)))
             {
                 melee = k;

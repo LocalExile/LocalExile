@@ -125,9 +125,11 @@ public static partial class Game
         // A low-life monster on its blast leaves a companion alone: the companion's hit has no blast branch, so the blast
         // would land on it as an ordinary hit, again and again, and never explode. It goes for a golem or the player.
         bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
-        if (!lowLifeSuicide && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
+        if (!lowLifeSuicide
+            && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
-        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.G.Monster, golem.Distance, now, lowLifeSuicide, out var attack))
+        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.G.Monster, golem.Distance, now, lowLifeSuicide,
+            out var attack))
             return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
@@ -224,7 +226,8 @@ public static partial class Game
                 if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
                     && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
                 double dist = Dist(here, g.Monster.Walk.Position(now));
-                if (dist > aggroRange || !EnemyCanReachAlly(player, id, enemy, g.Monster, dist, now, lowLifeSuicide)) continue;
+                if (dist > aggroRange
+                    || !EnemyCanReachAlly(player, id, enemy, g.Monster, dist, now, lowLifeSuicide)) continue;
                 bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
                 if (dist >= ownerDistance && !taunted) continue;
                 // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
@@ -321,7 +324,8 @@ public static partial class Game
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
+                hit.Target.Monster.Walk.Position(now), now)) continue;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
                 area: false, reflectedPhysical: false, sequence: sequence);
                 if (attack.Effect == MercenaryFireLightningStrike)

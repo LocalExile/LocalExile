@@ -1243,7 +1243,8 @@ public static partial class Game
                     monster.DamageImmune = true;
                 if (definition.Id == "RaiseZombieAltY" && fighter.Abilities.FirstOrDefault(a => a.Effect == 7133) is { } fall)
                     GolemReserveLocked(player, fighter, fall, 0, null, aim, AreaTime(player));
-                bool ascendedEmerge = !pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" } && definition.Family == "VaalAbsolution";
+                bool ascendedEmerge = !pools.Fatal && replacement is { Old.Definition.Kind: "Absolution" }
+                    && definition.Family == "VaalAbsolution";
                 if (ascendedEmerge)
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
                 if (newlySummoned && !arrival && !pools.Fatal && !ascendedEmerge

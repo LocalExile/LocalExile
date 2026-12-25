@@ -312,7 +312,8 @@ public static partial class Game
         to = default;
         if (!IsDashMovementEffect(SkillsFor(player).EffectId(effect)) || !SkillsFor(player).IsTravel(effect)
             || !SkillsFor(player).IsMovement(effect) || !player.ProjectileActive(player.ProjectileEpoch)
-            || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea
+            || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused || player.Closed
+                || player.LeavingArea
             || player.RageRetired || player.PendingTransfer is not null || InTown(player)
             || player.Layout.Walkable is not { } walkable || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
             return false;
@@ -329,7 +330,8 @@ public static partial class Game
             LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
     }
 
-    internal static (int X, int Y) DashRepeatAim(AreaLayout layout, (int X, int Y) from, (int X, int Y) origin, (int X, int Y) aim)
+    internal static (int X, int Y) DashRepeatAim(AreaLayout layout, (int X, int Y) from, (int X, int Y) origin,
+        (int X, int Y) aim)
     {
         long dx = (long)aim.X - origin.X;
         long dy = (long)aim.Y - origin.Y;

@@ -321,10 +321,12 @@ public static partial class Game
                 target = new(current.EntityId, current.Monster, current, null);
             }
         }
-        if (!taunted && !otherTaunted && ClosestObservedAlly(player, id, enemy, here, now, ref distance) is { } observed)
+        if (!taunted && !otherTaunted
+            && ClosestObservedAlly(player, id, enemy, here, now, ref distance) is { } observed)
             target = observed;
         if (target is not { } comp) return false;
-        if (!TryChooseAllyAttackLocked(player, id, enemy, comp.Monster, distance, now, lowLifeSuicide: false, out attack))
+        if (!TryChooseAllyAttackLocked(player, id, enemy, comp.Monster, distance, now, lowLifeSuicide: false,
+            out attack))
             return false;
         var to = comp.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(comp.Monster);
@@ -457,7 +459,8 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
+                hit.Target.Monster.Walk.Position(now), now)) continue;
             if (hit.Target.Companion is { } companion)
             {
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,

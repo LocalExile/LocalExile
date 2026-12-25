@@ -372,7 +372,8 @@ public sealed class CosmeticEffects
         _snapshot = new(_data.Effects, _baseExplicitSkills, -1);
     }
 
-    static Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> IndexExplicitSkills(Dictionary<uint, Effect> effects)
+    static Dictionary<(int GemRow, int SlotType),
+        List<SkillRestriction>> IndexExplicitSkills(Dictionary<uint, Effect> effects)
     {
         var index = new Dictionary<(int, int), List<SkillRestriction>>();
         foreach (var effect in effects.Values)

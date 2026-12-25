@@ -89,8 +89,9 @@ public static partial class Game
             public (int X, int Y) At = at;
             public readonly string Art = art;
             public readonly float Scale = scale;
-            public readonly Dictionary<Player, Task> ViewerOps = [];
+            public readonly Dictionary<Player, (Task Task, long Stamp)> ViewerOps = [];
             public readonly HashSet<Player> CreatedViewers = [];
+            public long NextOpStamp;
             public bool Removed;
 
             public byte[] BuildCreate() => InstanceEntities.CreateObject(Id,
@@ -383,7 +384,8 @@ public static partial class Game
             if (Alive()) SchedulePulse();
         }
 
-        void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius, bool suppressCasterVisual = false)
+        void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius,
+            bool suppressCasterVisual = false)
         {
             var castArea = Player.Area;
             stormOrbArea = castArea;
@@ -407,7 +409,8 @@ public static partial class Game
             }
             foreach (var peer in Player.Frames.Players())
             {
-                if (ReferenceEquals(peer, Player) || peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, castArea))
+                if (ReferenceEquals(peer, Player) || peer.Closed || peer.LeavingArea
+                    || !ReferenceEquals(peer.Area, castArea))
                     continue;
                 QueueSuppressedCreate(orbEntry, peer);
                 QueueSuppressedCreate(areaEntry, peer);
@@ -421,6 +424,61 @@ public static partial class Game
             }
         }
 
+        static bool IsSuppressedViewerDeparted(Player viewer, GameArea area) =>
+            viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, area);
+
+        static bool IsSuppressedViewerDisconnected(Player viewer) =>
+            viewer.Closed
+            || viewer.LeavingArea
+            || viewer.Connection.WorldOutput.Closed
+            || viewer.Connection.Ended.Task.IsCompleted;
+
+        static void PruneInactiveSuppressedViewersLocked(SuppressedOrbObject entry)
+        {
+            if (entry.ViewerOps.Count == 0) return;
+            List<Player>? gone = null;
+            foreach (var viewer in entry.ViewerOps.Keys)
+            {
+                if (IsSuppressedViewerDeparted(viewer, entry.Area))
+                    (gone ??= []).Add(viewer);
+            }
+            if (gone is null) return;
+            foreach (var viewer in gone)
+            {
+                entry.ViewerOps.Remove(viewer);
+                entry.CreatedViewers.Remove(viewer);
+            }
+        }
+
+        internal void PruneSuppressedStormOrbViewer(Player viewer)
+        {
+            List<(SuppressedOrbObject Entry, Task Prior)>? toDestroy = null;
+            lock (stormOrbObjects)
+            {
+                if (suppressedStormOrbObjects.Count == 0) return;
+                foreach (var entry in suppressedStormOrbObjects.Values)
+                {
+                    entry.ViewerOps.Remove(viewer, out var priorEntry);
+                    bool hadCreate = entry.CreatedViewers.Remove(viewer);
+                    if (hadCreate && !entry.Removed && !viewer.Closed
+                        && ReferenceEquals(viewer.Area, entry.Area))
+                    {
+                        (toDestroy ??= []).Add((entry, priorEntry.Task ?? Task.CompletedTask));
+                    }
+                }
+            }
+            if (toDestroy is null) return;
+            foreach (var (entry, prior) in toDestroy)
+            {
+                _ = RunSuppressedViewerOp(prior, viewer, async () =>
+                {
+                    if (viewer.Closed || !ReferenceEquals(viewer.Area, entry.Area)) return;
+                    await SendWorldDestroy(viewer, entry.Id,
+                        still: () => !viewer.Closed && ReferenceEquals(viewer.Area, entry.Area));
+                });
+            }
+        }
+
         internal void ReplaySuppressedStormOrbsTo(Player peer)
         {
             if (ReferenceEquals(peer, Player) || peer.Closed || peer.LeavingArea) return;
@@ -429,8 +487,15 @@ public static partial class Game
             {
                 if (suppressedStormOrbObjects.Count == 0) return;
                 foreach (var entry in suppressedStormOrbObjects.Values)
-                    if (!entry.Removed && ReferenceEquals(entry.Area, peer.Area) && !entry.ViewerOps.ContainsKey(peer))
+                {
+                    PruneInactiveSuppressedViewersLocked(entry);
+                    if (!entry.Removed
+                        && ReferenceEquals(entry.Area, peer.Area)
+                        && !entry.ViewerOps.ContainsKey(peer))
+                    {
                         (missing ??= []).Add(entry);
+                    }
+                }
             }
             if (missing is null) return;
             foreach (var entry in missing)
@@ -441,19 +506,24 @@ public static partial class Game
         {
             lock (stormOrbObjects)
             {
+                PruneInactiveSuppressedViewersLocked(entry);
                 if (entry.Removed || entry.ViewerOps.ContainsKey(viewer)) return;
-                var prior = Task.CompletedTask;
-                entry.ViewerOps[viewer] = RunSuppressedViewerOp(prior, viewer, async () =>
+                long stamp = ++entry.NextOpStamp;
+                entry.ViewerOps[viewer] = (Task.CompletedTask, stamp);
+                var opTask = RunSuppressedViewerOp(Task.CompletedTask, viewer, async () =>
                 {
-                    if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area)) return;
                     bool admitted = false;
                     try
                     {
+                        if (IsSuppressedViewerDeparted(viewer, entry.Area)) return;
                         admitted = await SendWorldCreate(viewer, entry.Id, () =>
                         {
                             lock (stormOrbObjects)
                             {
-                                if (entry.Removed || viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area))
+                                if (entry.Removed
+                                    || IsSuppressedViewerDeparted(viewer, entry.Area)
+                                    || !entry.ViewerOps.TryGetValue(viewer, out var cur)
+                                    || cur.Stamp != stamp)
                                     return null;
                                 entry.CreatedViewers.Add(viewer);
                                 return entry.BuildCreate();
@@ -463,9 +533,19 @@ public static partial class Game
                     finally
                     {
                         if (!admitted)
-                            lock (stormOrbObjects) entry.CreatedViewers.Remove(viewer);
+                        {
+                            lock (stormOrbObjects)
+                            {
+                                entry.CreatedViewers.Remove(viewer);
+                                if (entry.ViewerOps.TryGetValue(viewer, out var cur)
+                                    && cur.Stamp == stamp)
+                                    entry.ViewerOps.Remove(viewer);
+                            }
+                        }
                     }
                 });
+                if (entry.ViewerOps.TryGetValue(viewer, out var latest) && latest.Stamp == stamp)
+                    entry.ViewerOps[viewer] = (opTask, stamp);
             }
         }
 
@@ -477,6 +557,7 @@ public static partial class Game
             {
                 if (!suppressedStormOrbObjects.TryGetValue(objectId, out entry) || entry.Removed) return;
                 entry.At = next;
+                PruneInactiveSuppressedViewersLocked(entry);
                 if (entry.ViewerOps.Count == 0) return;
                 viewers = [.. entry.ViewerOps.Keys];
             }
@@ -484,27 +565,32 @@ public static partial class Game
             {
                 lock (stormOrbObjects)
                 {
-                    if (entry.Removed || !entry.ViewerOps.TryGetValue(viewer, out var prior)) continue;
-                    entry.ViewerOps[viewer] = RunSuppressedViewerOp(prior, viewer, async () =>
+                    if (entry.Removed || !entry.ViewerOps.TryGetValue(viewer, out var priorEntry)) continue;
+                    long stamp = ++entry.NextOpStamp;
+                    entry.ViewerOps[viewer] = (priorEntry.Task, stamp);
+                    var opTask = RunSuppressedViewerOp(priorEntry.Task, viewer, async () =>
                     {
                         lock (stormOrbObjects)
                             if (entry.Removed || !entry.CreatedViewers.Contains(viewer)) return;
-                        if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area)) return;
+                        if (IsSuppressedViewerDeparted(viewer, entry.Area)) return;
                         await SendWorldRecords(viewer, entry.Id, () =>
                         {
                             lock (stormOrbObjects)
                                 if (entry.Removed || !entry.CreatedViewers.Contains(viewer)) return null;
-                            if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area)) return null;
-                            return [InstanceProtocol.Teleport(entry.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
+                            if (IsSuppressedViewerDeparted(viewer, entry.Area)) return null;
+                            return [InstanceProtocol.Teleport(
+                                entry.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
                         });
                     });
+                    if (entry.ViewerOps.TryGetValue(viewer, out var latest) && latest.Stamp == stamp)
+                        entry.ViewerOps[viewer] = (opTask, stamp);
                 }
             }
         }
 
         void DestroySuppressedObject(SuppressedOrbObject entry)
         {
-            KeyValuePair<Player, Task>[] snapshot;
+            KeyValuePair<Player, (Task Task, long Stamp)>[] snapshot;
             lock (stormOrbObjects)
             {
                 entry.Removed = true;
@@ -512,15 +598,15 @@ public static partial class Game
                 snapshot = [.. entry.ViewerOps];
                 entry.ViewerOps.Clear();
             }
-            foreach (var (viewer, prior) in snapshot)
+            foreach (var (viewer, priorEntry) in snapshot)
             {
-                _ = RunSuppressedViewerOp(prior, viewer, async () =>
+                _ = RunSuppressedViewerOp(priorEntry.Task, viewer, async () =>
                 {
                     lock (stormOrbObjects)
                         if (!entry.CreatedViewers.Remove(viewer)) return;
-                    if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area)) return;
-                    await SendWorldDestroy(viewer, entry.Id, still: () =>
-                        !viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Area, entry.Area));
+                    if (IsSuppressedViewerDeparted(viewer, entry.Area)) return;
+                    await SendWorldDestroy(viewer, entry.Id,
+                        still: () => !IsSuppressedViewerDeparted(viewer, entry.Area));
                 });
             }
         }
@@ -535,7 +621,10 @@ public static partial class Game
                 Program.ViewOf.Value = viewer;
                 Program.ProjectileOutputGuard.Value = null;
                 try { await op(); }
-                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
+                catch (Exception ex) when (ex is IOException or SocketException
+                    or ObjectDisposedException or OperationCanceledException
+                    && IsSuppressedViewerDisconnected(viewer))
+                { }
                 finally
                 {
                     Program.ProjectileOutputGuard.Value = previousGuard;
@@ -617,8 +706,10 @@ public static partial class Game
                 }
                 else
                 {
-                    World(orb.Id, InstanceProtocol.Teleport(orb.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ));
-                    World(orb.AreaId, InstanceProtocol.Teleport(orb.AreaId, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+                    World(orb.Id,
+                        InstanceProtocol.Teleport(orb.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+                    World(orb.AreaId,
+                        InstanceProtocol.Teleport(orb.AreaId, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ));
                 }
                 Effect(next.X, next.Y, StormOrbTeleport, ProjectileRuntime.Time(.35));
             }
