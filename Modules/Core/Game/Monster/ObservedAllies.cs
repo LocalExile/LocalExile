@@ -88,18 +88,19 @@ public static partial class Game
             : Observer!.TryGetTarget(out var ally) && ally.Current(player) && !InGracePeriod(player);
     }
 
-    static AllyTarget? ClosestObservedAlly(Player player, SpawnedMonster enemy, (int X, int Y) here, double now,
+    static AllyTarget? ClosestObservedAlly(Player player, uint id, SpawnedMonster enemy, (int X, int Y) here,
+        double now,
         ref double distance)
     {
         AllyTarget? nearest = null;
         foreach (var entry in ObservedAllies(player))
         {
             if (!entry.TryGetTarget(out var ally) || ally.Owner != player || !ally.Current(player)
-                || !enemy.Hostile || enemy.Attack is not { Damage.IsZero: false } attack
-                || !MonsterAttackCanReach(ally.Body, attack)) continue;
+                || !enemy.Hostile || enemy.Attack is not { Damage.IsZero: false }) continue;
             var allyAt = ally.Body.Walk.Position(now);
             double d = Dist(here, allyAt);
-            if (d >= distance || d > enemy.AggroRange) continue;
+            if (d >= distance || d > enemy.AggroRange
+                || !EnemyCanReachAlly(player, id, enemy, ally.Body, d, now)) continue;
             // A monster behind a closed door leaves the ally working at it alone, as it does the player.
             if (player.SightBarrier.Count > 0 && DoorSides.Apart(player, player.Walk.Position(now), here, allyAt)) continue;
             distance = d;

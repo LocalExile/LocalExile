@@ -6,6 +6,12 @@ public static partial class Game
     static bool IsWhirlingBlades(string? effect) =>
         effect?.StartsWith("WhirlingBlades", StringComparison.Ordinal) == true;
 
+    // All seven class rigs use leave_ground at 33 ms and hit_ground at 433 ms in their 1100 ms flurry clips.
+    // 433/1100 is total elapsed time from clip start (0 ms) to hit_ground (433 ms); 400/1100 would be the
+    // leave_ground -> hit_ground travel window. Scaled by attack time and travelled distance / 55 (0x141b5d9a0).
+    static double WhirlingBladesDuration(double attackSeconds, (int X, int Y) start, (int X, int Y) landing) =>
+        Math.Max(TickSeconds, attackSeconds * (Dist(start, landing) / 55d) * (433d / 1100d));
+
     // Whether the client starts a Whirling Blades use; it discards one it refuses (keep +0x240 is false). Its start check
     // (0x141b5dfe0) walks the line from the player to the aim (0x141b63610): a cell the player cannot stand on refuses
     // the use, until a cell lies beyond the weapon's reach (0x141b58670) plus the player's size (Positioned +0x1e3); that

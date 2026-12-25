@@ -89,16 +89,23 @@ public sealed class AreaBuffs(GameArea area)
     public sealed class RowChanges
     {
         internal long Revision;
+        internal long ClearRevision;
         public long Version => Volatile.Read(ref Revision);
+        /// <summary>Monotonically increases whenever <see cref="ClearAll"/> or <see cref="Removed"/> runs for this
+        /// entity.</summary>
+        public long ClearVersion => Volatile.Read(ref ClearRevision);
     }
 
-    public RowChanges ObserveRows(uint entity)
+    public RowChanges ObserveRows(uint entity) => ObserveRows(entity, out _);
+
+    public RowChanges ObserveRows(uint entity, out long clearVersion)
     {
         lock (gate)
         {
             rowObservers ??= [];
             if (!rowObservers.TryGetValue(entity, out var changes))
                 rowObservers[entity] = changes = new();
+            clearVersion = Volatile.Read(ref changes.ClearRevision);
             return changes;
         }
     }
@@ -434,9 +441,9 @@ public sealed class AreaBuffs(GameArea area)
 
     /// <summary>Every buff the entity has ends (a player's combat retired: its death, a reload); the systems state theirs
     /// again.</summary>
-    public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true);
+    public void ClearAll(uint entity) => ClearEntityWhere(entity, static _ => true, bumpClearRevision: true);
 
-    void ClearEntityWhere(uint entity, Func<Key, bool> which)
+    void ClearEntityWhere(uint entity, Func<Key, bool> which, bool bumpClearRevision = false)
     {
         lock (gate)
         {
@@ -446,6 +453,8 @@ public sealed class AreaBuffs(GameArea area)
             if (pendingByEntity.TryGetValue(entity, out var pKeys))
                 foreach (var key in pKeys)
                     if (which(key)) Stage(key, null);
+            if (bumpClearRevision && rowObservers?.TryGetValue(entity, out var changes) == true)
+                Interlocked.Increment(ref changes.ClearRevision);
         }
     }
 
@@ -454,7 +463,11 @@ public sealed class AreaBuffs(GameArea area)
     {
         lock (gate)
         {
-            if (rowObservers?.Remove(entity, out var changes) == true) Interlocked.Increment(ref changes.Revision);
+            if (rowObservers?.Remove(entity, out var changes) == true)
+            {
+                Interlocked.Increment(ref changes.Revision);
+                Interlocked.Increment(ref changes.ClearRevision);
+            }
             if (writtenByEntity.Remove(entity, out var wKeys))
             {
                 foreach (var key in wKeys) RemoveWrittenLocked(key);

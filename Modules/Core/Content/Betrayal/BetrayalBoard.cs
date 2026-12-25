@@ -324,10 +324,21 @@ internal sealed partial class BetrayalBoard
     // again while another instance is waiting. Count a turn only for the original term.
     public Dictionary<int, int> PrisonTerms() => Prison.ToDictionary(p => p.Row, p => p.Started);
 
+    public bool Reveal(IEnumerable<int> rows)
+    {
+        bool changed = false;
+        foreach (int row in rows)
+            if (Roster.TryGetValue(row, out var target) && !target.Known)
+            {
+                Roster[row] = target with { Known = true };
+                changed = true;
+            }
+        return changed;
+    }
+
     public bool Advance(IReadOnlyDictionary<int, int> eligible, IEnumerable<int> defeated)
     {
-        foreach (int row in defeated)
-            if (Roster.TryGetValue(row, out var target)) Roster[row] = target with { Known = true };
+        Reveal(defeated);
         foreach (var prisoner in Prison.ToArray())
         {
             if (!eligible.TryGetValue(prisoner.Row, out int started) || started != prisoner.Started) continue;

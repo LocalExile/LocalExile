@@ -1045,7 +1045,7 @@ public static partial class Game
         }
         else if (totem && IsRighteousFireEffect(effect))
         {
-            if (!IsRighteousFireTotem(effect) || TotemVariety(player, gem.Effect, own) is not { } variety) return;
+            if (!IsRighteousFireTotem(effect) || TotemVariety(player, id, gem.Effect, own) is not { } variety) return;
             // Before placement, evaluate defensive auras at the caster's position.
             var at = player.Walk.Position(now);
             var defences = PreviewTotemDefences(player, now);
@@ -1240,14 +1240,29 @@ public static partial class Game
         int rawArt = stats.GetValueOrDefault(artKey);
         int? wornArt = null;
         bool appliedSkillCosmetic = false;
-        foreach (var (key, worn) in skillCosmetics)
-            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
-                foreach (var (k, v) in fx.Stats)
+        if (skillCosmetics.Count > 0)
+        {
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record
+                    && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        stats[k] = v;
+                        if (k == artKey) wornArt = v;
+                        appliedSkillCosmetic = true;
+                    }
+            if (stats.GetValueOrDefault(Stat.IsTotem) != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0)
+            {
+                var (supportTotemArt, supportSkillArt) = LinkedTotemCosmeticStats(player, supported, skillCosmetics);
+                if (supportTotemArt != 0)
                 {
-                    stats[k] = v;
-                    if (k == artKey) wornArt = v;
+                    stats[Stat.TotemArtVariation] = supportTotemArt;
+                    if (supportSkillArt != 0 && stats.GetValueOrDefault(Stat.SkillEffectArtVariationFromTotem) == 0)
+                        stats[Stat.SkillEffectArtVariationFromTotem] = supportSkillArt;
                     appliedSkillCosmetic = true;
                 }
+            }
+        }
         // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
         foreach (var (k, v) in SkillCosmeticDerivedStats(player, stats)) stats[k] = v;
         // A Crucible weapon's "Flicker Strike and Vigilant Strike's Cooldown can be bypassed by Power Charges": the client
@@ -1298,8 +1313,7 @@ public static partial class Game
         // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
         // read this final count.
         if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-            stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
-                ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
+            stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
         if (IsBladeFlurry(player, effect))
             stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
         // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.

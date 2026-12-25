@@ -376,7 +376,10 @@ public sealed partial class DeepwaterModule
         {
             CharacterSaves.ChangeModuleData(plan.Owner, EnteredChartKey, _ => "");
             if (!player.Closed && player.Character.HasQuestFlag(DeepwaterConstants.EnterTheChart))
-                await SetQuestFlags(player, [DeepwaterConstants.EnterTheChart], on: false);
+            {
+                try { await SetQuestFlags(player, [DeepwaterConstants.EnterTheChart], on: false); }
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
+            }
             await ReturnActive(module, player, $"the run did not start: {reason}", forceSend: true);
             return;
         }
@@ -386,16 +389,26 @@ public sealed partial class DeepwaterModule
             foreach (var it in plan.Consumed)
             {
                 bool free = !items.Items(DeepwaterLocker.ChartedRow).Any(s => s.X == it.X);
-                var cell = free ? ((byte X, byte Y)?)(it.X, 0) : items.FreeCell(DeepwaterLocker.ChartedRow, 1, 1, ShapeOf);
-                if (cell is { } c) back.Add(items.Put(DeepwaterLocker.ChartedRow, it with { X = c.X, Y = c.Y }));
+                var cell = free
+                    ? ((byte X, byte Y)?)(it.X, 0)
+                    : items.FreeCell(DeepwaterLocker.ChartedRow, 1, 1, ShapeOf);
+                if (cell is { } c)
+                    back.Add(items.Put(DeepwaterLocker.ChartedRow, it with { X = c.X, Y = c.Y }));
             }
         });
-        module.Log($"{plan.Owner}: the Voyage did not start ({reason}); {back.Count}/{plan.Consumed.Count} charts back in the charted inventory");
-        if (back.Count > 0 && !player.Closed) await SendRow(player, DeepwaterLocker.ChartedRow, [], back, "the Voyage's charts back");
+        module.Log($"{plan.Owner}: the Voyage did not start ({reason}); "
+            + $"{back.Count}/{plan.Consumed.Count} charts back in the charted inventory");
         if (plan.PreviousBorder is { } previous)
-        {
             DeepwaterPlanner.Put(player, previous);
-            if (!player.Closed) await DeepwaterPlanner.Send(player, previous);
+        if (back.Count > 0 && !player.Closed)
+        {
+            try { await SendRow(player, DeepwaterLocker.ChartedRow, [], back, "the Voyage's charts back"); }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
+        }
+        if (plan.PreviousBorder is { } previousToSend && !player.Closed)
+        {
+            try { await DeepwaterPlanner.Send(player, previousToSend); }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
         }
     }
 
@@ -419,8 +432,16 @@ public sealed partial class DeepwaterModule
                 module.Log($"{CharacterName(player)}: the active chart {it.Id}'s run was left unfinished; the chart is lost (G)");
                 bool live = !player.Closed && (forceSend || !player.LeavingArea);
                 if (!HasLeagueFlag(player, DeepwaterConstants.FirstChartLeagueFlag))
-                    await SetTutorialFlags(module, player, live, DeepwaterConstants.FailedFirstChartLeagueFlag);
-                if (live) await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id} (the chart is lost)");
+                    live = await SetTutorialFlags(module, player, live, DeepwaterConstants.FailedFirstChartLeagueFlag);
+                if (live)
+                {
+                    try
+                    {
+                        await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [],
+                            $"remove item {it.Id} (the chart is lost)");
+                    }
+                    catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
+                }
                 continue;
             }
             InventoryItem? placed = null;
@@ -428,14 +449,22 @@ public sealed partial class DeepwaterModule
             Saves.Atomically(() =>
             {
                 var shape = ShapeOf(it.Item) ?? new(1, 1, "");
-                var cell = items.Items(DeepwaterLocker.UnchartedRow).Count == 0 ? ((byte X, byte Y)?)(0, 0)
-                    : items.FreeCell(row = PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf);
-                if (cell is { } c && items.Remove(DeepwaterLocker.ActiveRow, it.Id) is { } taken) placed = items.Put(row, taken with { X = c.X, Y = c.Y });
+                var cell = items.Items(DeepwaterLocker.UnchartedRow).Count == 0
+                    ? ((byte X, byte Y)?)(0, 0)
+                    : items.FreeCell(
+                        row = PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf);
+                if (cell is { } c && items.Remove(DeepwaterLocker.ActiveRow, it.Id) is { } taken)
+                    placed = items.Put(row, taken with { X = c.X, Y = c.Y });
             });
-            module.Log($"{CharacterName(player)}: the active chart {it.Id} {(placed is null ? "stays in 109 (no room)" : $"goes back to row {row}")} ({reason})");
+            module.Log($"{CharacterName(player)}: the active chart {it.Id} "
+                + $"{(placed is null ? "stays in 109 (no room)" : $"goes back to row {row}")} ({reason})");
             if (placed is null || player.Closed || (!forceSend && player.LeavingArea)) continue;
-            await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id}");
-            await SendRow(player, row, [], [placed], $"add item {placed.Id} (the chart back)");
+            try
+            {
+                await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id}");
+                await SendRow(player, row, [], [placed], $"add item {placed.Id} (the chart back)");
+            }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
         }
     }
 
@@ -470,22 +499,36 @@ public sealed partial class DeepwaterModule
             // The Maiden Voyage's end: the first Voyage that succeeded completes it and opens the 3 × 3 board (G: the trigger).
             if (success)
             {
-                await SetTutorialFlags(module, owner, live, DeepwaterConstants.FirstVoyageLeagueFlag, DeepwaterConstants.VoyagesEnabledLeagueFlag);
-                await AwardAchievementItem(owner, "DeepwaterLeagueChallenge2_2");
-                await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: true, live);
+                live = await SetTutorialFlags(module, owner, live,
+                    DeepwaterConstants.FirstVoyageLeagueFlag,
+                    DeepwaterConstants.VoyagesEnabledLeagueFlag);
+                try { await AwardAchievementItem(owner, "DeepwaterLeagueChallenge2_2"); }
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { live = false; }
+                try { await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: true, live); }
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { }
             }
             return;
         }
         // The tutorial's first Chart: a failure before any success is the pity path ("saved from drowning", Valerie's 3928),
         // a success its "completed your first Chart" (G: the triggers, R1 §6).
         if (!HasLeagueFlag(owner, DeepwaterConstants.FirstChartLeagueFlag))
-            await SetTutorialFlags(module, owner, live, success ? DeepwaterConstants.FirstChartLeagueFlag : DeepwaterConstants.FailedFirstChartLeagueFlag);
-        if (items.Items(DeepwaterLocker.ActiveRow).FirstOrDefault(i => i.Id == plan.ChartItem) is not { } active) return;
+            live = await SetTutorialFlags(module, owner, live,
+                success ? DeepwaterConstants.FirstChartLeagueFlag : DeepwaterConstants.FailedFirstChartLeagueFlag);
+        if (items.Items(DeepwaterLocker.ActiveRow).FirstOrDefault(i => i.Id == plan.ChartItem) is not { } active)
+            return;
         if (!success)
         {
             if (items.Remove(DeepwaterLocker.ActiveRow, active.Id) is null) return;
             module.Log($"{plan.Owner}: the Chart failed; chart {active.Id} is lost (G)");
-            if (live) await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (the chart is lost)");
+            if (live)
+            {
+                try
+                {
+                    await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [],
+                        $"remove item {active.Id} (the chart is lost)");
+                }
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { }
+            }
             return;
         }
         var catalog = ItemsFor(owner);
@@ -493,26 +536,44 @@ public sealed partial class DeepwaterModule
         InventoryItem? placed = null;
         Saves.Atomically(() =>
         {
-            if (items.FreeCell(DeepwaterLocker.ChartedRow, 1, 1, ShapeOf) is { } cell && items.Remove(DeepwaterLocker.ActiveRow, active.Id) is { } taken)
-                placed = items.Put(DeepwaterLocker.ChartedRow, taken with { X = cell.X, Y = cell.Y, Item = charted });
+            if (items.FreeCell(DeepwaterLocker.ChartedRow, 1, 1, ShapeOf) is { } cell
+                && items.Remove(DeepwaterLocker.ActiveRow, active.Id) is { } taken)
+                placed = items.Put(
+                    DeepwaterLocker.ChartedRow, taken with { X = cell.X, Y = cell.Y, Item = charted });
         });
         if (placed is null)
         {
-            module.Log($"{plan.Owner}: the Chart succeeded but the charted inventory is full; chart {active.Id} stays in 109");
+            module.Log($"{plan.Owner}: the Chart succeeded but the charted inventory is full; "
+                + $"chart {active.Id} stays in 109");
             return;
         }
-        module.Log($"{plan.Owner}: the Chart succeeded; chart {placed.Id} is charted ({string.Join(", ", charted.Mods.Where(m => m.Section == ModSection.Implicit).Select(m => catalog.Mods.ByHash(m.Hash)?.Id))}) at {placed.X} in 104");
-        await AwardAchievementItem(owner, "DeepwaterLeagueChallenge1_3");
+        string implicits = string.Join(", ",
+            charted.Mods.Where(m => m.Section == ModSection.Implicit).Select(m => catalog.Mods.ByHash(m.Hash)?.Id));
+        module
+            .Log($"{plan.Owner}: the Chart succeeded; chart {placed.Id} is charted ({implicits}) at {placed.X} in 104");
+        try { await AwardAchievementItem(owner, "DeepwaterLeagueChallenge1_3"); }
+        catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { live = false; }
         if (active.Item.Chart is { } chart
-            && ClientTables.TableOrEmpty("DeepwaterRooms").Row(chart.Room)?.TextOrNull("Id") is "SandyAnchorField1" or "SandyAnchorField2")
-            await AwardAchievementItem(owner, "DeepwaterLeagueChallenge4_1");
+            && ClientTables.TableOrEmpty("DeepwaterRooms").Row(chart.Room)?.TextOrNull("Id")
+                is "SandyAnchorField1" or "SandyAnchorField2")
+        {
+            try { await AwardAchievementItem(owner, "DeepwaterLeagueChallenge4_1"); }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { live = false; }
+        }
         if (live)
         {
-            await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (charted)");
-            await SendRow(owner, DeepwaterLocker.ChartedRow, [], [placed], $"add item {placed.Id} (charted)");
+            try
+            {
+                await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [],
+                    $"remove item {active.Id} (charted)");
+                await SendRow(owner, DeepwaterLocker.ChartedRow, [], [placed],
+                    $"add item {placed.Id} (charted)");
+            }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { live = false; }
         }
-        await FourCharts(module, owner, live);
-        await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: false, live);
+        live = await FourCharts(module, owner, live);
+        try { await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: false, live); }
+        catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, owner)) { }
     }
 
     static bool HasLeagueFlag(Player player, int flag)
@@ -522,27 +583,32 @@ public sealed partial class DeepwaterModule
     }
 
     /// <summary>Sets the Maiden Voyage's league quest flags the character lacks; for a closed connection only in its save.</summary>
-    static async Task SetTutorialFlags(IModuleContext module, Player player, bool live, params int[] flags)
+    static async Task<bool> SetTutorialFlags(IModuleContext module, Player player, bool live, params int[] flags)
     {
         var missing = flags.Where(f => !HasLeagueFlag(player, f)).ToList();
-        if (missing.Count == 0) return;
+        if (missing.Count == 0) return live;
         module.Log($"{CharacterName(player)}: the Maiden Voyage's league quest flag(s) {string.Join(", ", missing)}");
         if (live)
         {
-            await SetLeagueQuestFlags(player, missing);
-            return;
+            try
+            {
+                await SetLeagueQuestFlags(player, missing);
+                return true;
+            }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
         }
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
         lock (player.Character.LeagueQuestFlags) player.Character.LeagueQuestFlags.UnionWith(missing);
+        return false;
     }
 
     /// <summary>League quest flag 1822 (the tracker's "plot a Voyage", Valerie's "Plan Voyage"): the charted inventory holds
     /// the tutorial Voyage's 4 charts (G: the count, R1 §6). Checked after each charting and at each entry of the deck, which
     /// covers the pity path and charts charted before this check existed.</summary>
-    static Task FourCharts(IModuleContext module, Player player, bool live) =>
+    static Task<bool> FourCharts(IModuleContext module, Player player, bool live) =>
         !HasLeagueFlag(player, DeepwaterConstants.FourChartsLeagueFlag)
         && ItemsOf(player).Items(DeepwaterLocker.ChartedRow).Count >= DeepwaterConstants.ChartsForFirstVoyage
-            ? SetTutorialFlags(module, player, live, DeepwaterConstants.FourChartsLeagueFlag) : Task.CompletedTask;
+            ? SetTutorialFlags(module, player, live, DeepwaterConstants.FourChartsLeagueFlag) : Task.FromResult(live);
 
     /// <summary>A click on the deck's Bathysphere: the armed run's one entry, for the owner, once it is open.</summary>
     async Task<bool> UsePortal(IModuleContext module, Player player, State state, double at)

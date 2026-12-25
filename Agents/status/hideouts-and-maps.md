@@ -251,6 +251,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Placed Recombinators in your own hideout open the Recombinator window after walk-up once unlocked (live in 3.29.3d).
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
@@ -554,6 +555,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
+  Leader and Mastermind uniques use the shared veiled slot helper; veiled rares drop in Acts 9–10 and maps.
+  Waiting divisions activate on player arrival; field Jun wakes in range and resolved Jun moves between divisions.
+  Board portraits reveal per division without repeating prison turns, and Research spawns an exit portal beside Jun.
   Riker's rank three Transportation chest can add Cloak of Tawm'r Isley (not checked live).
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.

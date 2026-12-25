@@ -3210,12 +3210,29 @@ public static partial class Game
     // A walker on frames is stopped here, in the frame the client gets the 0x1d1 in, not where the hit was committed
     // (HitReaction.TryFlinch): a projectile's output goes out after its commit, often a frame later, and the client walks
     // until then.
+    sealed class PublishedFlinchState
+    {
+        public int Generation = -1;
+        public double Until = double.NegativeInfinity;
+    }
+    static readonly RuleTable<SpawnedMonster, PublishedFlinchState> PublishedFlinchGenerations = new();
+
+    static int PublishedFlinchGeneration(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Generation : -1;
+
+    static double PublishedFlinchUntil(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Until : double.NegativeInfinity;
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
         if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
-            m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
+            m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);
+        var published = PublishedFlinchGenerations.GetOrCreateValue(m);
+        published.Generation = m.ActionGeneration;
+        published.Until = Math.Max(published.Until, publishedUntil);
         return InstanceProtocol.ActorAnimation(id, seconds, PlayerHitRecovery.TakeHitAnimation);
     }
 
@@ -6286,8 +6303,16 @@ public static partial class Game
 
     // A caller that tested a circle, cone or beam already knows this even when the skill has no radius.
     public static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit)
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit) =>
+        CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange, sequence, areaHit, out _);
+
+    // hitRolled: the hit was decided, by the player's avoidance, by attacks_never_hit_you (no roll) or by the hit's own
+    // rolls; false for a hit refused before that (a retired producer, a friendly cast's shield, a chain hook, out of
+    // range, immunity to what is this far away).
+    static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit, out bool hitRolled)
     {
+        hitRolled = false;
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
@@ -6307,10 +6332,15 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} missed: the player is {Dist(here, from):0.0} away");
             return null;
         }
-        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0) return null;
+        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0)
+        {
+            hitRolled = true;
+            return null;
+        }
         if (StatOf(Stat.CannotBeDamagedByThingsOutsideRadius) is > 0 and var shieldRadius
             && Dist(here, m.Walk.Position(now)) > shieldRadius)
             return null;
+        hitRolled = true;
         // The monster's accuracy comes from DefaultMonsterStats at its level. Evasion uses PoE's shared entropy
         // counter: every attack adds its hit chance, and reaching 100 consumes 100 and hits (evasion cannot streak
         // indefinitely). A new counter starts after 3.33 s without an attack.

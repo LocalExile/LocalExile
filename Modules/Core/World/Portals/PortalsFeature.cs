@@ -104,7 +104,7 @@ static class PortalsFeature
         if (device is null) return null;
         bool endgameTown = player.Layout.Id == MapDevice.EndgameTownArea;
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) return null;
-        var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
+        var entrance = global::Game.HideoutDeviceArrivalCell(player, device.Value.Id, device.Value.X, device.Value.Y);
         var activation = MapDevice.ActivateTracked(CharacterName(player), area,
             mods ?? MapMods.None, itemRow: 0,
             returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
@@ -646,7 +646,7 @@ static class PortalsFeature
                 $"0x00bf inventory {PlayerInventories.InventoryId(inventoryRow)}: the map device consumed {consumed.gone.Count} slot(s)"
                 + (consumed.left.Count == 0 ? "" : $", {consumed.left.Count} stack(s) left"));
         }
-        var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
+        var entrance = global::Game.HideoutDeviceArrivalCell(player, device.Value.Id, device.Value.X, device.Value.Y);
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
         MapDevice.OpenMap open;
         lock (OpeningLock)
