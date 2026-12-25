@@ -379,3 +379,11 @@ The client draws the Vaalsmithed Thrown Weapon's spectral weapons and the Vaalsm
 from the daemon's action. For the weapons, the action's skill record carries one spiral's projectile count, and the
 client mirrors the spiral.
 One hit window on each target for all weapons of a cast is our reading of the skill's override stat.
+
+The client draws no first leg for the Volcanic Fissure daemon by itself (3.29.3c): its path search starts at the daemon's
+cell, inside the box, and finds nothing, so at the contact it erupts there. The server sends every leg as `S→C 0x2c8`,
+the first 0.1 s after the contact and the later ones also after the action has ended. The daemon's skill record carries
+the number of legs sent, one `vaal_volcanic_fissure_crack_repeat_count` more than the skill's: with 6 there, the client
+started all 6 legs. With no walkable way for a leg, the server sends a count of zero, which finishes the action; for the
+first leg it still hits, erupts and throws the molten projectiles at the box. The legs and eruptions seek and hit only
+those sent the daemon's action.

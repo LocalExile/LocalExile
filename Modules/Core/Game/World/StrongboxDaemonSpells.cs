@@ -37,6 +37,10 @@ using static Program;
 /// of spectral weapons (<c>base_number_of_projectiles_in_spiral_nova</c> + <c>number_of_additional_projectiles</c> in
 /// each) from the box, centred on the player casting it, as the daemon's projectiles: they pierce and return to the box,
 /// and one cast hits a target at most once every <c>spectral_throw_forget_hit_list_time_override</c>.</item>
+/// <item>ChestVaalVolcanicFissure (Exquisite Vaal Vessel, Vaalsmithed daemon): a fissure runs from the box toward the player
+/// casting it, then 5 more legs (<c>vaal_volcanic_fissure_crack_repeat_count</c>), each to the nearest player within its
+/// range that the last eruption did not catch, a hit would not pass over and no wall cuts off, else some other way; each
+/// leg ends in an eruption that throws molten projectiles (<see cref="VaalFissure"/>).</item>
 /// </list>
 /// The Vaal-specific trap mods roll on Vaal-empowered chests through the <c>vaal_empowered</c> tag.
 /// </summary>
@@ -123,7 +127,7 @@ public static partial class MapStrongboxes
     /// <summary>The daemons that go on for the rest of the party when the opener leaves or dies; the others stop.</summary>
     static bool SharedDaemon(string skill) => skill is "ChestFirestorm" or "ChestLightningStorm" or "StrongboxCorpseExplode"
         or "ChestVaalFirestorm" or "ChestVaalBladeVortex" or "ChestVaalCausticArrow" or "ChestVaalThrownWeapon"
-        or "ChestVaalSpark";
+        or "ChestVaalSpark" or "ChestVaalVolcanicFissure";
 
     /// <summary>The opener's character back on a new connection. It does not take over the casts it left, so a player alone
     /// who disconnects gets nothing more from them; the other members do, and it is a target like any of them.</summary>
@@ -180,7 +184,7 @@ public static partial class MapStrongboxes
     static bool IsSpell(string skill) => skill is "ChestIceNova" or "ChestExplode" or "ChestFirestorm" or "ChestLightningStorm"
         or "ChestCausticCloud" or "ChestFreeze" or "ChestIgnite" or "StrongboxCorpseExplode" or "ChestReviveAllWithOnslaught"
         or "ChestSummonSandstormDaemon" or "ChestVaalFirestorm" or "ChestVaalCausticArrow" or "ChestVaalBladeVortex"
-        or "ChestVaalFlameblast" or "ChestVaalThrownWeapon" or "ChestVaalSpark";
+        or "ChestVaalFlameblast" or "ChestVaalThrownWeapon" or "ChestVaalSpark" or "ChestVaalVolcanicFissure";
 
     const string ElderNovaDaemon = "Metadata/Monsters/Daemon/DaemonElderUnstableDoomCirclesSmall";
     const int ElderNovaFullRadius = 22;
@@ -343,6 +347,9 @@ public static partial class MapStrongboxes
             var at = (box.X, box.Y);
             // Its opener may be dead or gone by now (the warned daemons wait for the box's opening clip).
             if (Runner() is not { } aimer) return;
+            // The fissure's action is aimed at where its first leg ends.
+            bool fissure = skill == "ChestVaalVolcanicFissure";
+            var fissureAim = fissure ? VaalFissureAim(aimer, at, GetKey) : at;
             // The thrown weapon's action is aimed at the player casting it: the client starts its spiral from that
             // heading, and the server's weapons must start from the same one.
             bool thrown = skill == "ChestVaalThrownWeapon";
@@ -351,32 +358,32 @@ public static partial class MapStrongboxes
             if (thrown && thrownAim == at)
                 thrownAim = SnakingFissureFallback(aimer, at, SkillArea.Radius(14, GetKey, spell: false));
             // Who the action went to: only their clients draw what a client draws from it (the thrown weapons, the Vaal
-            // Firestorm's meteors). Nobody when the send was refused.
+            // Firestorm's meteors, the Volcanic Fissure's legs). Nobody when the send was refused.
             Player[] saw = [];
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = 0;
-            shown = await Show(player, daemon, row, at, shared, Runner, thrownAim,
+            shown = await Show(player, daemon, row, at, shared, Runner, thrown ? thrownAim : fissureAim,
                 (reached, when) => (saw, sent) = (reached, when),
                 mapArea: mapMods?[Stat.BaseSkillAreaOfEffectPlusPct] ?? 0);
             if (shown != 0) body = (world ?? originalArea).Monsters.GetValueOrDefault(shown);
             string reach = skill is "ChestVaalCausticArrow" or "ChestVaalFlameblast" or "ChestVaalThrownWeapon"
-                or "ChestVaalSpark" ? "" : $"radius {radius}, ";
+                or "ChestVaalSpark" or "ChestVaalVolcanicFissure" ? "" : $"radius {radius}, ";
             Console.WriteLine($"[map-content] strongbox 0x{box.Id:x} {mod}: {skill} level {level} (area {areaLevel}), {reach}" +
                 $"cast {cast:0.##} s, hit {Hit("spell")} / {Hit("secondary")}");
             // The action stays open for the skill's cast time (800 ms Ice Nova, 900 ms storms, 1000 ms Explode): the
             // client plays the daemon's wind-up for the action's length instead of cutting it at once, which made every
             // spell appear the moment the box opened (live 2026-11-23). The end comes with the effect, so the client's
             // release animation and the server's hit land together.
-            // The thrown weapons leave at the action's contact, half way through it, and their action ends with its
-            // cast (beside the loop below).
+            // The fissure and the thrown weapons leave at the action's contact, half way through it; the action ends after
+            // the first eruption (VaalFissure), or with its cast (the thrown weapons, beside the loop below).
             // Showing the daemon can wait on a send, and its opener may die or leave meanwhile: with nobody left to
             // carry the cast on, it ends now, not after its wind-up.
             if (Runner() is not { } caster) return;
             // Without its action no client draws these, and their hits would come from nothing.
-            if (skill is "ChestVaalThrownWeapon" or "ChestVaalFirestorm" && !Watched(saw)) return;
-            await Delay(caster, thrown ? cast / 2 : cast);
+            if (skill is "ChestVaalThrownWeapon" or "ChestVaalFirestorm" or "ChestVaalVolcanicFissure" && !Watched(saw)) return;
+            await Delay(caster, fissure || thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
-            if (!thrown) await EndAction(runner, shown);
+            if (!fissure && !thrown) await EndAction(runner, shown);
             // Every step below asks again after an await: the opener can die or leave during it.
             if (Runner() is not { } ready) return;
             runner = ready;
@@ -814,6 +821,12 @@ public static partial class MapStrongboxes
                     finally { await RetireMarker(); }
                     break;
                 }
+                case "ChestVaalVolcanicFissure":
+                    if (body is null || catalog.ActionHash(row) is not ushort fissureHash || Monsters.Find(daemon) is not { } fissureDaemon) break;
+                    await VaalFissure(Runner, () => SourceLive() && Watched(saw), saw, catalog, fissureDaemon, row,
+                        (ushort)(fissureHash & 0x3fff), fissureHash, shown, body, at, fissureAim,
+                        AreaTime(runner) + cast / 2, GetKey, stopping);
+                    break;
                 default:
                     if (CurseSkills.TryGetValue(skill, out var curse)) await Curse(runner, at, radius, curse, stats, Math.Max(1, seconds));
                     break;
@@ -913,6 +926,7 @@ public static partial class MapStrongboxes
         // drawing ~50 cells against the 36 the blades hit at); every other daemon keeps its fallback.
         int baseRadius = SkillCatalog.ActionTypeId(effect) == "VaalBladeVortex"
             ? SkillArea.BaseRadius("VaalBladeVortex", GetKey)
+            : SkillCatalog.ActionTypeId(effect) == "VolcanicSlam" ? SkillArea.BaseRadius(VaalVolcanicFissureEffect, GetKey)
             : DaemonBaseRadius(effect, GetStat("active_skill_base_area_of_effect_radius"));
         int radius = SkillArea.Radius(baseRadius, GetKey, true);
         if (GameServer.Core.Diagnostics.ServerTrace.Combat)
@@ -935,6 +949,12 @@ public static partial class MapStrongboxes
         Set("skill_behaviour_variation", catalog.BehaviourVariation(effect));
         if (catalog.ArtVariation(effect) is > 0 and var art) stats[Stat.SkillArtVariation] = art;
         if (SkillCatalog.ActionTypeId(effect) == "ThrownWeaponProjectile") AddThrownWeaponCount(stats);
+        // The daemon stands in its box, where the client finds no path: at the contact it erupts there. The record carries
+        // the number of legs VaalFissure sends, the first included, one more than the skill's repeats: with 6 there, the
+        // client (3.29.3c) started all 6 legs sent.
+        if (SkillCatalog.ActionTypeId(effect) == "VolcanicSlam")
+            stats[Stat.VaalVolcanicFissureCrackRepeatCount] = 1 + Math.Clamp(
+                stats.GetValueOrDefault(Stat.VaalVolcanicFissureCrackRepeatCount), 0, MaxVaalFissureRepeats);
         if (catalog.FindByRow(skillId, effect, level, [.. stats.Select(p => (p.Key, p.Value))]) is not { } skill) return 0;
         SpawnedMonster? spawned = null;
         uint spawnedId = 0;
@@ -1004,6 +1024,226 @@ public static partial class MapStrongboxes
         if (count == 0) return;
         stats[Stat.TotalNumberOfProjectilesToFire] = count;
         stats[Stat.VirtualTotalNumberOfProjectiles] = count;
+    }
+
+    const string VaalFissureTriggerDaemon = "Metadata/Monsters/Daemon/ChestDaemonVaalTriggerVolcanicFissure_";
+    const string VaalFissureUseDaemon = "Metadata/Monsters/Daemon/ChestDaemonVaalUseVolcanicFissure";
+    const string VaalFissureMortar = "Metadata/Projectiles/VolcanicSlamMortar";
+
+    /// <summary>Bounds on the chest skill's own counts (it has 5 more legs and 9 + 2 projectiles), for an override.</summary>
+    const int MaxVaalFissureRepeats = 16, MaxVaalFissureProjectiles = 64;
+
+    /// <summary>How far an eruption's molten projectiles land, as the player's Vaal Volcanic Fissure aims them.</summary>
+    const int VaalFissureMortarCells = 20;
+
+    /// <summary>How long after the action's contact the first leg is sent: the update only reaches a client that has
+    /// passed its own contact, which then waits at least 0.4 s for it (3.29.3c).</summary>
+    const double VaalFissureFirstLegDelay = .1;
+
+    /// <summary>The first leg's end: toward the caster, else some walkable way; the box's cell when there is none.</summary>
+    static (int X, int Y) VaalFissureAim(Player player, (int X, int Y) at, Func<uint, int> get)
+    {
+        var end = SnakingFissureEnd(player, at, player.Walk.Position(AreaTime(player)));
+        return end != at ? end : SnakingFissureFallback(player, at, SkillArea.Radius(14, get, spell: false));
+    }
+
+    /// <summary>The daemon's Vaal Volcanic Fissure: a fissure along the ground (body and eruption radii, speed, continuation
+    /// and range as the Snaking Fissure's), one hit per leg on each target, then its molten projectiles at each eruption. The
+    /// next leg goes to the nearest player within range that the last eruption did not catch, a hit would not pass over
+    /// and no wall cuts off, else some other way. The set 2 stats give the extra projectiles; both parts take the skill's
+    /// one damage multiplier and fire conversion, as the player's gem does. Walls stop the legs, the eruptions and the
+    /// molten projectiles' blasts. The legs and eruptions seek and hit only <paramref name="saw"/>, who were sent the
+    /// action.</summary>
+    static async Task VaalFissure(Func<Player?> runner, Func<bool> live, Player[] saw, SkillCatalog catalog,
+        MonsterCatalog.Variety variety, int row, ushort skillId, ushort actionHash, uint shown, SpawnedMonster body, (int X, int Y) start, (int X, int Y) end,
+        double castEnd, Func<uint, int> get, CancellationToken stopping)
+    {
+        if (runner() is not { } first || catalog.Projectile(VaalFissureMortar) is not { } mortar) return;
+        var own = BossKits.ApplyNativeConversion(BossKits.AttackFor(first, variety, (byte)body.Level, row, skillId), body.Level);
+        if (own.Damage.IsZero) return;
+        int width = SkillArea.Radius(10, get, spell: false);
+        int blast = SkillArea.Radius(14, get, spell: false);
+        double speed = SnakingFissureSpeed * Math.Max(.01, 1 + get(Stat.VolcanicFissureSpeedPlusPct) / 100d);
+        int repeats = Math.Clamp(get(Stat.VaalVolcanicFissureCrackRepeatCount), 0, MaxVaalFissureRepeats);
+        int extra = catalog.FindByRow(skillId, row, Math.Clamp(AreaLevel(first), 1, 100), [])?.ExtraStatSets?
+            .SelectMany(set => set.Item2).Where(stat => stat.Item1 == Stat.NumberOfAdditionalProjectiles).Sum(stat => stat.Item2) ?? 0;
+        int count = Math.Clamp(get(Stat.BaseNumberOfProjectiles) + extra, 0, MaxVaalFissureProjectiles);
+        var shot = new SkillCatalog.MonsterProjectileInfo(mortar.Id, mortar.Speed, true,
+            catalog.ProjectileContactCells(mortar.Id) ?? 2)
+        {
+            Count = count, SpreadRadians = Math.Tau,
+            AreaRadius = SkillArea.Radius(SkillArea.BaseRadius(VaalVolcanicFissureEffect, get), get, spell: false),
+        };
+        var molten = own with { Ranged = true, Projectile = shot, Ground = null, ReleaseEffect = row };
+        // Walls stop the fissure and its eruption, as they stop the Snaking Fissure. The grid is the box's area's, read
+        // once: a runner may be elsewhere by the time a delayed hit asks.
+        var sight = first.Layout.Sight;
+        bool Visible((int X, int Y) from, (int X, int Y) target) =>
+            sight is null || !ClientPathfinder.LineBelow(from, target, sight, 1);
+        // A molten projectile's blast takes the same rule. One that met a wall sits at its face, which can round into the
+        // wall: the test starts at the first open cell back along its flight (none within 3 cells: it reaches nobody).
+        bool BlastSees(ProjectileDamage blast, ProjectileVector target)
+        {
+            if (sight is null) return true;
+            var from = blast.Position;
+            for (int half = 0; half < 6 && sight(Cell(from).X, Cell(from).Y) < 1; half++)
+                from += blast.Projectile.Direction * -.5;
+            return Visible(Cell(from), Cell(target));
+        }
+        bool logged = false, hitFailed = false;
+
+        // The action ends at its own time, beside the legs: the first leg is quicker than the rest of the cast, and waiting
+        // for the end between two legs would lengthen the gap.
+        async Task End()
+        {
+            try
+            {
+                if (runner() is not { } caster) return;
+                double left = castEnd - AreaTime(caster);
+                if (left > 0) await AreaDelay(caster, left, stopping);
+                if (live() && runner() is { } closer) await EndAction(closer, shown);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure action end failed: {ex.GetType().Name}: {ex.Message}"); }
+        }
+
+        async Task Update(Player view, IReadOnlyList<(int X, int Y)> path, double length)
+        {
+            try
+            {
+                await SendWorldRecord(view, shown, InstanceProtocol.ActionUpdate(shown, actionHash, skillId, 0xffff,
+                    SnakingFissureUpdate(path, length), detachId: SnakingFissureDetachId), null, still: live);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+            { Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure update to {view.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
+        }
+
+        // One hit per leg on each target: the leg's path and its eruption share the contacts.
+        async Task Hit(Player member, HashSet<uint> contacted, double radius, Func<(int X, int Y), bool> inside)
+        {
+            var instance = member.Instance;
+            foreach (var p in Members(member).Where(saw.Contains).ToArray())
+            {
+                try
+                {
+                    await ArenaHazards.Hit(p, shown, body, own with { AreaRadius = radius }, inside,
+                        () => live() && runner() is { } r && ReferenceEquals(r.Instance, instance), 1, actorSource: true,
+                        affectsMinions: true, contact: contacted.Add);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                {
+                    // The sweep asks at every step: one line for the cast.
+                    if (!hitFailed) Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}");
+                    hitFailed = true;
+                }
+            }
+        }
+
+        var ending = End();
+        if (runner() is { } opening) await AreaDelay(opening, VaalFissureFirstLegDelay, stopping);
+        for (int leg = 0; leg <= repeats; leg++)
+        {
+            if (runner() is not { } view || !live()) return;
+            // No walkable way: a count of zero finishes the client's action. The first leg still hits and erupts at the box,
+            // where the client erupted at its contact, and nothing follows it.
+            bool boxed = end == start;
+            if (boxed)
+            {
+                await Update(view, [], 0);
+                if (leg != 0) break;
+            }
+            var points = SnakingFissurePath(view, start, end);
+            if (points.Count < 2) return;
+            if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                Console.WriteLine($"[map-content] vaal fissure leg {leg} from ({start.X},{start.Y}) to ({end.X},{end.Y})");
+            // Every leg with a way is sent, so the client draws the path the server hits along (see Show).
+            if (!boxed)
+            {
+                double length = 0;
+                for (int i = 1; i < points.Count; i++) length += Distance(points[i - 1], points[i]);
+                await Update(view, points, length);
+            }
+
+            var contacted = new HashSet<uint>();
+            // Sending a leg can wait, and the runner may have changed meanwhile.
+            if (runner() is not { } drawn) return;
+            double scheduled = AreaTime(drawn);
+            for (int segment = 1; segment < points.Count; segment++)
+            {
+                var (from, to) = (points[segment - 1], points[segment]);
+                var previous = from;
+                double seconds = Distance(from, to) / speed;
+                int steps = Math.Max(1, (int)Math.Ceiling(seconds * 1_000 / FrameMs));
+                for (int step = 1; step <= steps; step++)
+                {
+                    if (runner() is not { } waiting) return;
+                    double fraction = step / (double)steps;
+                    double wait = scheduled + seconds * fraction - AreaTime(waiting);
+                    if (wait > 0) await AreaDelay(waiting, wait, stopping);
+                    if (!live() || runner() is not { } current) return;
+                    var next = ((int)Math.Round(from.X + (to.X - from.X) * fraction),
+                        (int)Math.Round(from.Y + (to.Y - from.Y) * fraction));
+                    var last = previous;
+                    await Hit(current, contacted, width, spot => (last == next ? Distance(spot, next) <= width
+                        : double.IsFinite(VolcanicFissureSweep.ContactDistance(last, next, spot, width)))
+                        && Visible(next, spot));
+                    previous = next;
+                }
+                scheduled += seconds;
+            }
+
+            if (!live() || runner() is not { } striker) return;
+            var erupted = end;
+            await Hit(striker, contacted, blast, spot => Distance(spot, erupted) <= blast && Visible(erupted, spot));
+            // Who the eruption caught is fixed now, as for the Snaking Fissure: walking out during the pause changes nothing.
+            var caught = runner() is { } judge
+                ? PlayersNear(judge, erupted, blast).Where(p => contacted.Contains(p.Id)
+                    && Visible(erupted, p.Walk.Position(AreaTime(p)))).Select(p => p.Id).ToHashSet()
+                : [];
+            if (count > 0 && runner() is { } thrower)
+            {
+                var heading = new ProjectileVector(end.X - start.X, end.Y - start.Y);
+                heading = heading.Length > 0 ? heading.Unit : new(1, 0);
+                if (GameServer.Core.Diagnostics.ServerTrace.Combat)
+                    Console.WriteLine($"[map-content] vaal fissure eruption {leg} at ({end.X},{end.Y}) radius {blast}, " +
+                        $"{count} molten projectiles radius {shot.AreaRadius}");
+                var angles = RandomVolleyAngles(MonsterActionSequence, count, shown,
+                    heading * VaalFissureMortarCells, (uint)leg);
+                // One line for the cast: a release line per eruption and player would bury the log.
+                if (!logged)
+                    Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure: each eruption releases " +
+                        $"{count} {mortar.Id}, the first from ({end.X},{end.Y})");
+                logged = true;
+                // Each member's session draws and tests its own copy of the same volley.
+                ReleaseMercenaryProjectiles(thrower, [.. Members(thrower)], shown, body, molten, shot, null, end, heading,
+                    MonsterActionSequence, use => use with
+                    {
+                        Aim = use.Origin + heading * VaalFissureMortarCells,
+                        Profile = use.Profile with { Range = VaalFissureMortarCells, NativeVolley = new() { Angles = angles } },
+                        Payload = ((HostileProjectileOffense)use.Payload!) with { AreaSight = BlastSees },
+                    }, aimCells: VaalFissureMortarCells, logRelease: false);
+            }
+            if (leg == repeats || boxed) break;
+
+            if (runner() is not { } resting) return;
+            await AreaDelay(resting, SnakingFissureContinuation, stopping);
+            if (!live() || runner() is not { } seeker) return;
+            start = end;
+            // A player a hit would pass over (ArenaHazards.Hit) is not sought, as the vortex does not seek one.
+            end = PlayersNear(seeker, erupted, SnakingFissureRange)
+                .Where(p => saw.Contains(p) && !p.Closed && !p.LeavingArea && p.PendingTransfer is null && !p.Paused
+                    && !InGracePeriod(p))
+                .Select(p => (p.Id, At: p.Walk.Position(AreaTime(p))))
+                .Where(t => !caught.Contains(t.Id) && t.At != erupted && SnakingFissureEnd(seeker, erupted, t.At) == t.At)
+                .OrderBy(t => Distance(erupted, t.At)).ThenBy(t => t.Id)
+                .Select(t => t.At).FirstOrDefault(erupted);
+            if (end == start) end = SnakingFissureFallback(seeker, start, blast);
+        }
+        await ending;
+        // The daemon stays while the last eruption's projectiles fly: their hits name it.
+        if (runner() is { } remaining)
+            await AreaDelay(remaining, 2.0 * VaalFissureMortarCells
+                / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(mortar.Speed, _ => 0, get)), stopping);
     }
 
     /// <summary>Ends the daemon's cast (see <see cref="Run"/>): the client plays the wind-up for the action's length,

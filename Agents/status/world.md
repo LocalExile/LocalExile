@@ -214,7 +214,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
-  The Of the Vaal and most Vaalsmithed daemons act (`StrongboxDaemonSpells.cs`).
+  The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is

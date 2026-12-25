@@ -85,6 +85,8 @@ public static partial class MapStrongboxes
         {
             var mod = line.Mod;
             if (mods.Row(mod.Row) is not { } row || row.TextOrNull("MonsterMetadata") is not { Length: > 0 } daemon) continue;
+            // Vaalsmithed Volcanic Fissure names a trigger daemon that has no skill; the skill is its "Use" daemon's.
+            if (daemon == VaalFissureTriggerDaemon) daemon = VaalFissureUseDaemon;
             var variety = varieties.FirstOrDefault(v => v.Text("Id") == daemon);
             if (variety.Text("Id") != daemon) continue;
             bool warning = StrongboxMods.Value(line, "chest_play_warning_sound") > 0;

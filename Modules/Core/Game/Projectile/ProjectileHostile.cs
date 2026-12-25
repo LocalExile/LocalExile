@@ -1481,6 +1481,8 @@ public static partial class Game
             && (player.Paused || player.Immune
                 || !SpiralShot(shot.Attack) && !StagedSourcePresent(player, shot))) return ProjectileHitResult.Miss;
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
+        if (contact.IsArea && shot.AreaSight is { } sees && (session.Actor(contact.Target, contact.At) is not { } struck
+            || !sees(contact, struck.Position(contact.At)))) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
         {
             bool landed = GolemTakeHitLocked(player, golem, shot.MonsterId, shot.Monster,
@@ -1648,12 +1650,12 @@ public static partial class Game
     internal static void ReleaseMercenaryProjectiles(Player player, Player[] peers, uint id, SpawnedMonster source,
         MonsterAttack attack, SkillCatalog.MonsterProjectileInfo projectile, uint? primary, (int X, int Y) at,
         ProjectileVector direction, ushort sequence, Func<ProjectileUse, ProjectileUse>? configure = null,
-        bool logRelease = true)
+        double aimCells = 10, bool logRelease = true)
     {
         var area = player.Area;
         int action = source.ActionGeneration;
         var origin = ProjectileSession.Vector(at);
-        var aim = ((int)Math.Round(origin.X + direction.X * 10), (int)Math.Round(origin.Y + direction.Y * 10));
+        var aim = ((int)Math.Round(origin.X + direction.X * aimCells), (int)Math.Round(origin.Y + direction.Y * aimCells));
         var shot = attack with { Projectile = projectile, Ranged = true, AreaRadius = 0 };
         int? steelSpent = null;
         ProjectileOffense.LancingSteelHitSeries? steelHits = null;
@@ -1810,6 +1812,8 @@ public sealed record HostileProjectileOffense(uint MonsterId, SpawnedMonster Mon
     public uint? ExcludedReceiver { get; init; }
     public uint? ExcludedTargetId { get; init; }
     public DamagePacket? AreaDamage { get; init; }
+    /// <summary>Whether the shot's blast reaches a target at a position (walls). Null: it ignores terrain.</summary>
+    internal Func<ProjectileDamage, ProjectileVector, bool>? AreaSight { get; init; }
     public MonsterGroundSpec? CausticTrail { get; init; }
     public MonsterDebuffSpec? TravelDebuff { get; init; }
     /// <summary>A hit window the shots of one cast share. Null: each shot hits by its own rule.</summary>
