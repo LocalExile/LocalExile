@@ -2101,7 +2101,8 @@ public static partial class Game
             }
         }
         int publishedMovement = m.Mods.Effects.MovementPct;
-        if (GolemActionClocks.TryGetValue(golem, out var activeClock) && activeClock.Charge is { } activeCharge)
+        if (GolemActionClocks.TryGetValue(golem, out var activeClock)
+            && activeClock.Generation == m.ActionGeneration && activeClock.Charge is { } activeCharge)
             publishedMovement += GolemStat(activeCharge.Ability.Stats, MonsterSkills.ChargeStat);
         if (!m.MaimedMovementShown || m.Mods.Effects[Stat.ActiveSkillMinionMovementVelocityPlusPctFinal] == 0)
             SetStats(player, golem.Id, [(Stat.MovementVelocityPlusPct,

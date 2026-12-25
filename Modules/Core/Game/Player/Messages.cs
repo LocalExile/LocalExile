@@ -301,7 +301,7 @@ public static partial class Game
             || slot.Epoch != player.ProjectileEpoch
             || slot.InterruptionGeneration != player.ActionInterruptionGeneration)
         {
-            ClearHoldGraceDeferral(player);
+            ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
             return;
         }
         ScheduleHoldGraceReplay(player, slot, slot.Epoch, slot.InterruptionGeneration, 0, 0);
@@ -345,13 +345,21 @@ public static partial class Game
     {
         void PreserveRemainingChannelEnds(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items, int start)
         {
-            if (!p.Paused || p.Closed || p.LeavingArea || p.PlayerLife == 0
+            if (p.Closed || p.LeavingArea || p.PlayerLife == 0
                 || p.Connection.LockstepClient
+                || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption
                 || cur.Epoch != epoch || cur.InterruptionGeneration != interruption)
                 return;
+            if (!p.Paused && cur.Generation == gen) return;
+            bool preserved = false;
             for (int i = start; i < items.Length; i++)
-                if (items[i].Id == InstanceProtocol.ChannelEndId)
-                    EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp);
+            {
+                if (items[i].Id != InstanceProtocol.ChannelEndId) continue;
+                EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp);
+                preserved = true;
+            }
+            if (preserved && !p.Paused)
+                ResumeHoldGraceChannelEnds(p);
         }
         try
         {

@@ -106,6 +106,7 @@ public static partial class Game
     static bool GolemActionInProgressLocked(GolemState.Golem golem, double now) =>
         now < golem.Monster.BusyUntil
         || golem.Pending is not null
+        || MonsterActionFactor(golem.Monster, now) == 0
         || (GolemActionClocks.TryGetValue(golem, out var timing) && timing.Generation == golem.Monster.ActionGeneration);
 
     static void EnqueueGolemSkillsChangeLocked(Player player, GolemState.Golem golem)
@@ -579,7 +580,8 @@ public static partial class Game
             bool endedBlight = unpowered is not null && (unpowered.Blight is not null || g.Pending?.Ability.Effect == SpectreBlight);
             if (endedBlight) GolemActionClocks.Remove(g);
             bool endedChannel = StopEldritchEyeChannelLocked(player, g, now);
-            if (!endedChannel && (endedBlight || g.Pending is { Started: true }))
+            if (!endedChannel && (endedBlight || g.Pending is { Started: true }
+                || (unpowered is { Charge: null } && unpowered.Generation == m.ActionGeneration)))
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
             g.Pending = null;
             g.Repeat = null;
@@ -612,7 +614,6 @@ public static partial class Game
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             GolemActionClocks.Remove(g);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
-            FlushPendingMinionSkillsLocked(player, g, now);
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
         }

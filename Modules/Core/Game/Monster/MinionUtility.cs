@@ -114,6 +114,7 @@ static partial class Game
             if (fighter is not null)
             {
                 fighter.Pending = null; fighter.Target = 0; fighter.LastStep = now;
+                GolemActionClocks.Remove(fighter);
                 fighter.Pulses.RemoveAll(p => p.Follows);
             }
             player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(minion.Id, m, at, "Convocation recall"));

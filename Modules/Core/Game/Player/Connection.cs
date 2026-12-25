@@ -150,6 +150,7 @@ public static partial class Game
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} client heartbeats resumed (tick #{ticks}): resuming solo instance");
             await SendPauseStateSafe(player, false, "0x01d3 resumed (client heartbeat resumed after stall)");
+            ResumeHoldGraceChannelEnds(player);
             return;
         }
 
