@@ -900,6 +900,8 @@ public static partial class Game
                             : pipeSpark ? at => session.Active && MonsterPresent(player, id, m)
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
+                            : a.Effect == BossSummons.IntiBloodProjectile && BossSummons.IntiVassal() is { } vassal
+                                ? IntiBloodLanding(session, projectileArea, id, m, vassal, profile, origin, target)
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {
@@ -933,6 +935,58 @@ public static partial class Game
         double attackRemaining = m.BusyUntil - AreaTime(player);
         return PrepareVaalLightningArrow(volley, attackRemaining > 0 ? attackRemaining : a.Seconds,
             SkillStat(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct));
+    }
+
+    // Inti's blood balls leave one Vassal each where they end. A flight belongs to its target's connection, which drops
+    // it without an end when that player leaves, so the area's clock waits it out too and then lands what is still in
+    // the air at the end of its line. Every end reported leaves one (a forked ball's two too, the Vassal limit caps
+    // them). balls drops by one per end and bounds what the watch lands, so a fork can only make it land fewer.
+    static Func<(int X, int Y), Task> IntiBloodLanding(ProjectileSession session, GameArea area, uint id,
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo vassal, ProjectileProfile profile, ProjectileVector origin,
+        ProjectileVector aim)
+    {
+        var player = session.Player;
+        var instance = player.Instance;
+        int balls = profile.Count;
+        var end = origin + (aim - origin).Unit * profile.Range;
+        if (session.TraceTerrain(origin, end) is { } wall)
+            end = wall.StopPosition ?? origin + (end - origin) * wall.Fraction;
+        var planned = ((int)Math.Round(end.X), (int)Math.Round(end.Y));
+        Task Spawn((int X, int Y) at)
+        {
+            // The thrower's target can leave while the ball still belongs to the area.
+            var viewer = instance is not null ? StagedAttack.Viewer(player, instance, area)
+                : ReferenceEquals(player.Area, area) ? player : null;
+            return viewer is null ? Task.CompletedTask : MonsterSummon(viewer, id, m, vassal,
+                BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at), onSpawn: null, exactAim: true);
+        }
+        Func<(int X, int Y), Task> land = at =>
+        {
+            Interlocked.Decrement(ref balls);
+            return Spawn(at);
+        };
+        bool Flying()
+        {
+            lock (LevelUpdatesFor(player).Gate)
+                return session.Runtime.Projectiles.Any(p => p.Use.Payload is HostileProjectileOffense shot
+                    && ReferenceEquals(shot.OnEnd, land));
+        }
+        // A pause, a chain or a fork keeps a ball up past its line's time. The watch still ends after a minute of
+        // quarter-second looks, so a flight that never reports cannot keep it: past that, leaving only costs a Vassal.
+        int looks = 240;
+        void Await(double seconds) => MonsterAreaAfter(player, area, seconds, async () =>
+        {
+            if (Volatile.Read(ref balls) <= 0) return;
+            // A connection still here reports the ends itself, so this only watches for it going while a ball is up.
+            if (session.Active)
+            {
+                if (player.Paused || looks-- > 0 && Flying()) Await(.25);
+                return;
+            }
+            for (int rest = Interlocked.Exchange(ref balls, 0); rest > 0; rest--) await Spawn(planned);
+        });
+        Await((end - origin).Length / profile.Speed + .25);
+        return land;
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =

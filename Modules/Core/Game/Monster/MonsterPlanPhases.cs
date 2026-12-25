@@ -355,7 +355,8 @@ public static partial class Game
             }
         }
         // Any non-lobbed ranged attack or spell (with or without a projectile object) requires line of sight.
-        bool blockedShot = m.Hostile && m.Attack is { Ranged: true, Summon: null } shot && shot.Projectile?.Lobbed != true && distance <= shot.Range
+        bool blockedShot = m.Hostile && m.Attack is { Ranged: true, NoSightRequired: false, Summon: null } shot
+            && shot.Projectile?.Lobbed != true && distance <= shot.Range
             && player.Layout.Sight is { } sight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), sight, 1);
         if (blockedShot && m.Kit.Count > 1 && MonsterAiCadence.Due(now, m.BusyUntil) && m.ClientSwingAt is null && !cadence.SwingPending(m))
         {
@@ -365,7 +366,8 @@ public static partial class Game
             {
                 m.ClientChase = null;
                 m.Attack = unblocked;
-                blockedShot = m.Attack is { Ranged: true, Summon: null } altShot && altShot.Projectile?.Lobbed != true && distance <= altShot.Range
+                blockedShot = m.Attack is { Ranged: true, NoSightRequired: false, Summon: null } altShot
+                    && altShot.Projectile?.Lobbed != true && distance <= altShot.Range
                     && player.Layout.Sight is { } altSight && GameServer.Core.World.ClientPathfinder.LineBelow((mx, my), (px, py), altSight, 1);
             }
         }
