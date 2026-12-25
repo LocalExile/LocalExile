@@ -148,6 +148,8 @@ public sealed class AreaFrames
     public double Time { get; private set; } = double.NaN;
     // The boundary of the last frame end that took the area's delta: its writes run before Time reaches it.
     double taken = double.NegativeInfinity;
+    // The boundary before the one the driver resynced to after a stall: Time and taken still say where it stalled.
+    double resumed = double.NegativeInfinity;
     /// <summary>Whether a driver steps the frames (the area has members).</summary>
     public bool Running => running;
 
@@ -662,7 +664,11 @@ public sealed class AreaFrames
                 }
                 double now = watch.Elapsed.TotalSeconds;
                 // Massive stall (> 1 s, e.g. process suspend / debugger pause): resync onto the frame grid instead of spiraling catch-up.
-                if (now - next > frame * 30) next = Math.Floor(now / frame) * frame;
+                if (now - next > frame * 30)
+                {
+                    next = Math.Floor(now / frame) * frame;
+                    lock (gate) resumed = next - frame;
+                }
                 // A frame missed by a late timer goes out now; cap catch-up burst per wake so we never starve IO/pause checks.
                 const int MaxCatchUpFrames = 2;
                 for (int caughtUp = 0; next <= now && caughtUp < MaxCatchUpFrames; next += frame, caughtUp++)
@@ -1042,7 +1048,7 @@ public sealed class AreaFrames
             double first = double.PositiveInfinity;
             foreach (var m in members)
                 if (m.Framed && !m.Detached) first = Math.Min(first, m.First);
-            double last = double.IsNaN(Time) ? taken : Math.Max(Time, taken);
+            double last = Math.Max(double.IsNaN(Time) ? taken : Math.Max(Time, taken), resumed);
             double takes = Math.Max(last, first) + ends * frame;
             // Not joined: with one end to go there is no earlier one for its first frame.
             return member.Joined ? Due(member, takes, frame) : ends == 2 && Due(member, takes - frame, frame);
