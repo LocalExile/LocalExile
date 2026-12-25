@@ -709,6 +709,7 @@ public static partial class Game
                             weaponAllDamageChills: !capturedInputs.Secondary
                                 && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon),
                             witherAttacker: chieftain.Id);
+                        HallowOnMeleeHit(player, m, ailmentStats, now, playerStats, actor: chieftain.Id);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         knockback = TakeNativeKnockbackLocked(m);

@@ -242,6 +242,7 @@ public static partial class Game
                         weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, own, spell: false, weapon),
                         blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
                         attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
+                    if (!enemy.Invulnerable) HallowOnMeleeHit(player, enemy, ailmentStats, now, playerStats, actor: id);
                     if (ailments.Ignite.Max > 0)
                         IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
                             default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);

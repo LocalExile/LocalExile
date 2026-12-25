@@ -1131,7 +1131,16 @@ public static partial class Game
                                     sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
                                     meleeStrike: true, resolvesKill: part != CutPart.KillElemental,
                                     weaponWitherChance: weaponWither, weaponAllDamageChills: weaponChills,
-                                    maceChillDamage: handChill);
+                                    maceChillDamage: handChill, blind: snap.SweepBlind, hallowHandledByMelee: true);
+                                // Once a release, from its first cut with a source of Hallowing Flame.
+                                if (!m.Invulnerable && flickerCuts.Targets[m] is { Hallowed: false } wound
+                                    && (ailmentStats?.GetValueOrDefault(global::Stat.SupportHallowInflictHallowingFlameOnMeleeHit) > 0
+                                        || ailmentStats?.GetValueOrDefault(global::Stat.LocalInflictHallowingFlameOnHit) > 0
+                                        || playerStats.GetValueOrDefault(global::Stat.InflictHallowingFlameOnMeleeHitChancePct) > 0))
+                                {
+                                    wound.Hallowed = true;
+                                    HallowOnMeleeHit(player, m, ailmentStats, when, playerStats);
+                                }
                                 if (part != CutPart.Survived) return;
                             }
                             else
@@ -1429,9 +1438,9 @@ public static partial class Game
                 CommitBossStage(player, id, m, at);
                 applied = staged with { StageStarts = false };
             }
-            if (state.MirageProxy && applied is not null && !isSplashVictim)
+            if (state.MirageProxy && applied is not null)
             {
-                ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
+                if (!isSplashVictim) ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
                 if (!m.Invulnerable && (overlay.Melee ?? snap.IsMeleeSkill))
                     HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats, actor: state.ProxyActor?.Id);
             }

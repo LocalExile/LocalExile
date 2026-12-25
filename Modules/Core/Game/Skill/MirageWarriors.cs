@@ -1515,7 +1515,7 @@ public static partial class Game
                     SpawnedMonster.NativeKnockback? knockback = null;
                     if (!m.Invulnerable)
                     {
-                        if (meleeStrike && !splashMore.ContainsKey(id))
+                        if (meleeStrike)
                             HallowOnMeleeHit(player, m, ailmentStats, now, playerStats, actor: w.Id);
                         if (i == 0 && pestilentStrike)
                             MarkPestilentStrike(player, id, m, gem.Effect, skillStats, playerStats, now);

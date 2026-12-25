@@ -1665,6 +1665,9 @@ public static partial class Game
                 HitSummonsOnHitLocked(player, m, skill.Stats, totem.SkillId, now, AreaRng(player), playerConsumesCorpse: false);
             double ailmentMore = ailmentDamageMore ?? (hex is null ? damageMore
                 : damageMore * Math.Max(0, 1 + skill.Stats.GetValueOrDefault(Stat.HexblastAilmentDamagePlusPctFinalIfHexed) / 100d));
+            // A slam totem's melee hit (Vaal Ancestral Warchief, Earthbreaker) inflicts Hallowing Flame like the player's.
+            if (!m.Invulnerable && attack && SkillsFor(player).HasType(skill.Effect, "Melee"))
+                HallowOnMeleeHit(player, m, ailmentSkillStats, now, caster, actor: totem.Id);
             if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, !attack, crit, criticalMultiplier, caster, ailmentSkillStats, now, AreaRng(player),

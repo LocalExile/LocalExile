@@ -58,6 +58,8 @@ public static partial class Game
             public int Damage, Chaos;
             public byte HitCode;
             public bool Critical;
+            /// <summary>The release is one hit: its cuts inflict one Hallowing Flame between them.</summary>
+            public bool Hallowed;
             public Cull Cull;
             /// <summary>The cuts' physical damage before reduction: what the released hit's one impale stores a share of.</summary>
             public double ImpalePhysical;

@@ -2299,6 +2299,9 @@ public static partial class Game
             : null;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
+        // A trapped or mined bow or wand attack keeps its weapon's on-hit debuffs.
+        var hitStats = attack && offenseSnapshot?.WeaponLocal is { } placedWeapon
+            ? WithWeaponHandDebuffStats(placed.Own, playerStats, placedWeapon) ?? placed.Own : placed.Own;
         foreach (var (id, m) in victims)
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
@@ -2464,7 +2467,7 @@ public static partial class Game
             var poison = RepeatAilment(profile.Poison with { PlacedChance = ActorScale.Saturate(
                 (long)playerStats.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)
                 + placed.Own.GetValueOrDefault(Stat.TrapsAndMinesPctChanceToPoison)) }, targetAilmentMore);
-            AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, placed.Own, now,
+            AilmentsOnHitLocked(player, id, m, mitigated, spell, critical, hitMultiplier, playerStats, hitStats, now,
                 AreaRng(player), attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
                 blind: secondary ? BlindHitInput.CaptureSecondary(playerStats, placed.Own)
