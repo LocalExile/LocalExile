@@ -438,6 +438,26 @@ public static partial class Game
             await GainFlaskCharges(player, (f, _) => gains.GetValueOrDefault(f.Id), "critical strike");
     }
 
+    // Starts a critical strike's flask charges. A gain that has not finished is kept for the caller to await after the hit
+    // and its kills are settled: a busy flask bar does not hold them up, and a failed gain is not lost.
+    static void StartCritFlaskCharges(Player player, ref List<Task>? running)
+    {
+        if (GainFlaskChargesOnCrit(player) is { IsCompletedSuccessfully: false } gain) (running ??= []).Add(gain);
+    }
+
+    static Task AwaitCritFlasksAsync(List<Task>? running, bool unwinding)
+    {
+        if (running is not { Count: > 0 }) return Task.CompletedTask;
+        var all = Task.WhenAll(running);
+        return unwinding ? ObserveAsync(all) : all;
+
+        static async Task ObserveAsync(Task task)
+        {
+            try { await task; }
+            catch (Exception ex) { Console.WriteLine($"[gateway] crit flask charge gain failed during unwind: {ex}"); }
+        }
+    }
+
     static (int Chance, int Sure) PlayerFlaskCritSources(Player player, IReadOnlyDictionary<uint, int> stats, bool precision)
     {
         var sources = FlaskCharges.CritSources(stats.GetValueOrDefault, precision);

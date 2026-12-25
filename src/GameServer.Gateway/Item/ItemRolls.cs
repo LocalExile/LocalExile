@@ -1435,7 +1435,36 @@ public sealed class ItemRolls
     ItemMod Reroll(ItemMod m, Random rng, UniqueCatalog.StatRoll? own)
     {
         var mod = catalog.Mods.ByHash(m.Hash)!;
+        if (RerollTimeless(m, mod, rng) is { } timeless) return timeless;
         return own is null ? mod.Roll(m.Section, rng) : UniqueCatalog.RollOwn(mod, m.Section, rng, stat => own(mod, m.Section, stat));
+    }
+
+    static ItemMod? RerollTimeless(ItemMod m, ModCatalog.Mod mod, Random rng)
+    {
+        var entry = TimelessJewelCatalog.All.FirstOrDefault(e => e.ModId == mod.Id);
+        if (entry is null || entry.Conquerors.Length == 0 || entry.MaxSeed < entry.MinSeed) return null;
+        var values = new int[Math.Max(mod.Stats.Count, m.Values.Count)];
+        for (int i = 0; i < mod.Stats.Count; i++)
+        {
+            uint stat = mod.Stats[i].Id;
+            if (stat == Stat.LocalUniqueJewelAlternateTreeVersion)
+                values[i] = entry.TreeVersion;
+            else if (stat == Stat.LocalUniqueJewelAlternateTreeSeed)
+                values[i] = rng.Next(entry.MinSeed, entry.MaxSeed + 1);
+            else if (stat == Stat.LocalUniqueJewelAlternateTreeKeystone)
+                values[i] = entry.Conquerors[rng.Next(entry.Conquerors.Length)].Index;
+            else if (stat == Stat.LocalJewelEffectBaseRadius)
+                values[i] = i < m.Values.Count && m.Values[i] > 0 ? m.Values[i] : 1500;
+            else if (stat == Stat.LocalIsAlternateTreeJewel)
+                values[i] = 1;
+            else if (i < m.Values.Count)
+                values[i] = m.Values[i];
+            else
+                values[i] = mod.RangeAt(i).Min;
+        }
+        for (int i = mod.Stats.Count; i < m.Values.Count; i++)
+            values[i] = m.Values[i];
+        return m with { Values = values };
     }
 
     public Item? Scour(Item item)

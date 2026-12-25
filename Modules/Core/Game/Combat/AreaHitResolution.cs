@@ -42,7 +42,8 @@ public static partial class Game
         byte BlockedAngle = 0,
         ushort BlockedRecoveryMs = 0,
         bool BlockedCritical = false,
-        bool ImpaleReflected = false);
+        bool ImpaleReflected = false,
+        bool CriticalCut = false);
 
     sealed class PendingMeleeSplash((int Radius, double More) settings)
     {
@@ -438,6 +439,7 @@ public static partial class Game
         var snapshotResult = new AreaSweepSnapshot
         {
             PlayerStats = playerStats,
+            PlayerStatsVersion = overlay.SuspendedSpell is null ? PlayerStatVersion(player, playerStats) : -1L,
             PlayerGet = playerGet,
             SkillGet = skillGet,
             AilmentArea = ailmentArea,
@@ -1095,6 +1097,11 @@ public static partial class Game
                     BlockedRecoveryMs: blockMs, BlockedCritical: critical);
             }
             int chaosDamage = MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules);
+            int impaleMultiplier = 100;
+            if (critical)
+                impaleMultiplier = BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
+                    + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical);
+            var impaleRules = critical ? snap.CriticalImpale : snap.Impale;
             if (overlay.FlickerCuts is { } flickerCuts)
             {
                 if (m is { Invulnerable: false, EntranceGrace: false }
@@ -1107,7 +1114,8 @@ public static partial class Game
                     int capturedDamage = damage;
                     bool cursed = false;
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        (when, part) =>
+                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules,
+                        (when, part, impaleToken) =>
                         {
                             if (part != CutPart.KillDamaging)
                             {
@@ -1133,10 +1141,18 @@ public static partial class Game
                             if (!m.Ailments.Shattered && (physical || CanAggravateBleed(captured.Bleed))
                                 && BleedOnHitLocked(player, id, m, captured.Bleed, critical, when, BleedReflected(playerStats),
                                     playerOwned: true, playerStats: playerStats, skillStats: skillStats,
-                                    cursedBeforeHit: cursed, physicalHit: physical) is { } bleeding)
+                                    cursedBeforeHit: cursed, physicalHit: physical, impaleToken: impaleToken) is { } bleeding)
                                 foreach (var packet in bleeding) ProjectilesFor(player).Packet(packet, null);
                         });
+                    // The cut itself is a hit for 0 damage now: it gains what a hit gains and sets off the impales on the target.
                     ChargesOnHit(player, m, critical, false, gem.Effect, gem.Level, gem.Quality, melee: true, skillStats: skillStats);
+                    if (!state.RageGranted)
+                        state.RageGranted = RageOnHitWithWeaponLocked(player, attack: true, melee: true, critical,
+                            snap.SweepWeaponClass, skillStats, playerStats: playerStats,
+                            secondWeaponClass: snap.SecondSweepWeaponClass, target: m, skillEffect: state.EffectId);
+                    ReflectImpalesOnCutLocked(player, id, m, impaleRules, playerStats, skillId, skillStats);
+                    if (m.Dead || m.Life == 0) flickerCuts.ClearTarget(id);
+                    if (critical) return default(VictimHitOutcome) with { CriticalCut = true };
                 }
                 return default;
             }
@@ -1146,12 +1162,7 @@ public static partial class Game
             bool impaledBeforeBowHit = snap.WeaponAttack && !state.Spell && snap.SweepWeaponClass == "Bow"
                 && m.Impale.LiveStacks(at) > 0;
             int directDamage = damage;
-            int impaleMultiplier = 100;
-            if (critical)
-                impaleMultiplier = BifurcatedCriticalMultiplier(ActorScale.Saturate((long)weaponMultiplier
-                    + ImpaleCriticalBonus(m, playerStats, skillStats, at, player)), twiceCritical);
-            var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical, impaleMultiplier,
-                critical ? snap.CriticalImpale : snap.Impale, more);
+            var impaleResult = WithImpaleHitLocked(player, m, damage, rolled, critical, impaleMultiplier, impaleRules, more);
             damage = impaleResult.Damage;
             ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
             if (impaleResult.Applied && state.OwnerContact) player.RecentEvents.Record("impaled", at);
@@ -1193,9 +1204,13 @@ public static partial class Game
                 }
             }
 
-            // Only the first victim has a freshly built player snapshot. After notification awaits, resolve the
-            // current raw source for Rampage so a refund between victims cannot keep granting from the old snapshot.
-            var rampagePlayer = freshPlayer ? playerStats : null;
+            // Only reuse playerStats for Rampage when PlayerStatSnapshotCurrent confirms it is still the active frame
+            // graph's clean, unchanged snapshot (same graph version, same area, !graph.MarksPending, and
+            // CurrentFrameStatSources(player) is not null — covering passives, clusters, items/gems, tattoos, flasks,
+            // level, and clock/revision). Otherwise resolve fresh so a refund, item/flask change, invalidation, or
+            // transfer between victims cannot keep granting from the old snapshot.
+            var rampagePlayer = freshPlayer || PlayerStatSnapshotCurrent(player, playerStats, snap.PlayerStatsVersion)
+                ? playerStats : null;
             var rampageSource = RampageOnMeleeHitLocked(player, m, state.OwnerContact && snap.IsMeleeSkill, rampagePlayer);
             bool pyreTarget = state.PyreSupport && m.Ignites.IgnitedAt(at);
             bool targetFrozen = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, at) > 0;
@@ -1805,6 +1820,7 @@ public static partial class Game
                     }
                     continue;
                 }
+                if (outcome.CriticalCut && overlay.FlickerCuts is { } cuts) StartCritFlaskCharges(player, ref cuts.CritFlasks);
                 if (outcome.Applied is not { } hit) continue;
 
                 if (!state.WildStrike || !isSplashVictim) overlay.OnHit?.Invoke(id);
@@ -1840,6 +1856,7 @@ public static partial class Game
                     }
                     else pauseTask.GetAwaiter().GetResult();
                 }
+                if (outcome.Critical) StartCritFlaskCharges(player, ref state.CritFlasks);
                 var deliverTask = DeliverLiveVictimHitAsync(state, id, m, hit, outcome, stun, sunderShockwave);
                 if (!deliverTask.IsCompleted)
                 {
@@ -1909,7 +1926,6 @@ public static partial class Game
         var overlay = state.Overlay;
         var gem = state.Gem;
         var snap = state.Snapshot!;
-        if (outcome.Critical) _ = GainFlaskChargesOnCrit(player);
         if (outcome.Critical && snap.HasProfaneGroundChance)
             await MaybeCreateProfaneGround(player, m.Walk.Position(ProjectileWorldTime(player)));
         string hitLabel = snap.BaseHitLabel;

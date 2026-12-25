@@ -44,16 +44,17 @@ public static partial class Game
         return true;
     }
 
-    static void ExpireMinionLifetap(Player player, GolemState.Golem fighter, double now)
+    static bool ExpireMinionLifetap(Player player, GolemState.Golem fighter, double now)
     {
-        if (!MinionLifetaps.TryGetValue(fighter, out var state)) return;
+        if (!MinionLifetaps.TryGetValue(fighter, out var state)) return false;
         if (!Lifetap.Supported(fighter.Own))
         {
             MinionLifetaps.Remove(fighter);
             PresentLifeSpent(player, fighter.Id, 0);
         }
-        else if (state.Until == 0 || state.ActiveAt(now)) return;
+        else if (state.Until == 0 || state.ActiveAt(now)) return false;
         state.Until = 0;
         player.Area.Buffs.Clear(fighter.Id, Lifetap.BuffRow, fighter.Id);
+        return true;
     }
 }

@@ -42,17 +42,16 @@ public static partial class Game
             // neither their distance nor a companion's taunt brings it to their owner.
             bool onBlast = OnLowLifeSuicideLocked(owner, m);
             if (!onBlast && owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
-                && MonsterAttackCanReach(comp.Monster, m.Attack)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
             {
                 double compDist = Dist(at, comp.Monster.Walk.Position(now));
-                if (compDist <= m.AggroRange)
+                if (compDist <= m.AggroRange && EnemyCanReachAlly(owner, id, m, comp.Monster, compDist, now))
                 {
                     if (compDist < best) best = compDist;
                     if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
                 }
             }
-            if (!onBlast && !taunted) ClosestObservedAlly(owner, m, at, now, ref best);
+            if (!onBlast && !taunted) ClosestObservedAlly(owner, id, m, at, now, ref best);
             if (MonsterCanTargetOrdinaryTotem(m))
             {
                 double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);

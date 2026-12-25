@@ -464,18 +464,20 @@ public static class ItemModStats
         }
         int all = Value(Stat.LocalAttributeRequirementsPlusPct);
         bool hasOverrides = Quantities.HasOverrides;
-        int Scale(int basis, uint flat, uint percent)
+        int Scale(int basis, uint flat, uint percent, int shared = 0)
         {
-            int flatVal = Value(flat), pctVal = Value(percent);
+            int flatVal = Value(flat) + shared, pctVal = Value(percent);
             int code = (int)Math.Clamp(Math.Floor((basis + (double)flatVal) * (100L + all + pctVal) / 100.0), 0, int.MaxValue);
             return !hasOverrides ? code
                 : (int)Math.Clamp(Quantities.OfDouble("item_attribute_requirement_scaled", code, s_itemAttributeRequirementScaledInputs,
                     [basis, flatVal, all, pctVal]), 0, int.MaxValue);
         }
         var (str, dex, intel) = items.Requirements(type);
-        return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct),
+        // Garb of the Ephemeral: one stat raises both, also on a base that needs no Strength.
+        int strengthAndIntelligence = Value(Stat.LocalStrengthAndIntelligenceRequirementPlus);
+        return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct, strengthAndIntelligence),
             Scale(dex, Stat.LocalDexterityRequirementPlus, Stat.LocalDexterityRequirementPlusPct),
-            Scale(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct));
+            Scale(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct, strengthAndIntelligence));
     }
 
     /// <summary>A worn item with what it needs: strength, dexterity, intelligence and character level.</summary>

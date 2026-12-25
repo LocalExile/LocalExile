@@ -200,6 +200,7 @@ public static partial class Game
                         RemoveReservationFighterLocked(player, excess, now);
                 }
             }
+            using var planning = player.BeginPlanningBlockers(now);
             foreach (var fighter in state.Fighters.Values.ToArray())
             {
                 if (!player.Auras.TryGetValue(fighter.Source, out var aura)) continue;
@@ -216,7 +217,7 @@ public static partial class Game
                     RefreshGolemLocked(player, fighter, playerStats!, now);
                 }
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0) continue;
-                GolemStepLocked(player, fighter, now);
+                GolemStepLocked(player, fighter, now, playerStats, refreshed: refresh);
                 if (fighter.Monster.Dead || fighter.Monster.Life == 0
                     || !fighter.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal)) continue;
                 SkitterAuraTickLocked(player, fighter, now);

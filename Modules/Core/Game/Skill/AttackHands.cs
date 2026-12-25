@@ -453,9 +453,14 @@ public static partial class Game
         // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
         int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
         int speed = AttackSpeedWithDelta(pools, weapons, stats, mainHandSpeedPct, bonus);
-        double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats);
-        return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
+        double factor = SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats)
+            * EchoingShrineAttackSpeedMultiplier(stats);
+        return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
     }
+
+    static double EchoingShrineAttackSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.EchoingShrineAttackSpeedPlusPctFinal) is int more and not 0
+            ? Math.Max(.01, 1 + more / 100d) : 1;
 
     static double OffHandRunegraftSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
         Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.RunegraftOffhandAttackSpeedPlusPctFinal) / 100d);
@@ -510,12 +515,14 @@ public static partial class Game
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
         if (weapon is not { ItemClass: null, Melee: true })
         {
-            double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats);
-            return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
+            double factor = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats)
+                * EchoingShrineAttackSpeedMultiplier(stats);
+            return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
         }
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault)
-            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats);
+            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats)
+            * EchoingShrineAttackSpeedMultiplier(stats);
         if (mult == 1.0) return speed;
         return SkillAttackTiming.FinalSpeedPercent(speed, mult);
     }
@@ -540,22 +547,25 @@ public static partial class Game
     public static double SupportedAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
         AttackSecondsForHand(player, skillId, hand, startingPair: false);
 
-    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
-        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false);
+    // With a source, the storm keeps the gem and supports it was made with (they may have left their sockets since),
+    // while the weapon and the character's stats are the current ones.
+    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand, SupportedGem? source = null) =>
+        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false, source: source);
 
     static double StartingAttackSeconds(Player player, ushort skillId, ushort sequence) =>
         AttackSecondsForHand(player, skillId, AttackHandFor(player, skillId, sequence), startingPair: true);
 
     static double AttackSecondsForHand(Player player, ushort skillId, AttackHand hand, bool startingPair,
-        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true)
+        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true, SupportedGem? source = null)
     {
         double Seconds(SkillCatalog.Unarmed? weapon) =>
             SupportedAttackTiming(player, skillId, weapon, clampToTick: true, proxy: false,
-                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed).Seconds;
+                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed,
+                source: source).Seconds;
         if (hand == AttackHand.Main || EquippedOffhandWeaponFor(player) is not { } off) return Seconds(null);
         double offSeconds = Seconds(off);
         if (hand == AttackHand.Off) return offSeconds;
-        int Own(string name) => Stats.Key(name) is uint key ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(key) : 0;
+        int Own(string name) => Stats.Key(name) is uint key ? (source ?? SupportedSkill(player, skillId)).Stats.GetValueOrDefault(key) : 0;
         double seconds = Own("dual_strike_off_hand_weapon_determines_attack_time") != 0 ? offSeconds
             : (Seconds(null) + offSeconds) / 2;
         return Math.Max(TickSeconds, seconds / Math.Max(.01, 1 + Own("viper_strike_dual_wield_attack_speed_+%_final") / 100.0));

@@ -248,6 +248,7 @@ public sealed class MonsterIgnites
         public string? Skill { get; init; }
         // Whose ignite a proliferated copy comes from, over every monster it passed.
         public MonsterIgnites? Holder { get; init; }
+        public uint ActorSource { get; init; }
     }
     public readonly record struct SpreadingIgnite(double DamagePerSecond, double Until, int Radius, KillLootSupport Loot,
         int DamageTakenPct, Player? Owner)
@@ -692,6 +693,13 @@ public sealed class MonsterIgnites
         if (active.Count > 0) active[^1] = active[^1] with { PreventsWitherExpiry = true };
     }
 
+    /// <summary>Records the attacking entity id on the ignite just added so buff attribution follows expiry.</summary>
+    public void SetLastActorSource(uint actor)
+    {
+        if (actor != 0 && active.Count > 0)
+            active[^1] = active[^1] with { ActorSource = actor };
+    }
+
     /// <summary>Whether the strongest ignite live at <paramref name="now"/> is taken as chaos damage.</summary>
     public bool TakenAsChaosAt(double now)
     {
@@ -818,6 +826,21 @@ public sealed class MonsterIgnites
         foreach (var ignite in active)
             if (ignite.From <= now && now < ignite.Until) strongest = Math.Max(strongest, ignite.DamagePerSecond);
         return strongest;
+    }
+
+    public bool TryGetStrongestActorSource(double now, out uint source)
+    {
+        double strongest = -1;
+        source = 0;
+        bool found = false;
+        foreach (var ignite in active)
+            if (ignite.From <= now && now < ignite.Until && ignite.DamagePerSecond > strongest)
+            {
+                strongest = ignite.DamagePerSecond;
+                source = ignite.ActorSource;
+                found = true;
+            }
+        return found;
     }
 
     /// <summary>A hit that dealt fire damage tries to ignite. Critical hits always do; otherwise the chance rolls, then the

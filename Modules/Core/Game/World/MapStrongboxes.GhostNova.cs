@@ -40,6 +40,7 @@ public static partial class MapStrongboxes
     internal static async Task FinishGhostNova(Player player, GhostNovaCast cast, bool hit)
     {
         var area = player.Area;
+        var instance = player.Instance;
         bool Current() => ReferenceEquals(area.Monsters.GetValueOrDefault(cast.Shown), cast.Daemon);
         try
         {
@@ -64,7 +65,11 @@ public static partial class MapStrongboxes
         }
         finally
         {
-            try { if (Current()) RemoveDaemon(player, cast.Shown); }
+            try
+            {
+                // Through the area: a removal queued on this player would be lost if they left before it was published.
+                DropDaemon(area, instance, cast.Shown, cast.Daemon, "Final Gasp nova daemon ends");
+            }
             catch (Exception ex) { Console.WriteLine($"[map-content] final gasp nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }

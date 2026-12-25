@@ -58,6 +58,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.ObjectUse.Add(id, Safehouses.UseField);
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
+        GameEvents.Drops.Add(id, BetrayalEncounter.OnDrops);
         GameEvents.InventoryChanged.Add(id, Unveiling.Changed);
         GameEvents.PlayerLeaving.Add(id, (player, _) => Unveiling.Forget(player));
         GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);

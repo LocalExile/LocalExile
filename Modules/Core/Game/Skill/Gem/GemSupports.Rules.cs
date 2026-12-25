@@ -833,10 +833,23 @@ public static partial class Game
         return stats;
     }
 
+    // The player's current final stats with a kept skill's own laid over, for an effect that outlives its gem's socket.
+    static Dictionary<uint, int> SupportedStatsWith(Player player, SupportedGem source)
+    {
+        var stats = CurrentActiveSkills(player) is { } current
+            ? new Dictionary<uint, int>(FinalPlayerStatMap(player, current))
+            : FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        FillSupportedStats(player, source, stats, (key, value) => stats[key] = value, stats.GetValueOrDefault);
+        return stats;
+    }
+
     static void FillSupportedStats(Player player, ushort skillId, IReadOnlyDictionary<uint, int> stats,
+        Action<uint, int> set, Func<uint, int> get) =>
+        FillSupportedStats(player, SupportedSkill(player, skillId), stats, set, get);
+
+    static void FillSupportedStats(Player player, SupportedGem skill, IReadOnlyDictionary<uint, int> stats,
         Action<uint, int> set, Func<uint, int> get)
     {
-        var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
@@ -1085,7 +1098,9 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0
+            && playerStats.GetValueOrDefault(Stat.SkillRepeatCount) <= 0
+            && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
@@ -1099,31 +1114,43 @@ public static partial class Game
         stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
             ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
 
+    static int DefaultRangedAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0
+            || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
+            ? 0
+            : (int)Math.Clamp((long)Math.Max(0, stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount))
+                + Math.Max(0, stats.GetValueOrDefault(Stat.SkillRepeatCount)), 0, 4);
+
     static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {
-        int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
+        long Combined(uint key) => (long)gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
+        int genericRepeats = !skills.IsVaal(gem.Effect) && !skills.IsInstant(gem.Effect)
+            ? Math.Max(0, playerStats.GetValueOrDefault(Stat.SkillRepeatCount)) : 0;
         bool melee = skills.IsMelee(gem.Effect);
         int self = SelfAttackRepeats(playerStats);
-        if (!melee && repeats == 0 && self == 0) return 0;
+        if (!melee && repeats == 0 && genericRepeats == 0 && self == 0) return 0;
         if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
-        if (skills.IsTravel(gem.Effect)) repeats = 0;
+        if (gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0 || PlacedKind(gem) is not { Trap: false, Mine: false })
+            return 0;
+        if (skills.IsTravel(gem.Effect)) { repeats = 0; genericRepeats = 0; }
         string? effect = skills.EffectId(gem.Effect);
         if (melee)
         {
             if (effect is "VaalSweep" or VaalReaveEffect)
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
-            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
+            return (int)Math.Clamp((long)gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats
+                + genericRepeats, 0, 4);
         }
-        if (!skills.IsVaal(gem.Effect)) repeats += self;
-        if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
-            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
-            || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
+        long total = repeats;
+        if (!skills.IsVaal(gem.Effect)) total += (long)self + genericRepeats;
+        if (total == 0 || !UsesProjectileRuntime(gem.Effect)
+            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect) return 0;
         // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
         // these keep one release until a repeat's spending is checked live.
         if (IsConcoction(effect) || gem.Stats.GetValueOrDefault(global::Stat.SteelAmmoConsumedPerUse) > 0) return 0;
-        return Math.Clamp(repeats, 0, 4);
+        return (int)Math.Clamp(total, 0, 4);
     }
 
     // A ranged repeat has no Multistrike stage bonus; only Fatal Flourish's final-repeat more.
@@ -1425,12 +1452,13 @@ public static partial class Game
         SupportedAttackTiming(player, skillId, null, clampToTick: true, proxy: false).Increased;
 
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
-        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
+        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true,
+        SupportedGem? source = null)
     {
         double actionSpeed = !proxy && includeActionSpeed ? PlayerActionFactor(player) : 1;
         IReadOnlyDictionary<uint, int> stats;
         Action<uint, int> set;
-        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
+        if (source is null && BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
         {
             var tracked = SupportedStatsMap(player, skillId, tracker);
             stats = tracked;
@@ -1438,12 +1466,12 @@ public static partial class Game
         }
         else
         {
-            var copy = new Dictionary<uint, int>(SupportedStats(player, skillId));
+            var copy = source is null ? new Dictionary<uint, int>(SupportedStats(player, skillId)) : SupportedStatsWith(player, source);
             stats = copy;
             set = (key, value) => copy[key] = value;
         }
         int Get(uint k) => stats.GetValueOrDefault(k);
-        var gem = SupportedSkill(player, skillId);
+        var gem = source ?? SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var profile = WeaponProfileFor(player);
         bool unarmedMelee = offHand is null && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
@@ -1537,6 +1565,7 @@ public static partial class Game
         }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
+            * Math.Max(.01, 1 + Get(Stat.EchoingShrineAttackSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".

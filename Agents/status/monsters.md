@@ -30,6 +30,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`IceSpear.cs`).
 - Infernal and Rime Sentinels place three novas around their target with each swing, at the contacts of the clip
   (`MonsterCascades.cs`).
+- The Gardens map boss, the Chrome Iguana and the Undying Ravager drop Bladefall in timed volleys
+  (`MercenaryBladefall.cs`).
 - The Sanguine Siren sends a line of blood bursts towards her target (`MonsterCascades.cs`, as the Sewer Goliath).
 - A leap slam leaves its burning ground or caustic cloud where it lands, also after a miss (`LeaveLeapSlamGround`).
 - Simi, the Nature Touched, summons the Aspects of Simi (`MonsterMinions.cs`).
@@ -250,6 +252,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Ralakesh's Oak and Alira archers rain arrows by trigger cascade; falling arrows unseen (`MonsterCascades.cs`).
+- Inti of the Blood Moon's blood shots leave Vassals, and the corpses he eats leech him life (`BossSummons.cs`; the
+  leech in `MonsterSkills.cs`).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
@@ -382,7 +387,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
-  Ritual excludes managed Harbinger actors from capture and revival.
+  Ritual excludes managed Harbinger and Betrayal actors/structures from capture and revival.
   Waves, daemons and their summons hold drops until the ritual ends, then drop them stacked.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Forbidden Sanctum: Foyer (Relic Altar Ctrl+click, Locker, slot unlocks), 4 floors with airlocks/hub handoff and the
@@ -508,6 +513,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.
   Docs: [Act 9](../docs/game/campaign/act9.md).
+- Maligaro's soul casts his Bladefall cascade in the Rotting Core ([Act 9](../docs/game/campaign/act9.md)).
 - Act 10 Kitava: three hearts (first two sink), finale, manual Epilogue portal; allies stay visible to later observers.
   Kitava's Act 5 and Act 10 bodies stay at the terrain's exact boss point and keep its facing during combat.
   AI provisional ([Act 10](../docs/game/campaign/act10.md)).
@@ -539,7 +545,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 5 Kitava uses hand contacts for slams, swipes and debris, shows a gold bar during immunity, exposes the heart
   twice and destroys the Sign before [Sin's rescue](../docs/game/campaign/act5.md).
 - In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
-- Doedre: cauldron and effluent modes; AI tuning provisional ([Act 8](../docs/game/campaign/act8.md)).
+- Doedre: cauldron and effluent modes; Harvest curse zones centre on `DoedreArenaMiddle`; AI tuning provisional
+  ([Act 8](../docs/game/campaign/act8.md)).
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
   around the arena middle and curses players inside; the zones' layout follows a live-game screenshot.
 
@@ -674,6 +681,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   reachable from the arrival; barrels, pots and urns break when a projectile lands or a swing reaches them.
   Code: `BrineKing.cs`, `CampaignBossHelpers.cs`, `MapStrongboxes.cs`, `EssenceEncased.cs`, `MonsterPacks.cs`,
   `CampaignChests.cs`.
+- Boss/kit targeting against minions and Purity sentinels: boss/kit monsters select executable kit attacks and consume
+  cooldowns when targeting a minion or companion (`GolemEnemyOrderLocked`/`CompanionEnemyOrderLocked`); `MinionTactics`
+  enforces `CannotBeTauntedWhenTauntedMs`; untaunted Purity sentinels do not permanently lock aggro on unique bosses.
+  Checked live on 3.29.3d (`d68d54dcdc`, 2026-12-25: Brutus kit vs skeletons, Sentinel of Purity `SentinelHolySlam`,
+  clean aggro handoff back to player; taunt-cooldown expiry edge verified by code/metadata audit).
+  Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
 
 ## Not working yet
 

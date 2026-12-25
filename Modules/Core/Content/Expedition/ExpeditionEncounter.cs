@@ -1140,7 +1140,7 @@ public sealed class ExpeditionEncounter : IDisposable
                         AddArtifact(extraArt.Type, extraArt.Tier, rng.Next(4, 9));
             }
 
-            // All active 3.29 Runic monster specialized drop remnants (excluding retired Incubators/Legion/Abyss).
+            // All active 3.29 Runic monster specialized drop remnants (excluding retired Incubators/Legion/Abyss/Breach/Catalysts/Talismans).
             var extraDrops = new List<ItemDrops.Drop>();
             var dropContext = DropContext.MonsterKill(roll.Monster.Rarity, isBoss: false, varietyId: roll.Monster.VarietyId,
                 areaId: roll.Player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
@@ -1855,9 +1855,9 @@ public sealed class ExpeditionEncounter : IDisposable
 
     readonly record struct SpecializedStatSet(
         uint Currency, uint Scarabs, uint StackedDecks, uint Maps, uint Divination,
-        uint Essences, uint BlightOils, uint BreachSplinters, uint DeliriumSplinters,
-        uint RitualSplinters, uint AtziriFragments, uint MetamorphCatalysts, uint HeistContracts,
-        uint Uniques, uint Gems, uint Gems2, uint Talisman, uint RareArmour, uint RareJewellery,
+        uint Essences, uint BlightOils, uint DeliriumSplinters,
+        uint RitualSplinters, uint AtziriFragments, uint HeistContracts,
+        uint Uniques, uint Gems, uint Gems2, uint RareArmour, uint RareJewellery,
         uint RareWeapon, uint InfluencedItem, uint FracturedItem);
 
     static readonly SpecializedStatSet ChestSpecializedStats = new(
@@ -1868,16 +1868,13 @@ public sealed class ExpeditionEncounter : IDisposable
         Divination: Stat.ExpeditionChestPctToDropDivination,
         Essences: Stat.ExpeditionChestPctToDropEssences,
         BlightOils: Stat.ExpeditionChestPctToDropBlightoils,
-        BreachSplinters: Stat.ExpeditionChestPctToDropBreachsplinters,
         DeliriumSplinters: Stat.ExpeditionChestPctToDropDeliriumsplinters,
         RitualSplinters: Stat.ExpeditionChestPctToDropRitualsplinters,
         AtziriFragments: Stat.ExpeditionChestPctToDropAtzirifragments,
-        MetamorphCatalysts: Stat.ExpeditionChestPctToDropMetamorphcatalysts,
         HeistContracts: Stat.ExpeditionChestPctToDropHeistcontracts,
         Uniques: Stat.ExpeditionChestPctToDropUniques,
         Gems: Stat.ExpeditionChestPctToDropGems,
         Gems2: Stat.ExpeditionChestPctToDropGems2,
-        Talisman: Stat.ExpeditionChestPctToDropTalisman,
         RareArmour: Stat.ExpeditionChestPctToDropRareArmour,
         RareJewellery: Stat.ExpeditionChestPctToDropRareJewellery,
         RareWeapon: Stat.ExpeditionChestPctToDropRareWeapon,
@@ -1892,16 +1889,13 @@ public sealed class ExpeditionEncounter : IDisposable
         Divination: Stat.ExpeditionElitePctToDropDivination,
         Essences: Stat.ExpeditionElitePctToDropEssences,
         BlightOils: Stat.ExpeditionElitePctToDropBlightoils,
-        BreachSplinters: Stat.ExpeditionElitePctToDropBreachsplinters,
         DeliriumSplinters: Stat.ExpeditionElitePctToDropDeliriumsplinters,
         RitualSplinters: Stat.ExpeditionElitePctToDropRitualsplinters,
         AtziriFragments: Stat.ExpeditionElitePctToDropAtzirifragments,
-        MetamorphCatalysts: Stat.ExpeditionElitePctToDropMetamorphcatalysts,
         HeistContracts: Stat.ExpeditionElitePctToDropHeistcontracts,
         Uniques: Stat.ExpeditionElitePctToDropUniques,
         Gems: Stat.ExpeditionElitePctToDropGems,
         Gems2: Stat.ExpeditionElitePctToDropGems2,
-        Talisman: Stat.ExpeditionElitePctToDropTalisman,
         RareArmour: Stat.ExpeditionElitePctToDropRareArmour,
         RareJewellery: Stat.ExpeditionElitePctToDropRareJewellery,
         RareWeapon: Stat.ExpeditionElitePctToDropRareWeapon,
@@ -1988,16 +1982,12 @@ public sealed class ExpeditionEncounter : IDisposable
             PickFrom(pools.Essences, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         ForChance(stats.BlightOils, () =>
             PickFrom(pools.BlightOils, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
-        ForChance(stats.BreachSplinters, () =>
-            PickFrom(pools.BreachSplinters, t => AddStackable(t, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng)))));
         ForChance(stats.DeliriumSplinters, () =>
             AddStackable(pools.DeliriumSplinter, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng))));
         ForChance(stats.RitualSplinters, () =>
             AddStackable(pools.RitualSplinter, Math.Max(1, ScaledCount(rng.Next(2, 6), currencyScale, rng))));
         ForChance(stats.AtziriFragments, () =>
             PickFrom(pools.AtziriFragments, t => AddStackable(t, 1), respectDropLevel: false));
-        ForChance(stats.MetamorphCatalysts, () =>
-            PickFrom(pools.Catalysts, t => AddStackable(t, Math.Max(1, ScaledCount(1, currencyScale, rng)))));
         HeistContractDrops? contracts = null;
         ForChance(stats.HeistContracts, () =>
         {
@@ -2027,7 +2017,6 @@ public sealed class ExpeditionEncounter : IDisposable
         {
             if (drops.GemDrop(level, rng, supportsOnly: false, context) is { } d) dest.Add(d);
         });
-        ForChance(stats.Talisman, () => RollEquipment(pools.Talismans, ItemRarity.Rare));
         ForChance(stats.RareArmour, () => RollEquipment(pools.Armour, ItemRarity.Rare));
         ForChance(stats.RareJewellery, () => RollEquipment(pools.Jewellery, ItemRarity.Rare));
         ForChance(stats.RareWeapon, () => RollEquipment(pools.Weapons, ItemRarity.Rare));
@@ -2191,11 +2180,11 @@ public sealed class ExpeditionEncounter : IDisposable
                 && ExpeditionLogbooks.Create(level, rng, false) is { } book && catalog.ByHash(book.TypeHash) is { } bookType)
                 rolled.Add(new(book, bookType));
 
-        // Remnant specialized chest drops (3.29 parity: excludes retired Incubators, Legion Splinters, Abyss Jewels).
+        // Remnant specialized chest drops (3.29 parity: excludes retired Incubators, Legion and Breach Splinters, Abyss Jewels, Catalysts, Talismans).
         RollSpecializedRemnantDrops(player, catalog, drops, rolls, pools, mapMods, context,
             s => StatOf(mods, s), ChestSpecializedStats, level, currencyScale, leagueDropMult, rng, rolled);
 
-        // Typed Logbook chest thematic drops (Currency, Armour, DivinationCards, Essence, Blight, Breach, etc.).
+        // Typed Logbook chest thematic drops (Currency, Armour, DivinationCards, Essence, Blight, etc.).
         if (chestKind.Length > 0 && leagueDropMult > 0)
         {
             int themedCount = Math.Max(1, ScaledCount(tier == ExpeditionTables.ChestTier.High ? 3 : 2, currencyScale * Math.Max(0.2, leagueDropMult), rng));
@@ -2238,27 +2227,16 @@ public sealed class ExpeditionEncounter : IDisposable
                 case "Blight":
                     for (int c = 0; c < themedCount; c++) PickFrom(pools.BlightOils, t => AddStackable(t, 1));
                     break;
-                case "Breach":
-                    PickFrom(pools.BreachSplinters, t => AddStackable(t, Math.Max(1, ScaledCount(rng.Next(4, 10), currencyScale * leagueDropMult, rng))));
-                    break;
                 case "Delirium":
                     AddStackable(pools.DeliriumSplinter, Math.Max(1, ScaledCount(rng.Next(4, 10), currencyScale * leagueDropMult, rng)));
                     break;
                 case "Ritual":
                     AddStackable(pools.RitualSplinter, Math.Max(1, ScaledCount(rng.Next(4, 10), currencyScale * leagueDropMult, rng)));
                     break;
-                case "Harbinger":
-                    for (int c = 0; c < themedCount; c++)
-                        PickFrom(pools.HarbingerCurrency, t => AddStackable(t, t.Id.EndsWith("Shard", StringComparison.Ordinal) ? rng.Next(2, 6) : 1), respectDropLevel: false);
-                    break;
                 case "Heist":
                     var contracts = new HeistContractDrops(player, level);
                     for (int c = 0; c < Math.Max(1, themedCount - 1); c++)
                         if (contracts.Roll(rng) is { } contract) rolled.Add(contract);
-                    break;
-                case "Metamorph":
-                    for (int c = 0; c < themedCount; c++)
-                        PickFrom(pools.Catalysts, t => AddStackable(t, rng.Next(1, 4)));
                     break;
                 case "Gems" or "HardModeGems":
                     for (int c = 0; c < themedCount; c++)

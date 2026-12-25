@@ -299,9 +299,9 @@ public static partial class Game
                 RemoveGroundChill(ground, monster, ProjectileWorldTime(ground.Source.Player));
             ground.Chilled.Clear();
             if (ground.Visual is not { Ended: false } visual) return;
-            visual.Ended = true;
+            bool made = visual.End();
             ground.Source.Player.UntrackProjectileObject(visual.Id);
-            if (!visual.Created) return;
+            if (!made) return;
             byte[] endGround = InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f);
             if (area.Driven)
             {
@@ -352,8 +352,7 @@ public static partial class Game
                 int x = (int)Math.Round(centre.X), y = (int)Math.Round(centre.Y);
                 Create(id, () =>
                 {
-                    if (visual.Ended) return null;
-                    visual.Created = true;
+                    if (!visual.TryCreate()) return null;
                     return kind.UseEffectObject
                         ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                             new EffectObject(x, y, kind.Art) { Flags0 = EffectObject.FixedRotation, Scale = scale }.Blob())

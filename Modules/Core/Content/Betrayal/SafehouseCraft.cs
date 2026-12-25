@@ -86,15 +86,15 @@ public sealed partial class BetrayalEncounter
         if (craft.Action == "talisman")
         {
             if (item.Vestigial || type.Class != "Amulet" || item.Rarity == ItemRarity.Unique || item.Influences != ItemInfluence.None
-                || item.Sockets.Count != 0 || !type.CanBeCorrupted) return null;
-            var pool = items.All.Where(t => t.Supported && t.Id.StartsWith(
-                $"Metadata/Items/Amulets/Talismans/Talisman{craft.Rolls}_", StringComparison.Ordinal)).ToArray();
+                || item.Sockets.Count != 0) return null;
+            // The craft's tiers named the bases 3.29 replaced. The new ones have none, are not corrupted and cannot be anointed.
+            var pool = items.All.Where(t => t.Supported && t.DropLevel <= level && TalismanBases.Obtainable(t.Id)).ToArray();
             if (pool.Length == 0) return null;
             var basis = ItemCatalog.Create(pool[rng.Next(pool.Length)], random: rng);
             return item with
             {
-                TypeHash = basis.TypeHash, VisualIdentity = basis.VisualIdentity, Components = basis.Components, Corrupted = true,
-                Mods = [.. basis.Mods, .. item.Mods.Where(m => m.Section != ModSection.Implicit)],
+                TypeHash = basis.TypeHash, VisualIdentity = basis.VisualIdentity, Components = basis.Components,
+                Mods = [.. basis.Mods, .. item.Mods.Where(m => m.Section is not (ModSection.Implicit or ModSection.Enchant))],
             };
         }
         if (item.Sockets.Count == 0 || !type.Components.Contains("Sockets")) return null;

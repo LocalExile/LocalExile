@@ -1057,8 +1057,11 @@ internal static class DeepwaterLoot
         }
         if (chestType.EndsWith("AllflameEmbers", StringComparison.Ordinal))
         {
-            // "Glowing Allflame Chest": a random Allflame Ember (NecropolisPacks base types), G one.
-            var embers = catalog.All.Where(t => t.Supported && t.Id.StartsWith("Metadata/Items/NecropolisPacks/", StringComparison.Ordinal)).ToList();
+            // "Glowing Allflame Chest": a random 3.29 Allflame Ember, G one. The NecropolisPacks bases are the removed
+            // Necropolis embers, and the Ember of Kulemak (BetrayalAllflamePack) is the Syndicate Mastermind's.
+            var embers = catalog.All.Where(t => t.Supported && t.Id.StartsWith("Metadata/Items/MapFragments/", StringComparison.Ordinal)
+                && t.Id.EndsWith("AllflamePack", StringComparison.Ordinal) && !t.Id.EndsWith("/BetrayalAllflamePack", StringComparison.Ordinal)
+                && t.Name.StartsWith("Allflame Ember", StringComparison.Ordinal)).ToList();
             if (embers.Count > 0)
             {
                 var ember = embers[rng.Next(embers.Count)];

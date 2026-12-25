@@ -11,6 +11,19 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
 - Compare the Wild Hellion's burning ground radius with Harvest encounter footage.
 - Check Daresso's Dream cage animations and distant wave targeting with players at opposite gates.
+- The Bladefalls of Rheniot, IzaroDaemon and the Guardians of Solaris (effects 5314, 5312, 5315) still land as circles.
+  They share the monster volley stats; time where their casts start the volleys on the client first.
+- The Bladefall rows 5319, 5321 and 5322 carry `active_skill_area_of_effect_radius_+%_final` 50, unused by the volleys.
+  The client's widths for 5319 and 5321 are without it; read 5322's on the client.
+- The trigger cascades of Greust's and Kraityn's archers (8428, 8429) do not run yet, and Alira's arrow rain lays no
+  chaos cloud.
+- The falling arrows of Ralakesh's archers' rains were not seen on screen. A summoned archer casts its rain directly,
+  and that hit does not wait for the arrows.
+- Depraved Trinity's 8479 / 8480 cascades use their own arm count and shape: `trigger_cascade_number_of_arms` arms
+  (not one more, as for Maligaro), stepping 5 cells whatever their A and B stats say.
+- Maligaro's cascade spikes do not apply 1488's `firestorm_base_area_of_effect_+%` -40.
+  His clone's Bladefall (1489) goes through the monsters' Firestorm path, which skips its -60 minion penalty.
+  Check on the client that a player's freeze does not pause the cascade (only a server-injected one was tried).
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
@@ -27,6 +40,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
+  Compare Core's natural combat timing and recovery against a reference fight.
   Calibrate Act 5 Kitava's attack weights, shockwave reach, swipe hit intervals, darkness trails and X Blast radii
   against a campaign capture.
   Verify Casticus's raven release timing, lifetime and recipient of the summon skill's damage reduction against a

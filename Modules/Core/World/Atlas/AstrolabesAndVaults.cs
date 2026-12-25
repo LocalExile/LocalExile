@@ -1094,7 +1094,8 @@ public static class AstrolabesAndVaults
 
         Item? Gem()
         {
-            var pool = items.All.Where(type => ItemDrops.Droppable(type)
+            var obtainable = GemSources.DropPool(items);
+            var pool = items.All.Where(type => ItemDrops.Droppable(type) && obtainable.Contains(type.Row)
                 && items.Gem(type) is { MaxLevel: >= 20, IsSupport: false }).ToArray();
             if (pool.Length == 0) return null;
             var type = pool[rng.Next(pool.Length)];
@@ -1113,15 +1114,23 @@ public static class AstrolabesAndVaults
             return ItemCatalog.Create(pool[rng.Next(pool.Length)], random: rng) with { ItemLevel = level };
         }
 
+        // The Zealot's Vault is where the two drop-restricted supports come from, beside gems, uniques and lenses.
+        Item? ZealotReward() => rng.Next(4) switch
+        {
+            0 => Named(rng.Next(2) == 0 ? "Metadata/Items/Gems/SupportGemGreaterMultistrike" : "Metadata/Items/Gems/SupportGemInvention"),
+            1 => Gem(),
+            2 => Named(CurrencyEffects.FacetorsLens) is { } lens
+                ? lens with { GemExperience = new[] { 350_000_000, 500_000_000, 750_000_000 }[rng.Next(3)] } : null,
+            _ => Unique(t => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel"),
+        };
+
         // The curio weights are server-side. Use the supported catalog and the existing unique weights.
         return vault.AreaId switch
         {
             "MapWorldsMemoryVault1" => (rng.Next(2) == 0
                 ? Unique(t => t.Id.StartsWith("Metadata/Items/Weapons/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel")
                 : null) ?? Named("Metadata/Items/DivinationCards/DivinationCardDeck", 5),
-            "MapWorldsMemoryVault2" => (rng.Next(2) == 0 ? Gem()
-                : Unique(t => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel"))
-                ?? Named("Metadata/Items/Currency/CurrencyGemQuality", 5),
+            "MapWorldsMemoryVault2" => ZealotReward() ?? Named("Metadata/Items/Currency/CurrencyGemQuality", 5),
             "MapWorldsMemoryVault3" => (rng.Next(3) == 0 ? Named("Metadata/Items/Currency/CurrencyValdoPuzzleBox")
                 : rng.Next(2) == 0 ? Scarab() : Unique(_ => true))
                 ?? Named("Metadata/Items/Maps/MapKeyTier16"),

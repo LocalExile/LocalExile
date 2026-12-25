@@ -267,7 +267,27 @@ public static class VendorStock
                 .ThenByDescending(g => items.ByHash(g.Item.TypeHash)!.Height)
                 .ThenBy(g => g.Token is null ? 0 : items.ByHash(g.Item.TypeHash)!.Row), columns:true);
         var remaining = gems.Select(items.Row).OfType<ItemCatalog.BaseType>().ToDictionary(t => t.Id);
-        void GemSection(IEnumerable<IEnumerable<string>> groups)
+        // The priced offers of each group still in stock, taken out of it. Empty locked groups are left out.
+        List<List<Item>> GemOffers(IEnumerable<IEnumerable<string>> groups)
+        {
+            var offers = new List<List<Item>>();
+            foreach (var group in groups)
+            {
+                var line = new List<Item>();
+                foreach (string id in group)
+                {
+                    if (!remaining.Remove(id,out var type) || items.Gem(type) is not { } gem) continue;
+                    int gemLevel = profile.Act <= 9 && profile.Kind != "Gems" && !hardMode
+                        ? Math.Min(gem.MaxLevel, skills.MaxLevelAt(gem.Variant(0).Effect, Math.Min(level,52))) : 1;
+                    var item = ItemCatalog.Create(type) with { GemExperience = gem.ExperienceFor(gemLevel) };
+                    if (price.Price(item) is not { } priced) { notes.Add($"No price for vendor gem {id}"); continue; }
+                    line.Add(priced);
+                }
+                if (line.Count > 0) offers.Add(line);
+            }
+            return offers;
+        }
+        void GemSection(List<List<Item>> groups, bool rowBreaks = true)
         {
             var page = new List<InventoryItem>();
             byte x = 0, y = 0;
@@ -278,29 +298,33 @@ public static class VendorStock
             }
             foreach (var group in groups)
             {
-                bool placed = false;
-                foreach (string id in group)
+                foreach (var item in group)
                 {
-                    if (!remaining.Remove(id,out var type) || items.Gem(type) is not { } gem) continue;
-                    int gemLevel = profile.Act <= 9 && profile.Kind != "Gems" && !hardMode
-                        ? Math.Min(gem.MaxLevel, skills.MaxLevelAt(gem.Variant(0).Effect, Math.Min(level,52))) : 1;
-                    var item = ItemCatalog.Create(type) with { GemExperience = gem.ExperienceFor(gemLevel) };
-                    if (price.Price(item) is not { } priced) { notes.Add($"No price for vendor gem {id}"); continue; }
                     if (y == 11) Flush();
-                    page.Add(new(nextId(),x,y,priced)); placed = true;
+                    page.Add(new(nextId(),x,y,item));
                     if (++x == 12) { x = 0; y++; }
                 }
-                // Empty locked groups consume no space; the next available group begins on a fresh row.
-                if (placed && x != 0) { x = 0; y++; }
+                if (rowBreaks && x != 0) { x = 0; y++; }
             }
             Flush();
         }
-        foreach (var section in VendorCatalog.Default.GemLayout(npc)) GemSection(section);
-        // Uncaptured class-specific gems remain available; group them by level after the observed sections.
+        var layout = VendorCatalog.Default.GemLayout(npc);
+        // Lilly and Siosa have a tab per section. Every other vendor's gems are one run of lines, uncaptured
+        // class-specific gems included, in as few tabs as hold them.
+        var offers = profile.Kind == "Gems" ? null : GemOffers(layout.SelectMany(s => s));
+        if (offers is null) foreach (var section in layout) GemSection(GemOffers(section));
+        // Uncaptured class-specific gems remain available; order them by level after the observed sections.
         var extra = remaining.Values.OrderBy(t => skills.PlayerLevelReq(items.Gem(t)!.Variant(0).Effect,1))
             .ThenBy(t => t.Row).GroupBy(t => skills.PlayerLevelReq(items.Gem(t)!.Variant(0).Effect,1))
             .Select(g => g.Select(t => t.Id).ToArray()).ToArray();
-        GemSection(extra);
+        if (offers is null) GemSection(GemOffers(extra));
+        else
+        {
+            offers.AddRange(GemOffers([extra.SelectMany(g => g)]));
+            // The captured row breaks stay unless they alone would cost another tab.
+            int rows = offers.Sum(g => (g.Count + 11) / 12), cells = offers.Sum(g => g.Count);
+            GemSection(offers, rowBreaks: (rows + 10) / 11 <= (cells + 131) / 132);
+        }
         if (tabs.Count == 0) tabs.Add(new("Goods", []));
         return new(tabs,key,finite);
     }
