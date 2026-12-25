@@ -176,6 +176,19 @@ public static partial class Game
         return present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted;
     }
 
+    static void RemoveBuriedSummon(GameArea area, InstanceWorld? world, Player? player, uint id, SpawnedMonster child)
+    {
+        if (!ReferenceEquals(area.DormantRoster.GetValueOrDefault(id), child)) return;
+        area.DormantRoster.Remove(id);
+        world?.MonsterOrigins.TryRemove(id, out _);
+        // In the area's frame, not the runner's queue: the others still get it if the runner leaves first.
+        const string log = "buried summon goes with its parent";
+        var gone = InstanceProtocol.RemoveObject(id);
+        if (area.Owned || area.Driven) area.Delta.RemoveSharedObject(id, gone, log);
+        else if (player is not null) player.Minions.OutputQueue.Add(new([], log, WorldId: id, RemovesObject: true));
+        else area.Delta.RemoveSharedObject(id, gone, log); // no frame drives the area and no one is viewing
+    }
+
     // A caller with no viewer passes the world, so a buried body still leaves it and every client.
     static void EndMonsterSummonLocked(Player? player, uint id, SpawnedMonster child, double now,
         InstanceWorld? unwatched = null)
@@ -192,15 +205,9 @@ public static partial class Game
         var area = player?.Area ?? world?.Area;
         if (area is not null && ReferenceEquals(area.DormantRoster.GetValueOrDefault(id), child))
         {
-            area.DormantRoster.Remove(id);
-            world?.MonsterOrigins.TryRemove(id, out _);
-            // In the area's frame, not the runner's queue: the others still get it if the runner leaves first.
-            const string log = "buried summon goes with its parent";
-            var gone = InstanceProtocol.RemoveObject(id);
-            if (area.Owned) area.Delta.RemoveSharedObject(id, gone, log);
-            else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(id, gone, log));
-            else if (player is not null) player.Minions.OutputQueue.Add(new([], log, WorldId: id, RemovesObject: true));
-            else area.Delta.RemoveSharedObject(id, gone, log); // no frame drives the area and no one is viewing
+            // The roster is the frame's: a module's cleanup runs outside it.
+            if (area.Driven && !area.Owned) area.Defer(a => RemoveBuriedSummon(a, world, null, id, child));
+            else RemoveBuriedSummon(area, world, player, id, child);
             return;
         }
         player?.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]),

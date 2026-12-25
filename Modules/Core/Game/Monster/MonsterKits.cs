@@ -1090,7 +1090,9 @@ public static class MonsterKits
                 {
                     // A reload while an earlier application was awaited retires these rules.
                     if (!CurrentGameRules) break;
-                    if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+                    // One who moved on while an earlier application was awaited is left alone.
+                    if (!ReferenceEquals(peer.Instance, instance)
+                        || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
                     // Where the peer is now, not where it was when the first application of this curse began: an
                     // awaited application earlier in the loop lets it walk out of the radius.
                     if (Dist(at, peer.Walk.Position(AreaTime(peer))) > curseRadius) continue;

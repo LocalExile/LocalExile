@@ -6065,7 +6065,7 @@ public static partial class Game
             // the SyndicateContacts precedent clip.Contacts[i].Ms / clip.LengthMs); evenly spaced only when the clip
             // names fewer contacts than three.
             double fraction = clip?.ContactFractionAt(hit)
-                ?? (clip is { } cl && cl.Contacts?.Count > hit ? (double?)Math.Clamp((double)cl.Contacts[hit].Ms / cl.LengthMs, 0, 1) : null)
+                ?? (clip is { LengthMs: > 0 } cl && cl.Contacts?.Count > hit ? (double?)Math.Clamp((double)cl.Contacts[hit].Ms / cl.LengthMs, 0, 1) : null)
                 ?? (hit == 0 ? clip?.ContactFraction : null)
                 ?? previous + (1 - previous) / (3 - hit);
             previous = fraction;

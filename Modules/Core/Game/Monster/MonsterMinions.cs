@@ -445,15 +445,18 @@ public static partial class Game
     static Task ExpireSummonedMonsters(Player player)
     {
         double now = AreaTime(player);
-        List<uint> expired = [.. player.Area.Monsters.Where(p => p.Value.ExpiresAt <= now && !p.Value.Dead).Select(p => p.Key)];
+        // Made only when something runs out: an AI pass calls this.
+        List<uint>? expired = null;
+        foreach (var (id, m) in player.Area.Monsters)
+            if (m.ExpiresAt <= now && !m.Dead) (expired ??= []).Add(id);
         // A buried one's time runs while it waits to rise.
         double next = double.PositiveInfinity;
         foreach (var (id, m) in player.Area.DormantRoster)
             if (m.Dead) continue;
-            else if (m.ExpiresAt <= now) expired.Add(id);
+            else if (m.ExpiresAt <= now) (expired ??= []).Add(id);
             else next = Math.Min(next, m.ExpiresAt);
         Roster(player.Area).DormantNextExpiry = next;
-        return expired.Count == 0 ? Task.CompletedTask
+        return expired is null ? Task.CompletedTask
             : RetireSummonedMonsters(player, expired, "expires");
     }
 }

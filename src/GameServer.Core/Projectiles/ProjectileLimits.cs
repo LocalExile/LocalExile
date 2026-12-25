@@ -37,6 +37,7 @@ public static class ProjectileLimits
         && Speed(p.Speed, slowest) && Speed(p.Speed * p.ReturnSpeedMultiplier, slowest) && Size(p.Acceleration)
         && Far(p.Range) && Far(p.Radius) && Far(p.ChainRange) && Far(p.SplitRange) && Far(p.ReturnOvershoot) && Far(p.LegLeash)
         && Far(p.ForkAfterDistance) && Far(p.PierceAllNearbyDistance) && Far(p.GroundBounceDistance) && Far(p.AimSpreadDistance)
+        && Far(p.BounceMaxLegCells) && Far(p.BounceMaxTotalCells)
         && Size(p.SpreadRadians) && Size(p.ForkAngleRadians) && Size(p.ArcHeight) && p.ContactCells is null or <= (int)Distance
         && p.Lifetime <= Duration && p.SequentialDelay <= Duration && (p.WanderInterval <= 0 || Repeats(p.WanderInterval))
         && p.Fork <= forks && p.Split <= Count && p.Chain <= Count && p.TerrainBounces <= Count && p.GroundChains <= Count

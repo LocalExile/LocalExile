@@ -261,7 +261,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Colossal Leap brings up to 30 Unstable Aberrations (our safety limit; the client names none), with no Caustic Ground.
 - Spectral Sawblade bounces off terrain at random.
   Docs: [terrain bounces](../docs/re/projectiles/continuation-and-memory.md) §9.
-- Plated Spider and Vaal lightning champion spark novas fire and take monster modifiers.
+- Plated Spider, Vaal lightning champion and lightning Architect spark novas fire and take monster modifiers.
 - The pirate bosses' alchemist orb leaves burning ground.
 - Igna, Fragment and Archaic Construct spiral novas fire as spirals and reach the whole party.
   Docs: [projectile counts](../docs/re/projectiles/count-stat-inputs.md) §2.

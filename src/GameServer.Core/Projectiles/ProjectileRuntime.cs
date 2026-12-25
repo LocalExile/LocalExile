@@ -197,6 +197,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
         if (p.Count is < 0 or > 256 || p.Count == 0 && p.LaunchArea is null || !double.IsFinite(p.Speed) || p.Speed <= 0
             || !double.IsFinite(p.Range) || p.Range <= 0 || !double.IsFinite(p.Radius) || p.Radius < 0
             || !double.IsFinite(p.ForkAfterDistance) || p.ForkAfterDistance < 0
+            || !double.IsFinite(p.BounceMaxLegCells) || p.BounceMaxLegCells < 0
+            || !double.IsFinite(p.BounceMaxTotalCells) || p.BounceMaxTotalCells < 0
             || p.Lifetime <= 0 || p.SequentialDelay < 0 || p.ReturnChancePercent is < 0 or > 100
             || !double.IsFinite(p.Acceleration)
             || p.Acceleration < 0 && (p.Returns || p.ReturnChancePercent > 0
@@ -851,11 +853,11 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                 p.SegmentOrigin = p.Position;
                 if (p.BounceRandomly)
                 {
-                    // a random direction in the half-plane away from the wall (the client draws from the full circle;
-                    // we keep a leg from starting into the wall). The leg is min(per bounce, all bounces - consumed),
-                    // as Agents/docs/re/projectiles/continuation-and-memory.md §9.2 has it: the first bounce consumes
-                    // nothing; a terrain bounce goes on as a clone without the baseline, so from the second one the
-                    // whole travel since launch is consumed.
+                    // a random direction in the half-plane away from the wall (the client, with no variance stat, draws
+                    // from the full circle; we keep a leg from starting into the wall). The leg is
+                    // min(per bounce, all bounces - consumed), as Agents/docs/re/projectiles/continuation-and-memory.md
+                    // §9.2 has it: the first bounce consumes nothing; a terrain bounce goes on as a clone without the
+                    // baseline, so from the second one the whole travel since launch is consumed.
                     var n = c.Normal;
                     var remaining = p.BounceMaxTotal - (p.SawFirstBounce ? p.Distance : 0);
                     p.SawFirstBounce = true;
