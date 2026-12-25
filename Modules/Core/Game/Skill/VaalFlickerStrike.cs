@@ -60,7 +60,7 @@ public static partial class Game
             public bool Critical;
             /// <summary>The release is one hit: its cuts inflict one Hallowing Flame between them.</summary>
             public bool Hallowed;
-            /// <summary>The Hallowing Flame the latest cut to gain from one used, removed by the released hit.</summary>
+            /// <summary>The Hallowing Flame the latest cut to gain from one used: the released hit removes one.</summary>
             public HallowingFlameEntry? Flame;
             public Cull Cull;
             /// <summary>The cuts' physical damage before reduction: what the released hit's one impale stores a share of.</summary>
@@ -217,6 +217,14 @@ public static partial class Game
         KillLootSupport.Read(skillStats).Record(target);
     }
 
+    // The flame the cuts used or, once it has been replaced or has run out, the one an ordinary hit would remove now.
+    static void ConsumeVaalFlickerFlameLocked(Player player, SpawnedMonster target, HallowingFlameEntry used, double now)
+    {
+        var chosen = used.Until > now && HallowingFlameStacks.TryGetValue(target, out var list) && list.Contains(used)
+            ? used : SelectHallowingFlameLocked(target, player, false, now);
+        if (chosen is not null) ConsumeHallowingFlameLocked(player, target, chosen, now);
+    }
+
     static async Task SettleVaalFlickerCuts(Player player, ProjectileSession session,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, SupportedGem source,
         VaalFlickerCuts cuts, ushort sequence, Func<bool> current)
@@ -242,7 +250,8 @@ public static partial class Game
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
                     ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true,
                     impaleBonus: impaled.Damage - wound.Damage,
-                    onAccepted: wound.Flame is null ? null : HallowConsumeAction(player, target, wound.Flame, now));
+                    onAccepted: wound.Flame is null ? null
+                        : () => ConsumeVaalFlickerFlameLocked(player, target, wound.Flame, now));
                 if (hit is not { } applied) continue;
                 if (applied.StageStarts)
                 {
