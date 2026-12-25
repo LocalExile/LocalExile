@@ -306,6 +306,12 @@ internal static class DeepwaterLoot
         var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
         var vessels = new List<MapStrongboxes.SpawnRequest>();
 
+        // Whatever a room places itself (chests, traps, shrines, totems, monoliths...) keeps the scattered ones away.
+        // MiscellaneousObjects are doodads and triggers.
+        taken.AddRange((layout.Level?.RoomObjects ?? [])
+            .Where(o => !o.Type.StartsWith("Metadata/MiscellaneousObjects/", StringComparison.Ordinal))
+            .Select(o => (o.X, o.Y)));
+
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
             // Lost Ruins' rooms (CoralForest_VaalRuins_01 / _02) place seven Vaal Vessels each (the wiki: "Contains
@@ -316,7 +322,6 @@ internal static class DeepwaterLoot
                 vessels.Add(new MapStrongboxes.SpawnRequest(o.X, o.Y, null, run.Level,
                     new MapMods(run.Plan?.Effective(ruins.Index) ?? []), ruins.BiomeArea)
                     { TypeId = o.Type, Corrupted = true });
-                taken.Add((o.X, o.Y));
                 continue;
             }
             Kind kind;
@@ -327,13 +332,10 @@ internal static class DeepwaterLoot
             // An anchor spawn point holds its chest (G: every one of the room's anchors does).
             else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
             else if (o.Type == LostShipment) kind = Kind.Prop;
-            // Its trap (DeepwaterTraps) stands there.
-            else if (o.Type is DeepwaterTraps.MineController or DeepwaterTraps.BarnacleController) { taken.Add((o.X, o.Y)); continue; }
             else continue;
             if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
             things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
                 Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : 0, Id = player.TakeObjectId() });
-            taken.Add((o.X, o.Y));
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
 
@@ -789,13 +791,15 @@ internal static class DeepwaterLoot
         module.Log($"{CharacterName(player)} Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
         if (!info.Components.Contains("Chest"))
         {
+            // Picked by the clicker's own Blessings, before a send during which the clicker may leave.
+            int blessing = thing.Kind == Kind.Altar ? DeepwaterAltars.Choose(player, thing.Type) : -1;
             await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
             // A member still here stands in for a user who left (by character: a reload replaces the connection). With
             // nobody here the departed one is passed on, for the ground and the run's counts.
             string user = CharacterName(player);
             var present = Members(player).ToList();
             await Reward(module, present.FirstOrDefault(m => CharacterName(m) == user) ?? present.FirstOrDefault()
-                ?? player, run, thing, user);
+                ?? player, run, thing, user, blessing);
             return;
         }
         // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
@@ -886,7 +890,8 @@ internal static class DeepwaterLoot
     }
 
     // user: who used it, when player may be another. Only the user, still connected here, gets what is their own.
-    static async Task Reward(IModuleContext module, Player player, DeepwaterRun run, Thing thing, string? user = null)
+    static async Task Reward(IModuleContext module, Player player, DeepwaterRun run, Thing thing, string? user = null,
+        int blessing = -1)
     {
         user ??= CharacterName(player);
         bool own = !player.Closed && !player.LeavingArea && CharacterName(player) == user;
@@ -995,7 +1000,7 @@ internal static class DeepwaterLoot
                 break;
             }
             case Kind.Altar:
-                await DeepwaterAltars.Offer(module, player, thing.Type);
+                await DeepwaterAltars.Offer(module, player, blessing);
                 break;
             case Kind.SoothingCoral when own:
                 await Refill(player);

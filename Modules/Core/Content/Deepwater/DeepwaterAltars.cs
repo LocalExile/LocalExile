@@ -239,12 +239,15 @@ internal static class DeepwaterAltars
         return rising.Length > 0 ? rising[AreaRng(player).Next(rising.Length)] : AreaRng(player).Next(Offerings.Length);
     }
 
-    /// <summary>A clicked altar: its Blessing (the Altar of the Deep's by <see cref="DeepPick"/>) for every character
-    /// in the area, also one between the two connections of its reload.</summary>
-    public static async Task Offer(IModuleContext module, Player player, string type)
+    /// <summary>The Blessing a clicked altar gives (the Altar of the Deep's by <see cref="DeepPick"/>), negative for
+    /// none. Taken from the clicker at once, as <see cref="Offer"/> may be run for a member standing in.</summary>
+    public static int Choose(Player clicker, string type) => type == AltarOfTheDeep ? DeepPick(clicker) : IndexOf(type);
+
+    /// <summary>A clicked altar: its Blessing <paramref name="i"/> (<see cref="Choose"/>) for every character in the
+    /// area, also one between the two connections of its reload.</summary>
+    public static async Task Offer(IModuleContext module, Player player, int i)
     {
         if (Ended) return;
-        int i = type == AltarOfTheDeep ? DeepPick(player) : IndexOf(type);
         if (i < 0 || Find(i, LeagueFor(player).HardMode) is null) return;
         var members = DeepwaterLoot.Members(player).ToList();
         // Everyone's Blessing before the first send, so what a send awaits or throws loses nobody's.
