@@ -224,7 +224,7 @@ public static partial class Game
             || cache.Frame != area.Frame
             || cache.MonstersVersion != area.MonstersVersion
             || cache.MotionRevision != area.MonsterMotionRevision
-            || cache.Now != now
+            || !SameDouble(cache.Now, now)
             || cache.GolemCount != golems.Count
             || cache.ReservationCount != reservations.Count
             || cache.SummonCount != summons.Count)
