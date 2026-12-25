@@ -670,7 +670,7 @@ public sealed partial class UniqueCatalog
             item = item with { Synthesised = true };
         }
         // A radius jewel's tree circle and Radius line are client-drawn from local_jewel_effect_base_radius, which some
-        // conversion jewels (The Light of Meaning, The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
+        // conversion jewels (The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
         // unique_item_mods rows. Gate on an active conversion effect and an exact fixed mod range so retired threshold
         // jewels receive no spurious circle and Divine Orbs cannot drift the radius.
         if (type.Class == "Jewel")
