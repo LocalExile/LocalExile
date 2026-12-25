@@ -140,7 +140,7 @@ public static partial class Game
                     destination = cell;
                 }
             }
-            var visual = new Visual(Player.TakeObjectId(), default);
+            var visual = new Visual(Player.TakeObjectId(), default, Player.Area);
             long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             long expires = start + ProjectileRuntime.Time(duration);
             long travelTime = sandPace > 0 && destination != origin ? ProjectileRuntime.Time(Dist(origin, destination) / sandPace) : 0;
@@ -312,15 +312,8 @@ public static partial class Game
 
         void ClearBladestorms()
         {
-            if (bladestorms is { } active)
-            {
-                foreach (var storm in active)
-                {
-                    storm.Visual.Ended = true;
-                    RetireSkillEffectObject(storm.Visual.Id);
-                }
-                bladestorms = null;
-            }
+            // Invalidate retires their visuals from unremoved.
+            bladestorms = null;
             ClearBladestormBlind();
             PublishBladestormBonuses(default);
         }
@@ -329,7 +322,7 @@ public static partial class Game
         {
             var visual = storm.Visual;
             if (visual.Ended) return;
-            visual.Ended = true;
+            visual.End();
             bladestorms?.Remove(storm);
             WorldRecords(visual.Id, () =>
             {

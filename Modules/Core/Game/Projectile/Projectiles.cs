@@ -177,9 +177,13 @@ public static partial class Game
                 return [InstanceEntities.PlayerExperienceUpdate(Player.Id, value)];
             });
         }
-        sealed class Visual(uint id, ProjectileHeight height)
+        sealed class Visual(uint id, ProjectileHeight height, GameArea? area = null)
         {
             public readonly uint Id = id;
+            // Where it is shown: given for every visual in unremoved (damage grounds are not).
+            public readonly GameArea Area = area!;
+            // Set by TakeFromArea, under MoveGate.
+            public bool TakenFromArea;
             public ProjectileHeight Height = height;
             public bool Created, Ended, SecondFormStarted;
             public ProjectileArc? Arc;
@@ -225,8 +229,9 @@ public static partial class Game
             }
         }
         readonly Dictionary<long, Visual> visuals = [];
-        // Objects whose removal has not gone out, by object id: flights, effects and their children, Bladestorms, Brine
-        // Torrent and Judgement visuals. Each leaves its own list while its removal is still queued, or has none.
+        // Objects whose removal has not gone out, by object id: flights, effects and their children, Bladestorms, Rage
+        // Vortex storms, Brine Torrent and Judgement visuals. Invalidate retires them from here, whatever list of their
+        // own they have left.
         readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Visual> unremoved = new();
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
         readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
@@ -624,8 +629,10 @@ public static partial class Game
             {
                 // invalid is already set and End marks the visual under MoveGate: a create not committed by then
                 // builds nothing.
-                if (visual.End()) RetireSkillEffectObject(visual.Id);
-                else Player.UntrackProjectileObject(visual.Id);
+                if (!visual.End()) { Player.UntrackProjectileObject(visual.Id); continue; }
+                RetireSkillEffectObject(visual.Id);
+                // A closed session sends nothing more. A transfer has taken the ids and sends the removals itself.
+                if (Player.Closed) TakeFromArea(visual);
             }
             unremoved.Clear();
             Runtime.Clear();
@@ -646,6 +653,40 @@ public static partial class Game
             // the remaining owned objects through the normal world-output fence.
             if (Player.UntrackProjectileObject(id) && !Player.LeavingArea && !Player.Closed)
                 Player.RetiredCombatObjects.Add(id);
+        }
+
+        // A removal outside the output queue: from the area's replay table and its other players' view, once.
+        void TakeFromArea(Visual visual, string? log = null)
+        {
+            var area = visual.Area;
+            var remove = InstanceProtocol.RemoveObject(visual.Id);
+            lock (visual.MoveGate)
+            {
+                if (visual.TakenFromArea) return;
+                visual.TakenFromArea = true;
+                area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
+            }
+            if (area.Owned) area.Delta.RemoveSharedObject(visual.Id, remove, log);
+            else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
+        }
+
+        // A teardown does not take the send gate, so it can take the object away between the create's last check and
+        // the create's record in the area: the removal is then recorded again, after the create.
+        async Task SendOwnCreate(uint id, Func<byte[]?> create, string? log, bool wake,
+            Func<IReadOnlyList<byte[]>?>? afterCreation = null)
+        {
+            unremoved.TryGetValue(id, out var visual);
+            try
+            {
+                await SendWorldCreate(Player, id, create, log, wake: wake, awaitBirth: false, afterCreation: afterCreation);
+            }
+            finally
+            {
+                if (visual is not null)
+                    lock (visual.MoveGate)
+                        if (visual.TakenFromArea)
+                            visual.Area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, Player);
+            }
         }
 
         public void Enqueue(Func<Task> intent) =>
@@ -891,12 +932,12 @@ public static partial class Game
             {
                 bool completed = false;
                 // The shared create path also retains predictive out-of-frame flights for joining viewers.
-                await SendWorldCreate(Player, id, () =>
+                await SendOwnCreate(id, () =>
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
                     return create();
-                }, log, awaitBirth: false, afterCreation: glide);
+                }, log, wake: false, afterCreation: glide);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
@@ -1018,8 +1059,7 @@ public static partial class Game
                     return kept is null ? records : [.. kept];
                 }
                 if (create)
-                    await SendWorldCreate(Player, id, () => Project() is { } records ? records.Single() : null,
-                        log, wake: wake, awaitBirth: false);
+                    await SendOwnCreate(id, () => Project() is { } records ? records.Single() : null, log, wake);
                 else if (remove)
                     await SendWorldRecordsEndingInRemoval(Player, id, Project, log);
                 else
@@ -2531,7 +2571,7 @@ public static partial class Game
                     : IsTerrainFollowingProjectile(p)
                         ? ProjectileHeight.Terrain
                         : FlightHeightAt(Height(x, y), presentation);
-                var visual = new Visual(id, height) { SpawnedAt = value.Position };
+                var visual = new Visual(id, height, Player.Area) { SpawnedAt = value.Position };
                 visuals[p.Id] = unremoved[id] = visual; Player.TrackProjectileObject(id);
                 if (p.Profile.Lobbed) BeginArc(p, visual);
                 CreateFlight(id, () =>
@@ -2724,8 +2764,7 @@ public static partial class Game
             if (radius is not null && ServerTrace.Projectiles)
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile area object={id} position=({x}, {y})"
                     + $" radius={radius:0.###} art={ao} scale={scale:0.###}");
-            var effectArea = Player.Area;
-            var visual = unremoved[id] = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default, Player.Area);
             bool removed = false;
             Player.TrackProjectileObject(id);
             Create(id, () =>
@@ -2758,17 +2797,9 @@ public static partial class Game
                 bool made = visual.End();
                 if (!Active)
                 {
+                    if (!made) { Player.UntrackProjectileObject(id); return; }
                     RetireSkillEffectObject(id);
-                    if ((Player.Closed || Player.LeavingArea) && made)
-                    {
-                        var remove = InstanceProtocol.RemoveObject(id);
-                        effectArea.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
-                        if (effectArea.Driven)
-                        {
-                            if (effectArea.Owned) effectArea.Delta.RemoveSharedObject(id, remove);
-                            else effectArea.Defer(a => a.Delta.RemoveSharedObject(id, remove));
-                        }
-                    }
+                    if (Player.Closed || Player.LeavingArea) TakeFromArea(visual);
                     return;
                 }
                 WorldRecords(id, () =>
@@ -2784,7 +2815,7 @@ public static partial class Game
             // keeps the parent bone's rotation: the arrow then follows aux_projectile_attach instead of lying flat.
             var childEffect = new EffectObject(x, y, child.Ao)
                 { Parent = attachParent != 0 ? attachParent : id, Bone = child.Bone, AttachKind = 0, AttachFlags = 3 };
-            var childVisual = unremoved[childId] = new Visual(childId, default);
+            var childVisual = unremoved[childId] = new Visual(childId, default, Player.Area);
             Player.TrackProjectileObject(childId);
             Create(childId, () =>
             {
@@ -2794,7 +2825,7 @@ public static partial class Game
             World(childId, () => childVisual.Created ? InstanceProtocol.EnterWakeZone(childId) : null);
             Runtime.Schedule(Runtime.Now + childLifetime, () =>
             {
-                childVisual.Ended = true;
+                childVisual.End();
                 WorldRecords(childId, () =>
                 {
                     Player.UntrackProjectileObject(childId);

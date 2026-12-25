@@ -182,7 +182,7 @@ public static partial class Game
         uint CreateJudgementVisual((int X, int Y) at, string art, int radius, Func<bool> current)
         {
             uint id = Player.TakeObjectId();
-            var visual = unremoved[id] = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default, Player.Area);
             (judgementVisuals ??= []).Add(id, visual);
             Player.TrackProjectileObject(id);
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(radius, art) };
@@ -197,20 +197,12 @@ public static partial class Game
         void RemoveJudgementVisual(uint id)
         {
             if (judgementVisuals is null || !judgementVisuals.Remove(id, out var visual)) return;
-            visual.Ended = true;
+            visual.End();
             WorldRecords(id, () => Player.UntrackProjectileObject(id) && visual.Created
                 ? [InstanceProtocol.RemoveObject(id)] : null, remove: true);
         }
 
-        void ClearJudgementVisuals()
-        {
-            if (judgementVisuals is null) return;
-            foreach (var (id, visual) in judgementVisuals)
-            {
-                visual.Ended = true;
-                RetireSkillEffectObject(id);
-            }
-            judgementVisuals.Clear();
-        }
+        // Invalidate retires them from unremoved.
+        void ClearJudgementVisuals() => judgementVisuals?.Clear();
     }
 }
