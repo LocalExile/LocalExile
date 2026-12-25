@@ -311,20 +311,33 @@ public static class KingsmarchHubWorld
             doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
         if (doodad?.Type != TypeRecombinatingBench) return false;
 
-        if (!player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked)
-            || player.Trade is not null)
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0
+            || player.Trade is not null
+            || !G.OwnHideout(player)
+            || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
             return true;
 
         int reach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
         if (!G.TryBeginObjectWalk(player, requestedAt, doodad.X, doodad.Y, reach, out var walk))
             return true;
 
-        var (action, now, _, stop, arrive) = walk;
+        var (action, now, _, _, arrive) = walk;
         if (arrive > now) await G.AreaDelay(player, arrive - now);
-
-        bool Current()
+        // Movement speed changes (e.g. a flask expiring mid-walk) or frame rounding can extend ArrivesAt without cancelling action.
+        while (!player.Closed && !player.LeavingArea && !player.RageRetired && G.PlayerActionCurrent(player, action))
         {
-            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Trade is not null
+            double t = G.AreaTime(player);
+            double remaining = player.Walk.ArrivesAt - t;
+            if (remaining <= 1e-6) break;
+            await G.AreaDelay(player, remaining);
+            if (G.AreaTime(player) <= t) break;
+        }
+
+        bool Current(bool checkOwnership)
+        {
+            if (player.Closed || player.LeavingArea || player.RageRetired || player.PlayerLife == 0
+                || player.Trade is not null
+                || (checkOwnership && !G.OwnHideout(player))
                 || !G.PlayerActionCurrent(player, action)
                 || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
                 return false;
@@ -334,33 +347,38 @@ public static class KingsmarchHubWorld
                 live = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
             if (live is null || live.Type != TypeRecombinatingBench) return false;
 
+            var here = player.Walk.Position(G.AreaTime(player));
             int liveReach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
-            return GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, (live.X, live.Y), liveReach);
+            return GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach);
         }
 
-        if (!Current()) return true;
+        if (!Current(checkOwnership: true)) return true;
 
         await VillageTownService.TickPlayerAsync(player);
         await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
         await VillageTownService.SyncStateAsync(player);
-        if (!Current()) return true;
+        if (!Current(checkOwnership: true)) return true;
 
         await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
-        if (!Current()) return true;
+        if (!Current(checkOwnership: true)) return true;
 
-        player.Shop = null;
-        player.StashOpen = false;
-        player.GuildStashOpen = false;
-        player.TradeStashOpen = false;
-        player.BenchOpen = false;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
-        await G.RefreshBenchBalance(player, clear: true);
-        if (!Current()) return true;
-
+        bool opened = false;
         await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
             $"0x007b hideout open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
-            still: Current);
+            still: () =>
+            {
+                if (!Current(checkOwnership: false)) return false;
+                opened = true;
+                player.StashOpen = false;
+                player.GuildStashOpen = false;
+                player.TradeStashOpen = false;
+                player.BenchOpen = false;
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+                return true;
+            });
+        if (opened && !player.Closed && !player.LeavingArea && !player.BenchOpen)
+            await G.RefreshBenchBalance(player, clear: true);
         return true;
     }
 
