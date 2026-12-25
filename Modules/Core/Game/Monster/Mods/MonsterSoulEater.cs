@@ -38,13 +38,13 @@ public static partial class Game
     static bool SoulEaterMaySummon(SpawnedMonster m) =>
         m is { Hostile: true, Aggro: true, Asleep: false, EntranceGrace: false, WorldHidden: false };
 
-    // Kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked) and these
-    // deaths that skip both: a summon ending with its parent (or by Elreon's or a ring ballista's own rule), an
-    // explosive insect, a volatile core, a defeated Harbinger and Kitava's dying body. A Bestiary capture comes through
-    // the cleanup and gives its soul. A removal that does not report here gives none: a summon that expires or makes
-    // room for a newer one (RetireSummonedMonsters), a module unload, and scripted removals such as a Delirium pod or
-    // vanishing monster or the Depraved Trinity's dismissed children. Each death gives its soul once, also when a second
-    // path reports it after a carrier has come, and a dead carrier, whatever its side, leaves the area's list.
+    // Reported by kills (MonsterKits.GrantKinDeathChargesLocked), the shared death cleanup (CleanupDeadMonsterLocked)
+    // and direct calls for deaths that run neither, such as a summon ending with its parent or Kitava's dying body.
+    // A Bestiary capture and Catarina's Volatile Skeleton (detonating or expiring) come through the cleanup and give a
+    // soul. A removal that does not report here gives none: a monster skill's summon that expires or makes room for a
+    // newer one (RetireSummonedMonsters), a module unload, and scripted removals such as a Delirium pod or vanishing
+    // monster or the Depraved Trinity's dismissed children. Each death gives its soul once, also when a second path
+    // reports it after a carrier has come, and a dead carrier, whatever its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
         // Every monster's death comes through here: without the mod or a carrier in the area it allocates nothing
@@ -176,7 +176,7 @@ public static partial class Game
         double now = AreaTime(player);
         // A co-op runner who has moved to another area leaves this area's requests to its next runner.
         bool Here() => SoulEaterRunnerServes(player) && ReferenceEquals(player.Area, area);
-        // Taken one at a time: a spawn that throws leaves the other carriers' requests queued.
+        // Taken one at a time, each with its own try: a spawn that throws costs only its own request.
         while (queued.Count > 0 && Here())
         {
             var (parentId, parent, asked) = queued[0];
@@ -185,18 +185,27 @@ public static partial class Game
             if (now - asked > MonsterRegeneration.IntervalSeconds) continue;
             bool Current() => Here() && SoulEaterMaySummon(parent)
                 && MonsterSummonerCurrentLocked(player, parentId, parent);
-            if (!Current()) continue;
-            // Asked before the phantasm is built, and again where it is admitted.
-            using (ProjectileMutation(player, advance: false))
-                if (!SoulEaterPhantasmRoomLocked(area, parentId, summon)) continue;
-            var at = parent.Walk.Position(AreaTime(player));
-            await SpawnMonster(player, variety, parent.Level, MonsterRarity.Normal, at.X, at.Y, alone: true, unrisen: false,
-                ownedAdmission: () => Current() && SoulEaterPhantasmRoomLocked(area, parentId, summon),
-                owned: (_, phantasm) =>
-                {
-                    RegisterMonsterSummonLocked(phantasm, parentId, parent, summon);
-                    phantasm.Aggro = true;
-                });
+            try
+            {
+                if (!Current()) continue;
+                // Asked before the phantasm is built, and again where it is admitted.
+                using (ProjectileMutation(player, advance: false))
+                    if (!SoulEaterPhantasmRoomLocked(area, parentId, summon)) continue;
+                var at = parent.Walk.Position(AreaTime(player));
+                await SpawnMonster(player, variety, parent.Level, MonsterRarity.Normal, at.X, at.Y, alone: true,
+                    unrisen: false,
+                    ownedAdmission: () => Current() && SoulEaterPhantasmRoomLocked(area, parentId, summon),
+                    owned: (_, phantasm) =>
+                    {
+                        RegisterMonsterSummonLocked(phantasm, parentId, parent, summon);
+                        phantasm.Aggro = true;
+                    });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[map-content] soul eater phantasm source=0x{parentId:x} failed: "
+                    + GameServer.Core.Diagnostics.ServerLog.Describe(ex));
+            }
         }
     }
 
