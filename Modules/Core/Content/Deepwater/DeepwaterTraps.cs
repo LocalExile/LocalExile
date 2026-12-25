@@ -110,13 +110,14 @@ internal static class DeepwaterTraps
     // Each step is scheduled before the current one sends anything, so a failed send cannot leave a mine standing.
     static async Task SetOff(IModuleContext module, Player player, DeepwaterRun run, Trap due, double now)
     {
-        module.Log($"{CharacterName(player)}: Allflame {due.Kind.Name} at ({due.X}, {due.Y}) set off");
         if (due.Kind == Barnacle)
         {
             run.After(now + ChompContactSeconds, landing => Explode(module, landing, run, due));
             await Play(module, player, due, ChompClip);
             return;
         }
+        // Only a mine: a barnacle bites every second while stood in.
+        module.Log($"{CharacterName(player)}: Allflame {due.Kind.Name} at ({due.X}, {due.Y}) set off");
         run.After(now + ArmingSeconds, async ticking =>
         {
             run.After(AreaTime(ticking) + ContactSeconds, async landing =>
@@ -190,11 +191,13 @@ internal static class DeepwaterTraps
         };
         // monster_penalty_against_minions_damage_+%_final_vs_player_minions, the effect's own.
         double minions = Math.Max(0, 1 + Get(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
+        var instance = player.Instance;
         foreach (var member in DeepwaterLoot.Members(player))
             try
             {
                 await ArenaHazards.Hit(member, trap.Id, source, attack, pos => Within(pos, trap),
-                    () => run.Phase != DeepwaterRun.RunPhase.Ended, minions, actorSource: false);
+                    () => !run.Failed && run.Phase != DeepwaterRun.RunPhase.Ended
+                        && ReferenceEquals(member.Instance, instance), minions, actorSource: false);
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             { module.Log($"{CharacterName(member)}: Allflame {trap.Kind.Name} hit failed: {ex.Message}"); }

@@ -815,9 +815,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   entry capsule, the Bathysphere's staged descent, extraction to the deck's CollectionChest, Dredge) are in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
-  Hazardous Depths' sea mines explode and its barnacles bite a player within the hit's radius. Seen on 3.29.3c: a mine
-  arming, then its fire blast; a barnacle biting each second until the character left or died. One of four mines walked
-  into without god mode took no life (cause unknown); the barnacle's chomp is hard to make out in the dark.
+  Hazardous Depths' sea mines explode and barnacles bite (`DeepwaterTraps.cs`; a mine taking no life: cause unknown).
   In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
   Blessings of the Deep from the five Offerings and the Altar of the Deep
   ([league encounters](../docs/game/league-encounters.md)).
@@ -843,7 +841,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Planned Voyage essence monoliths keep cell effects, wisp stats and Pantheon touch; Treasure Anchor and monster
   currency drops share the Stacked Deck conversion (not checked live).
   Treasure Clams can drop Rotmother's Mutiny alongside their gold, using an estimated container roll.
-  Eldritch Depths' Unspeakable Flesh drops a Ukatoa's Ducat and its Consuming Phantasms burst (not checked live).
+  Unspeakable Flesh drops a Ukatoa's Ducat and Consuming Phantasms burst (`DeepwaterLoot.cs`; not checked live).
   Cursed Ducats (inventories 115/116, C→S `0x0115`, area stats on Charts and Voyages, all six drops including Velka's
   `Ducat of Tsoatha's Gift` and Valerie's reclaimable "TAKE ALL" offer via C→S `0x008b`) and Messages in a Bottle
   (`0x0058` → `Cursor1` + `0x7b` kind `0x6d`) work ([05](../docs/protocol/05-inventories-and-ui.md) §3).
