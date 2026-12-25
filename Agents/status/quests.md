@@ -146,7 +146,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
   first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
-  Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
+  Campaign hearts open at 75%, 50% and 25% life, healing him to 100%, 75% and 50%; his portal returns to Highgate.
+  Core's second form uses bounded visual states while logical heart progression continues.
   The Ossuary `PurityBox` triggers a skeleton ambush (with a Rare Bone Husk) and its lever opens the passage.
   `BloodWingBlockingDoor` opens on `a5q2-KilledBoss`; `SlavePenSecurityDoor` opens as an ordinary door.
   `OriathSquareToCourts` `On.Exists` is scoped to `1_5_3`, and `On.Exists` despawns tracked objects live.
