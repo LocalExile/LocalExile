@@ -264,7 +264,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
-  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
+  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
+  Varhesh and The Hollow Lady in a scripted client run; other bosses and claiming the reward not checked live),
+  Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
   Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement; the Zealot's Vault offers
   Greater Multistrike, Invention Support, Facetor's Lenses, uniques, and level 21/20% corrupted non-support gems
