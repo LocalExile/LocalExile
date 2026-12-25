@@ -273,16 +273,38 @@ public static partial class Game
         slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
     }
 
-    static void ClearHoldGraceDeferral(Player player)
+    static void ClearHoldGraceDeferral(Player player, bool preserveChannelEnd = false)
     {
         if (HoldGraceStates.TryGetValue(player, out var slot))
         {
             slot.Generation++;
-            slot.Pending.Clear();
+            if (preserveChannelEnd && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && !player.Connection.LockstepClient
+                && slot.Epoch == player.ProjectileEpoch
+                && slot.InterruptionGeneration == player.ActionInterruptionGeneration)
+                slot.Pending.RemoveAll(static item => item.Id != InstanceProtocol.ChannelEndId);
+            else
+                slot.Pending.Clear();
             slot.Scheduled = false;
             slot.InFlight = false;
             slot.Retries = 0;
         }
+    }
+
+    static void ResumeHoldGraceChannelEnds(Player player)
+    {
+        if (!HoldGraceStates.TryGetValue(player, out var slot) || slot.Pending.Count == 0
+            || slot.Scheduled || slot.InFlight)
+            return;
+        if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
+            || player.Connection.LockstepClient
+            || slot.Epoch != player.ProjectileEpoch
+            || slot.InterruptionGeneration != player.ActionInterruptionGeneration)
+        {
+            ClearHoldGraceDeferral(player);
+            return;
+        }
+        ScheduleHoldGraceReplay(player, slot, slot.Epoch, slot.InterruptionGeneration, 0, 0);
     }
 
     static bool IsHoldGraceFollowUp(ushort id) =>
@@ -310,7 +332,7 @@ public static partial class Game
                 || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                 || p.ActionInterruptionGeneration != interruption)
             {
-                ClearHoldGraceDeferral(p);
+                ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
                 return;
             }
             cur.Scheduled = false;
@@ -321,6 +343,16 @@ public static partial class Game
 
     static async Task DrainHoldGraceAsync(Player p, HoldGraceState cur, int gen, int epoch, int interruption)
     {
+        void PreserveRemainingChannelEnds(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items, int start)
+        {
+            if (!p.Paused || p.Closed || p.LeavingArea || p.PlayerLife == 0
+                || p.Connection.LockstepClient
+                || cur.Epoch != epoch || cur.InterruptionGeneration != interruption)
+                return;
+            for (int i = start; i < items.Length; i++)
+                if (items[i].Id == InstanceProtocol.ChannelEndId)
+                    EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp);
+        }
         try
         {
             while (true)
@@ -363,7 +395,10 @@ public static partial class Game
                         if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                             || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                             || p.ActionInterruptionGeneration != interruption)
+                        {
+                            PreserveRemainingChannelEnds(batch, k + 1);
                             return;
+                        }
                     }
                     if (cur.Pending.Count == 0) return;
                     continue;
@@ -373,7 +408,10 @@ public static partial class Game
                     if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                         || p.ActionInterruptionGeneration != interruption)
+                    {
+                        PreserveRemainingChannelEnds(batch, qi);
                         return;
+                    }
                     double reLeft = HoldEndsWithin(p, HoldEndGraceSeconds);
                     if (reLeft > 0 && cur.Retries < MaxHoldGraceDefers)
                     {
@@ -396,7 +434,10 @@ public static partial class Game
                     if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                         || p.ActionInterruptionGeneration != interruption)
+                    {
+                        PreserveRemainingChannelEnds(batch, qi + 1);
                         return;
+                    }
                 }
             }
         }
@@ -407,11 +448,7 @@ public static partial class Game
             {
                 cur.InFlight = false;
                 if (!cur.Scheduled)
-                {
-                    cur.Generation++;
-                    cur.Pending.Clear();
-                    cur.Retries = 0;
-                }
+                    ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
             }
         }
     }
@@ -513,7 +550,7 @@ public static partial class Game
                     }
                     continue;
                 }
-                ClearHoldGraceDeferral(player);
+                ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
             }
             // Native TakeHit blocks predicted action starts too. Buffered normal actions must not restart the server's
             // movement/cast timeline during that same recovery. Flasks and instant skills retain their own paths.
@@ -569,7 +606,7 @@ public static partial class Game
                             }
                             continue;
                         }
-                        ClearHoldGraceDeferral(player);
+                        ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
                     }
                     else if (holdGraceRetries == 0)
                         ClearHoldGraceDeferral(player);
@@ -727,7 +764,7 @@ public static partial class Game
                 if (attack && !leapSkill && !CheckAttackReady(out double attackSeconds))
                 {
                     if (QueueChargeAfterBash(player, use.SkillId, ground: bytes)) continue;
-                    ClearShieldChargeFollowUp(player);
+                    ClearShieldChargeFollowUp(player, disable: false);
                     ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: ignored, the previous attack is still running (attack time {attackSeconds:0.00} s) (t={AreaTime(player):0.000})");
                     continue;

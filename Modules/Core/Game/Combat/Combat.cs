@@ -1679,6 +1679,7 @@ public static partial class Game
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
                 || shieldCharge || whirlingBlades || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
+        ((int X, int Y) From, (int X, int Y) Aim, (int X, int Y) Landing, double WalkAt)? sampledWhirlingBlades = null;
         bool ImmediateAttackReady(out double seconds)
         {
             if (!player.Connection.LockstepClient && whirlingBlades)
@@ -1686,7 +1687,9 @@ public static partial class Game
                 double t = ProjectileWorldTime(player);
                 double wbAt = Math.Max(requestedAt, t);
                 var wbFrom = player.Walk.Position(wbAt);
-                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, m.Walk.Position(t), use.SkillId, use.Flags);
+                var wbAim = m.Walk.Position(t);
+                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, wbAim, use.SkillId, use.Flags);
+                sampledWhirlingBlades = (wbFrom, wbAim, wbLanding, wbAt);
                 seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom, wbLanding);
                 return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt, seconds);
             }
@@ -1695,7 +1698,7 @@ public static partial class Game
         if (immediateAttack && !ImmediateAttackReady(out double immediateAttackSeconds))
         {
             if (shieldCharge && QueueChargeAfterBash(player, use.SkillId, target: use)) return;
-            ClearShieldChargeFollowUp(player);
+            ClearShieldChargeFollowUp(player, disable: false);
             ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
             return;
@@ -1770,9 +1773,10 @@ public static partial class Game
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
             castAction = Interlocked.Increment(ref player.ActionCount);
-            double walkAt = (flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
-            aim = m.Walk.Position(actionAt);
-            stand = player.Walk.Position(walkAt);
+            double walkAt = sampledWhirlingBlades?.WalkAt
+                ?? ((flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt);
+            aim = sampledWhirlingBlades?.Aim ?? m.Walk.Position(actionAt);
+            stand = sampledWhirlingBlades?.From ?? player.Walk.Position(walkAt);
             if (chargeBonus == 0)
             {
                 if (lockstep) player.Walk.Cancel(actionAt);
@@ -1805,7 +1809,7 @@ public static partial class Game
             }
             else if (moves && chargeBonus == 0)
             {
-                landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
+                landing = sampledWhirlingBlades?.Landing ?? MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
                 player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : whirlingBlades ? walkAt : castAt);
             }
         }
@@ -1847,6 +1851,8 @@ public static partial class Game
                 }
                 : IsWhirlingBlades(moveEffect) ? () =>
                 {
+                    if (sampledWhirlingBlades is { } wb)
+                        return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, wb.From, wb.Aim, atObject: true);
                     double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
                     double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
                     return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(walkAt),
@@ -1870,7 +1876,8 @@ public static partial class Game
             ? LockstepScheduledAt(player, castAt) : null);
         bool movedByCast = flickers && landing != stand || moves && chargeBonus == 0 && landing != stand;
         Task<bool>? spellTask = spellProjectileRuntime ? CastGemSkillWithAdmission(player,
-            shieldCharge ? start => startCharge = start : null, use.SkillId, stand, aim,
+            shieldCharge ? start => startCharge = start : null, use.SkillId, stand,
+            IsWhirlingBlades(moveEffect) ? landing : aim,
             use.TargetId, sequence: use.Sequence, actionToken: spellUse?.ActionToken ?? castAction, cooldownUse: spellUse,
             swingAt: immediateSwingAt, leap: leap, movedByCast: movedByCast) : null;
         if (shieldCharge && !await spellTask!) return;

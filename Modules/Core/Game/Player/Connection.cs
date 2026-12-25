@@ -216,6 +216,7 @@ public static partial class Game
         }
         if (player.Connection.Connected)
             await SendPausedWorldPacket(player, InstancePause.State(pause), $"0x01d3 {(pause ? "paused" : "resumed")} (C→S 0x01d4 {(pause ? 1 : 0)})");
+        if (!pause) ResumeHoldGraceChannelEnds(player);
     }
 
     // The menu's "Exit to character selection" sends C→S 0x153 without a 0x1d4 0 first (issue #991): the pause ends with
@@ -253,6 +254,7 @@ public static partial class Game
         if (!world.Clock.IsRunning) world.Clock.Start();
         Console.WriteLine($"[gateway] {player.Connection.Remote} the instance's clock was stopped" +
             (resumed is null ? " with nobody holding it: it runs again" : $": {CharacterName(resumed)}'s pause ended (another player came in)"));
+        if (resumed is not null) ResumeHoldGraceChannelEnds(resumed);
         if (resumed?.Connection.Outbox is { } outbox) _ = Tell(outbox);
 
         static async Task Tell(Func<byte[], string?, Task> outbox)
@@ -288,6 +290,8 @@ public static partial class Game
         string label = $"module clock hold {owner}: {(paused ? "paused" : "resumed")}";
         await Task.WhenAll(peers.Where(p => p.HasClient && p.Connection.PlayerSent)
             .Select(peer => Send(peer, InstancePause.State(paused), label)));
+        if (!paused)
+            foreach (var peer in peers) ResumeHoldGraceChannelEnds(peer);
 
         static async Task Send(Player peer, byte[] packet, string why)
         {
@@ -298,7 +302,7 @@ public static partial class Game
 
     static void ClearPendingActionsOnPause(Player player)
     {
-        ClearHoldGraceDeferral(player);
+        ClearHoldGraceDeferral(player, preserveChannelEnd: true);
         ClearShieldChargeFollowUp(player);
     }
 }
