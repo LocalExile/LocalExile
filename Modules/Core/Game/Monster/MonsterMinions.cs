@@ -377,9 +377,12 @@ public static partial class Game
         };
     }
 
-    /// <summary>In the area's frame: the summoner's living minions of a variety beyond its limit, oldest (lowest
-    /// object id) first, to make room for <paramref name="incoming"/> more.</summary>
-    /// <summary>How many of a summon's monsters its summoner has standing. In the area's frame.</summary>
+    // Whether a body is one of a summon's living monsters. The risen ones and those buried waiting to rise both count.
+    static bool LivingSummonOf(SpawnedMonster m, uint summoner, SkillCatalog.MonsterSummonInfo summon) =>
+        m.SummonerId == summoner && !m.Dead && m.Life > 0 && IsSummonedVariety(m, summon);
+
+    /// <summary>How many of a summon's monsters its summoner has alive, the buried ones included. In the area's
+    /// frame.</summary>
     public static int LivingSummonsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon) =>
         LivingSummonsLocked(player, summoner, summon, cachedAreaLists: false);
 
@@ -389,20 +392,19 @@ public static partial class Game
         var summons = player.Area.LivingSummons;
         int count = 0;
         for (int i = 0; i < summons.Count; i++)
-        {
-            var m = summons[i].Monster;
-            if (m.SummonerId == summoner && !m.Dead && m.Life > 0 && IsSummonedVariety(m, summon)) count++;
-        }
+            if (LivingSummonOf(summons[i].Monster, summoner, summon)) count++;
+        foreach (var (_, buried) in player.Area.DormantRoster)
+            if (LivingSummonOf(buried, summoner, summon)) count++;
         return count;
     }
 
+    /// <summary>In the area's frame: the summoner's living minions of a variety beyond its limit, oldest (lowest
+    /// object id) first, to make room for <paramref name="incoming"/> more.</summary>
     static List<uint> SurplusMinionsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon, int incoming)
     {
         if (summon.Limit <= 0) return [];
-        // A buried body waiting to rise is one of them.
         var living = player.Area.Monsters.Concat(player.Area.DormantRoster)
-            .Where(p => p.Value.SummonerId == summoner && !p.Value.Dead && p.Value.Life > 0
-            && IsSummonedVariety(p.Value, summon)).Select(p => p.Key).Order().ToList();
+            .Where(p => LivingSummonOf(p.Value, summoner, summon)).Select(p => p.Key).Order().ToList();
         int surplus = living.Count + Math.Min(incoming, summon.Limit) - summon.Limit;
         return surplus > 0 ? living.GetRange(0, Math.Min(surplus, living.Count)) : [];
     }

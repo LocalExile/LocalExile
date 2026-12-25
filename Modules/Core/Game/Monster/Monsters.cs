@@ -5281,15 +5281,7 @@ public static partial class Game
         if (a.Effect == ParasiteTreeSummonEffect && ParasiteTreeFor(player, m.Walk.Position(now), a.Range) is null) return false;
         if (m.Kit.Count == 0 && now < m.SummonReadyAt) return false;
         if (a.Summon.Limit > 0) return true;
-        if (!cachedAreaLists) player.Area.SyncLivingMonsters();
-        var summons = player.Area.LivingSummons;
-        int count = 0;
-        for (int i = 0; i < summons.Count; i++)
-        {
-            var s = summons[i].Monster;
-            if (s.SummonerId == id && !s.Dead && s.Life > 0 && IsSummonedVariety(s, a.Summon) && ++count >= MaxSummoned) return false;
-        }
-        return true;
+        return LivingSummonsLocked(player, id, a.Summon, cachedAreaLists) < MaxSummoned;
     }
 
     // Match the per-cast ceiling used for spectre summons, including formations expanded at cast time.
