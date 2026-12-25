@@ -331,14 +331,19 @@ public static partial class Game
     // A terminal projection can carry the projectile's final position immediately before its removal.
     // Keep those records separate when the area will publish them to its viewers at the frame boundary,
     // and precede RemoveObject with mid-frame DestroyObject (0x01a8) so client OnDestroy cleanup runs while awake.
-    static Task SendWorldRecordsEndingInRemoval(Player player, uint id, Func<byte[][]?> records, string? log)
+    // True when the removal was admitted.
+    static Task<bool> SendWorldRecordsEndingInRemoval(Player player, uint id, Func<byte[][]?> records, string? log)
     {
-        if (!player.Connection.LockstepClient && !InAreaFrame(player))
+        if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
+
+        async Task<bool> Predictive()
         {
+            bool sent = false;
             var viewer = Program.ViewOf.Value;
-            return Send(player, [], log, atGate: () =>
+            await Send(player, [], log, atGate: () =>
             {
                 if (records() is not { Length: > 0 } batch) return null;
+                sent = true;
                 var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
                 if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
                 {
@@ -349,6 +354,7 @@ public static partial class Game
                 }
                 return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
             });
+            return sent;
         }
 
         var target = player.Connection.WorldOutput.PublishedObject(id);
