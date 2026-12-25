@@ -323,8 +323,7 @@ public static partial class Game
         if (!taunted && !otherTaunted && ClosestObservedAlly(player, enemy, here, now, ref distance) is { } observed)
             target = observed;
         if (target is not { } comp) return false;
-        if (!TryChooseAllyAttackLocked(player, id, enemy, distance, now, lowLifeSuicide: false, out attack)
-            || !MonsterAttackCanReach(comp.Monster, attack))
+        if (!TryChooseAllyAttackLocked(player, id, enemy, comp.Monster, distance, now, lowLifeSuicide: false, out attack))
             return false;
         var to = comp.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(comp.Monster);
@@ -384,7 +383,7 @@ public static partial class Game
             return true;
         }
     SwingAtCompanion:
-        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, now))
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, AllyOrderReadyAt(player, now)))
         {
             if (!taunted) return false;
             CommitAllyOrderLocked(player, enemy, here, now, attack);
@@ -412,7 +411,7 @@ public static partial class Game
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
         if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
         {
-            if (double.IsPositiveInfinity(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
+            hit.Monster.BusyUntil = now;
             hit.Monster.ActionGeneration++;
             return null;
         }

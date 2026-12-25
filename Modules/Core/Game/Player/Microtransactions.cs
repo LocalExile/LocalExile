@@ -361,13 +361,15 @@ public sealed class CosmeticEffects
     public static readonly byte[] CosmeticOnlySlots = [3, 12, 13, 14, 15, 16];
 
     readonly (Dictionary<uint, Effect> Effects, Dictionary<byte, Slot> Slots) _data;
+    readonly Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> _baseExplicitSkills;
     readonly Lock _snapshotLock = new();
     Snapshot _snapshot;
 
     public CosmeticEffects(string folder = "data")
     {
         _data = Load(folder);
-        _snapshot = new(_data.Effects, IndexExplicitSkills(_data.Effects), -1);
+        _baseExplicitSkills = IndexExplicitSkills(_data.Effects);
+        _snapshot = new(_data.Effects, _baseExplicitSkills, -1);
     }
 
     static Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> IndexExplicitSkills(Dictionary<uint, Effect> effects)
@@ -397,17 +399,20 @@ public sealed class CosmeticEffects
             if (_snapshot.OverlayRevision == revision) return _snapshot;
             var overlays = _sharedOverlays;
             Dictionary<uint, Effect> effects;
+            Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> explicitSkills;
             if (overlays.IsEmpty)
             {
                 effects = _data.Effects;
+                explicitSkills = _baseExplicitSkills;
             }
             else
             {
                 effects = new Dictionary<uint, Effect>(_data.Effects);
                 foreach (var entry in overlays)
                     effects[entry.MtxTypeHash] = entry.Effect;
+                explicitSkills = IndexExplicitSkills(effects);
             }
-            var rebuilt = new Snapshot(effects, IndexExplicitSkills(effects), revision);
+            var rebuilt = new Snapshot(effects, explicitSkills, revision);
             Volatile.Write(ref _snapshot, rebuilt);
             return rebuilt;
         }

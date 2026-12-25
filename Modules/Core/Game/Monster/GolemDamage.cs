@@ -19,8 +19,16 @@ public static partial class Game
         attack.Use is null && attack.Summon is null
         && (attack.Projectile is not null || attack.AreaRadius <= 0 || MonsterStormOrb(attack.Effect));
 
-    static bool TryChooseAllyAttackLocked(Player player, uint id, SpawnedMonster enemy, double distance, double now,
-        bool lowLifeSuicide, out MonsterAttack attack)
+    static bool AllyNonMeleeAttackExecutable(MonsterAttack attack) =>
+        AllyAttackExecutable(attack) && (!MonsterAttackIsMelee(attack) || attack.AreaRadius > 0);
+
+    static double AllyOrderReadyAt(Player player, double now) =>
+        player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+            ? Math.Min(now, frame.Start)
+            : now;
+
+    static bool TryChooseAllyAttackLocked(Player player, uint id, SpawnedMonster enemy, SpawnedMonster target,
+        double distance, double now, bool lowLifeSuicide, out MonsterAttack attack)
     {
         attack = enemy.Attack!;
         if (enemy.ClientSwingAt is not null
@@ -31,13 +39,14 @@ public static partial class Game
             && !(enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
             && enemy.ClientSwingAt is null)
         {
+            var usable = MonsterFlight.IsMeleeReachable(target) ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
             if (MonsterAbilitySelection.Select(
-                new(player, id, enemy, now, distance, Usable: AllyAttackExecutable, CachedAreaLists: true)) is not { } chosen)
+                new(player, id, enemy, now, distance, Usable: usable, CachedAreaLists: true)) is not { } chosen)
                 return false;
             attack = chosen;
             return true;
         }
-        return lowLifeSuicide || AllyAttackExecutable(attack);
+        return (lowLifeSuicide || AllyAttackExecutable(attack)) && MonsterAttackCanReach(target, attack);
     }
 
     static void CommitAllyOrderLocked(Player player, SpawnedMonster enemy, (int X, int Y) here, double now,
@@ -68,8 +77,7 @@ public static partial class Game
         bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
         if (!lowLifeSuicide && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
-        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.Distance, now, lowLifeSuicide, out var attack)
-            || !MonsterAttackCanReach(golem.G.Monster, attack))
+        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.G.Monster, golem.Distance, now, lowLifeSuicide, out var attack))
             return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
@@ -125,7 +133,7 @@ public static partial class Game
             return true;
         }
     SwingAtGolem:
-        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, now))
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, AllyOrderReadyAt(player, now)))
         {
             if (!golemTaunted) return false;
             CommitAllyOrderLocked(player, enemy, here, now, attack);
