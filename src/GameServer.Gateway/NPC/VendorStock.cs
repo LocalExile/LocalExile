@@ -311,16 +311,16 @@ public static class VendorStock
         var layout = VendorCatalog.Default.GemLayout(npc);
         // Lilly and Siosa have a tab per section. Every other vendor's gems are one run of lines, uncaptured
         // class-specific gems included, in as few tabs as hold them.
-        if (profile.Kind == "Gems") foreach (var section in layout) GemSection(GemOffers(section));
-        var observed = layout.SelectMany(s => s).SelectMany(g => g).ToHashSet();
+        var offers = profile.Kind == "Gems" ? null : GemOffers(layout.SelectMany(s => s));
+        if (offers is null) foreach (var section in layout) GemSection(GemOffers(section));
         // Uncaptured class-specific gems remain available; order them by level after the observed sections.
-        var extra = remaining.Values.Where(t => !observed.Contains(t.Id)).OrderBy(t => skills.PlayerLevelReq(items.Gem(t)!.Variant(0).Effect,1))
+        var extra = remaining.Values.OrderBy(t => skills.PlayerLevelReq(items.Gem(t)!.Variant(0).Effect,1))
             .ThenBy(t => t.Row).GroupBy(t => skills.PlayerLevelReq(items.Gem(t)!.Variant(0).Effect,1))
             .Select(g => g.Select(t => t.Id).ToArray()).ToArray();
-        if (profile.Kind == "Gems") GemSection(GemOffers(extra));
+        if (offers is null) GemSection(GemOffers(extra));
         else
         {
-            var offers = GemOffers([.. layout.SelectMany(s => s), [.. extra.SelectMany(g => g)]]);
+            offers.AddRange(GemOffers([extra.SelectMany(g => g)]));
             // The captured row breaks stay unless they alone would cost another tab.
             int rows = offers.Sum(g => (g.Count + 11) / 12), cells = offers.Sum(g => g.Count);
             GemSection(offers, rowBreaks: (rows + 10) / 11 <= (cells + 131) / 132);

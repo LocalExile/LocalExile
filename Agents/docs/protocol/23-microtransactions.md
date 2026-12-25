@@ -90,9 +90,10 @@ Cosmetics tab slot dresses: the item slots (Weapon1 0, Offhand1 1, BodyArmour1 2
 13, helmet attachments 14 and 15, hip 16); 17 is none. The Gateway puts a skin in the first reference of the item's
 entry, a weapon effect in the second, and sends the cosmetic-only slots as entries of their own (empty when nothing is
 worn there). An armour or jewellery skin with nothing equipped in its slot goes out as an entry of its own in the same
-way, so it still shows; a weapon, off-hand or quiver skin needs an item in its slot. Either way its ItemisedVisualEffect
-`ItemClasses` must list the item's class, or the class an empty slot takes (empty list: any): a sword skin is not drawn on
-a bow. A bow character's record has the bow in slot 1 and the quiver on the back in slot 7 ([13](13-items.md) "What the
+way, so it still shows; a weapon, off-hand or quiver skin needs an item in its slot. Either way its
+ItemisedVisualEffect `ItemClasses` must list the item's class, or the class an empty slot takes (empty list: any): a
+sword skin is not drawn on a bow.
+A bow character's record has the bow in slot 1 and the quiver on the back in slot 7 ([13](13-items.md) "What the
 model wears"), so with a bow the main hand's cosmetics (MicrotransactionSlot 1 to 3) dress slot 1 and the off hand's
 (4 to 6) the worn quiver in slot 7: a quiver skin is an off-hand Weapon Skin with
 `ItemClasses` Quiver (seen live 2026-11-12, Dragon Hunter Quiver).

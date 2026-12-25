@@ -482,7 +482,8 @@ public static partial class Game
             {
                 // Nothing equipped there: the skin is an entry of its own, as in the cosmetic-only slots. A weapon the
                 // character does not hold would change its stance and which skills the client allows.
-                if (slot.IsWeaponEffect || fx.Visual == 0 || EmptySlotClass(model) is not int slotClass || !fx.Fits(slotClass)) continue;
+                if (slot.IsWeaponEffect || fx.Visual == 0) continue;
+                if (EmptySlotClass(model) is not int slotClass || !fx.Fits(slotClass)) continue;
                 looks[at] = new VisibleItem(model, fx.Visual)
                     { SkinVisual = fx.Visual, SkinHash = worn.MtxTypeHash, SkinTier = tier };
                 continue;
@@ -496,7 +497,8 @@ public static partial class Game
         return [.. looks, .. cosmeticSlots.Values];
     }
 
-    // The ItemClasses row of what goes in a model slot whose skin shows without an item, or null for the hands and the quiver.
+    // The ItemClasses row of what goes in a model slot whose skin shows without an item, or null for the hands and
+    // the quiver.
     static int? EmptySlotClass(byte model) => model switch
     {
         2 => 24,        // Body Armour
