@@ -453,8 +453,8 @@ public static partial class Game
                 }
             }
         }
-        // A room NPC this death frees (Quests.NpcRule.FreedBy). What the kill's quest flags change (TransitionedBy NPCs,
-        // OpensWith chests, transitions) follows from ApplyEffectiveQuestFlags on every kill path, not from here.
+        // A room NPC this death frees (Quests.NpcRule.FreedBy). What the kill's quest flags change (TransitionedBy
+        // NPCs, OpensWith chests, transitions) follows from ApplyEffectiveQuestFlags on every kill path, not from here.
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
         if (frees)
@@ -620,8 +620,8 @@ public static partial class Game
             UpdateQuestBlockers(player);
             await UpdateQuestObjectStates(player, flags);
             await UpdateShownTransitions(player, "instance door opened");
-            // A peer's own commit of the same instance flag changes nothing (InstanceState.SetState is already true), so
-            // an NPC the flag shows or transitions (WeylamReef2 on BrineKingSlain) follows it here.
+            // A peer's own commit of the same instance flag changes nothing (InstanceState.SetState is already true),
+            // so an NPC the flag shows or transitions (WeylamReef2 on BrineKingSlain) follows it here.
             await UpdateQuestNpcs(player, $"instance flags {string.Join(", ", flags)}");
         });
     }

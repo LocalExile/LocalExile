@@ -425,8 +425,8 @@ public static partial class Game
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
                 List<string> effectiveFlags = [.. quest.Effective];
-                // Under QuestGate, as SetQuestFlags publishes (PublishMinionOutcomesFor's QuestKill output takes the gate
-                // too, so no caller of it can hold it), and with an open row 534 talk's flags held back.
+                // Under QuestGate, as SetQuestFlags publishes (PublishMinionOutcomesFor's QuestKill output takes the
+                // gate too, so no caller of it can hold it), and with an open row 534 talk's flags held back.
                 MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
                 {
                     await player.Character.QuestGate.WaitAsync();
@@ -904,10 +904,10 @@ public static partial class Game
             else await Send(player, [], output.Log, atGate: Project);
 
         }
-        // What committed kills left to do (their quest flags' world changes, Game.Kill afterwards, animated drops) belongs to
-        // the kills, not to the worker that published them. A superseded worker's ProjectileOutputGuard would drop every send
-        // of an item it already took off the queue, so each item runs without that guard (as StagedAttack.After does); only
-        // other rules, or the player closing or leaving the area, stop the queue.
+        // What committed kills left to do (their quest flags' world changes, Game.Kill afterwards, animated drops)
+        // belongs to the kills, not to the worker that published them. A superseded worker's ProjectileOutputGuard
+        // would drop every send of an item it already took off the queue, so each item runs without that guard (as
+        // StagedAttack.After does); only other rules, or the player closing or leaving the area, stop the queue.
         var outputGuard = Program.ProjectileOutputGuard.Value;
         Program.ProjectileOutputGuard.Value = null;
         try

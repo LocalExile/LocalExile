@@ -497,7 +497,8 @@ public static partial class Game
         if (TryDeferTalk534Flags(player, effective, out var remainingEffective, out var staleDeferredFlags))
             immediateEffective = remainingEffective;
         else if (staleDeferredFlags is { Length: > 0 })
-            immediateEffective = [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
+            immediateEffective =
+                [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
         if (immediateEffective.Count > 0)
             await ApplyEffectiveQuestFlags(player, immediateEffective);
     }
@@ -900,24 +901,28 @@ public static partial class Game
         return player.Connection.ScriptShownTransitions.Contains(id) || TransitionFlag(player, transition) is not { } flag || ClientHasQuestFlag(player, flag);
     }
 
-    /// <summary>Whether the client shows this exit disabled: it keeps its model but has no label and no map icon and cannot be
-    /// clicked (AreaTransition flags bit 4). The server still refuses a disabled exit in Travel.</summary>
+    /// <summary>Whether the client shows this exit disabled: it keeps its model but has no label and no map icon and
+    /// cannot be clicked (AreaTransition flags bit 4). The server still refuses a disabled exit in Travel.</summary>
     public static bool TransitionDisabled(Player player, AreaTransitionObject transition) =>
         BrineKing.ArenaGateLocked(player, transition);
 
     /// <summary>Sends the player's client the current <see cref="TransitionDisabled"/> state of each exit it has and
-    /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its flags).</summary>
-    public static async Task UpdateDisabledTransitions(Player player, Func<AreaTransitionObject, bool> match, string why)
+    /// <paramref name="match"/> selects (a live AreaTransition update; a later create carries it in its
+    /// flags).</summary>
+    public static async Task UpdateDisabledTransitions(
+        Player player, Func<AreaTransitionObject, bool> match, string why)
     {
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-        foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition)).Where(t => match(t.Transition)).ToList())
+        foreach (var (id, transition) in player.Layout.AreaTransitions.Select(t => (t.Id, t.Transition))
+            .Where(t => match(t.Transition)).ToList())
         {
             bool created;
             lock (player.Connection.ShownTransitions) created = player.Connection.ShownTransitions.Contains(id);
             int index = QuestObjectTypes.Find(transition.Type)?.Components.ToList().IndexOf("AreaTransition") ?? -1;
             if (!created || index < 0) continue;
             bool disabled = TransitionDisabled(player, transition);
-            await Private(player, () => SendWorldRecord(player, id, InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
+            await Private(player, () => SendWorldRecord(player, id,
+                InstanceEntities.AreaTransitionDisabled(id, (byte)index, disabled),
                 $"0x02bc area transition 0x{id:x} {(disabled ? "disabled" : "enabled")} ({why})"));
         }
     }
@@ -1006,7 +1011,8 @@ public static partial class Game
     {
         if (Quests.IsInstanceFlag(flag))
             return flag == LabyrinthDay.PlazaDoorOpen ? player.LabyrinthEntry is not null
-                : player.Instance.HasState(flag) || QuestsOf(player).IsMark(flag) && player.Instance.HasState(OwnInstanceFlag(player, flag));
+                : player.Instance.HasState(flag)
+                    || QuestsOf(player).IsMark(flag) && player.Instance.HasState(OwnInstanceFlag(player, flag));
         if (player.Character.HasQuestFlag(flag)) return true;
         if (GameEvents.HasAreaQuestFlag(player, flag)) return true;
         if (Quests.Rows([flag]) is not [int row]) return false;

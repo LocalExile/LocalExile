@@ -357,7 +357,8 @@ public static class InstanceEntities
         ComponentUpdate(entityId, componentIndex, [0x06]);
 
     /// <summary>S→C 0x02bc AreaTransition update (slot 20 0x141e60010): flags bit 0 + u8 disabled, applied by the
-    /// component's SetEnabled (0x141e60280) as the create's flags bit 4 (+0xb5) is; see <see cref="AreaTransitionObject.Blob(ReadOnlySpan{byte}, bool, bool)"/>.</summary>
+    /// component's SetEnabled (0x141e60280) as the create's flags bit 4 (+0xb5) is; see <see
+    /// cref="AreaTransitionObject.Blob(ReadOnlySpan{byte}, bool, bool)"/>.</summary>
     public static byte[] AreaTransitionDisabled(uint entityId, byte componentIndex, bool disabled) =>
         ComponentUpdate(entityId, componentIndex, [0x01, disabled ? (byte)1 : (byte)0]);
 
@@ -1231,11 +1232,13 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     public byte[] Blob() => Blob(default);
 
     /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
-    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false) => Blob(magicProperties, allowCurrency, false);
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false) =>
+        Blob(magicProperties, allowCurrency, false);
 
-    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present. <paramref name="disabled"/>
-    /// sets the AreaTransition flags' bit 4 (+0xb5): the client keeps the model but drops the label and the click
-    /// (0x14166eaa0 turns the Targetable component off) and draws no map icon for it (0x142191200).</summary>
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present. <paramref
+    /// name="disabled"/> sets the AreaTransition flags' bit 4 (+0xb5): the client keeps the model but drops the label
+    /// and the click (0x14166eaa0 turns the Targetable component off) and draws no map icon for it
+    /// (0x142191200).</summary>
     public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency, bool disabled)
     {
         var w = new BlobWriter();

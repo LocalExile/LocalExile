@@ -200,8 +200,8 @@ public static partial class Game
     /// or <c>On.Drops</c> for a needed quest item like Hailrake's Medicine Chest / Weaver's Maligaro's Spike).</summary>
     public static bool HasUnsetKillQuestFlag(Player player, string varietyId)
     {
-        // An instance flag (Quests.InstanceFlag: the Brine King's per-instance ending, Avarius's shortcut) is never saved on the
-        // character, so it says nothing about a first kill.
+        // An instance flag (Quests.InstanceFlag: the Brine King's per-instance ending, Avarius's shortcut) is never
+        // saved on the character, so it says nothing about a first kill.
         var flags = QuestFlagsOnKill(player, varietyId);
         for (int i = 0; i < flags.Count; i++)
             if (!Quests.IsInstanceFlag(flags[i]) && !player.Character.HasQuestFlag(flags[i])) return true;
@@ -234,7 +234,8 @@ public static partial class Game
             bool carried = QuestItems.Carried(ItemsOf(player)).Any(c => c.Item.Item.TypeHash == type.Hash);
             bool onGround = player.Instance.Ground.All().Any(e => e.Item.Item.TypeHash == type.Hash
                 && QuestDropVisibleTo(player, e.Id));
-            if (QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround, player.Character.HasLeagueQuestFlag))
+            if (QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround,
+                player.Character.HasLeagueQuestFlag))
                 return true;
         }
 

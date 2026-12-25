@@ -119,18 +119,21 @@ sealed class Act6 : Act
                 On.Seen(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-SeenBoss"),
                 On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss", Act6Objects.BrineKingSlain),
                 On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.ReefExitNeverOpens, entrance: 2),
-                // Sin stands for whoever made their first kill in this instance (the mark is set with a6q1-KilledBoss, in
-                // the instance where it is first set, OwnInstanceFlag): not a repeat killer, nor someone joining after the
-                // king fell, nor a first kill made in another instance. The first killer finds Sin again on re-entry until they
-                // take Sin's reward (SinBrineKingReward); from then on Sin stays only while already shown (QuestNpc.Present).
+                // Sin stands for whoever made their first kill in this instance (the mark is set with a6q1-KilledBoss,
+                // in the instance where it is first set, OwnInstanceFlag): not a repeat killer, nor someone joining
+                // after the king fell, nor a first kill made in another instance. The first killer finds Sin again on
+                // re-entry until they take Sin's reward (SinBrineKingReward); from then on Sin stays only while already
+                // shown (QuestNpc.Present).
                 new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
-                On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
-                // The mark is only set with a6q1-KilledBoss, but an instance never clears it: this rule hides Sin again if
-                // the character's flag is taken back (a ClearQuestFlag row or a quest reset) while the instance lives.
+                On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null,
+                    area: BrineKingsReef),
+                // The mark is only set with a6q1-KilledBoss, but an instance never clears it: this rule hides Sin again
+                // if the character's flag is taken back (a ClearQuestFlag row or a quest reset) while the instance
+                // lives.
                 On.Exists(Act6Npcs.SinBrineKing, from: "a6q1-KilledBoss", until: null, to: null, area: BrineKingsReef),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
-                // Nessa's marker (no model, no dialogue: the mermaid is drawn on the king's own model) stands at the king's
-                // room point from the start and stays there after the kill.
+                // Nessa's marker (no model, no dialogue: the mermaid is drawn on the king's own model) stands at the
+                // king's room point from the start and stays there after the kill.
                 On.Npc(BrineKingsReef, Act6Npcs.NessaBrineKing, goneWith: null, atObject: "mapboss"),
             },
             // a6q2 "Essence of Umbra": Shavronne the Returned and Reassembled Brutus in her tower (boss1.arm

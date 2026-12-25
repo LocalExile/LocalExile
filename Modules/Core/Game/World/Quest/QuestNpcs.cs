@@ -100,9 +100,11 @@ public static partial class Game
         (bool, byte) TransitionOf(QuestNpc c)
         {
             lock (player.QuestNpcs)
-                return (quests.NpcTransitioned(area, c.Npc.Id, Has) || quests.NpcFreed(area, c.Npc.Id, player.Character.KilledVarieties),
+                return (quests.NpcTransitioned(area, c.Npc.Id, Has)
+                        || quests.NpcFreed(area, c.Npc.Id, player.Character.KilledVarieties),
                     quests.Npcs(area).FirstOrDefault(r => r.NpcType == c.Npc.Id && r.TransitionedTo is not null
-                        && (r.TransitionedBy is { } flag && Has(flag) || r.FreedBy is { } boss && player.Character.KilledVarieties.Contains(boss)))
+                        && (r.TransitionedBy is { } flag && Has(flag)
+                            || r.FreedBy is { } boss && player.Character.KilledVarieties.Contains(boss)))
                         ?.TransitionedTo ?? NpcTransitionStates(c.Npc));
         }
         foreach (var c in candidates)
@@ -129,7 +131,8 @@ public static partial class Game
                 }
                 finally { SpawningNpcs.Remove(c); }
                 if (player.Closed || player.LeavingArea) return;
-                // Flags that took it away while it was created: their own refresh saw no id yet, or it removed it already.
+                // Flags that took it away while it was created: their own refresh saw no id yet, or it removed it
+                // already.
                 if (!Wanted(c))
                 {
                     await RemoveQuestNpc(player, c, why + " (gone while it was created)");
@@ -150,8 +153,8 @@ public static partial class Game
                     }
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
-                // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so it
-                // moves on here. Without such a flag it stays where its creation or its one entrance step put it.
+                // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so
+                // it moves on here. Without such a flag it stays where its creation or its one entrance step put it.
                 var now = TransitionOf(c);
                 if (now == (transitioned, transitionState)) continue;
                 (transitioned, transitionState) = now;
@@ -179,7 +182,8 @@ public static partial class Game
                 if (advance)
                 {
                     int component = c.Npc.Components!.ToList().IndexOf("Transitionable");
-                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)component, last),
+                    await Private(player, () => SendWorldRecord(player, id,
+                        InstanceEntities.TransitionableUpdate(id, (byte)component, last),
                         $"0x02bc quest npc 0x{id:x} {c.Npc.Name} transitions to state {last}: {why}"));
                 }
             }
@@ -198,7 +202,8 @@ public static partial class Game
         {
             player.TalkingTo = 0;
             player.InNpcTalk = false;
-            await Send(player, InstanceNpcs.Talk(0), $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
+            await Send(player, InstanceNpcs.Talk(0),
+                $"0x0084 close dialogue for despawning quest npc 0x{id:x} {c.Npc.Name}");
         }
         await Private(player, async () =>
         {

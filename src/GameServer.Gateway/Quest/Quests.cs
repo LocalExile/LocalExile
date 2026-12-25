@@ -518,11 +518,12 @@ public static partial class Quests
             [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
 
         public IReadOnlyList<string> OnEntered(string areaId, Func<string, bool> has) =>
-            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
+            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until))
+                .SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
 
-        /// <summary>The instance flags of the area's <see cref="EnteredRule"/>s with an <see cref="EnteredRule.Until"/> among
-        /// <paramref name="setFlags"/> (the flags the character has just set for the first time): such a flag is not set on
-        /// entry but marks the instance of the area where the character first set its Until.</summary>
+        /// <summary>The instance flags of the area's <see cref="EnteredRule"/>s with an <see cref="EnteredRule.Until"/>
+        /// among <paramref name="setFlags"/> (the flags the character has just set for the first time): such a flag is
+        /// not set on entry but marks the instance of the area where the character first set its Until.</summary>
         public IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags)
         {
             var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
@@ -722,8 +723,8 @@ public static partial class Quests
         if (sources.Length == _sourceList.Length) return everything;
         string key = string.Join(',', sources);
         if (_bySources.TryGetValue(key, out var cached)) return cached;
-        // A miss builds under the registry's gate: Build reads Registered, which Register and its disposal change, and the
-        // set goes into the cache of the registry it was built from.
+        // A miss builds under the registry's gate: Build reads Registered, which Register and its disposal change, and
+        // the set goes into the cache of the registry it was built from.
         lock (RegistryGate) return _bySources.GetOrAdd(key, _ => Build(sources));
     }
 
@@ -738,7 +739,8 @@ public static partial class Quests
     public static IReadOnlyList<NearRule> NearObjects(string areaId) => Everything.NearObjects(areaId);
     public static IReadOnlyList<NearExitRule> NearExits(string areaId) => Everything.NearExits(areaId);
     public static IReadOnlyList<string> OnEntered(string areaId) => Everything.OnEntered(areaId);
-    public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) => Everything.MarkedWhenSet(areaId, setFlags);
+    public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) =>
+        Everything.MarkedWhenSet(areaId, setFlags);
     public static IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) => Everything.OnUsed(areaId, objectType, has);
     public static IReadOnlyList<string> UseMissing(string areaId, string objectType, Func<string, bool> has) => Everything.UseMissing(areaId, objectType, has);
     public static IReadOnlyList<NearSpawnRule> NearSpawns(string areaId) => Everything.NearSpawns(areaId);

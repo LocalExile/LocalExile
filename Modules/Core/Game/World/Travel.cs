@@ -207,11 +207,13 @@ public static partial class Game
         bool disabled = TransitionDisabled(player, transition);
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
-            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition)
+            || MalachaiEncounter.IsGateLocked(player, transition)
+            || DaressoKaomEncounters.PitGateLocked(player, transition)
             || disabled)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
-                (disabled ? "(disabled until its encounter ends)" : $"(quest flag {TransitionFlag(player, transition)})"));
+                (disabled ? "(disabled until its encounter ends)"
+                    : $"(quest flag {TransitionFlag(player, transition)})"));
             return;
         }
         // The client walks to the area transition first; follow it and act once the player is there (a move meanwhile cancels).
@@ -234,10 +236,12 @@ public static partial class Game
         disabled = TransitionDisabled(player, transition);
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
-            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition)
+            || MalachaiEncounter.IsGateLocked(player, transition)
+            || DaressoKaomEncounters.PitGateLocked(player, transition)
             || disabled)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)} closed while walking" +
+            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x}"
+                + $" to {AreaTransitionCatalog.IdOf(dest)} closed while walking" +
                 (disabled ? " (disabled until its encounter ends)" : ""));
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
                 still: () => PlayerActionCurrent(player, action));

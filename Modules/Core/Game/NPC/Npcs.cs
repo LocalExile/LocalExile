@@ -13,16 +13,18 @@ public static partial class Game
         var obj = new NpcObject(x, y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model, npc.Height);
         uint type = InstanceEntities.ObjectTypeHash(npc.Id);
         string log = $"0x02bb create npc 0x{id:x} {npc} type=0x{type:x8} at ({x}, {y}) rotation {rotation:0.##}, components {string.Join(", ", npc.Components!)}";
-        // Collision first, and taken back if the create throws: a failure leaves no collision and no player.Npcs entry, and
-        // the caller's id stays 0.
+        // Collision first, and taken back if the create throws: a failure leaves no collision and no player.Npcs entry,
+        // and the caller's id stays 0.
         string? editorKey = HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null;
         await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation, editorKey, npc.Model);
         try
         {
-            // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's private entities).
+            // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's
+            // private entities).
             if (InAreaFrame(player))
             {
-                player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, obj.Blob(), headerU32: uint.MaxValue), log, AreaDelta.Kind.Create, only: player);
+                player.Area.Delta.Add(id, InstanceEntities.CreateObject(id, type, obj.Blob(), headerU32: uint.MaxValue),
+                    log, AreaDelta.Kind.Create, only: player);
                 player.Area.Delta.Add(id, InstanceProtocol.EnterWakeZone(id), null, only: player);
             }
             else
@@ -32,7 +34,8 @@ public static partial class Game
                 try
                 {
                     await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, type, obj.Blob()), log);
-                    await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 npc 0x{id:x} enters wake zone");
+                    await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id),
+                        $"0x01a9 npc 0x{id:x} enters wake zone");
                 }
                 finally { Program.ViewOf.Value = previousView; }
             }
