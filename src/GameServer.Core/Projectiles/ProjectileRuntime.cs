@@ -250,6 +250,10 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             SharedChainTargets = sharedChainTargets ?? continuing?.SharedChainTargets,
             ContinuesFlight = continuing is not null, Distance = initialDistance,
         };
+        // Named by the use and its place in it, never by the runtime's flight counter: a party's copy of the shot is
+        // released in another runtime and must take the same random bounces.
+        p.BounceKey = continuing is null ? BounceHash((uint)use.Seed, index)
+            : BounceHash(continuing.BounceKey, continuing.Continuations++);
         projectiles.Add(p.Id, p);
         p.MoveIndex = moving.Count;
         moving.Add(p);
@@ -862,7 +866,8 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     }
                     var budget = Math.Min(p.BounceMaxLeg, remaining);
                     var perp = new ProjectileVector(-n.Y, n.X);
-                    var a = p.Random.NextDouble() * Math.PI - Math.PI / 2;
+                    // Not p.Random: its seed holds the runtime's flight counter. The count left names the bounce.
+                    var a = (BounceHash(p.BounceKey, p.TerrainBounces) >> 11) * (Math.PI / (1UL << 53)) - Math.PI / 2;
                     var dir = n * Math.Cos(a) + perp * Math.Sin(a);
                     if (!double.IsFinite(dir.X) || !double.IsFinite(dir.Y) || dir.Length <= 0)
                         dir = (p.Direction - n * (2 * p.Direction.Dot(n)));
@@ -870,6 +875,9 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
                     p.Direction = dir.Unit;
                     p.Position += n * .001;
                     p.Remaining = budget;
+                    // The legs were drawn along the launch line: the flight goes on straight, on the bounce's budget.
+                    p.Legs = null;
+                    p.LegLeashed = false;
                     Publish(ProjectileEventKind.Redirect, p);
                     return;
                 }
@@ -883,6 +891,15 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             && !p.Profile.CannotSplit && p.Split > 0)
             Split(p, usedSweep ? QueryActorsNear(p.Position, p.Profile.SplitRange ?? p.Profile.ChainRange, search) : actors, p.Split, fill: true);
         else End(p, c.End!.Value);
+    }
+
+    // SplitMix64's finalizer over the key and the next number.
+    static ulong BounceHash(ulong key, int next)
+    {
+        ulong z = unchecked(key * 0x100000001b3UL + (uint)next + 0x9e3779b97f4a7c15UL);
+        z = unchecked((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9UL);
+        z = unchecked((z ^ (z >> 27)) * 0x94d049bb133111ebUL);
+        return z ^ (z >> 31);
     }
 
     void ApplyLegTurn(ProjectileEntity p, ProjectileLegTurn turn)

@@ -253,7 +253,8 @@ public sealed record ProjectileProfile(string Id)
     public double Range { get; init; } = 150;
     /// <summary>Bounce the flight off terrain in a random direction in the half-plane away from the wall
     /// (with per-bounce and all-bounce travel budgets, in cells) instead of the mirror bounce; the bounce count
-    /// comes from <see cref="TerrainBounces"/>.</summary>
+    /// comes from <see cref="TerrainBounces"/>. The direction depends on the use's seed, not on the runtime, and a
+    /// flight with <see cref="Legs"/> drops them at its first such bounce.</summary>
     public bool BounceRandomly { get; init; }
     public double BounceMaxLegCells { get; init; }
     public double BounceMaxTotalCells { get; init; }
@@ -494,6 +495,9 @@ public sealed class ProjectileEntity
     public double DamageMultiplier { get; internal set; } = 1;
     internal int Pierce, Fork, Chain, Split, TerrainBounces;
     internal bool BounceRandomly;
+    internal ulong BounceKey;
+    // Flights spawned from this one, so each gets its own BounceKey.
+    internal int Continuations;
     internal double BounceMaxLeg;
     internal double BounceMaxTotal;
     internal bool SawFirstBounce;
