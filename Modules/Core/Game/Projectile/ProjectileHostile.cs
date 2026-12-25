@@ -927,7 +927,8 @@ public static partial class Game
 
     // Inti's blood balls leave one Vassal each where they end. A flight belongs to its target's connection, which drops
     // it without an end when that player leaves, so the area's clock waits it out too and then lands what is still in
-    // the air at the end of its line. balls counts those not landed yet: each lands once, here or at its end.
+    // the air at the end of its line. Every end reported leaves one (a forked ball's two too, the Vassal limit caps
+    // them). balls drops by one per end and bounds what the watch lands, so a fork can only make it land fewer.
     static Func<(int X, int Y), Task> IntiBloodLanding(ProjectileSession session, GameArea area, uint id,
         SpawnedMonster m, SkillCatalog.MonsterSummonInfo vassal, ProjectileProfile profile, ProjectileVector origin,
         ProjectileVector aim)
@@ -948,7 +949,10 @@ public static partial class Game
                 BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at), onSpawn: null, exactAim: true);
         }
         Func<(int X, int Y), Task> land = at =>
-            Interlocked.Decrement(ref balls) >= 0 ? Spawn(at) : Task.CompletedTask;
+        {
+            Interlocked.Decrement(ref balls);
+            return Spawn(at);
+        };
         bool Flying()
         {
             lock (LevelUpdatesFor(player).Gate)
