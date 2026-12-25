@@ -441,6 +441,13 @@ public static partial class Game
             double duration = ShieldWeapon(player, skillId) is { } shieldWeapon
                 ? SupportedOffHandAttackSeconds(player, skillId, shieldWeapon)
                 : PreBypassOrAttackSeconds(player, skillId, state.Sequence, state.CooldownUse, starting: true);
+            if (!player.Connection.LockstepClient && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                var wbLanding = state.ActionToken is not null || state.Context.MovedByCast
+                    ? state.To
+                    : MovementLanding(player, gem.Effect, state.From, state.To, skillId, state.Context.Flags);
+                duration = WhirlingBladesDuration(duration, state.From, wbLanding);
+            }
             double now = state.Context.SwingAt ?? AreaTime(player);
             double next = player.NextAttackAt;
             bool ready = AttackReadyAt(player, now, next, duration);

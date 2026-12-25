@@ -16,11 +16,11 @@ public static partial class Game
     // perform the in-place end attack with +30% attack time (shield_charge_attack_time_+30%_if_no_charge, 0x2720).
     sealed class ShieldChargeRun
     {
-        public int Percent, Token, ActionToken;
+        public int Percent, Token, ActionToken, MoveCancelActionToken, InterruptionGeneration;
         public ushort SkillId;
         public (byte[]? Ground, InstanceTransfer.UseSkillOnObject? Target)? FollowUp;
         public double AttackSpeedMultiplier = 1, EndAttackSeconds;
-        public bool Traveling, Arrived, Interrupted, EndCompleted;
+        public bool Traveling, Arrived, Interrupted, FollowUpDisabled, EndCompleted;
         public (int X, int Y) Start, End, ArrivedAtCell;
         public double StartedAt, ArrivedAt, MaxDistance, LastHitDist;
         public long LengthSq;
@@ -169,10 +169,52 @@ public static partial class Game
     // bash has no travel or arrival event, but uses the same end-attack timer.
     // Keep just the last aim until that bash ends. Re-enter normal admission (target, cost and
     // attack timer) only if nothing else has taken over. Never buffer through travel or a pause.
+    static bool ChargeActionCurrent(Player player, ShieldChargeRun run) =>
+        PlayerActionCurrent(player, run.ActionToken)
+        || (run.MoveCancelActionToken != 0 && PlayerActionCurrent(player, run.MoveCancelActionToken));
+
+    internal static void ClearShieldChargeFollowUp(Player player, bool disable = true)
+    {
+        if (ShieldChargeRuns.TryGetValue(player, out var run))
+        {
+            if (disable)
+            {
+                run.FollowUpDisabled = true;
+                run.MoveCancelActionToken = 0;
+            }
+            run.FollowUp = null;
+        }
+    }
+
+    internal static bool CanContinueShieldChargeMoveCancel(Player player) =>
+        !player.Connection.LockstepClient
+        && ShieldChargeRuns.TryGetValue(player, out var run)
+        && (run.Arrived || run.LengthSq == 0)
+        && !run.Interrupted && !run.FollowUpDisabled && !run.Traveling
+        && run.InterruptionGeneration == player.ActionInterruptionGeneration
+        && !player.Paused && player.PlayerLife > 0
+        && ChargeActionCurrent(player, run);
+
+    internal static void MarkShieldChargeMoveCancel(Player player, int previousActionToken, int actionToken)
+    {
+        if (player.Connection.LockstepClient || !ShieldChargeRuns.TryGetValue(player, out var run)
+            || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || run.FollowUpDisabled || run.Traveling
+            || run.InterruptionGeneration != player.ActionInterruptionGeneration
+            || player.Paused || player.PlayerLife == 0
+            || !(previousActionToken == run.ActionToken
+                || (run.MoveCancelActionToken != 0 && previousActionToken == run.MoveCancelActionToken)))
+            return;
+        run.MoveCancelActionToken = actionToken;
+    }
+
     static bool QueueChargeAfterBash(Player player, ushort skill, byte[]? ground = null, InstanceTransfer.UseSkillOnObject? target = null)
     {
-        if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run)
-            || skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted || !PlayerActionCurrent(player, run.ActionToken))
+        if (player.Connection.LockstepClient || player.Paused || !ShieldChargeRuns.TryGetValue(player, out var run))
+            return false;
+        ShieldChargeTraveling(player, AreaTime(player));
+        if (skill != run.SkillId || run.Traveling || (!run.Arrived && run.LengthSq != 0) || run.Interrupted
+            || run.FollowUpDisabled
+            || run.InterruptionGeneration != player.ActionInterruptionGeneration || !ChargeActionCurrent(player, run))
             return false;
         double left = player.NextAttackAt - AreaTime(player);
         if (left <= 0 || left > run.EndAttackSeconds) return false;
@@ -190,7 +232,8 @@ public static partial class Game
                 run.FollowUp = null;
                 if (next is not null && player.ProjectileActive(epoch) && !player.Paused && !player.Connection.LockstepClient
                     && player.ActionInterruptionGeneration == interruption
-                    && PlayerActionCurrent(player, run.ActionToken) && !run.Interrupted
+                    && run.InterruptionGeneration == player.ActionInterruptionGeneration
+                    && ChargeActionCurrent(player, run) && !run.Interrupted && !run.FollowUpDisabled
                     && ShieldChargeRuns.TryGetValue(player, out var current) && current == run)
                 {
                     if (next.Value.Target is { } use)
@@ -250,12 +293,27 @@ public static partial class Game
         run.EndCompleted = nextStart + 1e-9 >= end;
     }
 
-    public static void EndShieldChargeIfInterrupted(Player player)
+    public static void EndShieldChargeIfInterrupted(Player player) =>
+        EndShieldChargeIfInterrupted(player, isMove: false);
+
+    internal static void EndShieldChargeIfInterrupted(Player player, bool isMove)
     {
         if (!ShieldChargeRuns.TryGetValue(player, out var run)) return;
-        if (!run.Arrived && !run.EndCompleted) run.Interrupted = true;
+        bool wasTraveling = run.Traveling;
+        bool stationaryBashMoveCancel = isMove && !player.Connection.LockstepClient && !wasTraveling
+            && run.LengthSq == 0;
+        if (!run.Arrived && !run.EndCompleted && !stationaryBashMoveCancel) run.Interrupted = true;
         if (run.Traveling || run.Percent != 0 || player.Walk.ChargesThrough)
             EndShieldChargeMovement(player, run);
+        if (!isMove)
+        {
+            run.FollowUpDisabled = true;
+            run.FollowUp = null;
+            run.MoveCancelActionToken = 0;
+        }
+        else if (player.Connection.LockstepClient || (!run.Arrived && run.LengthSq != 0) || run.Interrupted
+            || run.FollowUpDisabled || wasTraveling)
+            run.MoveCancelActionToken = 0;
     }
 
     // At paid release: the bonus on, the pools and walk speed with it, and the walk to the aimed cell, no further
@@ -276,7 +334,8 @@ public static partial class Game
             hadBonus |= previous.Traveling || previous.Percent != 0;
             nextToken = previous.Token + 1;
         }
-        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId };
+        var run = new ShieldChargeRun { Token = nextToken, SkillId = skillId,
+            InterruptionGeneration = player.ActionInterruptionGeneration };
         ShieldChargeRuns.AddOrUpdate(player, run);
         var supported = SupportedSkill(player, skillId);
         var gem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId);

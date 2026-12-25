@@ -29,12 +29,12 @@ public static partial class Game
         var candidates = landing ? player.Area.MonstersNear(playerAt, radius, includeNonTargetable: true) : player.Area.Monsters;
         foreach (var (id, m) in candidates)
         {
-            if (m.Dead || m.Life <= 0 || m.Asleep) continue;
+            if (m.Dead || m.Life <= 0 || m.Asleep || LivingCollision.PlayerPassesThrough(m)) continue;
             var at = m.Walk.Position(now);
             if (Dist(at, playerAt) > radius) continue;
             if (landing)
             {
-                if (!m.Hostile || !LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)
+                if (!m.Hostile || !LivingCollision.Blocks(m)
                     || m.Walk.Slides || m.Walk.ChargesThrough) continue;
                 // A Positioned correction clears the client's current walk and partial step.
                 // Keep the estimate on that same cell until the next monster order.
