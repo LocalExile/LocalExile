@@ -1688,7 +1688,7 @@ public static partial class Game
             else if (searingBond)
             {
                 bool CanPlace() => session.Active && Current();
-                session.Enqueue(() => CanPlace() && TotemVariety(player, placed.Effect, gem.Stats) is { } variety
+                session.Enqueue(() => CanPlace() && TotemVariety(player, placed.Skill, placed.Effect, gem.Stats) is { } variety
                     ? CreateTotem(player, placed.Skill, placed.Effect, payload.Level, variety, placed.At, CanPlace)
                     : Task.CompletedTask);
             }

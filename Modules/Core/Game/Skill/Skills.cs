@@ -1045,7 +1045,7 @@ public static partial class Game
         }
         else if (totem && IsRighteousFireEffect(effect))
         {
-            if (!IsRighteousFireTotem(effect) || TotemVariety(player, gem.Effect, own) is not { } variety) return;
+            if (!IsRighteousFireTotem(effect) || TotemVariety(player, id, gem.Effect, own) is not { } variety) return;
             // Before placement, evaluate defensive auras at the caster's position.
             var at = player.Walk.Position(now);
             var defences = PreviewTotemDefences(player, now);
@@ -1240,14 +1240,23 @@ public static partial class Game
         int rawArt = stats.GetValueOrDefault(artKey);
         int? wornArt = null;
         bool appliedSkillCosmetic = false;
-        foreach (var (key, worn) in skillCosmetics)
-            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
-                foreach (var (k, v) in fx.Stats)
-                {
-                    stats[k] = v;
-                    if (k == artKey) wornArt = v;
-                    appliedSkillCosmetic = true;
-                }
+        if (skillCosmetics.Count > 0)
+        {
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        stats[k] = v;
+                        if (k == artKey) wornArt = v;
+                        appliedSkillCosmetic = true;
+                    }
+            if (stats.GetValueOrDefault(Stat.TotemArtVariation) == 0
+                && LinkedTotemCosmeticStat(player, supported, skillCosmetics) is int supportTotemArt and not 0)
+            {
+                stats[Stat.TotemArtVariation] = supportTotemArt;
+                appliedSkillCosmetic = true;
+            }
+        }
         // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
         foreach (var (k, v) in SkillCosmeticDerivedStats(player, stats)) stats[k] = v;
         // A Crucible weapon's "Flicker Strike and Vigilant Strike's Cooldown can be bypassed by Power Charges": the client
