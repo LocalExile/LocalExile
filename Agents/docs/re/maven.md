@@ -268,7 +268,10 @@ TheMaven 的 contact profile 是 **1942**，MavenBrainBoss 是 **1943**（`monst
   场地被球体填满。原版是核一次吐 3 个、绕场、碰到玩家才爆、Brain Blast 全部清空。
 - **血条**：召唤的地图 Boss 用 `Unique` 会各自顶出一条 boss 血条（实机左上角出现 3 条）。服务端改用 `Rare`。
 
-### 8.1.5 Brain Blast 的环门（实机，2026-12-16）
+### 8.1.5 Brain Blast 的环门（实机，2026-12-16；已作废）
+
+> 本节的旧环门消息（`maven_boss_start_rings` 等）已被 ruleset 112 state-1 快照与 `SetOuterPlatforms` 取代，
+> 现行实现见下文“外圈轨道旋转、外侧平台开放与记忆游戏惩罚修正”与 §8.1.13。
 
 Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台**的人身上（服务端按镜像出的平台中心 (131,230)/(327,228)、
 半径 20 格判定）；爆炸同时清空全部 Volatile Orb。
@@ -277,7 +280,7 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 **客户端把 sub-id 0 的 state 解释成什么，目前没有静态实证** —— 服务器只发「初始状态」与「爆炸后恢复」两个值，
 不把 1/2 当成「成功/失败」的语义。
 
-### 8.1.6 逐技能实测记录（2026-12-16，`scripts/dev/maven_iterate.ps1`）
+### 8.1.6 逐技能实测记录（2026-12-16，MavenDebug 文件驱动）
 
 | 技能                  | 画面                       | 日志                                                 |
 | ------------------- | ------------------------ | -------------------------------------------------- |
@@ -296,7 +299,7 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 
 #### 转阶段流程与 Nucleus 旋转光束修正（2026-12-20 二轮，依据实机截图 + 伤害卡）
 
-- 转阶段 2 s 缓冲：Maven 血条打空进入 Intermission 后不再立刻开始 Brain Blast。`MavenEncounter.BlastLeadSeconds = 2.0`，`BlastAt = now + 2.0 + 4.0`；`MavenBrainFight.Act` 的 `BlastRunning` 分支只在 `now >= BlastAt - BlastSeconds` 时才开始 clip 3 + 蓝色罩子（`center_explosion/arena_explosion.ao`）。缓冲期间 `MavenFight.FlashSafePlatforms` 用 `reveal_platform.ao` 的 1-based clip 4（`flash_start`，暖金色 spark + fire_flare）在两侧安全平台（PlatformA/B）各放 3 个 120° 扇形（scale = PlatformRadius/50 = 0.4）组成金色闪烁圆盘，标定躲避点。
+- **已作废**（现行 `BlastLeadSeconds = 0`，金色提示改为 forcefield 切换，见下文与 §8.1.13）：转阶段 2 s 缓冲：Maven 血条打空进入 Intermission 后不再立刻开始 Brain Blast。`MavenEncounter.BlastLeadSeconds = 2.0`，`BlastAt = now + 2.0 + 4.0`；`MavenBrainFight.Act` 的 `BlastRunning` 分支只在 `now >= BlastAt - BlastSeconds` 时才开始 clip 3 + 蓝色罩子（`center_explosion/arena_explosion.ao`）。缓冲期间 `MavenFight.FlashSafePlatforms` 用 `reveal_platform.ao` 的 1-based clip 4（`flash_start`，暖金色 spark + fire_flare）在两侧安全平台（PlatformA/B）各放 3 个 120° 扇形（scale = PlatformRadius/50 = 0.4）组成金色闪烁圆盘，标定躲避点。
 - 蓝色罩子寿命：`BlastSeconds + 0.15`（原来 +1.2），冲击粒子不再延续进贤主之核战斗场景。旧的双旋转脑光束蓝色粒子视觉（每 0.35 s 生成 `rectangle_beam/rectbeam.ao`）已删除。
 - Nucleus 旋转光束（11723 Brain Charge Beam，台词面板 "Maven's Punishment"）：贤主之核固定在竞技场正中（Ticks 中 NucleusActive 时 Teleport 到 centre 后不再走轨道），沿一条直线发射两段较细光束，**逆时针**旋转，角速度 = 外圈轨道转速 `OrbitAngularSpeed = 0.12 rad/s`（屏幕坐标 +Y 向下，逆时针 = atan2 角递减）。
   - 视觉：两个持久的 `rotating_fbb/orb_beams.ao`（单束 root→900 单位 = 90 格 = 竞技场半径，scale 1.0）在中心、相隔 180°；每 0.1 s 通过 Positioned 0x2bc mask 0x08（rotation f32，reader 0x141e33c50 写 +0x29c）平滑更新旋转。旋转约定 rotation = 屏幕数学角 + π/2。Nucleus 阶段结束/清理时移除。
@@ -312,14 +315,14 @@ Brain Blast 蓄力 4 秒后爆炸，爆炸伤害落到**没有站在两侧平台
 
 - 资产改用 `brain/rectangle_beam2/rectbeam.ao`（此前错误地在光束远端放一个未旋转的 `rectangle_beam`）：其 SkinMesh 自 `aux_start_mid(0,-10)` 延伸到 `aux_end_mid(0,-2600)`，即单向 2600 单位 = 260 格，天然贯穿全场；`once` clip 的 `once_fire_01` 粒子、ScreenShake（amplitude 20）与 EffectDrivenEvent（rectangle width 37）都锁在 t=1.7 s。
 - 时序：GE 11724 CastTime 6000 ms（clip 11 `ion_cannon_01`）→ 服务器在施法开始后 4.3 s 创建束对象并显式播放 `once`（1-based clip 1），束的 1.7 s 全长爆发恰好落在 6.0 s 施法结束瞬间，伤害同步结算；余波对象再存活 1.2 s。
-- 形态：实机截图（四帧）显示数条平行粉色宽束从贤主之核（大脑本体）辐射横贯全场 → 远端巨大蓝色爆发 → 紫黑雷暴余波。服务器按中心束 ±0.22 rad 各一条、共三条平行束复现，起点为 Nucleus 当前位置（不再是场地中心）。
+- 形态：实机截图（四帧）显示数条平行粉色宽束从贤主之核（大脑本体）辐射横贯全场 → 远端巨大蓝色爆发 → 紫黑雷暴余波。服务器复现为**三条平行束**（中心束 scale 1.0，两侧垂直平移 ±2.5 格、scale 0.8，整体视觉半宽约 6 格、伤害判定半宽 5 格）；起点与方向在施放瞬间锁定为 Nucleus 当时的 `ionOrigin` 与指向目标的 `ionAngle`（不再跟随轨道）。`ionBeamFxAt = now + 4.3` 生成（clip t=1.7 s 爆发落在 6.0 s 施放结束，与 `ionHitAt` 同刻）。
 - 伤害卡（84 级）：469-704 物理 + 7665-11497 火/冰/电各一份；85 级约 +7% 且 20% 元素穿透（84 级 5%）；100% 点燃/感电/冻结；无法被格挡/法压/闪避。旧实现只有 Cold+Lightning 42571-63857，已废弃。判定为束前方半平面 ±3 格带（约 6 格宽），三条平行束共用同一伤害结算。
 
 #### 外圈轨道旋转、外侧平台开放与记忆游戏惩罚修正（2026-12-20 三轮，依据实机反馈 + AO/反编译）
 
 - **外圈轨道为什么不转**：ruleset 112 的 sub-id 0 是 `u8 state + 4×f32 (angle, speed, acceleration, elapsedSeconds)`（`FUN_141731a60`），客户端每帧按 `angle + t*speed + 0.5*t²*acceleration` 写到 `globals.rings` 三个环的 Positioned rotation（`FUN_141731710` → `FUN_1411e35920` 写 `+0x29c`）。旧代码把**坐标**当浮点发（`RingState(0, centre.X, centre.Y, 0, 0)`、`EnterMavenBoss` 的 `(0, spawnX, spawnY, 0, 0)` → speed=224 rad/s），而 `maven_boss_start_rings`/sub-id 2 与 `stop_rings`/sub-id 1 只驱动环的加速/减速（state 2 在 5 s 后固定为 **+π/16 = 0.19635 rad/s**，`0x3e490fdb`），与平台开放无关，且方向是顺时针。
 - **修复**：`MavenEncounter.RingState/RingSpin/RingAngle`；`MavenFight.TickRingSpin` 每 0.5 s 向所有在场玩家发 state 1 快照（angle 由 `Sync.RingSpinStart` 推算，重发不跳变，并持久化进 `Persisted`），速度 `RingAngularSpeed = -π/16`（客户端 rotation 增大为顺时针，故负值为**逆时针**）。`EnterMavenBoss` 初始包改为 `(0, 0, 0, 0, 0)`（静止）。`OrbitAngularSpeed` 由 0.12 提高到 **π/16**（约 32 s 一圈，与客户端 state 1 一致），Nucleus 轨道绕行与两段细光束同步改用该速率并统一为逆时针（`orbitAngle -= ...`）。
-- **转阶段外侧轨道开放**：`MavenPlatform_01.ao` 的 Hull（`walk_tri`）在 r≈81..134 的环上只留**东西两个约 40° 的楔形开口**（角度 161°..200° 与 341°..21°，即 PlatformA(131,230)/PlatformB(327,228) 所在的两块外侧平台），`MavenPlatform_02.ao` 的 Hull 覆盖整圈。旧代码把 `maven_boss_start_rings` + sub-id 2 当成“开平台”，实际什么都没开；`emerged` 时 `Platforms(true,false)` 让 `_2` 阻塞整圈，于是转阶段玩家走不上外圈。现在 `MavenArena.SetOuterPlatforms(open)` 只切两个环的 `TriggerableBlockage`（不碰 forcefield StateMachine，避免平台 fadeout）：开 = `_1` 阻塞（只留两楔形）+ `_2` 开放；关 = `_1` 开放 + `_2` 阻塞。`MavenFight.Intermission` 进入 2 s 缓冲时打开，`ResolveBrainBlast` 结算后关闭，`OnBound` 在 BlastRunning 时对回归玩家重发打开状态。`OnPlatform` 改为与楔形一致的判定：r 84..122 且与平台方向夹角 ≤18°（中心取 PlatformA/B 中点）。
+- **转阶段外侧轨道开放**：`MavenPlatform_01.ao` 的 Hull（`walk_tri`）在 r≈81..134 的环上只留**东西两个约 40° 的楔形开口**（角度 161°..200° 与 341°..21°，即 PlatformA(131,230)/PlatformB(327,228) 所在的两块外侧平台），`MavenPlatform_02.ao` 的 Hull 覆盖整圈。旧代码把 `maven_boss_start_rings` + sub-id 2 当成“开平台”，实际什么都没开；`emerged` 时 `Platforms(true,false)` 让 `_2` 阻塞整圈，于是转阶段玩家走不上外圈。现在 `MavenArena.SetOuterPlatforms(open)` 只切两个环的 `TriggerableBlockage`（不碰 forcefield StateMachine，避免平台 fadeout）：开 = `_1` 阻塞（只留两楔形）+ `_2` 开放；关 = `_1` 开放 + `_2` 阻塞。`MavenFight.Intermission` 进入 Brain Blast（无额外 lead-in）时打开，`ResolveBrainBlast` 结算后关闭，`OnBound` 在 BlastRunning 时对回归玩家重发打开状态。`OnPlatform` 改为与楔形一致的判定：r 84..122 且与平台方向夹角 ≤18°（中心取 PlatformA/B 中点）。
 - **记忆游戏**：粉色扩散圈内持续伤害保持 18,846/s 三元素（6282/s 各一份，85 级 ×1.07，`DamageOverTime` 不走穿透）并附 Maven's Game 50% 减速；踩错惩罚由 `×1.5`（上限 4.0）提高到 `×2.5`（`MemoryWrongSpeedup`，上限 `MemoryMaxSpeed = 6.0`），踩对仍为 `×0.8`（下限 0.25）并回退 8% 进度——一次踩错需要 4 步以上踩对才能把速度压回 1 以下，红绿来回刷不再可行。
 
 #### 贤主火球（Sun Projectile / 11750）撞击爆炸特效（2026-12-20 四轮）
@@ -336,13 +339,11 @@ Ion-only 测试模式（只放 Ion Cannon）结束，`MavenBrainFight.Act` 恢�
 
 - 技能归属（read-in-build）：11729 `MavenBrainSmallProjectileBarrage` 的 StatSet 11679 隐含 `always_pierce`（4624）+ `projectile_uses_contact_position`（4655）+ `use_scaled_contact_offset`（7213），FloatStats `spell_minimum/maximum_base_cold_damage` 0.8/1.2、BaseEffectiveness 1.2，Animation 20 `SpellProjectile` → `epic_barrage_01`（4000 ms，contact 1100 ms）：它是**冰霜 + 不可阻挡（穿透）**的弹幕。视频的「16 发 / 约 35 s」为视频观测值（表里没有数量字段，`BossMoves` 旧值 6 为开发值）。11727 `MavenBrainProjectileBlast` 与 11752–11754 减速弹保持不变。
 - 链路：`MavenBrainFight.StartFrostVolley` 每 35 s 施放（Nucleus 阶段开始即放第一波）；`SwingWith` 只起 `epic_barrage_01` 动作，`actionStarted` 回调里用 `LaunchMonsterProjectile(..., turn: true)` 以 0.15 s 间隔放 16 发，`Range = 140` 让弹体穿过玩家后继续飞到场地边缘 → 弹体在场地边缘撞地形结束，`ProjectileHostile.MonsterProjectileUse` 的 `OnEnd` 钩子（`a.Effect is BrainSmallBarrageCastEffect or BrainSmallBarrageEffect`）调 `MavenEncounter.QueueFrostOrbAt` → 下一个 `MavenFight.Ticks` 的 `TickOrbs` 在落点生成 `MavenBrainOrbitDaemon` 球（`OrbPhase.Orbiting`，r < `OrbEdgeMinRadius = 50` 的落点不算边缘、丢弃）。
-- 球状态机（`MavenEncounter.OrbState` + `OrbPhase { Orbiting, Chasing, Detonating }`，`Sync.Orbs` 字典，随 `Persisted` 持久化并在热重载后按实体 id 重新接管）：
-  - `Orbiting`：以 `OrbAngularSpeed = 0.10 rad/s` 逆时针缓慢绕 `OrbOrbitRadius = 90` 的场边圆周，每 0.25 s 用 `SlideToRoundedCell` + `MoveTo` 滑一小段（开发值）。
-  - 任意玩家进入 `OrbContactRadius = 6` → `Detonating`，锁定 `BlastAt`（当前位置，停止移动），`OrbDetonationDelay = 0.45 s` 后在 `BlastAt` 爆炸：`OrbExplosionRadius = 7`，**冰霜** 2600–3900（开发值），元素穿透 84 级 5% / 85 级 20%，`NeverAilments`（不点燃/冻结/感电，冰霜伤害自然带冰缓）。
-  - 新一波 `StartFrostVolley` 时若场上还有 `Orbiting` 球 → `AwakenOrbs` 把全部绕场球切到 `Chasing`（`AwakeAt = now`，标记 `Lightning`）：以 `OrbChaseStartSpeed = 10` → `OrbChaseMaxSpeed = 40` cells/s、`OrbChaseRampSeconds = 5 s` 线性加速追踪最近玩家；靠近 6 格 → `Detonating`，爆炸改为**闪电** 2600–3900（开发值）。
-  - 取消 45 s 自动过期与 8 个上限（安全上限 `OrbMaxCount = 48`）；爆炸/清场才移除；`MavenEncounter.ClearOrbs` 统一用于 Brain Blast、Nucleus Intermission、两处 OnCleanup，并无条件清 `PendingFrostOrbs`。
-- 触发源变更：贤主轮转里的 `Collapse Volatiles`（11761）不再自动施放（`nextCollapse` 移除），只保留为 `MavenDebug` 的 `collapse` 调试入口（唤醒全部绕场球）；#4 追踪的主触发是新的冰霜弹幕。
-- 调试：`MavenDebug` 新增 `frost-volley`（放一波 16 发冰霜弹幕）与 `awaken-orbs`（唤醒全部绕场球）；`volatiles` 改为直接在场地边缘生成 3 个绕场球。`Trace` 下输出 `[MavenBrain] frost volley: 16 shots, woke N orb(s)`、`[MavenOrb] spawned/detonated`。
+- 球状态机（本节为 2026-12-20 六轮的历史记录；现行两轨/闪电追踪规则见下面“最终行为修正”与 §8.1.12、§8.1.13）：
+  - 现行：`OrbPhase { Orbiting, Detonating }`，16 发冰霜弹幕落地生成球，外轨 r 84 顺时针 / 内轨 r 58 逆时针（π/16 rad/s）；接触引爆后原地停住、延迟爆炸；`Collapse Volatiles`（11761）由“新弹幕全部落地且场上有球”触发，唤醒所有未引爆球为紫电追踪球（5 s，36→14 cells/s，靠近 12 格 0.5 s 后爆炸或 5 s 到时原地自爆），不再回轨。
+  - 历史（已作废）：`OrbPhase.Chasing`、`AwakenOrbs`、`OrbAngularSpeed = 0.10 rad/s` / `OrbOrbitRadius = 90`、`OrbDetonationDelay = 0.45 s`、加速追踪 10→40 cells/s 与闪电 2600–3900 均已被替换。
+  - `MavenEncounter.ClearOrbs` 仍统一用于 Brain Blast、Nucleus Intermission、两处 OnCleanup，并无条件清 `PendingFrostOrbs`；安全上限 `OrbMaxCount = 48`。
+- 调试：`MavenDebug`（需进程环境变量 `Game_MAVEN_DEBUG` 显式启用，默认不读文件）支持 `frost-volley`、`volatiles` 以及各技能请求；仓库内不存在早期的 `scripts/dev/maven_iterate.ps1`。`Trace` 下输出 `[MavenBrain]`/`[MavenOrb]` 日志。
 - 未做/边界：球爆炸的 2600–3900 仍是开发值（视频只说「小额冰霜伤害」）；球体视觉沿用 `MavenBrainOrbitDaemon` 自身 ACT（见下）；视频提到的全局 1.7× 编年史倍率与 130% 暴伤系数未并入这些开发值。
 
 #### 冰霜绕场球最终行为修正（2026-12-20 七轮，用户实机纠正）
@@ -546,3 +547,17 @@ BV1R142147ts（bilibili），作者 **Lvanb**，API `pubdate=1721838093`（2024-
   - 超级火球（11750 Sun）：`sun/sun.ao` 与命中 End 特效会在 3.0 s clip 结束后 0.2 s 内与下一个技能（常为飞天拉丝）重叠，看起来像多出一个火球；施放后把 `busyUntil` 延到 `now + 4.4` 留出余韵，并在飞天拉丝开始前显式 `RemoveEffect(SunFx)`。
 - **飞天拉丝（Tri-Beam Claws，`MavenTriBeam.cs`）**：中轴 = 施法瞬间贤主朝向 `Axis = atan2(player - Maven)`（`target.Walk.Position(started)` 与 `origin`）；局部坐标 `forward` 沿中轴、`lateral` 垂直中轴。两条三连组横向 `side * TriBeamStartLateral (24) ± TriBeamLaneSpacing (8)`，沿中轴从 `-side*90` 扫到 `+side*90`（`TriBeamSweepRange = 90`，总行程 180 格 = 竞技场直径）；扫掠窗口 `TriBeamSweepEndSeconds = 5.25`（1.5 s 标记后 3.75 s = 48 格/s，取旧 ~16 与新 82 的均值），`busyUntil = started + TriBeamSweepEndSeconds + 0.2`。每条拉丝有独立高空锚点 `TriBeamAnchorPoint`（`forward = 0`、与球同 lateral、`TriBeamAnchorHeightCells = 45`、`BlobWriter.FixedHeight`、不可见 `orb.ao` scale 0.01），锚点与贤主共线于过贤主且垂直于中轴的直线，拉丝从锚点到球的俯视投影平行于中轴。
 
+## 8.1.14 审查意见修复（2026-12-25，针对 #2545 review）
+
+- **胜利/奖励结算**：`MapBossFights.StoneOf(0)` 的 Defeat 改为贤主本体（`TheMaven`/`TheMavenEnraged_`/`TheMavenEnragedGauntlet`），`AtlasModule.IsPinnacleOrAtziriBoss`/`RecordPinnacleBossFlags`、成就映射同步改为本体；`KillRewards` 在 MavenBoss 区域把贤主本体的 `dropBossId` 映射为 `AtlasBosses.MavenBrain`（掉落池与 Uber 判定）并跳过早期核死亡掉落；`MavenArena.Step` 只在贤主本体倒下时结束竞技场；`QuestEngine` 移除不可达的 Nucleus `FormsAfter` 分支与 `SpawnMavenRing`。
+- **核缺失/门控**：`MavenFight.Intermission` 不再把 `FindBrain` 为空当作死亡——`EnsureNucleus` 在中心重建（按当前条带 100/66/33% 设血并发送 LifeUpdate）；条带 0/1 只由核自己的生命门 `NucleusDone`（或确认死亡）结束，最后一条只由 ≤9% 塌缩阈值或确认死亡进入最终阶段；`ResolveBrainBlast` 交接时也保证核存在并把新核的无敌门清掉。
+- **投递隔离**：`Intermission` 初始状态与 `ResolveBrainBlast` 的 `BlastHit/BlastRunning/NucleusActive/NucleusBar/NucleusAttackAt` 先写入并 `Save`，所有 Announce/平台/环/命中/清理经 `TrySend` 隔离；发送失败只记录日志，不阻断状态机，也不会重复结算（`ResolveBrainBlast` 以 `s.BlastHit` 防重入）。
+- **记忆游戏**：成功判定改为 `TickMemory` 每 tick 复检存活玩家（一人完成、另一人离场/死亡后仍会成功）；失败爆炸改为 `Memory.Failing` 状态 + `memFailAt`/`memFailCentre`，由 `TickMemory` 在遭遇时钟上单次结算 `ResolveMemoryFailure`（拔掉 runner/断线/暂停不再丢免疫解除、爆炸或光束恢复）。
+- **重力井归属**：只有 `MavenFight` 拥有井的伤害与视觉；核只在 `Sync.Wells` 记录 `FxId = 0` 的井，`MavenFight.Ticks` 统一创建 3600 s 寿命的 `void_zone` 特效并在到期/清场时同时移除两者（Uber/最终阶段仍持久化）。
+- **安全平台 fallback**：`EnsurePlatforms` 的 fallback 从对角线 `(centre+34,+34)`（r≈48，不在安全楔形内）改为东侧安全楔形中心 `(centre.X + 98, centre.Y)`，与 `OnPlatform` 的 r 84..122、±18° 判定一致。
+- **重载状态**：`Persisted` 新增 `Adds`、`Wells`、`NucleusAttackAt`；读档时恢复召唤物列表（每 tick 清理失效 id）、恢复井记录（`FxId=0` 由下一次 tick 重建视觉）、未完成的 Brain Blast 通道清零时钟让下一次 Ticks 重建罩子并重新计时；`FinalBeamsOn` 为真但特效数组为空（重载/特效被清）时由 `Ticks` 调 `StartFinalBeams` 重建内外段（`StartFinalBeams` 自己记录 `FinalBeamsStart` 并先清旧对象）；球的武装/自爆/引爆/移除都会 `Save` 且移除后的存档不再含该球（不会重复爆炸）。
+- **延迟回调与带病 Buff**：`SwingClip`/`BrainSwingClip` 延迟 `0x1b2` 校验 `ActionGeneration`；`FlashSafePlatforms` 的 0.6 s 恢复校验 `Running` 且 Blast 仍在进行；记忆游戏失败的全环延迟移除保留 `memCircleFx` 引用由 `OnCleanup` 兜底；胼胝/飞拉丝的 cutter beam 行 1786 纳入 `AtlasBosses.ClearPlayerEffects`、`MavenFight` 过期清理与 `OnCleanup`，并单独定义为 `MavenCutterBeamRow`。
+- **Brain Blast 与并发施法**：`MavenBrainFight.Ticks` 在 `BlastRunning && !BlastHit` 时取消 Ion Cannon、清掉细光束，保证条带在 Ion 施放 0.1 s 后被打空时不会在 6 s 后追加 Ion 伤害；罩子与 `BlastAt` 在 `Ticks` 内同步起算，固定 4 s 预警。
+- **调试工具**：`MavenDebug` 默认完全不读文件，必须由进程环境变量 `Game_MAVEN_DEBUG` 显式指向 JSON 才启用；解析限制 32 KiB、拒绝重复 key、超长字符串与非法值，替换文件格式错误时重置为 inert（不再保留旧控制）；`Consume` 不再提前回执，Maven/Brain 在确有存活目标并执行后才 `Acknowledge`。
+- **API/投射物/性能**：`BossMoves.BarrageOf` 恢复 4 参数重载并转发，删除未用的 3 参数重载，count override 统一 `Clamp(1, 256)`；`MonsterProjectileProfile` 透传 `projectile.Pierce`（Cascade 的 `Pierce = -1` 真正生效）；`TickOrbs` 不再每 tick 拷贝字典或为每个球分配 `Watchers()` 数组，Tri-Beam 逐次日志改为 `Trace` 门控；`MavenFight.MemoryMaxSpeed` 死常量移除。
+- **文档**：`status/monsters.md` 的 Maven 段落压缩为 4 行并链接本文；`maven.md` §8.1.5/旧绕场球/2 s 缓冲段标注已作废，Ion 形态改为 ±2.5 格平行束、命中半宽 5；`MavenArena.SetForcefieldVisual/SetOuterPlatforms` 的重复 summary 分开；移除不存在的 `scripts/dev/maven_iterate.ps1` 引用。

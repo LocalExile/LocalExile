@@ -75,32 +75,28 @@ public static partial class BossMoves
             : Math.Clamp(get(Stat.BaseSpellRepeatCount) + get(Stat.SkillRepeatCount), 0, 255);
 
     /// <summary>The barrage a skill fires, or null for a single shot. A repeated spell's shots are one cast
-    /// (<paramref name="seconds"/>) apart.</summary>
+    /// (<paramref name="seconds"/>) apart. Any per-cast override is clamped to 1..256 before scheduling.</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds,
         int? countOverride = null)
     {
+        int withinBounds(int count) => Math.Clamp(count, 1, 256);
+        int? requested = countOverride is int requestedCount ? withinBounds(requestedCount) : null;
         if (ShotRepeats(catalog, effect, level) is > 0 and var repeats)
-            return (countOverride ?? 1 + repeats, Math.Max(.033, seconds));
+            return (requested ?? withinBounds(1 + repeats), Math.Max(.033, seconds));
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1
-            ? (countOverride ?? barrage.Count, barrage.Seconds) : null;
+            ? (requested ?? withinBounds(barrage.Count), barrage.Seconds) : null;
     }
 
-    /// <summary>The barrage with a per-cast count override, without a change to the shared skill profile.</summary>
-    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int? countOverride)
-    {
-        if (effect == 2361
-            && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
-            return (countOverride ?? 1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
-        return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1
-            ? (countOverride ?? barrage.Count, barrage.Seconds) : null;
-    }
+    /// <summary>The four-argument signature kept for compiled callers (it forwards to the level-aware overload).</summary>
+    public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect, int level, double seconds) =>
+        BarrageOf(catalog, effect, level, seconds, countOverride: null);
 
     /// <summary>The barrage a skill fires, or null for a single shot (kept for compiled callers).</summary>
     public static (int Count, double Seconds)? BarrageOf(SkillCatalog catalog, int effect)
     {
         if (effect == 2361
             && catalog.EffectStats(effect, 1).FirstOrDefault(s => s.Item1 == Stat.SkillRepeatCount).Item2 is > 0 and var repeats)
-            return (1 + Math.Min(repeats, 255), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
+            return (Math.Clamp(1 + repeats, 1, 256), Math.Max(.033, catalog.CastTimeMs(effect) / 1000d));
         return catalog.EffectId(effect) is { } id && Barrages.TryGetValue(id, out var barrage) && barrage.Count > 1 ? barrage : null;
     }
 

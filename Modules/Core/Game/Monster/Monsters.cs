@@ -2268,20 +2268,6 @@ public static partial class Game
         Settled();
     }
 
-    public static async Task<int> SpawnMavenRing(Player player, IReadOnlyList<string> ids, (int X, int Y) centre, int radius, byte level)
-    {
-        int n = 0;
-        foreach (var (id, x, y) in MavenNucleus.Around(ids, centre, radius))
-        {
-            if (Monsters.Find(id) is not { Supported: true } extra || extra.Id != id) continue;
-            n++;
-            await SpawnMonster(player, extra, level, MonsterRarity.Unique, x, y, log: true, alone: false);
-        }
-        if (n > 0)
-            Console.WriteLine($"[gateway] {player.Connection.Remote} Maven fight extras: {n} around ({centre.X}, {centre.Y})");
-        return n;
-    }
-
     public sealed class MonsterAiPlan
     {
         // Chases ended this pass: each gets S→C 0x1ac before its give-up Move, as GGG's server sends it (925 of 1166

@@ -1065,6 +1065,9 @@ public static partial class Game
         double landing, double straightRange) => new(projectile.Metadata)
     {
         Speed = speed, Radius = projectile.CollisionRadius, Count = Math.Max(1, projectile.Count), Lobbed = projectile.Lobbed,
+        // Carry the per-skill pierce override (MavenCannonColdProjectile: always pierce) into the profile the stat
+        // pass reads; without this the field was set on the catalog entry and silently ignored.
+        Pierce = projectile.Pierce,
         SpreadRadians = projectile.SpreadRadians,
         Range = projectile.Lobbed ? landing : straightRange,
         DirectDamage = !projectile.Lobbed,

@@ -356,7 +356,10 @@ public static partial class Game
                 // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
                     || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
-                    || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
+                    || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal)
+                    // The Nucleus collapses into the final core rather than being defeated: an early death of it
+                    // (debug/kill) must not roll the Maven's loot before the final bar is cleared.
+                    || player.Layout.Id == "MavenBoss" && AtlasBosses.IsMavenBrain(boss);
                 bool fearedSirus = player.Layout.Id == "MavenHub"
                     && MapBossFights.Current.InvitationOf(MapRunOf(player)?.ItemRow ?? 0)?.Id == "Void5"
                     && boss.Id == MapBossFights.WalkingSirus;
@@ -371,6 +374,9 @@ public static partial class Game
                         : AtlasBosses.IsDread(boss)
                             ? (AtlasBosses.IsDreadUber(boss) ? AtlasBosses.DreadBossUber : AtlasBosses.DreadBoss)
                             : boss.Id;
+                    // The Maven's loot pool and Uber check are keyed to the Nucleus; roll them when the final Maven
+                    // bar falls (the Nucleus is the stuck core at that point, not a separate kill).
+                    if (player.Layout.Id == "MavenBoss" && AtlasBosses.IsMaven(boss)) dropBossId = AtlasBosses.MavenBrain;
                     var data = DropDataProvider.Default.Current;
                     bool isUber = IsUberBossDrop(dropBossId, map, data, player.Layout.Id, areaLevel);
                     double bossFragIiq = (mapMods?.Get(Stat.MapIsUberMap) ?? 0) > 0 ? loot.AreaQuantityFactor : 1.0;

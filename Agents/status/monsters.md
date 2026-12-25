@@ -438,103 +438,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   the unsupported Livewire reward is removed. `boss_skill_review.py` captures one requested skill occurrence and links
   its Wiki/Bilibili reference; it observes normal AI and does not force a skill. Doom window/sphere count/dwell use
   Wiki/video estimates and are not live-verified. First Exarch live observation timed out without a `0x4070` action;
-  repeated player `0x0103` actions appeared in the log, so the skill check is inconclusive. The Maven has one controller
-  for both bosses (The Maven and the
-  Nucleus, the latter spawned with the arena because `WorldAreas.MavenBoss.Bosses_MonsterVarietiesKeys` lists it):
-  three Maven bars each followed by a Brain Blast and a Nucleus bar (100→66, 66→33, 33→0), then the final phase with
-  five rotating Brain Beams. Every skill plays an explicit client clip (the two contact profiles 1942/1943 give the
-  indexes). Per-skill 3.29.3c samples exist (basic, Cascade of Pain, Tri-Beam, Super Fire, Circle Slam, Memory Game,
-  Ion Cannon, Brain Beam, final beams), but a visible sample is not mechanics verification. Tri-Beam now uses GE 1872
-  MavenLaserBeamImpacts table damage (Fire 2270–3405 at Req 84, Fire 4827–7241 at Req 85), the GeometryAttack Id 590/948
-  14-cell landing radius and the level-2 BuffDefinition 1786 10 s Punishment; its two-group three-lane sweep remains an
-  explicitly labelled development approximation (MoveDaemon rows 78–83 path not decoded; see
-  [maven](../docs/re/maven.md) §8.2); the memory-game arena explosion, the ring/platform gate, the platform opening on
-  Brain Blast and the Uber variant are still unverified. Follow-up code aligns Memory Game sequence generation with
-  the disassembled client,
-  avoids free/duplicate co-op steps, targets projectile actions at the nearest watcher and carries Maven debug
-  invulnerability
-  through the common hit commit. The Brain Charge Beam resource link now names its HASH16 constructor; static code
-  shows its
-  action setup creates two SleepableBeamEffect objects, and the release/patched vtable slots 31/35 point at its
-  setup/update
-  methods; ordinary-action dispatch timing, effect lifetime and overlap with the server's RectangleBeam art are not
-  established. Gravity Wells now originate from decelerating-projectile end positions; ordinary final-phase wells are
-  retained,
-  Uber wells persist across bars, Uber shot counts and Tri-Beam Punishment follow the documented deltas, and Uber
-  memory's
-  faster charge uses an explicitly labelled development estimate. The Memory Game now uses the client's 1-based
-  AnimationUpdate indices: 1 `appear`, 2 pink `flash`, 3 red `flash_fail`, 5 green `flash_success` (previous 0-based
-  constants were off by one). Showing plays index 2 only; after a 1.5 s take-off, correct steps play index 5 and wrong
-  steps — including a wrong first step — play index 3. Answer clips are gated to the Solving phase; one persistent
-  `dmg_circle` ring is scaled smoothly every 100 ms through a Positioned 0x2bc update (scale equals damage radius),
-  each correct step retreats the ring by 8% arena progress, and the failure damage waits for `wideexplosion.ao`
-  `once` clip's 4.0 s boom event before landing. The Nucleus orbit now glides with 0.25 s `SlideToRoundedCell` +
-  `MoveTo` segments at 0.12 rad/s instead of 0.6 s `0x1d4` teleports. Build is clean; the
-  Nucleus hand-off now clears its spawn `EntranceGrace`, stale
-  `BaseCannotBeDamaged`, shield buff and `StageRunning`, so its own bar can take damage (including `/kill`, still gated
-  by its life phases), but live verification of these fixes is still pending.
-  The Ion Cannon ("Death made real.", 11724) now uses the
-  Nucleus' own `rectangle_beam2` art: the beam mesh spans 2600 units one way (full arena), and three parallel bands
-  (centre ±0.22 rad) radiate from the Nucleus through the target. The beams spawn 4.3 s into the 6 s cast so the AO's
-  1.7 s full-length fire burst and ScreenShake land exactly on the cast end, where the damage follows the reference
-  damage card (469–704 physical plus 7665–11497 of each element at 84, +7% and 20% penetration at 85, 5% at 84, always
-  ignite/shock/freeze, cannot be blocked/suppressed/evaded); the old implementation placed one unrotated
-  `rectangle_beam` at the beam's far end and dealt only cold+lightning. Live verification is pending.
-  The Maven→Nucleus transition has no added lead-in (`BlastLeadSeconds = 0`): on the tick the Maven's bar empties
-  the Nucleus teleports to the arena centre (and is re-blinked before the channel if it is not there), the outer
-  ring halts at the nearest half turn (`RingFrozen`, ruleset 112 speed 0) and resumes from that angle after the
-  blast, the two outer safe platforms open (`SetOuterPlatforms`) and switch the ring forcefield from corrupt to
-  uncorrupt (`SetForcefieldVisual`), whose effect-pack swap washes the whole platform block in gold until the
-  Maven returns; the blue dome ends 0.15 s after the blast so its impact particles do not linger into the Nucleus
-  scene. After the blast the Nucleus holds its rotation for 2.5 s (`NucleusAttackAt`) and resets its timers so the
-  players stepping off the platforms are not frozen by an immediate Ion Cannon or frost volley. The
-  Nucleus now stays fixed at the arena centre firing two thin beams (`rotating_fbb/orb_beams.ao`, rotated through a
-  Positioned 0x2bc mask 0x08 update) on one straight line, counter-clockwise at `OrbitAngularSpeed` (0.12 rad/s),
-  with the reference card: 30 hits/s, 13-19 physical plus 207-310 of each element per hit, 5% elemental penetration
-  (85: +7%, 20%), no ailments, cannot be blocked/suppressed/evaded, each hit applying Maven's Punishment (10 s);
-  the old blue `rectangle_beam` visuals and 0.25 s 93-140 hit loop are gone. Live verification is pending.
-  The Brain Blast (11726) now uses the reference damage card — level 84: 72,371-108,098 lightning plus the same
-  cold range, 5% elemental penetration (85: about +7% and 20%), 100% shock + freeze, cannot be blocked, suppressed or
-  evaded — as a single hit on everyone not on the two outer platforms (previously 3,450-5,176 physical converted to
-  three elements, three times). Its blue dome is `brain/center_explosion/arena_explosion.ao` (`animate`, clip 1)
-  spawned and explicitly played when the 4 s channel starts, so the shockwave reaches the arena rim and the
-  ~3.97-4.0 s impact lands with `ResolveBrainBlast`; the old resolve-time 2.6 s `wideexplosion.ao` is gone. Live
-  verification is pending.
-  The arena rings now spin counter-clockwise at π/16 rad/s (`RingAngularSpeed`, state-1 ruleset 112 snapshots every
-  0.5 s; the old packets sent coordinates as floats and `maven_boss_start_rings` only accelerated them clockwise),
-  `OrbitAngularSpeed` is raised to π/16 so the Nucleus orbit and its two thin beams match the ring, and the two outer
-  safe platforms are opened for each Brain Blast through the rings' `TriggerableBlockage`
-  (`MavenArena.SetOuterPlatforms`;
-  `MavenPlatform_01.ao`'s hull leaves the east/west wedges open, `_02` closes the full ring) instead of the ruleset
-  events; `OnPlatform` mirrors those wedges. The Memory Game's pink circle keeps the 18,846/s tri-element DoT (no
-  penetration) and each wrong step now multiplies the expansion speed by 2.5 with no cap (stacking,
-  `MemoryWrongSpeedup`) so green/red farming is no longer viable. Live verification is pending. The Volatile Orb chain follows the video: the
-  Nucleus fires a 16-projectile piercing cold volley (11729, `always_pierce`, `epic_barrage_01`) every 35 s; a
-  projectile that reaches the arena edge leaves an orb on one of two counter-rotating tracks (outer r 84
-  clockwise, inner r 58 counter-clockwise, both at pi/16 rad/s; exact cells via `MonsterPlacement.Established`
-  so the outer track is not snapped onto the floor edge; `scripted: true`, `Aggro = false` so the orb runs no
-  AI). A player within 6 cells stops the orb (outer track 12, `OrbOuterContactRadius`); it explodes 1 s later
-  for cold 2600-3900 dev damage with 5%/20% penetration at 84/85 and chill, in a 7-cell radius. The orb also
-  gets an explicit `0x1b2` idle clip (index 4, `OrbIdleClip`) on spawn and on bind because the AO starts on
-  its `projectile` default. Orbs do not chase on their own; when a frost volley has fully landed the Maven casts
-  Collapse Volatiles ("Mine!") and wakes every non-detonating orb (enraged clip) to chase for 5 s, fast to slow,
-  exploding for lightning (7908-11863 at 84; +7% and 20% penetration at 85) in the same 7-cell radius; the
-  5 s chase ends in a self-destruct at the orb's current cell (no return to track), contact delay 0.5 s, the
-  purple clip re-sent after every slide.
-  `Collapse Volatiles` (11761) is now only a debug entry; orb state persists with the encounter and `ClearOrbs`
-  covers every cleanup path. Live verification is pending.
-  Skill pass 2 (in game): the Large Projectile Barrage (11728, Maven body only, 20 s) fires five 375-speed
-  lightning balls 0.6 s apart, each re-aimed, bursting on player/terrain/range into a 10.5-cell lightning AoE
-  (84: 3954-11863, 85: +7%, 5%/20% penetration, always shocks); the final phase's five counter-clockwise beams
-  (pi/16 rad/s) carry one gap per beam sliding at 8 cells/s with staggered phases and hit 30 times/s for 13-19
-  physical plus 207-310 of each element (5%/20% penetration, no ailments, Maven's Punishment) and stay on during
-  the Memory Game; the Nucleus break phase only summons (a 29-cell Gravity Well under the centre, thin beams
-  only) and the collapsed core stays at the centre in the final phase while the Maven fights on the outer ring;
-  Circle Slam (7 s cooldown) uses one `aoe.ao` cage and explodes once for the reference card; the Brain Blast
-  channel lives in `Ticks` with a 1.5 s Nucleus glide; the Tri-Beam Claws hang each lash from its own fixed high
-  pivot collinear through the Maven across the cast aim axis and sweep 180 cells (the arena diameter) in 3.75 s.
-  Live verification is pending.
-  `Config/maven-debug.json` drives the per-skill test harness (`scripts/dev/maven_iterate.ps1`).
+  repeated player `0x0103` actions appeared in the log, so the skill check is inconclusive.
+  The Maven and its Nucleus run under one controller (`MavenFight.cs`): three Maven bars each followed by a Brain
+  Blast and a Nucleus bar, then a final bar with five rotating beams. Every skill, damage card, timing, open item and
+  dev control is recorded in [maven](../docs/re/maven.md) §8.1; debug requests need the `Game_MAVEN_DEBUG` opt-in and
+  the Voidstone, achievements and the Nucleus loot pool are credited on the final Maven bar.
   Existing suites pass
   (50/570/47). Infinite Hunger has its drown swamp; Black Star its astral polarity; Eater its energising orbs; Exarch
   its ball phase; and Incarnations of Neglect, Fear, and Dread their dedicated multi-phase controllers. Each uses

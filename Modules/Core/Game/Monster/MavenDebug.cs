@@ -1,8 +1,11 @@
 using System.Text.Json;
 
 /// <summary>
-/// Maven-only test controls. Config/maven-debug.json is read hot (250 ms throttle) so a single skill can be issued,
-/// pinned or phase-driven without restarting Gateway. This is developer scaffolding, not encounter policy; defaults are inert.
+/// Maven-only test controls (developer scaffolding, not encounter policy). The file is read hot (250 ms throttle)
+/// only when the process was explicitly opted in with the <c>Game_MAVEN_DEBUG</c> environment variable; without it
+/// every control is inert and nothing on disk is read. The parser is bounded and strict: a malformed or duplicate-key
+/// document resets to the inert defaults instead of retaining the previous controls. Requests are acknowledged only
+/// after the encounter accepted and executed them.
 /// </summary>
 static class MavenDebug
 {
@@ -52,14 +55,20 @@ static class MavenDebug
     static string? consumedId;
     static string? warned;
 
+    const long MaxFileBytes = 32 * 1024;
+    const int MaxTextLength = 128;
+
+    /// <summary>Explicit opt-in: without Game_MAVEN_DEBUG no debug file is read and all controls stay inert.</summary>
+    internal static bool Enabled => Environment.GetEnvironmentVariable("Game_MAVEN_DEBUG") is { Length: > 0 };
     static string ConfigPath => Environment.GetEnvironmentVariable("Game_MAVEN_DEBUG") is { Length: > 0 } path
         ? Path.GetFullPath(path)
-        : Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "Config", "maven-debug.json"));
+        : string.Empty;
 
     static string AckPath(string path) => Path.Combine(Path.GetDirectoryName(path) ?? ".", "maven-debug-ack.json");
 
     internal static Controls Read()
     {
+        if (!Enabled) return new();
         string path = ConfigPath;
         lock (Gate)
         {
@@ -81,10 +90,23 @@ static class MavenDebug
                 }
                 DateTime stamp = File.GetLastWriteTimeUtc(path);
                 if (seen && path == loadedPath && stamp == lastWriteUtc) return current;
-                var parsed = JsonSerializer.Deserialize<Controls>(File.ReadAllText(path), new JsonSerializerOptions
+                if (new FileInfo(path).Length > MaxFileBytes)
+                    throw new JsonException($"file larger than {MaxFileBytes} bytes");
+                string text = File.ReadAllText(path);
+                using (var doc = JsonDocument.Parse(text))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("root must be an object");
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var property in doc.RootElement.EnumerateObject())
+                        if (!seen.Add(property.Name)) throw new JsonException($"duplicate key {property.Name}");
+                }
+                var parsed = JsonSerializer.Deserialize<Controls>(text, new JsonSerializerOptions
                 {
                     PropertyNameCaseInsensitive = true,
                 }) ?? new();
+                if (TooLong(parsed.Request?.Id) || TooLong(parsed.Request?.Actor) || TooLong(parsed.Request?.Skill)
+                    || TooLong(parsed.PinnedSkill) || TooLong(parsed.ForcePhase))
+                    throw new JsonException("string field too long");
                 parsed = parsed with
                 {
                     ForceMavenBar = parsed.ForceMavenBar is >= 1 and <= 4 ? parsed.ForceMavenBar : null,
@@ -107,11 +129,16 @@ static class MavenDebug
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
             {
+                // A malformed replacement disables the controls instead of keeping the previous (stale) ones active.
+                current = new();
+                seen = true;
+                loadedPath = path;
+                lastWriteUtc = DateTime.MinValue;
                 string message = $"{path}: {ex.Message}";
                 if (message != warned)
                 {
                     warned = message;
-                    Console.WriteLine($"[MavenDebug] ignored invalid file: {message}");
+                    Console.WriteLine($"[MavenDebug] invalid file, controls reset to inert: {message}");
                 }
                 return current;
             }
@@ -132,7 +159,8 @@ static class MavenDebug
         return Normalize(value);
     }
 
-    /// <summary>Consume a request once per id and acknowledge it before execution; actor is maven or brain.</summary>
+    /// <summary>Takes the pending request once per id for the actor (maven or brain); the caller acknowledges it
+    /// after executing it, so an unacknowledged request stays pending until a target can admit it.</summary>
     internal static SkillRequest? Consume(string actor)
     {
         var request = Read().Request;
@@ -141,10 +169,18 @@ static class MavenDebug
         {
             if (request.Id == consumedId) return null;
             consumedId = request.Id;
-            Acknowledge(request.Id);
         }
         return request;
     }
+
+    internal static void Acknowledge(SkillRequest request)
+    {
+        try { AtomicJson(AckPath(ConfigPath), new Ack { Id = request.Id }); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        { Console.WriteLine($"[MavenDebug] could not acknowledge request {request.Id}: {ex.Message}"); }
+    }
+
+    static bool TooLong(string? text) => text is { Length: > MaxTextLength };
 
     static string? ReadAckId(string path)
     {
@@ -155,13 +191,6 @@ static class MavenDebug
             return JsonSerializer.Deserialize<Ack>(File.ReadAllText(ackPath), Options)?.Id;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException) { return null; }
-    }
-
-    static void Acknowledge(string id)
-    {
-        try { AtomicJson(AckPath(ConfigPath), new Ack { Id = id }); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        { Console.WriteLine($"[MavenDebug] could not acknowledge request {id}: {ex.Message}"); }
     }
 
     static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, WriteIndented = true };

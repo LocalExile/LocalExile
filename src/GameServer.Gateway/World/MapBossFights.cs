@@ -462,7 +462,11 @@ public sealed class MapBossFights
 
     static Stone StoneOf(int slot, string itemId, string flag) => slot switch
     {
-        0 => new(slot, itemId, flag, ["Metadata/Monsters/MavenBoss/MavenBrainBoss"]),
+        // The Ceremonial Voidstone is earned by finishing the final Maven bar, not by the Nucleus' earlier
+        // collapse/death (the fight's loot pool is keyed to the Nucleus; credit follows the Maven body).
+        0 => new(slot, itemId, flag,
+            ["Metadata/Monsters/MavenBoss/TheMaven", "Metadata/Monsters/MavenBoss/TheMavenEnraged_",
+                "Metadata/Monsters/MavenBoss/TheMavenEnragedGauntlet"]),
         1 => new(slot, itemId, flag, ["Metadata/Monsters/AtlasBosses/TheShaperBossUberElder"],
             ["Metadata/Monsters/AtlasBosses/TheShaperBoss", "Metadata/Monsters/AtlasBosses/TheElder/TheElder"]),
         2 => new(slot, itemId, flag, [],

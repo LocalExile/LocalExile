@@ -307,6 +307,7 @@ static class AtlasBosses
     internal const ushort MavenStasisBuffRow = 1696; // maven_boss_stasis
     internal const ushort MavenMemoryGameDegenRow = 1784; // maven_memory_game_degen
     internal const ushort MavenPunishmentRow = 1785; // maven_rotating_beam_debuff ("Maven's Punishment")
+    internal const ushort MavenCutterBeamRow = 1786;   // maven_cutter_beam_debuff (Tri-Beam level-2 / Uber impact)
     internal const ushort BlackStarSunlightRow = 1989; // blackstar_sunlight ("Annihilating Light")
     internal const ushort BlackStarMoonlightRow = 1990; // blackstar_moonlight ("Crushing Darkness")
     internal const ushort HungerDrowningRow = 2028; // infinite_hunger_drowning_debuff ("Drowning")
@@ -1121,7 +1122,7 @@ static class AtlasBosses
         state.InescapableDoomStacks = 0;
         if (player.Closed) return;
         foreach (ushort row in new[] { ZanaBubbleBuffRow, HungerDrowningRow, BlackStarSunlightRow, BlackStarMoonlightRow,
-            MavenPunishmentRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
+            MavenPunishmentRow, MavenCutterBeamRow, MavenMemoryGameDegenRow, ExarchSearingRuneRow, ExarchCauterisedRow, EaterDrowningRow,
             EaterLivewireRow, EaterLaserRow, DreadTraumaRow, NeglectBeamDebuffRow, FearBeamDebuffRow, FearOrbFireRow })
             player.Area.Buffs.ClearRow(player.Id, row);
     }
