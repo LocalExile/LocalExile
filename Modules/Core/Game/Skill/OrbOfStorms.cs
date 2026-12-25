@@ -64,6 +64,7 @@ public static partial class Game
             public readonly Func<bool> Current = current;
             public readonly Action<(int X, int Y), int, uint[], Action<uint>> Hit = hit;
             public readonly Func<uint, bool>? HitHydrosphere = hitHydrosphere;
+            public bool SuppressCasterVisual { get; init; }
         }
 
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
@@ -73,6 +74,7 @@ public static partial class Game
         // Gameplay can finish before the output queue admits the removal. Keep ownership
         // until then so disconnect and transfer can still retire the original area's copies.
         readonly HashSet<uint> stormOrbObjects = [];
+        readonly Dictionary<uint, Player[]> suppressedStormOrbViewers = [];
 
         sealed class HostileStormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, double radius, MonsterAttack hit,
             int chargeCount, double chargedDamageScale, bool diesWithCaster)
@@ -288,7 +290,13 @@ public static partial class Game
 
         public void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
             (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
-            SpawnedMonster? companion, Func<uint, bool>? hitHydrosphere)
+            SpawnedMonster? companion, Func<uint, bool>? hitHydrosphere) =>
+            ReleaseStormOrb(caster, effect, skill, own, at, current, hit, companion, hitHydrosphere,
+                suppressCasterVisual: false);
+
+        internal void ReleaseStormOrb(uint caster, int effect, ushort skill, IReadOnlyDictionary<uint, int> own,
+            (int X, int Y) at, Func<bool> current, Action<(int X, int Y), int, uint[], Action<uint>> hit,
+            SpawnedMonster? companion, Func<uint, bool>? hitHydrosphere, bool suppressCasterVisual)
         {
             int Own(uint key) => own.GetValueOrDefault(key);
             int budget = Own(Stat.OrbOfStormsMaximumNumberOfHits);
@@ -311,9 +319,12 @@ public static partial class Game
             uint id = Player.TakeObjectId();
             uint areaId = Player.TakeObjectId();
             var orb = new StormOrb(caster, id, areaId, at, radius, splitRadius, splits, chains, chainRadius, budget, channelInterval,
-                squalls, current, hit, hitHydrosphere);
+                squalls, current, hit, hitHydrosphere)
+            {
+                SuppressCasterVisual = suppressCasterVisual,
+            };
             stormOrbs[caster] = orb;
-            ShowStormOrbObjects(id, areaId, at, radius);
+            ShowStormOrbObjects(id, areaId, at, radius, suppressCasterVisual);
 
             bool Alive() => Active && Player.PlayerLife > 0 && current()
                 && stormOrbs.GetValueOrDefault(caster) == orb;
@@ -347,18 +358,60 @@ public static partial class Game
             if (Alive()) SchedulePulse();
         }
 
-        void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius)
+        void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius, bool suppressCasterVisual = false)
         {
-            stormOrbArea = Player.Area;
-            Show(id, StormOrbArt, 1);
-            Show(area, StormOrbArea, Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
-                ? (float)(radius * (250d / 23) / nativeRadius) : 1);
+            var castArea = Player.Area;
+            stormOrbArea = castArea;
+            float areaScale = Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
+                ? (float)(radius * (250d / 23) / nativeRadius) : 1;
+            if (!suppressCasterVisual)
+            {
+                Show(id, StormOrbArt, 1);
+                Show(area, StormOrbArea, areaScale);
+                return;
+            }
+            // Self-cast Orb of Storms creates its own native StormCloud orb/ring on the caster's client.
+            // Send the server-side effect objects only to other live viewers in the same area so the caster
+            // does not see two overlapping orbs/rings.
+            if (Player.Instance is not { } instance) return;
+            List<Player>? peers = null;
+            foreach (var peer in AreaPlayersIn(instance, castArea))
+            {
+                if (ReferenceEquals(peer, Player) || peer.Closed || peer.LeavingArea) continue;
+                (peers ??= []).Add(peer);
+            }
+            if (peers is null) return;
+            var viewerArray = peers.ToArray();
+            ShowForViewers(id, StormOrbArt, 1, viewerArray, castArea);
+            ShowForViewers(area, StormOrbArea, areaScale, viewerArray, castArea);
 
             void Show(uint objectId, string art, float scale)
             {
                 TrackStormOrbObject(objectId);
                 Create(objectId, () => InstanceEntities.CreateObject(objectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                     new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob()), wake: true);
+            }
+
+            void ShowForViewers(uint objectId, string art, float scale, Player[] viewers, GameArea targetArea)
+            {
+                lock (stormOrbObjects) suppressedStormOrbViewers[objectId] = viewers;
+                byte[] packet = InstanceEntities.CreateObject(objectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob());
+                foreach (var viewer in viewers)
+                {
+                    var captured = viewer;
+                    Enqueue(async () =>
+                    {
+                        if (captured.Closed || captured.LeavingArea || !ReferenceEquals(captured.Area, targetArea)) return;
+                        var previousView = Program.ViewOf.Value;
+                        Program.ViewOf.Value = captured;
+                        try
+                        {
+                            await SendWorldCreate(captured, objectId, () => packet.ToArray(), wake: true, awaitBirth: false);
+                        }
+                        finally { Program.ViewOf.Value = previousView; }
+                    });
+                }
             }
         }
 
@@ -391,7 +444,7 @@ public static partial class Game
             if (ServerTrace.Projectiles)
                 Console.WriteLine($"[storm-orb] actor={orb.Id:x} caster={orb.Caster:x} strike={orb.Remaining} "
                     + $"centre={orb.At.X},{orb.At.Y} primary={primary.Id:x} splits={split.Length} at={now:F3}");
-            ShowStormOrbBeam(orb.At, orb.Id, primary.At, primary.Id);
+            ShowStormOrbBeam(orb.At, orb.SuppressCasterVisual ? 0u : orb.Id, primary.At, primary.Id);
             foreach (var secondary in split)
                 ShowStormOrbBeam(primary.At, primary.Id, secondary.At, secondary.Id);
             int reach = orb.Radius + orb.SplitRadius;
@@ -500,30 +553,95 @@ public static partial class Game
             Player.TrackProjectileObject(id);
         }
 
-        void RemoveStormOrbObject(uint id) => Enqueue(async () =>
+        void RemoveStormOrbObject(uint id)
         {
-            if (stormOrbArea is not { } area) return;
-            await SendWorldRecordsNow(id, () => [InstanceProtocol.RemoveObject(id)], null,
-                create: false, remove: true, wake: false);
-            // A cancelled admission leaves the create in the area's replay.
-            if (area.Objects.Has(id)) return;
+            Player[]? viewers;
             lock (stormOrbObjects)
-                if (!stormOrbObjects.Remove(id)) return;
-            Player.UntrackProjectileObject(id);
-        });
+            {
+                if (suppressedStormOrbViewers.Remove(id, out viewers))
+                {
+                    if (viewers.Length == 0) return;
+                }
+            }
+            if (viewers is not null)
+            {
+                if (stormOrbArea is not { } area) return;
+                foreach (var viewer in viewers)
+                {
+                    var captured = viewer;
+                    var capturedArea = area;
+                    Enqueue(async () =>
+                    {
+                        if (captured.Closed || captured.LeavingArea || !ReferenceEquals(captured.Area, capturedArea)) return;
+                        var previousView = Program.ViewOf.Value;
+                        Program.ViewOf.Value = captured;
+                        try
+                        {
+                            await SendWorldRecords(captured, id, () =>
+                                captured.Closed || captured.LeavingArea || !ReferenceEquals(captured.Area, capturedArea)
+                                    ? null : [InstanceProtocol.RemoveObject(id)]);
+                        }
+                        finally { Program.ViewOf.Value = previousView; }
+                    });
+                }
+                return;
+            }
+            Enqueue(async () =>
+            {
+                if (stormOrbArea is not { } area) return;
+                await SendWorldRecordsNow(id, () => [InstanceProtocol.RemoveObject(id)], null,
+                    create: false, remove: true, wake: false);
+                // A cancelled admission leaves the create in the area's replay.
+                if (area.Objects.Has(id)) return;
+                lock (stormOrbObjects)
+                    if (!stormOrbObjects.Remove(id)) return;
+                Player.UntrackProjectileObject(id);
+            });
+        }
 
         void ClearStormOrbs()
         {
             hostileStormOrbs.Clear();
             stormOrbs.Clear();
             uint[] objects;
+            KeyValuePair<uint, Player[]>[] suppressed;
+            var area = stormOrbArea;
             lock (stormOrbObjects)
             {
                 objects = [.. stormOrbObjects];
                 stormOrbObjects.Clear();
+                suppressed = suppressedStormOrbViewers.Count == 0 ? [] : [.. suppressedStormOrbViewers];
+                suppressedStormOrbViewers.Clear();
+            }
+            if (area is not null && suppressed.Length > 0)
+            {
+                foreach (var (objectId, viewers) in suppressed)
+                    foreach (var viewer in viewers)
+                    {
+                        if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, area)) continue;
+                        var captured = viewer;
+                        uint capturedId = objectId;
+                        _ = Task.Run(async () =>
+                        {
+                            try
+                            {
+                                var previousView = Program.ViewOf.Value;
+                                Program.ViewOf.Value = captured;
+                                try
+                                {
+                                    if (captured.Closed || captured.LeavingArea || !ReferenceEquals(captured.Area, area)) return;
+                                    await SendWorldRecords(captured, capturedId, () =>
+                                        captured.Closed || captured.LeavingArea || !ReferenceEquals(captured.Area, area)
+                                            ? null : [InstanceProtocol.RemoveObject(capturedId)]);
+                                }
+                                finally { Program.ViewOf.Value = previousView; }
+                            }
+                            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+                        });
+                    }
             }
             foreach (uint id in objects) RetireSkillEffectObject(id);
-            if ((Player.LeavingArea || Player.Closed) && stormOrbArea is { } area)
+            if ((Player.LeavingArea || Player.Closed) && area is not null)
                 RetirePlacedObjects(Player, area, objects.Where(area.Objects.Has).ToArray());
             stormOrbArea = null;
         }
