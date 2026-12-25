@@ -220,11 +220,14 @@ public static partial class Game
                 lock (MoveGate)
                 {
                     Ended = true;
-                    return Created;
+                    return Created || CreateCommitted;
                 }
             }
         }
         readonly Dictionary<long, Visual> visuals = [];
+        // Flight, effect and child objects whose removal has not gone out, by object id. A finished flight leaves
+        // visuals while its removal is still queued, and an effect is never in it.
+        readonly System.Collections.Concurrent.ConcurrentDictionary<uint, Visual> unremoved = new();
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
         readonly Dictionary<long, (int X, int Y)> breakSegmentOrigin = [];
         // Sleeping bodies can return with the same key. Detached bodies with no other owner can be collected.
@@ -617,14 +620,14 @@ public static partial class Game
             }
             // Clear publishes teardown events that remove the visuals. Once invalid, their queued
             // removals cannot run, so pass live objects to the replacement generation first.
-            foreach (var visual in visuals.Values)
+            foreach (var visual in unremoved.Values)
             {
-                // invalid is already set: a create not committed here sees it under MoveGate and builds nothing.
-                bool made;
-                lock (visual.MoveGate) made = visual.Created || visual.CreateCommitted;
-                if (made) RetireSkillEffectObject(visual.Id);
+                // invalid is already set and End marks the visual under MoveGate: a create not committed by then
+                // builds nothing.
+                if (visual.End()) RetireSkillEffectObject(visual.Id);
                 else Player.UntrackProjectileObject(visual.Id);
             }
+            unremoved.Clear();
             Runtime.Clear();
             foreach (var cached in actorOf.Values) cached.Motion.Detach();
             actorOf.Clear();
@@ -1021,6 +1024,7 @@ public static partial class Game
                     await SendWorldRecordsEndingInRemoval(Player, id, Project, log);
                 else
                     await SendWorldRecords(Player, id, Project, log);
+                if (completed && remove) unremoved.TryRemove(id, out _);
                 if (completed || Player.Connection.WorldOutput.Closed) return;
                 await AreaDelay(Player, 0.016);
             }
@@ -2528,7 +2532,7 @@ public static partial class Game
                         ? ProjectileHeight.Terrain
                         : FlightHeightAt(Height(x, y), presentation);
                 var visual = new Visual(id, height) { SpawnedAt = value.Position };
-                visuals[p.Id] = visual; Player.TrackProjectileObject(id);
+                visuals[p.Id] = unremoved[id] = visual; Player.TrackProjectileObject(id);
                 if (p.Profile.Lobbed) BeginArc(p, visual);
                 CreateFlight(id, () =>
                 {
@@ -2721,7 +2725,7 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile area object={id} position=({x}, {y})"
                     + $" radius={radius:0.###} art={ao} scale={scale:0.###}");
             var effectArea = Player.Area;
-            var visual = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default);
             Player.TrackProjectileObject(id);
             Create(id, () =>
             {
@@ -2776,12 +2780,11 @@ public static partial class Game
             // keeps the parent bone's rotation: the arrow then follows aux_projectile_attach instead of lying flat.
             var childEffect = new EffectObject(x, y, child.Ao)
                 { Parent = attachParent != 0 ? attachParent : id, Bone = child.Bone, AttachKind = 0, AttachFlags = 3 };
-            var childVisual = new Visual(childId, default);
+            var childVisual = unremoved[childId] = new Visual(childId, default);
             Player.TrackProjectileObject(childId);
             Create(childId, () =>
             {
-                if (childVisual.Ended) return null;
-                childVisual.Created = true;
+                if (!childVisual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(childId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), childEffect.Blob());
             });
             World(childId, () => childVisual.Created ? InstanceProtocol.EnterWakeZone(childId) : null);
