@@ -40,9 +40,13 @@ public static partial class Game
         if (monster.Kit.Count > 0)
         {
             var usable = MonsterFlight.IsMeleeReachable(target) ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
-            monster.Attack = MonsterAbilitySelection.Select(
+            if (MonsterAbilitySelection.Select(
                 new(player, id, monster, AllyOrderReadyAt(player, now), Dist(monster.Walk.Position(now), at),
-                    Usable: usable, CachedAreaLists: true));
+                    Usable: usable, CachedAreaLists: true)) is { } next)
+            {
+                if (monster.Attack?.SkillId != next.SkillId) monster.ClientChase = null;
+                monster.Attack = next;
+            }
         }
         return true;
     }

@@ -308,19 +308,20 @@ public static partial class Game
         bool taunted = false;
         double distance = bestOtherDistance;
         AllyTarget? target = null;
-        if (current != null && CompanionAliveInArea(player, current) && EnemyCanReachAlly(enemy, current.Monster)
+        if (current != null && CompanionAliveInArea(player, current)
             && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
         {
             double d = Dist(here, current.Monster.Walk.Position(now));
             bool forced = IsTauntedByPlayerCompanion(player, enemy, now);
-            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance))
+            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance)
+                && EnemyCanReachAlly(player, id, enemy, current.Monster, d))
             {
                 taunted = forced;
                 distance = d;
                 target = new(current.EntityId, current.Monster, current, null);
             }
         }
-        if (!taunted && !otherTaunted && ClosestObservedAlly(player, enemy, here, now, ref distance) is { } observed)
+        if (!taunted && !otherTaunted && ClosestObservedAlly(player, id, enemy, here, now, ref distance) is { } observed)
             target = observed;
         if (target is not { } comp) return false;
         if (!TryChooseAllyAttackLocked(player, id, enemy, comp.Monster, distance, now, lowLifeSuicide: false, out attack))

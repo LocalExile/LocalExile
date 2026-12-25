@@ -22,16 +22,33 @@ public static partial class Game
     static bool AllyNonMeleeAttackExecutable(MonsterAttack attack) =>
         AllyAttackExecutable(attack) && (!MonsterAttackIsMelee(attack) || attack.AreaRadius > 0);
 
-    static bool EnemyCanReachAlly(SpawnedMonster enemy, SpawnedMonster target, bool lowLifeSuicide = false)
+    static bool HasLiveClientSwing(Player player, SpawnedMonster enemy) =>
+        enemy.ClientSwingAt is not null
+        && player.Connection.LockstepClient
+        && enemy.ClientSwingAction == enemy.ActionGeneration
+        && enemy.SwingGeneration is null
+        && enemy.Aggro;
+
+    static bool EnemyCanReachAlly(Player player, uint id, SpawnedMonster enemy, SpawnedMonster target,
+        double distance, bool lowLifeSuicide = false)
     {
         if (MonsterFlight.IsMeleeReachable(target)) return true;
-        if (enemy.Attack is { } current && MonsterAttackCanReach(target, current)) return true;
-        if (lowLifeSuicide || enemy.Kit.Count == 0 || enemy.ClientSwingAt is not null) return false;
+        if (lowLifeSuicide)
+            return enemy.Attack is { } blast && MonsterAttackCanReach(target, blast);
+        if (enemy.Kit.Count == 0
+            || (enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
+            || HasLiveClientSwing(player, enemy))
+            return enemy.Attack is { } current && AllyNonMeleeAttackExecutable(current);
+        if (StagedAttack.HeldGeneral(enemy)) return false;
         for (int i = 0; i < enemy.Kit.Count; i++)
         {
             var entry = enemy.Kit[i];
-            if (!entry.ContinuationOnly && entry.TriggerThreshold == 0 && AllyNonMeleeAttackExecutable(entry.Attack))
-                return true;
+            if (entry.ContinuationOnly || entry.TriggerThreshold > 0) continue;
+            if (!AllyNonMeleeAttackExecutable(entry.Attack)) continue;
+            if (MonsterCandidateCues.IsPayloadOnly(enemy.Variety, entry.Effect)) continue;
+            if (!MonsterAbilityPolicies.Allows(enemy, entry.Effect)) continue;
+            if (entry.MinRange > 0 && distance < entry.MinRange) continue;
+            return true;
         }
         return false;
     }
@@ -45,9 +62,7 @@ public static partial class Game
         double distance, double now, bool lowLifeSuicide, out MonsterAttack attack)
     {
         attack = enemy.Attack!;
-        if (enemy.ClientSwingAt is not null
-            && (!player.Connection.LockstepClient || enemy.ClientSwingAction != enemy.ActionGeneration
-                || enemy.SwingGeneration is not null || !enemy.Aggro))
+        if (enemy.ClientSwingAt is not null && !HasLiveClientSwing(player, enemy))
             enemy.ClientSwingAt = null;
         if (enemy.Kit.Count > 0 && !lowLifeSuicide
             && !(enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
@@ -185,12 +200,11 @@ public static partial class Game
             if (source.Count == 0) return;
             foreach (var g in source.Values)
             {
-                if (g.Monster.Dead || g.Monster.Life == 0
-                    || !EnemyCanReachAlly(enemy, g.Monster, lowLifeSuicide)) continue;
+                if (g.Monster.Dead || g.Monster.Life == 0) continue;
                 if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
                     && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
                 double dist = Dist(here, g.Monster.Walk.Position(now));
-                if (dist > aggroRange) continue;
+                if (dist > aggroRange || !EnemyCanReachAlly(player, id, enemy, g.Monster, dist, lowLifeSuicide)) continue;
                 bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
                 if (dist >= ownerDistance && !taunted) continue;
                 // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
