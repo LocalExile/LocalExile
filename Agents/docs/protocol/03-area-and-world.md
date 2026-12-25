@@ -366,6 +366,13 @@ level's `active_skill_area_of_effect_radius` and `total_skill_area_of_effect_rad
 `skill_behaviour_variation` (`GrantedEffects.SkillID`, e.g. ChestExplode's 30), or the client draws the wrong effect or
 none. The daemon's action is held open for the skill's own cast time (GrantedEffects `CastTime`: Ice Nova 800 ms,
 storms 900 ms, Explode 1000 ms) and ended together with the effect: ending it at once made every spell appear the
-moment the box opened (live 2026-11-23). Not solved (issue "Strongbox daemon spells"): Firestorm's and Lightning
+moment the box opened (live 2026-11-23). The Vaalsmithed Thrown Weapon is the exception: its weapons leave half way
+through the cast, at the action's contact, and the action ends when the cast time is up, while they are still
+flying. Not solved (issue "Strongbox daemon spells"): Firestorm's and Lightning
 Storm's falling projectiles (the client draws only the first) and Putrifying's corpse detonation (one delayed cast,
 21 cells).
+
+The client draws the Vaalsmithed Thrown Weapon's spectral weapons and the Vaalsmithed Firestorm's meteors itself
+from the daemon's action. For the weapons, the action's skill record carries one spiral's projectile count, and the
+client mirrors the spiral.
+One hit window on each target for all weapons of a cast is our reading of the skill's override stat.

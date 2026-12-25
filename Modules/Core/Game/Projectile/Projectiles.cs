@@ -1664,7 +1664,10 @@ public static partial class Game
             {
                 var primary = hostile.LightningArrowTargets > 0 && contact.Stage == "direct"
                     ? Actor(contact.Target, contact.At)?.Position(contact.At) : null;
-                var hostileResult = HostileHit(this, contact, hostile);
+                if (hostile.Window?.Closed(contact.Target.Id, contact.At) == true) return ProjectileHitResult.Miss;
+                var hostileResult = HostileHit(this, contact, hostile, out bool rolled);
+                // A dodged or avoided contact uses the window too: the next weapon over the target rolls no sooner.
+                if (rolled) hostile.Window?.Take(contact.Target.Id, contact.At);
                 if (hostileResult == ProjectileHitResult.Hit && primary is { } primaryPosition)
                     QueueMercenaryLightningArrow(this, contact, hostile, primaryPosition);
                 return hostileResult;

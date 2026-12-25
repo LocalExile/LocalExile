@@ -199,8 +199,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
-  The Vaalsmithed Firestorm, Caustic Arrow and Flameblast daemons and the Of the Vaal suffix's Blade Vortex daemon act
-  (`StrongboxDaemonSpells.cs`); the other Vaalsmithed daemons remain open (roadmap, "Vaal Vessels").
+  The Of the Vaal and most Vaalsmithed daemons act (`StrongboxDaemonSpells.cs`).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -520,6 +519,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
+- Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
   created open.

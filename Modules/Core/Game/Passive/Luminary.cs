@@ -659,8 +659,16 @@ public static partial class Game
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
-        bool projectileContact = false, ushort sequence = MonsterActionSequence)
+        bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
+        CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
+            sequence, out _);
+
+    // hitRolled: the companion passed every refusal that comes before its avoidance and hit rolls.
+    static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
+        SpawnedMonster source, MonsterAttack attack, double now, bool area, bool actorSource, bool projectileContact,
+        ushort sequence, out bool hitRolled)
     {
+        hitRolled = false;
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
             || !projectileContact && !MonsterAttackCanReach(comp.Monster, attack)
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
@@ -669,6 +677,7 @@ public static partial class Game
             return false;
         var m = comp.Monster;
         if (MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
+        hitRolled = true;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;

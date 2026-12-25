@@ -6303,8 +6303,16 @@ public static partial class Game
 
     // A caller that tested a circle, cone or beam already knows this even when the skill has no radius.
     public static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
-        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit)
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit) =>
+        CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange, sequence, areaHit, out _);
+
+    // hitRolled: the hit was decided, by the player's avoidance, by attacks_never_hit_you (no roll) or by the hit's own
+    // rolls; false for a hit refused before that (a retired producer, a friendly cast's shield, a chain hook, out of
+    // range, immunity to what is this far away).
+    static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
+        double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit, out bool hitRolled)
     {
+        hitRolled = false;
         // A retired producer is refused before recording an accepted hit or touching any current resource state.
         if (!CurrentGameWork || !m.CanFight(player)) return null;
         if (FriendlyCastShieldBlocksLocked(player, m, here, now)) return null;
@@ -6324,10 +6332,15 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} missed: the player is {Dist(here, from):0.0} away");
             return null;
         }
-        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0) return null;
+        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0)
+        {
+            hitRolled = true;
+            return null;
+        }
         if (StatOf(Stat.CannotBeDamagedByThingsOutsideRadius) is > 0 and var shieldRadius
             && Dist(here, m.Walk.Position(now)) > shieldRadius)
             return null;
+        hitRolled = true;
         // The monster's accuracy comes from DefaultMonsterStats at its level. Evasion uses PoE's shared entropy
         // counter: every attack adds its hit chance, and reaching 100 consumes 100 and hits (evasion cannot streak
         // indefinitely). A new counter starts after 3.33 s without an attack.
