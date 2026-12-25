@@ -271,6 +271,7 @@ public static partial class Game
     internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
     {
         int final = effect is MonsterPulse.Viper or ArchitectBloodExplosion
+            or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain
             ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
             : 0;
         return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
@@ -306,7 +307,10 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion)
+        // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect)
+            || effect is ArchitectBloodExplosion
+                or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
@@ -329,6 +333,11 @@ public static partial class Game
         IReadOnlyList<(uint, int)> Art(IReadOnlyList<(uint, int)> stats) =>
             catalog.ArtVariation(effect) is int art and > 0 && Stat.SkillArtVariation is var key
                 && stats.All(s => s.Item1 != key) ? [.. stats, (key, art)] : stats;
+        // Maligaro's cascade is cast as a spell (RottingCoreSoulsEncounter passes forceSpell), so its record needs the
+        // cast time too: the client scales the clip to virtual_base_spell_cast_time_ms (0x1419ea070), and a clip of
+        // length 0 mostly skips the contact event that starts the cascade.
+        if (effect == RottingCoreSoulsEncounter.MaligaroCascade)
+            attack = attack with { Spell = true, Seconds = catalog.CastTimeMs(effect) / 1000d };
         if (effect == TempleScholarIncinerate)
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
@@ -373,6 +382,16 @@ public static partial class Game
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
+        // The client runs a trigger cascade from the skill record alone: without the cascade's stats it reads every
+        // cascade stat as 0 and places no spike.
+        // The effect number is enough: the only records holding one are those whose spikes the server builds (the
+        // archers' combo and the Rotting Core's bind of Maligaro's soul). A generic kit leaves a bare cascade out, so
+        // KraitynArcher and the other Maligaro varieties that list 8429 / 8481 never send it.
+        if (MonsterCandidateCues.IsArcherCascade(effect) || effect == RottingCoreSoulsEncounter.MaligaroCascade)
+        {
+            var sent = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+            return [.. raw.Where(s => !sent.Contains(s.Item1)), .. own];
+        }
         // The client receives final stats without running the Nova targeting calculator.
         if (attack.Spell && !attack.AreaAtSelf && catalog.IsNova(effect)
             && raw.Any(s => s.Item1 == Stat.NovaSpellsCastAtTargetLocation && s.Item2 != 0))
@@ -3769,6 +3788,16 @@ public static partial class Game
             double delay = .4 * seconds;
             double release = player.Connection.LockstepClient ? LockstepShotAt(startedAt, delay) : startedAt + delay;
             LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
+            return false;
+        }
+        if (IsMonsterBladefall(a.Effect))
+        {
+            int effect = a.Effect!.Value;
+            ShowMonsterBladefall(player, id, m, effect);
+            // Wait for the client's own start point: an interruption before it cancels the volleys, not one after it.
+            double start = startedAt + seconds * MonsterBladefallStart(effect);
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, start)))
+                ReleaseMonsterBladefall(player, id, m, a, beamOrigin, areaAim, seq, effect, startedAt, seconds);
             return false;
         }
         if (a.Effect == MercenaryBladefallEffect)

@@ -1012,6 +1012,10 @@ public static class BossKits
             bool keepsDefault = kit.Count == 0 && defaultAttack is not null && !(unique && built.Summon is not null);
             var attack = (keepsDefault
                 ? defaultAttack! with { SkillId = id } : built) with { Effect = effect };
+            // Monster Bladefall: shaped here so every kit path (kit boss, unique-only, effects-only) takes it.
+            if (IsMonsterBladefall(effect) && attack.Summon is null && attack.Storm is null
+                && Shaped(player, variety, level, effect, attack) is { } bladefall)
+                attack = bladefall;
             var resolvedUse = unique && !IsStagedCast(variety, effect) ? MonsterSkills.UseOf(catalog, effect, level) : null;
             if (resolvedUse is null && unique && keepUnshaped && catalog.HasType(effect, "Mark"))
             {
@@ -2530,6 +2534,13 @@ public static class BossKits
                 ReleaseEffect = null,
             };
         }
+        // The release builds each volley's rectangle (MonsterBladefallShape); the attack keeps half the first's width.
+        if (IsMonsterBladefall(effect))
+            return attack with
+            {
+                AreaRadius = Math.Max(1, MonsterBladefallShape(Get, 1, (0, 0), (1, 0), 0).Width / 2),
+                Projectile = null,
+            };
         bool spell = catalog.IsSpell(effect);
         // A skill that is melee too (Frenzy, Puncture, Elemental Hit) swings when its user's attack does.
         bool melee = catalog.IsMelee(effect) && !attack.Ranged;
@@ -2994,6 +3005,8 @@ public static class BossKits
         {
             MonsterPulse.Viper => Raw(Stat.SkillPhysicalDamagePctToConvertToChaos),
             SprigganPodHit => Raw(Stat.BasePhysicalDamagePctToConvertToChaos),
+            RottingCoreSoulsEncounter.MaligaroBladefall or RottingCoreSoulsEncounter.MaligaroBladefallClone
+                or MapBossBladefallEffect => Raw(Stat.SkillPhysicalDamagePctToConvertToChaos),
             _ => 0,
         };
         if (physicalToChaos > 0)
@@ -3118,7 +3131,8 @@ public static class BossKits
         ChooseCore(monster, now, distance, player, monsterId, usable: null, cachedAreaLists, rangedBlocked);
 
     static bool IsBlockedRanged(MonsterAttack atk, bool rangedBlocked) =>
-        rangedBlocked && atk.Ranged && atk.Summon is null && atk.Projectile?.Lobbed != true;
+        rangedBlocked && atk is { Ranged: true, NoSightRequired: false, Summon: null }
+            && atk.Projectile?.Lobbed != true;
 
     internal static bool IsArakaaliPhase(SpawnedMonster monster) => Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
 

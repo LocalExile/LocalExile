@@ -1545,7 +1545,8 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
-    static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount, double instantPct = 0)
+    internal static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount,
+        double instantPct = 0)
     {
         var effects = monster.Effects;
         var rules = MonsterLeechFor(monster);
