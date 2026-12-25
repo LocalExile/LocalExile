@@ -357,8 +357,9 @@ public static partial class MapStrongboxes
             // A caster on the box's own cell gives no heading: aim some walkable way, so both sides start the same.
             if (thrown && thrownAim == at)
                 thrownAim = SnakingFissureFallback(aimer, at, SkillArea.Radius(14, GetKey, spell: false));
-            // Who the action went to: only their clients draw what a client draws from it (the thrown weapons, the Vaal
-            // Firestorm's meteors, the Volcanic Fissure's legs). Nobody when the send was refused.
+            // Who the action went to: only their clients draw what a client draws from it (the thrown weapons, the
+            // storms' strikes, the Vaal Firestorm's meteors, the Volcanic Fissure's legs). Nobody when the send was
+            // refused.
             Player[] saw = [];
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = 0;
@@ -380,7 +381,8 @@ public static partial class MapStrongboxes
             // carry the cast on, it ends now, not after its wind-up.
             if (Runner() is not { } caster) return;
             // Without its action no client draws these, and their hits would come from nothing.
-            if (skill is "ChestVaalThrownWeapon" or "ChestVaalFirestorm" or "ChestVaalVolcanicFissure" && !Watched(saw)) return;
+            if (skill is "ChestFirestorm" or "ChestLightningStorm" or "ChestVaalThrownWeapon" or "ChestVaalFirestorm"
+                or "ChestVaalVolcanicFissure" && !Watched(saw)) return;
             await Delay(caster, fissure || thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
             if (!fissure && !thrown) await EndAction(runner, shown);
@@ -426,11 +428,11 @@ public static partial class MapStrongboxes
                         if (Runner() is not { } waiting) break;
                         double remaining = start + after - AreaTime(waiting);
                         if (remaining > 0) await Delay(waiting, remaining);
-                        if (Runner() is not { } member) break;
+                        if (!Watched(saw) || Runner() is not { } member) break;
                         // The client draws no strike whose line from the box is blocked.
                         if (EncounterProjectiles(member).TraceTerrain(
                                 ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
-                        await HitPlayers(member, spot, storm.ImpactRadius, type, hit);
+                        await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw);
                         if (ground > 0 && Runner() is { } groundRunner)
                             AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
@@ -1052,8 +1054,8 @@ public static partial class MapStrongboxes
     /// next leg goes to the nearest player within range that the last eruption did not catch, a hit would not pass over
     /// and no wall cuts off, else some other way. The set 2 stats give the extra projectiles; both parts take the skill's
     /// one damage multiplier and fire conversion, as the player's gem does. Walls stop the legs, the eruptions and the
-    /// molten projectiles' blasts. The legs and eruptions seek and hit only <paramref name="saw"/>, who were sent the
-    /// action.</summary>
+    /// molten projectiles' blasts. The legs are sent to, and they and the eruptions seek and hit, only
+    /// <paramref name="saw"/>, who were sent the action.</summary>
     static async Task VaalFissure(Func<Player?> runner, Func<bool> live, Player[] saw, SkillCatalog catalog,
         MonsterCatalog.Variety variety, int row, ushort skillId, ushort actionHash, uint shown, SpawnedMonster body, (int X, int Y) start, (int X, int Y) end,
         double castEnd, Func<uint, int> get, CancellationToken stopping)
@@ -1107,15 +1109,26 @@ public static partial class MapStrongboxes
             { Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure action end failed: {ex.GetType().Name}: {ex.Message}"); }
         }
 
-        async Task Update(Player view, IReadOnlyList<(int X, int Y)> path, double length)
+        async Task Update(Player from, IReadOnlyList<(int X, int Y)> path, double length)
         {
-            try
+            foreach (var p in Members(from).Where(saw.Contains).ToArray())
             {
-                await SendWorldRecord(view, shown, InstanceProtocol.ActionUpdate(shown, actionHash, skillId, 0xffff,
-                    SnakingFissureUpdate(path, length), detachId: SnakingFissureDetachId), null, still: live);
+                // ViewOf keeps the record to this player in an area frame, which would write it to every member.
+                var previousView = Program.ViewOf.Value;
+                Program.ViewOf.Value = p;
+                try
+                {
+                    // Built for each: the writer encrypts its buffer in place.
+                    await SendWorldRecord(p, shown, InstanceProtocol.ActionUpdate(shown, actionHash, skillId, 0xffff,
+                        SnakingFissureUpdate(path, length), detachId: SnakingFissureDetachId), null, still: live);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+                {
+                    Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure update to {p.Id} " +
+                        $"failed: {ex.GetType().Name}: {ex.Message}");
+                }
+                finally { Program.ViewOf.Value = previousView; }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
-            { Console.WriteLine($"[map-content] strongbox daemon ChestVaalVolcanicFissure update to {view.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
         }
 
         // One hit per leg on each target: the leg's path and its eruption share the contacts.
@@ -1320,12 +1333,14 @@ public static partial class MapStrongboxes
 
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
-    /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).</summary>
-    static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet)
+    /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).
+    /// With <paramref name="only"/>, on those among them alone.</summary>
+    static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet,
+        Player[]? only = null)
     {
         // Read once: the source can leave between two hits, and the others are still where they were.
         var instance = source.Instance;
-        foreach (var player in PlayersNear(source, at, radius).ToArray())
+        foreach (var player in PlayersNear(source, at, radius).Where(p => only is null || only.Contains(p)).ToArray())
         {
             try { await HitPlayer(instance, player, type, packet); }
             catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
