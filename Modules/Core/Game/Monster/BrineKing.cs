@@ -274,14 +274,25 @@ public static class BrineKing
         GameArea area;
         double graceAt;
         readonly List<Player> players = [];
-        readonly HashSet<Player> bound = [];
-        readonly HashSet<Player> waveViews = [];
-        // The stance each viewer's client was last sent (true = stance2). A stance change sent while the boss sleeps for
-        // a viewer (dead, out of the wake zone) never reaches it, and its client keeps the old stance after waking.
-        readonly Dictionary<Player, bool> viewStance = [];
+        // What each viewer's client was sent, under lock (viewers). A record is made when a field is first set, never on
+        // a read; one with every field off reads as no record.
+        sealed class Viewer
+        {
+            // Bind sent it the king's skills and states.
+            public bool Bound;
+            // Bind or the wall's rise registered the tidal wall object for it.
+            public bool WaveShown;
+            // Outside the arena its client has the bar hidden (Hidden: disable_life_bar 1): retail shows it only near
+            // the fight.
+            public bool BarHidden;
+            // The stance its client was last sent (true = stance2), null before any. A stance change sent while the
+            // boss sleeps for a viewer (dead, out of the wake zone) never reaches it, and its client keeps the old
+            // stance after waking.
+            public bool? Stance;
+        }
+        readonly Dictionary<Player, Viewer> viewers = [];
+        Viewer ViewerOf(Player player) => viewers.TryGetValue(player, out var viewer) ? viewer : viewers[player] = new();
         bool stance2;
-        // Players outside the arena whose client has the bar hidden (Hidden: disable_life_bar 1): retail shows it only near the fight.
-        readonly HashSet<Player> barHidden = [];
         readonly List<(uint Id, double Ends)> effects = [];
         readonly record struct Hit(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation,
             WaterLeg? Water = null);
@@ -347,13 +358,7 @@ public static class BrineKing
 
         public void DropViewer(Player player)
         {
-            lock (bound)
-            {
-                bound.Remove(player);
-                waveViews.Remove(player);
-                barHidden.Remove(player);
-                viewStance.Remove(player);
-            }
+            lock (viewers) viewers.Remove(player);
         }
 
         public void SyncBossReference(uint nextId, SpawnedMonster nextBoss, Player player)
@@ -370,7 +375,8 @@ public static class BrineKing
             }
             // Every viewer binds the new object again; Bind marks the bar (MarkBar) before its sync. stance2 is the
             // fight's phase, not the object's: Bind sends it to the new object, so it stays.
-            lock (bound) { bound.Clear(); viewStance.Clear(); barHidden.Clear(); }
+            lock (viewers)
+                foreach (var viewer in viewers.Values) { viewer.Bound = false; viewer.Stance = null; viewer.BarHidden = false; }
         }
 
         public async Task Bind(Player player)
@@ -391,13 +397,11 @@ public static class BrineKing
                     $"[Brine King] arena middle at {center}", wake: true, awaitBirth: false);
             }
             bool needSkillBind;
-            lock (bound)
+            lock (viewers)
             {
-                bound.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
-                waveViews.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
-                barHidden.RemoveWhere(p => p.Closed || p.LeavingArea || p.Layout.Id != Area);
-                foreach (var gone in viewStance.Keys.Where(p => p.Closed || p.LeavingArea || p.Layout.Id != Area).ToList()) viewStance.Remove(gone);
-                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && bound.Add(player);
+                foreach (var gone in viewers.Keys.Where(p => p.Closed || p.LeavingArea || p.Layout.Id != Area).ToList()) viewers.Remove(gone);
+                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && !ViewerOf(player).Bound;
+                if (needSkillBind) viewers[player].Bound = true;
             }
             // A joining client's first tick precedes SyncInstanceMonsters. Never update an Actor it has not
             // received yet, or one outside its wake zone; defer the rebind until that client can read it.
@@ -418,20 +422,24 @@ public static class BrineKing
                         "[Brine King] sync state machine"));
                 }
                 bool known;
-                lock (bound) known = viewStance.ContainsKey(player);
+                lock (viewers) known = viewers.TryGetValue(player, out var viewer) && viewer.Stance is not null;
                 if (!known)
                 {
                     if (stance2) await Basic(player, "ChangeToStance2", AreaTime(player), viewer: player);
-                    else lock (bound) viewStance[player] = false;
+                    else lock (viewers) ViewerOf(player).Stance = false;
                 }
             }
             bool? seen = null;
             if (!boss.Dead && Awake(player))
-                lock (bound) seen = viewStance.TryGetValue(player, out var was) ? was : null;
+                lock (viewers) seen = viewers.TryGetValue(player, out var viewer) ? viewer.Stance : null;
             if (seen is { } shown && shown != stance2)
                 await Basic(player, stance2 ? "ChangeToStance2" : "ChangeToStance1", AreaTime(player), viewer: player);
             bool needWaveBind;
-            lock (bound) needWaveBind = waveId != 0 && waveViews.Add(player);
+            lock (viewers)
+            {
+                needWaveBind = waveId != 0 && !ViewerOf(player).WaveShown;
+                if (needWaveBind) viewers[player].WaveShown = true;
+            }
             if (needWaveBind)
             {
                 bool exists;
@@ -446,9 +454,16 @@ public static class BrineKing
             await SyncBar(player);
         }
 
+        // Under the viewers lock: hiding makes the record, showing only clears an existing one.
+        void SetBarHidden(Player player, bool hidden)
+        {
+            if (hidden) ViewerOf(player).BarHidden = true;
+            else if (viewers.TryGetValue(player, out var viewer)) viewer.BarHidden = false;
+        }
+
         StateMachineData ViewStates(Player player, StateMachineData states)
         {
-            lock (bound) return barHidden.Contains(player) ? Hidden(states) : states;
+            lock (viewers) return viewers.TryGetValue(player, out var viewer) && viewer.BarHidden ? Hidden(states) : states;
         }
 
         // A joining client's create carries the bar hidden (SharedMonsters' create reads MonsterOrigins for every viewer
@@ -459,11 +474,11 @@ public static class BrineKing
         void MarkBar(Player player)
         {
             bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= radius * 2;
-            lock (bound)
+            lock (viewers)
             {
                 // A leave that ran DropViewer since the caller's snapshot must not be added back.
                 if (player.Closed || player.LeavingArea) return;
-                if (near) barHidden.Remove(player); else barHidden.Add(player);
+                SetBarHidden(player, !near);
             }
         }
 
@@ -479,7 +494,7 @@ public static class BrineKing
                 {
                     // Its client keeps the bar off (the asleep actor, or the hidden create it gets on waking), and Bind
                     // sends nothing to a viewer already bound: SyncBar shows the bar once the player is near again.
-                    lock (bound) if (!p.Closed && !p.LeavingArea) barHidden.Add(p);
+                    lock (viewers) if (!p.Closed && !p.LeavingArea) ViewerOf(p).BarHidden = true;
                     continue;
                 }
                 MarkBar(p);
@@ -509,10 +524,10 @@ public static class BrineKing
                 || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx } || !Awake(player)) return;
             double reach = Distance(player.Walk.Position(AreaTime(player)), center);
             bool near = reach <= radius * 2;
-            lock (bound)
+            lock (viewers)
             {
-                if (near != barHidden.Contains(player)) return;
-                if (near) barHidden.Remove(player); else barHidden.Add(player);
+                if (near != (viewers.TryGetValue(player, out var viewer) && viewer.BarHidden)) return;
+                SetBarHidden(player, !near);
             }
             await Private(player, () => SendWorldRecord(player, id,
                 InstanceEntities.StateMachineUpdate(id, (byte)smIdx, near ? states.Set("disable_life_bar", 0) : Hidden(states)),
@@ -921,14 +936,14 @@ public static class BrineKing
                 if (stance is { } next)
                 {
                     stance2 = next;
-                    lock (bound)
-                        foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p))) viewStance[p] = next;
+                    lock (viewers)
+                        foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && Awake(p))) ViewerOf(p).Stance = next;
                 }
                 await All(id, record, monster: true);
             }
             else
             {
-                if (stance is { } next) lock (bound) viewStance[viewer] = next;
+                if (stance is { } next) lock (viewers) ViewerOf(viewer).Stance = next;
                 await Private(viewer, () => SendWorldRecord(viewer, id, record, $"[Brine King] resync {action}"));
             }
         }
@@ -972,7 +987,7 @@ public static class BrineKing
                 {
                     RegisterWaveObject(peer);
                     // Leaving (DropViewer) runs on the leaving player's own task, outside the fight's Gate: ask again under the lock.
-                    lock (bound) if (!peer.Closed && !peer.LeavingArea) waveViews.Add(peer);
+                    lock (viewers) if (!peer.Closed && !peer.LeavingArea) ViewerOf(peer).WaveShown = true;
                 }
             }
             else await All(waveId, InstanceEntities.TransitionableUpdate(waveId, 3, state));
