@@ -120,10 +120,11 @@ public static partial class Game
                     : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
+                uint id;
                 try
                 {
-                    uint spawned = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
-                    lock (player.QuestNpcs) c.Id = spawned;
+                    id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
+                    lock (player.QuestNpcs) c.Id = id;
                 }
                 finally { SpawningNpcs.Remove(c); }
                 if (player.Closed || player.LeavingArea) return;
@@ -136,9 +137,16 @@ public static partial class Game
                 if (c.Appears?.AdvanceOnAppearance == true || replayEntrance)
                 {
                     SpawnedNpc? spawned;
-                    lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(c.Id);
+                    lock (player.Npcs) spawned = player.Npcs.GetValueOrDefault(id);
                     if (spawned is not null)
-                        await StepNpcTransition(player, c.Id, spawned, "quest NPC entrance");
+                        await StepNpcTransition(player, id, spawned, "quest NPC entrance");
+                    if (player.Closed || player.LeavingArea) return;
+                    // Flags that took it away during the entrance step.
+                    if (!Wanted(c))
+                    {
+                        await RemoveQuestNpc(player, c, why + " (gone while it was created)");
+                        continue;
+                    }
                 }
                 Console.WriteLine($"[gateway] {player.Connection.Remote} quest npc {c.Npc.Name} ({c.Npc.Id}) appears at ({c.X}, {c.Y}): {why}");
                 // Flags that transitioned it while it was created: their own refresh skipped the claimed candidate, so it
@@ -156,9 +164,12 @@ public static partial class Game
             {
                 byte last = transitionState;
                 bool advance = false;
+                // The id as it is now: a removal that ran during an await above has cleared it (RemoveQuestNpc).
+                uint id;
+                lock (player.QuestNpcs) id = c.Id;
                 lock (player.Npcs)
                 {
-                    if (player.Npcs.GetValueOrDefault(c.Id) is { } spawned && spawned.State < last)
+                    if (id != 0 && player.Npcs.GetValueOrDefault(id) is { } spawned && spawned.State < last)
                     {
                         spawned.State = last;
                         advance = true;
@@ -167,8 +178,8 @@ public static partial class Game
                 if (advance)
                 {
                     int component = c.Npc.Components!.ToList().IndexOf("Transitionable");
-                    await Private(player, () => SendWorldRecord(player, c.Id, InstanceEntities.TransitionableUpdate(c.Id, (byte)component, last),
-                        $"0x02bc quest npc 0x{c.Id:x} {c.Npc.Name} transitions to state {last}: {why}"));
+                    await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)component, last),
+                        $"0x02bc quest npc 0x{id:x} {c.Npc.Name} transitions to state {last}: {why}"));
                 }
             }
         }
