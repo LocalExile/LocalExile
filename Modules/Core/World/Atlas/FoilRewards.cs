@@ -9,16 +9,22 @@ namespace GameServer.Modules.Atlas;
 /// </summary>
 internal static class FoilRewards
 {
-    public static Item? Create(Player player, string name, Random random)
+    public static Item? Create(Player player, string name, Random random) => Create(player, name, random, itemLevel: null);
+
+    /// <summary>With <paramref name="itemLevel"/> the unique is rolled at that level (its level-dependent mods, implicits
+    /// and counts) instead of its definition's. A map from the named-map catalogue keeps its own.</summary>
+    public static Item? Create(Player player, string name, Random random, byte? itemLevel)
     {
         var uniques = UniquesFor(player);
+        Item? Roll(UniqueCatalog.Definition definition) =>
+            uniques.Create(itemLevel is { } level ? definition with { ItemLevel = level } : definition, random);
         string key = UniqueCatalog.NameKey(name);
         int variant = name.LastIndexOf(" (", StringComparison.Ordinal);
         if (variant > 0 && name.EndsWith(')') && uniques.Find(name) is { CreationVariant: not null } chosen
             && UniqueCatalog.NameKey(chosen.Name).Equals(UniqueCatalog.NameKey(name[..variant]), StringComparison.OrdinalIgnoreCase))
-            return uniques.Create(chosen, random);
+            return Roll(chosen);
         var exact = uniques.All.Where(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (exact.Length > 0) return uniques.Create(exact[random.Next(exact.Length)], random);
+        if (exact.Length > 0) return Roll(exact[random.Next(exact.Length)]);
         return uniques.NamedMap(name);
     }
 

@@ -175,10 +175,10 @@ public static class VoidbornReliquary
         return _outcomes[^1];
     }
 
-    /// <summary>The outcome's unique (a unique map by its name when it is one), foil, item level 75.</summary>
+    /// <summary>The outcome's unique (a unique map by its name when it is one), foil, rolled at item level 75.</summary>
     static Item? Create(Player player, Outcome outcome, Random random)
     {
-        var item = FoilRewards.Create(player, outcome.Reward, random);
+        var item = FoilRewards.Create(player, outcome.Reward, random, ItemLevel);
         return item is null ? null : item with { RelicStyle = outcome.Foil, ItemLevel = ItemLevel };
     }
 }
