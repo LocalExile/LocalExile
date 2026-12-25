@@ -338,7 +338,7 @@ public static partial class MapStrongboxes
             if (thrown && thrownAim == at)
                 thrownAim = SnakingFissureFallback(aimer, at, SkillArea.Radius(14, GetKey, spell: false));
             // Who the action went to: only their clients draw what a client draws from it (the thrown weapons, the Vaal
-            // Firestorm's meteors). Nobody when the send failed.
+            // Firestorm's meteors). Nobody when the send was refused.
             Player[] saw = [];
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = 0;
@@ -857,7 +857,8 @@ public static partial class MapStrongboxes
     /// its cast takes it away (<see cref="DropDaemon"/>). <paramref name="current"/> gives the player the cast goes
     /// through at this moment: the one given can leave during the spawn. When it gives nobody, no daemon is spawned, or
     /// after the spawn no action is sent.
-    /// <paramref name="started"/> is told who the action went to, and is not called when it was not sent.</summary>
+    /// <paramref name="started"/> is told who the action went to, and is not called when it was refused. A send that
+    /// throws takes the body away and throws on.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
         Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null)
     {
@@ -915,7 +916,8 @@ public static partial class MapStrongboxes
         if (id == 0) return 0;
         // Nobody alive to carry the cast on (the opener dead or gone during the spawn): the caller takes the body away.
         if ((current is null ? spawner : current()) is not { } sender) return id;
-        // The body exists now: a failed send must still give its id back, so that the cast takes it away.
+        // A send that throws stops the cast before any hit, as nothing was drawn. The caller never learns the id, so the
+        // body is taken away here.
         try
         {
             Player[] reached = [];
@@ -929,11 +931,9 @@ public static partial class MapStrongboxes
                 started?.Invoke(reached, when);
             else Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: refused");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        { Console.WriteLine($"[map-content] strongbox daemon {daemon} start not sent: {ex.GetType().Name}: {ex.Message}"); }
-        catch (OperationCanceledException) // The caller never learns the id, so the body is taken away here.
+        catch
         {
-            if (home.Monsters.GetValueOrDefault(id) is { } body) DropDaemon(home, instance, id, body, "daemon start cancelled");
+            if (home.Monsters.GetValueOrDefault(id) is { } body) DropDaemon(home, instance, id, body, "daemon start failed");
             throw;
         }
         return id;
