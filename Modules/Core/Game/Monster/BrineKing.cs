@@ -519,14 +519,15 @@ public static class BrineKing
             }
         }
 
-        // The fight's first bar, once, if the king has one: ShowBar sends it when send is set (the watchdog sets it
-        // only with a target), then the origin's states follow.
-        async Task FirstBar(Player player, bool send = true)
+        // The fight's first bar, once, if the king has one. ShowBar always runs, also from the watchdog without a
+        // target: it writes boss_life_bar 1 into boss.States, which SyncBar and a later Bind need to show the bar.
+        // Then the origin's states follow.
+        async Task FirstBar(Player player)
         {
             if (boss.BossBarShown || boss.Variety is not { BossHealthBar: true }
                 || !(boss.States?.IndexOf("boss_life_bar") >= 0)) return;
             boss.BossBarShown = true;
-            if (send) await ShowBar();
+            await ShowBar();
             SyncOriginStates(player);
         }
 
@@ -611,7 +612,7 @@ public static class BrineKing
                         await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
                         nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
                         graceAt = 0;
-                        await FirstBar(player, send: hasTarget);
+                        await FirstBar(player);
                         Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
                         return;
                     }
