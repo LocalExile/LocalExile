@@ -554,7 +554,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
-  Mastermind uniques and veiled rares use the shared veiled slot helper in campaign and maps.
+  Leader and Mastermind uniques use the shared veiled slot helper; veiled rares drop in Acts 9–10 and maps.
   Waiting divisions activate on player arrival; field Jun wakes in range and resolved Jun moves between divisions.
   Board portraits reveal per division without repeating prison turns, and Research spawns an exit portal beside Jun.
   Riker's rank three Transportation chest can add Cloak of Tawm'r Isley (not checked live).

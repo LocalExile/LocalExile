@@ -81,21 +81,23 @@ internal static class BetrayalRewards
 
     internal const string Key = "Metadata/Items/MapFragments/CurrencyMastermindsLair";
 
-    // Verified against world.db unique_item_roll_groups / client.db Mods.GenerationType:
-    // leader uniques and Mastermind uniques drop with genuine unveilable veiled slots rather than
-    // pre-rolled JunMasterVeiled* crafts, while preserving non-veiled roll groups (e.g. Cinderswallow Urn group 1).
+    // Verified against world.db unique_item_roll_groups / client.db Mods:
+    // leader uniques (excluding The Crimson Storm, which has 0 veiled roll groups and 6 fixed explicit mods)
+    // and Mastermind uniques drop with unveilable veiled slots rather than pre-rolled JunMasterVeiled* crafts,
+    // while preserving non-veiled roll groups (e.g. Cinderswallow Urn group 1).
+    // All 5 Mastermind uniques use CatarinaVeiledPrefix so client.db's 31 Domain-28 catarina_veiled_prefix mods
+    // (including the 6 body-armour offering/corpse mods for The Queen's Hunger) can roll in Unveiling.OfferFor.
     internal static readonly IReadOnlyDictionary<string, string[]> VeiledUniqueSlots =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
             ["Hyperboreus"] = ["VeiledSuffix"],
             ["Paradoxica"] = ["VeiledPrefix", "VeiledSuffix"],
-            ["The Crimson Storm"] = ["VeiledSuffix"],
             ["Vivinsect"] = ["VeiledSuffix"],
-            ["The Devouring Diadem"] = ["VeiledPrefix"],
-            ["Bitterbind Point"] = ["VeiledPrefix"],
-            ["Cinderswallow Urn"] = ["VeiledPrefix"],
-            ["The Queen's Hunger"] = ["VeiledPrefix", "VeiledSuffix"],
-            ["Cane of Kulemak"] = ["VeiledPrefix", "VeiledSuffix", "VeiledSuffix"],
+            ["The Devouring Diadem"] = ["CatarinaVeiledPrefix"],
+            ["Bitterbind Point"] = ["CatarinaVeiledPrefix"],
+            ["Cinderswallow Urn"] = ["CatarinaVeiledPrefix"],
+            ["The Queen's Hunger"] = ["CatarinaVeiledPrefix", "VeiledSuffix"],
+            ["Cane of Kulemak"] = ["CatarinaVeiledPrefix", "VeiledSuffix", "VeiledSuffix"],
         };
 
     internal static readonly IReadOnlySet<string> MastermindVeiledUniques =

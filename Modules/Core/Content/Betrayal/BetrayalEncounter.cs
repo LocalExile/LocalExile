@@ -111,6 +111,7 @@ public sealed partial class BetrayalEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, List<Live>> lives = new();
+    readonly RuleTable<Player, HashSet<uint>> wokenJunByViewer = new();
 
     /// <summary>Drops the module's state (module unload); the instance's monsters stay as the area's own.</summary>
     public void Clear()
@@ -121,6 +122,7 @@ public sealed partial class BetrayalEncounter
             if (instance.ContentState.ContainsKey(GardenKey))
                 _ = ClearGardenRitual(instance);
         lives.Clear();
+        wokenJunByViewer.Clear();
     }
 
     Live[] AllOf(Player player)
@@ -186,23 +188,75 @@ public sealed partial class BetrayalEncounter
         // waiting division a living player is actually approaching or entering (e.g., Research lab).
         if (snapshot.Length > 1 && snapshot[0].Run.Plan is { Raid: null, MastermindStage: 0 })
         {
-            var active = snapshot.FirstOrDefault(l => l.Run.Current is > BetrayalRun.Stage.Waiting and < BetrayalRun.Stage.Done);
+            Live? active = null;
+            Job firstWaitingJob = Job.Unassigned;
+            bool hasWaiting = false, multipleWaitingJobs = false;
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                var stage = snapshot[i].Run.Current;
+                if (stage is > BetrayalRun.Stage.Waiting and < BetrayalRun.Stage.Done)
+                {
+                    active = snapshot[i];
+                    break;
+                }
+                if (stage == BetrayalRun.Stage.Waiting)
+                {
+                    var job = snapshot[i].Run.Plan.Job;
+                    if (!hasWaiting) { hasWaiting = true; firstWaitingJob = job; }
+                    else if (job != firstWaitingJob) multipleWaitingJobs = true;
+                }
+            }
             if (active is not null)
-                return snapshot.Where(l => l.Run.Plan.Job == active.Run.Plan.Job).ToArray();
-            var waiting = snapshot.Where(l => l.Run.Current == BetrayalRun.Stage.Waiting).ToArray();
-            if (waiting.Length > 0 && waiting.Select(l => l.Run.Plan.Job).Distinct().Count() > 1)
+                return FilterByJob(snapshot, active.Run.Plan.Job);
+            if (multipleWaitingJobs)
             {
                 var viewers = Clients(player);
                 if (!viewers.Contains(player) && !player.Closed && !player.LeavingArea) viewers.Add(player);
                 double now = AreaTime(player);
-                var triggered = waiting.FirstOrDefault(l => viewers.Any(c => CanStart(c, l.Run.Plan, now)));
-                if (triggered is not null)
-                    return snapshot.Where(l => l.Run.Plan.Job == triggered.Run.Plan.Job).ToArray();
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    var l = snapshot[i];
+                    if (l.Run.Current != BetrayalRun.Stage.Waiting) continue;
+                    for (int v = 0; v < viewers.Count; v++)
+                        if (CanStart(viewers[v], l.Run.Plan, now))
+                            return FilterByJob(snapshot, l.Run.Plan.Job);
+                }
             }
-            var next = snapshot.FirstOrDefault(l => l.Run.Current != BetrayalRun.Stage.Done) ?? snapshot[^1];
-            return snapshot.Where(l => l.Run.Plan.Job == next.Run.Plan.Job).ToArray();
+            Live next = snapshot[^1];
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i].Run.Current != BetrayalRun.Stage.Done) { next = snapshot[i]; break; }
+            return FilterByJob(snapshot, next.Run.Plan.Job);
         }
         return snapshot;
+    }
+
+    static Live[] FilterByJob(Live[] snapshot, Job job)
+    {
+        int count = 0;
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].Run.Plan.Job == job) count++;
+        if (count == snapshot.Length) return snapshot;
+        var result = new Live[count];
+        int idx = 0;
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].Run.Plan.Job == job) result[idx++] = snapshot[i];
+        return result;
+    }
+
+    bool HasFort(Player player)
+    {
+        if (player.Instance is not { } instance) return false;
+        if (!lives.TryGetValue(instance, out var list))
+        {
+            AllOf(player);
+            if (!lives.TryGetValue(instance, out list)) return false;
+        }
+        lock (list)
+        {
+            for (int i = 0; i < list.Count; i++)
+                if (list[i].Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }) return true;
+        }
+        return false;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
     // A direct MakeChoice create can already be visible while an interrupted
@@ -442,12 +496,13 @@ public sealed partial class BetrayalEncounter
             await Investigation.SyncEntry(player);
             return;
         }
-        if (all[0].Run.Plan.Job == Job.Fortification) BindFort(player);
+        BindFort(player);
         if (all.Any(l => l.Run.Plan.Member.Id == "Janus" && l.Run.Member != 0
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
             await Investigation.Mark(player, Investigation.SeenJanus);
         Investigation.RegisterJun(player);
         if (owner) CheckRaidClaim(player, all[0].Run);
+        SyncResearchExitPortal(player);
         if (player.Instance.ContentState.ContainsKey(FailedKey))
         {
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
@@ -466,7 +521,6 @@ public sealed partial class BetrayalEncounter
         }
         foreach (var live in all) ShowDeparture(player, live.Run);
         await WakeNearbyFieldJun(player);
-        SyncResearchExitPortal(player);
         bool complete = MissionComplete(all);
         bool ready = all.All(Settled) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -547,23 +601,69 @@ public sealed partial class BetrayalEncounter
     {
         if (player.Instance is not { } instance || !lives.TryGetValue(instance, out var list)) return;
         Live[] snapshot;
-        lock (list) snapshot = list.ToArray();
+        lock (list)
+        {
+            bool anyWakeable = false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i].Run;
+                if (r.Current == BetrayalRun.Stage.Waiting && r.Jun != 0 && r.Plan.Raid == null && r.Plan.MastermindStage == 0)
+                {
+                    anyWakeable = true;
+                    break;
+                }
+            }
+            if (!anyWakeable) return;
+            snapshot = list.ToArray();
+        }
         var viewers = Clients(player);
         if (viewers.Count == 0) return;
         double now = AreaTime(player);
-        foreach (var live in snapshot)
+        for (int i = 0; i < snapshot.Length; i++)
         {
+            var live = snapshot[i];
             var run = live.Run;
-            if (run.Current != BetrayalRun.Stage.Waiting || run.Jun == 0 || run.Plan.Raid != null || run.Plan.MastermindStage != 0)
+            uint expectedJun = run.Jun;
+            if (run.Current != BetrayalRun.Stage.Waiting || expectedJun == 0 || run.Plan.Raid != null || run.Plan.MastermindStage != 0)
                 continue;
-            string wokenKey = $"Betrayal.junWoken.{run.Jun}";
-            if (instance.ContentState.ContainsKey(wokenKey)) continue;
-            if (!viewers.Any(c => c.PlayerLife > 0 && Distance(c.Walk.Position(now), run.Plan.Jun) <= FieldJunWakeDistance))
-                continue;
-            if (!instance.ContentState.TryAdd(wokenKey, "1")) continue;
-            uint junId = run.Jun;
-            await SendWorldRecord(player, junId, InstanceProtocol.EnterWakeZone(junId),
-                $"0x01a9 field Jun 0x{junId:x} enters wake zone");
+            var junPos = run.Plan.Jun;
+            for (int v = 0; v < viewers.Count; v++)
+            {
+                var viewer = viewers[v];
+                if (viewer.Closed || viewer.LeavingArea || viewer.PlayerLife == 0
+                    || !ReferenceEquals(viewer.Instance, instance)
+                    || Distance(viewer.Walk.Position(now), junPos) > FieldJunWakeDistance)
+                    continue;
+                if (wokenJunByViewer.TryGetValue(viewer, out var seen))
+                {
+                    lock (seen) if (seen.Contains(expectedJun)) continue;
+                }
+                if (!await live.Gate.WaitAsync(0)) continue;
+                try
+                {
+                    if (live.Run.Current != BetrayalRun.Stage.Waiting || live.Run.Jun != expectedJun
+                        || viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Instance, instance))
+                        continue;
+                    var woken = wokenJunByViewer.GetOrCreateValue(viewer);
+                    bool added;
+                    lock (woken) added = woken.Add(expectedJun);
+                    if (!added) continue;
+                    try
+                    {
+                        await Private(viewer, () => SendWorldRecord(viewer, expectedJun, InstanceProtocol.EnterWakeZone(expectedJun),
+                            $"0x01a9 field Jun 0x{expectedJun:x} enters wake zone"));
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException)
+                    {
+                        if (!viewer.Closed && !viewer.LeavingArea)
+                            lock (woken) woken.Remove(expectedJun);
+                    }
+                }
+                finally
+                {
+                    live.Gate.Release();
+                }
+            }
         }
     }
 
@@ -704,7 +804,7 @@ public sealed partial class BetrayalEncounter
         }
     }
 
-    static bool InLaboratory(Player player, (int X, int Y) at) =>
+    internal static bool InLaboratory(Player player, (int X, int Y) at) =>
         player.Layout.Level is { } level
         && level.Records.Any(r => r.FeatureRow == LaboratoryFeature
             && at.X >= r.X * 23 && at.Y >= r.Y * 23 && at.X < (r.X + r.W) * 23 && at.Y < (r.Y + r.H) * 23);

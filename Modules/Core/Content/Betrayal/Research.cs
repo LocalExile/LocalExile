@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 using static GameServer.Modules.Betrayal.BetrayalTables;
@@ -27,6 +28,7 @@ public sealed partial class BetrayalEncounter
 
     static void RegisterResearchExitOn(Player viewer, uint id, AreaTransitionObject gate)
     {
+        lock (viewer.Connection.ShownTransitions) viewer.Connection.ShownTransitions.Add(id);
         if (viewer.Layout.AreaTransitions.Any(t => t.Id == id)) return;
         viewer.AddAreaTransition(id, gate);
     }
@@ -36,9 +38,11 @@ public sealed partial class BetrayalEncounter
         if (player.Instance?.ContentState.TryGetValue(ResearchPortalKey, out var saved) != true || saved is null) return;
         var parts = saved.Split(',');
         if (parts.Length != 5
-            || !uint.TryParse(parts[0], out uint id) || id == 0
-            || !int.TryParse(parts[1], out int x) || !int.TryParse(parts[2], out int y)
-            || !int.TryParse(parts[3], out int dx) || !int.TryParse(parts[4], out int dy))
+            || !uint.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id) || id == 0
+            || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+            || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)
+            || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dx)
+            || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int dy))
             return;
         RegisterResearchExitOn(player, id, ResearchExitGate(player, (x, y), (dx, dy)));
     }
@@ -57,8 +61,9 @@ public sealed partial class BetrayalEncounter
         if (ResearchParentCell(player) is not { } dest) return;
         if (!state.TryAdd(ResearchPortalKey, "")) return;
         var junCell = run.ChoiceCell ?? run.Plan.MemberCell;
+        var junAt = player.Layout.Near((junCell.X + 8, junCell.Y - 4));
         var at = player.Layout.Near((junCell.X + 12, junCell.Y - 2));
-        if (at == (junCell.X + 8, junCell.Y - 4))
+        if (at == junAt)
             at = player.Layout.Near((junCell.X + 14, junCell.Y));
         uint id = instance.World.TakeObjectId();
         var gate = ResearchExitGate(player, at, dest);
@@ -75,7 +80,7 @@ public sealed partial class BetrayalEncounter
             if (!created) state.TryRemove(new KeyValuePair<string, string>(ResearchPortalKey, ""));
             else
             {
-                state[ResearchPortalKey] = $"{id},{at.X},{at.Y},{dest.X},{dest.Y}";
+                state[ResearchPortalKey] = string.Create(CultureInfo.InvariantCulture, $"{id},{at.X},{at.Y},{dest.X},{dest.Y}");
                 foreach (var viewer in Clients(player)) RegisterResearchExitOn(viewer, id, gate);
             }
         }

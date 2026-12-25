@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -190,7 +191,8 @@ internal static class Investigation
 
     internal static bool RegisterJun(Player player)
     {
-        if (!player.Instance.ContentState.TryGetValue(JunKey, out var text) || !uint.TryParse(text, out uint id)
+        if (!player.Instance.ContentState.TryGetValue(JunKey, out var text)
+            || !uint.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint id)
             || !player.Area.Monsters.TryGetValue(id, out var body) || body.Dead || body.Variety?.Id is not (Jun or CatarinaJun)
             || Npcs.Find(body.Variety.Id) is not { } npc)
             return false;
@@ -204,11 +206,13 @@ internal static class Investigation
     {
         if (!text.StartsWith(JunPendingPrefix, StringComparison.Ordinal)) return false;
         int sep = text.LastIndexOf(':');
-        return sep > JunPendingPrefix.Length && long.TryParse(text.AsSpan(sep + 1), out long at)
+        return sep > JunPendingPrefix.Length
+            && long.TryParse(text.AsSpan(sep + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out long at)
             && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - at < JunPendingTimeoutMs;
     }
 
-    static string NewPendingToken() => $"{JunPendingPrefix}{Guid.NewGuid():N}:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+    static string NewPendingToken() =>
+        string.Create(CultureInfo.InvariantCulture, $"{JunPendingPrefix}{Guid.NewGuid():N}:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
 
     public static async Task BringJun(Player player, BetrayalRun run)
     {
@@ -218,7 +222,8 @@ internal static class Investigation
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
         var at = player.Layout.Near((cell.X + 8, cell.Y - 4));
         string? token = null;
-        uint replaceId = 0;
+        uint replaceId = 0, relocateId = 0;
+        double relocateDist = 0;
 
         for (int attempt = 0; attempt < 3; attempt++)
         {
@@ -229,34 +234,24 @@ internal static class Investigation
                 continue;
             }
             if (IsActivePending(current)) return;
-            if (uint.TryParse(current, out uint existingId)
+            if (uint.TryParse(current, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint existingId)
                 && player.Area.Monsters.TryGetValue(existingId, out var existing)
                 && !existing.Dead && existing.Variety?.Id == actor)
             {
                 var oldAt = existing.Walk.Position(AreaTime(player));
                 double dist = double.Hypot(oldAt.X - at.X, oldAt.Y - at.Y);
-                if (dist <= JunRelocateMaxDistance)
+                if (dist <= JunRelocateMaxDistance
+                    && BetrayalEncounter.InLaboratory(player, oldAt) == BetrayalEncounter.InLaboratory(player, at))
                 {
-                    if (dist > 20)
+                    string relocateClaim = NewPendingToken();
+                    if (state.TryUpdate(JunKey, relocateClaim, current))
                     {
-                        foreach (var member in BetrayalEncounter.Clients(player))
-                        {
-                            if (member.TalkingTo != existingId) continue;
-                            member.TalkingTo = 0;
-                            member.InNpcTalk = false;
-                            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for relocating Jun 0x{existingId:x}");
-                        }
+                        token = relocateClaim;
+                        relocateId = existingId;
+                        relocateDist = dist;
+                        break;
                     }
-                    existing.Walk.Teleport(at.X, at.Y, AreaTime(player));
-                    if (instance.World.MonsterOrigins.TryGetValue(existingId, out var origin))
-                        instance.World.MonsterOrigins[existingId] = origin with
-                        {
-                            Object = origin.Object with { GridX = at.X, GridY = at.Y },
-                        };
-                    await SendWorldRecord(player, existingId, InstanceProtocol.Teleport(existingId, at.X, at.Y),
-                        $"0x01b7 relocate Jun 0x{existingId:x} to ({at.X}, {at.Y})");
-                    foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
-                    return;
+                    continue;
                 }
                 string claim = NewPendingToken();
                 if (state.TryUpdate(JunKey, claim, current)) { token = claim; replaceId = existingId; break; }
@@ -268,36 +263,88 @@ internal static class Investigation
         }
         if (token is null) return;
 
-        // Replace an out-of-range Jun cleanly before spawning a fresh one beside the new division.
-        if (replaceId != 0)
+        if (relocateId != 0)
         {
-            foreach (var member in BetrayalEncounter.Clients(player))
+            bool relocated = false;
+            try
             {
-                lock (member.Npcs) member.Npcs.Remove(replaceId);
-                if (member.TalkingTo != replaceId) continue;
-                member.TalkingTo = 0;
-                member.InNpcTalk = false;
-                await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for replacing Jun 0x{replaceId:x}");
-            }
-            using (ProjectileMutation(player))
-            {
-                if (player.Area.Monsters.Remove(replaceId, out var oldBody))
+                if (relocateDist > 20)
                 {
-                    player.Area.MonstersVersion++;
-                    oldBody.Dead = true;
-                    oldBody.Life = 0;
-                    oldBody.ActionGeneration++;
+                    foreach (var member in BetrayalEncounter.Clients(player))
+                    {
+                        if (member.TalkingTo != relocateId) continue;
+                        member.TalkingTo = 0;
+                        member.InNpcTalk = false;
+                        try { await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for relocating Jun 0x{relocateId:x}"); }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                    }
+                }
+                if (!ReferenceEquals(player.Instance, instance)
+                    || !player.Area.Monsters.TryGetValue(relocateId, out var currentBody)
+                    || currentBody.Dead || currentBody.Variety?.Id != actor)
+                    return;
+                using (ProjectileMutation(player))
+                    currentBody.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(player));
+                if (instance.World.MonsterOrigins.TryGetValue(relocateId, out var origin))
+                    instance.World.MonsterOrigins[relocateId] = origin with
+                    {
+                        Object = origin.Object with { GridX = at.X, GridY = at.Y },
+                    };
+                try
+                {
+                    await SendWorldRecord(player, relocateId,
+                        InstanceProtocol.Teleport(relocateId, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                        $"0x01b7 relocate Jun 0x{relocateId:x} to ({at.X}, {at.Y})");
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                relocated = true;
+            }
+            finally
+            {
+                if (relocated)
+                {
+                    if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token))
+                        foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+                }
+                else
+                {
+                    state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
                 }
             }
-            instance.World.MonsterOrigins.TryRemove(replaceId, out _);
-            await SendWorldRemoval(player, replaceId, $"0x02bd replace distant Jun 0x{replaceId:x}");
+            return;
         }
 
-        // The runner may leave before spawn admission or during publication.
-        // Release an empty reservation, but retain a Jun already in the instance.
+        // The runner may leave before spawn admission or during replacement/publication.
+        // Release an empty reservation, retain a Jun already in the instance, and clean up orphans.
         uint id = 0;
+        uint orphanId = 0;
         try
         {
+            if (replaceId != 0)
+            {
+                foreach (var member in BetrayalEncounter.Clients(player))
+                {
+                    lock (member.Npcs) member.Npcs.Remove(replaceId);
+                    if (member.TalkingTo != replaceId) continue;
+                    member.TalkingTo = 0;
+                    member.InNpcTalk = false;
+                    try { await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for replacing Jun 0x{replaceId:x}"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                }
+                using (ProjectileMutation(player))
+                {
+                    if (player.Area.Monsters.Remove(replaceId, out var oldBody))
+                    {
+                        player.Area.MonstersVersion++;
+                        oldBody.Dead = true;
+                        oldBody.Life = 0;
+                        oldBody.ActionGeneration++;
+                    }
+                }
+                instance.World.MonsterOrigins.TryRemove(replaceId, out _);
+                try { await SendWorldRemoval(player, replaceId, $"0x02bd replace distant Jun 0x{replaceId:x}"); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            }
             await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
                 friendly: true, alone: false, instanceOwned: true, scripted: actor == CatarinaJun,
                 shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
@@ -306,11 +353,30 @@ internal static class Investigation
         finally
         {
             if (id == 0) state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
-            else
+            else if (state.TryUpdate(JunKey, id.ToString(CultureInfo.InvariantCulture), token))
             {
-                state.TryUpdate(JunKey, id.ToString(), token);
                 foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
             }
+            else
+            {
+                orphanId = id;
+            }
+        }
+        if (orphanId != 0)
+        {
+            using (ProjectileMutation(player))
+            {
+                if (player.Area.Monsters.Remove(orphanId, out var orphan))
+                {
+                    player.Area.MonstersVersion++;
+                    orphan.Dead = true;
+                    orphan.Life = 0;
+                    orphan.ActionGeneration++;
+                }
+            }
+            instance.World.MonsterOrigins.TryRemove(orphanId, out _);
+            try { await SendWorldRemoval(player, orphanId, $"0x02bd remove orphaned Jun 0x{orphanId:x}"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }
 
