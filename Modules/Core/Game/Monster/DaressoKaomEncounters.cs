@@ -51,7 +51,6 @@ public static class DaressoKaomEncounters
     }
 
     const ushort DaressoEnrageBuff = 376; // daresso_enrage
-    const ushort DaressoHiddenBuff = 138; // hidden_monster
     const string EnrageStatsKey = "daresso_enrage_cycle";
     const string IcePrisonType = "Metadata/Effects/Spells/monsters_effects/act4/daresso/clone/ice/IcePrison";
     const string DaressoSwordTrapType = "Metadata/Monsters/Daemon/DaressoSwordTrap";
@@ -936,6 +935,7 @@ public static class DaressoKaomEncounters
         readonly List<uint> pendingPrisonRemovals = [];
         readonly HashSet<uint> clones = [];
         readonly List<ActiveSwordTrap> swordTraps = [];
+        readonly Lock swordTrapsLock = new();
         readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
         readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
         readonly Lock trioKillLock = new();
@@ -1094,7 +1094,6 @@ public static class DaressoKaomEncounters
                 b.RemoveTemporaryStats(EnrageStatsKey);
                 b.RebuildStats();
                 area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
-                area.Buffs.Clear(daressoBossId, DaressoHiddenBuff, daressoBossId);
             }
             foreach (var (prisonId, _) in icePrisons)
                 area.Delta.RemoveSharedObject(prisonId, InstanceProtocol.RemoveObject(prisonId));
@@ -1102,13 +1101,17 @@ public static class DaressoKaomEncounters
                 area.Delta.RemoveSharedObject(prisonId, InstanceProtocol.RemoveObject(prisonId));
             foreach (var fx in effects)
                 area.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
-            var toRetire = clones.Concat(swordTraps.Select(t => t.Id)).ToArray();
+            uint[] toRetire;
+            lock (swordTrapsLock)
+            {
+                toRetire = [.. clones, .. swordTraps.Select(t => t.Id)];
+                swordTraps.Clear();
+            }
             if (toRetire.Length > 0)
                 RetireMonsters(area, instance.World, toRetire);
             icePrisons.Clear();
             pendingPrisonRemovals.Clear();
             clones.Clear();
-            swordTraps.Clear();
             vortexes.Clear();
             effects.Clear();
         }
@@ -1213,11 +1216,14 @@ public static class DaressoKaomEncounters
         async Task ExpireSwordTraps(Player runner, double now)
         {
             List<uint>? expired = null;
-            for (int i = swordTraps.Count - 1; i >= 0; i--)
+            lock (swordTrapsLock)
             {
-                if (swordTraps[i].Ends > now) continue;
-                (expired ??= []).Add(swordTraps[i].Id);
-                swordTraps.RemoveAt(i);
+                for (int i = swordTraps.Count - 1; i >= 0; i--)
+                {
+                    if (swordTraps[i].Ends > now) continue;
+                    (expired ??= []).Add(swordTraps[i].Id);
+                    swordTraps.RemoveAt(i);
+                }
             }
             if (expired is not null)
                 await RetireMonsters(runner, expired);
@@ -1369,7 +1375,6 @@ public static class DaressoKaomEncounters
                 boss.RemoveTemporaryStats(EnrageStatsKey);
                 boss.RebuildStats();
                 runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-                runner.Area.Buffs.Clear(bossId, DaressoHiddenBuff, bossId);
             }
 
             while (enrageCount < EnrageThresholds.Length
@@ -1382,7 +1387,6 @@ public static class DaressoKaomEncounters
                 boss.SetTemporaryStats(EnrageStatsKey, DaressoEnrageStats);
                 boss.RebuildStats();
                 runner.Area.Buffs.Set(bossId, new(DaressoEnrageBuff, bossId, U68: Buff.Seconds(enrageSeconds)));
-                runner.Area.Buffs.Set(bossId, new(DaressoHiddenBuff, bossId));
                 var rng = AreaRng(runner);
                 int livingClones = clones.Count(id => runner.Area.Monsters.TryGetValue(id, out var c) && Alive(c));
                 for (int i = 0; i < 2 && livingClones + i < 4; i++)
@@ -1397,6 +1401,12 @@ public static class DaressoKaomEncounters
                 {
                     daressoPart2 = true;
                     await SwapDaressoModel(runner, bossId, Part2);
+                }
+                // Provisional: third-enrage timing triggers the Part3 swap before death.
+                if (enrageCount == 3 && !daressoPart3)
+                {
+                    daressoPart3 = true;
+                    await SwapDaressoModel(runner, bossId, Part3);
                 }
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
@@ -1437,9 +1447,11 @@ public static class DaressoKaomEncounters
                 {
                     var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 6 + i * 8);
                     await SpawnTimedEffect(runner, effects, spot, SwordTornadoArt, ends, scale: 1.0f);
-                    uint trapId = await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
-                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
-                    if (trapId != 0) swordTraps.Add(new(trapId, ends));
+                    await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss),
+                        unrisen: null, scripted: true,
+                        onAdmitted: mid => { lock (swordTrapsLock) swordTraps.Add(new(mid, ends)); });
                     vortexes.Add(new(spot, ends, 9.0));
                 }
             }
@@ -1512,7 +1524,6 @@ public static class DaressoKaomEncounters
             boss.RemoveTemporaryStats(EnrageStatsKey);
             boss.RebuildStats();
             runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-            runner.Area.Buffs.Clear(bossId, DaressoHiddenBuff, bossId);
             await CleanupDaressoEntities(runner);
         }
 
@@ -1521,7 +1532,6 @@ public static class DaressoKaomEncounters
             if (daressoBossId != 0)
             {
                 runner.Area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
-                runner.Area.Buffs.Clear(daressoBossId, DaressoHiddenBuff, daressoBossId);
             }
             await CleanupDaressoEntities(runner);
         }
@@ -1530,12 +1540,17 @@ public static class DaressoKaomEncounters
         {
             RecordDaressoKill();
             await SetDaressoLocked(runner, false);
-            if (swordTraps.Count > 0)
+            uint[]? trapIds = null;
+            lock (swordTrapsLock)
             {
-                var trapIds = swordTraps.Select(t => t.Id).ToArray();
-                swordTraps.Clear();
-                await RetireMonsters(runner, trapIds);
+                if (swordTraps.Count > 0)
+                {
+                    trapIds = swordTraps.Select(t => t.Id).ToArray();
+                    swordTraps.Clear();
+                }
             }
+            if (trapIds is not null)
+                await RetireMonsters(runner, trapIds);
             foreach (var (prisonId, _) in icePrisons)
                 if (!pendingPrisonRemovals.Contains(prisonId))
                     pendingPrisonRemovals.Add(prisonId);

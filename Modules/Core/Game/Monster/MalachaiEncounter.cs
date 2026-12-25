@@ -1791,7 +1791,8 @@ public static class MalachaiEncounter
                 var spot = RingSpot(runner, aim, baseAngle + i * (Math.Tau / 3.0), 10);
                 await SpawnTimedEffect(runner, effects, spot, TriBombChargeArt, now + 2.0, scale: 1.1f);
                 uint daemonId = await SpawnAdd(runner, MalachaiTriBombDaemonType, boss.Level, spot, bossId, triBombDaemons,
-                    ownedCurrent: () => !stopped && !p2Cleaned);
+                    friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                    ownedCurrent: () => !stopped && !p2Cleaned, unrisen: null, scripted: true, onAdmitted: null);
                 bursts.Add(new(now + 1.9, spot, 13, TriBombExplosionArt, DamageType.Fire, 1.45, bossId, boss, daemonId));
             }
         }

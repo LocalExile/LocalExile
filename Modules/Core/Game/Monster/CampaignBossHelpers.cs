@@ -285,15 +285,21 @@ internal static class CampaignBossHelpers
             await SendWorldRemoval(runner, fx.Id, null);
     }
 
-    public static async Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
+    public static Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
         uint summonerId, HashSet<uint>? track = null, bool friendly = false, bool entranceGrace = false,
-        MonsterRarity rarity = MonsterRarity.Normal, Func<bool>? ownedCurrent = null, bool? unrisen = null)
+        MonsterRarity rarity = MonsterRarity.Normal, Func<bool>? ownedCurrent = null, bool? unrisen = null) =>
+        SpawnAdd(runner, varietyId, level, at, summonerId, track, friendly, entranceGrace, rarity,
+            ownedCurrent, unrisen, scripted: false, onAdmitted: null);
+
+    public static async Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
+        uint summonerId, HashSet<uint>? track, bool friendly, bool entranceGrace,
+        MonsterRarity rarity, Func<bool>? ownedCurrent, bool? unrisen, bool scripted, Action<uint>? onAdmitted)
     {
         if (Monsters.Find(varietyId) is not { Supported: true } v || !v.Id.Equals(varietyId, StringComparison.OrdinalIgnoreCase))
             return 0;
         var spot = WalkableNear(runner, at);
         uint id = await SpawnMonster(runner, v, level, rarity, spot.X, spot.Y,
-            friendly: friendly, unrisen: unrisen,
+            friendly: friendly, scripted: scripted, unrisen: unrisen,
             instanceOwned: true,
             owned: (mid, m) =>
             {
@@ -302,6 +308,7 @@ internal static class CampaignBossHelpers
                 m.Aggro = !friendly;
                 m.EntranceGrace = entranceGrace;
                 track?.Add(mid);
+                onAdmitted?.Invoke(mid);
             },
             ownedCurrent: ownedCurrent);
         return id;
