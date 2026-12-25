@@ -476,7 +476,9 @@ public static partial class Game
             using var collectStats = new PlayerStatScope(player);
             double now = ProjectileWorldTime(player);
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
-            if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
+            if (state.HolyPath)
+                CreateConsecratedPathGroundLocked(player, state.Centre, state.AreaStats, state.AdmittedGem.Effect, now,
+                    state.RadiusMore * state.ChargeRadius);
             if (state.EffectId == VaalReapEffect)
                 ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius,
                     state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1), now, firstUse: context.Repeat == 0);

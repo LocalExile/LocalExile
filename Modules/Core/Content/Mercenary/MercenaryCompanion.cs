@@ -4464,7 +4464,9 @@ public sealed partial class MercenaryModule
                 var pathStats = CompanionSkillStats(comp, effect, path);
                 double seconds = SkillDurationModifiers.Seconds(pathStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     m.Effects.Stats.GetValueOrDefault, pathStats.GetValueOrDefault);
-                PlaceCompanionConsecratedGroundLocked(player, consecratedAt, seconds, now, 15);
+                int groundRadius = (int)Math.Round(15 * EvaluateForEffectLocked(player, comp, effect, attack,
+                    null, now, pending.UseOffHand).AreaScaleFactor);
+                PlaceCompanionConsecratedGroundLocked(player, consecratedAt, seconds, now, groundRadius);
             }
 
             if (!m.Dead && !comp.Closed && pending.TravelLanding is { } leapAt && IsLeapSlam(player, effect)
@@ -6649,7 +6651,7 @@ public sealed partial class MercenaryModule
             int radius = Math.Max(1, (int)Math.Round(shockedGround.ArtCells));
             int shock = Get(Stat.ShockedGroundBaseMagnitudeOverride);
             double seconds = SkillDurationModifiers.Seconds(ownStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault);
+                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault, SkillDurationModifiers.Kinds.Vaal);
             var caster = new Dictionary<uint, int>(m.Effects.Stats);
             if (seconds > 0 && shock > 0)
             {
