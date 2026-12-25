@@ -680,9 +680,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   reachable from the arrival; barrels, pots and urns break when a projectile lands or a swing reaches them.
   Code: `BrineKing.cs`, `CampaignBossHelpers.cs`, `MapStrongboxes.cs`, `EssenceEncased.cs`, `MonsterPacks.cs`,
   `CampaignChests.cs`.
-- Not checked live: boss/kit monsters select executable kit attacks and consume cooldowns when targeting a minion or
-  companion (`GolemEnemyOrderLocked`/`CompanionEnemyOrderLocked`); `MinionTactics` enforces
-  `CannotBeTauntedWhenTauntedMs`; untaunted Purity sentinels do not permanently lock aggro on unique bosses.
+- Boss/kit targeting against minions and Purity sentinels: boss/kit monsters select executable kit attacks and consume
+  cooldowns when targeting a minion or companion (`GolemEnemyOrderLocked`/`CompanionEnemyOrderLocked`); `MinionTactics`
+  enforces `CannotBeTauntedWhenTauntedMs`; untaunted Purity sentinels do not permanently lock aggro on unique bosses.
+  Checked live on 3.29.3d (2026-12-25: Brutus kit vs skeletons, Sentinel of Purity `SentinelHolySlam`, clean aggro
+  handoff back to player; taunt-cooldown expiry edge verified by code/unit checks).
   Code: `GolemDamage.cs`, `Luminary.cs`, `MinionTactics.cs`.
 
 ## Not working yet

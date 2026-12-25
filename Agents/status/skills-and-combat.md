@@ -1334,12 +1334,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Leap Slam checks both walk and sight barriers.
   Code: `Messages.cs`, `GolemCombat.cs`, `MercenaryCompanion.cs`, `CooldownTriggers.cs`, `CraftedAspects.cs`,
   `LeapSlam.cs`.
-- Not checked live: Cyclone/Tumult/Vaal Cyclone check `MeleeArcSight`; Echoing Shrine repeats Dash and eligible
-  attacks (including default attacks) and multiplies `EchoingShrineAttackSpeedPlusPctFinal`; Flameblast starts at
-  stage 1 so early release detonates; self-cast Orb of Storms suppresses duplicate caster orb/ring and sends
-  peer/late-joiner objects with isolated destroy/teleport; totem MTX slots expose non-primary support gem slots
-  and resolve `TotemArtVariation` from active and linked totem support gems; Skeletal Mages map
-  `SkeletonMinionProjectile*` to `PlayerSkill` projectiles.
+- Cyclone LoS, Echoing Shrine, Flameblast stage-1 tap, Orb of Storms suppression, totem MTX, and Skeletal Mages:
+  Cyclone/Tumult/Vaal Cyclone check `MeleeArcSight`; Echoing Shrine repeats Dash and eligible attacks (including
+  default attacks) and multiplies `EchoingShrineAttackSpeedPlusPctFinal`; Flameblast starts at stage 1 so early
+  release detonates; self-cast Orb of Storms suppresses duplicate caster orb/ring and sends peer/late-joiner objects
+  with isolated destroy/teleport; totem MTX slots expose non-primary support gem slots and resolve `TotemArtVariation`
+  from active and linked totem support gems; Skeletal Mages map `SkeletonMinionProjectile*` to `PlayerSkill`
+  projectiles. Checked live on 3.29.3d (2026-12-25: solo Cyclone hits, Flameblast quick-tap stage-1 hit, Orb of Storms
+  zero self-cast `0x02bb` with 10 strikes, Summon Skeletons emergence, Holy Flame Totem, Dash; co-op peer orb replay,
+  Echoing Shrine buff, shop totem MTX skin, and Skeletal Mage casts remain solo-untriggered).
   Code: `AreaHitPipeline.cs`, `Combat.cs`, `Resync.cs`, `Lockstep.cs`, `GemSupports.Rules.cs`, `AttackHands.cs`,
   `ProjectileRanged.cs`, `Flameblast.cs`, `OrbOfStorms.cs`, `TimedAreaSpells.cs`, `SharedMonsters.cs`,
   `Totems.Rules.cs`, `Cosmetics.Rules.cs`, `PlacedSkills.cs`, `Skills.cs`, `SkillCatalog.cs`.
