@@ -42,13 +42,30 @@ public static partial class Game
             || HasLiveClientSwing(player, enemy))
             return enemy.Attack is { } current && usable(current);
         if (StagedAttack.HeldGeneral(enemy)) return false;
-        var context = new MonsterAbilityContext(player, id, enemy, AllyOrderReadyAt(player, now), distance,
+        double readyAt = AllyOrderReadyAt(player, now);
+        var context = new MonsterAbilityContext(player, id, enemy, readyAt, distance,
             Usable: usable, CachedAreaLists: true);
+        var slots = enemy.KitReadyAtSlot;
+        bool useSlots = slots is not null && slots.Length == enemy.Kit.Count;
+        var cdGroups = enemy.KitCooldownGroupReadyAt;
         for (int i = 0; i < enemy.Kit.Count; i++)
         {
             var entry = enemy.Kit[i];
             if (entry.ContinuationOnly) continue;
-            if (entry.TriggerThreshold > 0 && enemy.KitDamageTaken.GetValueOrDefault(entry.Effect) < entry.TriggerThreshold) continue;
+            if (entry.TriggerThreshold > 0)
+            {
+                if (enemy.KitDamageTaken.GetValueOrDefault(entry.Effect) < entry.TriggerThreshold
+                    || entry.Attack.Range < distance)
+                    continue;
+                if (entry.CooldownSeconds > 0)
+                {
+                    double used = useSlots ? slots![i] : enemy.KitReadyAt.GetValueOrDefault(entry.Effect);
+                    if (used > readyAt
+                        || (entry.CooldownGroup > 0 && cdGroups is not null
+                            && cdGroups.GetValueOrDefault(entry.CooldownGroup) > readyAt))
+                        continue;
+                }
+            }
             if (!MonsterAbilityPolicies.Allows(enemy, entry.Effect)) continue;
             if (entry.MinRange > 0 && distance < entry.MinRange) continue;
             if (BossKits.SkillUsable(context, entry.Attack)) return true;
