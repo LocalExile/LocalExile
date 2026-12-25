@@ -617,6 +617,29 @@ public sealed class MonsterModEffects : IHasComponents
                 [perSecond, totalInc, dotMulti, rarityMore, mapMore, rarityMinus, extraMore]);
     }
 
+    /// <summary>Converts a monster's hit after <see cref="Hit"/>, keeping which damage was physical before:
+    /// <see cref="DamagePacket.Convert"/> drops it, and damage gained during a fight needs it where the hit lands. All of
+    /// a monster's physical damage counts as from physical; the values are those of the plain conversion.</summary>
+    public static DamagePacket ConvertHit(DamagePacket hit, DamageConversion conversion)
+    {
+        // Doubling only the marked shares shows how much each type holds of them.
+        var doubled = hit.ScalePhysicalOrigin(2);
+        var fromPhysical = DamagePacket.Empty;
+        foreach (var (type, range) in hit.Components)
+            fromPhysical = fromPhysical.Add(type, type == DamageType.Physical ? range
+                : new(doubled[type].Min - range.Min, doubled[type].Max - range.Max));
+        fromPhysical = fromPhysical.Convert(conversion);
+        var marked = DamagePacket.Empty;
+        foreach (var (type, range) in hit.Convert(conversion).Components)
+        {
+            if (type == DamageType.Physical) { marked = marked.Add(type, range); continue; }
+            var share = fromPhysical[type];
+            marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min, range.Max - share.Max))
+                .Add(type, share, physicalOrigin: true);
+        }
+        return marked;
+    }
+
     /// <summary>A hit with the "gain as extra" stats of <paramref name="extra"/> added and its damage_+% (an encounter's
     /// buffs, given after the monster's own hit was fixed at its spawn: <see cref="Hit"/>; the increase is applied on the
     /// fixed hit, not summed with the monster's own).</summary>
@@ -627,7 +650,7 @@ public sealed class MonsterModEffects : IHasComponents
             .AddGain(DamageType.Physical, DamageType.Cold, extra.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsCold))
             .AddGain(DamageType.Physical, DamageType.Lightning, extra.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning))
             .AddGain(DamageType.Physical, DamageType.Chaos, extra.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsChaos));
-        var added = hit.Convert(gains);
+        var added = ConvertHit(hit, gains);
         if (extra.GetValueOrDefault(Stat.DamagePlusPct) is int increased and not 0) added = added.Scale(Math.Max(0, 1 + increased / 100.0));
         return added.Round();
     }

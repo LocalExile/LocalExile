@@ -545,7 +545,8 @@ public static partial class Game
                 var element = SelectMonsterAttackElement(player, ref monster.LastWildStrikeElement);
                 attack = attack with
                 {
-                    Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, element, percent)),
+                    Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                        new DamageConversion().AddSkill(DamageType.Physical, element, percent)),
                     WildStrikeElement = element,
                 };
             }
@@ -562,7 +563,7 @@ public static partial class Game
             // Deliver the scaled weapon basis as the selected element, keeping only matching added damage.
             attack = attack with
             {
-                Damage = DamagePacket.Of(element, attack.Damage[element])
+                Damage = OnlyType(attack.Damage, element)
                     .Add(element, attack.Damage[DamageType.Physical], physicalOrigin: true),
                 OnlyDamageType = element,
             };
@@ -577,7 +578,7 @@ public static partial class Game
             var art = SkillsFor(player).Projectile("Metadata/Projectiles/CurseNova" + element);
             attack = attack with
             {
-                Damage = DamagePacket.Of(element, attack.Damage[element])
+                Damage = OnlyType(attack.Damage, element)
                     .Add(element, attack.Damage[DamageType.Physical], physicalOrigin: true)
                     .Scale(1 + removed * perCurse / 100d),
                 Projectile = art is { } shot ? nova with { Metadata = shot.Id, Speed = shot.Speed } : nova,
@@ -605,6 +606,10 @@ public static partial class Game
         }
         return attack;
     }
+
+    // Unlike DamagePacket.Of, keeps the part of that type that came from physical damage.
+    static DamagePacket OnlyType(DamagePacket hit, DamageType only) =>
+        hit.Select((type, range) => type == only ? range : default);
 
     static DamageType SelectMonsterAttackElement(Player player, ref DamageType? previous)
     {

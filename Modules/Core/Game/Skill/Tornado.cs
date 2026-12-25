@@ -212,7 +212,7 @@ public static partial class Game
             {
                 Use = null,
                 Projectile = null,
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, element,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage, new DamageConversion().AddSkill(DamageType.Physical, element,
                     Own(Stat.ElementalStrikePhysicalDamagePctToConvert))),
             };
             var direction = from == aim ? new ProjectileVector(1, 0) : (Vector(aim) - Vector(from)).Unit;
