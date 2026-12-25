@@ -425,8 +425,8 @@ public static partial class Game
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
                 List<string> effectiveFlags = [.. quest.Effective];
-                // As PublishQuestFlags runs them: under QuestGate (the drain below takes it for a quest kill too, so no
-                // caller of PublishMinionOutcomes holds it) and with an open row 534 talk's flags held back.
+                // As PublishQuestFlags runs them: under QuestGate (PublishMinionOutcomesFor's QuestKill output takes it
+                // too, so no caller of it can hold the gate) and with an open row 534 talk's flags held back.
                 MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
                 {
                     await player.Character.QuestGate.WaitAsync();
@@ -722,12 +722,20 @@ public static partial class Game
             else await Send(player, [], output.Log, atGate: Project);
 
         }
-        // What committed kills left to do (their quest flags' world changes, animated drops) belongs to the kills, not to
-        // the worker that published them: a superseded worker (ProjectileOutputGuard) still runs it; only other rules stop it.
-        while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
-            && MinionKillAfterwards.TryGetValue(player, out var afterwards)
-            && afterwards.TryDequeue(out var send))
-            await send();
+        // What committed kills left to do (their quest flags' world changes, Game.Kill afterwards, animated drops) belongs to
+        // the kills, not to the worker that published them. A superseded worker's ProjectileOutputGuard would drop every send
+        // of an item it already took off the queue, so each item runs without that guard (as StagedAttack.After does); only
+        // other rules, or the player closing or leaving the area, stop the queue.
+        var outputGuard = Program.ProjectileOutputGuard.Value;
+        Program.ProjectileOutputGuard.Value = null;
+        try
+        {
+            while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
+                && MinionKillAfterwards.TryGetValue(player, out var afterwards)
+                && afterwards.TryDequeue(out var send))
+                await send();
+        }
+        finally { Program.ProjectileOutputGuard.Value = outputGuard; }
         while (true)
         {
             PlayerMinions.FlaskReward reward;
