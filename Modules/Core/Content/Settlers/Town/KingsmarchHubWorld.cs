@@ -374,10 +374,8 @@ public static class KingsmarchHubWorld
                 lock (player.Npcs)
                 {
                     if (player.Sale is not null || player.Shop is not null || player.TalkingTo != 0
-                        || player.InNpcTalk || player.NpcWindowOpen || player.NpcOptionPicked
-                        || player.NpcListReturn is not null || player.NpcRewardOffer is not null
-                        || player.NpcTalkScript is not null || player.NpcFinishFlag is not null
-                        || player.NpcFinishLeagueFlag is not null || player.NpcRewardItems is { Count: > 0 })
+                        || player.InNpcTalk || player.NpcWindowOpen || player.NpcListReturn is not null
+                        || player.NpcRewardOffer is not null || player.NpcTalkScript is not null)
                         return false;
                 }
                 admitted = true;
