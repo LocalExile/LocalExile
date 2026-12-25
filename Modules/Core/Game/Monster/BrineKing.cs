@@ -105,9 +105,9 @@ public static class BrineKing
 
     // BrineKingUpheaval (6359/6360) and BrineKingFloodArena/Map (6361/6362) query Metadata/MiscellaneousObjects/ArenaMiddle
     // on the client (FUN_141c75910, FUN_141c76a80) and emit [CRIT Client] when absent. Act 6 Fight.Bind owns it in 2_6_15;
-    // create and retain it once per area for Reef and other non-campaign Brine King spawns. The client registers the type
-    // only in areas whose rooms place it: anywhere else (the Maven's Crucible) the create is a fatal client exception,
-    // "Unknown object type serialized by server".
+    // create and retain it once per area for Reef and other non-campaign Brine King spawns. The client registers the
+    // type only in areas whose rooms place it: anywhere else (the Maven's Crucible) the create is a fatal client
+    // exception, "Unknown object type serialized by server".
     internal static async Task EnsureArenaMiddleAsync(Player player, MonsterCatalog.Variety variety)
     {
         if ((variety.Id is not (MapBoss or GauntletBoss or StandaloneBoss) && !(IsBoss(variety) && player.Layout.Id != Area))

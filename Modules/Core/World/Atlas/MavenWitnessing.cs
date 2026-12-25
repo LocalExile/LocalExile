@@ -913,9 +913,11 @@ public static class MavenWitnessing
                 var pos = player.Layout.Near((state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
                     state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
                 int slot = index;
-                // Already risen: a buried boss is outside the area's monsters, where neither the stasis nor its release reaches it.
+                // Already risen: a buried boss is outside the area's monsters, where neither the stasis nor its release
+                // reaches it.
                 await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique, pos.X, pos.Y,
-                    currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current, noBodyUntilReleased: true,
+                    currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current,
+                    noBodyUntilReleased: true,
                     owned: (id, boss) =>
                     {
                         state.StagedBosses.Add(slot, (id, boss.EntranceGrace));
