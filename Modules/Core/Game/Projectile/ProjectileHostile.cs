@@ -1347,7 +1347,8 @@ public static partial class Game
     static void LaunchMonsterFireballSpiral(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo fireball, int action, (int X, int Y) aim, ushort sequence)
     {
-        // The spiral's stats come from its own effect row (Igna's Vaal fireball, the Fragment bosses' spirals).
+        // The spiral's stats come from its own effect row (Igna's Vaal fireball, the Fragment bosses' and the
+        // Archaic Construct's spirals).
         var stats = NativeMonsterSkillStats(SkillsFor(player), attack.Effect ?? IgnaVaalFireball, monster.Level);
         int basis = NativeMonsterStat(stats, Stat.BaseNumberOfProjectilesInSpiralNova);
         int span = NativeMonsterStat(stats, Stat.ProjectileSpiralNovaTimeMs);
