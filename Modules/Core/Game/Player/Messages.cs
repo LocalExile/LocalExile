@@ -906,7 +906,9 @@ public static partial class Game
                 // "Refund All" (after the client's Yes): every passive but the ascendancy ones, for their full gold cost.
                 var nodes = PassiveState(player).Nodes.Where(n => PassivesFor(player).Find(n) is not { IsAscendancy: true }).ToList();
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0037 refund all passives ({nodes.Count})");
-                await ChangePassives(player, nodes, allocate: false, "Respecialisation, Refund All", goldRespec: true);
+                string? error = await ChangePassives(player, nodes, allocate: false, "Respecialisation, Refund All", goldRespec: true);
+                if (error is not null && player.Commands is { } commands)
+                    await commands.Reply(error);
             }
             else if (id == InstanceEntities.PanelToggleId)
             {
