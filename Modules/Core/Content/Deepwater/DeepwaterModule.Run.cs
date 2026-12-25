@@ -236,13 +236,13 @@ public sealed partial class DeepwaterModule
                 extracting = (run.Extracting || run.ExtractionRiders.Count > 0) && !Volatile.Read(ref run.EnvCleared);
             if (!extracting)
             {
+                syncedEnv = true;
                 try
                 {
                     await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -1e-7f,
                         "0x00df clear stale Deepwater environment on entry");
                     await AreaEnvironments.SyncWithFadeOut(player, DeepwaterExtraction.DeepwaterEnvFallbackRows, -1e-7f,
                         "0x00df sync Deepwater environment on entry");
-                    syncedEnv = true;
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             }

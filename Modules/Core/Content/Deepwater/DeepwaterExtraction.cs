@@ -909,9 +909,12 @@ internal static class DeepwaterExtraction
                     }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                 }
+            }
+            await global::Game.SendToAreaMembers(committed, async member =>
+            {
                 try { await PlayHatch(member, device, open: false); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
-            }
+            });
             await CommitMembersAndEnd(module, run, committed, success);
             var rider = player;
             var instance = player.Instance;

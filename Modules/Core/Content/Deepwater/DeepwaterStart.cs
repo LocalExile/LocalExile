@@ -470,22 +470,28 @@ public sealed partial class DeepwaterModule
             // The Maiden Voyage's end: the first Voyage that succeeded completes it and opens the 3 × 3 board (G: the trigger).
             if (success)
             {
-                await SetTutorialFlags(module, owner, live, DeepwaterConstants.FirstVoyageLeagueFlag, DeepwaterConstants.VoyagesEnabledLeagueFlag);
-                await AwardAchievementItem(owner, "DeepwaterLeagueChallenge2_2");
-                await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: true, live);
+                live = await SetTutorialFlags(module, owner, live, DeepwaterConstants.FirstVoyageLeagueFlag, DeepwaterConstants.VoyagesEnabledLeagueFlag);
+                try { await AwardAchievementItem(owner, "DeepwaterLeagueChallenge2_2"); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { live = false; }
+                try { await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: true, live); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             }
             return;
         }
         // The tutorial's first Chart: a failure before any success is the pity path ("saved from drowning", Valerie's 3928),
         // a success its "completed your first Chart" (G: the triggers, R1 §6).
         if (!HasLeagueFlag(owner, DeepwaterConstants.FirstChartLeagueFlag))
-            await SetTutorialFlags(module, owner, live, success ? DeepwaterConstants.FirstChartLeagueFlag : DeepwaterConstants.FailedFirstChartLeagueFlag);
+            live = await SetTutorialFlags(module, owner, live, success ? DeepwaterConstants.FirstChartLeagueFlag : DeepwaterConstants.FailedFirstChartLeagueFlag);
         if (items.Items(DeepwaterLocker.ActiveRow).FirstOrDefault(i => i.Id == plan.ChartItem) is not { } active) return;
         if (!success)
         {
             if (items.Remove(DeepwaterLocker.ActiveRow, active.Id) is null) return;
             module.Log($"{plan.Owner}: the Chart failed; chart {active.Id} is lost (G)");
-            if (live) await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (the chart is lost)");
+            if (live)
+            {
+                try { await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (the chart is lost)"); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            }
             return;
         }
         var catalog = ItemsFor(owner);
@@ -502,17 +508,26 @@ public sealed partial class DeepwaterModule
             return;
         }
         module.Log($"{plan.Owner}: the Chart succeeded; chart {placed.Id} is charted ({string.Join(", ", charted.Mods.Where(m => m.Section == ModSection.Implicit).Select(m => catalog.Mods.ByHash(m.Hash)?.Id))}) at {placed.X} in 104");
-        await AwardAchievementItem(owner, "DeepwaterLeagueChallenge1_3");
+        try { await AwardAchievementItem(owner, "DeepwaterLeagueChallenge1_3"); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { live = false; }
         if (active.Item.Chart is { } chart
             && ClientTables.TableOrEmpty("DeepwaterRooms").Row(chart.Room)?.TextOrNull("Id") is "SandyAnchorField1" or "SandyAnchorField2")
-            await AwardAchievementItem(owner, "DeepwaterLeagueChallenge4_1");
+        {
+            try { await AwardAchievementItem(owner, "DeepwaterLeagueChallenge4_1"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { live = false; }
+        }
         if (live)
         {
-            await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (charted)");
-            await SendRow(owner, DeepwaterLocker.ChartedRow, [], [placed], $"add item {placed.Id} (charted)");
+            try
+            {
+                await SendRow(owner, DeepwaterLocker.ActiveRow, [active.Id], [], $"remove item {active.Id} (charted)");
+                await SendRow(owner, DeepwaterLocker.ChartedRow, [], [placed], $"add item {placed.Id} (charted)");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { live = false; }
         }
-        await FourCharts(module, owner, live);
-        await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: false, live);
+        live = await FourCharts(module, owner, live);
+        try { await DeepwaterUpgrades.TryGrantRunCompletionPiece(module, owner, voyage: false, live); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
     }
 
     static bool HasLeagueFlag(Player player, int flag)
@@ -522,27 +537,32 @@ public sealed partial class DeepwaterModule
     }
 
     /// <summary>Sets the Maiden Voyage's league quest flags the character lacks; for a closed connection only in its save.</summary>
-    static async Task SetTutorialFlags(IModuleContext module, Player player, bool live, params int[] flags)
+    static async Task<bool> SetTutorialFlags(IModuleContext module, Player player, bool live, params int[] flags)
     {
         var missing = flags.Where(f => !HasLeagueFlag(player, f)).ToList();
-        if (missing.Count == 0) return;
+        if (missing.Count == 0) return live;
         module.Log($"{CharacterName(player)}: the Maiden Voyage's league quest flag(s) {string.Join(", ", missing)}");
         if (live)
         {
-            await SetLeagueQuestFlags(player, missing);
-            return;
+            try
+            {
+                await SetLeagueQuestFlags(player, missing);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
         PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
         lock (player.Character.LeagueQuestFlags) player.Character.LeagueQuestFlags.UnionWith(missing);
+        return false;
     }
 
     /// <summary>League quest flag 1822 (the tracker's "plot a Voyage", Valerie's "Plan Voyage"): the charted inventory holds
     /// the tutorial Voyage's 4 charts (G: the count, R1 §6). Checked after each charting and at each entry of the deck, which
     /// covers the pity path and charts charted before this check existed.</summary>
-    static Task FourCharts(IModuleContext module, Player player, bool live) =>
+    static Task<bool> FourCharts(IModuleContext module, Player player, bool live) =>
         !HasLeagueFlag(player, DeepwaterConstants.FourChartsLeagueFlag)
         && ItemsOf(player).Items(DeepwaterLocker.ChartedRow).Count >= DeepwaterConstants.ChartsForFirstVoyage
-            ? SetTutorialFlags(module, player, live, DeepwaterConstants.FourChartsLeagueFlag) : Task.CompletedTask;
+            ? SetTutorialFlags(module, player, live, DeepwaterConstants.FourChartsLeagueFlag) : Task.FromResult(live);
 
     /// <summary>A click on the deck's Bathysphere: the armed run's one entry, for the owner, once it is open.</summary>
     async Task<bool> UsePortal(IModuleContext module, Player player, State state, double at)
