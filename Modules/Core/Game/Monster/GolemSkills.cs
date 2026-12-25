@@ -1807,14 +1807,6 @@ public static partial class Game
         SpectreSpiderMortar => NamedProjectile(skills, "Metadata/Projectiles/AzmeriSpiderBloodMortar", lobbed: true),
         9992 or 9994 => NamedProjectile(skills, "Metadata/Projectiles/AtlasExileBasiliskShoulderSnakeMortar", lobbed: true),
         9427 or 9428 => NamedProjectile(skills, "Metadata/Projectiles/SummonPhantasmFadingProjectile"),
-        // Summoned Skeleton Mages' spells (skeleton_projectile_*) have no MonsterProjectileSpell row; the client names
-        // their projectiles separately from the hostile casters'.
-        886 when NamedProjectile(skills, "Metadata/Projectiles/SkeletonProjectileFirePlayerSkill") is { } bolt
-            => bolt with { AnimationKey = "SpellProjectileFire", FallbackAnimationKey = "SpellProjectile" },
-        893 when NamedProjectile(skills, "Metadata/Projectiles/SkeletonProjectileColdPlayerSkill") is { } bolt
-            => bolt with { AnimationKey = "SpellProjectileCold", FallbackAnimationKey = "SpellProjectile" },
-        899 when NamedProjectile(skills, "Metadata/Projectiles/SkeletonProjectileLightningPlayerSkill") is { } bolt
-            => bolt with { AnimationKey = "SpellProjectileLightning", FallbackAnimationKey = "SpellProjectile" },
         _ => null,
     };
 
