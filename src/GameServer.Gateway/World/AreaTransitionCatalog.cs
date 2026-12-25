@@ -430,7 +430,8 @@ public static class AreaTransitionCatalog
     /// disabled entrance (an arrival point only, e.g. Lioneye's Watch's Twilight Strand marker) are not created, unless a
     /// quest gates that exit (<see cref="Gated"/>). A
     /// disabled teleport (an arena's way in that the real game unlocks, e.g. the Upper Prison's into Brutus's room) is
-    /// created open: the encounters that would unlock it are not modelled.</summary>
+    /// created, marked LayoutDisabled: where a quest rule names the area (<c>DisabledTeleportRule</c>) each player sees it
+    /// once the rule's flag is set, elsewhere it is open (most encounters that unlock these are not modelled).</summary>
     static List<AreaTransitionObject> FromLayout(AtlasArea area, ServerLevels.Level level, uint seed, List<string> notes)
     {
         var labyrinth = LabyrinthConnections(area.Id, seed, notes);
