@@ -202,13 +202,18 @@ public sealed partial class UltimatumModule : IModule
                     const string label = "0x0163 mission timer Ultimatum: hidden (unload)";
                     Func<bool> unloadStill = () => !OutputEnded(peer)
                         && IsCurrentRingTimerToken(instance, tokenKey, token);
-                    // Run off FrameContext so SendAsync's await gate.WaitAsync() cannot post back here.
-                    using (ExecutionContext.SuppressFlow())
-                        (hideTasks ??= []).Add(Task.Run(async () =>
-                        {
-                            try { await SendHideRingTimer(peer, label, unloadStill).ConfigureAwait(false); }
-                            finally { RemoveRingTimerToken(instance, tokenKey, token); }
-                        }));
+                    // Task.Run moves off FrameContext so SendAsync's await gate.WaitAsync() cannot post back here;
+                    // SuppressFlow stops AsyncLocal flow.
+                    Func<Task> runHide = async () =>
+                    {
+                        try { await SendHideRingTimer(peer, label, unloadStill).ConfigureAwait(false); }
+                        finally { RemoveRingTimerToken(instance, tokenKey, token); }
+                    };
+                    if (ExecutionContext.IsFlowSuppressed())
+                        (hideTasks ??= []).Add(Task.Run(runHide));
+                    else
+                        using (ExecutionContext.SuppressFlow())
+                            (hideTasks ??= []).Add(Task.Run(runHide));
                 }
             }
             if (hideTasks is not null)
@@ -563,7 +568,7 @@ public sealed partial class UltimatumModule : IModule
         lock (view.RingTimerGate)
         {
             if (stopped) return;
-            epoch = view.RingTimerEpoch;
+            epoch = ++view.RingTimerEpoch;
             view.RingTimerShowPending++;
             view.RingTimerToken = token;
             instance.ContentState[key] = token;
@@ -712,7 +717,8 @@ public sealed partial class UltimatumModule : IModule
         try
         {
             await SendHideRingTimer(peer, "0x0163 mission timer Ultimatum: hidden",
-                () => !stopped && RingTimerEpochMatches(view, clearEpoch));
+                () => !stopped && RingTimerEpochMatches(view, clearEpoch)
+                    && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
         }
         finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
     }
@@ -1088,7 +1094,11 @@ public sealed partial class UltimatumModule : IModule
                     catch (OutputWriteFailedException) { return; }
                 }
                 // The altar defaults to an empty Begin panel until it receives a stage.
-                else await PlayerOf(p).Send(Choices(live, ClosedStage));
+                else
+                {
+                    try { await SendChecked(p, () => PlayerOf(p).Send(Choices(live, ClosedStage))); }
+                    catch (OutputWriteFailedException) { return; }
+                }
             }
             if (!ended && live.Run.Current == UltimatumRun.Stage.Failed) await EndFight(p, live);
             if (live.Run.Current is UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Building
@@ -1119,9 +1129,12 @@ public sealed partial class UltimatumModule : IModule
                 if (!Owner(p, live) || p.PlayerLife == 0) return true;
                 var view = views.GetValue(p, _ => new());
                 await Greet(p, view);
-                try { await Preview(p, view, live); }
+                try
+                {
+                    await Preview(p, view, live);
+                    await SendChecked(p, () => PlayerOf(p).Send(InstanceWaypoints.OpenUi(0x3a)));
+                }
                 catch (OutputWriteFailedException) { return true; }
-                await PlayerOf(p).Send(InstanceWaypoints.OpenUi(0x3a));
             }
             else if (Active(p, live))
             {
@@ -1146,19 +1159,20 @@ public sealed partial class UltimatumModule : IModule
     static async Task Preview(Player p, View view, Live live)
     {
         var channel = PlayerOf(p);
-        await channel.Send(InstanceUltimatum.Encounter(live.Encounter));
+        await SendChecked(p, () => channel.Send(InstanceUltimatum.Encounter(live.Encounter)));
         if (live.Inscription is { } trial)
         {
             await EnsureRuleMode3Entry(p, view);
-            await channel.Send(InstanceUltimatum.Choices(PreviewStage, 0, 1, 0, 1, false, byte.MaxValue,
-                UltimatumTables.WireRows(trial.Modifiers), []));
+            await SendChecked(p, () => channel.Send(InstanceUltimatum.Choices(PreviewStage, 0, 1, 0, 1, false,
+                byte.MaxValue, UltimatumTables.WireRows(trial.Modifiers), [])));
             return;
         }
         var offers = UltimatumTables.Offers([], live.Run.Seed, 0, live.Encounter, OfferRules(p));
         await PresentRewards(p, view, live, null);
         await EnsureRuleMode3Entry(p, view);
-        await channel.Send(InstanceUltimatum.Choices(PreviewStage, 0, 1, 0, (byte)live.Run.Limit,
-            false, offers.Count == 1 ? (byte)0 : byte.MaxValue, [], UltimatumTables.WireRows(offers)));
+        await SendChecked(p, () => channel.Send(InstanceUltimatum.Choices(PreviewStage, 0, 1, 0,
+            (byte)live.Run.Limit, false, offers.Count == 1 ? (byte)0 : byte.MaxValue, [],
+            UltimatumTables.WireRows(offers))));
     }
 
     static bool Begin(Player p, Live live, InstanceUltimatum.Choice choice)
@@ -1285,7 +1299,7 @@ public sealed partial class UltimatumModule : IModule
         if (CommitRewards(p, live) is not { } created) return;
         bool early = choosing && live.Run.Completed > 0;
         if (early) TrialmasterHistory.Withdraw(CharacterName(p), live.Run.Completed);
-        if (choosing && live.Run.Completed > 0) await SendChecked(p, () => Pause(p, live));
+        if (choosing && live.Run.Completed > 0) await Pause(p, live);
         foreach (var (id, ground) in created)
         {
             if (p.Closed || p.LeavingArea) break;
@@ -2108,6 +2122,7 @@ public sealed partial class UltimatumModule : IModule
             {
                 Func<bool> still = cleared is { } c
                     ? () => !stopped && RingTimerEpochMatches(c.View, c.Epoch)
+                        && (c.Token is null || IsCurrentRingTimerToken(c.Instance, c.Key!, c.Token))
                     : () => !stopped;
                 await SendHideRingTimer(peer, "0x0163 mission timer Ultimatum: hidden at wave end", still);
             }
@@ -2336,7 +2351,8 @@ public sealed partial class UltimatumModule : IModule
             try
             {
                 await SendHideRingTimer(p, "0x0163 mission timer Ultimatum: hidden (end)",
-                    () => !stopped && RingTimerEpochMatches(view, clearEpoch));
+                    () => !stopped && RingTimerEpochMatches(view, clearEpoch)
+                        && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
             }
             finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
         }
@@ -2356,8 +2372,7 @@ public sealed partial class UltimatumModule : IModule
         var channel = PlayerOf(p);
         if (!view.RewardsInitialized)
         {
-            view.RewardsInitialized = true;
-            if (p.Instance.ContentState.TryRemove(PreviewKey(p), out var previous))
+            if (p.Instance.ContentState.TryGetValue(PreviewKey(p), out var previous))
             {
                 await SendChecked(p, () => channel.Send(InstanceUltimatum.Progress(uint.MaxValue, uint.MaxValue)));
                 if (previous != "bank")
@@ -2366,7 +2381,9 @@ public sealed partial class UltimatumModule : IModule
                 if (previous is "both" or "bank")
                     await SendChecked(p, () => channel.Send(
                         InstanceInventories.RemoveInventory(BankInventory, manager: 1)));
+                p.Instance.ContentState.TryRemove(PreviewKey(p), out _);
             }
+            view.RewardsInitialized = true;
         }
         bool preview = waiting || member is not null && live.Run.Current != UltimatumRun.Stage.Complete;
         bool bank = member?.Rewards.Length > 0;

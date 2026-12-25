@@ -234,17 +234,22 @@ public sealed partial class UltimatumModule
             .Set("encounter_finished", terminal ? failed ? 2 : 1 : 0).Set("damaged", damaged)
             .Set("show_minimap_icon", terminal ? 0 : 1);
         int state = (live.Run.Current == UltimatumRun.Stage.Waiting ? 0 : 1) + (terminal ? failed ? 4 : 2 : 0) + damaged * 8;
-        if (view.Objects.Add(live.Altar) && !p.Connection.WorldOutput.Has(live.Altar))
+        if (!view.Objects.Contains(live.Altar) && !p.Connection.WorldOutput.Has(live.Altar))
         {
             var body = new MonsterObject(live.X, live.Y, Math.Max(1u, life), altarType.Components,
                 StateMachine: states, Team: 0, Stats: [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)])
                 { ObjectFlags = 2 };
             await SendChecked(p, () => SendWorldCreate(p, live.Altar, () => InstanceEntities.CreateObject(live.Altar,
                 InstanceEntities.ObjectTypeHash(AltarType), body.Blob()), "Ultimatum altar", awaitBirth: false));
+            view.Objects.Add(live.Altar);
         }
-        else if (state != view.AltarState) await SendChecked(p, () => SendWorldRecord(
-            p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
-                (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null));
+        else
+        {
+            view.Objects.Add(live.Altar);
+            if (state != view.AltarState) await SendChecked(p, () => SendWorldRecord(
+                p, live.Altar, InstanceEntities.StateMachineUpdate(live.Altar,
+                    (byte)altarType.Components.ToList().IndexOf("StateMachine"), states), null));
+        }
         if (view.AltarMaximum != maximum)
             await SendChecked(p, () => SendWorldRecord(p, live.Altar, InstanceEntities.StatsUpdate(live.Altar,
                 [(Stat.MaximumLife, (int)maximum), (Stat.BaseMaximumLife, (int)maximum)]), null));
@@ -273,7 +278,7 @@ public sealed partial class UltimatumModule
             var sm = runeType.States.Set("stage", !fighting ? 4 : captured ? 3 : 1);
             // Pinned rig.amd: koh_charge 2 (1000 ms), koh_charged 3, koh_end 4.
             uint animation = !fighting ? 4u : captured ? 3u : 2u;
-            if (view.Objects.Add(id) && !p.Connection.WorldOutput.Has(id))
+            if (!view.Objects.Contains(id) && !p.Connection.WorldOutput.Has(id))
             {
                 var body = new QuestObject(circle.X, circle.Y, runeType.Components)
                     { Awake = true, StateMachine = sm, Scale = (float)(objective.State.CircleRadius / 8) };
@@ -281,6 +286,7 @@ public sealed partial class UltimatumModule
                     id, InstanceEntities.ObjectTypeHash(RuneType), body.Blob()),
                     "Ultimatum capture rune", awaitBirth: false));
             }
+            view.Objects.Add(id);
             float progress = objective.State.Target > 0 ? (float)(circle.Seconds / objective.State.Target) : 1f;
             bool changed = !view.Animations.TryGetValue(id, out var prior) || prior.Animation != animation;
             if (changed)
