@@ -989,11 +989,23 @@ public static partial class MapStrongboxes
         }
     }
 
+    /// <summary>Takes back the origin that a daemon which is not shared left with the player who spawned it
+    /// (<see cref="SpawnedMonster.OriginOwner"/>): kept, that player's <c>LeaveArea</c> would go on sending its removal.
+    /// Only an entry of the daemon's own variety: ids start again in another instance, where the same one can name a
+    /// minion of that player.</summary>
+    static void ForgetDaemonOrigin(uint id, SpawnedMonster body)
+    {
+        if (body.OriginOwner is { } owner && owner.MinionOrigins.TryGetValue(id, out var origin) && origin.Row == body.Variety?.Row)
+            owner.MinionOrigins.TryRemove(new(id, origin));
+    }
+
     /// <summary>Takes a daemon away when no player of its area is left to send the removal through (everyone left, or the
-    /// module ends): off the area's monsters and the instance's origins, and off every client through the area's shared
-    /// delta. Off the area's frame it waits for the frame, as the ambushes' clean-up does.</summary>
+    /// module ends): off the area's monsters and its origins, and off every client through the area's shared delta. Off
+    /// the area's frame the body waits for the frame, as the ambushes' clean-up does; its spawner's origin goes at
+    /// once, also when something else has taken the body already.</summary>
     internal static void DropDaemon(GameArea area, InstanceState? instance, uint id, SpawnedMonster body, string log)
     {
+        ForgetDaemonOrigin(id, body);
         void Drop(GameArea world)
         {
             if (!ReferenceEquals(world.Monsters.GetValueOrDefault(id), body)) return;

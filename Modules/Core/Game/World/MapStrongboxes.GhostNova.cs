@@ -64,7 +64,11 @@ public static partial class MapStrongboxes
         }
         finally
         {
-            try { if (Current()) RemoveDaemon(player, cast.Shown); }
+            try
+            {
+                if (Current()) RemoveDaemon(player, cast.Shown);
+                ForgetDaemonOrigin(cast.Shown, cast.Daemon);
+            }
             catch (Exception ex) { Console.WriteLine($"[map-content] final gasp nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
         }
     }
