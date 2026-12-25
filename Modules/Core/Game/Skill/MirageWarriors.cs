@@ -968,6 +968,10 @@ public static partial class Game
                 if (MirageElementalHit(player, admittedGem, playerStats, out element) is not { } selected) return;
                 admittedGem = selected;
             }
+            // Reave of Refraction: each strike rolls its own conversion element, as the player's use does.
+            if (IsReave(SkillsFor(player).EffectId(gem.Effect))
+                && admittedGem.Stats.GetValueOrDefault(Stat.SkillConvertPctPhysicalDamageToRandomElement) is int conversion and > 0)
+                admittedGem = ReaveConversion(player, admittedGem, conversion);
             var skillStats = admittedGem.Stats;
             ConsecratedPathUse? holyPath = null;
             if (IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect)))

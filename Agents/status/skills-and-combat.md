@@ -1353,6 +1353,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   the same area shape, projectile pattern or teleport as the player's use.
   Tawhoa's Chosen does the same for transfigured Earthshatter and Ground Slam.
   Mirage Warriors apply neither Reave stages nor Molten Strike's fifth attack.
+  Each Mirage Warrior strike with Reave of Refraction converts to a random element, like the player's use.
   Not checked live.
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
