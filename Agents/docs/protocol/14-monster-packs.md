@@ -417,7 +417,8 @@ Its damage per minute is that share of the monster's maximum attack damage; the 
 No-reward types leave neither. A destroyed or consumed corpse still leaves the cloud, not the fire (`MonsterKits.cs`).
 
 **Unsupported mods do not roll.** 96 of the 111 can be honoured (every stat acts on the server, or the mod's
-mechanic is modelled). The other 15 need a system the server does not have. Such a mod's name would promise something
+mechanic is modelled). The other 15 need a system the server does not have.
+Each needs a server behaviour of its own: minion summons and revives, timed hazards and volatiles, effigies, heralds and totems, mirror images, corpse detonation, fleeing and spirit walkers. Such a mod's name would promise something
 that does not happen, so the pool leaves them out and the others keep their weights against each other.
 `Game_MONSTER_MODS=all` rolls the whole pool (to see how the client shows them).
 `MonsterModCatalog.SupportOf` and the monster module's `AdditionalSupportedMods` decide: a mod named in
