@@ -1610,8 +1610,10 @@ public static class LabyrinthTrials
     /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
     /// <c>StateMachine</c> component (such as <c>OrionBlockingWall1/2</c>, whose <c>.ot</c> defines the shared state
     /// <c>detonate</c>).</summary>
+    /// <summary>The blob of an object with these components, an optional <paramref name="states"/> block, and an optional
+    /// mirror flag (<c>Positioned</c> flags0 0x01).</summary>
     public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
-        float? height, bool blockage, bool blocked, StateMachineData? states)
+        float? height, bool blockage, bool blocked, StateMachineData? states, bool flipped)
     {
         var w = new BlobWriter().U8(0).U8(0);
         foreach (string c in components)
@@ -1627,7 +1629,7 @@ public static class LabyrinthTrials
                     // A smashable wall keeps its static position: the client stamps its Hull (walking and projectiles) and
                     // its transition removes it (RemoveCollidability).
                     w.Positioned(x, y, angle, scale: scale, fixedHeight: height is float z ? BlobWriter.FixedHeight(z) : null,
-                        dynamic: blockage, blocksNoWalker: blockage);
+                        dynamic: blockage, blocksNoWalker: blockage, flags0: flipped ? (byte)0x01 : (byte)0);
                     break;
                 case "Animated": if (model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) w.U8(1).WStr32(model); else w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
@@ -1642,4 +1644,8 @@ public static class LabyrinthTrials
             }
         return w.U8(0).ToArray();   // tasks
     }
+
+    public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
+        float? height, bool blockage, bool blocked, StateMachineData? states) =>
+        Blob(components, model, x, y, angle, scale, state, height, blockage, blocked, states, flipped: false);
 }
