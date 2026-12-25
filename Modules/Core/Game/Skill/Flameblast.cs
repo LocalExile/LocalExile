@@ -54,7 +54,7 @@ public static partial class Game
     static readonly RuleTable<Player, FlameblastChannel> FlameblastChannels = new();
 
     sealed class FlameblastChannel(SupportedGem source, ushort skill, int action, int generation, int epoch,
-        int interruption, ushort sequence, (int X, int Y) aim, double startedAt, int startingStages, bool autoDetonates)
+        int interruption, ushort sequence, (int X, int Y) aim, double startedAt, bool autoDetonates)
     {
         public readonly SupportedGem Source = source;
         public readonly ushort Skill = skill, Sequence = sequence;
@@ -63,7 +63,7 @@ public static partial class Game
         public readonly double StartedAt = startedAt;
         public readonly int Maximum = Math.Max(1, source.Stats.GetValueOrDefault(Stat.FlameblastMaximumStages));
         public readonly bool AutoDetonates = autoDetonates;
-        public int Stages, StartingStages = startingStages;
+        public int Stages;
         public BloodSacramentReservation? Blood;
     }
 
@@ -77,19 +77,18 @@ public static partial class Game
     {
         string? effect = SkillsFor(player).EffectId(source.Effect);
         bool bloodSacrament = effect == BloodSacramentEffect;
-        int extra = bloodSacrament ? 0
-            : Math.Max(0, CharacterPlayerStats(player).GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
+        long extra = bloodSacrament ? 0
+            : Math.Max(0L, (long)CharacterPlayerStats(player).GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages)
                 + source.Stats.GetValueOrDefault(Stat.FlameblastStartsWithXAdditionalStages));
         var channel = new FlameblastChannel(source, skill, action, generation, player.ProjectileEpoch,
-            player.ActionInterruptionGeneration, sequence, aim, AreaTime(player), startingStages: 0,
-            effect == "FlameblastAltX")
+            player.ActionInterruptionGeneration, sequence, aim, AreaTime(player), effect == "FlameblastAltX")
         {
             Blood = bloodSacrament ? new() : null,
         };
         // Flameblast's first stage is prepaid on channel start; releasing before the first tick must still detonate.
         // Blood Sacrament keeps Stages = 0 until its first tick actually reserves life.
         if (!bloodSacrament)
-            channel.Stages = Math.Min(channel.Maximum, 1 + extra);
+            channel.Stages = (int)Math.Min(channel.Maximum, 1L + extra);
         FlameblastChannels.AddOrUpdate(player, channel);
     }
 
@@ -122,10 +121,7 @@ public static partial class Game
                     OverheatConsumeLocked(player, channel.Skill, key =>
                         key == Stat.SupportOverheatAilmentDamagePlusPctFinalPer3FortificationConsumed ? overheatPerThree : 0, now);
                 if (!prepaid || channel.Blood is not null)
-                {
-                    channel.Stages = Math.Min(channel.Maximum, channel.Stages + 1 + channel.StartingStages);
-                    channel.StartingStages = 0;
-                }
+                    channel.Stages = Math.Min(channel.Maximum, channel.Stages + 1);
                 if (channel.AutoDetonates && channel.Stages == channel.Maximum)
                 {
                     explosion = ExplodeFlameblast(player, channel, channel.Stages, now, lycia);

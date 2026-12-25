@@ -114,7 +114,7 @@ public static partial class Game
         MinionTauntSources.AddOrUpdate(target, new(player.Area, id, fighter));
         int immuneMs = target.Effects[Stat.CannotBeTauntedWhenTauntedMs];
         if (immuneMs > 0)
-            MinionTauntImmunity.AddOrUpdate(target, new(now + tauntDuration + immuneMs / 1000d));
+            MinionTauntImmunity.AddOrUpdate(target, new(Math.Max(now + tauntDuration, now + immuneMs / 1000d)));
     }
 
     sealed record MinionTaunt(GameArea Area, uint TargetId, GolemState.Golem Fighter);

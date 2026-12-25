@@ -228,16 +228,26 @@ public static partial class Game
         });
     }
 
-    // The Cosmetics tab's skill slots: one per active gem type socketed in the equipment (a gem that grants a skill) and
-    // effect slot type it takes (SkillGems MtxSlotTypes: the skill's effect, a totem skin), naming the first socket that
-    // holds it (the panel finds the gem item there). Keys start at 50, past the fixed slots, and identify target lifetimes,
-    // not positions in this list. Refresh only at the send gate: queued work must not publish an obsolete binding.
-    public static List<(byte Row, byte Socket, uint Gem, byte SlotType)> SkillCosmeticPlaces(Player player) =>
-        PlayerInventories.For(CharacterName(player), ItemsFor(player)).SocketedGemPlaces()
-            .Where(g => ItemsFor(player).GemEffects(g.Gem).Any()).DistinctBy(g => g.Gem.TypeHash)
-            .SelectMany(g => CosmeticEffects.SkillSlotTypes(ItemsFor(player).ByHash(g.Gem.TypeHash) is { } t ? ItemsFor(player).Gem(t) : null)
-                .Select(slotType => (g.Row, (byte)g.Socket, Gem: g.Gem.TypeHash, SlotType: (byte)slotType)))
+    // The Cosmetics tab's skill slots: one per active gem type socketed in the equipment (a gem that grants a skill)
+    // or support gem with non-primary effect slot types (e.g. TotemSkin on Spell Totem / Ballista Totem / Multiple
+    // Totems supports), naming the first socket that holds it (the panel finds the gem item there). Keys start at 50,
+    // past the fixed slots, and identify target lifetimes, not positions in this list. Refresh only at the send gate:
+    // queued work must not publish an obsolete binding.
+    public static List<(byte Row, byte Socket, uint Gem, byte SlotType)> SkillCosmeticPlaces(Player player)
+    {
+        var items = ItemsFor(player);
+        return PlayerInventories.For(CharacterName(player), items).SocketedGemPlaces()
+            .DistinctBy(g => g.Gem.TypeHash)
+            .SelectMany(g =>
+            {
+                bool active = items.GemEffects(g.Gem).Any();
+                var gemType = items.ByHash(g.Gem.TypeHash) is { } t ? items.Gem(t) : null;
+                return CosmeticEffects.SkillSlotTypes(gemType)
+                    .Where(slotType => active || (gemType?.IsSupport == true && slotType != 0))
+                    .Select(slotType => (g.Row, (byte)g.Socket, Gem: g.Gem.TypeHash, SlotType: (byte)slotType));
+            })
             .Take(byte.MaxValue).ToList();
+    }
 
     public static List<InstanceMicrotransactions.SkillSlot> SkillSlots(Player player)
     {

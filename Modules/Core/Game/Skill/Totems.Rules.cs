@@ -144,18 +144,15 @@ public static partial class Game
         IReadOnlyDictionary<string, CharacterSaves.SavedCosmetic> skillCosmetics)
     {
         if (skillCosmetics.Count == 0 || supported.Host == 0 || supported.Supports.Count == 0) return 0;
-        var places = ItemsOf(player).SocketedGemPlaces();
+        var sockets = ItemsOf(player).SocketHost(supported.Host)?.Sockets;
+        if (sockets is null) return 0;
         foreach (var support in supported.Supports)
         {
-            if (support.Gem.ItemModifierId is not null || support.Gem.Socket < 0) continue;
-            uint supportHash = 0;
-            for (int i = 0; i < places.Count; i++)
-                if (places[i].ItemId == supported.Host && places[i].Socket == support.Gem.Socket)
-                {
-                    supportHash = places[i].Gem.TypeHash;
-                    break;
-                }
-            if (supportHash == 0) continue;
+            if (support.Gem.ItemModifierId is not null || (uint)support.Gem.Socket >= (uint)sockets.Count) continue;
+            var entry = sockets[support.Gem.Socket];
+            if (entry.Colour is SocketColour.Abyss or SocketColour.Delve || entry.Gem is not { TypeHash: > 0 } supportGem)
+                continue;
+            uint supportHash = supportGem.TypeHash;
             foreach (var (key, worn) in skillCosmetics)
                 if (CharacterSaves.SkillCosmeticGem(key) == supportHash
                     && Mtx.Resolve(worn) is { } record
@@ -224,7 +221,7 @@ public static partial class Game
         if (supported.Stats.GetValueOrDefault(Stat.IsTotem) == 0) return true;
         bool searingBond = IsSearingBond(player, effect);
         if (PlacedKind(supported) is not (false, false) && !searingBond) return false;
-        return TotemVariety(player, skill, effect, supported.Stats) is not null && TotemLimit(player, skill) > 0
+        return TotemVariety(player, effect, supported.Stats) is not null && TotemLimit(player, skill) > 0
             && (TotemAuras.ContainsKey(SkillsFor(player).EffectId(effect) ?? "")
                 || NativeProjectileTotem(player, effect) && ResolveProjectileDefinition(effect) is not null
                 // A dedicated totem skill the local path runs (TotemUseLocked): its own hit, the corpse meal or the taunt.

@@ -1247,8 +1247,10 @@ public static partial class Game
                 if (ascendedEmerge)
                     BeginAscendedAbsolutionEmergeLocked(player, fighter, committed);
                 if (newlySummoned && !arrival && !pools.Fatal && !ascendedEmerge
-                    && definition.Family is not ("Clone" or "RagingSpirit" or "HolyRelic" or "DoedresEffigy"
-                        or "AnimatedWeapon" or "VaalAnimatedWeapon" or "AnimatedGuardian" or "ItemHarbinger")
+                    && definition.Id != "RaiseZombieAltY"
+                    && definition.Family is not ("Clone" or MistyReflectionEffect or "RagingSpirit" or "HolyRelic"
+                        or "DoedresEffigy" or "AnimatedWeapon" or "VaalAnimatedWeapon" or "AnimatedGuardian"
+                        or "HolyArmament" or "ItemHarbinger")
                     && Emerges.SkillId is ushort emerge && Emerges.ClipIndex(variety) is not null)
                 {
                     var at = monster.Walk.Position(committed);

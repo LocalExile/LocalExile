@@ -2124,7 +2124,8 @@ public static partial class Game
             if (player.ProjectileRuntime is { Active: true } stormRuntime) stormRuntime.StormOrbOnLightningUse(effect, acceptedAt);
             if (CastingSpell(player, effect) && !SkillsFor(player).IsInstant(effect))
                 RecordNonInstantSpellUseLocked(player, effect, acceptedAt);
-            RecordActiveSkillImmunity(player, action, supported.Stats, acceptedAt, dashDuration);
+            RecordActiveSkillImmunity(player, action, supported.Stats, acceptedAt,
+                quickDodge ? dashDuration * (1 + repeatCount) : dashDuration);
             receipt = new(player, CombatLifetime!, skillId, effect, source.Identity, action, player.ProjectileEpoch,
                 acceptedAt, from, to, state, state.UseVersion, manaCost, lifeCost)
             {
@@ -2146,7 +2147,7 @@ public static partial class Game
         Math.Clamp(SpellRepeats(player, skillId, effect, k =>
             k == Stat.DisableSkillRepeats
                 ? skillStats.GetValueOrDefault(k) | playerStats.GetValueOrDefault(k)
-                : skillStats.GetValueOrDefault(k) + playerStats.GetValueOrDefault(k)), 0, 4);
+                : ActorScale.Saturate((long)skillStats.GetValueOrDefault(k) + playerStats.GetValueOrDefault(k))), 0, 4);
 
     static async Task RunDashRepeats(Player player, DashUseReceipt dash, (int X, int Y) originalAim)
     {
@@ -2194,7 +2195,7 @@ public static partial class Game
         ResyncAfter(player, Math.Max(dash.MovementDuration, MovementSeconds(player, dash.Effect, level, dash.SkillId)), name);
         await SendNativeCooldownRefresh(player);
         if (dash.RepeatCount > 0 && dash.SegmentDuration > 0)
-            _ = RunDashRepeats(player, dash, aim);
+            _ = AreaFrames.Start(() => RunDashRepeats(player, dash, aim));
         return true;
     }
 

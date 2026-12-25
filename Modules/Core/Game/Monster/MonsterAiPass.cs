@@ -233,7 +233,7 @@ public static partial class Game
                 // Engaged: a slow idle LOD deadline must not delay the next decision. The scheduler reschedules it.
                 if (m.Aggro) MonsterBrains.Wake(m, now);
                 var decoy = targetPhase.Decoy;
-                PlanMonsterKitChoice(step, d);
+                if (!targetPhase.KitEvaluated) PlanMonsterKitChoice(step, d);
                 if (PlanMonsterBossBarAndLeash(step, d, decoy)) return;
                 if (PlanMonsterStateOnly(step, out double action)) return;
                 // A swing that has only just been ordered: the client's monster has not begun it while the player is out of

@@ -15,8 +15,14 @@ public static partial class Game
         return false;
     }
 
-    static bool GolemEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, double now, double ownerDistance)
+    static readonly Func<MonsterAttack, bool> AllyAttackExecutable = static attack =>
+        attack.Use is null && attack.Summon is null
+        && (attack.Projectile is not null || attack.AreaRadius <= 0 || MonsterStormOrb(attack.Effect));
+
+    static bool GolemEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, double now, double ownerDistance,
+        out bool kitEvaluated)
     {
+        kitEvaluated = false;
         if (!enemy.Hostile || enemy.Attack is not { } attack || InTown(player) || InGracePeriod(player)) return false;
         if (HasGolemIncomingHit(player.Golems.IncomingHits, id, enemy.ActionGeneration)
             || HasCompanionIncomingHit(player, id, enemy.ActionGeneration)) return true;
@@ -27,9 +33,28 @@ public static partial class Game
         double bestOtherDistance = golem.G is not null ? Math.Min(ownerDistance, golem.Distance) : ownerDistance;
         // A low-life monster on its blast leaves a companion alone: the companion's hit has no blast branch, so the blast
         // would land on it as an ordinary hit, again and again, and never explode. It goes for a golem or the player.
-        if (!OnLowLifeSuicideLocked(player, enemy)
-            && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
+        bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
+        if (!lowLifeSuicide && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
+        if (!enemy.Aggro)
+        {
+            MonsterBrains.SetAggro(enemy, true);
+            MonsterBrains.SetReturningHome(enemy, false, now);
+        }
+        if (enemy.Kit.Count > 0 && !lowLifeSuicide
+            && !(enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
+            && enemy.ClientSwingAt is null)
+        {
+            var chosen = MonsterAbilitySelection.Select(
+                new(player, id, enemy, now, golem.Distance, Usable: AllyAttackExecutable, CachedAreaLists: true));
+            if (chosen is null) return false;
+            kitEvaluated = true;
+            if (chosen.SkillId != attack.SkillId) enemy.ClientChase = null;
+            enemy.Attack = chosen;
+            attack = chosen;
+        }
+        else if (!lowLifeSuicide && !AllyAttackExecutable(attack))
+            return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
         if (golem.Distance > reach)
@@ -108,7 +133,8 @@ public static partial class Game
                 if (dist >= ownerDistance && !taunted) continue;
                 // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
                 if (!taunted && g.Definition.Kind == "Purity" && enemy.Rarity == MonsterRarity.Unique
-                    && ((long)(now / 2.0) + id) % 3 == 0) continue;
+                    && double.IsFinite(now) && now >= 0 && now / 2.0 <= long.MaxValue
+                    && (((long)(now / 2.0) % 3) + (id % 3)) % 3 == 0) continue;
                 if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && dist < bestDist))
                 {
                     bestG = g;

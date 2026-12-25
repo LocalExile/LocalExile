@@ -660,6 +660,8 @@ public static partial class Game
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
         int baseSpeed = weapon.IncreasedAttackSpeed(stats);
         int mainSpeed = defaultMainHandSpeed ?? DefaultMainHandFamilySpeedPct(player, equipped, weapon, stats, baseSpeed);
+        if (defaultMainHandSpeed is null && EchoingShrineAttackSpeedMultiplier(stats) is var echoMult && echoMult != 1)
+            mainSpeed = SkillAttackTiming.FinalSpeedPercent(mainSpeed, echoMult);
         var mainStats = mainSpeed != baseSpeed
             ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = mainSpeed } : stats;
         var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
@@ -1250,7 +1252,7 @@ public static partial class Game
                         if (k == artKey) wornArt = v;
                         appliedSkillCosmetic = true;
                     }
-            if (stats.GetValueOrDefault(Stat.TotemArtVariation) == 0
+            if (stats.GetValueOrDefault(Stat.IsTotem) != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0
                 && LinkedTotemCosmeticStat(player, supported, skillCosmetics) is int supportTotemArt and not 0)
             {
                 stats[Stat.TotemArtVariation] = supportTotemArt;
@@ -1308,7 +1310,7 @@ public static partial class Game
         // read this final count.
         if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
             stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
-                ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
+                ? DefaultRangedAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
         if (IsBladeFlurry(player, effect))
             stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
         // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.

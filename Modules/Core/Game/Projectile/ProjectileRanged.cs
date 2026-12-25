@@ -53,7 +53,7 @@ public static partial class Game
         var (delay, release) = OrdinaryRangedContact(player, attackSeconds, projectileId, sequence, clientClock: lockstep);
         var pen = projectileId == OrdinaryRangedAttack.Wand
             ? SchedulePoetsPen(player, session, SkillCatalog.FirstSkillId, sequence, action, acceptedAt + attackSeconds, aim) : null;
-        int repeats = SelfAttackRepeats(CharacterPlayerStats(player));
+        int repeats = DefaultRangedAttackRepeats(CharacterPlayerStats(player));
         for (int repeat = 0; repeat <= repeats; repeat++)
         {
             int ordinal = repeat;
@@ -61,7 +61,7 @@ public static partial class Game
             session.Schedule(ProjectileRuntime.Time(lockstep ? LockstepShotAt(started, delay) : started + AttackReleaseDelay(delay)),
                 () => OrdinaryRangedReleaseCurrent(player, action, epoch)
                     && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) == projectileId
-                    && (ordinal == 0 || SelfAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
+                    && (ordinal == 0 || DefaultRangedAttackRepeats(CharacterPlayerStats(player)) >= ordinal),
                 () => CaptureOrdinaryRangedProjectile(player, session, aim, projectileId, sequence, criticalRoll,
                     release, distiller, (uint)(repeats - ordinal), ordinal == 0 ? TakeDefaultBowArrows(player) : 0),
                 ordinal == 0 ? pen : null);
@@ -341,7 +341,8 @@ public static partial class Game
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
             || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0
-            || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0)
+            || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0
+            || character.GetValueOrDefault(Stat.EchoingShrineAttackSpeedPlusPctFinal) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);
