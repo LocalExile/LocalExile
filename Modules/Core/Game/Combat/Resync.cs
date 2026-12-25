@@ -299,10 +299,23 @@ public static partial class Game
             || !SkillsFor(player).IsMovement(effect) || !player.ProjectileActive(player.ProjectileEpoch)
             || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea
             || player.RageRetired || player.PendingTransfer is not null || InTown(player)
-            || player.Layout.Walkable is not { } walkable || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
+            || player.Layout.Walkable is null || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
             return false;
         double now = acceptedAt ?? ProjectileWorldTime(player);
         from = player.Walk.Position(now);
+        return TryDashLandingFrom(player, effect, from, aim, out to, skill, flags);
+    }
+
+    internal static bool TryDashLandingFrom(Player player, int effect, (int X, int Y) from, (int X, int Y) aim,
+        out (int X, int Y) to, ushort skill = 0, ushort flags = 0)
+    {
+        to = default;
+        if (!IsDashMovementEffect(SkillsFor(player).EffectId(effect)) || !SkillsFor(player).IsTravel(effect)
+            || !SkillsFor(player).IsMovement(effect) || !player.ProjectileActive(player.ProjectileEpoch)
+            || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea
+            || player.RageRetired || player.PendingTransfer is not null || InTown(player)
+            || player.Layout.Walkable is not { } walkable || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
+            return false;
         // Bound the raw client aim before MovementLanding subtracts coordinates or projects the native distance.
         if (aim == from || aim.X < 0 || aim.Y < 0 || aim.X >= player.Layout.GridW || aim.Y >= player.Layout.GridH
             || from.X < 0 || from.Y < 0 || from.X >= player.Layout.GridW || from.Y >= player.Layout.GridH
@@ -314,6 +327,23 @@ public static partial class Game
             return false;
         return !ClientPathfinder.ObjectBlocks(player.Blockers, landing.X, landing.Y,
             LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
+    }
+
+    internal static (int X, int Y) DashRepeatAim(AreaLayout layout, (int X, int Y) from, (int X, int Y) origin, (int X, int Y) aim)
+    {
+        long dx = (long)aim.X - origin.X;
+        long dy = (long)aim.Y - origin.Y;
+        if (dx == 0 && dy == 0) return from;
+        int maxX = layout.GridW - 1, maxY = layout.GridH - 1;
+        if (maxX < 0 || maxY < 0) return from;
+        double scale = 1.0;
+        if (from.X + dx < 0) scale = Math.Min(scale, -(double)from.X / dx);
+        else if (from.X + dx > maxX) scale = Math.Min(scale, (double)(maxX - from.X) / dx);
+        if (from.Y + dy < 0) scale = Math.Min(scale, -(double)from.Y / dy);
+        else if (from.Y + dy > maxY) scale = Math.Min(scale, (double)(maxY - from.Y) / dy);
+        if (scale <= 0 || !double.IsFinite(scale)) return from;
+        return (Math.Clamp(from.X + (int)Math.Round(dx * scale), 0, maxX),
+            Math.Clamp(from.Y + (int)Math.Round(dy * scale), 0, maxY));
     }
 
     internal static double FlameDashPointToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
