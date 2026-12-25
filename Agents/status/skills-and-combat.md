@@ -10,6 +10,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
   Generalized to other fresh non-arrival summons with an emerge clip, excluding falling zombies, clones,
   Misty Reflection, Holy Armament, and instant/animated families.
+- Summon Skeletons' cooldown modifier also applies to both transfigured Summon Skeletons gems.
+  Not checked live.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
