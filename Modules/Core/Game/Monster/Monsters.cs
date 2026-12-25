@@ -4335,11 +4335,8 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
             // A delayed spark's cast hits as it always did and also leaves its daemon's nova where it was aimed.
             if (a.Effect is int sparkCast && SparkSummonOf(m.Variety, sparkCast) is int sparkSummon)
-                _ = DelayedSparkNova(player, id, m, a, sparkSummon, action, seq,
-                    startedAt + MonsterLaunchDelay(a, contact, seconds), areaAim).ContinueWith(
-                    t => LogSparkNovaFailure(player, id, t.Exception?.GetBaseException()),
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default);
+                DelayedSparkNova(player, id, m, a, sparkSummon, action, seq,
+                    startedAt + MonsterLaunchDelay(a, contact, seconds), areaAim);
             if (a.Projectile is { } mercenaryBarrage && a.Effect is int barrageSkill && IsMercenaryBarrage(barrageSkill))
             {
                 var stats = GolemData.Skill(SkillsFor(player), barrageSkill, m.Level).Stats;

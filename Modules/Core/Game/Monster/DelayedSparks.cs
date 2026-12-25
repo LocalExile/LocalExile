@@ -36,31 +36,37 @@ public static partial class Game
         Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} delayed spark nova failed: {error}");
 
     // The daemon is placed by a marker on the aimed cell, timed to the spark's duration; no visible actor.
-    internal static Task DelayedSparkNova(Player player, uint id, SpawnedMonster monster, MonsterAttack cast,
+    internal static void DelayedSparkNova(Player player, uint id, SpawnedMonster monster, MonsterAttack cast,
         int summon, int action, ushort sequence, double contact, (int X, int Y) aim)
     {
-        if (cast.Effect is not int delayedEffect
-            || NativeMonsterSkillStats(SkillsFor(player), delayedEffect, monster.Level) is not { } stats)
-            return Task.CompletedTask;
-        double delay = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
-        if (delay <= 0) return Task.CompletedTask;
-
-        Task Place(Player viewer) => PlaceMonsterMarker(viewer, id, monster, cast with { Effect = summon },
-            new(delay, null, null, 0, false), aim, sequence: sequence);
-
-        // As the spirals: the area's clock holds the contact and another view of the area places it if the toucher has
-        // left by then, also one who joined after the cast.
-        var area = player.Area;
-        var instance = player.Instance;
-        monster.SharedActionGeneration = action;
-        StagedAttack.After(player, Math.Max(0, contact - AreaTime(player)), async () =>
+        // The cast's own hit follows this call, so a failure here is logged and goes no further.
+        try
         {
-            var viewer = HeldReleaseViewer(player, instance, area,
-                peer => MonsterActionCurrent(peer, id, monster, action));
-            // The caller's task has already completed here, so this release reports its own failure.
-            try { if (viewer is not null) await Place(viewer); }
-            catch (Exception ex) when (ex is not OperationCanceledException) { LogSparkNovaFailure(player, id, ex); }
-        });
-        return Task.CompletedTask;
+            if (cast.Effect is not int delayedEffect
+                || NativeMonsterSkillStats(SkillsFor(player), delayedEffect, monster.Level) is not { } stats)
+                return;
+            double delay = stats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
+            if (delay <= 0) return;
+
+            // As the spirals: the area's clock holds the contact and another view of the area places it if the toucher
+            // has left by then, also one who joined after the cast.
+            var area = player.Area;
+            var instance = player.Instance;
+            monster.SharedActionGeneration = action;
+            StagedAttack.After(player, Math.Max(0, contact - AreaTime(player)), async () =>
+            {
+                // The cast has gone on by now, so this release reports its own failure.
+                try
+                {
+                    var viewer = HeldReleaseViewer(player, instance, area,
+                        peer => MonsterActionCurrent(peer, id, monster, action));
+                    if (viewer is not null)
+                        await PlaceMonsterMarker(viewer, id, monster, cast with { Effect = summon },
+                            new(delay, null, null, 0, false), aim, sequence: sequence);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { LogSparkNovaFailure(player, id, ex); }
+            });
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { LogSparkNovaFailure(player, id, ex); }
     }
 }

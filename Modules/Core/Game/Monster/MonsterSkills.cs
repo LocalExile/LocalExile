@@ -1480,16 +1480,21 @@ public static partial class MonsterSkills
             : PlaceHostileGround(player, id, ground, new Dictionary<uint, int> { [taken] = damage }, at, radius, duration);
     }
 
+    const int UnstableAberrationCeiling = 30;
+
     /// <summary>The Unstable Aberrations (MonsterVarieties 1225) that a leap slam with
-    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands. The client's tables name no limit on them, so
-    /// they gather until the leaper dies.</summary>
+    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands. The client's tables name no limit on them;
+    /// the ceiling is our own safety value, and past it the oldest make room.</summary>
     static async Task SummonLeapSlamZombies(Player player, uint id, SpawnedMonster monster, int effect, (int X, int Y) at)
     {
         int zombies = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
             Stat.LeapSlamSpawnXZombiesOnImpact);
         if (zombies > 0)
-            await MonsterSummon(player, id, monster, new SkillCatalog.MonsterSummonInfo(1225, zombies, 0,
-                NoRewards: true, 0, 0) { DiesWithParent = true, DiesWhenParentDeleted = true }, at);
+            await MonsterSummon(player, id, monster, new SkillCatalog.MonsterSummonInfo(1225,
+                Math.Min(zombies, UnstableAberrationCeiling), 0, NoRewards: true, 0, 0)
+            {
+                Limit = UnstableAberrationCeiling, DiesWithParent = true, DiesWhenParentDeleted = true,
+            }, at);
     }
 
     // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.

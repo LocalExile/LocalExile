@@ -442,7 +442,7 @@ public static partial class Game
                     + SkillStat(Stat.ProjectileChainFromTerrainChancePct), 0, 100),
                 Pierce = pierce,
                 Fork = fork,
-                TerrainBounces = bounceRandomly ? bounceX : profile.TerrainBounces,
+                TerrainBounces = bounceRandomly ? Math.Clamp(bounceX, 0, 256) : profile.TerrainBounces,
                 BounceRandomly = bounceRandomly,
                 BounceMaxLegCells = bounceRandomly ? bounceLeg : 0,
                 BounceMaxTotalCells = bounceRandomly ? Math.Max(0, bounceAll) : 0,
@@ -1249,25 +1249,19 @@ public static partial class Game
         }
     }
 
-    // Keep solo releases on the projectile clock. In a party the target's session may retire between
-    // contacts. Bind each release to a live view of the original area, preserving aim and sequence.
+    // The target's session may retire between contacts, also when another joined after the cast: the area's clock holds
+    // each release and binds it to a live view of the original area, preserving aim and sequence.
     static void ScheduleStagedShot(Player player, uint id, SpawnedMonster monster, MonsterAttack attack,
         SkillCatalog.MonsterProjectileInfo shot, int action, (int X, int Y) aim, double due, ushort sequence,
         (int X, int Y)? releasedFrom = null)
     {
-        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2)
-        {
-            LaunchMonsterProjectile(player, id, monster, attack, shot, action, aim, due, sequence, releasedFrom: releasedFrom);
-            return;
-        }
         var area = player.Area;
+        var instance = player.Instance;
         monster.SharedActionGeneration = action;
         StagedAttack.After(player, Math.Max(0, due - AreaTime(player)), () =>
         {
-            bool CanRelease(Player peer) => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
-                && MonsterActionCurrent(peer, id, monster, action);
-            var viewer = CanRelease(player) ? player : Array.Find(instance.PlayersSnapshot, CanRelease);
-            if (viewer is not null)
+            if (HeldReleaseViewer(player, instance, area,
+                    peer => MonsterActionCurrent(peer, id, monster, action)) is { } viewer)
                 LaunchMonsterProjectile(viewer, id, monster, attack, shot, action, aim, due, sequence, releasedFrom: releasedFrom);
             return Task.CompletedTask;
         });
@@ -1425,8 +1419,9 @@ public static partial class Game
         }
     }
 
-    // Who takes a release the area's clock held: the player it was aimed at, else another in the area. Alone in the
-    // instance, that player takes it even when dead or immune, as on their own projectile clock.
+    // Who takes a release the area's clock held, of those in the area for whom `holds` is true: the player it was aimed
+    // at, else another. With others in the instance the taker must also be able to be hit (StagedAttack.Eligible). Alone,
+    // `holds` decides by itself: one that asks for a current action drops the release of the dead.
     static Player? HeldReleaseViewer(Player target, InstanceState? instance, GameArea area, Func<Player, bool> holds)
     {
         bool Here(Player peer) => ReferenceEquals(peer.Area, area) && holds(peer);

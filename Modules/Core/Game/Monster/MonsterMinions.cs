@@ -399,7 +399,9 @@ public static partial class Game
     static List<uint> SurplusMinionsLocked(Player player, uint summoner, SkillCatalog.MonsterSummonInfo summon, int incoming)
     {
         if (summon.Limit <= 0) return [];
-        var living = player.Area.Monsters.Where(p => p.Value.SummonerId == summoner && !p.Value.Dead && p.Value.Life > 0
+        // A buried body waiting to rise is one of them.
+        var living = player.Area.Monsters.Concat(player.Area.DormantRoster)
+            .Where(p => p.Value.SummonerId == summoner && !p.Value.Dead && p.Value.Life > 0
             && IsSummonedVariety(p.Value, summon)).Select(p => p.Key).Order().ToList();
         int surplus = living.Count + Math.Min(incoming, summon.Limit) - summon.Limit;
         return surplus > 0 ? living.GetRange(0, Math.Min(surplus, living.Count)) : [];
@@ -414,7 +416,7 @@ public static partial class Game
     {
         List<uint> gone = [];
         foreach (uint id in ids)
-            if (area.Monsters.Remove(id, out var m))
+            if (area.Monsters.Remove(id, out var m) || area.DormantRoster.Remove(id, out m))
             {
                 m.LifeShare = null;   // taken away, not killed: its summoner pays nothing
                 m.Dead = true; m.Life = 0; m.ActionGeneration++;

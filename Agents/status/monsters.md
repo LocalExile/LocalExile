@@ -259,6 +259,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
 - Colossal Leap brings Unstable Aberrations where it lands, without their Caustic Ground.
+  The client's tables name no limit on them, so 30 alive is our own safety value.
   Their number has no limit, as the client's tables name none.
 - Spectral Sawblade bounces off terrain at random.
   Docs: [terrain bounces](../docs/re/projectiles/continuation-and-memory.md) §9.
