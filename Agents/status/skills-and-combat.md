@@ -626,8 +626,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Dual wielding: each attack use swings the hand the client picks from its sequence (main, off, mainâ€¦), with that
   weapon's time, damage, critical chance, accuracy and local mods; a hand the skill's weapon list excludes never
   swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once.
-  The swinging weapon's local stun threshold reduction applies, also in Dual Strike's off-hand-only splash, and a
-  Mirage Warrior's hit takes that weapon's class for stun and critical multiplier.
+  Local stun threshold reduction, and a Mirage Warrior hit's stun and critical multiplier, follow the swinging weapon.
   Shield hits take no weapon value, and both-hand hits still use the main hand's.
   Not checked live.
   swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once. Not checked live.
@@ -663,7 +662,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   instead of Mana. Docs: [25](../docs/protocol/25-gem-supports.md).
 - Movement, travel and stance skill cooldowns read their recovery stats.
   Attack, spell, skill, life and curse costs read their efficiency.
-  Support and triggered-skill cooldown timers read cooldown recovery and map and Ultimatum modifiers.
+  Support and triggered-skill cooldown timers read cooldown recovery and map and Ultimatum modifiers (not checked live).
   Not covered: minion, golem and Mercenary timers, fixed intervals, ward-based recovery on some triggers.
   Mark waivers, Cannibalistic Rite, the Covenant and Rathpith Globe use the server's resource admission.
 - Vile Reinvigoration grants Energy Shield regeneration during the recent-kill window (checked offline).
@@ -765,7 +764,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ice Crash lands in three timed circles with one contact per enemy.
   Cadence uses the swinging hand's radius and requires two compatible weapons.
 - Consecrated Path and its Endurance variant select a target near the aim, land at contact, and create timed ground.
-  The ground radius scales with the skill's area of effect.
+  The ground radius scales with the skill's area of effect (not checked live).
 - Earthshatter and both variants resolve travelling fissures and spikes triggered by slams, warcries or the timer.
 - Bonespire Support raises bone spires on supported self-used warcries.
   The player's slams detonate the spires and inflict bleeding.
@@ -793,9 +792,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Manabond resolves its mana-based cross and base Lightning Damage on direct, triggered, and placed casts.
 - Heavy Strike and Trarthus confirmed-hit particles/audio, with typed and critical melee feedback. Single-clip Heavy Strike stances use their ACT contact.
   Docs: [11](../docs/protocol/11-skills.md), "Hit effects".
-- The Heavy Strike helmet enchant's Double Damage chance also applies to Vaal Heavy Strike and Heavy Strike of Trarthus.
-  It also applies to the Heavy Strike hits of a Mirage Warrior and of Tawhoa's Chosen.
-  Not checked live.
+- The Heavy Strike helmet enchant's Double Damage chance also applies to Vaal Heavy Strike, Heavy Strike of Trarthus
+  and the Heavy Strike hits of Mirage Warriors and Tawhoa's Chosen. Not checked live.
 - Seismic, Ancestral, Infernal and Battlemage's Cry grant their timed buffs to the caster and nearby allies.
 - Infernal Cry exerts six melee attacks and triggers Combust on the first melee hit of each attack.
 - Infernal Cry marks enemies for a timed fire explosion; the shared explosion helper applies global added damage,
@@ -869,13 +867,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Lightpoacher can earn Spirit Charges on kills with an equipped Abyss Jewel. An accepted skill use can spend a
   live charge to launch Spirit Burst.
 - Approaching Flames from Annihilation's Approach toggles Flame-Touched, its Adrenaline and its fire damage.
+- Summon Skeletons' cooldown modifier also applies to both transfigured Summon Skeletons gems.
+  Not checked live.
 - Owned minions: relics, chieftains and the 17 golems; a dead golem stays dead unless Liege of the Primordial resummons
   it (live check pending). Docs: [11](../docs/protocol/11-skills.md) §10h.
   Mindless Aggression and minion area mastery scale minions. Fresh Meat grants timed Adrenaline and Wakened Fury.
   Ice Cyclone leaves chilled ground along the minion's path; Chaos/Meteor golem hazards scale with typed DoT/duration
   modifiers, Maelström omits cascade, Scavenging empowers at full life, and socketed-golem buff/speed/ES mods apply.
-  Scavenging casts a bone cascade only while a consumed corpse empowers it (live check pending).
-  The empowerment lasts for one cascade, not for a duration.
+  Scavenging casts a bone cascade only when a consumed corpse empowers it, one cascade each time (live check pending).
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
 - Hydra spectres fire Barrage in sequence ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
@@ -1377,6 +1376,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   the same area or projectiles as the player's use.
   Tawhoa's Chosen does so for Earthshatter.
   Not checked live.
+- Mirage Warriors use transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path,
+  and Tawhoa's Chosen transfigured Earthshatter and Ground Slam, with the player's shape, projectiles or teleport.
+  Reave of Refraction converts to a random element on each Mirage Warrior strike.
+  Both launch Molten Strike and Zenith balls from their struck target only.
+  An area-tagged Strike by Tawhoa's Chosen also hits its approached target beyond the sweep radius
+  but within the approach's start reach.
+  Not applied: Molten Strike's fifth attack and extra Strike targets (both), Reave stages (Mirage Warriors).
+  Not checked live. Docs: [11](../docs/protocol/11-skills.md), "Brands, Snipe and General's Cry".
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.
