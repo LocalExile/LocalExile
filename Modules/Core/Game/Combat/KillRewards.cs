@@ -185,8 +185,10 @@ public static partial class Game
         if (killer.Instance is not { } instance) return false;
         foreach (var peer in instance.Presence.PlayersExcept(killer.Id))
         {
+            // As SharedKills takes a peer: one still bound to this instance, so its area (and the monsters read below)
+            // is the killer's, on this frame.
             if (peer is not { Closed: false, LeavingArea: false } other || !other.Connection.PlayerSent
-                || HardcoreProgressBlocked(other)) continue;
+                || !ReferenceEquals(other.Instance, instance) || HardcoreProgressBlocked(other)) continue;
             if (HasUnsetKillQuestFlag(other, varietyId)) return true;
         }
         return false;
