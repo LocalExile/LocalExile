@@ -49,8 +49,8 @@ public static class DepravedTrinity
     }
     public static bool Died(Player c, string variety) => c.Instance.HasState(DeathStates[variety]);
     static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
-    // A held body can be off the area's table, which is all SharedMonsters.ReleaseMonsterRunnerLocked walks: drop on it
-    // the targets that release drops on the area's monsters, and on a dead one its LastHitBy and walk.
+    // A held body can be on neither list Game.ReleaseMonsterRunnerLocked walks (the area's monsters and dormant roster):
+    // drop on it the targets that release drops on those monsters, and on a dead one its LastHitBy and walk.
     internal static void ReleaseHeldBodies(InstanceState instance, Player left, double now)
     {
         if (!Seen.TryGetValue(instance, out var seen)) return;
@@ -232,6 +232,9 @@ public static class DepravedTrinity
     {
         if (Routing.TryGetValue(c, out var routes) && routes.Gates.TryGetValue(t, out var route))
             return route.Return ? route.Soul : -1;
+        // Each organ room's return portal is a PortalToggleable wearing its spirit's art. A module reload empties the
+        // routes, and the spirit's body may be gone by then.
+        if (t.SourceType == "Metadata/MiscellaneousObjects/PortalToggleable" && Portal(t.Model) is >= 0 and var own) return own;
         if (Portal(t.Model) < 0 && t.SourceType?.Contains("PortalToggleable", StringComparison.Ordinal) != true
             && t.SourceType?.EndsWith("UnholyTrioSubbossPortal", StringComparison.OrdinalIgnoreCase) != true) return -1;
         return Enumerable.Range(0, 3).FirstOrDefault(i => Soul(c, i) is { } m && Distance(m.Walk.Position(AreaTime(c)), (t.GridX, t.GridY)) < 180, -1);
