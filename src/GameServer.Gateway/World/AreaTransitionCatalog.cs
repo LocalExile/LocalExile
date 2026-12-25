@@ -873,7 +873,8 @@ public static class AreaTransitionCatalog
 
     /// <summary>The object type to create a tile object with. Standard AreaTransition subtypes keep their own type when
     /// their wire component order is serializable, including the trailing Transitionable of quest exits whose .ot has a
-    /// client Transitionable block; WaterCaveAreaTransition stays a plain AreaTransition (it has none). A layout marker's
+    /// client Transitionable block; WaterCaveAreaTransition stays a plain AreaTransition (it has none). A layout
+    /// marker's
     /// presence in object_types does not mean the client registered its type for this area.</summary>
     static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine)
     {
@@ -881,7 +882,8 @@ public static class AreaTransitionCatalog
         if (type is null or AreaTransitionObject.MetadataPath) return AreaTransitionObject.MetadataPath;
         if (UnregisteredTransitionMarker(type) && !KeepsTransitionableType(type))
         {
-            notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
+            notes.Add(
+                $"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
             return AreaTransitionObject.MetadataPath;
         }
         if (ObjectTypes?.GetValueOrDefault(type) is not { Components: not null } info)

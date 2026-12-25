@@ -277,7 +277,8 @@ public static partial class Game
                 && FindCampaignTransitionSpec(transition.Type, player.Layout.Id) is null)
             {
                 string source = transition.SourceType ?? transition.Type;
-                ushort minimapIcon = transition.MinimapIcon != 0 ? transition.MinimapIcon : CampaignTransitionMinimapIcon(source);
+                ushort minimapIcon = transition.MinimapIcon != 0 ? transition.MinimapIcon
+                    : CampaignTransitionMinimapIcon(source);
                 player.ReplaceAreaTransition(id, transition with
                 {
                     SourceType = source,
@@ -488,8 +489,10 @@ public static partial class Game
     static HashSet<uint> FindCraterEffects((uint Id, TransitionEffect Effect)[] effects)
     {
         var ids = new HashSet<uint>();
-        var glows = effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
-        var grounds = effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
+        var glows = effects.Where(e =>
+            e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
+        var grounds = effects.Where(e =>
+            e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
         if (glows.Length == 0 || grounds.Length == 0) return ids;
         (uint Id, int Dist) best = (0, int.MaxValue);
         uint bestGround = 0;

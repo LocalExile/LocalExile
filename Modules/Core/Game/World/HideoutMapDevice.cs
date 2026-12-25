@@ -238,7 +238,9 @@ public static partial class Game
     {
         float rotation = float.IsFinite(d.Rotation) ? d.Rotation : 0f;
         var placed = rotation == d.Rotation ? d : d with { Rotation = rotation };
-        var hull = placed.Type is null ? null : StationaryCollision.ResolveHull(placed.Type, placed.X, placed.Y, rotation, placed.Model, mirrored: placed.Mirrored);
+        var hull = placed.Type is null ? null
+            : StationaryCollision.ResolveHull(placed.Type, placed.X, placed.Y, rotation, placed.Model,
+                mirrored: placed.Mirrored);
         double fallbackRadius = hull is null && placed.Type is not null
             ? (StationaryCollision.Resolve(placed.Type, placed.Model).Hull ?? 0)
             : 0;
@@ -254,7 +256,9 @@ public static partial class Game
                 double dx = cx - placed.X, dy = cy - placed.Y;
                 if (dx * dx + dy * dy < minFallbackDistSq) return false;
             }
-            if (bodies.Count > 0 && ClientPathfinder.ObjectBlocks(bodies, cx, cy, LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4))
+            if (bodies.Count > 0
+                && ClientPathfinder.ObjectBlocks(bodies, cx, cy, LivingCollision.PlayerSize + 1,
+                    LivingCollision.PlayerSize + 4))
                 return false;
             return true;
         }

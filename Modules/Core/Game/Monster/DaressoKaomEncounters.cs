@@ -1282,7 +1282,8 @@ public static class DaressoKaomEncounters
                     }
                 }
             }
-            if (runner.Instance.World.Populated && !trioCompleted && !hasPendingDormantOrHeld && trioBossPoints.Count > 0)
+            if (runner.Instance.World.Populated && !trioCompleted && !hasPendingDormantOrHeld
+                && trioBossPoints.Count > 0)
             {
                 // Recover genuinely missing required trio varieties once without bypassing kills or duplicating
                 // living, dormant, held, or already tracked members.
@@ -1327,7 +1328,9 @@ public static class DaressoKaomEncounters
                         if (spawnedMonster is not null && Alive(spawnedMonster))
                             livingTrio.Add((recoveredId, spawnedMonster));
                         if (TraceEnabled)
-                            Console.WriteLine($"[gateway] Grand Arena: recovered missing trio boss {varietyId} as 0x{recoveredId:x} at {spot}");
+                            Console.WriteLine(
+                                $"[gateway] Grand Arena: recovered missing trio boss {varietyId} "
+                                + $"as 0x{recoveredId:x} at {spot}");
                     }
                 }
             }

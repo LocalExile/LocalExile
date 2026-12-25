@@ -539,7 +539,8 @@ internal static class CampaignBossHelpers
         bool locked = gate.Locked;
         // Always pass blockage: true so Positioned uses dynamic + blocksNoWalker and never stamps a permanent static Hull.
         var blob = LabyrinthTrials.Blob(gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, gate.Scale,
-            locked ? gate.LockedState : gate.UnlockedState, gate.Z, blockage: true, blocked: locked, states: null, flipped: gate.Flipped);
+            locked ? gate.LockedState
+                : gate.UnlockedState, gate.Z, blockage: true, blocked: locked, states: null, flipped: gate.Flipped);
         return InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob);
     }
 
@@ -629,7 +630,8 @@ internal static class CampaignBossHelpers
     {
         if (!string.IsNullOrEmpty(gate.Model))
         {
-            var hull = ServerLevels.ModelWalkCells(gate.Model, gate.X, gate.Y, gate.Rotation, scale: gate.Scale, mirrored: gate.Flipped);
+            var hull = ServerLevels.ModelWalkCells(gate.Model, gate.X, gate.Y, gate.Rotation, scale: gate.Scale,
+                mirrored: gate.Flipped);
             if (hull.Count > 0) return hull;
         }
         if (player.Layout.Walkable is { } walk)
