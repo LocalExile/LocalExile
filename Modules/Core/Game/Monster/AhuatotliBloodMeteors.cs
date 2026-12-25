@@ -30,12 +30,14 @@ public static partial class Game
         if (!isSpawn && !isFire) return;
 
         // Get the skill's count from its own stat (number_of_blood_meteors_to_create or number_of_blood_meteors_to_fire)
-        int count = isSpawn
-            ? GolemData.Skill(SkillsFor(player), AhuatotliSpawnBloodMeteors, boss.Level).Stats.GetValueOrDefault(Stat.NumberOfBloodMeteorsToCreate)
-            : GolemData.Skill(SkillsFor(player), AhuatotliFireBloodMeteors, boss.Level).Stats.GetValueOrDefault(Stat.NumberOfBloodMeteorsToFire);
+        var skill = GolemData.Skill(SkillsFor(player),
+            isSpawn ? AhuatotliSpawnBloodMeteors : AhuatotliFireBloodMeteors, boss.Level).Stats;
+        int count = skill.GetValueOrDefault(isSpawn ? Stat.NumberOfBloodMeteorsToCreate : Stat.NumberOfBloodMeteorsToFire);
 
         if (count <= 0) return;
-        count = Math.Min(count, 256); // the bound of a monster's volley (MonsterVolleyCount)
+        // As the spirals: added projectiles join the total once (the kit's shot holds the permanent ones), and each
+        // release is one meteor.
+        count = MonsterVolleyCount(boss, count + shot.Count - 1, skill);
 
         var payload = attack with { Use = null, Projectile = shot with { Count = 1 } };
 

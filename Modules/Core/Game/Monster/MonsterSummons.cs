@@ -239,7 +239,7 @@ public static partial class Game
                 (body.Life, bool stageStarts) = TakeAreaDamageLocked(player.Area, body, loss, ProjectileWorldTime(player));
                 if (body.Kit.Count > 0) BossKits.TakeDamage(body, (long)before - body.Life);
                 if (stageStarts) CommitBossStage(player, id, body, ProjectileWorldTime(player));
-                if (body.ThresholdReached) player.KillShares.Enqueue(_ => QuestThreshold(player, id, body));
+                if (body.ThresholdReached) QueueShareThreshold(player, id, body);
                 if (body.Life != 0) continue;
                 body.Aggro = false;
                 body.Dead = true;
@@ -251,6 +251,10 @@ public static partial class Game
             QueueLifeShareKillsLocked(player, roster);
         }
     }
+
+    // Its own method: a lambda over `player` in the tick would allocate its closure on every tick.
+    static void QueueShareThreshold(Player player, uint id, SpawnedMonster body) =>
+        player.KillShares.Enqueue(_ => QuestThreshold(player, id, body));
 
     // Each kill runs from its owner's share queue, so one that fails does not take the others with it. An owner who
     // disconnects or changes area before that leaves it listed, and the runner queues it again for someone here.

@@ -139,9 +139,14 @@ public static partial class Game
             if (MonsterSummonParents.TryGetValue(m, out _)) Summons[id] = m;
             if (!m.Dead) NextExpiry = Math.Min(NextExpiry, m.ExpiresAt);
             if (m.LifeShare is not null && !LifeShareMinions.Contains(m)) LifeShareMinions.Add(m);
-            if (m.LifeShareKillPending && !LifeShareKills.Exists(k => ReferenceEquals(k.Body, m)))
-                LifeShareKills.Add(new(id, m));
+            if (m.LifeShareKillPending) ListShareKill(id, m);
             IndexMods(id, m);
+        }
+
+        // Its own method: a lambda over `m` in Add would allocate its closure for every monster added.
+        void ListShareKill(uint id, SpawnedMonster m)
+        {
+            if (!LifeShareKills.Exists(k => ReferenceEquals(k.Body, m))) LifeShareKills.Add(new(id, m));
         }
 
         public void IndexMods(uint id, SpawnedMonster m)

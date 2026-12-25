@@ -162,8 +162,9 @@ public static partial class Game
         int SkillStat(uint key) => NativeMonsterStat(skill, key);
         bool sharpshooter = grantedEffect == MercenaryVaalIceShot && m.Variety?.Row == MercenarySharpshooterVariety;
         bool sandSpitterSweep = grantedEffect == SandSpitterColdBarrage && a.Release?.Clip == "spray";
-        // The sequential barrage already spent its volley budget on individual scheduled releases.
-        bool singleRelease = sandSpitterSweep || projectile.Count == 1 && a.Projectile is { Count: > 1 }
+        // The sequential barrage and the blood meteors already spent their volley budget on individual releases.
+        bool singleRelease = sandSpitterSweep || AhuatotliBloodMeteors(m.Variety, grantedEffect)
+            || projectile.Count == 1 && a.Projectile is { Count: > 1 }
             && grantedEffect is int barrage && BossMoves.IsSequentialBarrage(SkillsFor(player), barrage);
         int count = sharpshooter || singleRelease || m.Variety?.Row == 6688 && grantedEffect == SiloGasMortar
             ? 1 : IsMercenaryBarrage(grantedEffect) ? Math.Clamp(projectile.Count, 1, 256) : MonsterVolleyCount(m, projectile.Count, skill);
