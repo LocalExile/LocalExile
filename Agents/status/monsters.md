@@ -387,7 +387,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
-  Ritual excludes managed Harbinger actors from capture and revival.
+  Ritual excludes managed Harbinger and Betrayal actors/structures from capture and revival.
   Waves, daemons and their summons hold drops until the ritual ends, then drop them stacked.
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Forbidden Sanctum: Foyer (Relic Altar Ctrl+click, Locker, slot unlocks), 4 floors with airlocks/hub handoff and the
