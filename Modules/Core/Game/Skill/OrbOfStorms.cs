@@ -89,9 +89,9 @@ public static partial class Game
             public (int X, int Y) At = at;
             public readonly string Art = art;
             public readonly float Scale = scale;
-            public readonly Dictionary<Player, (Task Task, long Stamp)> ViewerOps = [];
+            public readonly Dictionary<Player, (Task Task, long CreateStamp)> ViewerOps = [];
             public readonly HashSet<Player> CreatedViewers = [];
-            public long NextOpStamp;
+            public long NextCreateStamp;
             public bool Removed;
 
             public byte[] BuildCreate() => InstanceEntities.CreateObject(Id,
@@ -508,8 +508,8 @@ public static partial class Game
             {
                 PruneInactiveSuppressedViewersLocked(entry);
                 if (entry.Removed || entry.ViewerOps.ContainsKey(viewer)) return;
-                long stamp = ++entry.NextOpStamp;
-                entry.ViewerOps[viewer] = (Task.CompletedTask, stamp);
+                long createStamp = ++entry.NextCreateStamp;
+                entry.ViewerOps[viewer] = (Task.CompletedTask, createStamp);
                 var opTask = RunSuppressedViewerOp(Task.CompletedTask, viewer, async () =>
                 {
                     bool admitted = false;
@@ -523,7 +523,7 @@ public static partial class Game
                                 if (entry.Removed
                                     || IsSuppressedViewerDeparted(viewer, entry.Area)
                                     || !entry.ViewerOps.TryGetValue(viewer, out var cur)
-                                    || cur.Stamp != stamp)
+                                    || cur.CreateStamp != createStamp)
                                     return null;
                                 entry.CreatedViewers.Add(viewer);
                                 return entry.BuildCreate();
@@ -538,14 +538,15 @@ public static partial class Game
                             {
                                 entry.CreatedViewers.Remove(viewer);
                                 if (entry.ViewerOps.TryGetValue(viewer, out var cur)
-                                    && cur.Stamp == stamp)
+                                    && cur.CreateStamp == createStamp)
                                     entry.ViewerOps.Remove(viewer);
                             }
                         }
                     }
                 });
-                if (entry.ViewerOps.TryGetValue(viewer, out var latest) && latest.Stamp == stamp)
-                    entry.ViewerOps[viewer] = (opTask, stamp);
+                if (entry.ViewerOps.TryGetValue(viewer, out var latest)
+                    && latest.CreateStamp == createStamp)
+                    entry.ViewerOps[viewer] = (opTask, createStamp);
             }
         }
 
@@ -555,7 +556,8 @@ public static partial class Game
             Player[]? viewers = null;
             lock (stormOrbObjects)
             {
-                if (!suppressedStormOrbObjects.TryGetValue(objectId, out entry) || entry.Removed) return;
+                if (!suppressedStormOrbObjects.TryGetValue(objectId, out entry) || entry.Removed)
+                    return;
                 entry.At = next;
                 PruneInactiveSuppressedViewersLocked(entry);
                 if (entry.ViewerOps.Count == 0) return;
@@ -565,9 +567,9 @@ public static partial class Game
             {
                 lock (stormOrbObjects)
                 {
-                    if (entry.Removed || !entry.ViewerOps.TryGetValue(viewer, out var priorEntry)) continue;
-                    long stamp = ++entry.NextOpStamp;
-                    entry.ViewerOps[viewer] = (priorEntry.Task, stamp);
+                    if (entry.Removed || !entry.ViewerOps.TryGetValue(viewer, out var priorEntry))
+                        continue;
+                    long createStamp = priorEntry.CreateStamp;
                     var opTask = RunSuppressedViewerOp(priorEntry.Task, viewer, async () =>
                     {
                         lock (stormOrbObjects)
@@ -576,21 +578,23 @@ public static partial class Game
                         await SendWorldRecords(viewer, entry.Id, () =>
                         {
                             lock (stormOrbObjects)
-                                if (entry.Removed || !entry.CreatedViewers.Contains(viewer)) return null;
+                                if (entry.Removed || !entry.CreatedViewers.Contains(viewer))
+                                    return null;
                             if (IsSuppressedViewerDeparted(viewer, entry.Area)) return null;
                             return [InstanceProtocol.Teleport(
                                 entry.Id, next.X, next.Y, worldZ: InstanceProtocol.FollowTerrainZ)];
                         });
                     });
-                    if (entry.ViewerOps.TryGetValue(viewer, out var latest) && latest.Stamp == stamp)
-                        entry.ViewerOps[viewer] = (opTask, stamp);
+                    if (entry.ViewerOps.TryGetValue(viewer, out var latest)
+                        && latest.CreateStamp == createStamp)
+                        entry.ViewerOps[viewer] = (opTask, createStamp);
                 }
             }
         }
 
         void DestroySuppressedObject(SuppressedOrbObject entry)
         {
-            KeyValuePair<Player, (Task Task, long Stamp)>[] snapshot;
+            KeyValuePair<Player, (Task Task, long CreateStamp)>[] snapshot;
             lock (stormOrbObjects)
             {
                 entry.Removed = true;
@@ -622,8 +626,9 @@ public static partial class Game
                 Program.ProjectileOutputGuard.Value = null;
                 try { await op(); }
                 catch (Exception ex) when (ex is IOException or SocketException
-                    or ObjectDisposedException or OperationCanceledException
-                    && IsSuppressedViewerDisconnected(viewer))
+                    or ObjectDisposedException
+                    || (ex is OperationCanceledException or InvalidOperationException
+                        && IsSuppressedViewerDisconnected(viewer)))
                 { }
                 finally
                 {
