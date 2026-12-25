@@ -86,6 +86,11 @@ public sealed partial class MercenaryModule : IModule
         [System.Text.Json.Serialization.JsonIgnore] public double LastCombatVoice = double.NegativeInfinity;
     }
 
+    sealed class AreaVisitState
+    {
+        public long Epoch;
+    }
+
     sealed record PlayerMercenarySnapshot(bool CanHaveFollower, bool AllowAllUniqueSlots, LuminaryBonuses Bonuses);
     sealed record EntitySyncSnapshot(IReadOnlyList<VisibleItem> Looks, IReadOnlyList<(uint Key, int Value)> ClientStats, uint Life);
 
@@ -98,6 +103,8 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<Player, ConcurrentDictionary<byte, int>> withdrawnMercenaries = new();
     readonly ConditionalWeakTable<Player, PlayerAllyBuffHolder> playerAllyBuffs = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, byte>> loadoutNpcs = new();
+    readonly ConditionalWeakTable<Player, SemaphoreSlim> hideoutTransitionLocks = new();
+    readonly ConditionalWeakTable<Player, AreaVisitState> areaVisitEpochs = new();
     readonly ConditionalWeakTable<Player, PlayerMercenarySnapshot> lastPlayerSnapshot = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, EntitySyncSnapshot>> lastEntitySync = new();
     readonly ConditionalWeakTable<Player, object> refreshingPlayer = new();
@@ -191,7 +198,10 @@ public sealed partial class MercenaryModule : IModule
             withdrawnMercenaries.Clear();
             playerAllyBuffs.Clear();
             loadoutNpcs.Clear();
+            hideoutTransitionLocks.Clear();
+            areaVisitEpochs.Clear();
             hideoutBanners.Clear();
+            townStandards.Clear();
             lastPlayerSnapshot.Clear();
             lastEntitySync.Clear();
             refreshingPlayer.Clear();
@@ -266,7 +276,16 @@ public sealed partial class MercenaryModule : IModule
                     foreach (uint obj in kept.Removals)
                         await SendWorldRemoval(player, obj, $"0x02bd remove mercenary object 0x{obj:x} on reload");
                     if (Alive(player) && player.Companion is null)
-                        await SpawnActiveCompanionIfEligible(player, LoadRoster(player), resume: kept);
+                    {
+                        var gate = TransitionGate(player);
+                        await gate.WaitAsync();
+                        try
+                        {
+                            if (!player.Closed && !player.LeavingArea && Alive(player) && player.Companion is null)
+                                await SpawnActiveCompanionIfEligible(player, LoadRoster(player), resume: kept);
+                        }
+                        finally { gate.Release(); }
+                    }
                 }
             }
             await Tick(player, seconds);
@@ -300,5 +319,25 @@ public sealed partial class MercenaryModule : IModule
         return GameEvents.ResolveCompanionRules(player, native).CanHavePermanentFollower;
     }
 
+    static bool IsHideout(Player player) => HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+
+    static bool CanHaveCompanionInArea(Player player) => !IsTownOrHideout(player) || IsHideout(player);
+
     static bool IsTownOrHideout(Player player) => IsNonCombatHub(player) || MercenaryTables.IsTownOrHideout(player.Layout.Id);
+
+    SemaphoreSlim TransitionGate(Player player)
+        => hideoutTransitionLocks.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+
+    long CurrentAreaEpoch(Player player)
+        => areaVisitEpochs.TryGetValue(player, out var state) ? Interlocked.Read(ref state.Epoch) : -1;
+
+    long BumpAreaEpoch(Player player)
+        => Interlocked.Increment(ref areaVisitEpochs.GetValue(player, static _ => new AreaVisitState()).Epoch);
+
+    bool SameOpenArea(Player player, GameArea area, long epoch)
+        => epoch >= 0 && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, area)
+            && CurrentAreaEpoch(player) == epoch;
+
+    bool CanKeepCompanion(Player player, GameArea area, long epoch)
+        => SameOpenArea(player, area, epoch) && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded;
 }

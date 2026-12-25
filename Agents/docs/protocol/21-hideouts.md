@@ -10,7 +10,8 @@ editing, logging in to the hideout, where the player arrives in a map.
 `/hideout` works only from a town, a hideout or a non-combat hub (such as The Rogue Harbour), as in retail. The client
 sends typed `/hideout <name>` as the same 0x16 command 45 (robot 2026-12-10), so it is refused too; inside a hub its
 argument resolves the target like 0x17a (an online character in the same league that the player may visit). Elsewhere
-the client shows ClientStrings `CommandMustBeUsedInTownOrHideout` (S→C 0x0018 ClientStrings, row + 1). The Gateway
+the client shows `BackendErrors` 333 (`0x014d`, `CantChangeToHideoutFromHere`, "You can't go to this area from here.",
+S→C 0x0018). The Gateway
 accepts 0x17a only while the area's waypoint object (0x2f00) is in walk-up range.
 
 ```mermaid
@@ -112,8 +113,11 @@ always use seed 1, also where other areas get random seeds (`WorldAreaHideouts`)
 
 | Message | Bytes | Meaning |
 |---|---|---|
-| C→S 0x16 command 45 | `0016 2D 0000` | `/hideout`: Commands.dat row 44 `WarpToHideout` + 1 (`SendsGenericCommandPacket`); the client never sends it as chat |
+| C→S 0x16 command 45 | `0016 2D 0000` | `/hideout`: Commands.dat row 44 `WarpToHideout` + 1 |
 | C→S 0x17a | `017A 0008 446576576974636800 002F00 00` | the World panel's Hideout button: u16 n + n bytes UTF-8 character name (whose hideout), u32 BE the waypoint object the panel was opened from, u8 (0) |
+
+Chat `/hideout [name]` shares the same handler (`SendsGenericCommandPacket`) and emits `BackendErrors 333` (`0x014d`)
+outside a non-combat hub or before town.
 
 Both change area to the character's hideout with the waypoint arrival (`PendingTransfer.AtWaypoint`): the player
 appears next to the hideout's waypoint. The hideout's waypoint opens the World panel as any other (16-waypoints.md).

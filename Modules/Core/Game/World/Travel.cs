@@ -1317,6 +1317,24 @@ public static partial class Game
         lock (player.Character.Waypoints) return player.Character.Waypoints.Count > 0;
     }
 
+    // Retail /hideout (C→S 0x16 cmd 45 or chat /hideout): works only from a town, hideout, or non-combat hub.
+    // Refusals emit S→C 0x0018 BackendErrors 333 (0x014d, "You can't go to this area from here.").
+    public static async Task HandleHideoutCommand(Player player, string argument)
+    {
+        if (!CanTravel(player)) return;
+        if (IsNonCombatHub(player))
+        {
+            string target = argument?.Trim() ?? "";
+            if (target.Length > 0) await WarpToPlayerHideout(player, target, "/hideout <name>");
+            else await WarpToHideout(player, "/hideout");
+            return;
+        }
+        await Send(player, InstanceProtocol.GameMessage(
+                InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.CantChangeToHideoutFromHere),
+            "0x0018 /hideout: refused outside a town or hideout (BackendErrors 333)");
+    }
+
     // To the character's hideout (21-hideouts.md §3): "/hideout" (C→S 0x16 command 45) or the World panel's Hideout button
     // (C→S 0x17a). Its own instance (Auth re-enters the live one), arriving next to its waypoint.
     public static async Task WarpToHideout(Player player, string why, byte transitionType = InstanceTransfer.TransitionWaypoint, bool allowAutoCreate = true)
@@ -1325,8 +1343,10 @@ public static partial class Game
         if (!HasReachedTown(player))
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: refused before reaching town");
-            if (player.Commands is not null)
-                await player.Commands.Reply("You cannot travel to your Hideout from here.");
+            await Send(player, InstanceProtocol.GameMessage(
+                    InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.CantChangeToHideoutFromHere),
+                $"0x0018 {why}: refused before reaching town (BackendErrors 333)");
             return;
         }
         if (!HasPersonalHideout(player) || HomeHideout(player) is not { } hideout)
@@ -1341,7 +1361,11 @@ public static partial class Game
                 await player.Commands.Reply("To earn a personal Hideout, complete the quest \"Safe and Sound\" in Act 2.");
             return;
         }
-        if (player.Layout.Hash == hideout.AreaHash16 && OwnHideout(player)) { Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: already in the {hideout.Name}"); return; }
+        if (player.Layout.Hash == hideout.AreaHash16 && OwnHideout(player) && !IsGuildHideoutInstance(player))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: already in the {hideout.Name}");
+            return;
+        }
         await ChangeArea(player, new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
             { TransitionType = transitionType }, $"{why}: {hideout.Name}");
     }
@@ -1357,7 +1381,16 @@ public static partial class Game
     // C→S 0x17a: visit a named character's hideout (self, same party, friend, or invited via 0x179).
     public static async Task WarpToPlayerHideout(Player player, string rawTarget, string why)
     {
-        if (!CanTravel(player) || !HasReachedTown(player)) return;
+        if (!CanTravel(player)) return;
+        if (!HasReachedTown(player))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} {why}: refused before reaching town");
+            await Send(player, InstanceProtocol.GameMessage(
+                    InstanceProtocol.GameMessageSource.BackendError,
+                    InstanceProtocol.BackendErrorId.CantChangeToHideoutFromHere),
+                $"0x0018 {why}: refused before reaching town (BackendErrors 333)");
+            return;
+        }
         string targetName = rawTarget.Trim();
         if (targetName.Length == 0
             || string.Equals(targetName, CharacterName(player), StringComparison.OrdinalIgnoreCase)

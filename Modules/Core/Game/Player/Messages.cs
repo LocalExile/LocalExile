@@ -226,6 +226,7 @@ public static partial class Game
 
     sealed class HoldGraceState
     {
+        public readonly object Sync = new();
         public int Generation;
         public int InterruptionGeneration;
         public int Epoch;
@@ -241,37 +242,41 @@ public static partial class Game
 
     static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes, bool msgWalkedUp)
     {
-        if (slot.Pending.Count >= MaxHoldGracePending)
+        lock (slot.Sync)
         {
-            // Prefer evicting the oldest redundant Move, then oldest ChannelUpdate, before dropping arbitrary orders
-            // (so ChannelEndId is never evicted ahead of redundant moves/aims).
-            int evict = -1;
-            for (int i = 0; i < slot.Pending.Count; i++)
+            if (slot.Pending.Count >= MaxHoldGracePending)
             {
-                if (slot.Pending[i].Id == InstanceProtocol.UseSkillAtLocationId
-                    && SkillsFor(player)
-                        .ActionName(InstanceProtocol.ReadUseSkillAtLocation(slot.Pending[i].Bytes).SkillId) == "Move")
-                { evict = i; break; }
-            }
-            if (evict < 0)
-            {
+                // Prefer evicting the oldest redundant Move, then oldest ChannelUpdate, before dropping arbitrary
+                // orders (so ChannelEndId is never evicted ahead of redundant moves/aims).
+                int evict = -1;
                 for (int i = 0; i < slot.Pending.Count; i++)
                 {
-                    if (InstanceProtocol.IsChannelUpdate(slot.Pending[i].Id))
+                    if (slot.Pending[i].Id == InstanceProtocol.UseSkillAtLocationId
+                        && SkillsFor(player)
+                            .ActionName(InstanceProtocol.ReadUseSkillAtLocation(slot.Pending[i].Bytes).SkillId)
+                            == "Move")
                     { evict = i; break; }
                 }
-            }
-            if (evict < 0)
-            {
-                for (int i = 0; i < slot.Pending.Count; i++)
+                if (evict < 0)
                 {
-                    if (slot.Pending[i].Id != InstanceProtocol.ChannelEndId)
-                    { evict = i; break; }
+                    for (int i = 0; i < slot.Pending.Count; i++)
+                    {
+                        if (InstanceProtocol.IsChannelUpdate(slot.Pending[i].Id))
+                        { evict = i; break; }
+                    }
                 }
+                if (evict < 0)
+                {
+                    for (int i = 0; i < slot.Pending.Count; i++)
+                    {
+                        if (slot.Pending[i].Id != InstanceProtocol.ChannelEndId)
+                        { evict = i; break; }
+                    }
+                }
+                slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
             }
-            slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
+            slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
         }
-        slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
     }
 
     static void ClearHoldGraceDeferral(Player player, bool preserveChannelEnd = false)
@@ -279,23 +284,31 @@ public static partial class Game
         if (HoldGraceStates.TryGetValue(player, out var slot))
         {
             slot.Generation++;
-            if (preserveChannelEnd && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
-                && !player.Connection.LockstepClient
-                && slot.Epoch == player.ProjectileEpoch
-                && slot.InterruptionGeneration == player.ActionInterruptionGeneration)
-                slot.Pending.RemoveAll(static item => item.Id != InstanceProtocol.ChannelEndId);
-            else
-                slot.Pending.Clear();
+            lock (slot.Sync)
+            {
+                if (preserveChannelEnd && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                    && !player.Connection.LockstepClient
+                    && slot.Epoch == player.ProjectileEpoch
+                    && slot.InterruptionGeneration == player.ActionInterruptionGeneration)
+                    slot.Pending.RemoveAll(static item => item.Id != InstanceProtocol.ChannelEndId);
+                else
+                    slot.Pending.Clear();
+            }
             slot.Scheduled = false;
             slot.InFlight = false;
             slot.Retries = 0;
         }
     }
 
+    static bool HasPendingHoldGrace(HoldGraceState slot)
+    {
+        lock (slot.Sync) return slot.Pending.Count > 0;
+    }
+
     static void ResumeHoldGraceChannelEnds(Player player)
     {
-        if (!HoldGraceStates.TryGetValue(player, out var slot) || slot.Pending.Count == 0
-            || slot.Scheduled || slot.InFlight)
+        if (!HoldGraceStates.TryGetValue(player, out var slot) || slot.Scheduled || slot.InFlight
+            || !HasPendingHoldGrace(slot))
             return;
         if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
             || player.Connection.LockstepClient
@@ -372,8 +385,12 @@ public static partial class Game
                     || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                     || p.ActionInterruptionGeneration != interruption)
                     return;
-                var batch = cur.Pending.ToArray();
-                cur.Pending.Clear();
+                (ushort Id, byte[] Bytes, bool WalkedUp)[] batch;
+                lock (cur.Sync)
+                {
+                    batch = cur.Pending.ToArray();
+                    cur.Pending.Clear();
+                }
                 if (batch.Length == 0) return;
                 if (VaalCycloneHolds(p, AreaTime(p))) return;
                 if (PlayerActionBlocked(p, p.ClockAt(0), AreaTime(p)))
@@ -413,7 +430,9 @@ public static partial class Game
                             return;
                         }
                     }
-                    if (cur.Pending.Count == 0) return;
+                    bool hasMore;
+                    lock (cur.Sync) hasMore = cur.Pending.Count > 0;
+                    if (!hasMore) return;
                     continue;
                 }
                 for (int qi = 0; qi < batch.Length; qi++)
@@ -428,10 +447,14 @@ public static partial class Game
                     double reLeft = HoldEndsWithin(p, HoldEndGraceSeconds);
                     if (reLeft > 0 && cur.Retries < MaxHoldGraceDefers)
                     {
-                        var newer = cur.Pending.Count > 0 && cur.Epoch == epoch
-                            && cur.InterruptionGeneration == interruption
-                            ? cur.Pending.ToArray() : [];
-                        cur.Pending.Clear();
+                        (ushort Id, byte[] Bytes, bool WalkedUp)[] newer;
+                        lock (cur.Sync)
+                        {
+                            newer = cur.Pending.Count > 0 && cur.Epoch == epoch
+                                && cur.InterruptionGeneration == interruption
+                                ? cur.Pending.ToArray() : [];
+                            cur.Pending.Clear();
+                        }
                         cur.Epoch = epoch;
                         cur.InterruptionGeneration = interruption;
                         for (int ri = qi; ri < batch.Length; ri++)
@@ -548,7 +571,7 @@ public static partial class Game
             if (!replayed && !player.Connection.LockstepClient
                 && id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId
                 && HoldGraceStates.TryGetValue(player, out var channelSlot)
-                && (channelSlot.Pending.Count > 0 || channelSlot.InFlight))
+                && (channelSlot.InFlight || HasPendingHoldGrace(channelSlot)))
             {
                 int epoch = channelSlot.Epoch;
                 int interruption = channelSlot.InterruptionGeneration;
@@ -587,7 +610,7 @@ public static partial class Game
                         if (slot.Epoch != epoch || slot.InterruptionGeneration != interruption)
                         {
                             slot.Generation++;
-                            slot.Pending.Clear();
+                            lock (slot.Sync) slot.Pending.Clear();
                             slot.Scheduled = false;
                             slot.InFlight = false;
                             slot.Retries = 0;
@@ -605,7 +628,7 @@ public static partial class Game
                     }
                     // Drain any previously deferred action messages in FIFO order before running the new live action.
                     if (holdGraceRetries == 0 && HoldGraceStates.TryGetValue(player, out var slotToDrain)
-                        && (slotToDrain.Pending.Count > 0 || slotToDrain.InFlight))
+                        && (slotToDrain.InFlight || HasPendingHoldGrace(slotToDrain)))
                     {
                         int epoch = slotToDrain.Epoch;
                         int interruption = slotToDrain.InterruptionGeneration;
@@ -1281,23 +1304,7 @@ public static partial class Game
                 var command = InstanceItems.ReadCommand(bytes);
                 if (command.Id == InstanceItems.DestroyCursorItemCommand) await DestroyHeldItem(player);
                 else if (command.Id == InstanceItems.WarpToHideoutCommand)
-                {
-                    // Retail: /hideout works only from a town, a hideout or a non-combat hub (The Rogue Harbour works;
-                    // poewiki Chat, Hideout); waypoints and portals still go anywhere. Typed /hideout <name> sends the
-                    // target as this command's argument.
-                    if (IsNonCombatHub(player))
-                    {
-                        string target = command.Argument.Trim();
-                        if (target.Length > 0) await WarpToPlayerHideout(player, target, "/hideout <name>");
-                        else await WarpToHideout(player, "/hideout");
-                    }
-                    else
-                    {
-                        // ClientStrings row 4492 CommandMustBeUsedInTownOrHideout; 0x0018 takes the row + 1.
-                        await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, 4492 + 1),
-                            $"0x0018 /hideout: refused outside a town or hideout (ClientStrings 4492)");
-                    }
-                }
+                    await HandleHideoutCommand(player, command.Argument);
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
                     if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
