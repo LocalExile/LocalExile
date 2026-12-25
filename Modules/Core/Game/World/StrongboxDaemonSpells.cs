@@ -207,7 +207,7 @@ public static partial class MapStrongboxes
             if (!CurrentGameWork) return null;
             bool Here(Player m) => CanCarry(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area);
             if (Here(player)) return player;
-            return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent);
+            return frames.Players().FirstOrDefault(m => Here(m) && m.Connection.PlayerSent && !Returned(player, m));
         }
         bool Current() => shown != 0 && daemon is not null && ReferenceEquals(area.Monsters.GetValueOrDefault(shown), daemon);
         var stopping = CombatLifetime?.Stopping ?? default;
@@ -216,7 +216,8 @@ public static partial class MapStrongboxes
             var catalog = SkillsFor(player);
             int row = catalog.EffectRow(ElderNovaSkill);
             if (row < 0) return;
-            var native = GolemData.Skill(catalog, row, AreaLevel(player));
+            int areaLevel = AreaLevel(player);
+            var native = GolemData.Skill(catalog, row, areaLevel);
             var packet = Packet(native.Stats, "spell");
             if (packet.IsZero) packet = Packet(native.Stats, "secondary");
             packet = packet.Scale(native.Multiplier);
@@ -237,7 +238,7 @@ public static partial class MapStrongboxes
             if (Runner() is not { } striker) return;
             int hit = PlayersNear(striker, at, radius).Count();
             await HitPlayers(striker, at, radius, DamageType.Physical, packet);
-            Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {AreaLevel(player)}, radius {radius}, players hit {hit}");
+            Console.WriteLine($"[map-content] elder nova on death at {at.X},{at.Y}: level {areaLevel}, radius {radius}, players hit {hit}");
             if (Runner() is { } waiter) await AreaDelay(waiter, 1, stopping);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested) { }
