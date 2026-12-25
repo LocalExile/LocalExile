@@ -263,7 +263,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Vaal Power Siphon and Lightning Arrow totems fire once.
-  Power Siphon's totem, mine and trap shots and Lightning Arrow's mine shots are not confirmed on screen.
+  Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)
 - Not checked on the client: Vaal skill duration on Vaal Cleave's buffs, Vaal Lightning Warp's delay and a
   Mercenary's Vaal Lightning Trap ground. [11](../docs/protocol/11-skills.md)

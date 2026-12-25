@@ -2726,6 +2726,7 @@ public static partial class Game
                     + $" radius={radius:0.###} art={ao} scale={scale:0.###}");
             var effectArea = Player.Area;
             var visual = unremoved[id] = new Visual(id, default);
+            bool removed = false;
             Player.TrackProjectileObject(id);
             Create(id, () =>
             {
@@ -2750,7 +2751,10 @@ public static partial class Game
                 ? InstanceProtocol.MoveTo(id, toX, toY, seconds, InstanceProtocol.FollowTerrain) : null));
             void Remove()
             {
-                if (visual.Ended) return;
+                // Not visual.Ended: Invalidate ends the object, and on a closed session this call, made after it by the
+                // connection's closing, still has to take the object from the area and its other players.
+                if (removed) return;
+                removed = true;
                 bool made = visual.End();
                 if (!Active)
                 {
