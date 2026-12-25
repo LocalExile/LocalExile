@@ -198,10 +198,19 @@ public static class Act9To10Encounters
         return atk;
     }
 
+    internal static Task<(int Generation, MonsterAttack Attack)?> CastAction(Player runner, uint bossId,
+        SpawnedMonster boss,
+        int[] effects, int effect, (int X, int Y) aim, double now,
+        DamageType fallbackElement, double fallbackScale, double radius,
+        string tag, bool? forceSpell = null, double extraRecovery = 0.25, uint? targetObjectId = null) =>
+        CastAction(runner, bossId, boss, effects, effect, aim, now, fallbackElement, fallbackScale, radius,
+            tag, forceSpell,
+            sequenced: null, areaOwned: false, extraRecovery, targetObjectId);
+
     internal static async Task<(int Generation, MonsterAttack Attack)?> CastAction(Player runner, uint bossId, SpawnedMonster boss,
         int[] effects, int effect, (int X, int Y) aim, double now, DamageType fallbackElement, double fallbackScale, double radius,
-        string tag, bool? forceSpell = null, double extraRecovery = 0.25, uint? targetObjectId = null, Action<ushort>? sequenced = null,
-        bool areaOwned = false)
+        string tag, bool? forceSpell, Action<ushort>? sequenced, bool areaOwned, double extraRecovery = 0.25,
+        uint? targetObjectId = null)
     {
         var actor = ActionActor(runner);
         var atk = BuildAttack(actor, boss, effects, effect, fallbackElement, fallbackScale, radius, forceSpell);

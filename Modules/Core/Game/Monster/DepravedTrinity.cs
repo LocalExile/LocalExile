@@ -127,7 +127,8 @@ public static class DepravedTrinity
     internal static IReadOnlyDictionary<uint, int> Stats(Player c, int effect, int level)
     {
         var catalog = Game.SkillsFor(c);
-        return CachedStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level), p => catalog.EffectStats(p.Effect, p.Level).ToDictionary(s => s.Item1, s => s.Item2));
+        return CachedStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level),
+            p => catalog.EffectStats(p.Effect, p.Level).ToDictionary(s => s.Item1, s => s.Item2));
     }
     static int Stat(Player c, int effect, int level, uint name) => Stats(c, effect, level).GetValueOrDefault(name);
     sealed class Exposure

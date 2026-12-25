@@ -3131,7 +3131,8 @@ public static class BossKits
         ChooseCore(monster, now, distance, player, monsterId, usable: null, cachedAreaLists, rangedBlocked);
 
     static bool IsBlockedRanged(MonsterAttack atk, bool rangedBlocked) =>
-        rangedBlocked && atk is { Ranged: true, NoSightRequired: false, Summon: null } && atk.Projectile?.Lobbed != true;
+        rangedBlocked && atk is { Ranged: true, NoSightRequired: false, Summon: null }
+            && atk.Projectile?.Lobbed != true;
 
     internal static bool IsArakaaliPhase(SpawnedMonster monster) => Arakaali.IsBoss(monster.Variety) && monster.LifePhases is not null;
 

@@ -835,6 +835,7 @@ public static partial class Game
             profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
         a = grenadeHit ?? rocBurst ?? expeditionOrbBurst ?? a;
         var projectileArea = player.Area;
+        var projectileInstance = player.Instance;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
@@ -889,8 +890,17 @@ public static partial class Game
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Effect == BossSummons.IntiBloodProjectile && BossSummons.IntiVassal() is { } vassal
-                                ? at => MonsterSummon(player, id, m, vassal,
-                                    BossSummons.IntiVassalSpot(player, vassal.Variety, origin, at), onSpawn: null, exactAim: true)
+                                ? at =>
+                                {
+                                    // The thrower's target can leave while the ball still belongs to the area.
+                                    var viewer = projectileInstance is not null
+                                        && StagedAttack.Viewer(player, projectileInstance, projectileArea)
+                                            is { } peer ? peer
+                                        : ReferenceEquals(player.Area, projectileArea) ? player : null;
+                                    return viewer is null ? Task.CompletedTask : MonsterSummon(viewer, id, m, vassal,
+                                        BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at),
+                                        onSpawn: null, exactAim: true);
+                                }
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {

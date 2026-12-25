@@ -73,11 +73,12 @@ public static partial class BossSummons
     /// in a low-level side area. Not an override: the cast stays a projectile attack.</summary>
     internal static SkillCatalog.MonsterSummonInfo? IntiVassal() =>
         Game.Monsters.Find("Metadata/Monsters/Kiweth/KiwethBossMinion") is { Supported: true } vassal
-            ? new(vassal.Row, 1, 0, NoRewards: true, 0, 0) { Limit = 4, DiesWithParent = true, DiesWhenParentDeleted = true }
+            ? new(vassal.Row, 1, 0, NoRewards: true, 0, 0) { Limit = 4, DiesWithParent = true,
+                DiesWhenParentDeleted = true }
             : null;
 
-    /// <summary>Where the copy goes: where the ball ends, or the first cell back towards where it was thrown from that its
-    /// body fits on, so a ball stopped by a thin wall does not leave it on the far side.</summary>
+    /// <summary>Where the copy goes: where the ball ends, or the first cell back towards where it was thrown from that
+    /// its body fits on, so a ball stopped by a thin wall does not leave it on the far side.</summary>
     internal static (int X, int Y) IntiVassalSpot(Player player, int variety, ProjectileVector from, (int X, int Y) end)
     {
         int size = Math.Max(0, (Game.Monsters.Find(variety)?.ObjectSize ?? 1) - 1);

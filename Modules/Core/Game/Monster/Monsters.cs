@@ -308,7 +308,8 @@ public static partial class Game
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
         // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect is ArchitectBloodExplosion
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect)
+            || effect is ArchitectBloodExplosion
                 or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
@@ -335,7 +336,8 @@ public static partial class Game
         // Maligaro's cascade is cast as a spell (RottingCoreSoulsEncounter passes forceSpell), so its record needs the
         // cast time too: the client scales the clip to virtual_base_spell_cast_time_ms (0x1419ea070), and a clip of
         // length 0 mostly skips the contact event that starts the cascade.
-        if (effect == RottingCoreSoulsEncounter.MaligaroCascade) attack = attack with { Spell = true, Seconds = catalog.CastTimeMs(effect) / 1000d };
+        if (effect == RottingCoreSoulsEncounter.MaligaroCascade)
+            attack = attack with { Spell = true, Seconds = catalog.CastTimeMs(effect) / 1000d };
         if (effect == TempleScholarIncinerate)
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));

@@ -392,7 +392,8 @@ public static class MonsterCombos
         var parentInfos = new List<ParentClipInfo>(parentEffects.Count);
         foreach (var (effect, id, at) in parentEffects)
         {
-            string? animKey = effect == MonsterCandidateCues.SewerCascade || MonsterCandidateCues.IsSentinelCascade(effect)
+            string? animKey = effect == MonsterCandidateCues.SewerCascade
+                || MonsterCandidateCues.IsSentinelCascade(effect)
                 || MonsterCandidateCues.IsArcherCascade(effect)
                 ? "SpellAreaOfEffect"
                 : effect == VaganLeapParent ? "LeapSlam"
@@ -791,7 +792,8 @@ public static class MonsterCombos
         {
             isSpell = true;
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
-            reach = MonsterSpellReach(catalog, variety, parentEffect, 0); // the action itself reaches the client's normal spell range, not the last spike's cell
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0);
+            // the action itself reaches the client's normal spell range, not the last spike's cell
         }
         if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
         {
@@ -810,7 +812,8 @@ public static class MonsterCombos
             Spell = isSpell,
             // The archers' attack range already is their spell reach: their rain still needs sight and cast distance.
             Ranged = reach > variety.AttackRange + 4 || MonsterCandidateCues.IsArcherCascade(parentEffect),
-            NoSightRequired = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level), Stat.BlastRainNoLosRequired) != 0,
+            NoSightRequired = NativeMonsterStat(NativeMonsterSkillStats(catalog, parentEffect, level),
+                Stat.BlastRainNoLosRequired) != 0,
             StationaryAttack = MonsterCandidateCues.IsDirectCombo(variety, parentEffect),
             ComboSteps = steps,
             ComboControls = parent.Controls,

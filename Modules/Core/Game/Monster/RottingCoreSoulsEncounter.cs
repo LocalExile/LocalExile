@@ -143,7 +143,8 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
     static bool HasBoss(Player player) =>
         player.Area.Monsters.Values.Any(m => m.Variety?.Id is DoedreSoul or MaligaroSoul or ShavronneSoul);
 
-    sealed record DelayedHit(double At, uint SourceId, SpawnedMonster Source, MonsterAttack Attack, (int X, int Y) Spot, double Radius, string? BurstAo)
+    sealed record DelayedHit(double At, uint SourceId, SpawnedMonster Source, MonsterAttack Attack,
+        (int X, int Y) Spot, double Radius, string? BurstAo)
     {
         // Circles that land together and hit a player once between them (one step of every cascade arm).
         public (int X, int Y)[] Spots { get; init; } = [Spot];
@@ -506,7 +507,8 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
             {
                 nextCascade = now + 7.0;
                 ushort sequence = 0;
-                if (await CastAction(runner, bossId, boss, MaligaroEffects, MaligaroCascade, aim, now, DamageType.Physical, 1.2, 13, "MaligaroSoul", forceSpell: true, sequenced: s => sequence = s,
+                if (await CastAction(runner, bossId, boss, MaligaroEffects, MaligaroCascade, aim, now,
+                        DamageType.Physical, 1.2, 13, "MaligaroSoul", forceSpell: true, sequenced: s => sequence = s,
                         areaOwned: true) is { } cascade)
                 {
                     var stats = DepravedTrinity.Stats(ActionActor(runner), MaligaroCascade, 1);
@@ -516,11 +518,12 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                     double between = stats.GetValueOrDefault(Stat.TriggerCascadeAngleBetweenArms) * Math.PI / 180;
                     double interval = stats.GetValueOrDefault(Stat.TriggerCascadeMsBetweenSpikes) / 1000d;
                     // Every spike of every arm is the shared Bladefall Firestorm (1488).
-                    var bladefall = BuildAttack(runner, boss, MaligaroEffects, MaligaroBladefall, DamageType.Physical, 1.2, 10, forceSpell: true);
+                    var bladefall = BuildAttack(runner, boss, MaligaroEffects, MaligaroBladefall,
+                        DamageType.Physical, 1.2, 10, forceSpell: true);
                     double minionFactor = Math.Max(0, 1 + ArenaHazards.Stat(runner, MaligaroBladefall, boss.Level,
                         global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
-                    // Timed at the speed the cast began with (above 0: a frozen caster starts nothing). The client plays
-                    // on through a later freeze, so that neither cancels nor delays it.
+                    // Timed at the speed the cast began with (above 0: a frozen caster starts nothing). The client
+                    // plays on through a later freeze, so that neither cancels nor delays it.
                     double contact = now + MaligaroCascadeContact / factor;
                     var queued = new DelayedHit[spikes];
                     // One step is the spike at the same place on every arm. The first ones are close enough to the
@@ -531,13 +534,14 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                         // origin function 0x141c636d0), on open ground or not.
                         var spots = new (int X, int Y)[arms];
                         for (int arm = 0; arm < arms; arm++)
-                            spots[arm] = Game.SentinelNovaCell(stats, 1, step, bossId, sequence, pos, pos, arm * between);
+                            spots[arm] = Game.SentinelNovaCell(stats, 1, step, bossId, sequence,
+                                pos, pos, arm * between);
                         queued[step] = new(contact + (step + 1) * interval, bossId, boss, bladefall, spots[0], 10,
                             MaligaroBladePoofArt) { Spots = spots, MinionFactor = minionFactor };
                     }
                     maligaroCascade = (contact, cascade.Generation, queued);
-                    maligaroCasting = (now + Game.SkillsFor(ActionActor(runner)).CastTimeMs(MaligaroCascade) / 1000d / factor,
-                        cascade.Generation);
+                    double castSeconds = Game.SkillsFor(ActionActor(runner)).CastTimeMs(MaligaroCascade) / 1000d;
+                    maligaroCasting = (now + castSeconds / factor, cascade.Generation);
                     vortexOrigin = pos;
                     vortexUntil = now + 4.5;
                     nextVortexPulse = now + 0.8;
@@ -732,8 +736,15 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                         await SpawnTimedEffect(runner, effects, spot, ao, now + 1.3, scale: 1.2f);
                 foreach (var p in ActivePlayers(runner))
                     await ArenaHazards.Hit(p, h.SourceId, h.Source, h.Attack,
-                        at => h.Spots.Any(spot => Distance(at, spot) <= h.Radius), () => !stopped && Alive(h.Source), h.MinionFactor);
+                        at => WithinAny(h.Spots, at, h.Radius), () => !stopped && Alive(h.Source), h.MinionFactor);
             }
+        }
+
+        static bool WithinAny((int X, int Y)[] spots, (int X, int Y) at, double radius)
+        {
+            foreach (var spot in spots)
+                if (Distance(at, spot) <= radius) return true;
+            return false;
         }
     }
 }

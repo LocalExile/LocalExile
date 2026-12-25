@@ -58,8 +58,9 @@ public static partial class Game
     }
 
     // A monster Bladefall volley as the 3.29.3c client draws it (update 141b42570, marker 141461870, blades 141b42d60):
-    // a rectangle along caster -> aim. Volley k ends half a depth short of the aim plus k gaps, reaches 12 cells back and
-    // is 44 + 6k cells wide before bladefall_width_+%. Offsets round half up per axis as the client's do (1406722c0).
+    // a rectangle along caster -> aim. Volley k ends half a depth short of the aim plus k gaps, reaches 12 cells back
+    // and is 44 + 6k cells wide before bladefall_width_+%. Offsets round half up per axis as the client's do
+    // (1406722c0).
     internal readonly record struct MonsterBladefallVolley((int X, int Y) Back, (int X, int Y) Front, int Width)
     {
         public (int X, int Y) Centre => ((Back.X + Front.X) / 2, (Back.Y + Front.Y) / 2);
@@ -77,10 +78,13 @@ public static partial class Game
     internal static MonsterBladefallVolley MonsterBladefallShape(Func<uint, int> get, double areaScale,
         (int X, int Y) from, (int X, int Y) aim, int volley)
     {
-        long area = (long)Math.Floor(100 * areaScale);
-        int width = (int)Math.Max(0, (44 + 6L * volley) * area * (100 + get(Stat.BladefallWidthPlusPct)) / 10000);
+        long area = double.IsFinite(areaScale) ? (long)Math.Clamp(Math.Floor(100 * areaScale), 0, int.MaxValue) : 0;
+        // Int128: each factor is bounded, their product is not.
+        var widthScale = 100L + get(Stat.BladefallWidthPlusPct);
+        var gapScale = 100L + get(Stat.BladefallVolleyGapDistancePlusPct);
+        int width = (int)Int128.Clamp((Int128)(44 + 6L * volley) * area * widthScale / 10000, 0, int.MaxValue);
         long depth = 12 * area / 100;
-        long gap = Math.Max(0, 8 * area * (100 + get(Stat.BladefallVolleyGapDistancePlusPct)) / 10000);
+        long gap = (long)Int128.Clamp((Int128)8 * area * gapScale / 10000, 0, int.MaxValue);
         var forward = GroundSlamWave.Direction(from, aim);
         if (forward == default) forward = (1, 0);
         (int X, int Y) Step((int X, int Y) at, double cells) =>
@@ -111,22 +115,24 @@ public static partial class Game
         (int X, int Y) from, (int X, int Y) aim, ushort sequence, int effect, double startedAt, double seconds)
     {
         var area = player.Area;
-        double first = startedAt + seconds * MonsterBladefallStart(effect) + MonsterBladefallMarkSeconds - AreaTime(player);
+        double first = startedAt + seconds * MonsterBladefallStart(effect)
+            + MonsterBladefallMarkSeconds - AreaTime(player);
         var instance = player.Instance;
         int volleys = MonsterBladefallVolleys(player, source, effect, out var get);
         double scale = source.Effects.AreaScaleFactor;
         for (int i = 0; i < volleys; i++)
         {
             var volley = MonsterBladefallShape(get, scale, from, aim, i);
-            double damage = Math.Max(0, 1 + i * get(Stat.BladefallDamagePerStagePlusPctFinal) / 100d);
+            double damage = Math.Max(0, 1 + (double)i * get(Stat.BladefallDamagePerStagePlusPctFinal) / 100d);
             var hit = attack with { Damage = attack.Damage.Scale(damage) };
             MonsterAreaAfter(player, area, Math.Max(0, first + BladefallWaveInterval * i), async () =>
             {
-                if (instance is null) return;
                 bool Current(Player peer) => MonsterAreaAlive(area, id, source)
                     && !MonsterDamageSuppressed(source, AreaTime(peer));
                 var struck = new HashSet<uint>();
-                foreach (var peer in AreaPlayersIn(instance, area))
+                Player[] peers = instance is not null ? AreaPlayersIn(instance, area)
+                    : ReferenceEquals(player.Area, area) ? [player] : [];
+                foreach (var peer in peers)
                     await MonsterPeerAreaHit(peer, area, id, source, hit, volley.Centre, volley.Width / 2d, sequence,
                         hitOnce: struck, covers: (_, at) => volley.Covers(at), current: () => Current(peer));
             });

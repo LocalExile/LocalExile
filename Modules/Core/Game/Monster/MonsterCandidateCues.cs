@@ -29,7 +29,8 @@ public static class MonsterCandidateCues
     internal static bool IsBurstCascade(int effect) => effect is SewerCascade or SirenCascade;
     // Ralakesh's Oak and Alira archers: a trigger cascade that rains arrows once per spike.
     // Metadata/Monsters/Ralakesh/Oak/OakArcher (5732) grants TriggerCascadeOakArcher (8430) and OakRainOfArrows (8851);
-    // Metadata/Monsters/Ralakesh/Alira/AliraArcher_ (5735) grants TriggerCascadeBanditArcher (8429) and AliraRainOfArrows (8852).
+    // Metadata/Monsters/Ralakesh/Alira/AliraArcher_ (5735) grants TriggerCascadeBanditArcher (8429) and
+    // AliraRainOfArrows (8852).
     internal const int OakCascade = 8430, AliraCascade = 8429;
     internal const int OakRain = 8851, AliraRain = 8852;
     internal static bool IsArcherCascade(int effect) => effect is OakCascade or AliraCascade;
