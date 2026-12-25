@@ -31,8 +31,10 @@ A blocked hit counts as hit for when-hit gains and "hit recently" (wiki Blocking
 
 Chance: 200 x stunning damage / (maximum life x (1 - reduction)); 20% or less is ignored.
 A reduction R above 75 becomes `75 + 25 x (R - 75) / (R - 50)`.
-Duration: 350 ms x (100 + attacker's increases) / (100 + defender's recovery).
-A boss cannot be stunned while stunned or for 4 s after.
+Duration: 350 ms (a Ruthless Blow has its own base) x (100 + attacker's increases) / (100 + defender's recovery),
+x 1.5 for a player's melee hit or 1.2 for a minion's or monster's, x any "final" duration modifier.
+A unique cannot be stunned while stunned or for 4 s after; a monster whose row sets its own immunity (act bosses, 2 s)
+uses that instead.
 A critical strike that deals cold damage cannot stun.
 
 The wiki leaves the non-melee factor unknown; `Metadata/Characters/Character.ot` gives all of it:
@@ -69,13 +71,18 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 
 ## Not applied
 
-- A stun during a running recovery grants on-stun gains but neither restarts nor extends the recovery.
-- Minions stun with their own stats, not the owner's stun rules: the damage multipliers above and the 0.35 s
-  base (a Ruthless Blow keeps its own) apply. Shaper Memory's clone is the exception: its slams use the owner's.
+- A stun during a running recovery grants on-stun gains, and restarts the recovery only if the new one would end later.
+- Minions do not use the owner's stun rules. Their attack hits stun with their own stats, the damage multipliers
+  above and the 0.35 s base (a Ruthless Blow keeps its own). Explosion hits, and projectile hits that
+  `MinionProjectileHit` lands for anything but the beast companion (converted monsters, ally NPCs, Akoya spirits),
+  use plain damage and the 0.35 s base.
+  Shaper Memory's clone is separate: its slams use the owner's rules, its Despair projectiles plain damage, and its
+  Ire beam is damage over time, which does not stun.
 - A stun counts as "you stun" only when it names the player as its owner (`StunHit.Owner`). Minion, totem,
   trap, mine and proxy hits, item-triggered skill hits and corpse spell explosions (`ApplyCorpseExplosion`) name
   none, except the player's own Detonate Dead of Scavenging; Void Shot, Tentacle Whip, Fiery Impact and glove enchants name the player.
-- A critical strike's cold rule has no exception for attackers whose critical strikes cannot inherently freeze.
+- A minion attack hit that stuns with its own stats cannot stun on a critical strike that deals cold damage, even when
+  that strike cannot inherently freeze. The player's own stun rules do have that exception.
 - Only the main hand's local threshold reduction counts, and the off hand's attack speed uses the main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.
 - The wiki names Kitava stun-immune; no gate exists unless the monster's mods say so.
