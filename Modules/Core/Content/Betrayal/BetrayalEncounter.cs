@@ -1092,13 +1092,17 @@ public sealed partial class BetrayalEncounter
                 await DropLoot(credited, body, cell);
         }
         int drops = 0;
-        if (live.Pending == PendingGrant.Veils && plan.Raid == null && MapModsOf(player) is { } mods)
+        if (live.Pending == PendingGrant.Veils && plan.Raid == null)
         {
-            // Estimate the member's base chance independently of the Atlas bonus.
-            drops = AreaRng(player).Next(100) < 20 ? 1 : 0;
-            if (AreaRng(player).Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct)) drops++;
-            if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0
-                && BetrayalBoard.ForInstance(player).Leaders.ContainsValue(plan.Member.Row)) drops++;
+            var rng = AreaRng(player);
+            // Allow veiled rares in both campaign Acts 9-10 and maps (50% base estimate, plus Atlas bonuses when present).
+            drops = rng.Next(100) < 50 ? 1 : 0;
+            if (MapModsOf(player) is { } mods)
+            {
+                if (rng.Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct)) drops++;
+                if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0
+                    && BetrayalBoard.ForInstance(player).Leaders.ContainsValue(plan.Member.Row)) drops++;
+            }
         }
         live.Pending = PendingGrant.Jun;
         if (drops > 0) await BetrayalRewards.Drop(player, run, drops);
