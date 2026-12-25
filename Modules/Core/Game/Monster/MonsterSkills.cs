@@ -1493,6 +1493,8 @@ public static partial class MonsterSkills
             await MonsterSummon(player, id, monster, new SkillCatalog.MonsterSummonInfo(1225,
                 Math.Min(zombies, UnstableAberrationCeiling), 0, NoRewards: true, 0, 0)
             {
+                // Our value: buried bodies do not block each other, so without a ring they all stack; 0 is the usual 20 cells.
+                PlacementRadiusPercent = 0,
                 Limit = UnstableAberrationCeiling, DiesWithParent = true, DiesWhenParentDeleted = true,
             }, at);
     }
