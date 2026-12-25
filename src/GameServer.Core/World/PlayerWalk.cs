@@ -43,7 +43,11 @@ public sealed class PlayerWalk
 
     public event Action? PathChanged;
     public bool HasPath => _segments_.Count != 0;
-    public bool SettledSince(double at) => !HasPath || Frame(at) >= ArrivesAt;
+    public bool SettledSince(double at)
+    {
+        var walk = Volatile.Read(ref _segments_);
+        return walk.Count == 0 || Frame(at) >= walk[^1].End;
+    }
 
     /// <summary>The walk changed (a new path, a stop, a hold, a teleport, a speed).</summary>
     public Action? Changed;
@@ -439,12 +443,12 @@ public sealed class PlayerWalk
     /// A path can turn back, so check the intermediate walked cells as well as segment boundaries.</summary>
     public bool InsideEndpoints(double from, double until)
     {
-        var walk = _segments;
+        var walk = Volatile.Read(ref _segments_);
         if (walk.Count == 0) return true;
         double start = Frame(from), end = Frame(until);
         if (start == end || start >= walk[^1].End) return true;
-        var a = At(start, out _);
-        var b = At(end, out _);
+        var a = At(walk, start, out _);
+        var b = At(walk, end, out _);
         bool Inside((int X, int Y) p) => p.X >= Math.Min(a.X, b.X) && p.X <= Math.Max(a.X, b.X)
             && p.Y >= Math.Min(a.Y, b.Y) && p.Y <= Math.Max(a.Y, b.Y);
         foreach (var segment in walk)
@@ -481,9 +485,10 @@ public sealed class PlayerWalk
     {
         // An explicit turn (standing attack, lockstep walk-up swing, teleport face) wins over the last path segment.
         if (_explicitFacing) return _facing;
-        for (int i = _segments.Count - 1; i >= 0; i--)
+        var walk = Volatile.Read(ref _segments_);
+        for (int i = walk.Count - 1; i >= 0; i--)
         {
-            var segment = _segments[i];
+            var segment = walk[i];
             if (now < segment.T0 || segment.Cells.Length == 0) continue;
             if (segment.Displacement is { } displacement) return displacement;
             var end = segment.Cells[^1];
@@ -567,10 +572,11 @@ public sealed class PlayerWalk
         return (0, 0);
     }
 
-    private (int X, int Y) At(double now, out double fraction)
+    private (int X, int Y) At(double now, out double fraction) => At(Volatile.Read(ref _segments_), now, out fraction);
+
+    private (int X, int Y) At(List<Segment> segments, double now, out double fraction)
     {
         fraction = 0;
-        var segments = Volatile.Read(ref _segments_);
         foreach (var s in segments)
         {
             if (now >= s.End) continue;
@@ -751,7 +757,14 @@ public sealed class PlayerWalk
     }
 
     /// <summary>Where the current walk ends.</summary>
-    public (int X, int Y) Destination => _segments.Count == 0 ? _rest : _segments[^1].Cells[^1];
+    public (int X, int Y) Destination
+    {
+        get
+        {
+            var walk = Volatile.Read(ref _segments_);
+            return walk.Count == 0 ? _rest : walk[^1].Cells[^1];
+        }
+    }
 
     /// <summary>
     /// Walks toward a target only until it is within <paramref name="reach"/> cells (a melee attack or a click on an

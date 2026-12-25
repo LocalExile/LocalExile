@@ -372,6 +372,7 @@ public static class KingsmarchHubWorld
             {
                 if (!Current(checkOwnership: false)) return false;
                 opened = true;
+                player.Shop = null;
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
