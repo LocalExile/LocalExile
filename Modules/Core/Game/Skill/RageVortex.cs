@@ -324,7 +324,8 @@ public static partial class Game
         // attached to a Berserking player, a parent that left). Remove it from the area's object records as well.
         void PurgeRageVortexObject(Visual visual)
         {
-            Player.UntrackProjectileObject(visual.Id);
+            // A session that stays retires the storm from its own screen in Invalidate, which skips an id already untracked.
+            if (Player.Closed || Player.LeavingArea) Player.UntrackProjectileObject(visual.Id);
             rageVortexObjects?.Remove(visual);
             if (visual.End()) TakeFromArea(visual, $"0x02bd Rage Vortex storm 0x{visual.Id:x} leaves");
         }
