@@ -2,12 +2,12 @@ using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
 {
-    // A delayed spark (the Plated Spider's 7809, the Vaal lightning champion's 7811) sets off its monster's summon of
-    // a spark daemon where it was aimed (7813 / 7815, cast_on_delayed_skill_trigger_% 100), base_skill_effect_duration
-    // after the cast's contact (1500 / 500 ms). The daemon (5721 / 5722) grants only the nova (7840 / 7841). 7816 is the
-    // Architect's pair (5723, 7844), which his own cast places.
+    // A delayed spark (the Plated Spider's 7809, its Atlas uber's 7810, the Vaal lightning champion's 7811) sets off
+    // its monster's summon of a spark daemon where it was aimed (7813 / 7814 / 7815, cast_on_delayed_skill_trigger_%
+    // 100), base_skill_effect_duration after the cast's contact (1500 / 1500 / 500 ms). The daemon (5721 / 5721 / 5722)
+    // grants only the nova (7840 / 7840 / 7841). 7816 is the Architect's pair (5723, 7844), which his own cast places.
     internal static readonly (int Delayed, int Summon, int Daemon, int Spark)[] DelayedSparkPairs =
-        [(7809, 7813, 5721, 7840), (7811, 7815, 5722, 7841), (7816, 7816, 5723, 7844)];
+        [(7809, 7813, 5721, 7840), (7810, 7814, 5721, 7840), (7811, 7815, 5722, 7841), (7816, 7816, 5723, 7844)];
 
     internal static (int Daemon, int Spark)? SparkPair(int summon)
     {

@@ -9,9 +9,9 @@ public static partial class Game
     // Projectile profile for blood meteors
     internal const string DelveBloodMeteorPath = "Metadata/Projectiles/DelveBloodMeteor";
 
-    // Own choices for the arena and barrage: client tables give no values. With the barrage's 12 cells around one aim
-    // and the landing radius of 10 (BossKits), a player who stands still is under most of its meteors, each hitting on
-    // its own.
+    // Own choices for the arena and barrage: client tables give no values. With the barrage's scatter of 0 to 11 cells
+    // around one aim and the landing radius of 10 (BossKits), a player who stands still is under most of its meteors,
+    // each hitting on its own.
     private const int ArenaMeteorsMinCells = 10;
     private const int ArenaMeteorsMaxCells = 50;
     private const int BarrageMeteorsMaxCells = 12;
