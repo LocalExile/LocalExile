@@ -121,7 +121,8 @@ sealed class Act6 : Act
                 On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.ReefExitNeverOpens, entrance: 2),
                 // Sin stands for whoever made their first kill in this instance (the mark is set with a6q1-KilledBoss, in
                 // the instance where it is first set, OwnInstanceFlag): not a repeat killer, nor someone joining after the
-                // king fell, nor a first kill made in another instance. The first killer still finds Sin on re-entry.
+                // king fell, nor a first kill made in another instance. The first killer finds Sin again on re-entry until they
+                // take Sin's reward (SinBrineKingReward); from then on Sin stays only while already shown (QuestNpc.Present).
                 new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
                 On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
                 // The mark is only set with a6q1-KilledBoss, but an instance never clears it: this rule hides Sin again if
