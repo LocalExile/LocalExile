@@ -1098,7 +1098,9 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0
+            && playerStats.GetValueOrDefault(Stat.SkillRepeatCount) <= 0
+            && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
@@ -1116,9 +1118,11 @@ public static partial class Game
     {
         int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
+        int genericRepeats = !skills.IsVaal(gem.Effect) && !skills.IsInstant(gem.Effect)
+            ? Math.Max(0, playerStats.GetValueOrDefault(Stat.SkillRepeatCount)) : 0;
         bool melee = skills.IsMelee(gem.Effect);
         int self = SelfAttackRepeats(playerStats);
-        if (!melee && repeats == 0 && self == 0) return 0;
+        if (!melee && repeats == 0 && genericRepeats == 0 && self == 0) return 0;
         if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
         if (skills.IsTravel(gem.Effect)) repeats = 0;
@@ -1127,9 +1131,9 @@ public static partial class Game
         {
             if (effect is "VaalSweep" or VaalReaveEffect)
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
-            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
+            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats + genericRepeats, 0, 4);
         }
-        if (!skills.IsVaal(gem.Effect)) repeats += self;
+        if (!skills.IsVaal(gem.Effect)) repeats += self + genericRepeats;
         if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
             || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
             || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
@@ -1551,6 +1555,7 @@ public static partial class Game
         }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
+            * Math.Max(.01, 1 + Get(Stat.EchoingShrineAttackSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".
