@@ -48,6 +48,8 @@ public sealed class AreaFrames
         public GameServer.Core.Protocol.Login.ConnectionCiphers Ciphers = null!;
         public double First = double.NaN;
         public double LastEnded = double.NaN;
+        // The creates its client was missing are in the area's delta (Program.Joining).
+        public bool Joined;
         public bool Framed => !double.IsNaN(First);
         // The message batch its handler is on: one at a time, in the order sent.
         public Task Handling = Task.CompletedTask;
@@ -692,6 +694,7 @@ public sealed class AreaFrames
                             if (double.IsNaN(m.LastEnded))
                             {
                                 if (Program.Joining is { } joining) OnFrame(() => joining(m.Player));
+                                m.Joined = true;
                                 double firstStart = m.Player.Connection.LockstepFrame?.Start ?? (boundary - frame);
                                 OnFrame(() => m.Player.ApplyMovementSpeedAt(firstStart));
                             }
@@ -1024,7 +1027,8 @@ public sealed class AreaFrames
     /// area's delta now is written to this player's connection: the frame end that takes it is due for the player and its
     /// output is open. That is the next end that takes the delta, or the one after while the entity's create waits for
     /// the next. A pause does not count: it stops the whole area's Clock, and the record waits or goes in a paused
-    /// frame.</summary>
+    /// frame. A member yet to have its first frame reads it only when that frame is an earlier one: the creates its
+    /// client is missing go in its first frame, and the client applies them after the record.</summary>
     public bool Writes(Player player, uint entity)
     {
         double frame = Program.FrameMs / 1000d;
@@ -1039,7 +1043,9 @@ public sealed class AreaFrames
             foreach (var m in members)
                 if (m.Framed && !m.Detached) first = Math.Min(first, m.First);
             double last = double.IsNaN(Time) ? taken : Math.Max(Time, taken);
-            return Due(member, Math.Max(last, first) + ends * frame, frame);
+            double takes = Math.Max(last, first) + ends * frame;
+            // Not joined: with one end to go there is no earlier one for its first frame.
+            return member.Joined ? Due(member, takes, frame) : ends == 2 && Due(member, takes - frame, frame);
         }
     }
 
