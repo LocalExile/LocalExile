@@ -323,6 +323,9 @@ public static partial class Game
         if (!taunted && !otherTaunted && ClosestObservedAlly(player, enemy, here, now, ref distance) is { } observed)
             target = observed;
         if (target is not { } comp) return false;
+        if (!TryChooseAllyAttackLocked(player, id, enemy, distance, now, lowLifeSuicide: false, out attack)
+            || !MonsterAttackCanReach(comp.Monster, attack))
+            return false;
         var to = comp.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(comp.Monster);
         if (distance > reach)
@@ -330,10 +333,18 @@ public static partial class Game
             if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
-            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
+            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt)
+            {
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             // Back off when a previous chase onto this target ended short/blocked instead of spamming moves at 30 Hz.
             if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
-                return taunted;
+            {
+                if (!taunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
@@ -343,10 +354,13 @@ public static partial class Game
                     // otherwise back off cleanly rather than stalling forever.
                     if (distance <= reach + 2) goto SwingAtCompanion;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                    return taunted;
+                    if (!taunted) return false;
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
+                    return true;
                 }
                 if (InAreaFrame(player))
                 {
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
                     int gen = ++enemy.ActionGeneration;
                     enemy.LastTarget = to;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
@@ -360,13 +374,17 @@ public static partial class Game
             if (enemy.Walk.Destination == here)
             {
                 enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                return taunted;
+                if (!taunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
             }
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
     SwingAtCompanion:
+        CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
         // A transient NPC can disappear with the ordering connection before the
         // client sees the swing. Leave no infinite hold for the next connection.

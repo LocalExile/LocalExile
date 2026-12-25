@@ -19,11 +19,43 @@ public static partial class Game
         attack.Use is null && attack.Summon is null
         && (attack.Projectile is not null || attack.AreaRadius <= 0 || MonsterStormOrb(attack.Effect));
 
-    static bool GolemEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, double now, double ownerDistance,
-        out bool kitEvaluated)
+    static bool TryChooseAllyAttackLocked(Player player, uint id, SpawnedMonster enemy, double distance, double now,
+        bool lowLifeSuicide, out MonsterAttack attack)
     {
-        kitEvaluated = false;
-        if (!enemy.Hostile || enemy.Attack is not { } attack || InTown(player) || InGracePeriod(player)) return false;
+        attack = enemy.Attack!;
+        if (enemy.ClientSwingAt is not null
+            && (!player.Connection.LockstepClient || enemy.ClientSwingAction != enemy.ActionGeneration
+                || enemy.SwingGeneration is not null || !enemy.Aggro))
+            enemy.ClientSwingAt = null;
+        if (enemy.Kit.Count > 0 && !lowLifeSuicide
+            && !(enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
+            && enemy.ClientSwingAt is null)
+        {
+            if (MonsterAbilitySelection.Select(
+                new(player, id, enemy, now, distance, Usable: AllyAttackExecutable, CachedAreaLists: true)) is not { } chosen)
+                return false;
+            attack = chosen;
+            return true;
+        }
+        return lowLifeSuicide || AllyAttackExecutable(attack);
+    }
+
+    static void CommitAllyOrderLocked(Player player, SpawnedMonster enemy, (int X, int Y) here, double now,
+        MonsterAttack attack)
+    {
+        if (!enemy.Aggro)
+        {
+            MonsterBrains.SetAggro(enemy, true);
+            MonsterBrains.SetReturningHome(enemy, false, now);
+            AlertPackLocked(player, enemy, here, now);
+        }
+        if (enemy.Attack?.SkillId != attack.SkillId) enemy.ClientChase = null;
+        enemy.Attack = attack;
+    }
+
+    static bool GolemEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, double now, double ownerDistance)
+    {
+        if (!enemy.Hostile || enemy.Attack is null || InTown(player) || InGracePeriod(player)) return false;
         if (HasGolemIncomingHit(player.Golems.IncomingHits, id, enemy.ActionGeneration)
             || HasCompanionIncomingHit(player, id, enemy.ActionGeneration)) return true;
         if (enemy.BusyUntil > now || MonsterActionFactor(enemy, now) == 0) return false;
@@ -36,24 +68,7 @@ public static partial class Game
         bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
         if (!lowLifeSuicide && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
-        if (!enemy.Aggro)
-        {
-            MonsterBrains.SetAggro(enemy, true);
-            MonsterBrains.SetReturningHome(enemy, false, now);
-        }
-        if (enemy.Kit.Count > 0 && !lowLifeSuicide
-            && !(enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
-            && enemy.ClientSwingAt is null)
-        {
-            var chosen = MonsterAbilitySelection.Select(
-                new(player, id, enemy, now, golem.Distance, Usable: AllyAttackExecutable, CachedAreaLists: true));
-            if (chosen is null) return false;
-            kitEvaluated = true;
-            if (chosen.SkillId != attack.SkillId) enemy.ClientChase = null;
-            enemy.Attack = chosen;
-            attack = chosen;
-        }
-        else if (!lowLifeSuicide && !AllyAttackExecutable(attack))
+        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.Distance, now, lowLifeSuicide, out var attack))
             return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
@@ -62,8 +77,17 @@ public static partial class Game
             if (MonsterImmobile(enemy)) return false;
             double factor = golem.Distance > 0 ? Math.Max(1, attack.Range - 1) / golem.Distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
-            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
-            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt) return golemTaunted;
+            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt)
+            {
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
+            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
+            {
+                if (!golemTaunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
@@ -71,10 +95,13 @@ public static partial class Game
                 {
                     if (golem.Distance <= reach + 2) goto SwingAtGolem;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                    return golemTaunted;
+                    if (!golemTaunted) return false;
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
+                    return true;
                 }
                 if (InAreaFrame(player))
                 {
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
                     int gen = ++enemy.ActionGeneration;
                     enemy.LastTarget = to;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
@@ -87,13 +114,17 @@ public static partial class Game
             if (enemy.Walk.Destination == here)
             {
                 enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                return golemTaunted;
+                if (!golemTaunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
             }
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
     SwingAtGolem:
+        CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
         enemy.BusyUntil = double.PositiveInfinity; enemy.LastTarget = null;
         player.Golems.IncomingHits.Add(new(id, enemy, golem.G, attack, action));

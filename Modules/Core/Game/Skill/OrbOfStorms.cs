@@ -39,7 +39,8 @@ public static partial class Game
         // Cooldown was consumed at swing start in GolemIncomingPresentation / CompanionIncomingPresentation.
         if (monster.Kit.Count > 0)
             monster.Attack = MonsterAbilitySelection.Select(
-                new(player, id, monster, now, Dist(monster.Walk.Position(now), at), CachedAreaLists: true));
+                new(player, id, monster, now, Dist(monster.Walk.Position(now), at),
+                    Usable: AllyAttackExecutable, CachedAreaLists: true));
         return true;
     }
 
@@ -397,10 +398,10 @@ public static partial class Game
                 suppressedStormOrbObjects[id] = orbEntry;
                 suppressedStormOrbObjects[area] = areaEntry;
             }
-            if (Player.Instance is not { } instance) return;
-            foreach (var peer in AreaPlayersIn(instance, castArea))
+            foreach (var peer in Player.Frames.Players())
             {
-                if (ReferenceEquals(peer, Player) || peer.Closed || peer.LeavingArea) continue;
+                if (ReferenceEquals(peer, Player) || peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, castArea))
+                    continue;
                 QueueSuppressedCreate(orbEntry, peer);
                 QueueSuppressedCreate(areaEntry, peer);
             }
@@ -438,18 +439,25 @@ public static partial class Game
                 entry.ViewerOps[viewer] = RunSuppressedViewerOp(prior, viewer, async () =>
                 {
                     if (viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area)) return;
-                    bool admitted = await SendWorldCreate(viewer, entry.Id, () =>
+                    bool admitted = false;
+                    try
                     {
-                        lock (stormOrbObjects)
+                        admitted = await SendWorldCreate(viewer, entry.Id, () =>
                         {
-                            if (entry.Removed || viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area))
-                                return null;
-                            entry.CreatedViewers.Add(viewer);
-                            return entry.BuildCreate();
-                        }
-                    }, wake: true, awaitBirth: false);
-                    if (!admitted)
-                        lock (stormOrbObjects) entry.CreatedViewers.Remove(viewer);
+                            lock (stormOrbObjects)
+                            {
+                                if (entry.Removed || viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Area, entry.Area))
+                                    return null;
+                                entry.CreatedViewers.Add(viewer);
+                                return entry.BuildCreate();
+                            }
+                        }, wake: true, awaitBirth: false);
+                    }
+                    finally
+                    {
+                        if (!admitted)
+                            lock (stormOrbObjects) entry.CreatedViewers.Remove(viewer);
+                    }
                 });
             }
         }
@@ -511,15 +519,21 @@ public static partial class Game
         }
 
         static Task RunSuppressedViewerOp(Task prior, Player viewer, Func<Task> op) =>
-            AreaFrames.Start(async () =>
+            viewer.Frames.Run(async () =>
             {
                 try { await prior; }
                 catch { /* Prior per-viewer op already isolated its failure; continue lifecycle cleanup. */ }
                 var previousView = Program.ViewOf.Value;
+                var previousGuard = Program.ProjectileOutputGuard.Value;
                 Program.ViewOf.Value = viewer;
+                Program.ProjectileOutputGuard.Value = null;
                 try { await op(); }
                 catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
-                finally { Program.ViewOf.Value = previousView; }
+                finally
+                {
+                    Program.ProjectileOutputGuard.Value = previousGuard;
+                    Program.ViewOf.Value = previousView;
+                }
             });
 
         void StrikeStormOrb(StormOrb orb)

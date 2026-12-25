@@ -660,8 +660,6 @@ public static partial class Game
             accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
         int baseSpeed = weapon.IncreasedAttackSpeed(stats);
         int mainSpeed = defaultMainHandSpeed ?? DefaultMainHandFamilySpeedPct(player, equipped, weapon, stats, baseSpeed);
-        if (defaultMainHandSpeed is null && EchoingShrineAttackSpeedMultiplier(stats) is var echoMult && echoMult != 1)
-            mainSpeed = SkillAttackTiming.FinalSpeedPercent(mainSpeed, echoMult);
         var mainStats = mainSpeed != baseSpeed
             ? new Dictionary<uint, int>(stats) { [Stat.MainHandAttackSpeedPlusPct] = mainSpeed } : stats;
         var list = weapon.Stats(mainStats, mainHit, damageFactor).ToList();
@@ -1252,11 +1250,19 @@ public static partial class Game
                         if (k == artKey) wornArt = v;
                         appliedSkillCosmetic = true;
                     }
-            if (stats.GetValueOrDefault(Stat.IsTotem) != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0
-                && LinkedTotemCosmeticStat(player, supported, skillCosmetics) is int supportTotemArt and not 0)
+            if (stats.GetValueOrDefault(Stat.IsTotem) != 0)
             {
-                stats[Stat.TotemArtVariation] = supportTotemArt;
-                appliedSkillCosmetic = true;
+                var (supportTotemArt, supportSkillArt) = LinkedTotemCosmeticStats(player, supported, skillCosmetics);
+                if (supportTotemArt != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0)
+                {
+                    stats[Stat.TotemArtVariation] = supportTotemArt;
+                    appliedSkillCosmetic = true;
+                }
+                if (supportSkillArt != 0 && stats.GetValueOrDefault(Stat.SkillEffectArtVariationFromTotem) == 0)
+                {
+                    stats[Stat.SkillEffectArtVariationFromTotem] = supportSkillArt;
+                    appliedSkillCosmetic = true;
+                }
             }
         }
         // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
@@ -1309,8 +1315,7 @@ public static partial class Game
         // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
         // read this final count.
         if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-            stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
-                ? DefaultRangedAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
+            stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
         if (IsBladeFlurry(player, effect))
             stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
         // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.

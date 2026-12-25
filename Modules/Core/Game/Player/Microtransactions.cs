@@ -398,6 +398,16 @@ public sealed class CosmeticEffects
     /// <summary>The effect of the cosmetic with this MtxTypeGameSpecific HASH32, or null.</summary>
     public Effect? Of(uint hash) => CurrentSnapshot().Effects.GetValueOrDefault(hash);
 
+    internal bool HasExplicitSkillEffect(ItemCatalog.BaseType gem, int slotType)
+    {
+        foreach (var effect in CurrentSnapshot().Effects.Values)
+            if (effect.Skill is { } skill && skill.SlotType == slotType
+                && skill.Gems.Count > 0 && skill.Gems.Contains(gem.Row)
+                && (skill.Classes.Count == 0 || skill.Classes.Contains(gem.ClassRow)))
+                return true;
+        return false;
+    }
+
     /// <summary>The Cosmetics tab slot with this MicrotransactionSlot Id, or null.</summary>
     public Slot? SlotOf(byte id) => _data.Slots.GetValueOrDefault(id);
 

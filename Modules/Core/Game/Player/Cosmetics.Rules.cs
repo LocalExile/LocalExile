@@ -241,9 +241,11 @@ public static partial class Game
             .SelectMany(g =>
             {
                 bool active = items.GemEffects(g.Gem).Any();
-                var gemType = items.ByHash(g.Gem.TypeHash) is { } t ? items.Gem(t) : null;
+                var baseType = items.ByHash(g.Gem.TypeHash);
+                var gemType = baseType is not null ? items.Gem(baseType) : null;
                 return CosmeticEffects.SkillSlotTypes(gemType)
-                    .Where(slotType => active || (gemType?.IsSupport == true && slotType != 0))
+                    .Where(slotType => active || (gemType?.IsSupport == true
+                        && (slotType != 0 || (baseType is not null && MtxEffects.HasExplicitSkillEffect(baseType, slotType)))))
                     .Select(slotType => (g.Row, (byte)g.Socket, Gem: g.Gem.TypeHash, SlotType: (byte)slotType));
             })
             .Take(byte.MaxValue).ToList();

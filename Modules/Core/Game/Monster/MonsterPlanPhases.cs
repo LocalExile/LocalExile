@@ -14,8 +14,7 @@ readonly record struct MonsterPlanStep(
 
 readonly record struct MonsterTargetPhaseResult(
     bool Skip,
-    (Player Owner, TotemState.Totem Source, double Until)? Decoy,
-    bool KitEvaluated = false);
+    (Player Owner, TotemState.Totem Source, double Until)? Decoy);
 
 public static partial class Game
 {
@@ -139,10 +138,9 @@ public static partial class Game
                 SwapToLowLifeSuicideLocked(player, m);
         }
         var decoy = DecoyTarget(m, now);
-        bool kitEvaluated = false;
         if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id))
         {
-            if (GolemEnemyOrderLocked(player, id, m, now, distance, out kitEvaluated)) return new(true, null, kitEvaluated);
+            if (GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
         }
         if (!m.Aggro && (distance <= MonsterNoticeRange(m) * playerNoticeFactor
             || (playerNoticeFactor > 0 && MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
@@ -158,7 +156,7 @@ public static partial class Game
         if (MonsterAiTrace.Tracing(player, id))
             MonsterAiTrace.Record(player, id, now, "state",
                 $"{MonsterBrains.Of(m).State}{(m.Target is { } target ? $" target=0x{target.Id:x}" : "")}");
-        return new(false, decoy, kitEvaluated);
+        return new(false, decoy);
     }
 
     /// <summary>Clears a stale client walk-up swing and lets a boss/kit monster choose its next ability.</summary>

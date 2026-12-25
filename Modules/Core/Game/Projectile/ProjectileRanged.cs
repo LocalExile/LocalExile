@@ -333,6 +333,9 @@ public static partial class Game
     {
         var counts = OrdinaryRangedCountStats(player, character);
         Dictionary<uint, int>? overrides = counts.Count == 0 ? null : counts.ToDictionary(s => s.Item1, s => s.Item2);
+        if (OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
+            && DefaultRangedAttackRepeats(character) is int defaultRepeats and > 0)
+            (overrides ??= [])[Stat.AttackRepeatCount] = defaultRepeats;
         if (StrikesPreviousLocation(character)
             && SkillEffectId(player, SkillCatalog.FirstSkillId) is { } attack
             && SkillsFor(player).IsStrike(SkillsFor(player).EffectRow(attack)))
