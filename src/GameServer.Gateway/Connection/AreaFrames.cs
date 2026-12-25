@@ -1041,7 +1041,9 @@ public sealed class AreaFrames
         int ends = Area?.Delta.Holds(entity, player) == true ? 2 : 1;
         lock (gate)
         {
-            var member = members.Find(m => ReferenceEquals(m.Player, player));
+            Member? member = null;
+            for (int i = 0; i < members.Count && member is null; i++)
+                if (ReferenceEquals(members[i].Player, player)) member = members[i];
             if (member is null || member.Detached || Program.OutputEnded(player)) return false;
             // The delta waits while no member is due, so the end that takes it is not before the first one due to
             // anybody. Time is NaN until the driver's first step.

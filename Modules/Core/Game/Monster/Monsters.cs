@@ -6239,8 +6239,9 @@ public static partial class Game
         double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit) =>
         CommitMonsterHitLocked(player, id, m, a, now, here, from, checkRange, sequence, areaHit, out _);
 
-    // hitRolled: the player's avoidance or the hit was rolled; false for a hit refused before that (a retired producer, a
-    // friendly cast's shield, a chain hook, out of range, immunity to what is this far away).
+    // hitRolled: the hit was decided, by the player's avoidance, by attacks_never_hit_you (no roll) or by the hit's own
+    // rolls; false for a hit refused before that (a retired producer, a friendly cast's shield, a chain hook, out of
+    // range, immunity to what is this far away).
     static MonsterHitOutcome? CommitMonsterHitLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a,
         double now, (int X, int Y) here, (int X, int Y) from, bool checkRange, ushort sequence, bool areaHit, out bool hitRolled)
     {
