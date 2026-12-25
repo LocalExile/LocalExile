@@ -233,6 +233,9 @@ public static partial class Game
                 // The same actor, not only the same id.
                 if (!player.Area.Monsters.TryGetValue(id, out var body) || !ReferenceEquals(body, share.Parent)
                     || body.Dead || body.Life == 0) continue;
+                // As a hit (ApplyMonsterHitCoreLocked): a summoner that cannot be damaged (a Divine shrine's aura) pays
+                // nothing, then or later.
+                if (body.Effects.BaseCannotBeDamaged) continue;
                 int loss = (int)Math.Clamp(Math.Ceiling((double)body.MaxLife * share.Permyriad / 10_000.0), 1, int.MaxValue);
                 uint before = body.Life;
                 // Not a hit: no mitigation and no energy shield, but what keeps a monster alive still does.

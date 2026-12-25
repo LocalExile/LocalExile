@@ -673,6 +673,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   actor's `SpellAreaOfEffect` clip (0x1d1), as the skill's own action plays nothing on the client.
   Built for the Crematorium trial: its Immolators' skeletons checked live (2026-11-01), their opening being checked.
   A dead minion costs its summoner the life its `remove_parent_life_on_death_permyriad` names, which can kill it.
+  A summoner that cannot be damaged pays nothing.
   Code: `SkillCatalog.MonsterSummon`, `Modules/Core/Game/Monster/Monsters.cs` (`MonsterSummon`),
   `Modules/Core/Game/Monster/MonsterSummons.cs` (`TickMonsterLifeShares`), Gateway.
   Docs: [labyrinth-trials](../docs/game/labyrinth-trials.md) ("Monsters").

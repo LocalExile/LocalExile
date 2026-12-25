@@ -67,10 +67,10 @@ internal static class ArchitectProjectiles
         }
     }
 
-    // A spark summon (DelayedSparks.DelayedSparkPairs: the Architect's 7816,
-    // the fire 7813, the lightning 7815) places a UseSkillOnceDaemon that grants
-    // only its nova. Emit it from the marker, independently of the summoner's
-    // current action, without another visible actor.
+    // A spark summon (DelayedSparks.DelayedSparkPairs) places a
+    // UseSkillOnceDaemon that grants only its nova. Emit it from the marker,
+    // independently of the summoner's current action, without another visible
+    // actor.
     internal static void Spark(Player player, uint id, SpawnedMonster monster, (int X, int Y) at, ushort sequence, int effect)
     {
         var pair = SparkPair(effect);

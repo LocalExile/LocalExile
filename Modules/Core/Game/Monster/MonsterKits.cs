@@ -640,6 +640,11 @@ public static class MonsterKits
                 continue;
             }
 
+            // A delayed spark's cast leaves its daemon's nova (DelayedSparks.cs), so it stays, even when the cast
+            // itself has no hit (the Atlas uber's 7810 has no spell damage). The area shape below keeps it off the
+            // melee path, which returns before that call.
+            bool spark = SparkSummonOf(variety, effect) is not null;
+
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
             if (IsSandwornFrostBlades(variety, effect) || IsOrdinaryMoltenStrike(variety, effect))
@@ -662,13 +667,14 @@ public static class MonsterKits
             else
             {
                 shaped = BossKits.Shaped(player, variety, level, effect, rawAttack);
-                if (shaped is null && rawAttack.Spell && !rawAttack.Damage.IsZero && !catalog.HasType(effect, "ProjectilesFromUser"))
+                if (shaped is null && rawAttack.Spell && (spark || !rawAttack.Damage.IsZero)
+                    && !catalog.HasType(effect, "ProjectilesFromUser"))
                 {
                     // Non-projectile monster spells without an explicit Area tag (e.g. SeaWitchScreech) land as an area hit.
                     shaped = rawAttack with { AreaRadius = 16, Range = Math.Min(variety.AggroRange, 28) };
                 }
             }
-            if (shaped is null || !BossKits.Acts(shaped)) continue;
+            if (shaped is null || !spark && !BossKits.Acts(shaped)) continue;
 
             // Cap unmodified ranged spell reach to on-screen distance (consistent with Monsters.MonsterSpellReach).
             bool selfBurn = SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";

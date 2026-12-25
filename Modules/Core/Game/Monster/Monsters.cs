@@ -4343,7 +4343,7 @@ public static partial class Game
                 ? SkillsFor(player).MonsterContact(queen.Id, "SpellAreaOfEffect", seq)?.ContactFraction : null;
             double contact = releaseContact ?? stanceContact ?? summonContact ?? (walkUp && string.IsNullOrEmpty(a.AnimationKey) && m.Variety is { } variety
                 ? SkillsFor(player).MonsterContact(variety.Id, "Melee", seq)?.ContactFraction : null) ?? 0.5;
-            // A delayed spark's cast hits as it always did and also leaves its daemon's nova where it was aimed.
+            // A delayed spark's cast goes on as any cast does and also leaves its daemon's nova where it was aimed.
             if (a.Effect is int sparkCast && SparkSummonOf(m.Variety, sparkCast) is int sparkSummon)
                 DelayedSparkNova(player, id, m, a, sparkSummon, action, seq,
                     startedAt + MonsterLaunchDelay(a, contact, seconds), areaAim);
