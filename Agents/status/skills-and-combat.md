@@ -1288,7 +1288,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   attacking hand, per-skill bonuses, enemy conditions, critical hits, damage rolls, penetration and suppression.
 - Server checks cover mercenary avoidance, block, armour, damage taken and recovery limits.
 - Mercenary companions spawn temporary bow clones on Blink Arrow / Mirror Arrow (`BlinkArrowMercenary`,
-  `MirrorArrowMercenary`).
+  `MirrorArrowMercenary`) with hidden minimap icons across creation, replay, cap replacement and expiry.
 - Mercenary duels: Wrath adds flat lightning to attacks; Divine Ire converts once, channels ten stages and releases;
   Conflagration arrows detonate nearby with spread scaling and supported extra arrows (not checked live).
 - Garb of the Ephemeral's ally action-speed floor reaches players, minions, Mercenaries and Animate Guardians.

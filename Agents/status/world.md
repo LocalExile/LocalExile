@@ -498,6 +498,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.
+  Dimensional Foothold converts a rolled Breach into a ground Hive with walkable placement fallback.
   Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
@@ -530,3 +531,4 @@ Part of [Status](../Status.md); what to build next in this area is in
   seed does. Quest flags are derived from visited areas and waypoints, not from quests
   ([16](../docs/protocol/16-waypoints.md) "Open").
 - Allflame Capsule space is shared by a voyage party, and each deposit goes to its owner's surface collection.
+  Start capsules search radial reachable offsets away from the Bathysphere; deck exit clears env under fade.
