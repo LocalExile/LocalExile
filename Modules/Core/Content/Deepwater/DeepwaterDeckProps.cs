@@ -27,6 +27,12 @@ public sealed partial class DeepwaterModule
     /// <summary>Creates the deck's server-only scenery and the Bathysphere's locator at <paramref name="ready"/>.</summary>
     async Task SpawnDeckProps(IModuleContext module, Player player, State state, int ready)
     {
+        const string PropsKey = "Deepwater.deckProps", LocatorKey = "Deepwater.deckLocator";
+        if (player.Instance is { } instance && !instance.ContentState.TryAdd(PropsKey, "1"))
+        {
+            state.Locator = instance.ContentState.TryGetValue(LocatorKey, out var saved) && uint.TryParse(saved, out uint id) ? id : 0;
+            return;
+        }
         var level = player.Layout.Level;
         var rooms = level?.RoomObjects ?? [];
         var tiles = level?.TileQuestObjects ?? [];
@@ -42,7 +48,10 @@ public sealed partial class DeepwaterModule
         state.Locator = 0;
         if (rooms.FirstOrDefault(o => o.Type == ChartPortalLocator) is { } locator
             && await SpawnStateObject(module, player, locator, "ready", ready) is { } l)
+        {
             state.Locator = l.Id;
+            player.Instance?.ContentState.TryAdd(LocatorKey, l.Id.ToString());
+        }
     }
 
     static StateMachineData PipesStates() =>

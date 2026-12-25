@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Deepwater;
@@ -89,10 +90,43 @@ internal static class DeepwaterExtraction
 
     // ---- the plan ----
 
+    /// <summary>Finds a walkable, reachable spot near <paramref name="start"/> with at least <see cref="BackupBeside"/>
+    /// cells of clearance so the capsule never overlaps the Bathysphere.</summary>
+    static (int X, int Y) FindCapsuleSpot(AreaLayout layout, (int X, int Y) start)
+    {
+        (int X, int Y)? best = null;
+        double bestDist = 0;
+        const int Angles = 16;
+        int[] radii = [BackupBeside, BackupBeside + 4, BackupBeside + 8, BackupBeside + 12, BackupBeside + 16];
+        bool Open(int x, int y) => layout.Walkable is null || layout.WalkableFor(x, y, 0);
+        foreach (int r in radii)
+        {
+            for (int i = 0; i < Angles; i++)
+            {
+                double a = i * (Math.Tau / Angles);
+                var raw = (start.X + (int)Math.Round(Math.Cos(a) * r), start.Y + (int)Math.Round(Math.Sin(a) * r));
+                var candidate = layout.Near(raw);
+                if (!Open(candidate.X, candidate.Y)) continue;
+                double dist = double.Hypot(candidate.X - start.X, candidate.Y - start.Y);
+                if (dist <= bestDist) continue;
+                if (layout.Walkable is not null)
+                {
+                    ClientPathfinder.FindPath(start, candidate, Open, layout.GridW, layout.GridH,
+                        blockers: null, moverSize: 1, minRange: 0, maxRange: 2, tolerance: -1,
+                        limit: ClientPathfinder.SearchLimit.Player, out bool reached);
+                    if (!reached) continue;
+                }
+                (best, bestDist) = (candidate, dist);
+                if (dist >= BackupBeside) return candidate;
+            }
+        }
+        return best ?? layout.Near((start.X + BackupBeside, start.Y));
+    }
+
     /// <summary>Places the Bathysphere and a capsule at the start, plus a capsule in each other Voyage cell.</summary>
     public static void Plan(Player player, DeepwaterRun run, (int X, int Y) start, Action<string> log)
     {
-        var at = player.Layout.Near((start.X + BackupBeside, start.Y));
+        var at = FindCapsuleSpot(player.Layout, start);
         uint bathysphereId = player.TakeObjectId();
         var entry = new Device
         {
@@ -1023,53 +1057,116 @@ internal static class DeepwaterExtraction
             var deck = run.Board.DeckDefault;
             if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
             var recipient = members.Contains(player) ? player : members.FirstOrDefault(m => !m.Closed && !m.LeavingArea);
-            for (int i = 0; i < members.Count; i++)
+            var deckRiders = new List<(Player Member, (int X, int Y) To)>();
+            try
             {
-                if (module.Lifetime.Stopping.IsCancellationRequested) return [];
-                var member = members[i];
-                if (member.Closed || member.LeavingArea)
+                for (int i = 0; i < members.Count; i++)
                 {
-                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
-                    continue;
-                }
-                await DeepwaterLoot.RemovePointer(member, run);
-                if (deck is not { } at)
-                {
-                    module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
-                    if (member == recipient) await Receive(member, sulphur);
-                    if (AreaTransitionCatalog.HashOf(DeepwaterModule.HubId) is { } hubHash)
-                        await ChangeArea(member, new PendingTransfer(hubHash, 0, false, AtSpawn: true)
+                    if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+                    var member = members[i];
+                    if (member.Closed || member.LeavingArea)
+                    {
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        continue;
+                    }
+                    await DeepwaterLoot.RemovePointer(member, run);
+                    if (deck is not { } at)
+                    {
+                        module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
+                        if (member == recipient) await Receive(member, sulphur);
+                        if (AreaTransitionCatalog.HashOf(DeepwaterModule.HubId) is { } hubHash)
+                            await ChangeArea(member, new PendingTransfer(hubHash, 0, false, AtSpawn: true)
+                            {
+                                TransitionType = InstanceTransfer.TransitionWaypoint,
+                            }, "Allflame extraction (no deck)");
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        continue;
+                    }
+                    await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]);
+                    var to = member.Layout.Near((at.X + 4 * i, at.Y));
+                    Interlocked.Increment(ref member.ActionCount);
+                    // Avoid double-freezing when BeginBathysphereExtraction already froze riders.
+                    if (!actionsFrozen && !member.Closed && !member.LeavingArea)
+                    {
+                        try
                         {
-                            TransitionType = InstanceTransfer.TransitionWaypoint,
-                        }, "Allflame extraction (no deck)");
-                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
-                    lock (run.Gate) run.ExtractionRiders.Remove(member);
-                    continue;
+                            await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Deepwater bathysphere extraction");
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { continue; }
+                    }
+                    deckRiders.Add((member, to));
                 }
-                await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]);
-                var to = member.Layout.Near((at.X + 4 * i, at.Y));
-                Interlocked.Increment(ref member.ActionCount);
-                bool teleported = await global::Game.FadeTeleportPlayer(member, to, "Deepwater bathysphere extraction",
-                    still: () => !module.Lifetime.Stopping.IsCancellationRequested && member.PlayerLife > 0);
-                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
-                unfrozen.Add(member);
-                lock (run.Gate) run.ExtractionRiders.Remove(member);
-                if (module.Lifetime.Stopping.IsCancellationRequested) return [];
-                if (member.Closed || member.LeavingArea) continue;
-                if (teleported) await GameEvents.RunLocalGateUsed(member);
-                await SendEnd(member, success);
-                await SendCount(member);
+                if (deckRiders.Count > 0)
+                {
+                    await Task.WhenAll(deckRiders.Select(async r =>
+                    {
+                        try { await global::Game.SendTransitionFade(r.Member, r.To, "Deepwater bathysphere extraction"); }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    }));
+                    if (!module.Lifetime.Stopping.IsCancellationRequested
+                        && deckRiders.Select(r => r.Member).FirstOrDefault(m => !m.Closed && !m.LeavingArea) is { } envTarget)
+                    {
+                        await AreaEnvironments.Clear(envTarget, DeepwaterConstants.EnvKey, 0f,
+                            "0x00df clear Deepwater environment on deck return",
+                            fallbackRows: [DeepwaterConstants.EnvChartEncounter, DeepwaterConstants.EnvVoyageEncounter,
+                                DeepwaterConstants.EnvBossEncounter, DeepwaterConstants.EnvChartEscape, DeepwaterConstants.EnvVoyageEscape]);
+                    }
+                    foreach (var (member, to) in deckRiders)
+                    {
+                        if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+                        bool teleported = false;
+                        bool Still() => !module.Lifetime.Stopping.IsCancellationRequested && member.PlayerLife > 0;
+                        try
+                        {
+                            if (!member.Closed && !member.LeavingArea && Still())
+                            {
+                                using (ProjectileMutation(member))
+                                    member.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(member));
+                                teleported = await global::Game.SendWorldRecord(member, member.Id,
+                                    () => InstanceProtocol.Teleport(member.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                                    $"0x01b7 player through Deepwater bathysphere extraction to ({to.X}, {to.Y})", still: Still);
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        if (!actionsFrozen && !member.Closed && !member.LeavingArea)
+                        {
+                            try
+                            {
+                                await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Deepwater bathysphere extraction");
+                            }
+                            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                            unfrozen.Add(member);
+                        }
+                        if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+                        if (member.Closed || member.LeavingArea) continue;
+                        if (teleported) await GameEvents.RunLocalGateUsed(member);
+                        await SendEnd(member, success);
+                        await SendCount(member);
+                    }
+                }
+            }
+            finally
+            {
+                if (!actionsFrozen)
+                    foreach (var (member, _) in deckRiders)
+                    {
+                        if (unfrozen.Contains(member) || member.Closed || member.LeavingArea) continue;
+                        try
+                        {
+                            await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Deepwater bathysphere extraction");
+                            unfrozen.Add(member);
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    }
             }
             List<Player> LiveMembers() => DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
             Player? SelectRecipient(List<Player> current) => recipient is not null && !recipient.Closed && !recipient.LeavingArea
                 ? recipient : current.FirstOrDefault();
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             var live = LiveMembers();
-            if (deck is not null && SelectRecipient(live) is { } envTarget)
-                await AreaEnvironments.Clear(envTarget, DeepwaterConstants.EnvKey, -DeepwaterConstants.EnvTransitionSeconds,
-                    "0x00df clear Deepwater environment on deck return",
-                    fallbackRows: [DeepwaterConstants.EnvChartEncounter, DeepwaterConstants.EnvVoyageEncounter,
-                        DeepwaterConstants.EnvBossEncounter, DeepwaterConstants.EnvChartEscape, DeepwaterConstants.EnvVoyageEscape]);
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             live = LiveMembers();
             if (deck is not null && run.DeckChest != 0 && live.Count > 0)
