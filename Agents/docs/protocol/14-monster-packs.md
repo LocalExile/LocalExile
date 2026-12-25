@@ -431,6 +431,13 @@ against (5 081 → 10 162: 45% → 29% to hit); of Deadliness crit on every hit 
 regenerated 3% per second; a kept rare came back with its name, mods and life. The monsters' accuracy is checked
 only by the tests (the player was never evaded).
 
+**Hybrid Widow** (Arachnid Tomb's boss; `Monster/Mods/HybridWidow.cs`). Its daemon mod casts Covered in Spiders every
+20 s on the players in its arena: for 10 s faster movement and less damage, attack and cast speed (headless checks
+only). The arena's bonfires do not remove it yet. The less damage reaches damage scaled by the player's skill damage
+context or hit rolls, corpse explosions and triggered skills included. It does not reach brand death explosions,
+Legacy of Fury burns, totem hit fire bursts, Faminebind, stolen retaliation bursts, stolen Corrupted Blood or
+reflected damage; other damage built from its own base is not all checked.
+
 **Open:** the variety's own mods (MonsterVarieties `ModsKeys`) are not sent or applied; monsters have no base
 resistance or armour yet (open PRs #225 / #226 add base resistance), the player no penetration, so the mods'
 resistances cannot be penetrated; no monster energy shield and no auras on their allies; the unsupported mods' systems;

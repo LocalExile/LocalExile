@@ -369,7 +369,8 @@ public static partial class Game
         bool recentMine = placedKind.Mine && player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player));
         double dps = toxic && id != "ToxicRainAltX" && !damageContext.Suppressed
             ? ToxicPodDps(Get, Own, totem is not null, placedKind.Trap, placedKind.Mine, recentMine)
-                * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor : 0;
+                * (mirage ? MirageDamageFactor(own) : 1) * podDamageFactor
+                * CoveredInSpidersMore(damageContext.ActualCaster.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal)) : 0;
         if (totem is not null && dps > 0)
             dps *= DamageFactor(Own(Stat.SupportTotemDamagePlusPctFinal))
                 * DamageFactor(Own(Stat.SupportAdditionalTotemDamagePlusPctFinal));

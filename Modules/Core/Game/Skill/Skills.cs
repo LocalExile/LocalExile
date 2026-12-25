@@ -639,8 +639,10 @@ public static partial class Game
     public static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats) => WeaponStats(player, weapon, stats, null);
 
+    // offHandBaseSpeed: for a caller whose main_hand_attack_speed_+% already holds final multipliers, so that the off
+    // hand does not apply the ones both hands share a second time.
     static List<(uint, int)> WeaponStats(Player player, SkillCatalog.Unarmed weapon,
-        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed)
+        IReadOnlyDictionary<uint, int> stats, int? defaultMainHandSpeed, int? offHandBaseSpeed = null)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         var equipped = WeaponProfileFor(player, activeSet: true);
@@ -670,7 +672,7 @@ public static partial class Game
             var offHit = AttackHitConverted(off, stats, MeleeAttack(player), offConversion, new(WeaponAccuracyFor(player, off, stats)));
             // Undeniable's off-hand accuracy too, as the default attack's timing (DefaultAttackSeconds) counts it.
             int offSpeed = DefaultOffHandAttackSpeedPct(player.Pools, equipped, off,
-                stats, baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
+                stats, offHandBaseSpeed ?? baseSpeed, AccuracyAttackSpeedDelta(player, stats, off, null, effect: -1));
             double offMultiplier = OffHandRunegraftSpeedMultiplier(stats);
             double offSeconds = DualWieldPanel.OffHandSeconds(off, offSpeed) / offMultiplier;
             list.AddRange(off.OffStats(stats, offHit,

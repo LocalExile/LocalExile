@@ -341,7 +341,8 @@ public static partial class Game
             || character.GetValueOrDefault(Stat.UniqueBodyArmourUnarmedMeleeAttackSpeedPlusPctFinal) != 0
             || character.GetValueOrDefault(Stat.HollowPalmTechniqueMeleeSkillAttackSpeedPlusPctFinalFromKeystone) != 0
             || character.GetValueOrDefault(Stat.SuppressingFireDebuffNonMeleeAttackSpeedPlusPctFinal) != 0
-            || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0)
+            || character.GetValueOrDefault(Stat.AttacksYouUseYourselfAttackSpeedPlusPctFinalFromLioneyeGlare) != 0
+            || character.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) != 0)
         {
             var weapon = WeaponFor(player);
             int speed = weapon.IncreasedAttackSpeed(character);
@@ -352,8 +353,11 @@ public static partial class Game
             {
                 // This projection is for the default attack record. Gem skills start with the shared character speed
                 // and apply their own melee and weapon conditions.
+                // The off hand starts from the speed both hands share, as DefaultAttackSeconds does: `speed` holds the main
+                // weapon's own class and accuracy, and defaultSpeed the final multipliers the off hand applies itself.
                 var weaponStats = weapon.Melee
-                    ? WeaponStats(player, weapon, new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed })
+                    ? WeaponStats(player, weapon, new Dictionary<uint, int>(character) { [Stat.MainHandAttackSpeedPlusPct] = defaultSpeed },
+                        defaultMainHandSpeed: defaultSpeed, offHandBaseSpeed: weapon.IncreasedAttackSpeed(character))
                     : WeaponStats(player, weapon, character, defaultMainHandSpeed: defaultSpeed);
                 foreach (var (key, value) in weaponStats)
                     if (key is Stat.MainHandAttackSpeedPlusPct or Stat.HundredTimesAttacksPerSecond or Stat.HundredTimesDamagePerSecond)

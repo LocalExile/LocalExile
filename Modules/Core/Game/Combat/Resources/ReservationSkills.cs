@@ -183,7 +183,9 @@ public static partial class Game
             var ignite = IgniteSettingsFrom(rows, "secondary", TargetStat, player);
             if (aura.EffectId == "HeraldOfThunder") ignite = VoraciousFlame(ignite, TargetStat);
             var poison = PoisonSettingsFrom(rows, "secondary", TargetStat, player: player);
-            double hitMore = target.HitMore * loneHitMore * farewellMore;
+            // Covered in Spiders: no SkillDamageContext here, and the ailment rows above already hold it.
+            double hitMore = target.HitMore * loneHitMore * farewellMore
+                * CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal));
             double ailmentMore = target.AilmentMore * loneDotMore * farewellMore;
             if (hitMore != 1) hit = hit.Scale(hitMore);
             var result = ailmentMore == 1 ? new ReservationDamageProfile(hit, ignite, MonsterIgnites.Settings.None, poison)

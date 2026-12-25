@@ -1668,6 +1668,7 @@ public static partial class Game
         if (mods.ShrineBuffRows is { } shrineRows)
             foreach (ushort row in shrineRows) player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
         ShowAstralTouched(player, id, mods);
+        ShowHybridWidow(player, id, variety);
         if (auras.Rows is { Count: > 0 }) await MonsterSkills.ShowAuras(player, id, auras.Rows, log);
         if (log && mods.Affixes.Any()) Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} mods: {MonsterModRolls.Describe(mods)}" +
             (mods.NameWords.Count > 0 ? $", named {MonsterModRolls.NameOf(mods.NameWords)}" : ""));
@@ -2123,6 +2124,7 @@ public static partial class Game
             foreach (ushort row in newShrineRows)
                 player.Area.Buffs.Set(id, BuffRows.Spec(row, id, null));
         ShowAstralTouched(player, id, mods);
+        ShowHybridWidow(player, id, variety);
         if (auras.Rows is { Count: > 0 })
             await MonsterSkills.ShowAuras(player, id, auras.Rows, log: false);
 

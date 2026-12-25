@@ -276,7 +276,8 @@ public static partial class Game
             WeaponAccuracyFor(player, null, playerStats, gem.Stats, gem.Effect), player.Pools.Life);
         var raw = BarnacleSnapBasePacket(player, gem).Scale(Math.Max(0.1, inc) * general * typed * more);
         var conversion = DamageStats.Conversion(MergeSkillStats(playerStats, gem.Stats), Stats, attack: true);
-        return conversion.Apply(raw);
+        // The item hit roll applies no less damage of its own, so it goes on the packet, as for other triggered hits.
+        return conversion.Apply(raw).Scale(HitRollsFor(playerStats).DamageFactor);
     }
 
     static DamagePacket BarnacleSnapBasePacket(Player player, SupportedGem gem)
