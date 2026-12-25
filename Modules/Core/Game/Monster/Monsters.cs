@@ -47,6 +47,8 @@ public static partial class Game
         public readonly HashSet<uint> DormantLiving = [];
         public int HeldCount = -1, HeldLiving;
         public double NextExpiry = double.PositiveInfinity;
+        // The buried ones' own: the frame's rebuild of NextExpiry reads the risen members only.
+        public double DormantNextExpiry = double.PositiveInfinity;
 
         public void Sync(GameArea area)
         {
@@ -98,8 +100,10 @@ public static partial class Game
         {
             dormant = area.DormantRoster.Version;
             DormantLiving.Clear();
+            DormantNextExpiry = double.PositiveInfinity;
             foreach (var (id, m) in area.DormantRoster)
             {
+                if (!m.Dead) DormantNextExpiry = Math.Min(DormantNextExpiry, m.ExpiresAt);
                 Player.TrackMonsterLife(id, m, Changed);
                 if (MonsterLiving(m)) DormantLiving.Add(id);
             }
@@ -117,6 +121,7 @@ public static partial class Game
                 && ReferenceEquals(area.DormantRoster.GetValueOrDefault(id), m))
             {
                 dormant++;
+                if (!m.Dead) DormantNextExpiry = Math.Min(DormantNextExpiry, m.ExpiresAt);
                 Player.TrackMonsterLife(id, m, Changed);
                 if (MonsterLiving(m)) DormantLiving.Add(id); else DormantLiving.Remove(id);
             }

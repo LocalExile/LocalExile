@@ -444,10 +444,16 @@ public static partial class Game
     /// <summary>The summoned monsters whose duration has run out leave (MonsterSummonInfo.Lifetime).</summary>
     static Task ExpireSummonedMonsters(Player player)
     {
-        uint[] expired;
         double now = AreaTime(player);
-        expired = [.. player.Area.Monsters.Where(p => p.Value.ExpiresAt <= now && !p.Value.Dead).Select(p => p.Key)];
-        return expired.Length == 0 ? Task.CompletedTask
+        List<uint> expired = [.. player.Area.Monsters.Where(p => p.Value.ExpiresAt <= now && !p.Value.Dead).Select(p => p.Key)];
+        // A buried one's time runs while it waits to rise.
+        double next = double.PositiveInfinity;
+        foreach (var (id, m) in player.Area.DormantRoster)
+            if (m.Dead) continue;
+            else if (m.ExpiresAt <= now) expired.Add(id);
+            else next = Math.Min(next, m.ExpiresAt);
+        Roster(player.Area).DormantNextExpiry = next;
+        return expired.Count == 0 ? Task.CompletedTask
             : RetireSummonedMonsters(player, expired, "expires");
     }
 }

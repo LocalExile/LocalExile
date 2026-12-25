@@ -24,8 +24,9 @@ public static partial class Game
     public static MonsterModSet? EssenceSummonModifiers(MonsterCatalog.Variety variety) =>
         variety.Id == EssenceKaruiSpirit ? EssenceKaruiDefences : null;
     public static bool EssenceSummonCanSpawnLocked(Player player, uint parent, MonsterCatalog.Variety variety) =>
-        variety.Id != EssenceKaruiSpirit || player.Area.Monsters.Values.Count(m => m.SummonerId == parent
-            && m.Variety?.Id == EssenceKaruiSpirit && !m.Dead && m.Life > 0) < EssenceKaruiLimit;
+        variety.Id != EssenceKaruiSpirit || player.Area.Monsters.Values
+            .Concat(player.Area.DormantRoster.Values).Count(m => m.SummonerId == parent
+                && m.Variety?.Id == EssenceKaruiSpirit && !m.Dead && m.Life > 0) < EssenceKaruiLimit;
     public sealed record EssenceSummonCast(uint Parent, SpawnedMonster Monster, SkillCatalog.MonsterSummonInfo Summon);
 
     // The daemon's skill supplies its cast time, count, cooldown and parent flags. Server-only .ais is unavailable;
