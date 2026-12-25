@@ -179,8 +179,23 @@ public sealed partial class BetrayalEncounter
                 }
         }
         // Save the entire plan, but run only one division and its reinforcements at a time.
+        // Pin an active division so concurrent fights never overlap; otherwise pick whichever
+        // waiting division a living player is actually approaching or entering (e.g., Research lab).
         if (snapshot.Length > 1 && snapshot[0].Run.Plan is { Raid: null, MastermindStage: 0 })
         {
+            var active = snapshot.FirstOrDefault(l => l.Run.Current is > BetrayalRun.Stage.Waiting and < BetrayalRun.Stage.Done);
+            if (active is not null)
+                return snapshot.Where(l => l.Run.Plan.Job == active.Run.Plan.Job).ToArray();
+            var waiting = snapshot.Where(l => l.Run.Current == BetrayalRun.Stage.Waiting).ToArray();
+            if (waiting.Length > 0 && waiting.Select(l => l.Run.Plan.Job).Distinct().Count() > 1)
+            {
+                var viewers = Clients(player);
+                if (!viewers.Contains(player) && !player.Closed && !player.LeavingArea) viewers.Add(player);
+                double now = AreaTime(player);
+                var triggered = waiting.FirstOrDefault(l => viewers.Any(c => CanStart(c, l.Run.Plan, now)));
+                if (triggered is not null)
+                    return snapshot.Where(l => l.Run.Plan.Job == triggered.Run.Plan.Job).ToArray();
+            }
             var next = snapshot.FirstOrDefault(l => l.Run.Current != BetrayalRun.Stage.Done) ?? snapshot[^1];
             return snapshot.Where(l => l.Run.Plan.Job == next.Run.Plan.Job).ToArray();
         }
@@ -654,15 +669,19 @@ public sealed partial class BetrayalEncounter
         }
     }
 
+    static bool InLaboratory(Player player, (int X, int Y) at) =>
+        player.Layout.Level is { } level
+        && level.Records.Any(r => r.FeatureRow == LaboratoryFeature
+            && at.X >= r.X * 23 && at.Y >= r.Y * 23 && at.X < (r.X + r.W) * 23 && at.Y < (r.Y + r.H) * 23);
+
     static bool CanStart(Player player, BetrayalPlan.Plan plan, double now)
     {
         if (player.PlayerLife <= 0) return false;
         var at = player.Walk.Position(now);
         if (plan.ActivationCell is not { } arrival) return Distance(at, plan.Spot) <= StartDistance;
         if (plan.Raid != null) return Distance(at, arrival) <= StartDistance;
-        return Distance(at, arrival) <= StartDistance && player.Layout.Level is { } level
-            && level.Records.Any(r => r.FeatureRow == LaboratoryFeature
-                && at.X >= r.X * 23 && at.Y >= r.Y * 23 && at.X < (r.X + r.W) * 23 && at.Y < (r.Y + r.H) * 23);
+        // Entering any visible part of the underground Research lab activates it immediately.
+        return InLaboratory(player, at);
     }
 
     /// <summary>The member comes out at the first cart (or the spot): Jun leaves, the Intervention's ruleset goes active, the
