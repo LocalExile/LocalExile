@@ -466,6 +466,7 @@ public sealed partial class BetrayalEncounter
         }
         foreach (var live in all) ShowDeparture(player, live.Run);
         await WakeNearbyFieldJun(player);
+        SyncResearchExitPortal(player);
         bool complete = MissionComplete(all);
         bool ready = all.All(Settled) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -1104,6 +1105,7 @@ public sealed partial class BetrayalEncounter
         if (AllOf(player).All(l => l.Pending == PendingGrant.Jun || Settled(l)))
         {
             await Investigation.BringJun(player, run);
+            await EnsureResearchExitPortal(player, run);
             live.Pending = PendingGrant.None;
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
@@ -1585,6 +1587,8 @@ public sealed partial class BetrayalEncounter
     {
         if (MissionComplete(AllOf(player)))
         {
+            if (AllOf(player).FirstOrDefault()?.Run is { } run)
+                await EnsureResearchExitPortal(player, run);
             var owner = Owner(player);
             if (owner != null)
             {
