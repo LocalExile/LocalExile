@@ -143,6 +143,7 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 
 - **Map boss positions.** Precinct uses the generated room's `mapbossexilepack` for all seven exiles.
   Whakawairua Tuahu picks one of the arena's `BossSpawner` objects for the Tormented Temptress.
+  Its cliff `Teleport` portal sends players one-way to one of the upper-strand `Telepad` markers.
   In Olmec's Sanctum the fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
   In The Coward's Trial the final floor's last wave brings the Infector of Dreams at `CowardsTrialBossSpawner`.
   Extra waves count. Both encounters keep the usual population path if the dedicated marker is absent.

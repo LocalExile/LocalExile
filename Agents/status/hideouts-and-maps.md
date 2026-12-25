@@ -186,7 +186,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   message began `008F02`. See [21](../docs/protocol/21-hideouts.md) §5.
 
 - Olmec's Sanctum wing gates and central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
-  Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
+  Precinct and Whakawairua Tuahu use their boss rooms, and Whakawairua Tuahu's cliff portal reaches the upper strand.
+  Olmec waits for all wings and the Infector waits for the last wave.
 
 ## Partly working
 
