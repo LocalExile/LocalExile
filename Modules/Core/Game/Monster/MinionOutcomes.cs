@@ -424,11 +424,18 @@ public static partial class Game
             state.StatRevision++;
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
-                string[] effectiveFlags = [.. quest.Effective];
+                List<string> effectiveFlags = [.. quest.Effective];
+                // As PublishQuestFlags runs them: under QuestGate (the drain below takes it for a quest kill too, so no
+                // caller of PublishMinionOutcomes holds it) and with an open row 534 talk's flags held back.
                 MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
                 {
-                    if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-                    await ApplyEffectiveQuestFlags(player, effectiveFlags);
+                    await player.Character.QuestGate.WaitAsync();
+                    try
+                    {
+                        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+                        await ApplyOrDeferEffectiveQuestFlags(player, effectiveFlags);
+                    }
+                    finally { player.Character.QuestGate.Release(); }
                 });
             }
         }

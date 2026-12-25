@@ -473,13 +473,7 @@ public static partial class Game
         // Quest passive and refund points (QuestStaticRewards) are in the tree's numbers.
         if (ChangesStaticRewards(change.Changed))
             await SendPassives(player);
-        List<string> immediateEffective = change.Effective;
-        if (TryDeferTalk534Flags(player, change.Effective, out var remainingEffective, out var staleDeferredFlags))
-            immediateEffective = remainingEffective;
-        else if (staleDeferredFlags is { Length: > 0 })
-            immediateEffective = [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
-        if (immediateEffective.Count > 0)
-            await ApplyEffectiveQuestFlags(player, immediateEffective);
+        await ApplyOrDeferEffectiveQuestFlags(player, change.Effective);
         foreach (uint id in change.Removed)
             await ReleaseQuestRoomObject(player, id, change.RemovedFlags?.GetValueOrDefault(id));
         var changedRows = Quests.Rows(change.Changed);
@@ -494,8 +488,21 @@ public static partial class Game
             await SendHideoutUnlocks(player, "0x02bc hideout unlocks after quest flag");
     }
 
+    // The newly effective flags' world changes, minus those an open row 534 talk holds back until it closes
+    // (TryDeferTalk534Flags). The caller holds QuestGate: PublishQuestFlags, or a minion's kill (MinionOutcomes).
+    internal static async Task ApplyOrDeferEffectiveQuestFlags(Player player, List<string> effective)
+    {
+        List<string> immediateEffective = effective;
+        if (TryDeferTalk534Flags(player, effective, out var remainingEffective, out var staleDeferredFlags))
+            immediateEffective = remainingEffective;
+        else if (staleDeferredFlags is { Length: > 0 })
+            immediateEffective = [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
+        if (immediateEffective.Count > 0)
+            await ApplyEffectiveQuestFlags(player, immediateEffective);
+    }
+
     // What newly effective flags change in the world: the player's exits, NPCs and quest objects, and every peer's view
-    // of an instance flag (the peer's own commit of it changes nothing). Also run by a minion's kill (MinionOutcomes).
+    // of an instance flag (the peer's own commit of it changes nothing). Run through ApplyOrDeferEffectiveQuestFlags.
     internal static async Task ApplyEffectiveQuestFlags(Player player, IReadOnlyList<string> effective)
     {
         await SyncCampaignTransitionsForFlags(player, effective);
