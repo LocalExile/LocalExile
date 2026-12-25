@@ -950,10 +950,11 @@ public static partial class Game
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
         Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null, bool bulk = false,
-        Func<bool>? current = null)
+        Func<bool>? current = null, bool? unrisen = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false, bulk: bulk,
+            unrisen: unrisen,
             mods: affixes, extraMods: extraMods, revivedFrom: original, ownedCurrent: current,
             ownedAdmission: () => (current is null || current()) && (corpse is null
                 || corpse is { Dead: true, CorpseConsumed: false } && !corpse.Ailments.Shattered

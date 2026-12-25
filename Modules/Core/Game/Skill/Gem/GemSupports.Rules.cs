@@ -1551,7 +1551,8 @@ public static partial class Game
         }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
-            * Math.Max(.01, 1 + Get(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) / 100d)
+            // Covered in Spiders is on the player: an attack totem (the proxy) keeps its speed.
+            * (proxy ? 1.0 : Math.Max(.01, 1 + Get(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) / 100d))
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".

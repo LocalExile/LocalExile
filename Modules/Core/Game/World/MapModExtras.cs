@@ -171,13 +171,10 @@ public static partial class Game
                 lock (state.Allies) { allies = [.. state.Allies]; state.Allies.Clear(); }
                 foreach (var ally in allies)
                 {
-                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
-                    if (id != 0)
-                    {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantRoster.TryGetValue(id, out revived))
-                            revived.NoRewards = true;
-                        await MakeMonsterAlly(player, id, SynthesisAllySeconds);
-                    }
+                    // Already risen: MakeMonsterAlly does not reach one that waits buried.
+                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None,
+                        onRevived: (_, risen) => risen.NoRewards = true, unrisen: false);
+                    if (id != 0) await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                 }
             }
         }

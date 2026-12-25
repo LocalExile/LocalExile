@@ -12,10 +12,11 @@ public static partial class MonsterSkills
 {
     internal const int RevenantReviveUndead = 5147;
 
-    /// <summary>A hostile ordinary undead body. Not a spectre corpse an item placed, not one a map effect stands up or has
-    /// raised, and not one left out of the monsters remaining (what a Revenant or a reviving pack raised).</summary>
+    /// <summary>A hostile ordinary undead body. Not one a player's Desecrate or Unearth placed, not a spectre corpse an
+    /// item placed, not one a map effect stands up or has raised, and not one left out of the monsters remaining (what a
+    /// Revenant or a reviving pack raised).</summary>
     static bool RevivableCorpse(GameArea area, SpawnedMonster corpse) =>
-        UsableHostileCorpse(corpse) && corpse.Rarity != MonsterRarity.Unique && !corpse.ExcludedFromRemaining
+        UsableHostileCorpse(corpse) && !corpse.CreatedAsCorpse && corpse.Rarity != MonsterRarity.Unique && !corpse.ExcludedFromRemaining
         && !Game.IsSpectreCorpse(corpse) && !Game.MapRevives(area, corpse.ObjectId)
         && corpse.Variety is { Supported: true } variety && MonsterModRolls.HasVarietyTag(variety.Row, "undead");
 
@@ -39,7 +40,7 @@ public static partial class MonsterSkills
                 instance?.World.MonsterOrigins.TryRemove(corpseId, out _);
                 player.ReleaseCorpseBody(corpseId, corpse);
                 foreach (var peer in player.Frames.Players()) peer.ReleaseCorpseBody(corpseId, corpse);
-            }, corpse: corpse, current: Current);
+            }, corpse: corpse, current: Current, unrisen: false);
         if (revived == 0) return;
         if (BuffRows.GetValueOrDefault("revenant_revive_explode") is > 0 and var row)
             area.Buffs.Set(revived, global::BuffRows.Spec(row, id, null));

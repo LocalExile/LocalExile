@@ -433,7 +433,7 @@ only by the tests (the player was never evaded).
 
 **Hybrid Widow** (Arachnid Tomb's boss; `Monster/Mods/HybridWidow.cs`). Its daemon mod casts Covered in Spiders every
 20 s on the players in its arena: for 10 s faster movement and less damage, attack and cast speed (headless checks
-only). The arena's bonfires do not remove it yet. The less damage reaches damage scaled by the player's skill damage
+only). Their totems keep their attack and cast speed. The arena's bonfires do not remove it yet. The less damage reaches damage scaled by the player's skill damage
 context or hit rolls, corpse explosions and triggered skills included. It does not reach brand death explosions,
 Legacy of Fury burns, totem hit fire bursts, Faminebind, stolen retaliation bursts, stolen Corrupted Blood or
 reflected damage; other damage built from its own base is not all checked.

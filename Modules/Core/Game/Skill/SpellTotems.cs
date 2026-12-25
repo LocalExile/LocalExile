@@ -120,7 +120,8 @@ public static partial class Game
         var stats = MergeSkillStats(owner, gem.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
-        int Read(uint name) => name == Stat.IsTotem ? 0 : Get(name);
+        // Covered in Spiders is on the player, not on the totem.
+        int Read(uint name) => name == Stat.IsTotem || name == Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal ? 0 : Get(name);
         int speed = FinalCastSpeedPct(Read, player,
             CastSpeedPct(owner) - GolemStat(owner, Stat.ArcaneSurgeCastSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.BaseCastSpeedPlusPct) + Get(Stat.TotemSkillCastSpeedPlusPct) + arcaneSurgeCastSpeed
