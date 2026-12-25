@@ -607,6 +607,13 @@ public static partial class Game
     {
         bool mapAgony = saved.NoRewards && variety.Id == CreepingAgonyActor
             && MapModsOf(player)?.Get(Stat.MapContainsCreepingAgony) > 0;
+        // Set at admission: a restored one that still waits buried (MonsterEmerge) never reaches owned.
+        Action<uint, SpawnedMonster>? marks = saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+        {
+            m.NoRewards |= saved.NoRewards;
+            m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
+            m.RestoreAtEntry = saved.RestoreAtEntry;
+        } : null;
         return saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
@@ -618,14 +625,12 @@ public static partial class Game
                 unrisen: saved.Unrisen, rotation: saved.Rotation, placement: MonsterPlacement.Established, bulk: bulk,
                 scripted: saved.Scripted, ownedLooks: saved.Equipped, dropsAreaCard: saved.DropsAreaCard,
                 nonBlocking: mapAgony || IsValdoRuinGhost(saved.Variety),
-                owned: mapAgony || IsValdoRuinGhost(saved.Variety) || saved.NoRewards || saved.ExcludedFromRemaining || saved.RestoreAtEntry ? (_, m) =>
+                owned: mapAgony || IsValdoRuinGhost(saved.Variety) || marks is not null ? (_, m) =>
                 {
                     if (mapAgony) PrepareCreepingAgonyActor(_, m);
                     if (IsValdoRuinGhost(saved.Variety)) PrepareValdoRuinGhost(_, m);
-                    m.NoRewards |= saved.NoRewards;
-                    m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
-                    m.RestoreAtEntry = saved.RestoreAtEntry;
                 } : null,
+                onAdmission: marks,
                 shape: o => o with
                 {
                     StateMachine = RestoredStates(o.StateMachine, saved.States), CurrentAction = saved.CurrentAction,
@@ -944,18 +949,38 @@ public static partial class Game
 
     internal static Task<uint> ReviveMonster(Player player, MonsterCatalog.Variety variety, byte level,
         MonsterRarity rarity, (int X, int Y) at, MonsterModSet original, MonsterModSet extraMods,
-        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null, bool bulk = false)
+        Action<uint, SpawnedMonster>? onRevived = null, SpawnedMonster? corpse = null, bool bulk = false,
+        Func<bool>? current = null)
     {
         var affixes = MonsterModRolls.Create(MapWisps.AffixesForRevival(original), original.NameWords, rarity, level);
         return SpawnPackMonster(0, player, variety, level, rarity, at.X, at.Y, log: false, alone: false, bulk: bulk,
-            mods: affixes, extraMods: extraMods, revivedFrom: original,
-            ownedAdmission: () => corpse is null || corpse is { Dead: true, CorpseConsumed: false }
-                && !corpse.Ailments.Shattered && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse),
-            owned: (_, monster) =>
+            mods: affixes, extraMods: extraMods, revivedFrom: original, ownedCurrent: current,
+            ownedAdmission: () => (current is null || current()) && (corpse is null
+                || corpse is { Dead: true, CorpseConsumed: false } && !corpse.Ailments.Shattered
+                && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse)),
+            owned: (_, monster) => MonsterBrains.SetAggro(monster, true),
+            onAdmission: (id, monster) =>
             {
-                MonsterBrains.SetAggro(monster, true);
+                // Here, not in owned: a risen one that waits buried (MonsterEmerge) never reaches owned.
                 if (corpse is not null) monster.NoRewards = monster.ExcludedFromRemaining = true;
-            }, onAdmission: onRevived);
+                // The body's own marks, so that no reviver makes a raised monster pay or count again.
+                monster.NoRewards |= HasAppliedSource(original.AppliedSources, RaisedNoRewards);
+                monster.ExcludedFromRemaining |= HasAppliedSource(original.AppliedSources, RaisedNotCounted);
+                onRevived?.Invoke(id, monster);
+                KeepRevivalMarks(monster);
+            });
+    }
+
+    // Kept in the mods, which are saved and are all of a body that the Strongbox's revive hands back.
+    const string RaisedNoRewards = "raised-no-rewards", RaisedNotCounted = "raised-not-counted";
+
+    static void KeepRevivalMarks(SpawnedMonster monster)
+    {
+        var sources = monster.Mods.AppliedSources.ToList();
+        if (monster.NoRewards && !sources.Contains(RaisedNoRewards)) sources.Add(RaisedNoRewards);
+        if (monster.ExcludedFromRemaining && !sources.Contains(RaisedNotCounted)) sources.Add(RaisedNotCounted);
+        if (sources.Count != monster.Mods.AppliedSources.Count)
+            monster.Mods = monster.Mods with { AppliedSources = sources };
     }
 
     /// <summary>Spawns a hostile monster with its native pools and registers it in the encounter at admission.</summary>

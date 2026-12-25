@@ -567,7 +567,8 @@ public static class MonsterKits
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
                 if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null
-                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
+                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level)
+                        && effect != MonsterSkills.RevenantReviveUndead)))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have

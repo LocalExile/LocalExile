@@ -1179,6 +1179,11 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
     unmodified Normal spawns, and expose module-agnostic `MonsterKitHooks` (`AddEffectFilter`, `AddComboBindings`,
     `AddClipEventObserver`, `AddActionLifecycleObserver`, `AddStateTransitions`).
 
+**Revive Undead (5147):** the server stands an ordinary undead corpse up with no rewards. When the risen monster dies,
+its body bursts after the skill's effect duration (`base_skill_effect_duration`) for
+`revenant_revive_explode_damage_%` of its maximum life. Reading the percentage as a share of life, the physical secondary damage,
+the 15-cell radius and one corpse a cast are the server's choice.
+
 ## 7. The death screen
 
 The client's `death_screen` panel (constructor `0x140290210`, setup `0x140290db0`) does not open by itself when the

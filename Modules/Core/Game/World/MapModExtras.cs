@@ -42,6 +42,8 @@ public static partial class Game
         public MaddeningTentacles? Tentacles;
         public readonly List<PendingRevival> Rising = [];
         public readonly HashSet<uint> Risen = [];
+        // Fallen bodies a revival was queued for, under Risen's lock.
+        public readonly HashSet<uint> Queued = [];
 
         public void MarkRisen(uint id, SpawnedMonster monster)
         {
@@ -283,7 +285,22 @@ public static partial class Game
         if (seconds <= 0 || !valdo && !MonsterModRolls.HasVarietyTag(variety.Row, "undead")) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
         lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        lock (state.Risen) state.Queued.Add(m.ObjectId);
         lock (state.Rising) state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false, valdo ? m : null));
+    }
+
+    /// <summary>Whether a map effect stands this body up (queued for it) or raised it: no other revival takes it.</summary>
+    internal static bool MapRevives(GameArea area, uint id)
+    {
+        if (!MapExtras.TryGetValue(area, out var state)) return false;
+        lock (state.Risen) return state.Queued.Contains(id) || state.Risen.Contains(id);
+    }
+
+    /// <summary>A monster a skill raised: no map effect stands it up again.</summary>
+    internal static void MarkRaised(GameArea area, uint id)
+    {
+        var state = MapExtras.GetValue(area, _ => new MapExtrasState());
+        lock (state.Risen) state.Risen.Add(id);
     }
 
     /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>
@@ -298,6 +315,7 @@ public static partial class Game
         var state = MapExtras.GetValue(kill.Player.Area, _ => new MapExtrasState());
         lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
         if (!pays()) return;
+        lock (state.Risen) state.Queued.Add(m.ObjectId);
         lock (state.Rising)
             state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true, null));
     }
@@ -399,6 +417,8 @@ public static partial class Game
         if (RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared) && m.Variety is { } variety)
         {
             var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
+            // The ally takes this body (MapRevives): a Revenant does not stand it up a second time.
+            lock (state.Risen) state.Queued.Add(m.ObjectId);
             lock (state.Allies) state.Allies.Add((variety, (byte)m.Level, kill.At, m.Mods));
         }
     }
