@@ -138,8 +138,13 @@ public static partial class Game
                 SwapToLowLifeSuicideLocked(player, m);
         }
         var decoy = DecoyTarget(m, now);
-        if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id)
-            && GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
+        if (m.Hostile && decoy is null && !(m.TauntedUntil > now && m.TauntingPlayerId == player.Id))
+        {
+            // Keep evaluating boss/kit abilities while targeting a minion so GolemEnemyOrderLocked cannot
+            // starve PlanMonsterKitChoice and pin bosses on their spawn attack.
+            if (m.Aggro && m.Kit.Count > 0) PlanMonsterKitChoice(step, distance);
+            if (GolemEnemyOrderLocked(player, id, m, now, distance)) return new(true, null);
+        }
         if (!m.Aggro && (distance <= MonsterNoticeRange(m) * playerNoticeFactor
             || (playerNoticeFactor > 0 && MonsterCanTargetOrdinaryTotem(m) && ClosestLivingTotemDistanceLocked(player, (mx, my), now) <= MonsterNoticeRange(m))))
         {

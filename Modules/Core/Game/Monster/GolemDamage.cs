@@ -106,6 +106,9 @@ public static partial class Game
                 if (dist > aggroRange) continue;
                 bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
                 if (dist >= ownerDistance && !taunted) continue;
+                // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
+                if (!taunted && g.Definition.Kind == "Purity" && enemy.Rarity == MonsterRarity.Unique
+                    && ((long)(now / 2.0) + id) % 3 == 0) continue;
                 if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && dist < bestDist))
                 {
                     bestG = g;
@@ -132,6 +135,7 @@ public static partial class Game
             * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
+        if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
             sequence, player.MonsterOrderFlags, hit.Target.Id);
     }
