@@ -176,7 +176,7 @@ public static partial class Game
         return present ? parent.DiesWithParent && (parent.Monster.Dead || parent.Monster.Life == 0) : parent.DiesWhenDeleted;
     }
 
-    // A caller with no viewer passes the world, so a buried body still leaves it.
+    // A caller with no viewer passes the world, so a buried body still leaves it and every client.
     static void EndMonsterSummonLocked(Player? player, uint id, SpawnedMonster child, double now,
         InstanceWorld? unwatched = null)
     {
@@ -194,13 +194,13 @@ public static partial class Game
         {
             area.DormantRoster.Remove(id);
             world?.MonsterOrigins.TryRemove(id, out _);
-            if (player is null) return;
             // In the area's frame, not the runner's queue: the others still get it if the runner leaves first.
             const string log = "buried summon goes with its parent";
             var gone = InstanceProtocol.RemoveObject(id);
             if (area.Owned) area.Delta.RemoveSharedObject(id, gone, log);
             else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(id, gone, log));
-            else player.Minions.OutputQueue.Add(new([], log, WorldId: id, RemovesObject: true));
+            else if (player is not null) player.Minions.OutputQueue.Add(new([], log, WorldId: id, RemovesObject: true));
+            else area.Delta.RemoveSharedObject(id, gone, log); // no frame drives the area and no one is viewing
             return;
         }
         player?.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]),
@@ -245,6 +245,8 @@ public static partial class Game
                 body.Dead = true;
                 BeginPortTransition(player, id, body);
                 CleanupDeadMonsterLocked(player.Area, id, body);
+                // Here, not in the queued kill: the corpse may have left the area by then (VaalSouls.cs).
+                CollectVaalSoulAtDeathLocked(LifeShareKillOwner(player, body), body);
                 body.LifeShareKillPending = true;
                 roster.LifeShareKills.Add(new(id, body));
             }
@@ -279,7 +281,6 @@ public static partial class Game
                     // The body's flag, too: after a reload the new module's roster lists the kill again.
                     if (!roster.LifeShareKills.Remove(kill) || !kill.Body.LifeShareKillPending) return;
                     kill.Body.LifeShareKillPending = false;
-                    CollectVaalSoulAtDeathLocked(p, kill.Body);
                 }
                 await MonsterKilled(p, kill.Id, kill.Body, byMinion: true, byHit: false);
             });
