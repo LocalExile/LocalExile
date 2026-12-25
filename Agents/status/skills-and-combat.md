@@ -1343,6 +1343,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
   debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
   Autoexertion runs base General's Cry without extra native actions in both modes.
+- Mirage Warriors give transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path
+  the same area or projectiles as the player's use.
+  Tawhoa's Chosen does so for Earthshatter.
+  Not checked live.
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.

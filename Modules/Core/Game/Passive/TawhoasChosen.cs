@@ -478,7 +478,7 @@ public static partial class Game
             var catalog = SkillsFor(player);
             var skillAction = catalog.ActionHash(gem.Effect);
             var effect = catalog.EffectId(gem.Effect);
-            if (effect == "Earthshatter")
+            if (skillAction == EarthshatterFissures.Action)
             {
                 ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, origin, aim, 0xffff, repeats: 0,
                     AttackHand.Main, weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor,

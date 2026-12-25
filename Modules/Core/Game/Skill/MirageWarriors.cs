@@ -585,7 +585,7 @@ public static partial class Game
 
                         double reach = MirageWarriorReach(player, w, weapon, picked.Monster);
                         double dist = Dist(here, picked.At);
-                        bool canWarp = dist > reach && SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ConsecratedPath"
+                        bool canWarp = dist > reach && IsConsecratedPath(SkillsFor(player).EffectId(w.LinkedGem.Effect))
                             && MirageConsecratedPath(player, w.LinkedGem, here, picked.At, picked.Id, now).Landing != here;
                         bool canCharge = SkillsFor(player).EffectId(w.LinkedGem.Effect) == "ShieldCharge"
                             && ShieldWeapon(player, w.LinkedSkillId) is not null
@@ -626,7 +626,7 @@ public static partial class Game
                                     ? StartLacerate(player, skill, w.LinkedSkillId, here, picked.At,
                                         SelectAttackHand(player, w.LinkedSkillId, 0), now, radiusMore: 1)
                                     : null;
-                                w.ShieldCrush = effect == "ShieldCrush"
+                                w.ShieldCrush = SkillsFor(player).ActionHash(w.LinkedGem.Effect) == ShieldCrushWaves.Action
                                     ? StartMirageShieldCrush(player, skill, here, picked.At, now, attackSeconds)
                                     : null;
                                 if (w.ShieldCrush is { } shield)
@@ -970,7 +970,7 @@ public static partial class Game
             }
             var skillStats = admittedGem.Stats;
             ConsecratedPathUse? holyPath = null;
-            if (SkillsFor(player).EffectId(gem.Effect) == "ConsecratedPath")
+            if (IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect)))
             {
                 holyPath = MirageConsecratedPath(player, admittedGem, warriorPos, aim, targetId, now);
                 if (holyPath.Value.Landing != warriorPos)
@@ -990,7 +990,8 @@ public static partial class Game
                 shieldCrush?.TryAdvance();
             }
             var shieldWeapon = ShieldWeapon(player, skillId);
-            if (shieldWeapon is null && SkillsFor(player).EffectId(gem.Effect) is "ShieldCrush" or "ShieldCharge")
+            if (shieldWeapon is null && (SkillsFor(player).ActionHash(gem.Effect) == ShieldCrushWaves.Action
+                    || SkillsFor(player).EffectId(gem.Effect) == "ShieldCharge"))
                 return;
             var swingHand = slash?.Hand ?? w.Hand;
             var weapon = shieldWeapon ?? HandWeapon(player, swingHand);
@@ -1070,7 +1071,7 @@ public static partial class Game
                 return;
             }
             var action = SkillsFor(player).ActionHash(gem.Effect);
-            if (SkillsFor(player).EffectId(gem.Effect) == "Earthshatter")
+            if (action == EarthshatterFissures.Action)
             {
                 using var mutation = ProjectileMutation(player, advance: false);
                 ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, warriorPos, aim, 0xffff, repeats: 0, swingHand,
@@ -1164,7 +1165,7 @@ public static partial class Game
                 || (UsesProjectileRuntime(gem.Effect) && ResolveProjectileDefinition(gem.Effect) is not null);
             bool frostBlades = IsFrostBlades(gem.Effect);
             bool fissure = IsVolcanicFissure(gem.Effect);
-            bool moltenStrike = SkillsFor(player).EffectId(gem.Effect) == "MoltenStrike";
+            bool moltenStrike = GatewayProjectileSkillProfiles.IsMoltenStrike(SkillsFor(player).EffectId(gem.Effect));
             List<ProjectileVector> moltenContacts = [];
             ProjectileStrikeContact? frostContact = null;
             ProjectileStrikeContact? wildStrikeContact = null;
@@ -1228,11 +1229,11 @@ public static partial class Game
                     ? SkillRadius(player, skillStats, spell: false, gem.Effect)
                     : Math.Max(weapon.Range + 2, 8);
                 string? effect = SkillsFor(player).EffectId(gem.Effect);
-                CleaveArc? cleave = effect == "Cleave"
+                CleaveArc? cleave = CleaveAttack(effect)
                     ? new(warriorPos, warriorPos == aim ? (0d, -1d) : GroundSlamWave.Direction(warriorPos, aim),
                         CleaveRadius(player, gem.Effect, skillStats, warriorPos, now))
                     : null;
-                ReaveArc? reave = effect == "Reave"
+                ReaveArc? reave = IsReave(effect)
                     ? ReaveArea(warriorPos, aim, SkillArea.Radius(22,
                         SkillAreaStats(player, skillStats, gem.Effect).GetValueOrDefault, spell: false), rotation: 0, repeat: 0)
                     : null;
