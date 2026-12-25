@@ -182,8 +182,10 @@ public static partial class Game
             public readonly uint Id = id;
             // Where it is shown: given for every visual in unremoved (damage grounds are not).
             public readonly GameArea Area = area!;
-            // Set by TakeFromArea, under MoveGate.
-            public bool TakenFromArea;
+            // The removal has one emitter: the queued removal that claims it as it is projected, or TakeFromArea. While
+            // the create is being sent, TakeFromArea leaves the emitting to its sender, after the create. All three
+            // under MoveGate.
+            public bool RemovalClaimed, Creating, RemoveAfterCreate;
             public ProjectileHeight Height = height;
             public bool Created, Ended, SecondFormStarted;
             public ProjectileArc? Arc;
@@ -202,7 +204,8 @@ public static partial class Game
             // A flight that has ended but whose object flies on: its pending move is still written.
             public bool FliesOn;
             // The simulation builds a flight's moves while the output task writes them: the two meet under this for a move's
-            // creation, sending and removal. Some reads on the simulation side are unlocked. Never held across an await.
+            // creation, sending and removal. Some reads, on the simulation side and in the output side's record
+            // snapshots, are unlocked. Never held across an await.
             public readonly Lock MoveGate = new();
             // An ended flight whose stop keeps the object (an impact clip, a stuck arrow) is still created when its
             // creation snapshot runs late: the shot then appears at its impact rather than not at all.
@@ -217,6 +220,14 @@ public static partial class Game
                 {
                     if (Ended) return false;
                     return Created = true;
+                }
+            }
+            public bool ClaimRemoval()
+            {
+                lock (MoveGate)
+                {
+                    if (RemovalClaimed) return false;
+                    return RemovalClaimed = true;
                 }
             }
             public bool End()
@@ -625,15 +636,9 @@ public static partial class Game
             }
             // Clear publishes teardown events that remove the visuals. Once invalid, their queued
             // removals cannot run, so pass live objects to the replacement generation first.
-            foreach (var visual in unremoved.Values)
-            {
-                // invalid is already set and End marks the visual under MoveGate: a create not committed by then
-                // builds nothing.
-                if (!visual.End()) { Player.UntrackProjectileObject(visual.Id); continue; }
-                RetireSkillEffectObject(visual.Id);
-                // A closed session sends nothing more. A transfer has taken the ids and sends the removals itself.
-                if (Player.Closed) TakeFromArea(visual);
-            }
+            // invalid is already set and End marks the visual under MoveGate: a create not committed by then builds
+            // nothing.
+            foreach (var visual in unremoved.Values) RemoveInactive(visual, visual.End());
             unremoved.Clear();
             Runtime.Clear();
             foreach (var cached in actorOf.Values) cached.Motion.Detach();
@@ -655,27 +660,43 @@ public static partial class Game
                 Player.RetiredCombatObjects.Add(id);
         }
 
-        // A removal outside the output queue: from the area's replay table and its other players' view, once.
+        // A removal once the session is inactive (Invalidate, or a remove call around it). A closed session sends nothing
+        // more and a leaving one has its records dropped, so the area takes the object here; a staying session's object is
+        // retired to the replacement combat generation.
+        void RemoveInactive(Visual visual, bool made, string? log = null)
+        {
+            if (!made) { Player.UntrackProjectileObject(visual.Id); return; }
+            RetireSkillEffectObject(visual.Id);
+            if (Player.Closed || Player.LeavingArea) TakeFromArea(visual, log);
+        }
+
+        // A removal outside the output queue, once. A teardown does not take the send gate, so the create may still be
+        // being sent: its sender then removes the object, so that no record of the create follows the removal.
         void TakeFromArea(Visual visual, string? log = null)
+        {
+            lock (visual.MoveGate)
+            {
+                if (!visual.ClaimRemoval()) return;
+                if (visual.Creating) { visual.RemoveAfterCreate = true; return; }
+            }
+            RemoveFromArea(visual, log);
+        }
+
+        // From the area's replay table and its other players' view.
+        void RemoveFromArea(Visual visual, string? log = null)
         {
             var area = visual.Area;
             var remove = InstanceProtocol.RemoveObject(visual.Id);
-            lock (visual.MoveGate)
-            {
-                if (visual.TakenFromArea) return;
-                visual.TakenFromArea = true;
-                area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
-            }
+            area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
             if (area.Owned) area.Delta.RemoveSharedObject(visual.Id, remove, log);
             else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
         }
 
-        // A teardown does not take the send gate, so it can take the object away between the create's last check and
-        // the create's record in the area: the removal is then recorded again, after the create.
         async Task SendOwnCreate(uint id, Func<byte[]?> create, string? log, bool wake,
             Func<IReadOnlyList<byte[]>?>? afterCreation = null)
         {
-            unremoved.TryGetValue(id, out var visual);
+            if (unremoved.TryGetValue(id, out var visual))
+                lock (visual.MoveGate) visual.Creating = true;
             try
             {
                 await SendWorldCreate(Player, id, create, log, wake: wake, awaitBirth: false, afterCreation: afterCreation);
@@ -683,9 +704,15 @@ public static partial class Game
             finally
             {
                 if (visual is not null)
+                {
+                    bool remove;
                     lock (visual.MoveGate)
-                        if (visual.TakenFromArea)
-                            visual.Area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, Player);
+                    {
+                        visual.Creating = false;
+                        (remove, visual.RemoveAfterCreate) = (visual.RemoveAfterCreate, false);
+                    }
+                    if (remove) RemoveFromArea(visual);
+                }
             }
         }
 
@@ -1039,12 +1066,19 @@ public static partial class Game
         {
             while (Active)
             {
-                bool completed = false;
+                bool completed = false, claimed = false;
+                Visual? removed = null;
+                if (remove) unremoved.TryGetValue(id, out removed);
                 byte[][]? Project()
                 {
                     if (!Active || Player.Paused) return null;
                     completed = true;
                     if (snapshot() is not { } records) return null;
+                    if (removed is not null)
+                    {
+                        if (!removed.ClaimRemoval()) return null;
+                        claimed = true;
+                    }
                     if (create || remove) return records;
                     List<byte[]>? kept = null;
                     for (int i = 0; i < records.Length; i++)
@@ -1061,7 +1095,12 @@ public static partial class Game
                 if (create)
                     await SendOwnCreate(id, () => Project() is { } records ? records.Single() : null, log, wake);
                 else if (remove)
-                    await SendWorldRecordsEndingInRemoval(Player, id, Project, log);
+                {
+                    bool sent = false;
+                    try { sent = await SendWorldRecordsEndingInRemoval(Player, id, Project, log); }
+                    // Claimed but refused (the connection closed under it): the area still loses the object.
+                    finally { if (claimed && !sent) RemoveFromArea(removed!); }
+                }
                 else
                     await SendWorldRecords(Player, id, Project, log);
                 if (completed && remove) unremoved.TryRemove(id, out _);
@@ -2797,9 +2836,7 @@ public static partial class Game
                 bool made = visual.End();
                 if (!Active)
                 {
-                    if (!made) { Player.UntrackProjectileObject(id); return; }
-                    RetireSkillEffectObject(id);
-                    if (Player.Closed || Player.LeavingArea) TakeFromArea(visual);
+                    RemoveInactive(visual, made);
                     return;
                 }
                 WorldRecords(id, () =>

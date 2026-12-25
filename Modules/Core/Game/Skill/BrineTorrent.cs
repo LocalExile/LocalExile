@@ -277,8 +277,7 @@ public static partial class Game
             bool made = visual.End();
             if (!Active)
             {
-                if (made) RetireSkillEffectObject(id);
-                else Player.UntrackProjectileObject(id);
+                RemoveInactive(visual, made);
                 return;
             }
             WorldRecords(id, () => Player.UntrackProjectileObject(id) && visual.Created

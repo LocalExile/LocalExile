@@ -2038,7 +2038,8 @@ Consecrated Path's ground radius scales with the skill's area of effect.
 
 Vaal skill duration also reaches Vaal Cleave's buffs, Vaal Lightning Warp's delay and a Mercenary's Vaal Lightning
 Trap ground. It lengthens Vaal Molten Shell and Vaal Spark. It also lengthens the soul gain prevention of every Vaal
-gem whose data lets skill effect duration affect it. Added projectiles lengthen Vaal Fireball's spiral.
+gem whose data lets skill effect duration affect it; where the data lets buff effect duration affect it (the Vaal
+auras), increased skill effect duration applies there as well. Added projectiles lengthen Vaal Fireball's spiral.
 
 **Vaal shapes:** the player's Vaal Burning Arrow explosion has base radius 16 (PoB `skills/VaalBurningArrow`
 `radius = 16`; the 3.29.3c client's ground ring at +300% area spans about 30-33 cells, the server's 32); enemy and
