@@ -70,8 +70,8 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 ## Not applied
 
 - A stun during a running recovery grants on-stun gains but neither restarts nor extends the recovery.
-- Minions use plain damage and the 0.35 s base, except Shaper Memory's clone, whose slams use the owner's
-  stun rules.
+- Minions stun with their own stats, not the owner's stun rules: the damage multipliers above and the 0.35 s
+  base (a Ruthless Blow keeps its own) apply. Shaper Memory's clone is the exception: its slams use the owner's.
 - A stun counts as "you stun" only when it names the player as its owner (`StunHit.Owner`). Minion, totem,
   trap, mine and proxy hits, item-triggered skill hits and corpse spell explosions (`ApplyCorpseExplosion`) name
   none, except the player's own Detonate Dead of Scavenging; Void Shot, Tentacle Whip, Fiery Impact and glove enchants name the player.
