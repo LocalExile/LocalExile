@@ -1674,13 +1674,33 @@ public static partial class Game
         bool leapSkill = gem.Name is not null && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
         int chargeBonus = gem.Name is null ? 0 : ShieldChargeBonusPct(player, use.SkillId, gem.Effect);
         bool shieldCharge = chargeBonus != 0;
+        bool whirlingBlades = gem.Name is not null && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect));
         bool immediateAttack = !vaalAscension && !thrown && !IsTotemSkill(player, use.SkillId)
             && SkillsFor(player).IsAttack(gem.Effect) && (!SkillsFor(player).IsMovement(gem.Effect)
-                || shieldCharge || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
+                || shieldCharge || whirlingBlades || IsConsecratedPath(SkillsFor(player).EffectId(gem.Effect))
                 || SkillsFor(player).ActionHash(gem.Effect) == FlickerStrike.Action);
-        if (immediateAttack && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double immediateAttackSeconds, use.Sequence))
+        ((int X, int Y) From, (int X, int Y) Aim, (int X, int Y) Landing, double WalkAt)? sampledWhirlingBlades = null;
+        bool ImmediateAttackReady(out double seconds)
+        {
+            if (!player.Connection.LockstepClient && whirlingBlades)
+            {
+                double t = ProjectileWorldTime(player);
+                double wbAt = Math.Max(requestedAt, t);
+                var wbFrom = player.Walk.Position(wbAt);
+                var wbAim = m.Walk.Position(t);
+                var wbLanding = MovementLanding(player, gem.Effect, wbFrom, wbAim, use.SkillId, use.Flags);
+                sampledWhirlingBlades = (wbFrom, wbAim, wbLanding, wbAt);
+                seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Sequence), wbFrom,
+                    wbLanding);
+                return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt,
+                    seconds);
+            }
+            return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Sequence);
+        }
+        if (immediateAttack && !ImmediateAttackReady(out double immediateAttackSeconds))
         {
             if (shieldCharge && QueueChargeAfterBash(player, use.SkillId, target: use)) return;
+            ClearShieldChargeFollowUp(player, disable: false);
             ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
             Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name} on 0x{use.TargetId:x}: ignored, the previous attack is still running (attack time {immediateAttackSeconds:0.00} s) (t={AreaTime(player):0.000})");
             return;
@@ -1755,13 +1775,14 @@ public static partial class Game
             AdvanceShieldChargeForUse(player, actionAt, immediateAttack);
             if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
             castAction = Interlocked.Increment(ref player.ActionCount);
-            aim = m.Walk.Position(actionAt);
-            double walkAt = flicker && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt;
-            stand = player.Walk.Position(walkAt);
+            double walkAt = sampledWhirlingBlades?.WalkAt
+                ?? ((flicker || whirlingBlades) && !lockstep ? Math.Max(requestedAt, actionAt) : actionAt);
+            aim = sampledWhirlingBlades?.Aim ?? m.Walk.Position(actionAt);
+            stand = sampledWhirlingBlades?.From ?? player.Walk.Position(walkAt);
             if (chargeBonus == 0)
             {
                 if (lockstep) player.Walk.Cancel(actionAt);
-                else player.Walk.Order(stand.X, stand.Y, flicker ? walkAt : castAt);
+                else player.Walk.Order(stand.X, stand.Y, flicker || whirlingBlades ? walkAt : castAt);
                 player.Walk.Face(stand, aim);
             }
             // A movement skill aimed at a monster travels as one aimed at the ground does.
@@ -1790,8 +1811,10 @@ public static partial class Game
             }
             else if (moves && chargeBonus == 0)
             {
-                landing = MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
-                player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : castAt);
+                landing = sampledWhirlingBlades?.Landing
+                    ?? MovementLanding(player, gem.Effect, stand, aim, use.SkillId, use.Flags);
+                player.Walk.TeleportForSkill(landing.X, landing.Y, lockstep ? actionAt : whirlingBlades ? walkAt
+                    : castAt);
             }
         }
         CooldownUseTicket? spellUse;
@@ -1832,8 +1855,13 @@ public static partial class Game
                 }
                 : IsWhirlingBlades(moveEffect) ? () =>
                 {
-                    double t = ProjectileWorldTime(player);
-                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, player.Walk.Position(t),
+                    if (sampledWhirlingBlades is { } wb)
+                        return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect, wb.From, wb.Aim,
+                            atObject: true);
+                    double t = LockstepFrameStartOr(player, ProjectileWorldTime(player));
+                    double walkAt = player.Connection.LockstepClient ? t : Math.Max(requestedAt, t);
+                    return WhirlingBladesStarts(player, use.SkillId, use.Sequence, gem.Effect,
+                        player.Walk.Position(walkAt),
                         m.Walk.Position(t), atObject: true);
                 } : null);
         if (!admitted)
@@ -1854,7 +1882,8 @@ public static partial class Game
             ? LockstepScheduledAt(player, castAt) : null);
         bool movedByCast = flickers && landing != stand || moves && chargeBonus == 0 && landing != stand;
         Task<bool>? spellTask = spellProjectileRuntime ? CastGemSkillWithAdmission(player,
-            shieldCharge ? start => startCharge = start : null, use.SkillId, stand, aim,
+            shieldCharge ? start => startCharge = start : null, use.SkillId, stand,
+            IsWhirlingBlades(moveEffect) ? landing : aim,
             use.TargetId, sequence: use.Sequence, actionToken: spellUse?.ActionToken ?? castAction, cooldownUse: spellUse,
             swingAt: immediateSwingAt, leap: leap, movedByCast: movedByCast) : null;
         if (shieldCharge && !await spellTask!) return;
@@ -1880,17 +1909,23 @@ public static partial class Game
         }
         bool Acknowledge() => spellAcknowledged = SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
             () => spellUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, castAction));
-        bool predictedLeap = PredictsLeapSlam(player, SkillsFor(player).EffectId(gem.Effect), use.Sequence);
-        string acknowledgement = $"{(predictedLeap ? "0x01ac predicted Leap Slam acknowledged" : "0x01ab player skill")} 0x{use.SkillId:x4} cast on monster 0x{use.TargetId:x} ({m.Label}) from ({stand.X}, {stand.Y}) to ({aim.X}, {aim.Y}), flags 0x{use.Flags:x4} (t={castAt:0.000})";
-        if (predictedLeap)
+        bool predictedMovement = PredictsMovementAction(player, SkillsFor(player).EffectId(gem.Effect), use.Sequence,
+            shieldCharge: shieldCharge);
+        string ackPrefix = predictedMovement
+            ? $"0x01ac predicted {gem.Name} acknowledged"
+            : "0x01ab player skill";
+        string acknowledgement = $"{ackPrefix} 0x{use.SkillId:x4} cast on monster 0x{use.TargetId:x} "
+            + $"({m.Label}) from ({stand.X}, {stand.Y}) to ({aim.X}, {aim.Y}), "
+            + $"flags 0x{use.Flags:x4} (t={castAt:0.000})";
+        // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
+        if (walkedUp && shieldCharge)
+        {
+            if (Acknowledge())
+                Interlocked.Exchange(ref startCharge, null)?.Invoke();
+        }
+        else if (predictedMovement)
             await Send(player, [], acknowledgement, still: Acknowledge,
                 atGate: () => LeapSlamAcknowledgement(player, [.. ActionRecords().SelectMany(p => p)]));
-        // A charge walked up to its monster: the client's action has run since the walk-up's 0x1ab.
-        else if (walkedUp && shieldCharge)
-        {
-            Interlocked.Exchange(ref startCharge, null)?.Invoke();
-            Acknowledge();
-        }
         else
             await SendWorldRecords(player, player.Id, ActionRecords, acknowledgement, still: Acknowledge);
         if (shieldCharge && !spellAcknowledged) return;

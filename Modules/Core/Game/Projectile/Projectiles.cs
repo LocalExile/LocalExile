@@ -252,6 +252,8 @@ public static partial class Game
         Func<ProjectileActorKey, long, int>? curseTargetSplit;
         int generation, seed;
         bool invalid;
+        readonly Lock yieldCtsGate = new();
+        CancellationTokenSource? outputYieldCts = new();
         readonly IDisposable? lifetime;
         public ProjectileRuntime Runtime { get; }
         public Task OutputCompleted { get; }
@@ -580,6 +582,7 @@ public static partial class Game
             using var mutation = LevelUpdatesFor(Player).Gate.EnterScope();
             if (invalid) return;
             invalid = true;
+            lock (yieldCtsGate) outputYieldCts?.Cancel();
             lifetime?.Dispose();
             ClearPods();
             ClearDamageGrounds();
@@ -648,7 +651,11 @@ public static partial class Game
             Array.Clear(actorSlots);
             vaalCausticTrailStarts?.Clear();
             visuals.Clear(); flightRays.Clear(); breakSegmentOrigin.Clear();
-            lock (later) later.Clear();
+            lock (later)
+            {
+                later.Clear();
+                laterScheduled = false;
+            }
             output.Writer.TryComplete();
         }
 
@@ -830,6 +837,8 @@ public static partial class Game
         readonly Queue<(Func<Task> Work, long Since)> later = new();
         bool laterScheduled;
         static readonly TimeSpan LaterYield = TimeSpan.FromSeconds(2);
+        const double LaterSliceMs = 8.0;
+        const double OutputSliceMs = 12.0;
         public void EnqueueLater(Func<Task> work)
         {
             bool overflow;
@@ -850,19 +859,61 @@ public static partial class Game
 
         async Task RunLater()
         {
-            while (Active)
+            bool handedOff = false;
+            bool cleared = false;
+            try
             {
-                Func<Task> work;
+                long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                int ran = 0;
+                while (Active)
+                {
+                    Func<Task> work;
+                    lock (later)
+                    {
+                        if (!later.TryPeek(out var next))
+                        {
+                            laterScheduled = false;
+                            cleared = true;
+                            return;
+                        }
+                        if (Volatile.Read(ref queuedOutputIntents) > 0
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
+                            break;
+                        if (ran > 0 && Player.Frames.Running
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart)
+                                .TotalMilliseconds >= LaterSliceMs)
+                            break;
+                        work = later.Dequeue().Work;
+                    }
+                    await work();
+                    ran++;
+                }
+                if (!Active || Player.Closed || Player.LeavingArea)
+                {
+                    if ((Player.Closed || Player.LeavingArea) && !invalid)
+                        Invalidate();
+                    else
+                        lock (later) { later.Clear(); laterScheduled = false; }
+                    cleared = true;
+                    return;
+                }
                 lock (later)
                 {
-                    if (!later.TryPeek(out var next)) { laterScheduled = false; return; }
-                    if (Volatile.Read(ref queuedOutputIntents) > 0 && System.Diagnostics.Stopwatch.GetElapsedTime(next.Since) < LaterYield)
-                        break;
-                    work = later.Dequeue().Work;
+                    if (later.Count == 0 || !Active)
+                    {
+                        laterScheduled = false;
+                        cleared = true;
+                        return;
+                    }
                 }
-                await work();
+                Write(RunLater, keepsWorldGroup: true);
+                handedOff = true;
             }
-            Write(RunLater, keepsWorldGroup: true);
+            finally
+            {
+                if (!handedOff && !cleared)
+                    lock (later) laterScheduled = false;
+            }
         }
 
         readonly Lock chargePresentationGate = new();
@@ -1120,18 +1171,60 @@ public static partial class Game
             }
         }
 
+        Task<bool> YieldOutputFrameAsync()
+        {
+            if (!Active || Player.Closed || Player.LeavingArea) return Task.FromResult(false);
+            if (!Player.Frames.Running) return Task.FromResult(true);
+            CancellationToken token;
+            lock (yieldCtsGate)
+            {
+                if (outputYieldCts is not { } cts) return Task.FromResult(false);
+                token = cts.Token;
+            }
+            return Player.Frames.WaitNextFrameAsync(token);
+        }
+
         async Task RunOutput()
         {
             try
             {
-                await foreach (var intent in output.Reader.ReadAllAsync())
-                    if (Active)
+                while (await output.Reader.WaitToReadAsync())
+                {
+                    long sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                    while (output.Reader.TryRead(out var intent))
                     {
                         Interlocked.Decrement(ref queuedOutputIntents);
+                        if (!Active) continue;
+                        long frameBefore = Player.Frames.Frame;
                         ProjectileOutputGuard.Value = () => Active;
                         try { await intent(); }
                         finally { ProjectileOutputGuard.Value = null; }
+                        if (!Active || Player.Closed || Player.LeavingArea) continue;
+                        if (Player.Frames.Frame != frameBefore)
+                        {
+                            sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        }
+                        else if (Player.Frames.Running && output.Reader.Count > 0
+                            && System.Diagnostics.Stopwatch.GetElapsedTime(sliceStart)
+                                .TotalMilliseconds >= OutputSliceMs)
+                        {
+                            if (!await YieldOutputFrameAsync())
+                            {
+                                if (!Active || Player.Closed || Player.LeavingArea) { Invalidate(); return; }
+                                sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                                break;
+                            }
+                            sliceStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                        }
                     }
+                }
+            }
+            catch (OperationCanceledException) when (!Active || !CurrentGameWork)
+            { Invalidate(); }
+            catch (OperationCanceledException ex)
+            {
+                Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output canceled: {ex.Message}");
+                Invalidate();
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             { Player.Closed = true; Invalidate(); }
@@ -1139,6 +1232,17 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile output failed: {ex}");
                 Player.Closed = true; Invalidate();
+            }
+            finally
+            {
+                CancellationTokenSource? yieldCts;
+                lock (yieldCtsGate)
+                {
+                    yieldCts = outputYieldCts;
+                    outputYieldCts = null;
+                }
+                yieldCts?.Cancel();
+                yieldCts?.Dispose();
             }
         }
 

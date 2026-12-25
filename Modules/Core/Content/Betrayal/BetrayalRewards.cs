@@ -81,6 +81,47 @@ internal static class BetrayalRewards
 
     internal const string Key = "Metadata/Items/MapFragments/CurrencyMastermindsLair";
 
+    // Verified against world.db unique_item_roll_groups / client.db Mods:
+    // leader uniques (excluding The Crimson Storm, which has 0 veiled roll groups and 6 fixed explicit mods)
+    // and Mastermind uniques drop with unveilable veiled slots rather than pre-rolled JunMasterVeiled* crafts,
+    // while preserving non-veiled roll groups (e.g. Cinderswallow Urn group 1).
+    // All 5 Mastermind uniques use CatarinaVeiledPrefix so client.db's 31 Domain-28 catarina_veiled_prefix mods
+    // (including the 6 body-armour offering/corpse mods for The Queen's Hunger) can roll in Unveiling.OfferFor.
+    internal static readonly IReadOnlyDictionary<string, string[]> VeiledUniqueSlots =
+        new Dictionary<string, string[]>(StringComparer.Ordinal)
+        {
+            ["Hyperboreus"] = ["VeiledSuffix"],
+            ["Paradoxica"] = ["VeiledPrefix", "VeiledSuffix"],
+            ["Vivinsect"] = ["VeiledSuffix"],
+            ["The Devouring Diadem"] = ["CatarinaVeiledPrefix"],
+            ["Bitterbind Point"] = ["CatarinaVeiledPrefix"],
+            ["Cinderswallow Urn"] = ["CatarinaVeiledPrefix"],
+            ["The Queen's Hunger"] = ["CatarinaVeiledPrefix", "VeiledSuffix"],
+            ["Cane of Kulemak"] = ["CatarinaVeiledPrefix", "VeiledSuffix", "VeiledSuffix"],
+        };
+
+    internal static readonly IReadOnlySet<string> MastermindVeiledUniques =
+        new HashSet<string>(StringComparer.Ordinal)
+        {
+            "The Devouring Diadem", "Bitterbind Point", "Cinderswallow Urn", "The Queen's Hunger", "Cane of Kulemak",
+        };
+
+    internal static Item? CreateVeiledUnique(UniqueCatalog uniques, UniqueCatalog.Definition basis, byte itemLevel,
+        Random rng)
+    {
+        if (!VeiledUniqueSlots.TryGetValue(basis.Name, out var slots)) return null;
+        var keptGroups = basis.RollGroups?
+            .Where(g => g.Options.All(o => !o.StartsWith("JunMasterVeiled", StringComparison.Ordinal)))
+            .ToArray();
+        var veiled = basis with
+        {
+            ItemLevel = itemLevel,
+            RollGroups = keptGroups is { Length: > 0 } ? keptGroups : null,
+            Mods = [.. basis.Mods, .. slots],
+        };
+        return uniques.Create(veiled, rng) is { } unique ? unique with { Identified = false } : null;
+    }
+
     // The unique leader grants +2 item levels. The Medallion base requires 80 (area 78).
     // Rates are local estimates: rank 3 roughly 50% Veiled Chaos and 5% division unique,
     // and 15% Medallion after the 3.27 increase. 3.29 removed leader Allflame Embers.
@@ -103,12 +144,11 @@ internal static class BetrayalRewards
             _ => null,
         };
         if (name == null || uniques.Find(name) is not { } basis) yield break;
-        // Paradoxica's generic catalog roll groups preselect its two crafts.
-        // A safehouse copy instead carries the actual veils for the owner to unveil.
-        string[] mods = leader.Job == Job.Intervention
-            ? [.. basis.Mods, "VeiledPrefix", "VeiledSuffix"] : [.. basis.Mods, "VeiledSuffix"];
-        var veiled = basis with { ItemLevel = itemLevel, RollGroups = null, Mods = mods };
-        if (uniques.Create(veiled, rng) is { } unique) yield return unique with { Identified = false };
+        Item? unique = VeiledUniqueSlots.ContainsKey(basis.Name)
+            ? CreateVeiledUnique(uniques, basis, itemLevel, rng)
+            : uniques.Create(basis with { ItemLevel = itemLevel }, rng) is { } plain ? plain with { Identified = false }
+                : null;
+        if (unique is not null) yield return unique;
     }
 
     internal static Task DropLeader(Player player, BetrayalRun run)

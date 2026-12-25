@@ -62,13 +62,20 @@ public static partial class Game
         HashSet<int>? ownerQfRows = null;
         if (furniture is not null && !isGuildHideout)
         {
-            if (Saves.IsOpen && HideoutOwnerIdentity(player) is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague, CharacterName: var ownerChar })
+            var owner = HideoutOwnerIdentity(player);
+            bool virtualEmptyOwner = owner is null && string.IsNullOrEmpty(player.InstanceOwner);
+            if (Saves.IsOpen
+                && owner is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague,
+                    CharacterName: var ownerChar })
             {
-                sameOwnerLeague = string.Equals(ownerAccount, player.Character.Account, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
+                sameOwnerLeague = string.Equals(
+                        ownerAccount, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(
+                        ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
                 var ownerStash = sameOwnerLeague
                     ? PersonalStashOf(player)
-                    : AccountStash.For(AccountStash.Key(ownerAccount, ownerLeague), ItemsForLeague(ownerLeague));
+                    : AccountStash.For(
+                        AccountStash.Key(ownerAccount, ownerLeague), ItemsForLeague(ownerLeague));
                 invitedSet = ownerStash.InvitedHideoutNpcs();
                 if (!sameOwnerLeague)
                 {
@@ -77,9 +84,17 @@ public static partial class Game
                         ownerQfRows = [.. Quests.Rows(savedQfs)];
                 }
             }
-            if (sameOwnerLeague)
+            else if (virtualEmptyOwner)
             {
-                lock (player.Character.LeagueQuestFlags) ownerLqfs = new HashSet<int>(player.Character.LeagueQuestFlags);
+                // Virtual/local non-guild hideout with no owning character: fall back to the visitor's
+                // unlocked hideout NPCs and quest/league flags while failing closed for unresolved
+                // non-empty foreign owners (deleted/renamed/missing saves).
+                invitedSet = Saves.IsOpen ? PersonalStashOf(player).InvitedHideoutNpcs() : null;
+            }
+            if (sameOwnerLeague || virtualEmptyOwner)
+            {
+                lock (player.Character.LeagueQuestFlags)
+                    ownerLqfs = new HashSet<int>(player.Character.LeagueQuestFlags);
                 ownerQfRows = [.. Quests.Rows(player.Character.QuestFlagsSnapshot())];
             }
         }

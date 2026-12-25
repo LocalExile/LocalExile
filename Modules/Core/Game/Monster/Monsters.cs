@@ -3210,12 +3210,29 @@ public static partial class Game
     // A walker on frames is stopped here, in the frame the client gets the 0x1d1 in, not where the hit was committed
     // (HitReaction.TryFlinch): a projectile's output goes out after its commit, often a frame later, and the client walks
     // until then.
+    sealed class PublishedFlinchState
+    {
+        public int Generation = -1;
+        public double Until = double.NegativeInfinity;
+    }
+    static readonly RuleTable<SpawnedMonster, PublishedFlinchState> PublishedFlinchGenerations = new();
+
+    static int PublishedFlinchGeneration(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Generation : -1;
+
+    static double PublishedFlinchUntil(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Until : double.NegativeInfinity;
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
         if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
+        double publishedUntil = until;
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
-            m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
+            m.FlinchUntil = publishedUntil = LockstepRecoveryEnds(frame, seconds);
+        var published = PublishedFlinchGenerations.GetOrCreateValue(m);
+        published.Generation = m.ActionGeneration;
+        published.Until = Math.Max(published.Until, publishedUntil);
         return InstanceProtocol.ActorAnimation(id, seconds, PlayerHitRecovery.TakeHitAnimation);
     }
 
