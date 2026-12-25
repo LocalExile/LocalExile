@@ -146,7 +146,7 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   In Olmec's Sanctum each exterior wing door leads to its interior telepad; its return opens after that wing boss dies.
   The fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
   In The Coward's Trial the final floor's last wave brings the Infector of Dreams at `CowardsTrialBossSpawner`.
-  Extra waves count. Both encounters keep the usual population path if the dedicated marker is absent.
+  Extra waves count. Olmec and The Coward's Trial keep their usual population path if the dedicated marker is absent.
 
 - **Implemented first slice (2026-10-27):** generic `MapKeyTierN` items (MapKey component) carry their map tier and can
   be created with `/item Map (Tier N)`; the map device accepts them, the native Atlas panel selects a starting layout
