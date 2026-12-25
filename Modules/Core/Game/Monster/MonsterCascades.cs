@@ -128,19 +128,22 @@ public static partial class Game
             if (!await TriggerAt(player, id, monster, action, seq, scaled, cells[i], cells[i])) return;
             // The others got the trigger even if this player left during its send: place the rain for one still there.
             if (instance is null ? !ReferenceEquals(player.Area, area)
-                : !ContinueMonsterAction(ref player, LivingViewer(player, instance, area))) return;
+                : !ContinueAsLivingViewer(ref player, instance, area)) return;
             // The arrows are in the air from here: a delayed strike, so a later action does not take it back.
             await PlaceMonsterMarker(player, id, monster, scaled,
                 new(ArcherRainFallSeconds, null, null, 0, false), cells[i], sequence: seq);
         }
     }
 
-    // A living player who is staying, the preferred one first; with none, whoever can still be sent to.
-    static Player? LivingViewer(Player preferred, InstanceState instance, GameArea area)
+    // Go on as a living player the area's work can be sent to, the current one first; false when there is none, and then
+    // no one is left for the rain to hit.
+    static bool ContinueAsLivingViewer(ref Player player, InstanceState instance, GameArea area)
     {
-        var living = AreaPlayersIn(instance, area).Where(p => p.PlayerLife > 0 && p.PendingTransfer is null).ToArray();
-        return living.Contains(preferred) ? preferred
-            : living.FirstOrDefault() ?? AreaViewer(preferred, instance, area);
+        var current = player;
+        foreach (var peer in AreaPlayersIn(instance, area).OrderBy(p => !ReferenceEquals(p, current)))
+            if (peer.PlayerLife > 0 && AreaAiPlayerCurrent(peer, out _))
+                return ContinueMonsterAction(ref player, peer);
+        return false;
     }
 
     // Where the client puts nova number <paramref name="index"/> (from 0) of a sentinel's swing. The rows have

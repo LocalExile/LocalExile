@@ -792,8 +792,8 @@ public static class MonsterCombos
         {
             isSpell = true;
             seconds = catalog.CastTimeMs(parentEffect) / 1000d;
-            reach = MonsterSpellReach(catalog, variety, parentEffect, 0);
             // the action itself reaches the client's normal spell range, not the last spike's cell
+            reach = MonsterSpellReach(catalog, variety, parentEffect, 0);
         }
         if (MonsterCandidateCues.IsSentinelCascade(parentEffect))
         {
