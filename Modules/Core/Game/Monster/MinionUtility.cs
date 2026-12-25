@@ -111,8 +111,14 @@ static partial class Game
             if (FindNextToPlayer(player, bodySize, minion.Id, requireClear: true) is not { } at) continue;
             if (fighter is not null)
             {
-                if (GolemActionClocks.TryGetValue(fighter, out var active) && active.Charge is not null)
-                    EndSpectreShieldCharge(player, fighter, active, now, rate: 1);
+                if (GolemActionClocks.TryGetValue(fighter, out var active))
+                {
+                    if (active.Charge is not null)
+                        EndSpectreShieldCharge(player, fighter, active, now, rate: 1);
+                    else if (active.Generation == m.ActionGeneration && now >= m.FlinchUntil
+                        && (active.Blight is not null || fighter.Pending is { Started: true, Ability.Effect: SpectreBlight }))
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id, m, WorldId: fighter.Id));
+                }
                 StopEldritchEyeChannelLocked(player, fighter, now);
                 GolemActionClocks.Remove(fighter);
             }
