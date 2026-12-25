@@ -222,17 +222,9 @@ internal static class DeepwaterExtraction
         || player.Connection.Ended.Task.IsCompleted;
 
     internal static bool IsDisconnect(Exception ex, Player player) =>
-        ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException
-        && IsDisconnected(player);
-
-    static bool IsDisconnectAny(Exception ex, IReadOnlyList<Player> players)
-    {
-        if (ex is not (IOException or ObjectDisposedException or System.Net.Sockets.SocketException))
-            return false;
-        for (int i = 0; i < players.Count; i++)
-            if (IsDisconnected(players[i])) return true;
-        return false;
-    }
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (ex is OperationCanceledException or InvalidOperationException
+            && IsDisconnected(player));
 
     /// <summary>Sends a per-viewer device update to each live member with isolated transport-error handling.</summary>
     static async Task BroadcastDeviceUpdate(IEnumerable<Player> members, Func<Player, Task> send)
@@ -1070,7 +1062,9 @@ internal static class DeepwaterExtraction
         IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
     {
         try { await DeepwaterLanterns.ClearTransfer(run, members); }
-        catch (Exception ex) when (IsDisconnectAny(ex, members)) { }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException
+            or ObjectDisposedException)
+        { }
         foreach (var member in members)
         {
             try { await CommitMember(module, member); }
@@ -1223,7 +1217,10 @@ internal static class DeepwaterExtraction
                         if (module.Lifetime.Stopping.IsCancellationRequested) return [];
                         bool teleported = false;
                         bool Still() => !module.Lifetime.Stopping.IsCancellationRequested
-                            && member.PlayerLife > 0 && ReferenceEquals(member.Instance, instance);
+                            && !member.Closed
+                            && !member.LeavingArea
+                            && member.PlayerLife > 0
+                            && ReferenceEquals(member.Instance, instance);
                         try
                         {
                             if (!member.Closed && !member.LeavingArea && Still())
@@ -1453,7 +1450,9 @@ internal static class DeepwaterExtraction
         }
         var members = DeepwaterLoot.Members(player).Append(player).Distinct().ToList();
         try { await DeepwaterLanterns.ClearTransfer(run, members); }
-        catch (Exception ex) when (IsDisconnectAny(ex, members)) { }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException
+            or ObjectDisposedException)
+        { }
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} {run.Outcome}");
         foreach (var member in members)
         {

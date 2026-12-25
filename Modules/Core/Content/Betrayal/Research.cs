@@ -106,9 +106,7 @@ public sealed partial class BetrayalEncounter
             {
                 await SendWorldRemoval(player, id, $"0x02bd remove orphaned Research exit portal 0x{id:x}");
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                or System.Net.Sockets.SocketException && IsDisconnected(player))
-            { }
+            catch (Exception ex) when (IsDisconnect(ex, player)) { }
         }
     }
 

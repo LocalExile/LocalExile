@@ -293,10 +293,7 @@ internal static class Investigation
                             await Send(member, InstanceNpcs.Talk(0),
                                 $"0x0084 close dialogue for relocating Jun 0x{relocateId:x}");
                         }
-                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                            or System.Net.Sockets.SocketException
-                            && BetrayalEncounter.IsDisconnected(member))
-                        { }
+                        catch (Exception ex) when (BetrayalEncounter.IsDisconnect(ex, member)) { }
                     }
                 }
                 if (area.Driven && !area.Owned) return false;
@@ -359,10 +356,7 @@ internal static class Investigation
                             relocateId, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                         $"0x01b7 relocate Jun 0x{relocateId:x} to ({at.X}, {at.Y})");
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                    or System.Net.Sockets.SocketException
-                    && BetrayalEncounter.IsDisconnected(teleportCarrier))
-                { }
+                catch (Exception ex) when (BetrayalEncounter.IsDisconnect(ex, teleportCarrier)) { }
             }
             return committed;
         }
@@ -440,10 +434,7 @@ internal static class Investigation
                     await Send(member, InstanceNpcs.Talk(0),
                         $"0x0084 close dialogue for replacing Jun 0x{replaceId:x}");
                 }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                    or System.Net.Sockets.SocketException
-                    && BetrayalEncounter.IsDisconnected(member))
-                { }
+                catch (Exception ex) when (BetrayalEncounter.IsDisconnect(ex, member)) { }
             }
             await RemoveJunEntityAsync(player, instance, area, replaceId,
                 $"0x02bd replace distant Jun 0x{replaceId:x}");
@@ -488,10 +479,7 @@ internal static class Investigation
             if (!deferred && liveCarrier is not null)
             {
                 try { await SendWorldRemoval(liveCarrier, entityId, log); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                    or System.Net.Sockets.SocketException
-                    && BetrayalEncounter.IsDisconnected(liveCarrier))
-                { }
+                catch (Exception ex) when (BetrayalEncounter.IsDisconnect(ex, liveCarrier)) { }
             }
         }
         if (area.Driven && !area.Owned)

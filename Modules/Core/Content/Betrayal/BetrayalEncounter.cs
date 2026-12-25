@@ -112,7 +112,8 @@ public sealed partial class BetrayalEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, List<Live>> lives = new();
-    readonly RuleTable<Player, Dictionary<uint, int>> wokenJunAttempts = new();
+    readonly ConditionalWeakTable<InstanceState, ConditionalWeakTable<Player, Dictionary<uint, int>>>
+        wokenJunAttempts = new();
     const int MaxFieldJunWakeAttempts = 3;
 
     internal static bool IsDisconnected(Player player) =>
@@ -120,6 +121,11 @@ public sealed partial class BetrayalEncounter
         || player.LeavingArea
         || player.Connection.WorldOutput.Closed
         || player.Connection.Ended.Task.IsCompleted;
+
+    internal static bool IsDisconnect(Exception ex, Player player) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (ex is OperationCanceledException or InvalidOperationException
+            && IsDisconnected(player));
 
     /// <summary>Drops the module's state (module unload); the instance's monsters stay as the area's own.</summary>
     public void Clear()
@@ -657,7 +663,8 @@ public sealed partial class BetrayalEncounter
                     || !ReferenceEquals(viewer.Instance, instance)
                     || Distance(viewer.Walk.Position(now), junPos) > FieldJunWakeDistance)
                     continue;
-                if (wokenJunAttempts.TryGetValue(viewer, out var seen))
+                if (wokenJunAttempts.TryGetValue(instance, out var perViewer)
+                    && perViewer.TryGetValue(viewer, out var seen))
                 {
                     lock (seen)
                         if (seen.TryGetValue(expectedJun, out int prev)
@@ -674,7 +681,9 @@ public sealed partial class BetrayalEncounter
                         || viewer.Frames.WaitingFirstFrame(viewer)
                         || !ReferenceEquals(viewer.Instance, instance))
                         continue;
-                    var woken = wokenJunAttempts.GetOrCreateValue(viewer);
+                    var woken = wokenJunAttempts
+                        .GetOrCreateValue(instance)
+                        .GetOrCreateValue(viewer);
                     lock (woken)
                     {
                         if (woken.TryGetValue(expectedJun, out int prev)
@@ -689,9 +698,7 @@ public sealed partial class BetrayalEncounter
                             $"0x01a9 field Jun 0x{expectedJun:x} enters wake zone"));
                         lock (woken) woken[expectedJun] = int.MaxValue;
                     }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                        or System.Net.Sockets.SocketException && IsDisconnected(viewer))
-                    { }
+                    catch (Exception ex) when (IsDisconnect(ex, viewer)) { }
                 }
                 finally
                 {
