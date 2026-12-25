@@ -334,8 +334,14 @@ public static partial class Game
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
         session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
         bool firstBossKill = AnyFirstKill(player, variety.Id);
+        // Published under QuestGate, as SetQuestFlags does for a direct hit; no holder of the gate waits on this queue.
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
-            session.EnqueueLater(() => PublishQuestFlags(player, quest));
+            session.EnqueueLater(async () =>
+            {
+                await player.Character.QuestGate.WaitAsync();
+                try { await PublishQuestFlags(player, quest); }
+                finally { player.Character.QuestGate.Release(); }
+            });
         var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
         if (gravebindRecipient is null)
         {
