@@ -129,7 +129,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Rapture, Kaom, Daresso, both Eyes handed in), a4q5 (the Rapture Device, Piety in the Belly (the Abomination's body
   leaves as she turns back) and her talk, the three
   guardians' organs in one click to open the Black Core), a4q1 (Malachai's second form at the second arena's boss point, the withered Dialla opening the Ascent,
-  her reward), a5q1a (the Resonator), a5q1b, a5q3, a5q2, a5q4 (the Templar Courts door, Avarius → Innocence, Sin's talk,
+  her reward), a5q1a (the Resonator, lever and exit effect follow the summit terrain),
+  a5q1b, a5q3, a5q2, a5q4 (the Templar Courts door, Avarius → Innocence, Sin's talk,
   the arena shortcut after Innocence falls in that instance, burnt Oriath's exits to their own versions of the areas), a5q5 (Bannon, Utula), a5q7 (the relic cases, one click) and
   a5q6 (the Ossuary tomb, the Sign in its socket wakes Kitava again on an unfinished return to a fresh rooftop, `/kill` reaches his threshold: `a5q6-CompletedBoss`,
   −30 %; Lilly sails to Lioneye's Watch), then a6q4 (The Twilight Strand cleared), a6q5, a6q3 (Tukohama and the two bridges to his keep), a6q2
@@ -145,9 +146,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
   first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
-  Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
-  The Ossuary `PurityBox` triggers a skeleton ambush and its lever opens the passage after the Sign is taken.
+  Campaign hearts open at 75%, 50% and 25% life, healing him to 100%, 75% and 50%; his portal returns to Highgate.
+  Core's second form uses bounded visual states while logical heart progression continues.
+  The Ossuary `PurityBox` triggers a skeleton ambush (with a Rare Bone Husk) and its lever opens the passage.
+  `BloodWingBlockingDoor` opens on `a5q2-KilledBoss`; `SlavePenSecurityDoor` opens as an ordinary door.
+  `OriathSquareToCourts` `On.Exists` is scoped to `1_5_3`, and `On.Exists` despawns tracked objects live.
+  `SinOssuary` replays its entrance animation when `shownBy == transitionedBy` flips live.
+  Cato transforms into `BlackguardClericPureBossXed` (MV 1449); `KilledCatoTorchedCourts` fires on phase 2.
+  Kitava's Sin rescue activates `1_5_8` waypoint bit 47; `a5ApproachLilly` triggers by proximity.
+  `NPCTalk` league-flag NPCs auto-opt in; Lilly unlocks LQF 1163 after `NPCTalk` 950 instead of `a6q4-AreaCleared`.
+  `WatchesClear` areas emit live `0x0018` countdown messages at `5..0` monsters remaining.
+  `MudFlatsKaruiDoor` and `FortressKaruiDoor` blockers use radius `3` (`object_size - 1`).
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
+  The Grand Arena's four in-area arena exits are usable from area entry in LocalExile (observed server behavior;
+  original-game parity not verified).
   Original-server timing and damage comparison remain pending. Driver: `scripts/dev/campaign/quests/a[456]q*.py`.
   Code: `Acts/Act4.cs`, `Acts/Act5.cs`, `Acts/Act6.cs` (QuestObjects module), Highgate's two Diallas in `NPC/TownNpcs.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §13–15; [act 4](../docs/game/campaign/act4.md),
@@ -221,6 +233,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   set, `C→S 0x020a` handles tutorial completion, "Skip All Tutorials", Options → "Disable Tutorials" (row 17 sets all
   tutorial completion flags + `TutorialPanelHideArticlePopups`), and "Hide Popups" (row 77), and `Tutorial_Blocker_1`/`2`
   block the beach and support-chest segments while tutorials are active (with `force_wall.ao` hull server barriers).
+  Each Strand wall dissolves and releases its client collision when its quest flag is set.
   See [opening encounter](../docs/protocol/12-quests.md#opening-encounter-2026-10-25).
 - Quest exits with a Transitionable (Merveil's exit, the arena doors) open without their animation (plain
   AreaTransition), and the arena doors are not created at all.
@@ -249,6 +262,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Acts 1, 4 and 5 have personal scripted exits, including the Strand gate. Vaal Vessels keep their ID on reload.
   See [Act 4 bosses](../docs/game/campaign/act4.md).
+- Campaign league intros and trackers: Expedition (`2_6_2`, `LQF 1096`, Gwennen voices), Delve/Incursion/Betrayal
+  `0x015f` trackers and flag cleanup, and Mercenary (`1575`), Sanctum (`416`), Harvest (`1027`), Blight (`2062`).
+  Code: `MissionTrackers.cs`, `ExpeditionEncounter.cs`, `DelveSulphite.cs`, `IncursionEncounter.cs`,
+  `BetrayalEncounter.cs`.
 
 ## Not working yet
 

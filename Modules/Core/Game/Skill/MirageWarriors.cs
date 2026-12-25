@@ -980,7 +980,7 @@ public static partial class Game
                     landing = warriorPos;
                 }
                 using (ProjectileMutation(player, advance: false))
-                    CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
+                    CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, admittedGem.Effect, now);
             }
             var slash = w.Lacerate;
             var shieldCrush = w.ShieldCrush;
@@ -1492,10 +1492,12 @@ public static partial class Game
                         sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                    var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats, skillStats);
+                    var stun = OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), mitigated, melee: true, spell: false, critical, playerStats, skillStats)
+                        .NotThePlayers();
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (i == 0 && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };
+                    cull = StunCullsLocked(ref stun, cull, m, playerStats, skillStats, now, AreaRng(player));
                     if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: warriorPos,
                         cull: cull, cullPlayer: playerStats, chaosDamage: chaosDamage,
                         critical: critical, onAccepted: flame is null ? null : () => ConsumeHallowingFlameLocked(player, m, flame, now),

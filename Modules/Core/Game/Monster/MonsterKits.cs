@@ -35,7 +35,8 @@ public static class MonsterKits
     }
 
     // These native actions read final speed or area stats derived from the actor's modifiers.
-    internal static bool UsesActorModifiers(int effect) => MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect);
+    internal static bool UsesActorModifiers(int effect) =>
+        MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect) || Game.IsMonsterBladefall(effect);
 
     /// <summary>Pre-resolved on-death skill specification (Porcupine Goliath spine nova, death explosions, chilled/caustic ground, on-death curses).</summary>
     public sealed record DeathSkillSpec(
@@ -829,6 +830,19 @@ public static class MonsterKits
                 }
                 continue;
             }
+            if (MonsterCandidateCues.IsHarvestHellionDeathGround(variety, effect))
+            {
+                // Hellion.ot names GroundFireOnDeathEffect. Only the ground deals damage.
+                var fire = GolemData.Skill(catalog, effect, level).Stats;
+                var pool = BossKits.SkillGround(null, new("Fire", Stat.GroundFireArtVariation, ActionClasses.GroundAt.Landing),
+                    ActionClasses.GroundAt.Landing, fire.GetValueOrDefault, [], radius: null, spell: true);
+                if (pool is not null && pool.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute) > 0)
+                {
+                    var payload = new MonsterAttack(SkillCatalog.FirstSkillId, 0, 0, DamagePacket.Empty) { Ground = pool };
+                    (list ??= []).Add(new DeathSkillSpec(effect, payload, null, pool.Radius, pool, null, false));
+                }
+                continue;
+            }
             if (effect == IcebearerDeathTrigger)
             {
                 // basiczombie.ao's death cloudspawn calls GeometryTrigger 285, then CGEExpeditionZombie.
@@ -1087,11 +1101,12 @@ public static class MonsterKits
             if (spec.AreaRadius > 0 && (!attack.Damage.IsZero || spec.Ground is not null))
             {
                 double scaledRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
-                if (spec.Effect == CollectorDeathTrigger && spec.Ground is { } pool)
+                if ((spec.Effect == CollectorDeathTrigger || MonsterCandidateCues.IsHarvestHellionDeathGround(variety, spec.Effect))
+                    && spec.Ground is { } pool)
                 {
                     // One shared patch per corpse, including replay for players returning to the area.
-                    if (GroundKindOf(pool.Type, pool.ArtVariation) is { } blood)
-                        await PlaceHostileGroundBatch(player, [(blood, MonsterDamageSuppressed(m, AreaTime(player))
+                    if (GroundKindOf(pool.Type, pool.ArtVariation) is { } kind)
+                        await PlaceHostileGroundBatch(player, [(kind, MonsterDamageSuppressed(m, AreaTime(player))
                             ? EmptyStats : pool.Stats, at, scaledRadius)], pool.Seconds);
                     continue;
                 }

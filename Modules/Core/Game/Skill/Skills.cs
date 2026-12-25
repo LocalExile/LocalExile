@@ -410,6 +410,11 @@ public static partial class Game
         return FinalPlayerStats(player).ToDictionary(v => v.Item1, v => v.Item2);
     }
 
+    /// <summary>Whether two published inactive sets (<see cref="InactiveItems"/>) hold the same items.
+    /// <see cref="CharacterStatSources"/> replaces the set even on a cache hit, so its identity alone says nothing.</summary>
+    static bool SameInactiveItems(IReadOnlySet<uint>? known, IReadOnlySet<uint>? current) =>
+        ReferenceEquals(known, current) || known is not null && current is not null && known.SetEquals(current);
+
     readonly record struct GemEligibility(int Passives, HashSet<ushort> Clusters, int Tattoos, int Level,
         string Stance, int StanceRevision, int Auras)
     {
@@ -467,11 +472,9 @@ public static partial class Game
         {
             var character = Player.Character;
             var current = GemEligibility.Of(Player);
-            // CharacterStatSources replaces the inactive set even on a cache hit.
             if (ReferenceEquals(GemsItems, items) && GemsItemChanges == items.Changes && GemsContent == items.GemContent
                 && GemsHooks == GameHooks.SkillHooksRevision
-                && (ReferenceEquals(GemsInactive, inactive)
-                    || GemsInactive is not null && inactive is not null && GemsInactive.SetEquals(inactive))
+                && SameInactiveItems(GemsInactive, inactive)
                 && eligibility == current && GemsAscendancyCount == character.MainAscendancy.Allocated.Count
                 && GemsDescendancyCount == character.DescendancyNodes.Count) return;
             if (GemsItems is not null)
@@ -999,6 +1002,85 @@ public static partial class Game
         public readonly SupportedGem? Supported = supported;
     }
 
+    static TotemDefences PreviewTotemDefences(Player player, double now) => HasAnyDefensiveSharedAura(player)
+        ? TotemDefensiveAuras(player, player.Walk.Position(now), now) : default;
+
+    // Poll both inputs in one peer scan. Shield is capped at int.MaxValue (31 bits), leaving
+    // 33 bits for the difference of two signed resistance values, including negative margins.
+    static long TotemPreviewKey(TotemDefences defences) =>
+        (TotemFireMargin(defences) << 31) | defences.MaxEnergyShield;
+
+    // These burns only need the damage restrictions from TotemCasterStats. Enumerating the
+    // character here would make every stat a dependency of the gem, even on a cache hit.
+    static SkillStatMap FireDotProxy(IReadOnlyDictionary<uint, int> owner)
+    {
+        var proxy = owner is TrackedStatMap tracked ? tracked.Overlay() : new SkillStatMap(owner);
+        proxy[Stat.KeystoneAncestralBond] = 0;
+        proxy[Stat.DealNoDamageYourself] = 0;
+        return proxy;
+    }
+
+    // The skill popup reads the per-minute burn separately from the hit. Scorching Ray shows one stage.
+    static void AddFireDotDisplay(Player player, ushort id, SupportedGem gem, string? effect,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> own, SkillStatMap stats)
+    {
+        if (!IsScorchingRay(effect) && !IsRighteousFireEffect(effect) && effect is not ("FireTrap" or "FireTrapAltX")) return;
+        bool totem = own.GetValueOrDefault(Stat.IsTotem) != 0;
+        double now = AreaTime(player);
+        uint key = Stat.IntermediaryFireSkillDotAreaDamageToDealPerMinute;
+        double dps;
+        if (IsScorchingRay(effect))
+        {
+            key = Stat.IntermediaryFireSkillDotDamageToDealPerMinute;
+            if (totem)
+            {
+                var proxy = FireDotProxy(caster);
+                var merged = new SkillStatMap(proxy);
+                MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
+                dps = TotemScorchingRayDps(player, own, proxy, merged, 1, 1, now);
+            }
+            else
+                dps = ScorchingRayDps(caster, own, stats, duration: 1, elapsed: 0, pact: 1)
+                    * ScorchingRaySupportFactor(player, now, caster, own, stats);
+        }
+        else if (totem && IsRighteousFireEffect(effect))
+        {
+            if (!IsRighteousFireTotem(effect) || TotemVariety(player, id, gem.Effect, own) is not { } variety) return;
+            // Before placement, evaluate defensive auras at the caster's position.
+            var at = player.Walk.Position(now);
+            var defences = PreviewTotemDefences(player, now);
+            var supported = SupportedStats(player, id);
+            var placement = TotemPlacementStats(player, gem.Effect, gem.Level, variety, at, own, supported, defences);
+            if (supported.GetValueOrDefault(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+                SkillDynamic.Record(SkillDynamicKey.TotemShieldAndFire, TotemPreviewKey(defences));
+            else
+                SkillDynamic.Record(SkillDynamicKey.TotemShield, defences.MaxEnergyShield);
+            var proxy = FireDotProxy(caster);
+            proxy[Stat.DamagePlusPct] = RighteousFireTotemIncrease(proxy);
+            dps = RighteousFireTotemDamage(proxy, own, placement.Life, defences.MaxEnergyShield, 1).DamagePerSecond;
+        }
+        else if (IsRighteousFireEffect(effect))
+        {
+            var rates = RighteousFireDamageRates(stats, effect == "RighteousFireAltX");
+            double basis = ((double)stats.GetValueOrDefault(Stat.MaximumLife) * rates.Life
+                + (double)stats.GetValueOrDefault(Stat.MaximumEnergyShield) * rates.Shield
+                + (double)stats.GetValueOrDefault(Stat.MaximumMana) * rates.Mana) / 6000d;
+            double scaled = RighteousFireEnemyDps(player, basis, caster, own) * FireDotSupportFactor(player, now, own);
+            dps = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, scaled, 1)).DamagePerSecond;
+        }
+        else
+        {
+            if (!HasPlacedBurn(own)) return;
+            var proxy = FireDotProxy(caster);
+            double skitterMore = Math.Max(0, 1 + proxy.GetValueOrDefault(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);
+            bool mine = PlacedKind(gem).Mine;
+            double more = HazardBeltMore(player, mine, own, proxy, now, preview: true);
+            dps = PlacedBurnDamage(player, own, proxy, proxy, mine, fireTrap: true,
+                skitterMore, more, now).DamagePerSecond;
+        }
+        if (dps > 0) stats[key] = (int)Math.Min(int.MaxValue, Math.Round(dps * 60));
+    }
+
     static GrantedSkill? BuildGemSkill(Player player, GemSkillInfo gemInfo,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> basePlayerStats,
         IReadOnlyDictionary<uint, int> characterInputs, PanelSourceSnapshot panelSources, bool freeManaFromRecovery,
@@ -1020,6 +1102,7 @@ public static partial class Game
         var stats = new SkillStatMap(basePlayerStats, tracker);
         MergeSkillStatsInto(stats.GetValueOrDefault, stats.Set, own, skills.IsChannelled(effect), SkillCostMore(player, own), costScope,
             LightningCostShock(player, costScope, playerStats, own));
+        AddFireDotDisplay(player, id, supported, skills.EffectId(effect), characterInputs, own, stats);
         // A shield attack swings the shield in the off hand, which OffStats leaves out (not a weapon): the client then
         // read off_hand_total_base_weapon_attack_duration_ms 0, and Shield Charge's end-of-charge attack never finished
         // (Frida 2026-11-01, 11-skills.md "Shield Charge"). Its base time is the gem's own AttackTime.
@@ -1157,14 +1240,29 @@ public static partial class Game
         int rawArt = stats.GetValueOrDefault(artKey);
         int? wornArt = null;
         bool appliedSkillCosmetic = false;
-        foreach (var (key, worn) in skillCosmetics)
-            if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
-                foreach (var (k, v) in fx.Stats)
+        if (skillCosmetics.Count > 0)
+        {
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == gem && Mtx.Resolve(worn) is { } record
+                    && SavedSkillEffect(player, gem, key, record.MtxTypeHash) is { } fx)
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        stats[k] = v;
+                        if (k == artKey) wornArt = v;
+                        appliedSkillCosmetic = true;
+                    }
+            if (stats.GetValueOrDefault(Stat.IsTotem) != 0 && stats.GetValueOrDefault(Stat.TotemArtVariation) == 0)
+            {
+                var (supportTotemArt, supportSkillArt) = LinkedTotemCosmeticStats(player, supported, skillCosmetics);
+                if (supportTotemArt != 0)
                 {
-                    stats[k] = v;
-                    if (k == artKey) wornArt = v;
+                    stats[Stat.TotemArtVariation] = supportTotemArt;
+                    if (supportSkillArt != 0 && stats.GetValueOrDefault(Stat.SkillEffectArtVariationFromTotem) == 0)
+                        stats[Stat.SkillEffectArtVariationFromTotem] = supportSkillArt;
                     appliedSkillCosmetic = true;
                 }
+            }
+        }
         // The derived stats the client reads in place of them (a hit effect, a surge, an ailment's art).
         foreach (var (k, v) in SkillCosmeticDerivedStats(player, stats)) stats[k] = v;
         // A Crucible weapon's "Flicker Strike and Vigilant Strike's Cooldown can be bypassed by Power Charges": the client
@@ -1215,8 +1313,7 @@ public static partial class Game
         // Network stats run no calculators. The native melee action (0x141b71600) and the bow base (0x141b6eb70)
         // read this final count.
         if (SkillsFor(player).IsAttack(effect) && Stat.AttackRepeatCount is var attackRepeatKey)
-            stats[attackRepeatKey] = id == SkillCatalog.FirstSkillId && OrdinaryRangedAttack.ProjectileId(WeaponProfileFor(player, activeSet: true)) is not null
-                ? SelfAttackRepeats(characterInputs) : AttackRepeatCount(skills, supported, characterInputs);
+            stats[attackRepeatKey] = AttackRepeatCount(skills, supported, characterInputs);
         if (IsBladeFlurry(player, effect))
             stats[Stat.VirtualMaxChargedAttackStages] = BladeFlurryMaxStages(own, characterInputs);
         // Cyclone's client effect reads the final radius, not the increased-area input. Match AreaSkillHit.
@@ -1357,14 +1454,25 @@ public static partial class Game
             if (attack)
                 damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
                     accuracy.Chance(Monsters.BaseEvasion(player.Pools.Level) ?? 0, false, false));
+            else if (IsSecondaryCriticalSkill(skills, effect, finalPlan))
+            {
+                bool stable = CriticalStrikePolicy.IsUnexciting(characterInputs, own);
+                damageFactor = CriticalStrikePolicy.DamageFactor(characterInputs, criticalChance, criticalMultiplier, luck,
+                    bifurcate: false, stable: stable);
+                stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] =
+                    CriticalStrikePolicy.EffectiveChance(criticalChance, luck, bifurcate: false, stable);
+                stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeDoubleCritical] = 0;
+            }
             else
             {
                 int finalChance = criticalChance;
-                if (repeats > 0 && CriticalStrikePolicy.FinalRepeatIncrease(characterInputs, own) is long extra and not 0
+                // Blade Vortex's repeats only add blades: its hits get no final repeat bonus, so the panel shows none.
+                int bonusRepeats = own.GetValueOrDefault(Stat.SkillCannotGainRepeatBonuses) != 0 ? 0 : repeats;
+                if (bonusRepeats > 0 && CriticalStrikePolicy.FinalRepeatIncrease(characterInputs, own) is long extra and not 0
                     && !CriticalProhibitedBy(characterInputs, attack: false, own))
                     finalChance = SupportedCriticalChanceFor(player, id, release: false, extraIncrease: extra);
                 var projection = CriticalStrikePolicy.SpellPanel(characterInputs, own, criticalChance, criticalMultiplier,
-                    luck, BifurcatesSpellCritical(characterInputs, own), repeats, finalChance);
+                    luck, BifurcatesSpellCritical(characterInputs, own), bonusRepeats, finalChance);
                 damageFactor = projection.Factor;
                 criticalChance = projection.Chance;
                 stats[Stat.SpellEffectiveTotalChancePermyriadForHitToBeCritical] = projection.Effective;

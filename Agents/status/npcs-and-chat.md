@@ -142,7 +142,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their original cells/items remain reserved in the durable save;
   take-back/cancel restores the view, disconnect/crash preserves items, and acceptance exchanges items/payment in one
   save.
-  Recipe quotes cover rare sets, gem transforms, Books of Reform (20 Regrets + amulet), salvage, upgrades and gear.
+  Recipe quotes cover rare sets, gem transforms, Combat Focus, Books of Reform (20 Regrets + amulet), salvage, upgrades
+  and gear.
   Maps: three of one tier (any rarity) give a normal one a tier up; five corrupted of one base give an uncorrupted one.
   Acceptance pays the cached outputs atomically, refuses a full inventory and preserves ingredients on save failure.
   Exact affix prices and special league/unique recipes remain partial; real-client recipe verification is pending.
@@ -152,13 +153,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   The five-matching-bases recipe refuses corrupted inputs (not checked live).
   60 Breach rings give an unidentified Grasping Mail with 1-3 Breachlord modifiers (not checked live).
   Live visibility verification pending; see protocol/17-npcs.md.
-- Captured gem grouping is restored; uncaptured classes/vendors use documented ordering.
+- Captured gem grouping is restored; uncaptured gems follow it in the same tab (not checked live).
 - Campaign lore interactables (`Metadata/NPC/Info/*` from rooms and tiles, including Letters of Exile, Weathered
   Carvings, Sailor's Skin, Damp Diary, Shavronne's Journal and Arteri's Letter) spawn with `.ot`-matched components,
   read/close via `0x84`/`0x85` and fire `CharacterAudioEvents` lore reactions (not checked live).
   Docs: [17](../docs/protocol/17-npcs.md).
 - Nessa's development catalogue (awakened/exceptional gems, generic/originator/unique maps) is the mod
   `nessadevelopmenttabs` in LocalExile-Mods: after her progression tabs or replacing them; no league lists it.
+  Both map tabs offer identified rare Nightmare Maps at item level 84 so Chaos Orbs can reroll them.
   Standard uses progression stock; full unique modifiers, unique-area routing and the updated development display remain partial.
   See [17](../docs/protocol/17-npcs.md#vendor-evidence-and-local-policy).
 - **Player bots** are the mod `playerbots` in LocalExile-Mods (its README has what they do and what is open). Core

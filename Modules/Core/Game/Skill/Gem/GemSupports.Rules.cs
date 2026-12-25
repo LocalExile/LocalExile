@@ -329,7 +329,7 @@ public static partial class Game
     static SkillSourceSnapshot SkillSourcesFor(Player player, GemRequirementSnapshot? requirements, SkillBuildScope? build)
     {
         string name = CharacterName(player);
-        // The inventory returns the same snapshot until its next mutation, so its identity is the reuse key.
+        // The inventory returns the same snapshot until a worn item changes, so its identity is the reuse key.
         var equipment = requirements?.Equipment ?? ItemsOf(player).EquipmentSnapshot();
         var previous = build?.SkillSources is { } kept && ReferenceEquals(kept.Equipment, equipment) ? kept : null;
         var granted = GrantedSkillsOf(player);
@@ -833,10 +833,23 @@ public static partial class Game
         return stats;
     }
 
+    // The player's current final stats with a kept skill's own laid over, for an effect that outlives its gem's socket.
+    static Dictionary<uint, int> SupportedStatsWith(Player player, SupportedGem source)
+    {
+        var stats = CurrentActiveSkills(player) is { } current
+            ? new Dictionary<uint, int>(FinalPlayerStatMap(player, current))
+            : FinalPlayerStats(player).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+        FillSupportedStats(player, source, stats, (key, value) => stats[key] = value, stats.GetValueOrDefault);
+        return stats;
+    }
+
     static void FillSupportedStats(Player player, ushort skillId, IReadOnlyDictionary<uint, int> stats,
+        Action<uint, int> set, Func<uint, int> get) =>
+        FillSupportedStats(player, SupportedSkill(player, skillId), stats, set, get);
+
+    static void FillSupportedStats(Player player, SupportedGem skill, IReadOnlyDictionary<uint, int> stats,
         Action<uint, int> set, Func<uint, int> get)
     {
-        var skill = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var scope = SkillCostScopeFor(skills, skill);
         var costStats = WithResourcePoolCosts(player, skill, WithBlessingCost(player, skill), ManaCostPool(player, skill),
@@ -1085,7 +1098,9 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0
+            && playerStats.GetValueOrDefault(Stat.SkillRepeatCount) <= 0
+            && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
@@ -1099,31 +1114,43 @@ public static partial class Game
         stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
             ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
 
+    static int DefaultRangedAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0
+            || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
+            ? 0
+            : (int)Math.Clamp((long)Math.Max(0, stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount))
+                + Math.Max(0, stats.GetValueOrDefault(Stat.SkillRepeatCount)), 0, 4);
+
     static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {
-        int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
+        long Combined(uint key) => (long)gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
+        int genericRepeats = !skills.IsVaal(gem.Effect) && !skills.IsInstant(gem.Effect)
+            ? Math.Max(0, playerStats.GetValueOrDefault(Stat.SkillRepeatCount)) : 0;
         bool melee = skills.IsMelee(gem.Effect);
         int self = SelfAttackRepeats(playerStats);
-        if (!melee && repeats == 0 && self == 0) return 0;
+        if (!melee && repeats == 0 && genericRepeats == 0 && self == 0) return 0;
         if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
-        if (skills.IsTravel(gem.Effect)) repeats = 0;
+        if (gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0 || PlacedKind(gem) is not { Trap: false, Mine: false })
+            return 0;
+        if (skills.IsTravel(gem.Effect)) { repeats = 0; genericRepeats = 0; }
         string? effect = skills.EffectId(gem.Effect);
         if (melee)
         {
             if (effect is "VaalSweep" or VaalReaveEffect)
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
-            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
+            return (int)Math.Clamp((long)gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats
+                + genericRepeats, 0, 4);
         }
-        if (!skills.IsVaal(gem.Effect)) repeats += self;
-        if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
-            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
-            || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
+        long total = repeats;
+        if (!skills.IsVaal(gem.Effect)) total += (long)self + genericRepeats;
+        if (total == 0 || !UsesProjectileRuntime(gem.Effect)
+            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect) return 0;
         // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
         // these keep one release until a repeat's spending is checked live.
         if (IsConcoction(effect) || gem.Stats.GetValueOrDefault(global::Stat.SteelAmmoConsumedPerUse) > 0) return 0;
-        return Math.Clamp(repeats, 0, 4);
+        return (int)Math.Clamp(total, 0, 4);
     }
 
     // A ranged repeat has no Multistrike stage bonus; only Fatal Flourish's final-repeat more.
@@ -1425,12 +1452,13 @@ public static partial class Game
         SupportedAttackTiming(player, skillId, null, clampToTick: true, proxy: false).Increased;
 
     static (double Seconds, int Increased, double More) SupportedAttackTiming(Player player, ushort skillId, SkillCatalog.Unarmed? offHand,
-        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true)
+        bool clampToTick, bool proxy, int? doubleStrikeStages = null, bool startingPair = false, bool selfUsed = true, bool includeActionSpeed = true,
+        SupportedGem? source = null)
     {
         double actionSpeed = !proxy && includeActionSpeed ? PlayerActionFactor(player) : 1;
         IReadOnlyDictionary<uint, int> stats;
         Action<uint, int> set;
-        if (BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
+        if (source is null && BuildScopeOf(player) is { Building: true, CurrentTracker: { } tracker })
         {
             var tracked = SupportedStatsMap(player, skillId, tracker);
             stats = tracked;
@@ -1438,12 +1466,12 @@ public static partial class Game
         }
         else
         {
-            var copy = new Dictionary<uint, int>(SupportedStats(player, skillId));
+            var copy = source is null ? new Dictionary<uint, int>(SupportedStats(player, skillId)) : SupportedStatsWith(player, source);
             stats = copy;
             set = (key, value) => copy[key] = value;
         }
         int Get(uint k) => stats.GetValueOrDefault(k);
-        var gem = SupportedSkill(player, skillId);
+        var gem = source ?? SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var profile = WeaponProfileFor(player);
         bool unarmedMelee = offHand is null && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
@@ -1537,6 +1565,7 @@ public static partial class Game
         }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
+            * Math.Max(.01, 1 + Get(Stat.EchoingShrineAttackSpeedPlusPctFinal) / 100d)
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".
@@ -1651,6 +1680,7 @@ public static partial class Game
         var tree = PassivesFor(player);
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is not { } layout
                 || !(tree.JewelNodeForSlot(jewel.X) is { } socket && player.Character.Passives.Contains(socket)
                     || ClusterSlotOpen(player, jewel.X))
@@ -2422,24 +2452,14 @@ public static partial class Game
         SupportedCriticalChanceFor(player, SupportedSkill(player, skillId), release, extraIncrease, weaponCritical,
             extraBaseCrit, null, projectileContact);
 
-    static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
-        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
-        Action<Func<long, int>>? captureAttackChance = null)
+    static long SkillTypeCriticalIncrease(Player player, SupportedGem gem, Func<uint, int> Player, Func<uint, int> Own)
     {
-        var hitPlan = SkillHitPlan.ForSkill(SkillsFor(player), gem.Effect, gem.Level, gem.Quality);
-        // Scavenging rolls a secondary hit from corpse life instead of a fixed damage range.
-        if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
-            && SkillsFor(player).EffectId(gem.Effect) != "DetonateDeadAltX") return 0;
+        long extraIncrease = 0;
         // Inspiration: "Supported Skills have (6-11)% increased Critical Strike Chance per Inspiration Charge".
         int inspirationCharges = SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, player.SupportGems.InspirationCharges);
         if (inspirationCharges > 0
             && Stat.CriticalStrikeChancePlusPctPerRighteousCharge is var chargeCrit)
             extraIncrease += (long)gem.Stats.GetValueOrDefault(chargeCrit) * inspirationCharges;
-        var playerStats = caster ?? FinalStatView(player, BuildScopeOf(player)?.CurrentTracker);
-        int Own(uint name) => release && IsCriticalProhibition(name) ? 0
-            : gem.Stats.GetValueOrDefault(name);
-        int Player(uint name) => release && IsCriticalProhibition(name) ? 0
-            : playerStats.GetValueOrDefault(name);
         var skills = SkillsFor(player);
         var placed = PlacedKind(gem);
         if (skills.IsVaal(gem.Effect))
@@ -2469,12 +2489,42 @@ public static partial class Game
             extraIncrease += (long)Player(Stat.ChaosCriticalStrikeChancePlusPct) + Own(Stat.ChaosCriticalStrikeChancePlusPct);
         if (fire || cold || lightning)
             extraIncrease += (long)Player(Stat.ElementalCriticalStrikeChancePlusPct) + Own(Stat.ElementalCriticalStrikeChancePlusPct);
+        return extraIncrease;
+    }
+
+    static readonly RuleTable<SkillCatalog, System.Collections.Concurrent.ConcurrentDictionary<int, bool>> SecondaryCriticalEffects = new();
+
+    static bool IsSecondaryCriticalSkill(SkillCatalog skills, int effect, SkillHitPlan hitPlan) =>
+        hitPlan.Kind == SkillHitKind.Secondary || skills.EffectId(effect) == "DetonateDeadAltX";
+
+    static bool IsSecondaryCriticalEffect(SkillCatalog skills, int effect) =>
+        SecondaryCriticalEffects.GetValue(skills, static _ => new()).GetOrAdd(effect,
+            static (row, catalog) => catalog.EffectId(row) == "DetonateDeadAltX"
+                || SkillHitPlan.ForSkill(catalog, row, 1).Kind == SkillHitKind.Secondary,
+            skills);
+
+    static int SupportedCriticalChanceFor(Player player, SupportedGem gem, bool release, long extraIncrease,
+        int? weaponCritical, int extraBaseCrit, IReadOnlyDictionary<uint, int>? caster, bool projectileContact = false,
+        Action<Func<long, int>>? captureAttackChance = null)
+    {
+        var skills = SkillsFor(player);
+        var hitPlan = SkillHitPlan.ForSkill(skills, gem.Effect, gem.Level, gem.Quality);
+        bool secondary = IsSecondaryCriticalSkill(skills, gem.Effect, hitPlan);
+        // Scavenging rolls a secondary hit from corpse life instead of a fixed damage range.
+        if (!hitPlan.CanHit && gem.Stats.GetValueOrDefault(Stat.InfernalBoltBaseFireDamagePctMaximumLife) <= 0
+            && !secondary) return 0;
+        var playerStats = caster ?? FinalStatView(player, BuildScopeOf(player)?.CurrentTracker);
+        int Own(uint name) => release && IsCriticalProhibition(name) ? 0
+            : gem.Stats.GetValueOrDefault(name);
+        int Player(uint name) => release && IsCriticalProhibition(name) ? 0
+            : playerStats.GetValueOrDefault(name);
+        Int128 totalExtra = (Int128)extraIncrease + SkillTypeCriticalIncrease(player, gem, Player, Own);
         bool isAttack = skills.IsAttack(gem.Effect);
         if (!release && CriticalProhibitedBy(playerStats, isAttack, gem.Stats)) return 0;
         if (isAttack)
         {
             if (Own(Stat.CriticalStrikeChancePlusPctPerEnduranceCharge) is int perEndurance and not 0)
-                extraIncrease += (long)perEndurance * Player(Stat.CurrentEnduranceCharges);
+                totalExtra += (Int128)perEndurance * Player(Stat.CurrentEnduranceCharges);
             if (weaponCritical is null && !skills.RequiresShield(gem.Effect) && Player(Stat.DisplayCriticalLinkOverridesMainHandCriticalStrikeChance) != 0)
                 return DisplayedCriticalChance(player, Player(Stat.OverrideMainHandCriticalStrikeChancePctFromCriticalLink), Player);
             var weapon = WeaponProfileFor(player, activeSet: true);
@@ -2508,12 +2558,12 @@ public static partial class Game
                 weaponCritical is null ? WeaponFor(player) : HandWeapon(player, AttackHand.Off));
             long familyIncrease = selected == weapon ? 0 : AttackBaseCriticalStrike.IncreasedSum(selected, key => Player(key))
                 - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Player(key));
-            long increased = attackIncrease + extraIncrease + familyIncrease
+            Int128 increased = (Int128)attackIncrease + totalExtra + familyIncrease
                 + AttackBaseCriticalStrike.IncreasedSum(selected, name => Own(name))
                 + (weaponCritical is null && !skills.RequiresShield(gem.Effect)
                     ? JewelRound5AttackCriticalChanceBonusPct(playerStats, AttackHand.Main) : 0);
             if (skills.IsProjectile(gem.Effect))
-                increased += (long)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
+                increased += (Int128)Player(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct)
                     + Own(Stat.ProjectileAttackSkillCriticalStrikeChancePlusPct);
             int meleeMore = SecondSightCriticalMore(player, playerStats, !projectileContact && skills.IsMelee(gem.Effect));
             int siphonPerCharge = Own(Stat.CriticalStrikeChancePlusPctFinalPerPowerChargeFromPowerSiphon);
@@ -2523,28 +2573,37 @@ public static partial class Game
             {
                 captureAttackChance(additional =>
                 {
-                    int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, increased + additional, Player, Own, meleeMore);
+                    int captured = AttackBaseCriticalStrike.ChanceOfBase(basis, ClampLong(increased + additional), Player, Own, meleeMore);
                     return siphonPerCharge == 0 ? captured : (int)Math.Clamp(captured * siphonFactor, 0, 10_000);
                 });
             }
-            int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Player, Own, meleeMore);
+            int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, ClampLong(increased), Player, Own, meleeMore);
             // Power Siphon's "10% more Critical Strike Chance per Power Charge".
             if (siphonPerCharge != 0)
                 chance = (int)Math.Clamp(chance * siphonFactor, 0, 10_000);
             return DisplayedCriticalChance(player, chance, Player);
         }
+        if (secondary)
+        {
+            bool herald = skills.EffectId(gem.Effect) is { } effectId && IsHeraldAura(effectId);
+            int? baseCrit = skills.SpellCritChance(gem.Effect, gem.Level);
+            var weapons = WeaponProfileFor(player, activeSet: true);
+            int chance = SecondaryCriticalChance(baseCrit, weapons, Player, Own, herald: herald,
+                extraIncrease: totalExtra, extraBaseCrit: extraBaseCrit);
+            return DisplayedCriticalChance(player, chance, Player);
+        }
         if (SkillsFor(player).IsBrand(gem.Effect) || Own(Stat.SkillGetsBrandDamageCritModifiers) != 0)
-            extraIncrease += Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
+            totalExtra += (Int128)Player(Stat.SigilCriticalStrikeChancePlusPct) + Own(Stat.SigilCriticalStrikeChancePlusPct);
         if (Player(Stat.SpellCriticalStrikeChancePlusPctPerRaisedSpectre) is int perSpectre and not 0)
         {
             int livingSpectres = LivingSummons(player, "Spectre", AreaTime(player));
             if (SkillDynamic.Tracker is not null)
                 SkillDynamic.RecordInt(SkillDynamicKey.LivingSpectres, livingSpectres);
-            extraIncrease += (long)perSpectre * livingSpectres;
+            totalExtra += (Int128)perSpectre * livingSpectres;
         }
         int? spellBase = SpellBaseCritical(player, skills.SpellCritChance(gem.Effect, gem.Level), Player, Own);
         return DisplayedCriticalChance(player, SpellCriticalStrike.Chance(spellBase,
-            Player, Own, player.Pools.SpellCriticalStrikeChancePct + extraIncrease), Player);
+            Player, Own, ClampLong((Int128)player.Pools.SpellCriticalStrikeChancePct + totalExtra), extraBaseCrit), Player);
     }
 
     // "<Curse> has no Reservation if Cast as an Aura" (Impresence's despair_no_reservation, the other hex uniques and
@@ -2661,7 +2720,7 @@ public static partial class Game
         SupportedCriticalMultiplier(player, SupportedSkill(player, skillId), hitWeapon, CharacterPlayerStats(player), hand);
 
     static int SupportedCriticalMultiplier(Player player, SupportedGem gem, SkillCatalog.Unarmed? hitWeapon,
-        IReadOnlyDictionary<uint, int> playerStats, AttackHand? hand = null)
+        IReadOnlyDictionary<uint, int> playerStats, AttackHand? hand = null, WeaponProfile? weapons = null, bool forceSecondary = false)
     {
         long extra = (long)gem.Stats.GetValueOrDefault(Stat.BaseCriticalStrikeMultiplierPlus) + NightbladeCriticalMultiplier(player, gem.Stats);
         long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + gem.Stats.GetValueOrDefault(key);
@@ -2692,9 +2751,10 @@ public static partial class Game
         if (GolemStat(gem.Stats, Stat.TrapCriticalStrikeMultiplierPlusPerPowerCharge) is int trapPerPower and not 0
             && PlacedKind(gem) is (true, false))
             extra += trapPerPower * GolemStat(playerStats, Stat.CurrentPowerCharges);
-        if (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0)
-            extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
         bool attack = skills.IsAttack(gem.Effect);
+        bool secondary = forceSecondary || (!attack && IsSecondaryCriticalEffect(skills, gem.Effect));
+        if (!secondary && (SkillsFor(player).IsBrand(gem.Effect) || GolemStat(gem.Stats, Stat.SkillGetsBrandDamageCritModifiers) != 0))
+            extra += GolemStat(playerStats, Stat.SigilCriticalStrikeMultiplierPlus) + GolemStat(gem.Stats, Stat.SigilCriticalStrikeMultiplierPlus);
         if (attack && skills.IsProjectile(gem.Effect)) extra += Sum(Stat.ProjectileAttackSkillCriticalStrikeMultiplierPlus);
         if (attack && skills.RequiresShield(gem.Effect)
             && Sum(Stat.OffHandCriticalStrikeMultiplierPlusPer10EsOnShield) is long per10Shield and not 0
@@ -2703,7 +2763,7 @@ public static partial class Game
         if (attack && Sum(Stat.CriticalStrikeMultiplierPlusPctWithClawsDaggers) != 0)
             extra += ClawDaggerCriticalBonus(hitWeapon ?? WeaponFor(player), playerStats, gem.Stats);
         var activeHand = hand ?? (hitWeapon?.OffHand == true ? AttackHand.Off : AttackHand.Main);
-        var equipped = WeaponProfileFor(player, activeSet: true);
+        var equipped = weapons ?? WeaponProfileFor(player, activeSet: true);
         if (attack && equipped.DualWield && !skills.RequiresShield(gem.Effect))
         {
             var selected = AttackWeaponProfile(equipped, hitWeapon ?? HandWeapon(player, activeHand));
@@ -2712,7 +2772,9 @@ public static partial class Game
         }
         extra += JewelRound5SkillCriticalMultiplierBonus(skills, gem.Effect, equipped, activeHand,
             k => ActorScale.Saturate(Sum(k)));
-        return CriticalHitMultiplier((long)(attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
-            : player.Pools.SpellCriticalStrikeMultiplier) + extra, playerStats, gem.Stats);
+        long baseMultiplier = attack ? AttackCriticalMultiplier(player, playerStats, gem.Effect, gem.Stats)
+            : secondary ? DamageModel.BaseCriticalStrikeMultiplier + GlobalCriticalMultiplierBonus(equipped, playerStats.GetValueOrDefault)
+            : player.Pools.SpellCriticalStrikeMultiplier;
+        return CriticalHitMultiplier(baseMultiplier + extra, playerStats, gem.Stats);
     }
 }

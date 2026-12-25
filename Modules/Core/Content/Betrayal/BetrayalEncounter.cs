@@ -23,6 +23,10 @@ public sealed partial class BetrayalEncounter
     /// shows the start but not where the character stood when it came].</summary>
     public const int StartDistance = 55;
 
+    /// <summary>Field Jun is created asleep (spots can exceed the 171-cell wake zone) and woken once a viewer is within
+    /// this range.</summary>
+    const int FieldJunWakeDistance = 140;
+
     /// <summary>The member does not die: a hit that would kill it stops at this much of its life and it kneels instead.</summary>
     public const int KneelLifePercent = 1;
 
@@ -108,6 +112,20 @@ public sealed partial class BetrayalEncounter
     }
 
     readonly ConditionalWeakTable<InstanceState, List<Live>> lives = new();
+    readonly ConditionalWeakTable<InstanceState, ConditionalWeakTable<Player, Dictionary<uint, int>>>
+        wokenJunAttempts = new();
+    const int MaxFieldJunWakeAttempts = 3;
+
+    internal static bool IsDisconnected(Player player) =>
+        player.Closed
+        || player.LeavingArea
+        || player.Connection.WorldOutput.Closed
+        || player.Connection.Ended.Task.IsCompleted;
+
+    internal static bool IsDisconnect(Exception ex, Player player) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (ex is OperationCanceledException or InvalidOperationException
+            && IsDisconnected(player));
 
     /// <summary>Drops the module's state (module unload); the instance's monsters stay as the area's own.</summary>
     public void Clear()
@@ -118,6 +136,7 @@ public sealed partial class BetrayalEncounter
             if (instance.ContentState.ContainsKey(GardenKey))
                 _ = ClearGardenRitual(instance);
         lives.Clear();
+        wokenJunAttempts.Clear();
     }
 
     Live[] AllOf(Player player)
@@ -179,12 +198,82 @@ public sealed partial class BetrayalEncounter
                 }
         }
         // Save the entire plan, but run only one division and its reinforcements at a time.
+        // Pin an active division so concurrent fights never overlap; otherwise pick whichever
+        // waiting division a living player is actually approaching or entering (e.g., Research lab).
         if (snapshot.Length > 1 && snapshot[0].Run.Plan is { Raid: null, MastermindStage: 0 })
         {
-            var next = snapshot.FirstOrDefault(l => l.Run.Current != BetrayalRun.Stage.Done) ?? snapshot[^1];
-            return snapshot.Where(l => l.Run.Plan.Job == next.Run.Plan.Job).ToArray();
+            Live? active = null;
+            Job firstWaitingJob = Job.Unassigned;
+            bool hasWaiting = false, multipleWaitingJobs = false;
+            for (int i = 0; i < snapshot.Length; i++)
+            {
+                var stage = snapshot[i].Run.Current;
+                if (stage is > BetrayalRun.Stage.Waiting and < BetrayalRun.Stage.Done)
+                {
+                    active = snapshot[i];
+                    break;
+                }
+                if (stage == BetrayalRun.Stage.Waiting)
+                {
+                    var job = snapshot[i].Run.Plan.Job;
+                    if (!hasWaiting) { hasWaiting = true; firstWaitingJob = job; }
+                    else if (job != firstWaitingJob) multipleWaitingJobs = true;
+                }
+            }
+            if (active is not null)
+                return FilterByJob(snapshot, active.Run.Plan.Job);
+            if (multipleWaitingJobs)
+            {
+                var viewers = Clients(player);
+                if (!viewers.Contains(player) && !player.Closed && !player.LeavingArea) viewers.Add(player);
+                double now = AreaTime(player);
+                for (int i = 0; i < snapshot.Length; i++)
+                {
+                    var l = snapshot[i];
+                    if (l.Run.Current != BetrayalRun.Stage.Waiting) continue;
+                    for (int v = 0; v < viewers.Count; v++)
+                        if (CanStart(viewers[v], l.Run.Plan, now))
+                            return FilterByJob(snapshot, l.Run.Plan.Job);
+                }
+            }
+            Live next = snapshot[^1];
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i].Run.Current != BetrayalRun.Stage.Done) { next = snapshot[i]; break; }
+            return FilterByJob(snapshot, next.Run.Plan.Job);
         }
         return snapshot;
+    }
+
+    static Live[] FilterByJob(Live[] snapshot, Job job)
+    {
+        int count = 0;
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].Run.Plan.Job == job) count++;
+        if (count == snapshot.Length) return snapshot;
+        var result = new Live[count];
+        int idx = 0;
+        for (int i = 0; i < snapshot.Length; i++)
+            if (snapshot[i].Run.Plan.Job == job) result[idx++] = snapshot[i];
+        return result;
+    }
+
+    Live[] AllScheduledOf(Player player)
+    {
+        if (player.Instance is not { } instance) return [];
+        if (!lives.TryGetValue(instance, out var list))
+        {
+            AllOf(player);
+            if (!lives.TryGetValue(instance, out list)) return [];
+        }
+        lock (list) return list.ToArray();
+    }
+
+    bool HasFort(Player player)
+    {
+        var scheduled = AllScheduledOf(player);
+        for (int i = 0; i < scheduled.Length; i++)
+            if (scheduled[i].Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }) return true;
+        return false;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
     // A direct MakeChoice create can already be visible while an interrupted
@@ -201,15 +290,18 @@ public sealed partial class BetrayalEncounter
 
     static byte? RulesetPayload(Live[] all)
     {
-        if (all.Any(l => l.Run.Failed)) return null;
-        byte? idle = null;
+        byte? active = null, idle = null;
         foreach (var live in all)
+        {
+            if (live.Run.Plan.Job != Job.Intervention) continue;
+            if (live.Run.Failed) return null;
             if (live.Run.RulesetPayload is { } payload)
             {
-                if (payload == 1) return 1;
-                idle = payload;
+                if (payload == 1) active = 1;
+                else idle = payload;
             }
-        return idle;
+        }
+        return active ?? idle;
     }
     static Player? Owner(Player player) => Clients(player).FirstOrDefault(p => string.Equals(CharacterName(p),
         MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player),
@@ -391,7 +483,7 @@ public sealed partial class BetrayalEncounter
 
     /// <summary>The ruleset registration for an entering client, once the encounter exists.</summary>
     public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        RulesetPayload(AllOf(player)) is not null && AssassinationRules is { } row
+        RulesetPayload(AllScheduledOf(player)) is not null && AssassinationRules is { } row
             ? [($"0x001f ruleset JobAssassinationRules (row {row})", InstanceProtocol.AddRuleset(row))] : [];
 
     /// <summary>A player entered (a party member, a re-entry through a portal or after a death): the ruleset's current data.
@@ -400,10 +492,11 @@ public sealed partial class BetrayalEncounter
     {
         await CancelInteractions(player);
         var all = AllOf(player);
+        var scheduled = AllScheduledOf(player);
         // SendPlayer runs before the first population. Register here on every entry,
         // immediately before that client's first data, including a guest arriving first.
         foreach (var (log, message) in EnterMessages(player)) await Send(player, message, log);
-        if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
+        if (RulesetPayload(scheduled) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
         // Unlike the JunMission flags, BetrayalOwner is absent from SessionQuestFlags.
         // Clear a previous instance's ownership even when this area has no encounter.
@@ -424,12 +517,13 @@ public sealed partial class BetrayalEncounter
             await Investigation.SyncEntry(player);
             return;
         }
-        if (all[0].Run.Plan.Job == Job.Fortification) BindFort(player);
+        BindFort(player);
         if (all.Any(l => l.Run.Plan.Member.Id == "Janus" && l.Run.Member != 0
             && l.Run.Current is BetrayalRun.Stage.Fight or BetrayalRun.Stage.Defeated))
             await Investigation.Mark(player, Investigation.SeenJanus);
         Investigation.RegisterJun(player);
         if (owner) CheckRaidClaim(player, all[0].Run);
+        SyncResearchExitPortal(player);
         if (player.Instance.ContentState.ContainsKey(FailedKey))
         {
             await FailureFlags(player, all[0].Run.Plan.Job, owner);
@@ -447,6 +541,12 @@ public sealed partial class BetrayalEncounter
                 await SyncTransportHud(player, (float)frac, (float)(1.0 / Math.Max(0.05, route.Seconds)), only: player);
         }
         foreach (var live in all) ShowDeparture(player, live.Run);
+        var enteredInstance = player.Instance;
+        player.Frames.AfterFirstFrame(player, () =>
+        {
+            if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, enteredInstance))
+                _ = AreaFrames.Start(() => WakeNearbyFieldJun(player));
+        });
         bool complete = MissionComplete(all);
         bool ready = all.All(Settled) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -460,8 +560,13 @@ public sealed partial class BetrayalEncounter
             await SetQuestFlags(player, group.Select(p => p.Key), group.Key);
         if (owner)
         {
-            if (ready) AdvanceBoard(player, all);
-            if (ready || complete) await Investigation.Progress(player, BetrayalBoard.Load(player));
+            bool changed = ready && AdvanceBoard(player, all);
+            if (ready || complete)
+            {
+                var board = BetrayalBoard.Load(player);
+                await Investigation.Progress(player, board);
+                if (changed) await Investigation.Show(player, board);
+            }
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
             if (complete) BetrayalReceipts.Settled(player);
         }
@@ -479,9 +584,7 @@ public sealed partial class BetrayalEncounter
                 : [ready ? "JunMission-SafehouseDefeated" : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
         }
-        bool campaign = MapRunOf(player) == null;
         if (complete) await Investigation.MarkField(player, plan.Job);
-        if (campaign) return;
         string suffix = plan.Job switch
         {
             Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
@@ -496,7 +599,17 @@ public sealed partial class BetrayalEncounter
         if (complete) flags.AddRange(["JunMission-Completed" + suffix, "JunMission-FinishedAllEncounters"]);
         flags.RemoveAll(f => ClientHasQuestFlag(player, f));
         if (flags.Count > 0) await SetQuestFlags(player, flags);
+        ushort junRow = JunWildNpcRow();
+        if (junRow != 0)
+        {
+            if (complete)
+                await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-FinishedAllEncounters", "BetrayalMissionComplete");
+            else
+                await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-Received", "BetrayalMissionReceived");
+        }
     }
+
+    static ushort JunWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Betrayal/BetrayalNinjaCop");
 
     // ---- the tick ------------------------------------------------------------------------------------------------
 
@@ -510,11 +623,97 @@ public sealed partial class BetrayalEncounter
     public bool IsActivePause(Player player) => AllOf(player).Any(l =>
         l.Run.Plan.Job == Job.Research && l.Run.Current == BetrayalRun.Stage.Fight);
 
+    async Task WakeNearbyFieldJun(Player player)
+    {
+        if (player.Instance is not { } instance || !lives.TryGetValue(instance, out var list)) return;
+        Live[] snapshot;
+        lock (list)
+        {
+            bool anyWakeable = false;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var r = list[i].Run;
+                if (r.Current == BetrayalRun.Stage.Waiting && r.Jun != 0 && r.Plan.Raid == null
+                    && r.Plan.MastermindStage == 0)
+                {
+                    anyWakeable = true;
+                    break;
+                }
+            }
+            if (!anyWakeable) return;
+            snapshot = list.ToArray();
+        }
+        var viewers = Clients(player);
+        if (viewers.Count == 0) return;
+        double now = AreaTime(player);
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var live = snapshot[i];
+            var run = live.Run;
+            uint expectedJun = run.Jun;
+            if (run.Current != BetrayalRun.Stage.Waiting || expectedJun == 0 || run.Plan.Raid != null
+                || run.Plan.MastermindStage != 0)
+                continue;
+            var junPos = run.Plan.Jun;
+            for (int v = 0; v < viewers.Count; v++)
+            {
+                var viewer = viewers[v];
+                if (viewer.Closed || viewer.LeavingArea || viewer.PlayerLife == 0
+                    || viewer.Frames.WaitingFirstFrame(viewer)
+                    || !ReferenceEquals(viewer.Instance, instance)
+                    || Distance(viewer.Walk.Position(now), junPos) > FieldJunWakeDistance)
+                    continue;
+                if (wokenJunAttempts.TryGetValue(instance, out var perViewer)
+                    && perViewer.TryGetValue(viewer, out var seen))
+                {
+                    lock (seen)
+                        if (seen.TryGetValue(expectedJun, out int prev)
+                            && prev >= MaxFieldJunWakeAttempts)
+                            continue;
+                }
+                if (!await live.Gate.WaitAsync(0)) continue;
+                try
+                {
+                    if (live.Run.Current != BetrayalRun.Stage.Waiting
+                        || live.Run.Jun != expectedJun
+                        || viewer.Closed
+                        || viewer.LeavingArea
+                        || viewer.Frames.WaitingFirstFrame(viewer)
+                        || !ReferenceEquals(viewer.Instance, instance))
+                        continue;
+                    var woken = wokenJunAttempts
+                        .GetOrCreateValue(instance)
+                        .GetOrCreateValue(viewer);
+                    lock (woken)
+                    {
+                        if (woken.TryGetValue(expectedJun, out int prev)
+                            && prev >= MaxFieldJunWakeAttempts)
+                            continue;
+                        woken[expectedJun] = prev + 1;
+                    }
+                    try
+                    {
+                        await Private(viewer, () => SendWorldRecord(
+                            viewer, expectedJun, InstanceProtocol.EnterWakeZone(expectedJun),
+                            $"0x01a9 field Jun 0x{expectedJun:x} enters wake zone"));
+                        lock (woken) woken[expectedJun] = int.MaxValue;
+                    }
+                    catch (Exception ex) when (IsDisconnect(ex, viewer)) { }
+                }
+                finally
+                {
+                    live.Gate.Release();
+                }
+            }
+        }
+    }
+
     /// <summary>One tick of the mission, by the connection that steps the area's monsters: what is due, the start when a
     /// character comes close, and the kneel when the member is brought down.</summary>
     public async Task Advance(Player player, double seconds)
     {
         if (!IsMonsterRunner(player) || !Current(player)) return;
+        await WakeNearbyFieldJun(player);
         var all = AllOf(player);
         if (all.Length == 0) return;
         all[0].Banners.Step(player.Area, AreaTime(player));
@@ -646,15 +845,19 @@ public sealed partial class BetrayalEncounter
         }
     }
 
+    internal static bool InLaboratory(Player player, (int X, int Y) at) =>
+        player.Layout.Level is { } level
+        && level.Records.Any(r => r.FeatureRow == LaboratoryFeature
+            && at.X >= r.X * 23 && at.Y >= r.Y * 23 && at.X < (r.X + r.W) * 23 && at.Y < (r.Y + r.H) * 23);
+
     static bool CanStart(Player player, BetrayalPlan.Plan plan, double now)
     {
         if (player.PlayerLife <= 0) return false;
         var at = player.Walk.Position(now);
         if (plan.ActivationCell is not { } arrival) return Distance(at, plan.Spot) <= StartDistance;
         if (plan.Raid != null) return Distance(at, arrival) <= StartDistance;
-        return Distance(at, arrival) <= StartDistance && player.Layout.Level is { } level
-            && level.Records.Any(r => r.FeatureRow == LaboratoryFeature
-                && at.X >= r.X * 23 && at.Y >= r.Y * 23 && at.X < (r.X + r.W) * 23 && at.Y < (r.Y + r.H) * 23);
+        // Entering any visible part of the underground Research lab activates it immediately.
+        return InLaboratory(player, at);
     }
 
     /// <summary>The member comes out at the first cart (or the spot): Jun leaves, the Intervention's ruleset goes active, the
@@ -966,7 +1169,10 @@ public sealed partial class BetrayalEncounter
             await ClearResearchHud(player);
         if (cleared && !instance.ContentState.ContainsKey(FailedKey))
         {
-            if (Owner(player) is { } owner) AdvanceBoard(owner, all);
+            if (Owner(player) is { } owner)
+            {
+                if (AdvanceBoard(owner, all)) await Investigation.Show(owner, BetrayalBoard.Load(owner));
+            }
             else if (all.All(l => l.Run.Plan.Raid == null)) BetrayalReceipts.MarkHosted(player);
         }
         if ((plan.Raid == null || !live.Reinforcement) && (run.Choice == 0 || !player.Area.Objects.Has(run.Choice)))
@@ -1027,19 +1233,25 @@ public sealed partial class BetrayalEncounter
                 await DropLoot(credited, body, cell);
         }
         int drops = 0;
-        if (live.Pending == PendingGrant.Veils && plan.Raid == null && MapModsOf(player) is { } mods)
+        if (live.Pending == PendingGrant.Veils && plan.Raid == null)
         {
-            // Estimate the member's base chance independently of the Atlas bonus.
-            drops = AreaRng(player).Next(100) < 20 ? 1 : 0;
-            if (AreaRng(player).Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct)) drops++;
-            if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0
-                && BetrayalBoard.ForInstance(player).Leaders.ContainsValue(plan.Member.Row)) drops++;
+            var rng = AreaRng(player);
+            // Allow veiled rares in both campaign Acts 9-10 and maps (50% base estimate, plus Atlas bonuses when
+            // present).
+            drops = rng.Next(100) < 50 ? 1 : 0;
+            if (MapModsOf(player) is { } mods)
+            {
+                if (rng.Next(100) < mods.Get(Stat.MapBetrayalTargetsDropVeiledItemChancePct)) drops++;
+                if (mods.Get(Stat.MapBetrayalLeadersDropAdditionalVeiledRareOfTheirType) > 0
+                    && BetrayalBoard.ForInstance(player).Leaders.ContainsValue(plan.Member.Row)) drops++;
+            }
         }
         live.Pending = PendingGrant.Jun;
         if (drops > 0) await BetrayalRewards.Drop(player, run, drops);
         if (AllOf(player).All(l => l.Pending == PendingGrant.Jun || Settled(l)))
         {
-            await Investigation.BringJun(player, run);
+            if (!await Investigation.TryBringJun(player, run)) return;
+            await EnsureResearchExitPortal(player, run);
             live.Pending = PendingGrant.None;
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, ChoicesReadyFlag))
@@ -1047,10 +1259,13 @@ public sealed partial class BetrayalEncounter
             if (Owner(player) is { } leader)
             {
                 // Every defender is down: save the turn now, so the choices outlive this Gateway.
-                if (AllOf(player) is var all && all.All(Settled) && !player.Instance.ContentState.ContainsKey(FailedKey))
-                    AdvanceBoard(leader, all);
+                bool changed = AllOf(player) is var all && all.All(Settled)
+                    && !player.Instance.ContentState.ContainsKey(FailedKey)
+                    && AdvanceBoard(leader, all);
                 await MissionTracker(leader, plan, true, true, false);
-                await Investigation.Progress(leader, BetrayalBoard.Load(leader));
+                var board = BetrayalBoard.Load(leader);
+                await Investigation.Progress(leader, board);
+                if (changed) await Investigation.Show(leader, board);
             }
             else if (AllOf(player) is var all && all.All(Settled) && all.All(l => l.Run.Plan.Raid == null)
                 && !player.Instance.ContentState.ContainsKey(FailedKey))
@@ -1168,28 +1383,53 @@ public sealed partial class BetrayalEncounter
 
     // ---- the choice ----------------------------------------------------------------------------------------------
 
-    static void AdvanceBoard(Player owner, Live[] all)
+    static bool AdvanceBoard(Player owner, Live[] all)
     {
-        if (all.Any(l => l.Run.Plan.Raid != null)) return;
+        if (all.Any(l => l.Run.Plan.Raid != null)) return false;
         var state = owner.Instance.ContentState;
+        if (state.ContainsKey(FailedKey)) return false;
         const string turn = "Betrayal.interrogation.turn";
-        if (state.ContainsKey(turn) || state.ContainsKey(FailedKey)) return;
+        int[] rows = [.. all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row).Distinct()];
+        bool needTurn = !state.ContainsKey(turn);
+        bool needReveal = rows.Any(r => !state.ContainsKey($"Betrayal.reveal.{r}"));
+        if (!needTurn && !needReveal) return false;
         var text = state.GetValueOrDefault("Betrayal.interrogation.pending", "{}");
         // Before the term was saved, existing instances held a list of rows, all with Started = 0.
         var pending = text.StartsWith('[') ? (JsonSerializer.Deserialize<int[]>(text) ?? []).ToDictionary(r => r, _ => 0)
             : JsonSerializer.Deserialize<Dictionary<int, int>>(text) ?? [];
-        // The turn, hosted marker, and receipt flush in one transaction: neither survives a restart alone.
+        bool changed = false;
+        // The turn, per-member reveals, hosted marker, and receipt flush in one transaction: neither survives a restart
+        // alone.
         Saves.Atomically(() =>
         {
             if (state.ContainsKey(FailedKey)) return;
-            if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
-                BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending,
-                    all.Where(l => l.Run.Member != 0).Select(l => l.Run.Plan.Member.Row)))) return;
-            BetrayalReceipts.Record(owner, all[0].Run.Level, all[0].Run.Plan.Job,
-                [.. all.Where(l => l.Run.Member != 0 && l.Run.Current == BetrayalRun.Stage.Defeated
-                    && l.Run.Plan.MastermindStage == 0).Select(l => l.Run.Plan.Member.Row)]);
-            BetrayalReceipts.Saved(owner);
+            if (!state.ContainsKey(turn))
+            {
+                if (!BetrayalBoard.RecordProgress(owner, all[0].Run.Level, all[0].Run.Plan.Job, b =>
+                    BetrayalBoard.ClaimProgress(owner, turn) && b.Advance(pending, rows))) return;
+                foreach (int r in rows) BetrayalBoard.ClaimProgress(owner, $"Betrayal.reveal.{r}");
+                BetrayalReceipts.Record(owner, all[0].Run.Level, all[0].Run.Plan.Job,
+                    [.. all.Where(l => l.Run.Member != 0 && l.Run.Current == BetrayalRun.Stage.Defeated
+                        && l.Run.Plan.MastermindStage == 0).Select(l => l.Run.Plan.Member.Row)]);
+                BetrayalReceipts.Saved(owner);
+                changed = true;
+                return;
+            }
+            // Divisions #2 and #3 still reveal encountered/defeated members without advancing prison turns again.
+            int[] unrevealed = [.. rows.Where(r => !state.ContainsKey($"Betrayal.reveal.{r}"))];
+            if (unrevealed.Length == 0) return;
+            bool allKnown = false;
+            if (BetrayalBoard.Change(owner, b =>
+            {
+                if (!b.Reveal(unrevealed)) { allKnown = true; return false; }
+                foreach (int r in unrevealed) BetrayalBoard.ClaimProgress(owner, $"Betrayal.reveal.{r}");
+                return true;
+            }))
+                changed = true;
+            else if (allKnown)
+                foreach (int r in unrevealed) state.TryAdd($"Betrayal.reveal.{r}", "1");
         });
+        return changed;
     }
 
     // ClientStrings 4418–4422 distinguish single uniques/maps from bundles of currency, veils and scarabs.
@@ -1207,11 +1447,15 @@ public sealed partial class BetrayalEncounter
     sealed record Pending(uint ChoiceId, BetrayalBoard.Offer Offer);
     static string OfferKey(Player player) => "Betrayal.choice." + player.Id;
 
-    internal Task CancelInteractions(Player player)
+    internal async Task CancelInteractions(Player player)
     {
         player.Instance?.ContentState.TryRemove(OfferKey(player), out _);
         BetrayalReceipts.Forget(player);
-        return player.Layout.Id == MastermindArea ? ClearRitual(player) : Task.CompletedTask;
+        ushort junRow = JunWildNpcRow();
+        if (junRow != 0)
+            await MissionTrackers.ClearTracker(player, junRow, InstanceTimers.TrackerKind.MasterNpc,
+                "0x015f clear Betrayal mission tracker");
+        if (player.Layout.Id == MastermindArea) await ClearRitual(player);
     }
 
     /// <summary>Walk up to the MakeChoice. Only the owner's reply, never the walk, commits a choice.</summary>
@@ -1491,6 +1735,8 @@ public sealed partial class BetrayalEncounter
     {
         if (MissionComplete(AllOf(player)))
         {
+            if (AllOf(player).FirstOrDefault()?.Run is { } run)
+                await EnsureResearchExitPortal(player, run);
             var owner = Owner(player);
             if (owner != null)
             {

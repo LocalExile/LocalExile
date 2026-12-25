@@ -41,7 +41,8 @@ sealed record AbilityDefinition(
             skill.CooldownGroup,
             PhaseMask: 0,
             Target: AbilityTarget.Enemy,
-            RequiresLineOfSight: attack.Ranged && attack.Summon is null && attack.Projectile?.Lobbed != true,
+            RequiresLineOfSight: attack is { Ranged: true, NoSightRequired: false, Summon: null }
+                && attack.Projectile?.Lobbed != true,
             IsTrigger: skill.TriggerThreshold > 0,
             TriggerThreshold: skill.TriggerThreshold,
             Weight: 1.0,
@@ -59,7 +60,8 @@ sealed record AbilityDefinition(
         CooldownGroup: 0,
         PhaseMask: 0,
         Target: AbilityTarget.Enemy,
-        RequiresLineOfSight: attack.Ranged && attack.Summon is null && attack.Projectile?.Lobbed != true,
+        RequiresLineOfSight: attack is { Ranged: true, NoSightRequired: false, Summon: null }
+            && attack.Projectile?.Lobbed != true,
         IsTrigger: false,
         TriggerThreshold: 0,
         Weight: 1.0,
@@ -139,7 +141,7 @@ sealed class MeleeWalkUpPolicy : IAbilityPolicy
     public static MeleeWalkUpPolicy Instance { get; } = new();
     public string Name => "walk-up";
     public MonsterAttack? Select(in MonsterAbilityContext context) =>
-        BossKits.WalkUp(context.Monster, context.Now, context.Distance);
+        BossKits.WalkUp(context.Monster, context.Now, context.Distance, context.Usable);
 }
 
 /// <summary>Boss-specific restrictions kept out of the generic selector. The selector asks whether a policy allows an

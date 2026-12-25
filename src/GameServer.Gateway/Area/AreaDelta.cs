@@ -166,6 +166,15 @@ public sealed class AreaDelta(GameArea area)
         area.Life.Removed(entity);
     }
 
+    /// <summary>Whether a record about <paramref name="entity"/>, made for every client and ordered before the creates,
+    /// reaches <paramref name="viewer"/> only in the frame after next: the next one has the entity's create for that
+    /// client (see <see cref="Add(Record)"/>).</summary>
+    public bool Holds(uint entity, Player viewer)
+    {
+        area.AssertOwner();
+        return created.Contains(entity) || createdFor.GetValueOrDefault(entity)?.Contains(viewer) == true;
+    }
+
     public void Add(Record record)
     {
         area.AssertOwner();
@@ -173,7 +182,7 @@ public sealed class AreaDelta(GameArea area)
         // dormant monsters, area objects) must never register that joiner as the entity's sole private viewer.
         if (record.Kind == Kind.Create && record.Only is { } owner && record.Except is null
             && (record.Entity & 0xF0000000) != 0x20000000 && (record.Entity & 0xF8000000) != 0x08000000
-            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantMonsters.ContainsKey(record.Entity)
+            && !area.Monsters.ContainsKey(record.Entity) && !area.DormantRoster.ContainsKey(record.Entity)
             && !area.Objects.Has(record.Entity))
         {
             lock (viewers)

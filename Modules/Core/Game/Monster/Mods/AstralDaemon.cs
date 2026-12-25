@@ -43,7 +43,7 @@ public static partial class Game
             parked.Bosses.Clear();
         }
         foreach (uint id in bosses)
-            if (player.Area.Monsters.TryGetValue(id, out var boss) && !boss.Dead && boss.Life > 0 || player.Area.DormantMonsters.ContainsKey(id))
+            if (player.Area.Monsters.TryGetValue(id, out var boss) && !boss.Dead && boss.Life > 0 || player.Area.DormantRoster.ContainsKey(id))
                 StartAstralDaemon(player, id);
         return Task.CompletedTask;
     }
@@ -54,7 +54,7 @@ public static partial class Game
     {
         foreach (var (id, monster) in area.Monsters.ToArray())
             if (!monster.Dead && monster.Life > 0 && IsAstralTouched(monster.Mods)) ShowAstralTouched(player, id, monster.Mods);
-        foreach (var (id, monster) in area.DormantMonsters)
+        foreach (var (id, monster) in area.DormantRoster)
             if (IsAstralTouched(monster.Mods)) ShowAstralTouched(player, id, monster.Mods);
     }
 
@@ -89,7 +89,7 @@ public static partial class Game
                 if (Runner() is not { } runner) { Park(); return; }
                 if (!area.Monsters.TryGetValue(id, out var boss))
                 {
-                    if (area.DormantMonsters.ContainsKey(id)) continue;
+                    if (area.DormantRoster.ContainsKey(id)) continue;
                     return;
                 }
                 if (boss.Dead || boss.Life == 0) return;

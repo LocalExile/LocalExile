@@ -38,18 +38,20 @@ public static partial class Game
             var minion = GolemTargetLocked(owner, id, m, at, now, distance);
             double best = minion.G is null ? playerDistance : Math.Min(playerDistance, minion.Distance);
             bool taunted = minion.G is not null && minion.G.Taunts.GetValueOrDefault(id) > now;
-            if (owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
-                && MonsterAttackCanReach(comp.Monster, m.Attack)
+            // A low-life monster on its blast leaves a companion and an observed ally alone (GolemEnemyOrderLocked), so
+            // neither their distance nor a companion's taunt brings it to their owner.
+            bool onBlast = OnLowLifeSuicideLocked(owner, m);
+            if (!onBlast && owner.Companion is { } comp && CompanionAliveInArea(owner, comp)
                 && !comp.Monster.Invulnerable && comp.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
             {
                 double compDist = Dist(at, comp.Monster.Walk.Position(now));
-                if (compDist <= m.AggroRange)
+                if (compDist <= m.AggroRange && EnemyCanReachAlly(owner, id, m, comp.Monster, compDist, now))
                 {
                     if (compDist < best) best = compDist;
                     if (IsTauntedByPlayerCompanion(owner, m, now)) taunted = true;
                 }
             }
-            if (!taunted) ClosestObservedAlly(owner, m, at, now, ref best);
+            if (!onBlast && !taunted) ClosestObservedAlly(owner, id, m, at, now, ref best);
             if (MonsterCanTargetOrdinaryTotem(m))
             {
                 double totemDist = ClosestLivingTotemDistanceLocked(owner, at, now);

@@ -129,7 +129,7 @@ sealed class HeistWingEncounter(HeistMissionController missions, byte contractRu
         GameEvents.PlayerLeaving.Add(id, (p, reason) =>
             reason == "disconnected" ? Forfeit(p) : Task.CompletedTask);
         GameEvents.TransferResolved.Add(id, (p, _, response) =>
-            response.Ok || p.Closed || p.PendingCharacterSelectExit ? Forfeit(p) : Task.CompletedTask);
+            response.Ok || p.Closed || Volatile.Read(ref p.PendingCharacterSelectExit) ? Forfeit(p) : Task.CompletedTask);
 
         static Task Forfeit(Player p, bool died = false)
         {

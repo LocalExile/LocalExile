@@ -1645,6 +1645,10 @@ public static partial class MonsterSkills
                 GrantMercenaryOffering(area, id, m, a.Effect!.Value, use, corpses.Count, AreaTime(player));
             return true;
         }
+        // Eating the corpse leeches a part of the eater's maximum life (Inti of the Blood Moon's side-area row).
+        if (use.Stats.GetValueOrDefault(Stat.KiwethConsumeLeechPctMaxLife) is > 0 and var leechPct
+            && MonsterAreaAlive(area, id, m) && !Enervated(m, area.Time))
+            GrantMonsterLifeLeech(m, area.Time, m.MaxLife * (leechPct / 100d));
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
         bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);

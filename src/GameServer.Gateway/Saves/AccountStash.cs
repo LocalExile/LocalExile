@@ -480,11 +480,22 @@ public sealed partial class AccountStash
     public bool ChangeModuleData(string key, Func<string?, string?> change) =>
         !IsInternalModuleKey(key) && Saves.Atomically(() =>
         {
+            bool hadPrevious;
+            string? previous;
             lock (_lock)
             {
-                if (change(_moduleData.GetValueOrDefault(key)) is not { } next) return false;
+                hadPrevious = _moduleData.TryGetValue(key, out previous);
+                if (change(previous) is not { } next) return false;
                 _moduleData[key] = next;
             }
+            Saves.Db.OnRollback(() =>
+            {
+                lock (_lock)
+                {
+                    if (hadPrevious) _moduleData[key] = previous!;
+                    else _moduleData.Remove(key);
+                }
+            });
             Persist();
             return true;
         });
@@ -511,21 +522,41 @@ public sealed partial class AccountStash
         }
     }
 
+    /// <summary>Result of an atomic league quest flag update on <see cref="AccountStash"/>.</summary>
+    public readonly record struct LeagueQuestFlagTransition(bool Changed, IReadOnlyList<int> NewlySet);
+
     /// <summary>The league quest flags saved for the account's characters in this stash's league.</summary>
     public IReadOnlyList<int> LeagueQuestFlags { get { lock (_lock) return [.. _leagueQuestFlags]; } }
 
-    /// <summary>Sets (or clears) league quest flags; whether any changed (only then is the stash saved).</summary>
-    public bool ChangeLeagueQuestFlags(IEnumerable<int> flags, bool on = true)
+    /// <summary>Atomically sets (or clears) league quest flags and returns whether any changed plus the newly set flags.</summary>
+    public LeagueQuestFlagTransition ApplyLeagueQuestFlags(IReadOnlyList<int> flags, bool on = true)
     {
+        List<int>? changedFlags = null;
         lock (_lock)
         {
-            var before = _leagueQuestFlags.Count;
-            if (on) _leagueQuestFlags.UnionWith(flags); else _leagueQuestFlags.ExceptWith(flags);
-            if (_leagueQuestFlags.Count == before) return false;
+            for (int i = 0; i < flags.Count; i++)
+            {
+                int flag = flags[i];
+                if (on)
+                {
+                    if (_leagueQuestFlags.Add(flag))
+                        (changedFlags ??= []).Add(flag);
+                }
+                else if (_leagueQuestFlags.Remove(flag))
+                {
+                    (changedFlags ??= []).Add(flag);
+                }
+            }
+            if (changedFlags is null)
+                return new LeagueQuestFlagTransition(false, []);
         }
         Persist();
-        return true;
+        return new LeagueQuestFlagTransition(true, on ? changedFlags : []);
     }
+
+    /// <summary>Sets (or clears) league quest flags; whether any changed (only then is the stash saved).</summary>
+    public bool ChangeLeagueQuestFlags(IEnumerable<int> flags, bool on = true) =>
+        ApplyLeagueQuestFlags(flags as IReadOnlyList<int> ?? [.. flags], on).Changed;
 
     /// <summary>Adds gold (or takes it, with a negative amount, down to 0); the account's gold after.</summary>
     public uint AddGold(long delta)
@@ -645,6 +676,19 @@ public sealed partial class AccountStash
                 now = on ? now | (1u << affinity) : now & ~(1u << affinity);
         ChangeModuleData(LockerAffinitiesKey, _ => now.ToString());
         return now;
+    }
+
+    /// <summary>Snapshot of all hideout NPC metadata ids invited for this account &amp; league.</summary>
+    public HashSet<string> InvitedHideoutNpcs()
+    {
+        lock (_lock) return InvitedHideoutNpcsLocked();
+    }
+
+    HashSet<string> InvitedHideoutNpcsLocked()
+    {
+        if (!_moduleData.TryGetValue(InvitedHideoutNpcsKey, out var raw) || string.IsNullOrEmpty(raw))
+            return new(StringComparer.OrdinalIgnoreCase);
+        return raw.Split('|', StringSplitOptions.RemoveEmptyEntries).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether the given hideout NPC metadata id has been invited to this league's Hideout.</summary>
@@ -931,10 +975,12 @@ public sealed partial class AccountStash
                 bool registered = loaded?.Contains(i) == true;
                 // Keep the inventory registered for deltas and manual drops. Detach ordinary panel pages on reopen
                 // so the native client builds only the visible page; collection children and vendor prices retain bindings.
+                // Only the loaded bit goes: the client rebuilds a page by that bit alone, and Ctrl+click out of the kept
+                // page (0x140312da0) is ignored unless the record still has the page's inventory id.
                 bool detached = openingWith is not null && registered && !t.Saved.Hidden && t.Saved.UniqueCategory == 0
                     && t.Saved.Type is not (StashRules.Unique or StashRules.Map or StashRules.Breach) && !StashRules.PreloadsForPrices(t.Saved.Type, t.Items, openingWith);
                 records.Add(new InstanceStash.Tab((ushort)i, t.Saved.Name,
-                    detached || t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
+                    t.Saved.UniqueCategory != 0 && !registered || t.Saved.Type == StashRules.Folder ? 0 : InventoryOf(i),
                     t.Saved.Type, t.Saved.R, t.Saved.G, t.Saved.B,
                     // Retail sends folders with the premium flag and no inventory (3.30 capture), though they have no colour.
                     Flags: (IsPremium(t.Saved.Type) || t.Saved.Type == StashRules.Folder ? InstanceStash.TabFlags.Premium : InstanceStash.TabFlags.None)

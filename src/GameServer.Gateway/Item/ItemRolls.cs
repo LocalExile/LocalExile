@@ -208,6 +208,7 @@ public sealed class ItemRolls
         Dictionary<int, ModCatalog.Mod[]> CorruptedImplicitsByDomain,
         System.Collections.Concurrent.ConcurrentDictionary<int, ModTagBits> BaseTagBits,
         System.Collections.Concurrent.ConcurrentDictionary<(int Domain, int Level, ModTagBits Tags), CompiledPool> Pools,
+        System.Collections.Concurrent.ConcurrentDictionary<(int Domain, int Level, ModTagBits Tags, string AtlasTag), CompiledPool> AtlasPools,
         System.Collections.Concurrent.ConcurrentDictionary<ModTagBits, CachedRareNames> RareNames);
     RollTables _tables;
 
@@ -264,7 +265,7 @@ public sealed class ItemRolls
             .Where(m => m.GenerationType == CorruptedImplicit)
             .GroupBy(m => m.Domain)
             .ToDictionary(g => g.Key, g => g.ToArray());
-        return new(itemRev, modRev, affixes, corrupted, new(), new(), new());
+        return new(itemRev, modRev, affixes, corrupted, new(), new(), new(), new());
     }
 
     public const int Prefix = 1, Suffix = 2;
@@ -377,9 +378,13 @@ public sealed class ItemRolls
     }
 
     CompiledPool CompiledPoolWithTags(RollTables tables, ItemCatalog.BaseType t, int itemLevel,
-        ItemInfluence influences, IReadOnlyCollection<string>? extra)
+        ItemInfluence influences, IReadOnlyCollection<string>? extra) =>
+        CompiledPoolWithTags(tables, t, itemLevel, influences, extra, out _);
+
+    CompiledPool CompiledPoolWithTags(RollTables tables, ItemCatalog.BaseType t, int itemLevel,
+        ItemInfluence influences, IReadOnlyCollection<string>? extra, out ModTagBits tagBits)
     {
-        var tagBits = TagBitsWith(tables, t, influences, extra);
+        tagBits = TagBitsWith(tables, t, influences, extra);
         return tables.Pools.GetOrAdd((t.ModDomain, itemLevel, tagBits), static (key, affixes) =>
         {
             if (!affixes.TryGetValue(key.Domain, out var domainMods)) return EmptyCompiledPool;
@@ -416,9 +421,11 @@ public sealed class ItemRolls
         IReadOnlyCollection<string>? rolledTags, out bool hasExtraPoolTags)
     {
         List<string>? extra = null;
+        ClusterJewels.Theme? clusterTheme = null;
         if (t.Cluster is not null || Program.GameLogicOrNull is not null)
         {
-            var affixTag = ClusterJewels.ThemeOf(t, item)?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
+            clusterTheme = ClusterJewels.ThemeOf(t, item);
+            var affixTag = clusterTheme?.Tag ?? Program.GameLogicOrNull?.ItemAffixTag(item, catalog.Mods);
             if (!string.IsNullOrEmpty(affixTag)) (extra ??= new List<string>(2)).Add(affixTag);
         }
         // An implicit's TagsKeys are item tags: the Originator's MapZanaInfluenced makes a map uber_tier_map.
@@ -432,7 +439,30 @@ public sealed class ItemRolls
         }
         if (rolledTags is { Count: > 0 }) (extra ??= new List<string>(rolledTags.Count)).AddRange(rolledTags);
         hasExtraPoolTags = item.Influences != ItemInfluence.None || extra is { Count: > 0 };
-        return CompiledPoolWithTags(tables, t, itemLevel, item.Influences, extra);
+        var compiled = CompiledPoolWithTags(tables, t, itemLevel, item.Influences, extra, out var tagBits);
+        if (clusterTheme is { IsAtlas: true })
+        {
+            // Atlas cluster jewels share BaseItemTypes with regular cluster jewels, so keep only mods that have a
+            // positive spawn weight for the Atlas theme tag while preserving compiled weights (GenerationWeights,
+            // influences, implicit AddedTags, and rolled tags).
+            if (string.IsNullOrEmpty(clusterTheme.Tag)) return EmptyCompiledPool;
+            return tables.AtlasPools.GetOrAdd((t.ModDomain, itemLevel, tagBits, clusterTheme.Tag),
+                static (key, basePool) =>
+                {
+                    var atlasTag = new HashSet<string>([key.AtlasTag], StringComparer.Ordinal);
+                    var entries = basePool.Entries;
+                    var atlasPool = new List<(ModCatalog.Mod Mod, int Weight)>();
+                    for (int i = 0; i < entries.Length; i++)
+                    {
+                        var mod = entries[i].Mod;
+                        if (mod.SpawnWeights.Any(sw => sw.Tag == key.AtlasTag && sw.Weight > 0)
+                            && mod.WeightFor(atlasTag) > 0)
+                            atlasPool.Add((mod, entries[i].Weight));
+                    }
+                    return atlasPool.Count == 0 ? EmptyCompiledPool : new CompiledPool([.. atlasPool]);
+                }, compiled);
+        }
+        return compiled;
     }
 
     /// <summary>A base's spawn tags with those its influences open.</summary>
@@ -1405,7 +1435,36 @@ public sealed class ItemRolls
     ItemMod Reroll(ItemMod m, Random rng, UniqueCatalog.StatRoll? own)
     {
         var mod = catalog.Mods.ByHash(m.Hash)!;
+        if (RerollTimeless(m, mod, rng) is { } timeless) return timeless;
         return own is null ? mod.Roll(m.Section, rng) : UniqueCatalog.RollOwn(mod, m.Section, rng, stat => own(mod, m.Section, stat));
+    }
+
+    static ItemMod? RerollTimeless(ItemMod m, ModCatalog.Mod mod, Random rng)
+    {
+        var entry = TimelessJewelCatalog.All.FirstOrDefault(e => e.ModId == mod.Id);
+        if (entry is null || entry.Conquerors.Length == 0 || entry.MaxSeed < entry.MinSeed) return null;
+        var values = new int[Math.Max(mod.Stats.Count, m.Values.Count)];
+        for (int i = 0; i < mod.Stats.Count; i++)
+        {
+            uint stat = mod.Stats[i].Id;
+            if (stat == Stat.LocalUniqueJewelAlternateTreeVersion)
+                values[i] = entry.TreeVersion;
+            else if (stat == Stat.LocalUniqueJewelAlternateTreeSeed)
+                values[i] = rng.Next(entry.MinSeed, entry.MaxSeed + 1);
+            else if (stat == Stat.LocalUniqueJewelAlternateTreeKeystone)
+                values[i] = entry.Conquerors[rng.Next(entry.Conquerors.Length)].Index;
+            else if (stat == Stat.LocalJewelEffectBaseRadius)
+                values[i] = i < m.Values.Count && m.Values[i] > 0 ? m.Values[i] : 1500;
+            else if (stat == Stat.LocalIsAlternateTreeJewel)
+                values[i] = 1;
+            else if (i < m.Values.Count)
+                values[i] = m.Values[i];
+            else
+                values[i] = mod.RangeAt(i).Min;
+        }
+        for (int i = mod.Stats.Count; i < m.Values.Count; i++)
+            values[i] = m.Values[i];
+        return m with { Values = values };
     }
 
     public Item? Scour(Item item)

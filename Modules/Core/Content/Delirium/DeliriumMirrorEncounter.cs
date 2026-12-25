@@ -60,10 +60,10 @@ public sealed class DeliriumMirrorEncounter
     static int MaxRewardTiles => MirrorRewardPool.Length;
 
     static readonly string[] FallbackMirrorComponents = ["Positioned", "BaseEvents", "Functions", "Animated", "MinimapIcon", "StateMachine"];
-    // AfflictionRewardTypes kinds the mirror offers. 20 (Labyrinth) is in; 7 (Abyss) and 22 (Legion) are out: in 3.29 only Abyss
-    // gives Abyss Jewels and Stygian Vises, and Timeless Splinters drop only from Legion with Incubators removed.
-    // SimulacrumRewards.Eligible still handles 7 and 22 for saves that already rolled them.
-    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 20, 23, 24, 25];
+    // AfflictionRewardTypes kinds the mirror offers. 20 (Labyrinth) is in. Out are the kinds whose items other content no
+    // longer gives in 3.29: 7 (Abyss), 10 (Breach, 3.27), 15 (Fossils, 3.28), 19 (Talismans), 22 (Legion) and 24 (Catalysts).
+    // SimulacrumRewards still pays them for saves that already rolled them: 10, 19 and 22 as currency.
+    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 11, 13, 14, 17, 20, 23, 25];
     static readonly uint[] EndgameRewardStats =
     [
         Stat.MapEndgameAfflictionReward1, Stat.MapEndgameAfflictionReward2, Stat.MapEndgameAfflictionReward3,
@@ -1068,7 +1068,7 @@ public sealed class DeliriumMirrorEncounter
                     state.Retire.Clear();
                     foreach (uint id in state.Monsters)
                     {
-                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m))
+                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantRoster.TryGetValue(id, out m))
                             || m.Dead || m.Life == 0)
                         {
                             state.Retire.Add(id);
@@ -1722,12 +1722,12 @@ public sealed class DeliriumMirrorEncounter
             bool dormant = false;
             if (!player.Area.Monsters.TryGetValue(id, out var m))
             {
-                if (!player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                if (!player.Area.DormantRoster.TryGetValue(id, out m)) continue;
                 dormant = true;
             }
             if (m.Dead || m.Life == 0) continue;
             m.Life = 0; m.Dead = true; m.Aggro = false; m.ActionGeneration++;
-            if (dormant) player.Area.DormantMonsters.Remove(id);
+            if (dormant) player.Area.DormantRoster.Remove(id);
             else player.Area.Monsters.Remove(id);
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             gone.Add(id);

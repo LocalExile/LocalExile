@@ -2,7 +2,7 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
-    internal const int MercenaryTunnelslam = 6783;
+    internal const int UtulaRemoteSlam = 6781, MercenaryTunnelslam = 6783;
     // shortcut: distance, radius and travel speed use local estimates until UtulaRemoteSlam geometry is measured.
     internal const int TunnelslamReach = 45, TunnelslamRadius = 14, TunnelslamTravelSpeed = 35;
 

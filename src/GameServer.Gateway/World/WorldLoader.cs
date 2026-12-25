@@ -80,6 +80,7 @@ public static class WorldLoader
         Step("area transitions", AreaTransitionCatalog.LoadGameData);
         Step("waypoints", WaypointCatalog.LoadGameData);
         Step("hideouts", HideoutCatalog.LoadGameData);
+        Step("hideout unlocks", HideoutUnlockCatalog.LoadGameData);
         Step("shrines", ShrineCatalog.LoadGameData);
         Step("area population", AreaPopulation.LoadGameData);
         Step("map boss fights", MapBossFights.LoadGameData);

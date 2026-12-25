@@ -2,7 +2,7 @@
 import json
 import re
 import sqlite3
-from .sources import SOURCE_RESTRICTED, LEAGUE_SPECIFIC, RING_IMPLICITS
+from .sources import SOURCE_RESTRICTED, LEAGUE_SPECIFIC, RING_IMPLICITS, RETIRED_MEMBERS, NOT_ON_CARD
 
 
 def exact_reward(kind, label, db, world):
@@ -92,6 +92,7 @@ def equipment_rewards(db, world, base_sql):
     sql.append('CREATE TABLE divination_reward_implicit_mods (card_id TEXT NOT NULL REFERENCES divination_card_rewards(card_id), mod_id TEXT NOT NULL, PRIMARY KEY (card_id, mod_id)) STRICT;')
     def q(v):return str(v) if isinstance(v,int) else "'"+str(v).replace("'","''")+"'"
     unique_weights=dict(world.execute('SELECT name,weight FROM unique_weights'))
+    retired=RETIRED_MEMBERS|{item for item, in world.execute('SELECT item_id FROM retired_items')}
     def general(u):return not u['encounter_only'] and not u['name'].startswith('Replica ') and u['name'] not in SOURCE_RESTRICTED
     league_names=LEAGUE_SPECIFIC
     classes=dict(db.execute('SELECT _row,Id FROM ItemClasses'));tags=dict(db.execute('SELECT _row,Id FROM Tags'))
@@ -109,7 +110,7 @@ def equipment_rewards(db, world, base_sql):
         if exact:return exact if unique else [b for b in exact if b['DropLevel']>0 and 'Royale' not in b['Id']]
         if norm.startswith('Experimented'):
             return [b for b in bases if 'experimental_base' in b['Tags'] and (norm=='Experimented Item' or b['Class'] in jewellery)]
-        if norm=='Talisman':return [b for b in bases if re.fullmatch(r'Metadata/Items/Amulets/Talismans/Talisman[123]_\d+',b['Id'])]
+        if norm=='Talisman':return [b for b in bases if re.fullmatch(r'Metadata/Items/Amulets/Talismans/Talisman[A-Z]\w*',b['Id']) and b['Id'] not in retired]
         if norm=='Jewel' and not unique:return [b for b in bases if b['Name'] in plain_jewels and 'Royale' not in b['Id']]
         accept={'Item':weapons|armour|jewellery|{'Quiver','Jewel','AbyssJewel'},'Weapon':weapons,
             'One-Hand Weapon':weapons-{'Two Hand Sword','Two Hand Axe','Two Hand Mace','Staff','Warstaff','Bow'},
@@ -121,6 +122,7 @@ def equipment_rewards(db, world, base_sql):
         if norm=='Item' and unique:accept|={'LifeFlask','ManaFlask','HybridFlask','UtilityFlask','CriticalUtilityFlask'}
         return [b for b in bases if b['Class'] in accept and (unique or dropped(b) or b['Name'] in plain_jewels and 'Royale' not in b['Id'] or norm=='Cluster Jewel' and 'PassiveTreeExpansion' in b['Id']) and (norm!='Cluster Jewel' or 'PassiveTreeExpansion' in b['Id'])]
     scarabs={byrow[x]['Id'] for r in db.execute('SELECT Items FROM Scarabs') for x in json.loads(r[0])}
+    scarabs-={r[0] for r in world.execute("SELECT item_id FROM drop_item_weights WHERE category='scarab' AND enabled=0")}
     essences={r[0] for r in db.execute('SELECT b.Id FROM Essences e JOIN BaseItemTypes b ON b._row=e.BaseItemTypesKey')}
     fossils={r[0] for r in db.execute("SELECT b.Id FROM DelveCraftingModifiers e JOIN BaseItemTypes b ON b._row=e.BaseItemTypesKey WHERE b.Id LIKE 'Metadata/Items/Currency/CurrencyDelveCrafting%' AND b.Name!=''")}
     unique_rows=[dict(r) for r in world.execute('SELECT * FROM unique_items WHERE enabled=1 ORDER BY name,base_type')]
@@ -194,13 +196,13 @@ def equipment_rewards(db, world, base_sql):
             elif label=='Vaal Temple Map':members=base_members([byid['Metadata/Items/Maps/MapKeyVaalTemple']])
             else:members=base_members(category(label))
             if rule['special']=='perfect_eldritch':members=[m for m in members if byid[m[1]]['Class'] in {'Body Armour','Helmet','Boots','Gloves'}]
-            if label=='Talisman':rule['special']='talisman';r['corrupted']=1
+            if label=='Talisman':rule['special']='talisman'
             supported=bool(members)
         elif r['reward_kind']=='currency' and not unknown:
             selected=[]
             if label=='Currency':
                 ordinary={row[0] for row in world.execute('SELECT currency_id FROM drop_currency_weights WHERE enabled=1')}
-                extra={'Orb of Binding','Orb of Unmaking','Orb of Horizons','Stacked Deck','Ancient Orb','Fracturing Orb','Sacred Orb',"Hinekora's Lock",'Enkindling Orb','Instilling Orb',
+                extra={'Orb of Binding','Orb of Unmaking','Stacked Deck','Ancient Orb','Fracturing Orb','Sacred Orb',"Hinekora's Lock",'Enkindling Orb','Instilling Orb',
                     'Lesser Eldritch Ichor','Greater Eldritch Ichor','Grand Eldritch Ichor','Exceptional Eldritch Ichor','Lesser Eldritch Ember','Greater Eldritch Ember','Grand Eldritch Ember','Exceptional Eldritch Ember',
                     'Eldritch Chaos Orb','Eldritch Exalted Orb','Eldritch Orb of Annulment',"Veiled Chaos Orb",'Veiled Exalted Orb'}
                 selected=[b for b in bases if b['Id'] in ordinary or b['Class']=='StackableCurrency' and b['Id'].startswith('Metadata/Items/Currency/') and (b['Name'] in extra or b['Id'].endswith('Shard') and b['Name'] not in ['Fracturing Shard'])]
@@ -212,7 +214,7 @@ def equipment_rewards(db, world, base_sql):
             elif label=='Oil':selected=[b for b in bases if re.fullmatch(r'Metadata/Items/Currency/Mushrune\d+b?',b['Id'])]
             elif label=='Fossil':selected=[byid[x] for x in fossils]
             elif label=="Elderslayer's Exalted Orb":selected=[b for b in bases if b['Name'] in ["Crusader's Exalted Orb","Redeemer's Exalted Orb","Hunter's Exalted Orb","Warlord's Exalted Orb"]]
-            elif label=='Quality Currency':selected=[b for b in bases if b['Name'] in ["Armourer's Scrap","Blacksmith's Whetstone","Glassblower's Bauble","Gemcutter's Prism","Cartographer's Chisel"]]
+            elif label=='Quality Currency':selected=[b for b in bases if b['Name'] in ["Armourer's Scrap","Blacksmith's Whetstone","Glassblower's Bauble","Gemcutter's Prism"]]
             members=base_members(selected);supported=bool(members)
             if label=='Currency':
                 weights=dict(world.execute('SELECT currency_id,weight FROM drop_currency_weights WHERE enabled=1'))
@@ -235,7 +237,7 @@ def equipment_rewards(db, world, base_sql):
                 'Chayula Item':['Severed in Sleep','United in Dream','Skin of the Loyal','Skin of the Lords','The Red Dream','The Red Nightmare','The Green Dream','The Green Nightmare','The Blue Dream','The Blue Nightmare'],
                 'Beyond Item':['Edge of Madness','The Harvest','The Dark Seer'],
                 'Metamorph Item':['Astral Projector','Fury Valve','The Black Cane','Warrior\'s Legacy','Mother\'s Embrace'],
-                'Harbinger Item':['The Tempest\'s Binding','The Rippling Thoughts','The Enmity Divine','The Unshattered Will','The Flow Untethered','The Fracturing Spinner'],
+                'Harbinger Item':['The Tempest\'s Liberation','The Surging Thoughts','The Yielding Mortality','The Immortal Will','The Torrent\'s Reclamation','The Shattered Divinity'],
                 'Nemesis Item':["Berek's Grip","Berek's Pass","Berek's Respite",'Blood of the Karui','Headhunter',"Lavianga's Spirit"],
                 'Maven Item':["Viridi's Veil",'Echoforge','Grace of the Goddess','Curio of Potential'],
                 'Attribute Transforming Jewel':['Fertile Mind','Brute Force Solution','Careful Planning','Inertia','Efficient Training','Fluid Motion'],
@@ -266,6 +268,10 @@ def equipment_rewards(db, world, base_sql):
         if r['corrupted']:
             members=[m for m in members if m[0] not in ('unique','base') or 'Flask' not in (byid.get(m[1]) if m[0]=='base' else byid.get(m[2]))['Class']]
             supported=bool(members)
+        # What 3.29 cannot give, and encounter-only uniques the card's page does not list.
+        skip=retired|NOT_ON_CARD.get(r['card_name'],set())
+        members=[m for m in members if m[1] not in skip and m[2] not in retired]
+        supported=supported and bool(members)
         if supported:
             sql.append('UPDATE divination_card_rewards SET enabled=1, reward_kind='+q(r['reward_kind'])+', corrupted='+str(r['corrupted'])+", source='3.29.3d descriptions with typed constraints and explicit pool members', notes='Typed advertised constraints and explicit pool members. Local selection weights with official exchange probabilities unrecovered.' WHERE card_id="+q(r['card_id'])+';')
             sql.append('INSERT INTO divination_reward_rules VALUES ('+', '.join(map(q,[r['card_id'],*rule.values()]))+');')

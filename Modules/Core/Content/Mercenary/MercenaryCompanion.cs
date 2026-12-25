@@ -713,6 +713,8 @@ public sealed partial class MercenaryModule
         {
             if (run.Stage is Stage.Duel or Stage.Countdown && IsDuelInitiator(player, run))
                 await LoseDuel(player, run, $"the initiator left the area ({why})", leaving: true);
+            else if (run.Stage is Stage.Duel or Stage.Countdown && ClientHasQuestFlag(player, MercenaryCombatStartedFlag))
+                await SetQuestFlags(player, [MercenaryCombatStartedFlag], on: false);
             else if (run.Stage == Stage.Failed && (IsDuelInitiator(player, run) || !Members(player).Any()))
                 await RemoveFailedLeavers(player, run);
         }
@@ -2977,9 +2979,24 @@ public sealed partial class MercenaryModule
             {
                 comp.ActiveSummons.RemoveAt(i);
                 if (s.FiringTotem is { } expired) comp.WeaponFighters.Remove(expired.ObjectId);
-                if (s.SourceEffect == 11830 && s.FiringTotem is { } orb)
+                if (s.FiringTotem is { } orb && (s.SourceEffect == 11830 || s.SourceEffect is 4616 or 4623))
                 {
-                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb)) (removals ??= []).Add(orb.ObjectId);
+                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb))
+                    {
+                        if (s.SourceEffect is 4616 or 4623)
+                        {
+                            if (CompanionMinimapIconIndex(orb.Variety) is int mi)
+                                player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId,
+                                    (byte)mi), null,
+                                    WorldId: orb.ObjectId));
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(orb.ObjectId), null,
+                                WorldId: orb.ObjectId, RemovesObject: true));
+                        }
+                        else
+                        {
+                            (removals ??= []).Add(orb.ObjectId);
+                        }
+                    }
                 }
                 continue;
             }
@@ -4462,7 +4479,9 @@ public sealed partial class MercenaryModule
                 var pathStats = CompanionSkillStats(comp, effect, path);
                 double seconds = SkillDurationModifiers.Seconds(pathStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     m.Effects.Stats.GetValueOrDefault, pathStats.GetValueOrDefault);
-                PlaceCompanionConsecratedGroundLocked(player, consecratedAt, seconds, now, 15);
+                int groundRadius = (int)Math.Round(15 * EvaluateForEffectLocked(player, comp, effect, attack,
+                    null, now, pending.UseOffHand).AreaScaleFactor);
+                PlaceCompanionConsecratedGroundLocked(player, consecratedAt, seconds, now, groundRadius);
             }
 
             if (!m.Dead && !comp.Closed && pending.TravelLanding is { } leapAt && IsLeapSlam(player, effect)
@@ -5527,6 +5546,11 @@ public sealed partial class MercenaryModule
                             extraMods: CompanionMinionLuminaryMods(player, comp, includeDamage: false),
                             ownedLooks: looks, extraStats: [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)],
                             ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                            // Clones share the mercenary's variety (Mercenary.ot carries a sticky MinimapIcon).
+                            // Hide it on creation (and therefore MonsterOrigins replay) so temp clones leave no icon.
+                            shape: o =>
+                                o with { HideMinimapIcon = true, HasDialogue = false, NpcFlags = 0,
+                                    InteractionFlags = 0 },
                             owned: (id, body) =>
                             {
                                 double born = AreaTime(player);
@@ -5539,8 +5563,14 @@ public sealed partial class MercenaryModule
                                     comp.ActiveSummons.Remove(previous);
                                     comp.WeaponFighters.Remove(old.ObjectId);
                                     if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
+                                    {
+                                        if (CompanionMinimapIconIndex(old.Variety) is int mi)
+                                            player.Minions.OutputQueue
+                                                .Add(new(InstanceEntities.HideMinimapIcon(old.ObjectId, (byte)mi), null,
+                                                WorldId: old.ObjectId));
                                         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
                                             WorldId: old.ObjectId, RemovesObject: true));
+                                    }
                                 }
                                 body.SummonerId = comp.EntityId;
                                 body.NoRewards = true;
@@ -6647,7 +6677,7 @@ public sealed partial class MercenaryModule
             int radius = Math.Max(1, (int)Math.Round(shockedGround.ArtCells));
             int shock = Get(Stat.ShockedGroundBaseMagnitudeOverride);
             double seconds = SkillDurationModifiers.Seconds(ownStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault);
+                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault, SkillDurationModifiers.Kinds.Vaal);
             var caster = new Dictionary<uint, int>(m.Effects.Stats);
             if (seconds > 0 && shock > 0)
             {
@@ -8625,6 +8655,14 @@ public sealed partial class MercenaryModule
         }
     }
 
+    static int? CompanionMinimapIconIndex(MonsterCatalog.Variety? variety)
+    {
+        if (variety?.ComponentsOrBase is not { } components) return null;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == "MinimapIcon") return i;
+        return null;
+    }
+
     static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
     {
         if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
@@ -8632,7 +8670,9 @@ public sealed partial class MercenaryModule
         sentinel.Life = 0;
         sentinel.ActionGeneration++;
         player.Area.Monsters.Remove(id);
+        player.Area.MonstersVersion++;
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        player.MinionOrigins.TryRemove(id, out _);
         player.Minions.Attacks.Remove(id);
         return true;
     }

@@ -110,9 +110,72 @@ public static partial class Game
     /// <c>SnipeTotem</c> (12, <c>Channel</c>) / <c>ShotgunTotem</c> (18, <c>Projectile</c> and not <c>projectiles_rain</c>)
     /// / <c>MortarTotem</c> (19) for ballistas, with <c>totem_art_variation</c> skin fallback to 0.</summary>
     public static MonsterCatalog.Variety? TotemVariety(Player player, int effect) =>
-        TotemVariety(player, effect, null);
+        TotemVarietyWithSkin(player, effect, null, skinOverride: null);
 
-    public static MonsterCatalog.Variety? TotemVariety(Player player, int effect, IReadOnlyDictionary<uint, int>? stats)
+    public static MonsterCatalog.Variety? TotemVariety(Player player, int effect, IReadOnlyDictionary<uint,
+        int>? stats) =>
+        TotemVarietyWithSkin(player, effect, stats, skinOverride: null);
+
+    public static MonsterCatalog.Variety? TotemVariety(Player player, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int>? stats) =>
+        TotemVarietyWithSkin(player, effect, stats, ResolveTotemArtVariation(player, skillId, stats));
+
+    static int? ResolveTotemArtVariation(Player player, ushort skillId, IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (stats is not null && GolemStat(stats, Stat.TotemArtVariation) is int explicitSkin and not 0)
+            return explicitSkin;
+        string character = CharacterName(player);
+        var skillCosmetics = CharacterSaves.SkillCosmetics(string.IsNullOrEmpty(character) ? "Exile" : character);
+        if (skillCosmetics.Count == 0) return null;
+        uint activeGem = GemSkillEffects(player).FirstOrDefault(g => g.Id == skillId).Gem;
+        if (activeGem != 0)
+        {
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == activeGem
+                    && Mtx.Resolve(worn) is { } record
+                    && SavedSkillEffect(player, activeGem, key, record.MtxTypeHash) is { } fx)
+                    foreach (var (k, v) in fx.Stats)
+                        if (k == Stat.TotemArtVariation && v != 0)
+                            return v;
+        }
+        int supportSkin = LinkedTotemCosmeticStats(player, SupportedSkill(player, skillId), skillCosmetics).TotemArt;
+        return supportSkin != 0 ? supportSkin : null;
+    }
+
+    static (int TotemArt, int SkillEffectArt) LinkedTotemCosmeticStats(Player player, SupportedGem supported,
+        IReadOnlyDictionary<string, CharacterSaves.SavedCosmetic> skillCosmetics)
+    {
+        if (skillCosmetics.Count == 0 || supported.Host == 0 || supported.Supports.Count == 0) return (0, 0);
+        var sockets = ItemsOf(player).SocketHost(supported.Host)?.Sockets;
+        if (sockets is null) return (0, 0);
+        foreach (var support in supported.Supports)
+        {
+            if (support.Gem.ItemModifierId is not null || (uint)support.Gem.Socket >= (uint)sockets.Count) continue;
+            var entry = sockets[support.Gem.Socket];
+            if (entry.Colour is SocketColour.Abyss or SocketColour.Delve
+                || entry.Gem is not { TypeHash: > 0 } supportGem)
+                continue;
+            uint supportHash = supportGem.TypeHash;
+            foreach (var (key, worn) in skillCosmetics)
+                if (CharacterSaves.SkillCosmeticGem(key) == supportHash
+                    && Mtx.Resolve(worn) is { } record
+                    && SavedSkillEffect(player, supportHash, key, record.MtxTypeHash) is { } fx)
+                {
+                    int totemArt = 0, skillEffectArt = 0;
+                    foreach (var (k, v) in fx.Stats)
+                    {
+                        if (v == 0) continue;
+                        if (k == Stat.TotemArtVariation && totemArt == 0) totemArt = v;
+                        else if (k == Stat.SkillEffectArtVariationFromTotem && skillEffectArt == 0) skillEffectArt = v;
+                    }
+                    if (totemArt != 0) return (totemArt, skillEffectArt);
+                }
+        }
+        return (0, 0);
+    }
+
+    static MonsterCatalog.Variety? TotemVarietyWithSkin(Player player, int effect, IReadOnlyDictionary<uint,
+        int>? stats, int? skinOverride)
     {
         var catalog = SkillsFor(player);
         bool dedicated = catalog.HasType(effect, TotemSkillType)
@@ -151,7 +214,7 @@ public static partial class Game
                 ? MortarBallistaTotemId : skillTotemId;
         }
 
-        int skin = stats is not null ? GolemStat(stats, Stat.TotemArtVariation) : 0;
+        int skin = skinOverride ?? (stats is not null ? GolemStat(stats, Stat.TotemArtVariation) : 0);
         if (!TotemVarieties.Skins.TryGetValue((resolvedKey, skin), out int varietyRow)
             && (skin == 0 || !TotemVarieties.Skins.TryGetValue((resolvedKey, 0), out varietyRow)))
             return null;
@@ -586,6 +649,34 @@ public static partial class Game
         Func<Task<bool>>? finishPlacement)
         => CreateTotems(player, skillId, effect, gemLevel, variety, at, current, finishPlacement, count: 1);
 
+    // The local contribution to uncapped fire resistance minus the effective cap.
+    static long TotemFireMargin(TotemDefences defences) =>
+        (long)defences.FireResistance - Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + defences.FireMaxResistance);
+
+    static (byte Level, int BaseLife, uint Life, int Resistance) TotemPlacementStats(Player player, int effect,
+        int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) requested, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> stats, TotemDefences? preview = null)
+    {
+        int Get(uint k) => stats.GetValueOrDefault(k);
+        byte level = (byte)Math.Clamp(Get(Stat.TotemSupportGemLevel) is > 0 and var supportLevel
+            ? supportLevel : SkillsFor(player).PlayerLevelReq(effect, gemLevel), 1, 100);
+        int baseLife = Monsters.BaseLife(variety, level) ?? 1;
+        int moreLifePerTotem = Get(Stat.StygianSpireTotemLifePlusPctFinalPerMaximumTotem);
+        double moreLife = (moreLifePerTotem == 0 ? 1
+            : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
+            * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
+        int elementalResistance = TotemElementalResistanceBonus(stats);
+        long increasedLife = Get(Stat.TotemLifePlusPct);
+        if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
+        {
+            var defences = preview ?? (HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, requested, AreaTime(player)) : default);
+            int fire = TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance);
+            increasedLife += Math.Max(0L, fire + TotemFireMargin(defences));
+        }
+        uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
+        return (level, baseLife, life, elementalResistance);
+    }
+
     static async Task<uint?> CreateTotems(Player player,
         ushort skillId, int effect, int gemLevel, MonsterCatalog.Variety variety, (int X, int Y) at, Func<bool>? current,
         Func<Task<bool>>? finishPlacement, int count, int? formationRadius = null,
@@ -597,26 +688,10 @@ public static partial class Game
         int Get(uint k) => stats.GetValueOrDefault(k);
         int limit = TotemLimit(player, skillId);
         if (limit < 1) return null;
-        byte level = (byte)Math.Clamp(Get(Stat.TotemSupportGemLevel) is > 0 and var supportLevel
-            ? supportLevel : SkillsFor(player).PlayerLevelReq(effect, gemLevel), 1, 100);
-        int baseLife = Monsters.BaseLife(variety, level) ?? 1;
         bool decoy = SkillsFor(player).EffectId(effect) == "DecoyTotem";
-        int moreLifePerTotem = Get(Stat.StygianSpireTotemLifePlusPctFinalPerMaximumTotem);
-        double moreLife = (moreLifePerTotem == 0 ? 1
-            : Math.Max(0, 1 + moreLifePerTotem * (double)TotemAllowance(player, effect, own, stats) / 100))
-            * Math.Max(0, 1 + Get(Stat.TotemLifePlusPctFinal) / 100d);
         (int X, int Y) requested = (Math.Clamp(at.X, 0, Math.Max(0, player.Layout.GridW - 1)),
             Math.Clamp(at.Y, 0, Math.Max(0, player.Layout.GridH - 1)));
-        int elementalResistance = TotemElementalResistanceBonus(stats);
-        long increasedLife = Get(Stat.TotemLifePlusPct);
-        if (Get(Stat.TotemLifeIncreasedByOvercappedFireResistance) != 0)
-        {
-            var defences = HasAnyDefensiveSharedAura(player) ? TotemDefensiveAuras(player, requested, AreaTime(player)) : default;
-            long uncappedFire = (long)TotemUncappedResistance(variety, level, DamageType.Fire, elementalResistance) + defences.FireResistance;
-            int maxFire = Math.Min(DamageModel.MaxResistCap, DamageModel.DefaultMaxResistance + defences.FireMaxResistance);
-            increasedLife += Math.Max(0L, uncappedFire - maxFire);
-        }
-        uint life = (uint)Math.Clamp(baseLife * (100d + increasedLife) / 100d * moreLife, 1, int.MaxValue);
+        var (level, baseLife, life, elementalResistance) = TotemPlacementStats(player, effect, gemLevel, variety, requested, own, stats);
         double seconds = Get(Stat.BaseTotemDuration) / 1000d * TotemDurationFactor(Get(Stat.TotemDurationPlusPct));
         TotemState.Aura? aura = null;
         if (SkillsFor(player).EffectId(effect) is { } id && TotemAuras.TryGetValue(id, out var source))
@@ -1554,6 +1629,14 @@ public static partial class Game
                     BifurcatedCriticalMultiplier(sourceMultiplier + ImpaleCriticalBonus(m, caster, skill.Stats, now, player), twiceCritical), settings).Damage;
             }
             double flameSurgeGroundDps = flameSurgeExistingIgnite > 0 ? m.Ignites.PerSecond(now) * flameSurgeExistingIgnite / 100d : 0;
+            // Before the hit is applied: its stun can give it Culling Strike.
+            StunHit stun = OwnerStun(player, skill.Effect, m, StunDamage(player, m, shockwave ? directDamage : damage), mitigated,
+                melee: attack && SkillsFor(player).HasType(skill.Effect, "Melee"), spell: shockwave || !attack, crit, caster,
+                skill.Stats,
+                localStunReduction: weaponLocal?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0)
+                // Not the player's stun: none of their on-stun gains, bleed aggravation or chill.
+                .NotThePlayers();
+            cull = StunCullsLocked(ref stun, cull, m, caster, skill.Stats, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: totem.At, cull: cull,
                 critical: crit, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, totem.SkillId, SkillsFor(player).EffectId(skill.Effect), ownerStats, crit)
@@ -1617,8 +1700,6 @@ public static partial class Game
             session.World(totem.Id, InstanceProtocol.ActionHit(totem.Id, feedbackSequence, id, flags: hitFlags,
                 kind: hitKind, code: hitCode, angle: hitAngle, u3c: u3c, u3e: u3e));
             TotemKillLocked(m, accepted.Life);
-            StunHit? stun = shockwave ? OwnerStun(player, skill.Effect, m, directDamage, mitigated, melee: false,
-                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null } : null;
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, "totem", playerKill: false,
                 stun: stun, skill: skill.Stats, killerId: totem.Id);
             if (accepted.Life == 0)

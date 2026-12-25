@@ -265,15 +265,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
     // ---- Roll & Terrain Planning ------------------------------------------------------------------------------
 
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value]
-                && (id.Equals("Azmeri", StringComparison.OrdinalIgnoreCase) || id.Equals("Wildwood", StringComparison.OrdinalIgnoreCase))
-                && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Azmeri", "Wildwood");
 
     public static bool ShouldSpawn(
         IReadOnlyDictionary<uint, int> stats,
@@ -302,7 +294,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         // override or MapAzmeriLeague/forced/test path above still wins.
         if (S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 && overrideCtx?.OverrideChancePct is null) return false;
 
-        int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? settings.SpawnChancePct, 0, 100);
+        int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? overrideCtx?.BaseChancePct ?? settings.SpawnChancePct, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 
@@ -325,8 +317,10 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
 
         var league = ServerLeagues.Resolve(null, request.League, LeagueCatalog.Startup);
+        int naturalChance = LeagueChances.Current.ChanceOf(areaId, LeagueChances.Azmeri).Chance;
+        int effectiveChance = naturalChance > 0 ? naturalChance : settings.SpawnChancePct;
         bool baseEligible = isMap && level >= Math.Clamp(settings.MinAreaLevel, 1, 100);
-        var rollCtx = new WildwoodEvents.RollContext(request, level, isMap, settings.SpawnChancePct, baseEligible);
+        var rollCtx = new WildwoodEvents.RollContext(request, level, isMap, effectiveChance, baseEligible);
         if (WildwoodEvents.RollOverride.Any)
         {
             foreach (var (owner, run) in WildwoodEvents.RollOverride.Subscribers(league, request))

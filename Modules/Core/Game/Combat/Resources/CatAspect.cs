@@ -119,20 +119,14 @@ public static partial class Game
             ?? SkillsFor(player).EffectStats(root.Effect, root.Level, root.Quality);
         int Skill(uint key) => rows.FirstOrDefault(row => row.Key == key).Value;
         int Raw(uint key) => rawSources.GetValueOrDefault(key);
-        int durationPct = Skill(Stat.SkillEffectDurationPlusPct) + Raw(Stat.SkillEffectDurationPlusPct);
-        double Scale(int ms) => Math.Max(0, ms) / 1000.0
-            * Math.Max(0, 1 + durationPct / 100.0)
-            * Math.Max(0, 1 + (Skill(Stat.Of("support_increased_duration_skill_effect_duration_+%_final"))
-                + Raw(Stat.Of("support_increased_duration_skill_effect_duration_+%_final"))) / 100.0)
-            * Math.Max(0, 1 + (Skill(Stat.SupportReducedDurationSkillEffectDurationPlusPctFinal)
-                + Raw(Stat.SupportReducedDurationSkillEffectDurationPlusPctFinal)) / 100.0);
         int primary = Skill(Stat.BaseSkillEffectDuration);
         int secondary = Skill(Stat.BaseSecondarySkillEffectDuration);
         // Each Fur modifier extends its own base phase before duration scaling. Replica Fur's modifier is additive
         // seconds on the exported Agility base, not a replacement duration.
         primary = Math.Max(0, (primary > 0 ? primary : 4000) + Raw(CatStealthDuration));
         secondary = Math.Max(0, (secondary > 0 ? secondary : 6000) + Raw(CatAgilityDuration));
-        return (Scale(primary), Scale(secondary));
+        return (SkillDurationModifiers.Seconds(primary, Raw, Skill),
+            SkillDurationModifiers.Seconds(secondary, Raw, Skill, SkillDurationModifiers.Kinds.Secondary));
     }
 
     static double CatPhaseDuration(ReservationState.CatPhase phase, double stealth, double agility) => phase switch

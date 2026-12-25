@@ -77,9 +77,14 @@ internal sealed class BreachCheckpoint<T> where T : class
 public sealed class BreachWorldHost
 {
     public BreachEncounter Unstable { get; } = new();
-    public BreachHive Hives { get; } = new();
+    public BreachHive Hives { get; }
     public BreachFortress Fortresses { get; } = new();
     public BreachBosses Bosses { get; } = new();
+
+    public BreachWorldHost()
+    {
+        Hives = new() { Unstable = Unstable };
+    }
 
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
 
@@ -512,8 +517,6 @@ public sealed class BreachEncounter
         if (!PlacesUnstable(player)) return "a campaign Hive area (the Hive defence runs instead of Unstable Breaches)";
         if (layout.Walkable is null) return "no walk map";
         var (count, roll) = Count(player, unchecked((uint)seed));
-        if (count <= 0 && layout.Id == CoastAreaId && !player.Character.LeagueQuestFlags.Contains(BreachHub.LqfLeagueAreaUnlocked))
-            (count, roll) = (1, "Act 6 Coast Breach introduction");
         if (count <= 0) return $"the roll gave none ({roll})";
         var rng = new Random(unchecked(seed ^ (int)RollSalt));
         var atlas = BreachAtlas.From(player);
@@ -598,8 +601,8 @@ public sealed class BreachEncounter
         }
     }
 
-    /// <summary>The Act 6 Coast, whose introduction places one Breach for a host who has not unlocked the league area.</summary>
-    const string CoastAreaId = "2_6_2";
+    /// <summary>The Act 6 Coast area id (<c>2_6_2</c>), where Ailith's first-encounter intro runs before the Monastery unlocks.</summary>
+    internal const string CoastAreaId = "2_6_2";
 
     const string DelveAreaId = "Delve_Main", DelveBreachRoom = "/encounter_major_breach.arm",
         DelveBreachSpot = "Metadata/Terrain/Leagues/Delve/Objects/EncounterControlObjects/BreachEncounterController";
@@ -629,13 +632,64 @@ public sealed class BreachEncounter
     /// (those run the Hive defence instead; the area tick still binds there).</summary>
     static bool PlacesUnstable(Player player) => Eligible(player) && !BreachHive.HoldsRoomHive(player.Layout);
 
-    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some. Every member's header
-    /// must agree with whoever hosts the population, so the Coast, where the introduction depends on the host, always has it.</summary>
+    /// <summary>The area header's (0x1d) row: the area holds Breaches, or its population will place some.</summary>
     public (byte Row, byte? PreloadGroup)? HeaderRuleset(Player player)
     {
         if (player.Instance is not { } instance || RulesetRow is not { } row || !PlacesUnstable(player)) return null;
-        return Of(instance) is { Breaches.Count: > 0 } || player.Layout.Id == CoastAreaId
+        return Of(instance) is { Breaches.Count: > 0 }
             || Count(player, unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed))).Count > 0 ? (row, null) : null;
+    }
+
+    AreaInfo? AreaInfoOf(string layoutId, byte level)
+    {
+        var key = (layoutId, level);
+        if (areaInfos.TryGetValue(key, out var cached)) return cached;
+        try
+        {
+            var loaded = AreaInfo.Load(GamePack.Default.TryRead, layoutId, level);
+            areaInfos[key] = loaded;
+            return loaded;
+        }
+        catch (Exception e) when (e is ArgumentException or KeyNotFoundException)
+        {
+            areaInfos[key] = null;
+            return null;
+        }
+        catch (IOException)
+        {
+            // Transient I/O error: leave uncached so a later attempt can retry.
+            return null;
+        }
+    }
+
+    internal static AreaInfo? LoadAreaInfoUncached(string layoutId, byte level)
+    {
+        try { return AreaInfo.Load(GamePack.Default.TryRead, layoutId, level); }
+        catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>True when <c>Dimensional Foothold</c> (<c>MapOnlyBreachHives</c>) converts a successful Breach roll
+    /// in this map into a ground Hive (matching <see cref="UnstableBreaches"/> suppressing Unstable
+    /// Breaches).</summary>
+    internal bool RolledDimensionalFootholdHive(Player player) =>
+        RolledDimensionalFootholdHive(player, AreaInfoOf);
+
+    internal static bool RolledDimensionalFootholdHive(Player player, Func<string, byte, AreaInfo?> loadAreaInfo)
+    {
+        if (player.Instance?.KeptAreaStats is not { } kept) return false;
+        if (kept.GetValueOrDefault(Stat.MapOnlyBreachHives) == 0
+            || kept.GetValueOrDefault(Stat.MapOnlyUnstableBreaches) != 0) return false;
+        if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league
+            && LeagueChances.Forced(league.Id) is not null)
+            return false;
+        if (loadAreaInfo(player.Layout.Id, AreaLevel(player)) is not { } info) return false;
+        var stats = kept.ToDictionary(s => (int)s.Key, s => s.Value);
+        uint seed = unchecked((uint)AreaPopulation.PopulationSeed(player.Layout.Hash, player.Seed));
+        return RollBreach(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
+            new LevelRandom(unchecked(seed ^ RollSalt), false)).ConvertedToHive;
     }
 
     (int Count, string Roll) Count(Player player, uint seed)
@@ -647,25 +701,21 @@ public sealed class BreachEncounter
         if (LeagueChances.Current.LeagueOf(LeagueChances.Breach) is { } league && LeagueChances.Forced(league.Id) is int forced)
             return (LeagueChances.Current.Count(layoutId, LeagueChances.Breach, new Random(unchecked((int)(seed ^ RollSalt)))),
                 $"Game_LEAGUE_CHANCES {forced}%");
-        var info = areaInfos.GetOrAdd((layoutId, AreaLevel(player)), static k =>
-        {
-            try { return AreaInfo.Load(GamePack.Default.TryRead, k.Area, k.Level); }
-            catch (Exception e) when (e is ArgumentException or IOException or KeyNotFoundException) { return null; }
-        });
+        var info = AreaInfoOf(layoutId, AreaLevel(player));
         if (info is null) return (0, "area row not read");
         var stats = player.Instance.KeptAreaStats?.ToDictionary(s => (int)s.Key, s => s.Value) ?? [];
         return (UnstableBreaches(info with { Stats = stats, HardMode = LeagueFor(player).HardMode },
             new LevelRandom(unchecked(seed ^ RollSalt), false)), "the area's roll");
     }
 
-    public static int UnstableBreaches(AreaInfo area, LevelRandom rng)
+    static (int UnstableCount, bool ConvertedToHive) RollBreach(AreaInfo area, LevelRandom rng)
     {
         if (area.IsTown || area.RandomnessDisabled || area.AreaType is 0x13 or 0x20 or 0xb || area.Hash16 is 0x8f53 or 0x7757
-            || area.RolledLeagueChance is null) return 0;
+            || area.RolledLeagueChance is null) return (0, false);
         int S(uint id) => area.Stat((int)id);
         if (S(Stat.IsBlightedMap) != 0 || S(Stat.MapNukeEverything) != 0 || S(Stat.GoAwayOtherLeagues) != 0
             || S(Stat.MapDisableBreachAbyss) != 0 || S(Stat.AtlasKeystoneNoExtraContent) != 0
-            || (S(Stat.MapDisableLeagues) & (1 << LeagueChances.Breach)) != 0) return 0;
+            || (S(Stat.MapDisableLeagues) & (1 << LeagueChances.Breach)) != 0) return (0, false);
         bool Roll(int chance) => chance > 0 && (chance >= 100 || rng.Next(100u) < (uint)chance);
         int extra = Math.Max(0, S(Stat.MapContainsAdditionalUnstableBreaches));
         bool rolled = ExtraTerrainFeatures.LeagueCount(area, rng, LeagueChances.Breach) != 0;
@@ -676,7 +726,7 @@ public sealed class BreachEncounter
             bool hive = S(Stat.MapContainsBreachHive) != 0 || first
                 || (extra == 0 && (S(Stat.MapOnlyUnstableBreaches) == 0 || S(Stat.MapOnlyBreachHives) != 0)
                     && (onlyHives || rng.Next(100u) < 50));
-            if (hive) return 0;
+            if (hive) return (0, true);
         }
         int count = (rolled ? 1 : 0) + extra;
         if (extra != 0 || rolled)
@@ -686,8 +736,10 @@ public sealed class BreachEncounter
             if (Roll(S(Stat.MapBreachPctChanceFor2AdditionalBreach))) count += 2;
             if (Roll(S(Stat.MapBreachPctChanceFor1AdditionalBreach))) count += 1;
         }
-        return count;
+        return (count, false);
     }
+
+    public static int UnstableBreaches(AreaInfo area, LevelRandom rng) => RollBreach(area, rng).UnstableCount;
 
     public async Task Enter(Player player)
     {
@@ -697,8 +749,6 @@ public sealed class BreachEncounter
         try
         {
             var atlas = AtlasOf(player, encounter);
-            if (player.Layout.Id == CoastAreaId)
-                await BreachHub.SetTutorialFlagAsync(player, BreachHub.QfNpcSeen);
             // Every index gets a line, a finished Breach its closed one (its hand stays in state 4): the reader
             // (0x141686ef0) sizes its slots to the highest index and leaves the others null, and the HUD getter
             // (0x141686d90) reads each slot without a null check, so a gap (re-entering after Breach 3 of 0..5 closed)
@@ -1321,7 +1371,7 @@ public sealed class BreachEncounter
             encounter.AllMonsterIds.TryAdd(id, 0);
             encounter.OwnedMonsters[id] = breach;
             if (runner.Area.Monsters.TryGetValue(id, out var monster)
-                || runner.Area.DormantMonsters.TryGetValue(id, out monster))
+                || runner.Area.DormantRoster.TryGetValue(id, out monster))
                 monster.SummonerId = breach.Initiator;
         }
     }
@@ -1402,7 +1452,8 @@ public sealed class BreachEncounter
             // One member's failed payout (a peer disconnecting) does not cost the others theirs.
             try
             {
-                await BreachHub.UnlockMonasteryForAsync(member);
+                if (runner.Layout.Id != CoastAreaId)
+                    await BreachHub.UnlockMonasteryForAsync(member);
                 await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood, enragedBonus: stabilised));
                 if (stabilised)
                 {
@@ -1436,7 +1487,7 @@ public sealed class BreachEncounter
     /// or dormant).</summary>
     internal static int Alive(Player runner, List<uint> ids) =>
         ids.Count(id =>
-            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantMonsters.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
+            (runner.Area.Monsters.TryGetValue(id, out var m) || runner.Area.DormantRoster.TryGetValue(id, out m)) && !m.Dead && m.Life > 0);
 
     static bool Touches(Player player, Breach breach)
     {
@@ -1674,7 +1725,7 @@ public sealed class BreachEncounter
                 bool dormant = false;
                 if (!area.Monsters.TryGetValue(id, out var monster))
                 {
-                    if (!area.DormantMonsters.TryGetValue(id, out monster)) continue;
+                    if (!area.DormantRoster.TryGetValue(id, out monster)) continue;
                     dormant = true;
                 }
                 if (monster.Dead || monster.Life == 0) continue;
@@ -1682,7 +1733,7 @@ public sealed class BreachEncounter
                 monster.Dead = true;
                 monster.Aggro = false;
                 monster.ActionGeneration++;
-                if (dormant) area.DormantMonsters.Remove(id);
+                if (dormant) area.DormantRoster.Remove(id);
                 else area.Monsters.Remove(id);
                 runner.Instance.World.MonsterOrigins.TryRemove(id, out _);
                 try { await SendWorldRemoval(runner, id, $"0x02bd Breach {breach.Index} wave monster 0x{id:x} removed"); }

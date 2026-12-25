@@ -215,17 +215,23 @@ public static partial class Game
                 return null;
             if (IsFlaskSlotBlockedByAffix(slot, key => CharacterPlayerStats(player).GetValueOrDefault(key)))
                 return null;
-            var done = items.Change(PlayerInventories.Flask, flask.Id, i =>
+            bool decayed = false;
+            var done = items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i =>
             {
                 if (i.Charges < charges.ChargesPerUse) return i;
                 enough = true;
                 bool consume = accepted is null || FlaskCharges.ShouldConsumeCharges(key => PlayerStat(player, key), AreaRng(player));
                 var after = Flasks.Spend(i, charges, consume) ?? i;
                 spentCharges = i.Charges - after.Charges;
-                return DecayFlaskEnchantment(after, ItemsFor(player));
+                var used = DecayFlaskEnchantment(after, ItemsFor(player));
+                decayed = !ReferenceEquals(used, after);
+                return used;
             });
+            // Spent charges wait for the next save, as gained ones do; a changed enchantment is a mod change.
+            if (decayed) items.SaveUnsaved();
             if (!enough || done is null) return null;
             spent = done;
+            FlaskUsed(player);
             if (accepted is not null)
             {
                 double now = AreaTime(player);
@@ -423,6 +429,26 @@ public static partial class Game
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, character, precision), player.FlaskChargeCarry, now, AreaRng(player).Next);
         if (gains.Count > 0)
             await GainFlaskCharges(player, (f, _) => gains.GetValueOrDefault(f.Id), "critical strike");
+    }
+
+    // Starts a critical strike's flask charges. A gain that has not finished is kept for the caller to await after the hit
+    // and its kills are settled: a busy flask bar does not hold them up, and a failed gain is not lost.
+    static void StartCritFlaskCharges(Player player, ref List<Task>? running)
+    {
+        if (GainFlaskChargesOnCrit(player) is { IsCompletedSuccessfully: false } gain) (running ??= []).Add(gain);
+    }
+
+    static Task AwaitCritFlasksAsync(List<Task>? running, bool unwinding)
+    {
+        if (running is not { Count: > 0 }) return Task.CompletedTask;
+        var all = Task.WhenAll(running);
+        return unwinding ? ObserveAsync(all) : all;
+
+        static async Task ObserveAsync(Task task)
+        {
+            try { await task; }
+            catch (Exception ex) { Console.WriteLine($"[gateway] crit flask charge gain failed during unwind: {ex}"); }
+        }
     }
 
     static (int Chance, int Sure) PlayerFlaskCritSources(Player player, IReadOnlyDictionary<uint, int> stats, bool precision)

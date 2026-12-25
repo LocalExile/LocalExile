@@ -10,6 +10,7 @@ public static partial class Game
         state.SharedCastStats = !context.Player.Frames.Running;
         using var sharedCastStats = state.SharedCastStats ? new PlayerStatScope(context.Player) : default;
         IDisposable? conduitCast = null;
+        bool unwinding = false;
         try
         {
             // Stage 1: Admission, pre-contact plan, UseOverlay resolution & windup delay
@@ -67,9 +68,23 @@ public static partial class Game
             await SettleSweepAsync(state);
             await FinalizeAreaHitAsync(state);
         }
+        catch
+        {
+            unwinding = true;
+            throw;
+        }
         finally
         {
-            conduitCast?.Dispose();
+            try
+            {
+                conduitCast?.Dispose();
+            }
+            finally
+            {
+                // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
+                // Only live hits fill this. A scheduled hit must not yield; its session commits the charges.
+                await AwaitCritFlasksAsync(state.CritFlasks, unwinding);
+            }
         }
     }
 
@@ -461,7 +476,9 @@ public static partial class Game
             using var collectStats = new PlayerStatScope(player);
             double now = ProjectileWorldTime(player);
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
-            if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
+            if (state.HolyPath)
+                CreateConsecratedPathGroundLocked(player, state.Centre, state.AreaStats, state.AdmittedGem.Effect, now,
+                    state.RadiusMore * state.ChargeRadius);
             if (state.EffectId == VaalReapEffect)
                 ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius,
                     state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1), now, firstUse: context.Repeat == 0);
@@ -726,6 +743,7 @@ public static partial class Game
             uint excludeMonster = overlay.ExcludeMonster;
             uint? singleTarget = overlay.SingleStrikeTarget;
             bool crushFist = state.CrushingFist;
+            bool cyclone = !state.Spell && SkillArea.IsCyclone(state.EffectId);
             var lacerateShape = state.Lacerate;
             var cleaveShape = state.Cleave;
             var reaveShape = state.ReaveArc;
@@ -752,6 +770,7 @@ public static partial class Game
                     int size = crushFist || lacerateShape is not null || cleaveShape is not null || reaveShape is not null
                         ? LivingCollision.Size(value) : 0;
                     if (!(distance <= reachLimit + (crushFist ? size : 0) || skipReach)) return;
+                    if (cyclone && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
                     if (crushFist && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
                     if (lacerateShape is not null
                         && (value.WorldHidden || !lacerateShape.Waves.Covers(lacerateShape.Phase, at, size)

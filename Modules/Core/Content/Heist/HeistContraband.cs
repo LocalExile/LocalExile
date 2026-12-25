@@ -30,7 +30,7 @@ static class HeistContraband
         GameEvents.PlayerDied.Add(id, (p, _) => Lose(p));
         GameEvents.PlayerLeaving.Add(id, (p, why) => why == "disconnected" ? Lose(p) : Task.CompletedTask);
         GameEvents.TransferResolved.Add(id, (p, _, result) =>
-            result.Ok || p.Closed || p.PendingCharacterSelectExit ? Lose(p) : Task.CompletedTask);
+            result.Ok || p.Closed || Volatile.Read(ref p.PendingCharacterSelectExit) ? Lose(p) : Task.CompletedTask);
 
         // An unclean shutdown skips the departure events. Never restore a saved mark as secure loot
         // or drop it into the next area. A local wing gate does not raise PlayerEntered.

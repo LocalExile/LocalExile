@@ -37,12 +37,12 @@ public static class BestiaryCove
 
     static SpawnedMonster? FindBoss(Player player) =>
         player.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Craiceann.Boss)
-        ?? player.Area.DormantMonsters.Values.FirstOrDefault(m => m.Variety?.Id == Craiceann.Boss);
+        ?? player.Area.DormantRoster.Values.FirstOrDefault(m => m.Variety?.Id == Craiceann.Boss);
 
     static void ResolveBoss(Player player, View view)
     {
         if (view.Boss is { } boss && (ReferenceEquals(player.Area.Monsters.GetValueOrDefault(boss.ObjectId), boss)
-            || ReferenceEquals(player.Area.DormantMonsters.GetValueOrDefault(boss.ObjectId), boss)))
+            || ReferenceEquals(player.Area.DormantRoster.GetValueOrDefault(boss.ObjectId), boss)))
             return;
         if (FindBoss(player) is { } found) view.Boss = found;
     }

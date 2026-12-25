@@ -45,7 +45,7 @@ public static class BossForms
     {
         foreach (var m in area.Monsters.Values)
             if (m.Hostile && !m.Dead && m.Life > 0 && IsPortShell(m.Variety?.Id)) return true;
-        foreach (var m in area.DormantMonsters.Values)
+        foreach (var m in area.DormantRoster.Values)
             if (m.Hostile && !m.Dead && m.Life > 0 && IsPortShell(m.Variety?.Id)) return true;
         if (PendingPortShells.TryGetValue(area, out var pending))
             lock (pending) return pending.Count > 0;

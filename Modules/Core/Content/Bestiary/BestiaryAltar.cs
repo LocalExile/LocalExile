@@ -218,7 +218,7 @@ public static class BestiaryAltar
             foreach (uint id in ids)
             {
                 if (area.Monsters.Remove(id, out var monster)) { monster.Dead = true; monster.Life = 0; ++monster.ActionGeneration; }
-                area.DormantMonsters.Remove(id);
+                area.DormantRoster.Remove(id);
                 player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
                 if (!player.Closed && player.Connection.PlayerSent)
                     _ = TryWorldRemoval(player, id, "[bestiary] Blood Altar preview removed on module unload");
@@ -982,7 +982,7 @@ public static class BestiaryAltar
                 else
                 {
                     if (player.Area.Monsters.Remove(actorId, out var m)) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
-                    player.Area.DormantMonsters.Remove(actorId);
+                    player.Area.DormantRoster.Remove(actorId);
                     player.Instance?.World.MonsterOrigins.TryRemove(actorId, out _);
                 }
             }
@@ -993,7 +993,7 @@ public static class BestiaryAltar
                 foreach (uint daemonId in ritual.Daemons)
                 {
                     if (player.Area.Monsters.Remove(daemonId, out var m)) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
-                    player.Area.DormantMonsters.Remove(daemonId);
+                    player.Area.DormantRoster.Remove(daemonId);
                     player.Instance?.World.MonsterOrigins.TryRemove(daemonId, out _);
                 }
                 ritual.Daemons.Clear();
@@ -1120,7 +1120,7 @@ public static class BestiaryAltar
                 }
                 // Track immediately so any fallible daemon/minion spawn or abort tears down this beast too.
                 ritual.Alive.Add(id);
-                if (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
+                if (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantRoster.TryGetValue(id, out monster))
                 {
                     monster.NoRewards = true;
                     monster.ScheduledEmergeAt = AreaTime(player);
@@ -1172,7 +1172,7 @@ public static class BestiaryAltar
     }
 
     static bool Living(Player player, uint id) =>
-        player.Area.Monsters.TryGetValue(id, out var m) ? !m.Dead : player.Area.DormantMonsters.ContainsKey(id);
+        player.Area.Monsters.TryGetValue(id, out var m) ? !m.Dead : player.Area.DormantRoster.ContainsKey(id);
 
     static async Task CompleteAfterDelay(Player near, Altar altar, Ritual ritual)
     {
@@ -1350,7 +1350,7 @@ public static class BestiaryAltar
     static async Task RemoveMonster(Player player, uint id, string why)
     {
         bool shown = player.Area.Monsters.Remove(id, out var m);
-        bool dormant = player.Area.DormantMonsters.Remove(id, out var dm);
+        bool dormant = player.Area.DormantRoster.Remove(id, out var dm);
         if (m is not null) { m.Dead = true; m.Life = 0; ++m.ActionGeneration; }
         if (dm is not null) { dm.Dead = true; dm.Life = 0; ++dm.ActionGeneration; }
         player.Instance?.World.MonsterOrigins.TryRemove(id, out _);
@@ -1360,7 +1360,7 @@ public static class BestiaryAltar
     static async Task RemoveSummons(Player player, uint owner)
     {
         var ids = player.Area.Monsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key)
-            .Concat(player.Area.DormantMonsters.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key))
+            .Concat(player.Area.DormantRoster.Where(p => p.Value.SummonerId == owner || p.Value.OwnerId == owner).Select(p => p.Key))
             .Distinct().ToList();
         foreach (var id in ids)
             await RemoveMonster(player, id, $"summoned by released beast 0x{owner:x}");
@@ -1372,7 +1372,7 @@ public static class BestiaryAltar
     {
         if (!InMenagerie(player)) return;
         var ids = player.Area.Monsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key)
-            .Concat(player.Area.DormantMonsters.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key))
+            .Concat(player.Area.DormantRoster.Where(p => p.Value.OriginallyHostile && p.Value.OwnerId is null).Select(p => p.Key))
             .Distinct().ToList();
         foreach (var id in ids)
             await RemoveMonster(player, id, "the Blood Altar's ritual is over");

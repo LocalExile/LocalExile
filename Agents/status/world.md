@@ -57,6 +57,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md) §6.
 - Area transitions in every area, with their destinations, models (the arch highlighted on hover), rotation and
   height.
+  Generated gates retain their mirror and scale.
+  The Slave Pens ladder faces the highlight to Overseer's Tower.
   In a layout the Gateway generates, each exit leads where the graph node of its room says: "entranceN" to
   Connections[N − 1], "teleportN" to the "telepadN" slot as a gate within the area (the Upper Prison's way to the
   Warden's Quarters, boss arenas).
@@ -131,6 +133,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Chests, breakables, quest containers and strongboxes drop loot the frame after they open (not checked live).
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
 
 - A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
@@ -195,7 +198,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
-  Rogue Exiles spawn on ambush; Vaalsmithed daemons remain open (roadmap, "Vaal Vessels"). Currency changes a closed
+  Rogue Exiles spawn on ambush.
+  The Of the Vaal and most Vaalsmithed daemons act (`StrongboxDaemonSpells.cs`).
+  Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
   consumed from the character inventory or the open stash / currency tab (live: an orb right-clicked in the currency tab
@@ -323,6 +328,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Gateway generates them (`server_level_areas`); a live capture of each (2026-11-19, a one-room chart and a 3 × 3
   Voyage) matches the port in walk and projectile grids, cell heights and doodads
   (`levelgen walk`, `heights`, `doodads`).
+  Allflame start capsules search radial reachable offsets away from the Bathysphere; deck exit clears env under fade.
   An unattended tour of every WorldAreas row with a topology (2026-10-27, `scripts/re/levelgen/tourloop.py`, which
   restarts and logs in the client by itself) left 234 of the 1932 rows with no client-side level to match: 17 without a
   topology, 202 that need data from the server (Incursion temples, Delve cells and biomes, Heist contracts, Synthesis
@@ -493,12 +499,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.
+  Dimensional Foothold converts a rolled Breach into a ground Hive with walkable placement fallback.
   Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
   Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
+  Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
+  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on completion.
+  Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
+  voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin
@@ -508,6 +519,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
+- Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
   created open.

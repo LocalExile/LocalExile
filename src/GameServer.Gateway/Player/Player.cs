@@ -314,6 +314,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }
     public bool Ranged { get; init; }
+    /// <summary>A ranged skill whose use needs no line of sight to its target (blast_rain_no_los_required).</summary>
+    public bool NoSightRequired { get; init; }
     public double StunDurationIncrease { get; init; }
     /// <summary>When and from where a projectile skill releases its shot; null: half the attack time, 1.5 cells ahead at
     /// the default height (no rig data for the variety).</summary>
@@ -1875,7 +1877,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
             sparePlayerBlockers = null;
             list.Clear();
             for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
-            if (Area.DormantMonsters.Count == 0)
+            if (Area.DormantRoster.Count == 0)
             {
                 foreach (var (id, m) in Area.Monsters)
                     if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
@@ -2736,7 +2738,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // A shared dormant body enters this client's collision view with its admitted create, not merely with the
     // instance's roster entry. Connections without an instance retain their local body contract.
     // In ascending id. Both rosters are sorted by id, so they are merged, not sorted again.
-    IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonsters => Merged(Area.Monsters, Area.DormantMonsters);
+    IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonsters => Merged(Area.Monsters, Area.DormantRoster);
     /// <summary>The monsters that stand in paths, the dormant ones too (the area's movement reads them). In the area's frame.</summary>
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonstersView => CollisionMonsters;
 

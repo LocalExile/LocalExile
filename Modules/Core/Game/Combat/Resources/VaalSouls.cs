@@ -68,15 +68,17 @@ public static partial class Game
         foreach (uint key in VaalSoulCost.Inputs) stats[key] = VaalSoulInput(player, playerStats, own, key);
     }
 
-    readonly record struct VaalSourceInputs(PlayerInventories Items, long ItemChanges, LeagueRuntime League, int Class,
-        (int Level, int Strength, int Dexterity, int Intelligence) Attributes,
+    readonly record struct VaalSourceInputs(PlayerInventories Items, long ItemChanges, long GemContent, LeagueRuntime League, int Class,
+        GemRequirementInputs Requirements,
         bool Alive, bool God, List<ushort> Passives, int PassivesCount,
         AscendancyProgress Ascendancy, int DescendancyCount, int ClusterCount, int TattooRevision,
-        IReadOnlyDictionary<ushort, ushort> Masteries, long ExecutableRevision, long ExemptionsRevision);
+        IReadOnlyDictionary<ushort, ushort> Masteries, long ExecutableRevision, long HooksRevision);
 
     sealed class VaalRefreshCache
     {
         public VaalSourceInputs? Inputs;
+        public IReadOnlySet<uint>? Inactive;
+        public EnergyBladeState? Blade;
         public IReadOnlyDictionary<uint, int>? FrameStats;
         public bool HasCandidates;
         public HashSet<uint>? AttackRows, HarvestRows;
@@ -99,14 +101,17 @@ public static partial class Game
         var stats = FrameStatsOf.TryGetValue(player, out var frame) && frame.ByFrame ? frame.Graph?.Values : null;
         // Gem experience beneath a level boundary is unsaved and does not change its soul source.
         // The gem level-up path refreshes immediately when an unsaved change crosses that boundary.
-        var pools = player.Pools;
-        var inputs = new VaalSourceInputs(items, items.Changes, league, character.ClassRow,
-            (pools.Level, pools.Strength, pools.Dexterity, pools.Intelligence), player.PlayerLife > 0, player.God,
+        var inputs = new VaalSourceInputs(items, items.Changes, items.GemContent, league, character.ClassRow,
+            GemRequirementInputs.Of(player), player.PlayerLife > 0, player.God,
             character.Passives, character.Passives.Count, character.MainAscendancy,
             character.DescendancyNodes.Count, character.ClusterPassives.Count, character.TattooRevision,
-            character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision, GameEvents.RequirementExemptions.Revision);
+            character.MasteryEffects, GameEvents.GrantedSkillExecutable.Revision,
+            GameHooks.SkillHooksRevision);
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        var blade = CurrentEnergyBlade(player); // Hides the skills its weapon grants.
         var cache = VaalRefreshCaches.GetOrCreateValue(player);
-        if (cache.Inputs == inputs && (!cache.HasCandidates && !player.VaalSouls.HasSources
+        if (cache.Inputs == inputs && SameInactiveItems(cache.Inactive, inactive) && ReferenceEquals(cache.Blade, blade)
+            && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
                 && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
         var playerStats = CharacterPlayerStats(player);
@@ -140,6 +145,8 @@ public static partial class Game
         }
         player.VaalSouls.Reconcile(sources);
         cache.Inputs = inputs;
+        cache.Inactive = inactive;
+        cache.Blade = blade;
         cache.FrameStats = stats;
         cache.HasCandidates = hasCandidates;
         cache.Shepherd = hasCandidates && ShepherdOfSouls(playerStats);

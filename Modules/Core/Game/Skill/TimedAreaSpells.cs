@@ -20,6 +20,9 @@ public static partial class Game
             double beidatMore = CastingBeidatSpell(Player, gem.Id)?.More ?? 1;
             var source = SupportedSkill(Player, gem.Id);
             string? effect = SkillsFor(Player).EffectId(gem.Effect);
+            // Keep the opening animation's origin, but check the landing cell when the cast releases.
+            if (effect == "OrbOfStorms" && !sacrifice.Triggered)
+                origin ??= Player.Walk.Position(AreaTime(Player));
             int suspendedArt = IsBladeVortex(effect) || (suspendExtraAreas is not null && !sacrifice.Triggered)
                 ? SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
                     ?? SuspendedSpellArt(gem.Effect, source, WornSkillArt(Player, gem.Gem))
@@ -161,6 +164,12 @@ public static partial class Game
                 }
                 if (OrbOfStormsEffect(effect))
                 {
+                    // The direct StormCloud ring is 12 cells along the aim even with a closer cursor.
+                    if (effect == "OrbOfStorms" && !sacrifice.Triggered && origin is { } from && aim != from)
+                    {
+                        var at = RoundCell(Vector(from) + (Vector(aim) - Vector(from)).Unit * 12);
+                        aim = Player.Layout.WalkableFor(at.X, at.Y, 0) && !Player.Barrier.Contains(at) ? at : from;
+                    }
                     ReleaseStormOrb(Player.Id, gem.Effect, gem.Id, source.Stats, aim, Current, (centre, reach, targets, struck) =>
                     {
                         var task = AreaSkillHitForUse(null, Player, gem.Id, gem, centre, centre, immediate: true,
@@ -171,7 +180,7 @@ public static partial class Game
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
                         task.GetAwaiter().GetResult();
                     }, companion: null, hitHydrosphere: victim => HydrosphereSkillHit(victim, gem.Id, source, spell: true, criticalRoll: null,
-                        area: true, more: more * beidatMore));
+                        area: true, more: more * beidatMore), suppressCasterVisual: !sacrifice.Triggered);
                     return;
                 }
                 if (BladefallEffect(effect))

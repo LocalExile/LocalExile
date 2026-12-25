@@ -133,8 +133,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `CraftBench` validates the unlock server-side.
   Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
-  Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
-  Nightmare map and *Maven's Invitation: The Atlas* (LQF `983`), enforced server-side on placement and activation.
+  Eagon `1493`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock
+  from completing a non-Valdo T17 Nightmare map and *Maven's Invitation: The Atlas*
+  (LQF `983`), enforced server-side on placement and activation.
   On area entry, both map inventories use the restored Atlas progress to block only the slots still locked.
   Currency Exchange (`/exchange` and Faustus, 10 default order slots) unlocks per-league from Act 6 (`2_6_town`).
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
@@ -188,6 +189,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
 
 ## Partly working
+
+- Hideout NPCs use HideoutNPCs.dat (Eagon 1493), unified scenes, plaque 0x0018/icon, 0x015f trackers (live pending).
 
 - Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
@@ -248,6 +251,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Placed Recombinators in your own hideout open the Recombinator window after walk-up once unlocked (live in 3.29.3d).
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
@@ -261,9 +265,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
-  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
+  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
+  Varhesh and The Hollow Lady in a scripted client run; other bosses and claiming the reward not checked live),
+  Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
-  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement),
+  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement; the Zealot's Vault offers
+  Greater Multistrike, Invention Support, Facetor's Lenses, uniques, and level 21/20% corrupted non-support gems
+  filtered through `GemSources.DropPool` to exclude graft gems and Call Mercenary, with server-side reward weights;
+  offline checks),
   all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
@@ -327,7 +336,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and can be re-entered; a Rogue's Marker portal closes once used.
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
   A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
-  Chests open in place and drop their loot at their model's drop_loot event.
+  Chests open in place and drop their loot at their model's drop_loot event, else like ordinary chests.
   Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples
   (not checked live).
   Rogues sit at their max job levels (3.27+); contracts grant no rogue job XP and send no 0x0277 line.
@@ -546,6 +555,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
+  Leader and Mastermind uniques use the shared veiled slot helper; veiled rares drop in Acts 9–10 and maps.
+  Waiting divisions activate on player arrival; field Jun wakes in range and resolved Jun moves between divisions.
+  Board portraits reveal per division without repeating prison turns, and Research spawns an exit portal beside Jun.
+  Riker's rank three Transportation chest can add Cloak of Tawm'r Isley (not checked live).
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
   Riker's Fortification stash lets the owner take one item.
@@ -656,9 +669,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
   Hideout objects whose type has shared timers (the Djinn map devices, the Arcane and Kalguuran crafting benches) are
   sent with them, so placing one no longer ends the client with "Buffer Underflow" (#2031, live 2026-12-08).
-  `/save_hideout` (command 50), music box persistence (`0x255`, saved and reported in `/save_hideout`; no re-entry replay packet),
-  league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting Ctrl + click (`0xf9`),
-  and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live client checks pending).
+  `/save_hideout` (command 50), league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting
+  Ctrl + click (`0xf9`), and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live
+  client checks pending).
+  Hideout music box (`0x255`, saved and reported in `/save_hideout`, broadcast and replayed via `S→C 0x019e`
+  `map_music_override`) is live client verified for track selection, default reset, and re-entry playback (visitor,
+  guild hideout, and layout-import music checks pending).
   The dev `/statue` command places a saved stone Monster Statue of a chosen MonsterVarieties row (live client verified:
   no life bar or name, idle animation, survives leaving and re-entering).
   See [21](../docs/protocol/21-hideouts.md), Monster Statue and Moving installed furniture and NPCs.
@@ -835,6 +851,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     While parked it uses the native DelveMapViewer interaction type with the Crawler model and robot map icon,
     highlights on hover and opens the chart on a real mouse click. Moving carts use DelveRobot with native turning
     wheels; separate stationary chart pads carry the circular start/destination markers and original floor model.
+    The mine entrance and opened pads remain usable on return trips, including after a reload.
     Repeated creation is idempotent; client/server blockers follow relocation and chart use checks walk-up range.
     Hub wheel meshes and the powered torch use the original body bones; explicit looping idle runs the engine.
     The user confirmed the engine animation after restarting the client.
@@ -862,7 +879,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Tunnel stragglers do not block completion; the next direction requires a new selection.
     Death, leaving or module reload discards the unfinished trip, retains spent sulphite and restores the saved point.
     The Crawler follows authored rails, waits at 70 cells (resumes below 60), and speeds up along the rails when led.
-    Departure uses the visible native circle boundary, with no travel debit while waiting.
+    Departure uses a `DelveRobotTrigger` ~30 cells ahead (enter within 10); in-place trips start immediately.
+    Visit Encampment (0x017d) and route (0x0241) run off OnClientMessages; IS_NODE and PlayableSeed keep re-entry valid.
     Completion keeps a permanent endpoint light and plays the native checkpoint activation animation with its success sound.
     The Crawler's own forward axis leads each rail segment; rounded cells do not change its heading, and only clear
     sleeve connections are smoothed; each generated route stays on player-walkable cells. Lamps cover the exact start and finish.

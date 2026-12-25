@@ -6,10 +6,17 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare minion spawn positions near obstacles during repeated casts and triggered summons.
+- Check the rise timing of alternate zombie and skeleton models with a second player.
+- Compare Kinetic Rain orb retirement on burst and expiry from a second client.
+- Check Flame Wall visuals on slopes and at doors with a second player.
+- Compare the first Firestorm impact against alternate skill effects at high cast speed.
+- Check Orb of Storms placement at ledges and across moving terrain with a second client.
 - Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+  Compare Fire Trap's burning radius and expiry on the caster's screen and a party member's screen.
   Check the Berserking ragestorm from a second player's view during movement and area changes.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
@@ -23,6 +30,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
+  Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
@@ -61,6 +69,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   resummoning.
 - Check minion path retries in crowds, shifted ground damage against shields and hits near mark expiry in party play.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.
+- Compare Bladefall's landing spread near walls with a mine and a second player.
+- Check Blade Blast's secondary effects with alternate skill art and retained blades.
 - Check Bladefall of Trarthus prop breaks and co-op cleanup when the last volley spends the remaining mana.
   Predictive rain can outlast mana exhaustion.
 
@@ -68,8 +78,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Skill synergy follow-ups:** live-verify trigger release paths (Hextouch, Mark on Hit, Vixen's Entrapment, Eternal
   Apple, Snipe, announced/socketed Flame Dash 0x02c8 and Frostblink recovery), Vaal/movement proxy packets and
   temporary-aura party propagation; add dedicated Vaal projectile special-shape proxy wrappers (Vaal Fireball,
-  Spark, Lightning Arrow, Power Siphon), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
-  slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
+  Spark; these and other Vaal projectile skills on a totem still repeat their plain shot), Withering Step spell-totem
+  Elusive/Phasing proxy state, Earthbreaker Vaal slam recipes, and checks for proxy corpse/Cremation/Dark Bargain
+  behavior; record Infernal Cry wave-delay policy.
+  Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
+  Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
+  and from devices.
+- The player's Vaal Lightning Trap shocked ground does not read Vaal skill duration (`MaybeAttachTrapShockedGround`).
 - Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
   while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,

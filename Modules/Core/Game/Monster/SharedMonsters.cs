@@ -68,7 +68,7 @@ public static partial class Game
         if (old is null && !world.Populated) return;
         double now = AreaTime(player);
         int count = 0;
-        foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantMonsters).OrderBy(e => e.Key))
+        foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantRoster).OrderBy(e => e.Key))
         {
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
             var at = m.Walk.Position(now);
@@ -92,7 +92,7 @@ public static partial class Game
         if (ReferenceEquals(world.Populating, left)) world.Populating = null;
         var area = left.Frames.Area ?? world.Area;
         if (area is not null)
-            foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+            foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
             {
                 if (ReferenceEquals(m.Target, left)) m.Target = null;
                 if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
@@ -107,7 +107,7 @@ public static partial class Game
         world.Runner = null;
         if (area is null) return;
         double now = AreaTime(left);
-        foreach (var (_, m) in area.Monsters.Concat(area.DormantMonsters))
+        foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
         {
             var at = m.Walk.Position(now);
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
@@ -211,8 +211,8 @@ public static partial class Game
         if (players.IsEmpty) return;
         var area = view.Area;
         foreach (var (id, m) in area.Monsters) StepMonsterWake(view, area, id, m, players, now);
-        if (area.DormantMonsters.Count > 0)
-            foreach (var (id, m) in area.DormantMonsters) StepMonsterWake(view, area, id, m, players, now);
+        if (area.DormantRoster.Count > 0)
+            foreach (var (id, m) in area.DormantRoster) StepMonsterWake(view, area, id, m, players, now);
     }
 
     static void StepMonsterWake(Player view, GameArea area, uint id, SpawnedMonster m, ReadOnlySpan<(uint Id, int X, int Y)> players, double now)
@@ -283,7 +283,7 @@ public static partial class Game
     }
 
     /// <summary>Whether the monster is in the area: then every client has it (its create went to all of them).</summary>
-    public static bool MonsterShown(Player player, uint id) => player.Area.Monsters.ContainsKey(id) || player.Area.DormantMonsters.ContainsKey(id);
+    public static bool MonsterShown(Player player, uint id) => player.Area.Monsters.ContainsKey(id) || player.Area.DormantRoster.ContainsKey(id);
 
     /// <summary>Whether the monster is out of every player's wake zone (StepAreaWake).</summary>
     public static bool MonsterAsleep(Player player, uint id) => player.Area.Monsters.GetValueOrDefault(id)?.Asleep == true;
@@ -467,7 +467,7 @@ public static partial class Game
         if (missing is { Count: > 0 })
             area.Delta.Add(0, InstanceEntities.MonsterTypes(missing, preload: 0),
                 $"0x0020 the area's {missing.Count} monster type(s)", AreaDelta.Kind.Message, only: player);
-        foreach (var (id, m) in area.Monsters.Concat(area.DormantMonsters).OrderBy(e => e.Key))
+        foreach (var (id, m) in area.Monsters.Concat(area.DormantRoster).OrderBy(e => e.Key))
         {
             if (player.Connection.WorldOutput.HasDirect(id) || area.Delta.HasCreateFor(id, player)) continue;
             bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
@@ -486,6 +486,8 @@ public static partial class Game
                     area.Delta.Add(other.Id, bytes,
                         kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{other.Id:x} ({CharacterName(other)}) at ({otherAt.X}, {otherAt.Y})" : null,
                         kind, only: player);
+                if (ReferenceEquals(other.Area, area))
+                    other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
             }
         var selfAt = player.Walk.Position(now);
         ShowPlayer(player, now,
@@ -546,7 +548,7 @@ public static partial class Game
                 ?? (m.OwnerId is uint owner && player.Frames.Players().FirstOrDefault(p => p.Id == owner) is { } master
                     ? master.MinionOrigins.GetValueOrDefault(id) : null);
         if (o is null) return;
-        bool dormant = area.DormantMonsters.ContainsKey(id);
+        bool dormant = area.DormantRoster.ContainsKey(id);
         bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
         bool scriptedZeroLife = !m.Dead && m.Life == 0 && m.Scripted;
         bool zeroLifeReplay = corpse || scriptedZeroLife;
@@ -636,7 +638,11 @@ public static partial class Game
     // A player leaves the area: the others' clients take its object and its minions away.
     internal static void LeaveArea(Player player)
     {
-        if (player.Instance is null || !player.Area.Owned) return;
+        if (player.Instance is null) return;
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(other.Area, player.Area))
+                other.ProjectileRuntime?.PruneSuppressedStormOrbViewer(player);
+        if (!player.Area.Owned) return;
         var remove = InstanceProtocol.RemoveObject(player.Id);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
         player.Area.Delta.Add(player.Id, remove, $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, except: player);
@@ -679,6 +685,9 @@ public static partial class Game
             bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
             if ((!m.Dead && m.Life > 0) || corpse) AddMonsterCreate(player, id, m, now, except: player);
         }
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(other.Area, player.Area) && !other.Closed && !other.LeavingArea)
+                other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
     }
 
     /// <summary>A new monster type in the area (S->C 0x20 registers "Id@level"; a create of that type needs it first):

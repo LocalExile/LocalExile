@@ -15,9 +15,106 @@ public static partial class Game
         return false;
     }
 
+    static readonly Func<MonsterAttack, bool> AllyAttackExecutable = static attack =>
+        attack.Use is null && attack.Summon is null
+        && (attack.Projectile is not null || attack.AreaRadius <= 0 || MonsterStormOrb(attack.Effect));
+
+    static bool AllyNonMeleeAttackExecutable(MonsterAttack attack) =>
+        AllyAttackExecutable(attack) && (!MonsterAttackIsMelee(attack) || attack.AreaRadius > 0);
+
+    static bool HasLiveClientSwing(Player player, SpawnedMonster enemy) =>
+        enemy.ClientSwingAt is not null
+        && player.Connection.LockstepClient
+        && ReferenceEquals(enemy.Target, player)
+        && enemy.ClientSwingAction == enemy.ActionGeneration
+        && enemy.SwingGeneration is null
+        && enemy.Aggro;
+
+    static bool EnemyCanReachAlly(Player player, uint id, SpawnedMonster enemy, SpawnedMonster target,
+        double distance, double now, bool lowLifeSuicide = false)
+    {
+        bool meleeReachable = MonsterFlight.IsMeleeReachable(target);
+        if (lowLifeSuicide)
+            return enemy.Attack is { } blast && (meleeReachable || MonsterAttackCanReach(target, blast));
+        Func<MonsterAttack, bool> usable = meleeReachable ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
+        if (enemy.Kit.Count == 0
+            || (enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
+            || HasLiveClientSwing(player, enemy))
+            return enemy.Attack is { } current && usable(current);
+        if (StagedAttack.HeldGeneral(enemy)) return false;
+        double readyAt = AllyOrderReadyAt(player, now);
+        var context = new MonsterAbilityContext(player, id, enemy, readyAt, distance,
+            Usable: usable, CachedAreaLists: true);
+        var slots = enemy.KitReadyAtSlot;
+        bool useSlots = slots is not null && slots.Length == enemy.Kit.Count;
+        var cdGroups = enemy.KitCooldownGroupReadyAt;
+        for (int i = 0; i < enemy.Kit.Count; i++)
+        {
+            var entry = enemy.Kit[i];
+            if (entry.ContinuationOnly) continue;
+            if (entry.TriggerThreshold > 0)
+            {
+                if (enemy.KitDamageTaken.GetValueOrDefault(entry.Effect) < entry.TriggerThreshold
+                    || entry.Attack.Range < distance)
+                    continue;
+                if (entry.CooldownSeconds > 0)
+                {
+                    double used = useSlots ? slots![i] : enemy.KitReadyAt.GetValueOrDefault(entry.Effect);
+                    if (used > readyAt
+                        || (entry.CooldownGroup > 0 && cdGroups is not null
+                            && cdGroups.GetValueOrDefault(entry.CooldownGroup) > readyAt))
+                        continue;
+                }
+            }
+            if (!MonsterAbilityPolicies.Allows(enemy, entry.Effect)) continue;
+            if (entry.MinRange > 0 && distance < entry.MinRange) continue;
+            if (BossKits.SkillUsable(context, entry.Attack)) return true;
+        }
+        return false;
+    }
+
+    static double AllyOrderReadyAt(Player player, double now) =>
+        player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+            ? Math.Min(now, frame.Start)
+            : now;
+
+    static bool TryChooseAllyAttackLocked(Player player, uint id, SpawnedMonster enemy, SpawnedMonster target,
+        double distance, double now, bool lowLifeSuicide, out MonsterAttack attack)
+    {
+        attack = enemy.Attack!;
+        if (enemy.ClientSwingAt is not null && !HasLiveClientSwing(player, enemy))
+            enemy.ClientSwingAt = null;
+        if (enemy.Kit.Count > 0 && !lowLifeSuicide
+            && !(enemy.Variety?.Row == AkoyaSpiritVariety && player.Minions.Fights(id))
+            && enemy.ClientSwingAt is null)
+        {
+            var usable = MonsterFlight.IsMeleeReachable(target) ? AllyAttackExecutable : AllyNonMeleeAttackExecutable;
+            double readyAt = AllyOrderReadyAt(player, now);
+            if (MonsterAbilitySelection.Select(
+                new(player, id, enemy, readyAt, distance, Usable: usable, CachedAreaLists: true)) is not { } chosen)
+                return false;
+            attack = chosen;
+            return true;
+        }
+        return (lowLifeSuicide || AllyAttackExecutable(attack)) && MonsterAttackCanReach(target, attack);
+    }
+
+    static void CommitAllyOrderLocked(Player player, SpawnedMonster enemy, (int X, int Y) here, double now,
+        MonsterAttack attack)
+    {
+        if (!enemy.Aggro)
+        {
+            MonsterBrains.SetAggro(enemy, true);
+            MonsterBrains.SetReturningHome(enemy, false, now);
+            AlertPackLocked(player, enemy, here, now);
+        }
+        if (enemy.Attack?.SkillId != attack.SkillId) enemy.ClientChase = null;
+        enemy.Attack = attack;
+    }
+
     static bool GolemEnemyOrderLocked(Player player, uint id, SpawnedMonster enemy, double now, double ownerDistance)
     {
-        if (!enemy.Hostile || enemy.Attack is not { } attack || InTown(player) || InGracePeriod(player)) return false;
+        if (!enemy.Hostile || enemy.Attack is null || InTown(player) || InGracePeriod(player)) return false;
         if (HasGolemIncomingHit(player.Golems.IncomingHits, id, enemy.ActionGeneration)
             || HasCompanionIncomingHit(player, id, enemy.ActionGeneration)) return true;
         if (enemy.BusyUntil > now || MonsterActionFactor(enemy, now) == 0) return false;
@@ -25,8 +122,15 @@ public static partial class Game
         var golem = GolemTargetLocked(player, id, enemy, here, now, ownerDistance);
         bool golemTaunted = golem.G is not null && golem.G.Taunts.GetValueOrDefault(id) > now;
         double bestOtherDistance = golem.G is not null ? Math.Min(ownerDistance, golem.Distance) : ownerDistance;
-        if (CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
+        // A low-life monster on its blast leaves a companion alone: the companion's hit has no blast branch, so the blast
+        // would land on it as an ordinary hit, again and again, and never explode. It goes for a golem or the player.
+        bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
+        if (!lowLifeSuicide
+            && CompanionEnemyOrderLocked(player, id, enemy, here, now, bestOtherDistance, golemTaunted)) return true;
         if (golem.G is null) return false;
+        if (!TryChooseAllyAttackLocked(player, id, enemy, golem.G.Monster, golem.Distance, now, lowLifeSuicide,
+            out var attack))
+            return false;
         var to = golem.G.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(golem.G.Monster);
         if (golem.Distance > reach)
@@ -34,8 +138,17 @@ public static partial class Game
             if (MonsterImmobile(enemy)) return false;
             double factor = golem.Distance > 0 ? Math.Max(1, attack.Range - 1) / golem.Distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
-            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
-            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt) return golemTaunted;
+            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt)
+            {
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
+            if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
+            {
+                if (!golemTaunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
@@ -43,10 +156,13 @@ public static partial class Game
                 {
                     if (golem.Distance <= reach + 2) goto SwingAtGolem;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                    return golemTaunted;
+                    if (!golemTaunted) return false;
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
+                    return true;
                 }
                 if (InAreaFrame(player))
                 {
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
                     int gen = ++enemy.ActionGeneration;
                     enemy.LastTarget = to;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
@@ -59,13 +175,23 @@ public static partial class Game
             if (enemy.Walk.Destination == here)
             {
                 enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                return golemTaunted;
+                if (!golemTaunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
             }
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
     SwingAtGolem:
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, AllyOrderReadyAt(player, now)))
+        {
+            if (!golemTaunted) return false;
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
+            return true;
+        }
+        CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
         enemy.BusyUntil = double.PositiveInfinity; enemy.LastTarget = null;
         player.Golems.IncomingHits.Add(new(id, enemy, golem.G, attack, action));
@@ -73,44 +199,98 @@ public static partial class Game
         return true;
     }
 
-    static (GolemState.Golem? G, double Distance) GolemTargetLocked(Player player, uint id, SpawnedMonster enemy,
-        (int X, int Y) here, double now, double ownerDistance)
+    sealed class LivingTargetableMinionsCache
+    {
+        public GameArea? Area;
+        public long Frame = -1;
+        public int MonstersVersion = -1;
+        public long MotionRevision = -1;
+        public double Now = double.NaN;
+        public int GolemCount, ReservationCount, SummonCount;
+        public readonly List<(GolemState.Golem Golem, int X, int Y)> Entries = [];
+    }
+    static readonly RuleTable<Player, LivingTargetableMinionsCache> LivingTargetableMinions = new();
+
+    static (GolemState.Golem? G, double Distance) GolemTargetLocked(
+        Player player, uint id, SpawnedMonster enemy, (int X, int Y) here, double now, double ownerDistance)
     {
         var golems = player.Golems.All;
         var reservations = player.Reservations.Fighters;
         var summons = player.Summons.Fighters;
         if (golems.Count + reservations.Count + summons.Count == 0) return default;
-        GolemState.Golem? bestG = null;
-        bool bestTaunted = false;
-        double bestDist = 0;
-        var summonDefs = player.Summons.Definitions;
-        double aggroRange = enemy.AggroRange;
-        Scan(golems);
-        Scan(reservations);
-        Scan(summons);
-        return (bestG, bestDist);
-
-        void Scan(Dictionary<uint, GolemState.Golem> source)
+        var area = player.Area;
+        var cache = LivingTargetableMinions.GetOrCreateValue(player);
+        if (!ReferenceEquals(cache.Area, area)
+            || cache.Frame != area.Frame
+            || cache.MonstersVersion != area.MonstersVersion
+            || cache.MotionRevision != area.MonsterMotionRevision
+            || !SameDouble(cache.Now, now)
+            || cache.GolemCount != golems.Count
+            || cache.ReservationCount != reservations.Count
+            || cache.SummonCount != summons.Count)
         {
-            if (source.Count == 0) return;
-            foreach (var g in source.Values)
+            cache.Area = area;
+            cache.Frame = area.Frame;
+            cache.MonstersVersion = area.MonstersVersion;
+            cache.MotionRevision = area.MonsterMotionRevision;
+            cache.Now = now;
+            cache.GolemCount = golems.Count;
+            cache.ReservationCount = reservations.Count;
+            cache.SummonCount = summons.Count;
+            var entries = cache.Entries;
+            entries.Clear();
+            var summonDefs = player.Summons.Definitions;
+            void Collect(Dictionary<uint, GolemState.Golem> source)
             {
-                if (g.Monster.Dead || g.Monster.Life == 0
-                    || enemy.Attack is { } attack && !MonsterAttackCanReach(g.Monster, attack)) continue;
-                if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
-                    && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
-                double dist = Dist(here, g.Monster.Walk.Position(now));
-                if (dist > aggroRange) continue;
-                bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
-                if (dist >= ownerDistance && !taunted) continue;
-                if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && dist < bestDist))
+                if (source.Count == 0) return;
+                foreach (var g in source.Values)
                 {
-                    bestG = g;
-                    bestTaunted = taunted;
-                    bestDist = dist;
+                    if (g.Monster.Dead || g.Monster.Life == 0) continue;
+                    if (!g.Definition.IsGolem && g.Definition.Kind != "Purity"
+                        && (!summonDefs.TryGetValue(g.Id, out var def) || !def.Targetable)) continue;
+                    var pos = g.Monster.Walk.Position(now);
+                    entries.Add((g, pos.X, pos.Y));
                 }
             }
+            Collect(golems);
+            Collect(reservations);
+            Collect(summons);
         }
+        var list = cache.Entries;
+        if (list.Count == 0) return default;
+        GolemState.Golem? bestG = null;
+        bool bestTaunted = false;
+        long bestDistSq = long.MaxValue;
+        double aggroRange = enemy.AggroRange;
+        if (aggroRange < 0) return default;
+        bool lowLifeSuicide = OnLowLifeSuicideLocked(player, enemy);
+        bool nanOwnerDistance = double.IsNaN(ownerDistance);
+        for (int i = 0; i < list.Count; i++)
+        {
+            var entry = list[i];
+            var g = entry.Golem;
+            if (g.Monster.Dead || g.Monster.Life == 0) continue;
+            long dx = (long)here.X - entry.X, dy = (long)here.Y - entry.Y;
+            long distSq = dx * dx + dy * dy;
+            double d = Math.Sqrt(distSq);
+            if (d > aggroRange
+                || !EnemyCanReachAlly(player, id, enemy, g.Monster, d, now, lowLifeSuicide))
+                continue;
+            bool taunted = g.Taunts.Count > 0 && g.Taunts.GetValueOrDefault(id) > now;
+            if (!nanOwnerDistance && !taunted && (ownerDistance <= 0 || d >= ownerDistance)) continue;
+            // Prevent untaunted melee Sentinels of Purity from locking 100% permanent aggro on uniques/bosses.
+            if (!taunted && g.Definition.Kind == "Purity" && enemy.Rarity == MonsterRarity.Unique
+                && double.IsFinite(now) && now >= 0 && now / 2.0 <= long.MaxValue
+                && (((long)(now / 2.0) % 3) + (id % 3)) % 3 == 0)
+                continue;
+            if (bestG is null || (taunted && !bestTaunted) || (taunted == bestTaunted && distSq < bestDistSq))
+            {
+                bestG = g;
+                bestTaunted = taunted;
+                bestDistSq = distSq;
+            }
+        }
+        return bestG is null ? default : (bestG, Math.Sqrt(bestDistSq));
     }
 
     static byte[]? GolemIncomingPresentation(Player player, PlayerMinions.Output output)
@@ -121,14 +301,21 @@ public static partial class Game
         if (hit.Started || hit.Monster.Dead || hit.Monster.ActionGeneration != hit.Generation || hit.Target.Monster.Dead) return null;
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
+        if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
+        {
+            if (double.IsPositiveInfinity(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
+            hit.Monster.ActionGeneration++;
+            return null;
+        }
         var from = hit.Monster.Walk.Position(now); var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
         ushort sequence = hit.Monster.NextSequence();
         GolemIncomingSequences.AddOrUpdate(hit, new AllyIncomingSequence(sequence));
         hit.ContactAt = now + hit.Attack.Seconds
-            * (hit.Attack.Release?.Fraction ?? (IsChasingSuicideMonster(hit.Monster.Variety?.Id) ? 1 : .5));
+            * (hit.Attack.Release?.Fraction ?? (IsSuicideAttack(player, hit.Monster, hit.Attack) ? 1 : .5));
         hit.Monster.BusyUntil = now + hit.Attack.Seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
+        if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
             sequence, player.MonsterOrderFlags, hit.Target.Id);
     }
@@ -168,9 +355,11 @@ public static partial class Game
             player.Golems.IncomingHits.Remove(hit);
             if (MonsterActionFactor(hit.Monster, now) == 0) continue;
             ushort sequence = GolemIncomingSequences.TryGetValue(hit, out var stored) ? stored.Value : MonsterActionSequence;
-            if (IsChasingSuicideMonster(hit.Monster.Variety?.Id))
+            // The blast only when the swing that started is the suicide attack: a low-life monster's own swing that
+            // began before its attack swap lands as that swing, even with the mark set before the contact.
+            if (IsSuicideAttack(player, hit.Monster, hit.Attack))
             {
-                QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation);
+                QueueEssenceInsectContactLocked(player, hit.Enemy, hit.Monster, hit.Attack, hit.Generation, hit.Target.Id);
                 continue;
             }
             var attack = MonsterAttackForAllyHit(player, hit.Monster, hit.Attack, sequence, now);
@@ -184,7 +373,8 @@ public static partial class Game
             }
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2) continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
+                hit.Target.Monster.Walk.Position(now), now)) continue;
             bool landed = GolemTakeHitLocked(player, hit.Target, hit.Enemy, hit.Monster, attack, now,
                 area: false, reflectedPhysical: false, sequence: sequence);
                 if (attack.Effect == MercenaryFireLightningStrike)
@@ -438,13 +628,21 @@ public static partial class Game
         if (targetWasFullLife || Source(Stat.CanOnlyInflictWitherAgainstFullLifeEnemies) == 0)
             WitherOnHitLocked(m, key => key == Stat.CanOnlyInflictWitherAgainstFullLifeEnemies ? 0 : Source(key),
                 now, random, source.ObjectId);
-        if (blocksAilments || m.EntranceGrace || Source(Stat.NeverAnyAilment) != 0) return;
+        if (!blocksAilments)
+            AllyAlternateAilmentsLocked(player, m, Source, mitigated, critical, now, spellHit, suppressedRecently);
+    }
+
+    static void AllyAlternateAilmentsLocked(Player player, SpawnedMonster m, Func<uint, int> source, DamagePacket mitigated,
+        bool critical, double now, bool spellHit, bool suppressedRecently)
+    {
+        if (m.EntranceGrace || source(Stat.NeverAnyAilment) != 0) return;
+        var effects = m.Effects;
         int Defender(uint key) => key == Stat.AvoidAllElementalStatusPct
             ? ActorScale.Saturate((long)effects[key] + MinionShockAvoidance(effects)
                 + MinionSuppressionAvoidance(effects, suppressedRecently))
             : effects[key];
         AlternateAilmentsOnHit(m.RuleAilments, mitigated, critical, AilmentThresholdOf(m), now,
-            stat => PanelStats.Of(stat, Source), Defender, random, attack: !spellHit);
+            stat => PanelStats.Of(stat, source), Defender, player.IncomingHitRandom, attack: !spellHit);
     }
 
     static double AllyHitDebuffIncrease(SpawnedMonster m, DamageType type, double now) => type switch
@@ -526,22 +724,8 @@ public static partial class Game
             Stat.AllDamageCanShock when settings.AllDamageCanShock => 1,
             _ => settings.SourceStat(stat),
         };
-        bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
-            || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
-        bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
-            || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
-            || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
-        int Defender(uint stat) => stat switch
-        {
-            Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
-            Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
-                && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
-            Stat.ImmuneToShock when shockImmune => 1,
-            Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
-            Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
-            _ => effects[stat],
-        };
-        var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker, Defender, player.IncomingHitRandom);
+        var ailments = m.Ailments.Inflict(mitigated, critical, AilmentThresholdOf(m), now, Attacker,
+            AllyAilmentDefence(m, suppressedRecently, now), player.IncomingHitRandom);
         if (ailments.Count > 0)
         {
             RecentEvents? events = null;
@@ -566,10 +750,39 @@ public static partial class Game
         }
     }
 
+    // What the minion or Mercenary has against chill, freeze and shock now.
+    static Func<uint, int> AllyAilmentDefence(SpawnedMonster m, bool suppressedRecently, double now)
+    {
+        var effects = m.Effects;
+        bool coldImmune = effects[Stat.ImmuneToFreezeAndChillWhileIgnited] != 0 && m.Ignites.Until > now
+            || effects[Stat.CannotBeChilledOrFrozenWhileMoving] != 0 && m.Walk.Moving(now);
+        bool shockImmune = effects[Stat.CannotBeShockedOrIgnitedWhileMoving] != 0 && m.Walk.Moving(now)
+            || effects[Stat.CannotBeShockedWhileFrozen] != 0 && m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0
+            || effects[Stat.CannotBeShockedWithIntHigherThanStrength] != 0 && effects[Stat.Intelligence] > effects[Stat.Strength];
+        return stat => stat switch
+        {
+            Stat.ImmuneToChill when coldImmune || effects[Stat.CannotBeChilledWhileBurning] != 0 && m.Ignites.BurningAt(now) => 1,
+            Stat.ImmuneToFreeze when coldImmune || effects[Stat.CannotBeFrozenWithDexHigherThanInt] != 0
+                && effects[Stat.Dexterity] > effects[Stat.Intelligence] => 1,
+            Stat.ImmuneToShock when shockImmune => 1,
+            Stat.AvoidAllElementalStatusPct => ActorScale.Saturate((long)effects[stat] + MinionSuppressionAvoidance(effects, suppressedRecently)),
+            Stat.AvoidChillPct or Stat.AvoidFreezePct => ActorScale.Saturate((long)effects[stat] + MinionShockAvoidance(effects)),
+            _ => effects[stat],
+        };
+    }
+
     static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
         MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource = true, bool projectileContact = false,
-        ushort sequence = MonsterActionSequence)
+        ushort sequence = MonsterActionSequence) =>
+        GolemTakeHitLocked(player, g, attacker, source, attack, now, area, reflectedPhysical, actorSource, projectileContact,
+            sequence, out _);
+
+    // hitRolled: the minion passed every refusal that comes before its avoidance and hit rolls.
+    static bool GolemTakeHitLocked(Player player, GolemState.Golem g, uint attacker, SpawnedMonster source,
+        MonsterAttack attack, double now, bool area, bool reflectedPhysical, bool actorSource, bool projectileContact,
+        ushort sequence, out bool hitRolled)
     {
+        hitRolled = false;
         if (InGracePeriod(player) || !GolemCurrent(player, g) || g.Monster.Dead || g.Monster.Life == 0) return false;
         if (!reflectedPhysical && !projectileContact && !MonsterAttackCanReach(g.Monster, attack)) return false;
         if (GolemIgnoresDots(g) || MinionRecentlySummonedImmune(g, now)
@@ -582,6 +795,7 @@ public static partial class Game
         if (g.Monster.Dead || g.Monster.Life == 0 || g.Monster.Effects[Stat.BaseCannotBeDamaged] != 0) return false;
         var m = g.Monster; var effects = m.Effects;
         if (actorSource && !reflectedPhysical && MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
+        hitRolled = true;
         var random = player.IncomingHitRandom;
         int Player(uint name) => GolemStat(g.Player, name);
         bool stunImmuneWhileBleeding = effects[Stat.CannotBeStunnedWhileBleeding] != 0 && m.Bleeds.BurningAt(now);
@@ -770,6 +984,9 @@ public static partial class Game
                 * TauntedHitAgainstMinion(player, attacker, source, g, now)
                 * LabBootEnchantMechanics.TauntedEnemyAreaDamageFactor(player, source, attack, now, currentPlayer)
                 * SigilEnemyDamageFactor(player, source, now));
+        // Before the hit changes the charges it reads.
+        double criticalFactor = critical ? MonsterCriticalDamageFactor(source.Effects, CriticalReduction(),
+            EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
         if (!reflectedPhysical) rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         if (!reflectedPhysical)
         {
@@ -1070,6 +1287,12 @@ public static partial class Game
                     GainMercenaryChainRage(player, attacker, source, attack, g.Id, m.Walk.Position(now), now);
                 }
             }
+            if (source.Hostile && m.Life > 0 && AilmentBearerLocked(player, g.Id, m.Walk.Position(now)) is { } bearer)
+            {
+                RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
+                    attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area, projectileContact);
+                blocksAilments = true;
+            }
             if (!elementalImmune && !blocksAilments && m.Life > 0)
                 AllyHitAilmentsLocked(player, g.Id, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now, g);
             if (EqualisingPercent(player, source) is > 0 and var equalising)
@@ -1091,13 +1314,10 @@ public static partial class Game
             if (mitigated.MinTotal > 0) SpectreDamagedLocked(player, g, now, random);
             if (!blocked)
             {
-                var sourceEffects = source.Effects;
                 var settings = MergeMonsterModAilments(attack.Ailments, source);
                 if (blocksAilments) settings = settings with { NeverIgnite = true };
-                double multiplier = critical ? MonsterCriticalDamageFactor(sourceEffects, CriticalReduction(),
-                    EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
-                GolemHostileAilmentsLocked(player, g, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
-                    settings, (100 - prevented) / 100d, multiplier, spellHit, attack, meleeThornsContact && !projectileContact,
+                AllyHostileAilmentsLocked(player, g, m, attacker, source, landed, critical, !attack.Spell && !attack.Secondary, now,
+                    settings, (100 - prevented) / 100d, criticalFactor, spellHit, attack, meleeThornsContact && !projectileContact,
                     suppressedRecently);
                 if (!attack.Secondary && mitigated.MinTotal > 0)
                     AllyContactDebuffsLocked(player, g.Id, m, source, attack, settings, mitigated, spellHit, critical, now,
@@ -1423,6 +1643,8 @@ public static partial class Game
         if (g.Monster.Dead && double.IsFinite(g.ReviveAt)) return;
         g.Monster.Dead = true; g.Monster.Life = 0; g.Monster.ActionGeneration++; g.Pending = null;
         GolemActionClocks.Remove(g);
+        PendingFlinchTeardowns.Remove(g);
+        PendingMinionSkillRefreshes.Remove(g);
         ResolveMercenaryAbsolutionDeath(player, g, now, canReform && !ownerConsumed);
         ResolveMercenaryPestilentMinionDeath(player, g, now, canReform && !ownerConsumed);
         ClearMinionAfflictionLocked(player, g);

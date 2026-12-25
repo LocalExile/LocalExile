@@ -1289,9 +1289,9 @@ static class PerfBench
         var boss = Game.Monsters.Find(Game.CompletionBosses(layout.Id).First().ToString())!;
         var at = Spot(false);
         await Game.SpawnMonster(p, boss, 83, MonsterRarity.Unique, at.X, at.Y, log: false, unrisen: false);
-        if (MapDevice.ForInstance(p) is null || Game.CurrentMapBossesKilled(p, true) || p.Area.DormantMonsters.Count == 0
+        if (MapDevice.ForInstance(p) is null || Game.CurrentMapBossesKilled(p, true) || p.Area.DormantRoster.Count == 0
             || victims.Count != 96 || victims.Any(Game.MonsterGivesNoItems))
-            throw new InvalidOperationException($"invalid Dunes roster: {victims.Count} victims, {p.Area.DormantMonsters.Count} dormant");
+            throw new InvalidOperationException($"invalid Dunes roster: {victims.Count} victims, {p.Area.DormantRoster.Count} dormant");
         await GameEvents.RunAreaPopulated(new AreaPopulated(p, 83, (int)p.Seed, []));
         await GameEvents.RunAreaGenerated(p);
         await GameEvents.RunPlayerEntered(p);

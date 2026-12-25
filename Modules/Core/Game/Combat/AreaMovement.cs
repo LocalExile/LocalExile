@@ -494,7 +494,7 @@ public static partial class Game
         bool TryRefresh(Player first, List<(uint Id, SpawnedMonster Monster)> living, double now)
         {
             if (solo != first.Id || slots.Count != living.Count
-                || dormantVersion != first.Area.DormantMonsters.Version || dormantCount != first.Area.DormantMonsters.Count
+                || dormantVersion != first.Area.DormantRoster.Version || dormantCount != first.Area.DormantRoster.Count
                 || dormantSlots.Count != dormantCount
                 || first.KeptCorpseIds.Count != corpseSlots.Count
                 || !ReferenceEquals(first.StationaryBlockers, lastStationary)
@@ -541,7 +541,7 @@ public static partial class Game
             for (int i = 0; i < dormantSlots.Count; i++)
             {
                 var d = dormantSlots[i];
-                if (!first.Area.DormantMonsters.TryGetValue(d.Id, out var live) || !ReferenceEquals(live, d.Monster)
+                if (!first.Area.DormantRoster.TryGetValue(d.Id, out var live) || !ReferenceEquals(live, d.Monster)
                     || d.Phases != (LivingCollision.StepsWithBodies(d.Monster) && LivingCollision.Phases(d.Monster))
                     || d.Allied != LivingCollision.PlayerPassesThrough(d.Monster))
                     return false;
@@ -699,9 +699,9 @@ public static partial class Game
                     }
                 }
             }
-            if (first.Area.DormantMonsters.Count > 0)
+            if (first.Area.DormantRoster.Count > 0)
             {
-                foreach (var (id, m) in first.Area.DormantMonsters)
+                foreach (var (id, m) in first.Area.DormantRoster)
                 {
                     bool phases = LivingCollision.StepsWithBodies(m) && LivingCollision.Phases(m);
                     if (phases) passThrough.Add(id);
@@ -731,8 +731,8 @@ public static partial class Game
             if (simple)
             {
                 solo = first.Id;
-                dormantVersion = first.Area.DormantMonsters.Version;
-                dormantCount = first.Area.DormantMonsters.Count;
+                dormantVersion = first.Area.DormantRoster.Version;
+                dormantCount = first.Area.DormantRoster.Count;
                 slots.Clear();
                 foreach (var (id, m) in sample.Changing)
                 {
@@ -816,9 +816,9 @@ public static partial class Game
                             }
                         }
                     }
-                    if (first.Area.DormantMonsters.Count > 0)
+                    if (first.Area.DormantRoster.Count > 0)
                     {
-                        foreach (var (did, dm) in first.Area.DormantMonsters)
+                        foreach (var (did, dm) in first.Area.DormantRoster)
                         {
                             if (peerIdx.ContainsKey(did) || LivingCollision.PlayerPassesThrough(dm)) continue;
                             for (int pi = 0; pi < players.Length; pi++)
