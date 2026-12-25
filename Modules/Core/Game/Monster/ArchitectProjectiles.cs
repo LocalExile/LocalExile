@@ -139,7 +139,7 @@ internal static class ArchitectProjectiles
     // Non-piercing flights in a party have one victim. Compare actual contact
     // times after the area frame so the first session stepped cannot win a
     // later hit. Each copy still traces the terrain and moving players.
-    static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible)
+    internal static ObjectProjectileOffense Path(HostileProjectileOffense shot, ProjectileSession visible)
     {
         ProjectileDamage? earliest = null;
         ProjectileHitResult Contact(ProjectileSession session, ProjectileDamage contact)

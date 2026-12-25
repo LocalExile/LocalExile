@@ -1418,7 +1418,15 @@ public static partial class Game
                 {
                     var by = ProjectilesFor(viewer);
                     by.Advance();
-                    by.Schedule(by.Runtime.Now, () => by.Active && Holds(viewer), () => Shot(by, turn));
+                    by.Schedule(by.Runtime.Now, () => by.Active && Holds(viewer), () =>
+                    {
+                        var use = Shot(by, turn);
+                        // One victim for a non-piercing shot, as ArchitectProjectiles.Launch: the mirrored copies
+                        // share this path, so the player it reaches first takes it.
+                        return use.Profile is { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
+                            && use.Payload is HostileProjectileOffense offense
+                            ? use with { ProjectilePayloads = [ArchitectProjectiles.Path(offense, by)] } : use;
+                    });
                 }
                 return Task.CompletedTask;
             });

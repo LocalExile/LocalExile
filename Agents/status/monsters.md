@@ -258,20 +258,20 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
-- Colossal Leap brings Unstable Aberrations where it lands, without their Caustic Ground. The client's tables name no
-  limit on them, so they gather until the leaper dies.
+- Colossal Leap brings Unstable Aberrations where it lands, without their Caustic Ground.
+  Their number has no limit, as the client's tables name none.
 - Spectral Sawblade bounces off terrain at random.
   Docs: [terrain bounces](../docs/re/projectiles/continuation-and-memory.md) §9.
 - Plated Spider and Vaal lightning champion spark novas fire and take monster modifiers.
 - The pirate bosses' alchemist orb leaves burning ground.
 - Fragment and Archaic Construct spiral novas fire as spirals.
   Docs: [projectile counts](../docs/re/projectiles/count-stat-inputs.md) §2.
-- Igna's Vaal fireball spiral is built to take added projectiles. Its shots and the Fragment spirals' reach the whole
-  party and go on when the target leaves.
+- Igna's Vaal fireball spiral is built to take added projectiles.
+  Its shots and the Fragment spirals' reach the whole party and go on when the target leaves.
   Docs: [projectile counts](../docs/re/projectiles/count-stat-inputs.md) §2.
 - The Abyss Vendigo's combo hits at its three contacts.
-- Ahuatotli releases its blood meteors. Their spread (10-50 cells around him, 12 around the barrage's aim) and landing
-  radius of 10 are our own values; a player who stands still is under most of the barrage.
+- Ahuatotli releases its blood meteors.
+  Their spread and landing size are our own values.
 - Nassar is targetable on spawn and re-entry in Reef. The Act 6 Brine King still has to emerge first.
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot

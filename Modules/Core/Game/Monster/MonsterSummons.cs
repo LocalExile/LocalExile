@@ -194,7 +194,13 @@ public static partial class Game
         {
             area.DormantRoster.Remove(id);
             world?.MonsterOrigins.TryRemove(id, out _);
-            player?.Minions.OutputQueue.Add(new([], "buried summon goes with its parent", WorldId: id, RemovesObject: true));
+            if (player is null) return;
+            // In the area's frame, not the runner's queue: the others still get it if the runner leaves first.
+            const string log = "buried summon goes with its parent";
+            var gone = InstanceProtocol.RemoveObject(id);
+            if (area.Owned) area.Delta.RemoveSharedObject(id, gone, log);
+            else if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(id, gone, log));
+            else player.Minions.OutputQueue.Add(new([], log, WorldId: id, RemovesObject: true));
             return;
         }
         player?.Minions.OutputQueue.Add(new(InstanceEntities.StatsUpdate(id, [(Stat.HideMiniLifeBar, 1)]),
