@@ -400,8 +400,9 @@ public static class BrineKing
             lock (viewers)
             {
                 foreach (var gone in viewers.Keys.Where(p => p.Closed || p.LeavingArea || p.Layout.Id != Area).ToList()) viewers.Remove(gone);
-                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player) && !ViewerOf(player).Bound;
-                if (needSkillBind) viewers[player].Bound = true;
+                needSkillBind = !boss.Dead && boss.Life > 0 && Awake(player)
+                    && !(viewers.TryGetValue(player, out var bound) && bound.Bound);
+                if (needSkillBind) ViewerOf(player).Bound = true;
             }
             // A joining client's first tick precedes SyncInstanceMonsters. Never update an Actor it has not
             // received yet, or one outside its wake zone; defer the rebind until that client can read it.
@@ -437,8 +438,8 @@ public static class BrineKing
             bool needWaveBind;
             lock (viewers)
             {
-                needWaveBind = waveId != 0 && !ViewerOf(player).WaveShown;
-                if (needWaveBind) viewers[player].WaveShown = true;
+                needWaveBind = waveId != 0 && !(viewers.TryGetValue(player, out var wave) && wave.WaveShown);
+                if (needWaveBind) ViewerOf(player).WaveShown = true;
             }
             if (needWaveBind)
             {
