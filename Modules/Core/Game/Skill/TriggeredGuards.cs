@@ -160,8 +160,8 @@ public static partial class Game
             foreach (var (id, monster) in player.Area.Monsters.ToArray())
             {
                 if (!session.Active || player.Paused || player.PlayerLife == 0) return;
-                if (!monster.Hostile || monster.Dead || monster.Life == 0 || Dist(monster.Walk.Position(at), centre) > radius)
-                    continue;
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.NonTargetable
+                    || Dist(monster.Walk.Position(at), centre) > radius) continue;
                 // Reflected damage has no spell/attack scaling, crit, penetration, leech or on-hit procs.
                 if (monster.Effects.IsImmuneTo(DamageType.Fire)) continue;
                 var resisted = DamageModel.Mitigate(DamagePacket.Of(DamageType.Fire, reflected, reflected),

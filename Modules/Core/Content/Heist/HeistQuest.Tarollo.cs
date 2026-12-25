@@ -41,7 +41,7 @@ static partial class HeistQuest
             // persist in the instance, including when the area runner changes.
             if (!p.Area.Monsters.TryGetValue(actor, out var m) || m.Dead || instance.HasState(key + ".defeated"))
             {
-                if (m is null && !instance.HasState(key + ".defeated") && p.Area.DormantMonsters.ContainsKey(actor)) return;
+                if (m is null && !instance.HasState(key + ".defeated") && p.Area.DormantRoster.ContainsKey(actor)) return;
                 pending.Clear();
                 ExpireHostileGrounds(p, actor);
                 foreach (var pool in bloodRoom.Pools)
@@ -125,7 +125,7 @@ static partial class HeistQuest
         SpawnedMonster? SlaveAt(Marker mark)
         {
             uint actor = ObjectId(instance, mark.Key);
-            var m = p.Area.Monsters.GetValueOrDefault(actor) ?? p.Area.DormantMonsters.GetValueOrDefault(actor);
+            var m = p.Area.Monsters.GetValueOrDefault(actor) ?? p.Area.DormantRoster.GetValueOrDefault(actor);
             if (m?.Variety?.Row is not (8787 or 8788)) return null;
             uint owner = ObjectId(instance, key);
             // Before the full Actor kit these six summons tracked ownership
@@ -235,7 +235,7 @@ static partial class HeistQuest
         m.Life = 0;
         m.ActionGeneration++;
         p.Area.Monsters.Remove(id);
-        p.Area.DormantMonsters.Remove(id);
+        p.Area.DormantRoster.Remove(id);
         p.Instance.World.MonsterOrigins.TryRemove(id, out _);
         p.Area.MonstersVersion++;
         await SendWorldRemoval(p, id, "Heist boss summon expired");

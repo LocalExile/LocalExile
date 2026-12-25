@@ -10,6 +10,7 @@ public static partial class Game
         state.SharedCastStats = !context.Player.Frames.Running;
         using var sharedCastStats = state.SharedCastStats ? new PlayerStatScope(context.Player) : default;
         IDisposable? conduitCast = null;
+        bool unwinding = false;
         try
         {
             // Stage 1: Admission, pre-contact plan, UseOverlay resolution & windup delay
@@ -67,9 +68,23 @@ public static partial class Game
             await SettleSweepAsync(state);
             await FinalizeAreaHitAsync(state);
         }
+        catch
+        {
+            unwinding = true;
+            throw;
+        }
         finally
         {
-            conduitCast?.Dispose();
+            try
+            {
+                conduitCast?.Dispose();
+            }
+            finally
+            {
+                // Not inside the sweep: its wire batch keeps the send gate, which the holder of the flask bar may be waiting for.
+                // Only live hits fill this. A scheduled hit must not yield; its session commits the charges.
+                await AwaitCritFlasksAsync(state.CritFlasks, unwinding);
+            }
         }
     }
 
@@ -746,7 +761,7 @@ public static partial class Game
                     var at = value.Walk.Position(now);
                     double distance = flameDashSegment
                         ? PointToSegmentDistance(at, state.From, c) : Dist(at, c);
-                    if (key == excludeMonster || !value.Hostile || value.Dead || value.Life == 0 || value.OwnerId is not null) return;
+                    if (key == excludeMonster || !value.Hostile || value.Dead || value.Life == 0 || value.NonTargetable || value.OwnerId is not null) return;
                     if (state.Melee && !MonsterFlight.IsMeleeReachable(value)) return;
                     if (singleTarget is uint only && key != only) return;
                     int size = crushFist || lacerateShape is not null || cleaveShape is not null || reaveShape is not null
@@ -835,7 +850,7 @@ public static partial class Game
                     for (int i = 0; i < nearby.Count; i++)
                     {
                         var entry = nearby[i];
-                        if ((requested != 0 && entry.Key != requested) || entry.Value.WorldHidden
+                        if ((requested != 0 && entry.Key != requested) || entry.Value.WorldHidden || entry.Value.NonTargetable
                             || !SwingInReach(player, entry.Value, state.From, entry.At, strikeReach)) continue;
                         if (!hasBest || entry.Distance < best.Distance
                             || (entry.Distance == best.Distance && entry.Key < best.Key))
@@ -852,13 +867,13 @@ public static partial class Game
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool Eligible(uint id, SpawnedMonster monster, (int X, int Y) pos) =>
                     id != overlay.ExcludeMonster && monster.Hostile && !monster.Dead && monster.Life > 0
-                    && monster.OwnerId is null && !monster.WorldHidden && MonsterFlight.IsMeleeReachable(monster)
+                    && monster.OwnerId is null && !monster.WorldHidden && !monster.NonTargetable && MonsterFlight.IsMeleeReachable(monster)
                     && SwingInReach(player, monster, state.From, pos, strikeReach)
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true)
                     && (overlay.TargetFilter is null || overlay.TargetFilter(id, pos));
                 uint requested = state.TargetId;
                 if (requested != 0 && player.Area.Monsters.TryGetValue(requested, out var selected)
-                    && !selected.Dead && selected.Life > 0)
+                    && !selected.Dead && selected.Life > 0 && !selected.NonTargetable)
                 {
                     var selectedAt = selected.Walk.Position(now);
                     state.Centre = selectedAt;
@@ -876,7 +891,7 @@ public static partial class Game
                         uint id = entry.Key;
                         var monster = entry.Value;
                         if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0
-                            || monster.OwnerId is not null || monster.WorldHidden
+                            || monster.NonTargetable || monster.OwnerId is not null || monster.WorldHidden
                             || !MonsterFlight.IsMeleeReachable(monster)) continue;
                         if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : onceTargets?.Contains(id) == true) continue;
                         var pos = monster.Walk.Position(now);
@@ -896,7 +911,7 @@ public static partial class Game
             {
                 int strikeReach = HandMeleeSkillReach(player, gem.Effect, state.Hand, context.Sequence, state.SkillStats, state.Weapon) + 2;
                 bool EligibleStrike(uint id, SpawnedMonster m) =>
-                    id != overlay.ExcludeMonster && m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null && !m.WorldHidden
+                    id != overlay.ExcludeMonster && m.Hostile && !m.Dead && m.Life > 0 && !m.NonTargetable && m.OwnerId is null && !m.WorldHidden
                     && MonsterFlight.IsMeleeReachable(m)
                     && (context.StrikeIndex > 0 ? !SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : overlay.Once?.Contains(id) != true);
                 (uint Key, SpawnedMonster Value, (int X, int Y) At, double Distance) primary = default;
@@ -924,7 +939,7 @@ public static partial class Game
                         uint id = entry.Key;
                         var monster = entry.Value;
                         if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0
-                            || monster.OwnerId is not null || monster.WorldHidden
+                            || monster.NonTargetable || monster.OwnerId is not null || monster.WorldHidden
                             || !MonsterFlight.IsMeleeReachable(monster)) continue;
                         if (skipPrior ? SkillMultiStrike.WasHitBeforeUse(state.AlreadyHit, id) : onceTargets?.Contains(id) == true) continue;
                         var pos = monster.Walk.Position(now);
@@ -1066,7 +1081,7 @@ public static partial class Game
                     if (struckSet.Contains(id)) continue;
                     if (player.Area.Monsters.TryGetValue(id, out var s))
                     {
-                        if (!s.Dead && s.Life > 0 && (!state.Melee || MonsterFlight.IsMeleeReachable(s))
+                        if (!s.Dead && s.Life > 0 && !s.NonTargetable && (!state.Melee || MonsterFlight.IsMeleeReachable(s))
                             && (overlay.AdditionalStrikeTargets is null || s is { Hostile: true, OwnerId: null, WorldHidden: false })
                             && struckSet.Add(id))
                             state.Targets.Add((id, s));
@@ -1161,7 +1176,7 @@ public static partial class Game
                 double now = ProjectileWorldTime(player);
                 foreach (var (id, monster) in player.Area.MonstersNear((midpoint.X, midpoint.Y), state.Radius + (next - start) / 2))
                 {
-                    if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
+                    if (id == overlay.ExcludeMonster || !monster.Hostile || monster.Dead || monster.Life == 0 || monster.NonTargetable || monster.OwnerId is not null
                         || monster.WorldHidden || struck.Contains(id) || (state.Melee && !MonsterFlight.IsMeleeReachable(monster))
                         || (overlay.SingleStrikeTarget is not null && id != overlay.SingleStrikeTarget)
                         || (state.Context.StrikeIndex > 0

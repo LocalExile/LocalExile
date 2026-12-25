@@ -241,10 +241,10 @@ public static partial class Game
                 preset = AtlasActivePreset(owner, presets);
             }
         }
-        var catalog = ServerLeagues.Resolve(null, league, LeagueCatalog.Startup).HardMode
-            ? HardModeAtlasPassives : AtlasPassiveNodes;
+        var resolvedLeague = ServerLeagues.Resolve(null, league, LeagueCatalog.Startup);
+        var catalog = resolvedLeague.HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
         var nodes = preset >= 0 && preset < presets.Count
-            ? presets[preset].Distinct().Select(id => catalog.Find(id)).OfType<AtlasPassives.Node>().ToList()
+            ? AtlasClusterPassives.Resolve(catalog, owner, presets[preset], resolvedLeague)
             : [];
         var atlas = global::AtlasStats.Compose(nodes);
         const uint randomNotables = Stat.MapXAdditionalRandomUnallocatedNotables;
@@ -404,6 +404,14 @@ public static partial class Game
         if (deepwater) Add(Stat.MapDeepwaterLeague, 1);
         if (mods is null) return stats;
         foreach (var (key, value) in atlas) stats[key] = stats.GetValueOrDefault(key) + value;
+        // The Expedition placement preview reads the effective explosive radius and placement range off the area
+        // stats (client stats 0x38cb / 0x39d1); Extreme Archaeology's +200% / +100% is folded in here so the client
+        // and ExpeditionEncounter.MakePlan (which reads these same composed stats through MapModsOf) agree.
+        if (stats.GetValueOrDefault(Stat.AtlasKeystoneExtremeArchaeology) > 0)
+        {
+            Add(Stat.MapExpeditionExplosionRadiusPlusPct, 200);
+            Add(Stat.MapExpeditionMaximumPlacementDistancePlusPct, 100);
+        }
         if (preset >= 0) Add(Stat.MapActiveAtlasPassiveTreeIndex, preset + 1);
         int effect = global::AtlasStats.ModEffect(atlas, mods.MapRarity == ItemRarity.Unique, mods.ExplicitMods.Count, mods.FragmentCount);
         // Each explicit mod's values scaled by the mod effect and truncated on their own; implicits and fragments unscaled.

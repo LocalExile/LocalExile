@@ -290,6 +290,9 @@ public static partial class Game
         int placed = 0;
         IReadOnlyList<PlayerInventories.Stacking> stacks = [];
         IReadOnlyList<InstanceAsyncTrade.EarningBalance> after = [];
+        // Stack-limit subscribers run before the transaction; the same resolved limit applies to every chunk.
+        var currencyItem = ItemCatalog.Create(currencyType);
+        var currencyLimits = PlayerInventories.ResolveStackLimits(currencyItem, ShapeOf);
         // Compute available balance, stack into inventory, and debit earnings inside one atomic DB transaction so
         // concurrent 0x02b0 packets serialize cleanly without TOCTOU overdraw or partial mutation.
         Saves.Atomically(() =>
@@ -300,8 +303,8 @@ public static partial class Game
             {
                 hadBalance = true;
                 int capped = (int)Math.Min(take, int.MaxValue);
-                (placed, stacks) = ItemMoves.ReceiveCurrency(items, ItemCatalog.Create(currencyType), capped, ShapeOf,
-                    amount => amount > 0 && trade.TryDebitTradeEarnings(req.CurrencyTypeHash, (uint)amount, out _));
+                (placed, stacks) = ItemMoves.ReceiveCurrency(items, currencyItem, capped, ShapeOf,
+                    amount => amount > 0 && trade.TryDebitTradeEarnings(req.CurrencyTypeHash, (uint)amount, out _), currencyLimits);
             }
             after = trade.TradeEarnings();
         });
@@ -323,10 +326,15 @@ public static partial class Game
     // C→S 0xc7: the panel shows a tab whose contents it does not have (or it just opened on it). The first time per
     // connection the tab's inventory goes out (S→C 0xc0, manager 0, row 26), then S→C 0xc8 marks the tab loaded and the panel
     // builds its page. The tab asked for is the one on screen: the stash opens on it next time.
-    public static async Task SendStashTab(Player player, ushort tab, byte kind)
+    public static Task SendStashTab(Player player, ushort tab, byte kind) =>
+        SendStashTab(player, tab, kind, allowWhenPanelClosed: false, rememberTab: true);
+
+    public static async Task SendStashTab(Player player, ushort tab, byte kind, bool allowWhenPanelClosed, bool rememberTab = true)
     {
+        var stash = OpenStashByKind(player, kind);
+        if (stash is null && allowWhenPanelClosed && kind == InstanceStash.Personal) stash = PersonalStashOf(player);
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0
-            || OpenStashByKind(player, kind) is not { } stash || tab >= stash.Count)
+            || stash is null || tab >= stash.Count)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00c7 stash {kind} tab {tab}: refused (closed or no such tab)");
             return;
@@ -343,14 +351,14 @@ public static partial class Game
         bool chosen = !forcedOpen || tab == player.StashForcedTab;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00c7 stash {kind} tab {tab} \"{stash.NameOf(tab)}\" ({stash.TypeOf(tab)})" +
             (chosen ? "" : $" (the panel's tab before it opened on {player.StashForcedTab}: not kept as the last tab)"));
-        if (chosen) stash.SetLastTab(tab);
+        if (chosen && rememberTab) stash.SetLastTab(tab);
         uint inventory = stash.InventoryOf(tab);
         byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
         if (MarkTabSent(player, stash, tab))
         {
             var (slot, items) = stash.Inventory(tab);
             await Send(player, InstanceInventories.AddInventory(inventory, slot, manager, items,
-                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: SubTabKeyOf(stash, tab)),
                 $"0x00c0 stash tab {tab} inventory {inventory} ({slot.Width} x {slot.Height}): {items.Count} item(s)");
         }
         if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
@@ -361,6 +369,10 @@ public static partial class Game
     public static Task SendPersonalStashTabId(Player player, ushort tab, string id) =>
         Send(player, InstanceStash.EncodePersonalStashTabId(tab, id), $"0x00d6 personal stash tab {tab} id \"{id}\"");
 
+    // Hidden child pages (Map, Unique, Breach) tell the client their sub-stash key in 0xc0 (flag bit 3). Without it
+    // the client's page listener sees key 0 (the visible parent tab) on an item add and switches away from the page.
+    static ulong? SubTabKeyOf(AccountStash stash, int tab) => stash.SubTabKey(tab) is var key and not 0 ? key : null;
+
     static async Task SendUniqueChild(Player player, AccountStash stash, int tab)
     {
         byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
@@ -368,7 +380,7 @@ public static partial class Game
         {
             var (slot, items) = stash.Inventory(tab);
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items,
-                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: SubTabKeyOf(stash, tab)),
                 $"Unique category {stash.NameOf(tab)}: {items.Count} items");
         }
         if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
@@ -417,7 +429,7 @@ public static partial class Game
             }
             byte manager = stash.IsGuild ? InstanceStash.GuildManager : (byte)0;
             await Send(player, InstanceInventories.AddInventory(stash.InventoryOf(tab), slot, manager, items,
-                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount)),
+                    flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: SubTabKeyOf(stash, tab)),
                 $"0x00c0 stash tab {tab} inventory {stash.InventoryOf(tab)} (registered before change)");
             if (!stash.IsGuild && !stash.IsTrade) player.Connection.StashTabsPreloadedOnly.Remove(tab);
             await Send(player, InstanceStash.TabLoaded((ushort)tab, stash.InventoryOf(tab), stash.StashKind), $"0x00c8 stash tab {tab} loaded");
@@ -493,11 +505,14 @@ public static partial class Game
         }
         var items = ItemsOf(player);
         if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is { } source
-            && ShapeOf(source.Item) is { } shape && source.Item.StackSize > Math.Max(1, (int)shape.MaxStack))
+            && ShapeOf(source.Item) is { } shape)
         {
-            await SplitStack(player,
-                new(stash.InventoryOf(tab), itemId, (uint)Math.Max(1, (int)shape.MaxStack), 0), "");
-            return;
+            int stackLimit = stash.StackLimit(tab, source.Item, shape);
+            if (source.Item.StackSize > stackLimit)
+            {
+                await SplitStack(player, new(stash.InventoryOf(tab), itemId, (uint)stackLimit, 0), "");
+                return;
+            }
         }
         if (ItemMoves.StashToCursor(stash, items, tab, itemId) is not { } held)
         {
@@ -533,6 +548,7 @@ public static partial class Game
         var items = ItemsOf(player);
         string why = "";
         uint[] consumed = [];
+        var prefetch = ItemMoves.PrefetchHeldToStash(stash, items, tab, ShapeOf);
         var done = Saves.Atomically(() =>
         {
             if (items.Items(PlayerInventories.Cursor) is [var held]
@@ -542,7 +558,7 @@ public static partial class Game
                 why = "invalid fragment placement";
                 return null;
             }
-            var move = ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out why);
+            var move = ItemMoves.HeldToStash(stash, items, tab, x, y, one, ShapeOf, out why, prefetch);
             if (move is null || move.Merged || move.One) return move;
             var added = AssembleFragments(player, items, move.InTab, out consumed, stash: stash, tab: move.Tab);
             return ReferenceEquals(added, move.InTab) ? move : move with { InTab = added };
@@ -821,8 +837,9 @@ public static partial class Game
     static Item? ItemOf(PlayerInventories items, uint itemId) =>
         items.RowOf(itemId) is byte row ? items.Items(row).FirstOrDefault(i => i.Id == itemId)?.Item : null;
 
-    // An item out of a stash tab into the main inventory (C→S 0xe3 / 0xf5 / 0xf9), a stack onto the inventory's stacks first
-    // (ItemMoves.StashToInventory), one transaction.
+    // An item out of a stash tab into the main inventory, then the granted expanded backpack when the main one has no
+    // room (C→S 0xe3 / 0xf5 / 0xf9): a stack fills the main inventory completely before using the expanded row, one
+    // transaction (ItemMoves.StashToInventory).
     public static async Task TakeFromStash(Player player, int tab, uint itemId, bool all, byte? kind = null)
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
@@ -833,12 +850,21 @@ public static partial class Game
             return;
         }
         var items = ItemsOf(player);
-        if (ItemMoves.StashToInventory(stash, items, tab, itemId, ShapeOf, all) is not { } moved)
+        if (ItemMoves.StashToInventory(stash, items, tab, itemId, ShapeOf, all, ExpandedInventoryGranted(player)) is not { } moved)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} stash tab {tab} item {itemId}: refused (not there, unknown type or no room in the inventory)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} stash tab {tab} item {itemId}: refused (not there, unknown type or no room in the main or expanded inventory)");
             return;
         }
         await SendTransfer(player, items, stash, moved, tabFirst: true);
+        // Quick-moves publish each inventory row they changed, once the client has its updates. A send can let the
+        // connection close or enter a transition, so do not notify listeners for a player who is no longer current.
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        await GameEvents.RunInventoryChanged(player, moved.Row);
+        foreach (var extra in moved.ExtraInventory)
+        {
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+            await GameEvents.RunInventoryChanged(player, extra.Row);
+        }
     }
 
     // Ctrl + click on an oil in the blight tab (C→S 0xf5; panelState is 1 either way): with an item in the anoint cell one
@@ -863,20 +889,33 @@ public static partial class Game
         await TakeFromStash(player, tab, itemId, all: false, kind);
     }
 
-    // What a Ctrl + click moved (ItemMoves.Transfer), to the client: one 0xbf for the inventory row, one for the tab
+    // What a Ctrl + click moved (ItemMoves.Transfer), to the client: one 0xbf per changed inventory row, one for the tab
     // (SendTabChange).
     public static async Task SendTransfer(Player player, PlayerInventories items,
         AccountStash stash, ItemMoves.Transfer t, bool tabFirst)
     {
-        List<uint> invGone = [.. t.InventoryGone, .. t.InventoryChanged.Select(i => i.Id)], tabGone = [.. t.TabChanged.Select(i => i.Id)];
-        List<InventoryItem> invNow = [.. t.InventoryChanged, .. t.InventoryAdded], tabNow = [.. t.TabChanged, .. t.TabAdded];
-        if (t.InventoryItemId != 0) { invGone.Add(t.InventoryItemId); if (t.LeftInInventory is { } l) invNow.Add(l); }
+        List<uint> tabGone = [.. t.TabChanged.Select(i => i.Id)];
+        List<InventoryItem> tabNow = [.. t.TabChanged, .. t.TabAdded];
         if (t.TabItemId != 0) { tabGone.Add(t.TabItemId); if (t.LeftInTab is { } l) tabNow.Add(l); }
+        async Task SendInventoryRow(byte row, IReadOnlyList<uint> gone, IReadOnlyList<InventoryItem> now)
+        {
+            if (gone.Count + now.Count == 0) return;
+            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), gone, now),
+                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: remove [{string.Join(", ", gone)}], add [{string.Join(", ", now.Select(i => $"{i.Id} at ({i.X}, {i.Y}) x{i.Item.StackSize}"))}]");
+        }
         async Task Inventory()
         {
-            if (invGone.Count + invNow.Count == 0) return;
-            await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(t.Row), items.NextRevision(t.Row), invGone, invNow),
-                $"0x00bf inventory {PlayerInventories.InventoryId(t.Row)}: remove [{string.Join(", ", invGone)}], add [{string.Join(", ", invNow.Select(i => $"{i.Id} at ({i.X}, {i.Y}) x{i.Item.StackSize}"))}]");
+            if (t.InventoryStacking is { } stacking)
+            {
+                await SendInventoryRow(t.Row, stacking.RemovedIds, stacking.AddedItems);
+                foreach (var extra in t.ExtraInventory)
+                    await SendInventoryRow(extra.Row, extra.Stacking.RemovedIds, extra.Stacking.AddedItems);
+                return;
+            }
+            List<uint> gone = [.. t.InventoryGone, .. t.InventoryChanged.Select(i => i.Id)];
+            List<InventoryItem> now = [.. t.InventoryChanged, .. t.InventoryAdded];
+            if (t.InventoryItemId != 0) { gone.Add(t.InventoryItemId); if (t.LeftInInventory is { } l) now.Add(l); }
+            await SendInventoryRow(t.Row, gone, now);
         }
         async Task Tab()
         {

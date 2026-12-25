@@ -30,6 +30,9 @@ public static class BreachTables
     public const string ArmBlockageType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockage";
     public const string ArmBlockageCoreType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockageCore";
     public const string ChayulaFarmerNpcType = "Metadata/NPC/League/Chayula/ChayulaFarmerWild";
+    public const string ChayulaFarmerFirstEncounterType = "Metadata/NPC/League/Chayula/ChayulaFarmerWildFirstEncounter";
+    public const string MonasteryPortalType = "Metadata/MiscellaneousObjects/Brequel/MonasteryPortal";
+    public const string MudFlatsBlockerType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlocker";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
     public const string DialogueControllerType = "Metadata/Monsters/BreachBossFallenKnight/EshTulDialogueTimerController";
@@ -261,14 +264,16 @@ public static class BreachTables
         if (AwardHiveblood is { } award) await award(player, amount);
     }
 
-    /// <summary>Creates a Wombgift via <see cref="CreateWombgift"/> when wired, falling back to a plain BaseType item.</summary>
-    public static Item? MakeWombgift(Player player, string baseId, int areaLevel, Random rng)
+    /// <summary>Creates a Wombgift via <see cref="CreateWombgift"/> when wired, falling back to a plain BaseType item.
+    /// Null when no base id was rolled, the base is unknown/unsupported, or its DropLevel is above
+    /// <paramref name="areaLevel"/>.</summary>
+    public static Item? MakeWombgift(Player player, string? baseId, int areaLevel, Random rng)
     {
+        if (string.IsNullOrWhiteSpace(baseId)) return null;
+        if (ItemsFor(player).ById(baseId) is not { Supported: true } bt || bt.DropLevel > areaLevel) return null;
         if (CreateWombgift is { } factory && factory(player, baseId, areaLevel, rng) is { } created)
             return created;
-        if (ItemsFor(player).ById(baseId) is { } bt)
-            return ItemCatalog.Create(bt) with { ItemLevel = (byte)Math.Clamp(areaLevel, 1, 100) };
-        return null;
+        return ItemCatalog.Create(bt) with { ItemLevel = (byte)Math.Clamp(areaLevel, 1, 100) };
     }
 
     /// <summary>Creates a Hivebrain Gland map fragment item (<c>CurrencyBrequelBossKey</c>).</summary>
@@ -492,6 +497,15 @@ public static class BreachTables
                 info.Blocking,
                 info.Size);
         }
+        // The Fortress core: the extracted object_types lacks BrequelStabiliserFortress, whose .ot declares these
+        // server components in this order (no ControlZone unlike BrequelStabiliser), object_size 5, blocking, with the
+        // same two shared states. Its type path must be sent so the client builds the fortress core rather than the
+        // normal Hive hand (and updates its StateMachine at the right component index).
+        string[] fortressCoreComponents = ["Positioned", "BaseEvents", "Animated", "MinimapIcon", "InteractionAction", "StateMachine"];
+        if (QuestObject.CanSerialize(fortressCoreComponents, true))
+            specs.TryAdd(StabiliserFortressType, new ObjectSpec(StabiliserFortressType, fortressCoreComponents,
+                new StateMachineData([0, 0], 0, ["interaction_state", "bomb_defence"]),
+                5, -1, -1, 4, -1, false, true, 5));
         // The Fortress's hands are tile objects the extracted object_types leaves out: their components as
         // breachtower_armblockage.ot declares them (Positioned, BaseEvents, Animated, Transitionable, TriggerableBlockage;
         // Render client-only), object_size 4. TowerBlockageIcon has no Positioned, so the server cannot make it.
@@ -507,6 +521,96 @@ public static class BreachTables
             && initSpec.StateMachineIndex >= 0
             ? (initSpec.Components, initStates, (byte)initSpec.StateMachineIndex)
             : null;
+
+        LoadAilithVoices();
+    }
+
+    // ---- Ailith wild encounter NPCTextAudio (resolved dynamically by Id from 3.29 client.db) -------------------------
+
+    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWild</c> monster (index 771; 314 <c>NPCTextAudio</c> rows
+    /// reference 771, 0 reference NPC row 772; <c>ChayulaFarmerWildFirstEncounter</c> is index 773).</summary>
+    public static ushort AilithWildNpcRow { get; private set; }
+    public static ushort[] AilithFirstPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithBeingHitVoices { get; private set; } = [];
+    public static ushort[] AilithDyingFailVoices { get; private set; } = [];
+    public static ushort[] AilithNearSuccessVoices { get; private set; } = [];
+    public static ushort[] AilithExplodeSuccessVoices { get; private set; } = [];
+    public static ushort[][] AilithSkillVoices { get; private set; } = [];
+
+    static void LoadAilithVoices()
+    {
+        AilithWildNpcRow = 0;
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+        {
+            if (r.Index is < 0 or > ushort.MaxValue) continue;
+            if (r.TextOrNull("Id") == ChayulaFarmerWildMonsterId)
+            {
+                AilithWildNpcRow = (ushort)r.Index;
+                break;
+            }
+        }
+        var byPrefix = new List<(string Id, ushort Row)>();
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.Index is >= 0 and <= ushort.MaxValue && r.TextOrNull("Id") is { Length: > 0 } aid
+                && aid.StartsWith("Ailith_", StringComparison.Ordinal))
+                byPrefix.Add((aid, (ushort)r.Index));
+
+        ushort[] Group(string prefix) =>
+            [.. byPrefix.Where(e => e.Id.StartsWith(prefix, StringComparison.Ordinal)).Select(e => e.Row)];
+
+        AilithFirstPortalInVoices = Group("Ailith_Wild_FortFirstTimePortalIn_");
+        AilithPortalInVoices = Group("Ailith_Wild_FortPortalIn_");
+        AilithBeingHitVoices = Group("Ailith_Wild_FortBeingHit_");
+        AilithDyingFailVoices = Group("Ailith_Wild_FortDyingFail_");
+        AilithNearSuccessVoices = Group("Ailith_Wild_FortNearSuccess_");
+        AilithExplodeSuccessVoices = Group("Ailith_Wild_FortExplodeSuccess_");
+        // Skill indices match BrequelEncounterSkills rows 0..7.
+        AilithSkillVoices =
+        [
+            Group("Ailith_AbilityMeteorRain_"),
+            Group("Ailith_AbilityPurpleFlameWall_"),
+            Group("Ailith_AbilityFreezeHinder_"),
+            Group("Ailith_AbilityDecoy_"),
+            Group("Ailith_AbilityHeal_"),
+            Group("Ailith_AbilityProxShield_"),
+            Group("Ailith_AbilityFlameAura_"),
+            Group("Ailith_AbilityGraspingMines_"),
+        ];
+    }
+
+    /// <summary>Emits a random Ailith <c>S→C 0x01c7</c> <c>NPCTextAudio</c> voice line to each ready member using a fresh
+    /// packet buffer per recipient (no closure allocation).</summary>
+    public static async Task EmitAilithVoiceAsync(IReadOnlyList<Player> members, IReadOnlyDictionary<uint, uint> npcIdsByPlayer,
+        ushort[] rows, string label, uint fallbackObjectId = 0)
+    {
+        if (AilithWildNpcRow == 0 || rows.Length == 0 || members.Count == 0) return;
+        ushort row = rows[Random.Shared.Next(rows.Length)];
+        foreach (var m in members)
+        {
+            if (m.Closed || m.LeavingArea || !m.Connection.PlayerSent) continue;
+            uint objId = npcIdsByPlayer.TryGetValue(m.Id, out uint id) && id != 0 ? id : fallbackObjectId;
+            try
+            {
+                await Send(m, InstanceNpcs.TextAudio(objId, AilithWildNpcRow, row),
+                    $"0x01c7 Ailith {label} (NPCs idx {AilithWildNpcRow}, NPCTextAudio idx {row})");
+            }
+            catch (Exception e) { Console.WriteLine($"[breach] Ailith voice to {m.Character} failed: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Sends a localized <c>S→C 0x0018</c> <c>ClientStrings</c> notification resolved by <c>Id</c> from
+    /// 3.29 <c>client.db</c>.</summary>
+    public static Task SendClientStringNoticeAsync(Player player, string clientStringId,
+        IReadOnlyList<(byte Slot, int Value)>? numericArgs = null, IReadOnlyList<string>? stringArgs = null,
+        string? log = null)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        ushort row1 = MissionTrackers.ClientStringRow1Based(clientStringId);
+        if (row1 == 0) return Task.CompletedTask;
+        return Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, row1,
+                numericArgs: numericArgs, stringArgs: stringArgs),
+            log ?? $"0x0018 ClientString {clientStringId} (row {row1})");
     }
 
     // ---- Shared world & drop helpers ---------------------------------------------------------------------------------
@@ -538,18 +642,34 @@ public static class BreachTables
         await SendGroundItem(player, id, ground, log, justDropped: true);
     }
 
+    // Original public signature kept for already compiled callers; visual transforms use the separate method below so
+    // overload resolution for the original optional-parameter call cannot become ambiguous.
     public static QuestObject? BuildObject(string type, int x, int y, float rotation = 0, string? model = null,
-        bool opened = false, bool blocked = false, byte transitionState = 1, params (string Name, int Value)[] states)
+        bool opened = false, bool blocked = false, byte transitionState = 1,
+        params (string Name, int Value)[] states) =>
+        BuildObjectTransformed(type, x, y, rotation, model, opened, blocked, transitionState, scale: 1, height: null,
+            flipped: false, states: states);
+
+    public static QuestObject? BuildObjectTransformed(string type, int x, int y, float rotation, string? model,
+        bool opened, bool blocked, byte transitionState,
+        float scale, float? height, bool flipped,
+        params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return null;
         var sm = spec.States;
         if (sm is not null)
             foreach (var (name, value) in states)
                 if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
-        return new QuestObject(x, y, spec.Components, rotation, Model: model,
+        float safeRotation = float.IsFinite(rotation) ? rotation : 0f;
+        float safeScale = float.IsFinite(scale) && scale > 0f ? Math.Clamp(scale, 0.01f, 1000f) : 1f;
+        float? safeHeight = height is float z && float.IsFinite(z) ? z : null;
+        return new QuestObject(x, y, spec.Components, safeRotation,
+            Height: safeHeight, Model: model,
             TransitionState: transitionState, Opened: opened, Blocked: blocked)
         {
             StateMachine = sm,
+            Scale = safeScale,
+            Flipped = flipped,
         };
     }
 
@@ -563,9 +683,18 @@ public static class BreachTables
         return oldId;
     }
 
-    public static async Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
+    // Original public signature kept for already compiled callers; visual transforms use the separate method below.
+    public static Task<bool> CreateWorldObject(Player player, uint id, string type, int x, int y,
         float rotation = 0, string? model = null, bool opened = false, bool blocked = false,
-        byte transitionState = 1, string? log = null, params (string Name, int Value)[] states)
+        byte transitionState = 1, string? log = null,
+        params (string Name, int Value)[] states) =>
+        CreateWorldObjectTransformed(player, id, type, x, y, rotation, model, opened, blocked, transitionState, log,
+            scale: 1, height: null, flipped: false, states: states);
+
+    public static async Task<bool> CreateWorldObjectTransformed(Player player, uint id, string type, int x, int y,
+        float rotation = 0, string? model = null, bool opened = false, bool blocked = false,
+        byte transitionState = 1, string? log = null, float scale = 1, float? height = null, bool flipped = false,
+        params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { } spec) return false;
         // Chests must be sent with a concrete Chests.dat Id (BreachBoxChest01..04), not the abstract parent BrequelChestBase.
@@ -578,12 +707,13 @@ public static class BreachTables
                 : "Metadata/Chests/Breach/BreachBoxChest01";
             wireModel = null;
         }
-        if (BuildObject(type, x, y, rotation, wireModel, opened, blocked, transitionState, states) is not { } obj) return false;
+        if (BuildObjectTransformed(type, x, y, rotation, wireModel, opened, blocked, transitionState, scale, height, flipped, states) is not { } obj) return false;
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(wireType), obj.Blob());
         await SendWorldCreate(player, id, () => blob, log ?? $"0x02bb Breach {wireType} 0x{id:x} at ({x}, {y})",
             wake: true, awaitBirth: false);
         if (blocked && spec.Size > 0)
-            player.SetObjectBlocker(id, x, y, spec.Size, false);
+            player.SetObjectBlocker(id, x, y, spec.Size, false,
+                collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(wireType));
         return true;
     }
 
@@ -606,7 +736,8 @@ public static class BreachTables
         if (blocked)
         {
             if (at is { } pos && spec.Size > 0)
-                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false);
+                foreach (var m in members) m.SetObjectBlocker(id, pos.X, pos.Y, spec.Size, false,
+                    collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(spec.Type));
         }
         else
         {
@@ -670,25 +801,20 @@ public static class BreachTables
 
     static readonly LootConstant WombgiftFortress = new("breach.wombgift.base_chance.fortress", 0.35),
         WombgiftLarge = new("breach.wombgift.base_chance.large", 0.40), WombgiftSmall = new("breach.wombgift.base_chance.small", 0.14),
-        WombgiftMax = new("breach.wombgift.max_chance", 0.95),
-        LegacyBreachstoneChance = new("breach.legacy_breachstone.chance", 0.25);
-
-    /// <summary>Rolls the shared legacy Breachstone chance and drops the result of the
-    /// <c>breach_hive_legacy_breachstones</c> reward pool (legacy Charged/Enriched/Pure Breachstones by area level) at
-    /// <paramref name="near"/>. Drops nothing when the roll fails or the pool has no eligible row.</summary>
-    public static async Task DropLegacyBreachstone(Player player, (int X, int Y) near, Random rng, string log)
-    {
-        if (rng.NextDouble() >= LegacyBreachstoneChance.Value) return;
-        if (DropsFor(player).RewardPoolDrop("breach_hive_legacy_breachstones", AreaLevel(player), rng) is not { } drop) return;
-        await DropGroundItem(player, near, drop.Item, log);
-    }
+        WombgiftMax = new("breach.wombgift.max_chance", 0.95);
 
     /// <summary>Commits Hiveblood and ground loot for a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>)
     /// synchronously into the instance so deferred wire presentation cannot lose rewards.
     /// <paramref name="isFortress"/> keeps its original public parameter name for named-argument compatibility and marks
     /// the Fortress-style large reward chest (Grasping Coffer in the Breachlord tower/Fortress or a Fortress war chest).</summary>
+    public static Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceBreachChestRewards(Player player, (int X, int Y) cell, int level,
+        BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false) =>
+        PlaceBreachChestRewards(player, cell, level, atlas, rng, brokenSpawners, isLarge, isFortress, holdWombgift: null);
+
+    /// <summary>As the overload without <paramref name="holdWombgift"/>; the callback returns true to keep a rolled
+    /// Wombgift for the encounter's end instead of dropping it with the chest's other loot.</summary>
     public static async Task<List<(uint Id, WorldItemObject Ground, string Log)>> PlaceBreachChestRewards(Player player, (int X, int Y) cell, int level,
-        BreachAtlas atlas, Random rng, int brokenSpawners = 0, bool isLarge = false, bool isFortress = false)
+        BreachAtlas atlas, Random rng, int brokenSpawners, bool isLarge, bool isFortress, Func<Item, bool>? holdWombgift)
     {
         // Hiveblood reward (boosted if map_breach_hive_chests_grant_hiveblood_instead_of_gold or large/fortress chest)
         int baseBlood = isFortress ? rng.Next(45, 85) : isLarge ? rng.Next(35, 65) : rng.Next(15, 30);
@@ -701,8 +827,8 @@ public static class BreachTables
         double giftChance = Math.Min(WombgiftMax.Value, baseGiftChance * atlas.WombgiftChanceFactor(brokenSpawners, fortressChest: isFortress));
         if (rng.NextDouble() < giftChance)
         {
-            string giftId = atlas.RollWombgiftBaseId(player, rng);
-            if (MakeWombgift(player, giftId, level, rng) is { } gift)
+            string? giftId = atlas.RollWombgiftBaseId(player, level, rng);
+            if (giftId is not null && MakeWombgift(player, giftId, level, rng) is { } gift && holdWombgift?.Invoke(gift) != true)
             {
                 var at = player.Layout.Near(cell);
                 var ground = new WorldItemObject(at.X, at.Y, gift);

@@ -44,8 +44,8 @@ public static partial class Game
     }
 
     /// <summary>Ends it at death (the row is CancelOnDeath; the area's buffs would send it again on the corpse).</summary>
-    static void ClearAstralTouched(Player player, uint id, SpawnedMonster m)
+    static void ClearAstralTouched(GameArea area, uint id, SpawnedMonster m)
     {
-        if (m.Rarity == MonsterRarity.Unique && IsAstralTouched(m.Mods)) player.Area.Buffs.ClearRow(id, AstralEmpoweredBuff);
+        if (m.Rarity == MonsterRarity.Unique && IsAstralTouched(m.Mods)) area.Buffs.ClearRow(id, AstralEmpoweredBuff);
     }
 }

@@ -58,6 +58,8 @@ public readonly record struct MonsterDamageOverTime(
 public sealed record MonsterKill(Player Player, MonsterInfo Monster)
 {
     public IPlayer ModPlayer => Program.PlayerOf(Player);
+    /// <summary>When Gravebind credits a party member, the player whose kill/loot chain produced this death.</summary>
+    public Player? Producer { get; init; }
 }
 
 /// <summary>An option picked in an NPC's dialogue (an <c>NPCTalk</c> row).</summary>
@@ -295,6 +297,23 @@ public sealed class MapOpening(Player player, IReadOnlyList<MapDevice.Slot> slot
     public List<(string Content, string Message)> ContentWarnings { get; } = [];
     public IEnumerable<string> UnhandledContent => ContentWarnings
         .Where(w => !HandledContent.Contains(w.Content)).Select(w => w.Message);
+}
+
+/// <summary>A module's special reward pool added items for a player. Subscribers may add or change
+/// <see cref="Rewards"/>; <see cref="PoolId"/> and <see cref="Details"/> identify the pool and its source context.</summary>
+public sealed class RewardPoolRoll(
+    Player player,
+    string poolId,
+    List<GameServer.Core.Protocol.Instance.Item> rewards,
+    IReadOnlyDictionary<string, string>? details = null)
+{
+    static readonly IReadOnlyDictionary<string, string> NoDetails = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public string PoolId { get; } = poolId;
+    public IReadOnlyDictionary<string, string> Details { get; } = details ?? NoDetails;
+    public List<GameServer.Core.Protocol.Instance.Item> Rewards { get; } = rewards;
 }
 
 /// <summary>A killed monster's drops, before they are rolled. The multipliers of several subscribers multiply.</summary>
@@ -740,4 +759,34 @@ public sealed class HeistCurioRollContext(
     public int AreaLevel { get; } = areaLevel;
     public Random Random { get; } = random;
     public IList<HeistCurioOffer> Offers { get; } = offers;
+}
+
+/// <summary>A currency use on a supported world object whose carried and usable open-stash lookup found no matching
+/// stack (<see cref="GameEvents.WorldObjectCurrencySources"/>). The requested fields name the client's use: 0x74 names
+/// an exact inventory and item, 0x79 names the currency type for a repeat. Ventor's Strongbox is not asked.</summary>
+public sealed class WorldObjectCurrencySourceContext(
+    Player player,
+    uint targetObjectId,
+    uint requestedInventoryId,
+    uint requestedItemId,
+    uint currencyTypeHash)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public uint TargetObjectId { get; } = targetObjectId;
+    public uint InventoryId { get; } = requestedInventoryId;
+    public uint ItemId { get; } = requestedItemId;
+    public uint CurrencyTypeHash { get; } = currencyTypeHash;
+}
+
+/// <summary>A stack that can pay for a world-object currency use. <see cref="Consume"/> runs while the target serializes
+/// its state, after the change is known to be valid and outside persistence locks on supported paths; it spends one unit
+/// or returns null, then the returned action publishes that debit. Both callbacks run under the winning subscriber's
+/// owner guard: a throwing lookup or Consume is skipped, and a throwing publish action is logged without aborting the
+/// target's remaining post-commit sends.</summary>
+public sealed class WorldObjectCurrencySource
+{
+    public required uint InventoryId { get; init; }
+    public required GameServer.Core.Protocol.Instance.InventoryItem Stack { get; init; }
+    public required Func<string, Func<Task>?> Consume { get; init; }
 }

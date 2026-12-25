@@ -6,10 +6,17 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare minion spawn positions near obstacles during repeated casts and triggered summons.
+- Check the rise timing of alternate zombie and skeleton models with a second player.
+- Compare Kinetic Rain orb retirement on burst and expiry from a second client.
+- Check Flame Wall visuals on slopes and at doors with a second player.
+- Compare the first Firestorm impact against alternate skill effects at high cast speed.
+- Check Orb of Storms placement at ledges and across moving terrain with a second client.
 - Compare a guardian and a hired companion against the same rare monster in a party. Check reflected
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+  Compare Fire Trap's burning radius and expiry on the caster's screen and a party member's screen.
   Check the Berserking ragestorm from a second player's view during movement and area changes.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
@@ -23,6 +30,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
+  Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
@@ -61,6 +69,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   resummoning.
 - Check minion path retries in crowds, shifted ground damage against shields and hits near mark expiry in party play.
 - Verify shared cooldown recovery after gear swaps and compare ailment damage and leech before and after a freeze ends.
+- Compare Bladefall's landing spread near walls with a mine and a second player.
+- Check Blade Blast's secondary effects with alternate skill art and retained blades.
 - Check Bladefall of Trarthus prop breaks and co-op cleanup when the last volley spends the remaining mana.
   Predictive rain can outlast mana exhaustion.
 
@@ -105,7 +115,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Verify Frost Bomb debuff duration independently of detonation time and Lightning Trap shock and sap in game.
 - Verify Ice Nova of Deep Freeze with repeat supports.
 - **Cyclone's area:** check the `/set_aoe` radius live.
-- **Lockstep combat audit:** live-verify Cyclone cursor tiers/100 ms repath, Multistrike Flicker chains and Vaal
+- **Lockstep combat audit:** live-verify Cyclone cursor tiers, Multistrike Flicker chains and Vaal
   Cyclone pulls in the real client. Check held Flicker as a pack dies and another target enters range.
   Check Static Strike beam refresh/chain order with a second observer.
   Profile post-kill frames that still exceed the 33 ms Lockstep budget in PerfBench.

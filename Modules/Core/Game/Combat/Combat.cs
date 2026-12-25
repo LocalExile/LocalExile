@@ -338,38 +338,55 @@ public static partial class Game
     internal static int TargetStateCriticalChance(Player player, SpawnedMonster target, int chance,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
         bool spell, bool includeFullLifeIncrease, double? at = null, uint? targetId = null, bool melee = false,
-        long extraIncreased = 0)
+        long extraIncreased = 0, bool secondary = false, Func<uint, long, int, int>? projectChance = null)
     {
         if (target.MaxLife == 0) return chance;
         double now = at ?? ProjectileWorldTime(player);
+        bool attack = !spell && !secondary;
         if (AlwaysCritShockedTarget(target, playerStats, skillStats, now)
-            && !CriticalProhibitedBy(playerStats, !spell, skillStats))
+            && !CriticalProhibitedBy(playerStats, attack, skillStats))
             return 10_000;
-        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, melee, includeFullLifeIncrease)
+        if (!TargetStateModifiers.HasAnyCriticalModifier(playerStats, skillStats, spell, attack && melee, includeFullLifeIncrease)
             && extraIncreased == 0 && MaimCriticalChanceMore(target, now) == 0)
             return chance;
         uint id = targetId ?? target.ObjectId;
-        var state = TargetStateSnapshot.From(target, now, player.Id,
+        var state = TargetStateSnapshot.From(target, now, player, player.Id,
             blinded: Blinded(player, id, now),
             onConsecratedGround: id != 0 && EnemyOnConsecratedGround(player, id)) with { League = LeagueFor(player) };
-        var context = new TargetStateContext(Spell: spell, Melee: !spell && melee);
+        var context = new TargetStateContext(Spell: spell, Secondary: secondary, Melee: attack && melee);
         var effects = TargetStateModifiers.Evaluate(in state, context, playerStats, skillStats,
             includeFullLifeCritIncrease: includeFullLifeIncrease);
         if (extraIncreased != 0)
-            effects = effects with { CritChanceIncreased = ActorScale.Saturate(effects.CritChanceIncreased + extraIncreased) };
+            effects = effects with { CritChanceIncreased = ActorScale.Saturate(ClampLong((Int128)effects.CritChanceIncreased + extraIncreased)) };
         if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0 && effects.CritChanceMoreFactor == 1.0)
             return chance;
+        bool prohibited = CriticalProhibitedBy(playerStats, attack, skillStats);
+        if (prohibited) return 0;
+        if (effects.CritChanceIncreased == 0 && effects.BaseCritPermyriad == 0)
+            return chance <= 0 ? chance
+                : (int)Math.Clamp(Math.Round(chance * effects.CritChanceMoreFactor), 0, 10_000);
+        if (projectChance is not null)
+        {
+            int projected = projectChance(id, effects.CritChanceIncreased, ActorScale.Saturate(effects.BaseCritPermyriad));
+            return effects.CritChanceMoreFactor == 1.0 ? projected
+                : (int)Math.Clamp(Math.Round(projected * effects.CritChanceMoreFactor), 0, 10_000);
+        }
         if (chance <= 0 && effects.BaseCritPermyriad <= 0) return chance;
-        long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
+        return TargetStateModifiers.CriticalChance(chance,
+            TargetStateBaseIncrease(player, playerStats, skillStats, attack, spell), in effects, prohibited);
+    }
+
+    static long TargetStateBaseIncrease(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool attack, bool spell)
+    {
         var weapons = WeaponProfileFor(player, activeSet: true);
-        long baseInc = spell
-            ? Sum(Stat.CriticalStrikeChancePlusPct) + Sum(Stat.SpellCriticalStrikeChancePlusPct)
-                + (weapons.Staff ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0)
-                + (weapons.Bow ? Sum(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
-                + (weapons.Shield ? Sum(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
-            : AttackBaseCriticalStrike.IncreasedSum(weapons, Sum);
-        return TargetStateModifiers.CriticalChance(chance, baseInc, in effects,
-            CriticalProhibitedBy(playerStats, !spell, skillStats));
+        if (attack)
+            return AttackBaseCriticalStrike.IncreasedSum(weapons,
+                key => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0));
+        long Sum(uint key) => (long)playerStats.GetValueOrDefault(key) + (skillStats?.GetValueOrDefault(key) ?? 0);
+        return (spell ? Sum(Stat.SpellCriticalStrikeChancePlusPct) : 0)
+            + GlobalCriticalIncrease(weapons, playerStats.GetValueOrDefault)
+            + (skillStats is null ? 0L : GlobalCriticalIncrease(weapons, skillStats.GetValueOrDefault));
     }
 
     static bool SwingInReach(Player player, SpawnedMonster m, (int X, int Y) from, (int X, int Y) target, double reach) =>
@@ -443,7 +460,7 @@ public static partial class Game
         int count = 0;
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+            if (m is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false, NonTargetable: false }
                 || MonsterAsleep(player, id)
                 || player.Instance is not null && !MonsterShown(player, id))
                 continue;
@@ -587,7 +604,7 @@ public static partial class Game
     public static async Task Attack(Player player,
         InstanceTransfer.UseSkillOnObject use, SpawnedMonster m, double requestedAt)
     {
-        if (m.OwnerId is not null) return;
+        if (m.OwnerId is not null || m.NonTargetable) return;
         int projectileEpoch;
         projectileEpoch = player.ProjectileEpoch;
         // Dual wielding: this use's hand (AttackHands, from the client's sequence) gives its weapon, time and hit.
@@ -754,38 +771,53 @@ public static partial class Game
         // One use, one Fortification, one Rage gain and one once-per-use charge roll, whichever of its hits lands first.
         bool fortified = false, raged = false, primaryCharged = false;
         var splashOrigins = weapon.Melee ? new List<(uint SourceId, (int X, int Y) At)>(1) : null;
-        if (!await HitTarget(use.TargetId, m, target)) return;
-        List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
-        double now2 = AreaTime(player);
-        extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
-                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
-            .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
-        // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
-        // default attack's own).
-        if (echo?.Centre is { } echoAt && player.Area.MonstersNear(echoAt, weapon.Range).Where(e => e.Key != use.TargetId && !spirit.Contains(e.Key) && e.Value.Hostile
-                && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(e.Value))
-                && !e.Value.Dead && e.Value.Life > 0 && Dist(e.Value.Walk.Position(now2), echoAt) <= weapon.Range + LivingCollision.Size(e.Value))
-            .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
-            extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
-        foreach (var (extraId, extra, at) in extras)
-            if (!await HitTarget(extraId, extra, at)) return;
-        if (weapon.Melee && splashOrigins is { Count: > 0 })
+        // Waited for once every target of the swing is hit: a busy or failing flask bar holds up none of them.
+        List<Task>? critFlasks = null;
+        bool unwinding = false;
+        try
         {
-            var merged = SkillAreaStats(player, ownPenetration ?? new Dictionary<uint, int>(), attackEffect);
-            if (MeleeSplash.Settings(key => merged.GetValueOrDefault(key)) is { } splash)
+            if (!await HitTarget(use.TargetId, m, target)) return;
+            List<(uint Id, SpawnedMonster M, (int X, int Y) At)> extras;
+            double now2 = AreaTime(player);
+            extras = [.. spirit.Where(id => player.Area.Monsters.TryGetValue(id, out var s) && !s.Dead && s.Life > 0
+                    && !s.NonTargetable && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(s)))
+                .Select(id => (id, player.Area.Monsters[id], player.Area.Monsters[id].Walk.Position(now2)))];
+            // The previous location's strike: the monster nearest it within the weapon's reach (a single-target hit, as the
+            // default attack's own).
+            if (echo?.Centre is { } echoAt && player.Area.MonstersNear(echoAt, weapon.Range).Where(e => e.Key != use.TargetId && !spirit.Contains(e.Key) && e.Value.Hostile
+                    && (!weapon.Melee || ranged || MonsterFlight.IsMeleeReachable(e.Value))
+                    && !e.Value.Dead && e.Value.Life > 0 && Dist(e.Value.Walk.Position(now2), echoAt) <= weapon.Range + LivingCollision.Size(e.Value))
+                .OrderBy(e => Dist(e.Value.Walk.Position(now2), echoAt)).Select(e => (e.Key, e.Value)).FirstOrDefault() is (var echoId, { } echoed))
+                extras.Add((echoId, echoed, echoed.Walk.Position(now2)));
+            foreach (var (extraId, extra, at) in extras)
+                if (!await HitTarget(extraId, extra, at)) return;
+            if (weapon.Melee && splashOrigins is { Count: > 0 })
             {
-                double splashNow = AreaTime(player);
-                var splashTargets = new List<(uint Id, SpawnedMonster M, (int X, int Y) At)>();
-                foreach (var (sourceId, splashAt) in splashOrigins)
-                    foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
-                        if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
-                            && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
-                            && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
-                            && MeleeArcSight(player, splashAt, smAt))
-                            splashTargets.Add((sid, sm, smAt));
-                foreach (var (sid, sm, smAt) in splashTargets)
-                    if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) return;
+                var merged = SkillAreaStats(player, ownPenetration ?? new Dictionary<uint, int>(), attackEffect);
+                if (MeleeSplash.Settings(key => merged.GetValueOrDefault(key)) is { } splash)
+                {
+                    double splashNow = AreaTime(player);
+                    var splashTargets = new List<(uint Id, SpawnedMonster M, (int X, int Y) At)>();
+                    foreach (var (sourceId, splashAt) in splashOrigins)
+                        foreach (var (sid, sm) in player.Area.MonstersNear(splashAt, splash.Radius + 10))
+                            if (sid != sourceId && sm.Hostile && !sm.Dead && sm.Life > 0 && sm.OwnerId is null && !sm.WorldHidden
+                                && !sm.NonTargetable && MonsterFlight.IsMeleeReachable(sm) && sm.Walk.Position(splashNow) is var smAt
+                                && MeleeSplash.InRange(splash.Radius, Dist(smAt, splashAt), LivingCollision.Size(sm))
+                                && MeleeArcSight(player, splashAt, smAt))
+                                splashTargets.Add((sid, sm, smAt));
+                    foreach (var (sid, sm, smAt) in splashTargets)
+                        if (!await HitTarget(sid, sm, smAt, splash.More, isSplash: true)) return;
+                }
             }
+        }
+        catch
+        {
+            unwinding = true;
+            throw;
+        }
+        finally
+        {
+            await AwaitCritFlasksAsync(critFlasks, unwinding);
         }
 
         // One hit of this swing on one monster: accuracy, block, impale, crit and on-hit as the target's own. False when a
@@ -809,7 +841,7 @@ public static partial class Game
             SpawnedMonster.NativeKnockback? nativeKnockback = null;
             using (ProjectileMutation(player))
             {
-                if (m.Dead || m.Life == 0 || player.Area.Monsters.GetValueOrDefault(targetId) != m
+                if (m.Dead || m.Life == 0 || m.NonTargetable || player.Area.Monsters.GetValueOrDefault(targetId) != m
                     || (weapon.Melee && !ranged && !MonsterFlight.IsMeleeReachable(m))
                     || BanditChoices.IsProtectedLeader(player, m)) return true;
                 if (!PlayerActionCurrent(player, action) || player.Paused)
@@ -1189,17 +1221,15 @@ public static partial class Game
                 if (critical) TryDeathmarkedLocked(player, m, at, playerStats);
                 nativeKnockback = TakeNativeKnockbackLocked(m);
                 var hitIgnite = StunningMeleeIgnite(prehit.Ignite, stun);
-                if (life == 0 && hitIgnite.CanIgnite(ownRolled))
-                    KillIgnitedLocked(player, m, hitIgnite, critical, at, playerStats: playerStats,
-                        skillStats: ownPenetration, cursedBeforeHit: preCursed);
-                if (life > 0 && hitIgnite.CanIgnite(ownRolled)
+                // A killing hit ignites and cuts the corpse too, unless it shattered.
+                if (hitIgnite.CanIgnite(ownRolled)
                     && IgniteOnHitLocked(player, targetId, m, hitIgnite,
                         critical, at, AttackAilmentGains.Capture(playerStats, attack: true), out _,
                         playerIgnite: true, ownIgnite: true, playerStats: playerStats, skillStats: ownPenetration,
                         cursedBeforeHit: preCursed) is { } packets)
                     (ignited, igniteLog) = (packets, IgnitedLog(targetId, m, critical, at));
                 bool physicalBleedHit = ownRolled[DamageType.Physical].Max > 0;
-                if (life > 0 && (physicalBleedHit || CanAggravateBleed(prehit.Bleed, m, at)
+                if (!m.Ailments.Shattered && (physicalBleedHit || CanAggravateBleed(prehit.Bleed, m, at)
                         || (defaultTotalWarcries > 0 && MasteryMechanics.ExertedAggravateChance(playerStats, ownPenetration) > 0))
                     && BleedOnHitLocked(player, targetId, m, prehit.Bleed, critical, at,
                         BleedReflected(playerStats), playerOwned: true, playerStats: playerStats, skillStats: ownPenetration,
@@ -1261,7 +1291,7 @@ public static partial class Game
             }
             ChargesOnHit(player, m, critical, spell: false, primary: !primaryCharged);
             primaryCharged = true;
-            if (critical) _ = GainFlaskChargesOnCrit(player);   // the hit landed
+            if (critical) StartCritFlaskCharges(player, ref critFlasks);   // the hit landed
             if (critical) await MaybeCreateProfaneGround(player, target);
             // At 0 the client's Life tick (0x141e70730) stops notifying its listeners, so the mini life bar would keep the last
             // value: hide it with the stat its listener watches (hide_mini_life_bar) and mark Stat.IsDead = 1 as on retail.
@@ -1523,6 +1553,7 @@ public static partial class Game
         string? effectId = SkillsFor(player).EffectId(gem.Effect);
         bool vaalAscension = effectId is "VaalAbsolution" or "VaalDomination";
         bool corpseRaise = CorpseRaiseEffect(effectId);
+        if (m.NonTargetable) return;
         if (m.OwnerId is not null && (m.OwnerId != player.Id
             || !vaalAscension && (!IsOfferingEffect(effectId)
                 || LivingOfferingZombie(player, m, PlayerStat(player, Stat.RaisedZombiesAreUsableAsCorpsesWhenAlive) > 0) is null)))
@@ -2613,7 +2644,7 @@ public static partial class Game
         {
             foreach (var (id, enemy) in player.Area.MonstersNear(centre, radius))
             {
-                if (enemy is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false }
+                if (enemy is not { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false, NonTargetable: false }
                     || Dist(enemy.Walk.Position(now), centre) > radius || !counted.Add(id)) continue;
                 bonus += enemy.Rarity is MonsterRarity.Rare or MonsterRarity.Unique ? rare : common;
             }
@@ -3983,7 +4014,9 @@ public static partial class Game
 
     // 3.29 CycloneChannelled::UpdateMovement (0x141d47c60): the cursor distance squared selects a deadzone and four
     // speed tiers over the walk's usual speed (base 4, step 4): <16 stops, 16..64 0.25x, 65..144 0.50x, 145..256
-    // 0.75x, >256 1.00x. PlayerWalk's scaled order keeps Walk.Speed untouched.
+    // 0.75x, >256 1.00x. PlayerWalk's scaled order keeps Walk.Speed untouched. The action's own path block always asks
+    // for a phasing path (its constructor 0x1412d1630 sets +0x7a6; the body test 0x141e65ae0), and its steps' blocked
+    // test answers no: living bodies never stop or turn a Cyclone, with or without phasing.
     static void ApplyCycloneAimMovement(Player player, int x, int y, double at)
     {
         var here = player.Walk.Position(at);
@@ -3995,7 +4028,7 @@ public static partial class Game
             return;
         }
         double scale = distSq <= 64 ? 0.25 : distSq <= 144 ? 0.50 : distSq <= 256 ? 0.75 : 1.0;
-        player.Walk.Order(x, y, at, scale);
+        player.Walk.Order(x, y, at, scale, () => player.PhasingBlockers);
     }
 
     // C→S 0x193 (class 0x1431767e8, writer 0x140911210, sender 0x14011ecb0): retarget an active held or channelled
@@ -4463,7 +4496,7 @@ public static partial class Game
                     List<(uint Id, (int X, int Y) At, int Size)> monsters = [];
                     double now = AreaTime(player);
                     foreach (var (id, m) in player.Area.Monsters)
-                        if (m.Hostile && !m.Dead && m.Life > 0 && m.OwnerId is null)
+                        if (m.Hostile && !m.Dead && m.Life > 0 && !m.NonTargetable && m.OwnerId is null)
                             monsters.Add((id, m.Walk.Position(now), Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127)));
                     monsters = ClientEntityGrid.Ordered(player, monsters, m => m.Id, m => m.At);
                     var wave = HolySweepHammers.Wave(monsters, taken, centre, sweepRadius, hammers.Count, Walkable,
@@ -4673,12 +4706,15 @@ public static partial class Game
         bool ignorePhys = mods.IgnorePhysicalReduction || (rolled[DamageType.Physical].Max > 0
             && GameServer.Core.World.RandomRolls.Chance(ignorePhysicalChance, 100, random ?? Random.Shared));
         int takenPct = additionalTakenPct + (trapOrMine ? BearTrapDamageTaken(m, now) : 0);
-        var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: spell ?? !attack, now, takenPct, ignorePhys, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress, suppressed: suppressed);
+        bool isSpell = spell ?? !attack;
+        bool secondary = !attack && !isSpell;
+        var (damage, takenPacket) = MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell: isSpell, now, takenPct, ignorePhys, random,
+            additionalElementalTakenPct, overwhelmPhysicalReduction: overwhelmPhysicalReduction, cannotSuppress: cannotSuppress,
+            suppressed: suppressed, secondary: secondary);
         taken = takenPacket;
         return (damage,
             described is { Count: > 0 } ? string.Join(", ", described) : null, mitigated,
-            new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction));
+            new(takenPct, additionalElementalTakenPct, ignorePhys, overwhelmPhysicalReduction, secondary));
     }
 
     static int MonsterElementalArmourShare(SpawnedMonster m, DamageType type, double now)
@@ -4952,7 +4988,7 @@ public static partial class Game
         DamageType? singleType = null, DamageType? damageOverTimeType = null, bool playerSource = true,
         SweepHitCoreFast? fast = null, (int X, int Y)? partOrigin = null, bool byTotem = false)
     {
-        if (m.Dead || m.Life == 0 || (m.EntranceGrace && BanditChoices.IsProtectedLeader(player, m))) return null;
+        if (m.Dead || m.Life == 0 || m.NonTargetable || (m.EntranceGrace && BanditChoices.IsProtectedLeader(player, m))) return null;
         // The Divine shrine's aura: a monster wearing base_cannot_be_damaged (MonsterAuraEffect puts it in the monster's
         // EncounterStats, whether it was there when the shrine spawned or walked in later) takes no hit at all, so every
         // path through this funnel leaves its life alone.
@@ -5179,7 +5215,7 @@ public static partial class Game
             CleanupDeadMonsterLocked(hitArea, m.ObjectId, m, reapHitOwner);
             CollectVaalSoulAtDeathLocked(player, m);
         }
-        else if (m.Hostile)
+        else if (m.Hostile && !m.NonTargetable)
         {
             if (!dot && (fast is null || fast.MonsterChargeWhenHit)) GainMonsterChargeWhenHitLocked(player, m, hitNow);
             if (m.ReturningHome && m.SpawnAnchor != default
@@ -5225,10 +5261,14 @@ public static partial class Game
     /// corpse, and the area's buffs sent it again to a player who came in later. Unique monsters have no glow buff; an
     /// Astral-touched map boss's buff ends here too (MapAstralTouched.cs). Both kill paths (MonsterKilledBy,
     /// CommitProjectileKill) call it.</summary>
-    internal static void ClearCorpseRarityLook(Player player, uint id, SpawnedMonster m)
+    internal static void ClearCorpseRarityLook(Player player, uint id, SpawnedMonster m) =>
+        ClearCorpseRarityLook(player.Area, id, m);
+
+    /// <summary>The same for a body the area cleans up with no player to run it (a deferred suicide blast).</summary>
+    internal static void ClearCorpseRarityLook(GameArea area, uint id, SpawnedMonster m)
     {
-        if (MonsterRarityBuffs.Row(m.Rarity) is ushort glow) player.Area.Buffs.ClearRow(id, glow);
-        ClearAstralTouched(player, id, m);
+        if (MonsterRarityBuffs.Row(m.Rarity) is ushort glow) area.Buffs.ClearRow(id, glow);
+        ClearAstralTouched(area, id, m);
     }
 
     static async Task NotifyMonsterHitCore(Player player, uint id, SpawnedMonster m,
@@ -5490,6 +5530,7 @@ public static partial class Game
             // A lockstep client's held channel starts again after the recovery: the server repeats a held key.
             if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
             player.LockstepActionBackswingUntil = 0;
+            player.LockstepActionBackswingSnapped = false;
             player.LockstepActionScheduledAt = 0;
             // A predictive client stops for the recovery and then goes on with its walk (live 2026-11-01: 30 cells apart when
             // this ended it). A lockstep one ends its walk in the frame the 0x1d1 reaches it (PlayerHitRecoveryRecordLocked).

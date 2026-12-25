@@ -18,6 +18,10 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 {
     const int BurrowApproachRadius = 48;
     const int BurrowUseReach = 7;
+    const int BurrowPortalDistance = 75;
+    const int BurrowClearance = 4;
+    const int BurrowTakenSpacing = 20;
+    const int BurrowTransitionSpacing = 30;
     const int WispPickupRadius = 22;
     const int LightPickupRadius = 20;
     const int LightBombRadius = 165;
@@ -261,15 +265,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
     // ---- Roll & Terrain Planning ------------------------------------------------------------------------------
 
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value]
-                && (id.Equals("Azmeri", StringComparison.OrdinalIgnoreCase) || id.Equals("Wildwood", StringComparison.OrdinalIgnoreCase))
-                && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Azmeri", "Wildwood");
 
     public static bool ShouldSpawn(
         IReadOnlyDictionary<uint, int> stats,
@@ -298,7 +294,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         // override or MapAzmeriLeague/forced/test path above still wins.
         if (S(Stat.MapExtraContentHasNoBaseChanceToSpawn) > 0 && overrideCtx?.OverrideChancePct is null) return false;
 
-        int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? settings.SpawnChancePct, 0, 100);
+        int chance = Math.Clamp(overrideCtx?.OverrideChancePct ?? overrideCtx?.BaseChancePct ?? settings.SpawnChancePct, 0, 100);
         return chance >= 1 && (chance >= 100 || rng.Next(100) < chance);
     }
 
@@ -321,8 +317,10 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         int? forced = ForcedChance(Environment.GetEnvironmentVariable("Game_LEAGUE_CHANCES"));
 
         var league = ServerLeagues.Resolve(null, request.League, LeagueCatalog.Startup);
+        int naturalChance = LeagueChances.Current.ChanceOf(areaId, LeagueChances.Azmeri).Chance;
+        int effectiveChance = naturalChance > 0 ? naturalChance : settings.SpawnChancePct;
         bool baseEligible = isMap && level >= Math.Clamp(settings.MinAreaLevel, 1, 100);
-        var rollCtx = new WildwoodEvents.RollContext(request, level, isMap, settings.SpawnChancePct, baseEligible);
+        var rollCtx = new WildwoodEvents.RollContext(request, level, isMap, effectiveChance, baseEligible);
         if (WildwoodEvents.RollOverride.Any)
         {
             foreach (var (owner, run) in WildwoodEvents.RollOverride.Subscribers(league, request))
@@ -407,7 +405,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
 
         var rng = new Random(area.Seed ^ 0x417a6d72);
         var taken = area.Taken.ToList();
-        if (AreaPopulation.EncounterSpot(area, taken, rng) is not { } burrowCell)
+        if ((BurrowSpotNearArrival(area, taken) ?? AreaPopulation.EncounterSpot(area, taken, rng)) is not { } burrowCell)
             return Task.CompletedTask;
 
         var (landingCell, markers, clearings) = InspectWildwoodRecord(layout, subRecord);
@@ -432,6 +430,69 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
         _lives.AddOrUpdate(instance, live);
         Console.WriteLine($"[wildwood] {layout.Id}: burrow at ({burrowCell.X},{burrowCell.Y}), woods {subRecord.W}x{subRecord.H} at tile ({subRecord.X},{subRecord.Y}), {clearings.Count} clearing(s), {markers.Count} marker(s), level {area.Level}");
         return Task.CompletedTask;
+    }
+
+    /// <summary>Places the Twisted Burrow in the map's starting area, about 75 cells from the arrival portal on
+    /// reachable open ground (clearance for the blocking entrance), or farther out when the start is a narrow tunnel.
+    /// Falls back to <see cref="AreaPopulation.EncounterSpot"/> when no walkable map or suitable open ground exists.</summary>
+    static (int X, int Y)? BurrowSpotNearArrival(AreaPopulated area, IReadOnlyList<(int X, int Y)> taken)
+    {
+        var layout = area.Player.Layout;
+        if (layout.Walkable is null || layout.GridW <= 0 || layout.GridH <= 0) return null;
+        (int X, int Y) arrival = (layout.SpawnX, layout.SpawnY);
+        var reach = AreaPopulation.Reachable(layout.GridW, layout.GridH, layout.Walkable, arrival);
+        if (reach is null) return null;
+        var takenBuckets = new Dictionary<(int, int), List<(int X, int Y)>>();
+        foreach (var cell in taken)
+        {
+            var key = (cell.X / BurrowTakenSpacing, cell.Y / BurrowTakenSpacing);
+            if (!takenBuckets.TryGetValue(key, out var bucket)) takenBuckets[key] = bucket = [];
+            bucket.Add(cell);
+        }
+        bool NearTaken(int x, int y)
+        {
+            var (bx, by) = (x / BurrowTakenSpacing, y / BurrowTakenSpacing);
+            for (int oy = -1; oy <= 1; oy++)
+                for (int ox = -1; ox <= 1; ox++)
+                    if (takenBuckets.TryGetValue((bx + ox, by + oy), out var bucket))
+                        foreach (var other in bucket)
+                            if (Near((x, y), other, BurrowTakenSpacing)) return true;
+            return false;
+        }
+        var transitions = layout.AreaTransitions;
+        (int X, int Y)? best = null;
+        double bestScore = double.MaxValue;
+        int bestDistanceSq = int.MaxValue;
+        for (int y = 0; y < layout.GridH; y++)
+        {
+            int row = y * layout.GridW;
+            for (int x = 0; x < layout.GridW; x++)
+            {
+                if (!reach[row + x]) continue;
+                int dx = x - arrival.X, dy = y - arrival.Y;
+                int distanceSq = dx * dx + dy * dy;
+                double score = Math.Abs(Math.Sqrt(distanceSq) - BurrowPortalDistance);
+                if (score > bestScore || score == bestScore && distanceSq >= bestDistanceSq) continue;
+                if (!layout.WalkableFor(x, y, BurrowClearance) || layout.InFeatureArea(x, y)) continue;
+                bool nearTransition = false;
+                for (int i = 0; i < transitions.Length && !nearTransition; i++)
+                {
+                    var transition = transitions[i].Transition;
+                    nearTransition = Near((x, y), (transition.GridX, transition.GridY), BurrowTransitionSpacing);
+                }
+                if (nearTransition || NearTaken(x, y)) continue;
+                best = (x, y);
+                bestScore = score;
+                bestDistanceSq = distanceSq;
+            }
+        }
+        return best;
+    }
+
+    static bool Near((int X, int Y) a, (int X, int Y) b, int distance)
+    {
+        long dx = a.X - b.X, dy = a.Y - b.Y;
+        return dx * dx + dy * dy < (long)distance * distance;
     }
 
     static ((int X, int Y) Landing, List<WildwoodDarkness.FeatureRoomMarker> Markers, List<(WildwoodTables.FeatureRoom Room, (int X, int Y) Center)> Clearings)
@@ -520,7 +581,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
                     () => InstanceEntities.CreateObject(live.BurrowTransitionId,
                         InstanceEntities.ObjectTypeHash(WildwoodWire.WoodsEntranceTransitionType),
                         WildwoodWire.WoodsEntranceTransitionBlob(live.BurrowCell.X, live.BurrowCell.Y, destHash, open: false)),
-                    $"Wildwood Twisted Burrow transition 0x{live.BurrowTransitionId:x}", awaitBirth: false);
+                    $"Wildwood Twisted Burrow transition 0x{live.BurrowTransitionId:x}", wake: true, awaitBirth: false);
             }
             if (live.Wisps[0] > 0 || live.Wisps[1] > 0 || live.Wisps[2] > 0)
                 await Send(player, AzmeriRuleset.WispWallet(
@@ -805,7 +866,7 @@ public sealed class WildwoodEncounter(WildwoodPhenomena phenomena, Func<Wildwood
             () => InstanceEntities.CreateObject(live.ExitTransitionId,
                 InstanceEntities.ObjectTypeHash(WildwoodWire.WoodsEntranceTransitionType),
                 WildwoodWire.WoodsEntranceTransitionBlob(live.LandingCell.X, live.LandingCell.Y, player.Layout.Hash, open: true, kind: 3)),
-            $"Wildwood exit portal 0x{live.ExitTransitionId:x} at ({live.LandingCell.X},{live.LandingCell.Y})", awaitBirth: false);
+            $"Wildwood exit portal 0x{live.ExitTransitionId:x} at ({live.LandingCell.X},{live.LandingCell.Y})", wake: true, awaitBirth: false);
 
         // Wisp trails from the entrance toward each clearing, colored by the clearing's affiliation.
         foreach (var (room, center) in live.Clearings)

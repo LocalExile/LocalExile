@@ -201,7 +201,12 @@ public sealed class PassiveTree
     public sealed record JewelSockets(Dictionary<int, ushort> BySlot, Dictionary<ushort, int> ByNode,
         HashSet<int> Large, Dictionary<int, ushort> Cluster, Dictionary<int, int[]> Children, Dictionary<int, int> Parents,
         Dictionary<int, int> Sizes, Dictionary<int, int[]> Starts, Dictionary<int, int> ClusterIndexes,
-        Dictionary<int, ushort> CharmBySlot, Dictionary<ushort, int> CharmByNode);
+        Dictionary<int, ushort> CharmBySlot, Dictionary<ushort, int> CharmByNode)
+    {
+        public Dictionary<int, ushort> AtlasBySlot { get; init; } = [];
+        public Dictionary<ushort, int> AtlasByNode { get; init; } = [];
+        public int MaxAtlasSlot { get; init; } = -1;
+    }
 
     public Node? Find(ushort graphId) => _nodes.GetValueOrDefault(graphId);
 
@@ -225,6 +230,38 @@ public sealed class PassiveTree
 
     public bool IsJewelSocket(ushort graphId) => _jewelSockets.ByNode.ContainsKey(graphId);
 
+    /// <summary>Whether <paramref name="slot"/> is an Atlas passive tree jewel socket or a nested cluster child cell
+    /// whose root socket is in <see cref="AtlasJewelSlots"/>. Kept separate from <see cref="JewelNodeForSlot"/> so
+    /// Atlas jewels never leak into character <c>EquipmentStatSources</c>.</summary>
+    public bool IsAtlasJewelSlot(int slot)
+    {
+        int cur = slot;
+        for (int depth = 0; depth < 8; depth++)
+        {
+            if (_jewelSockets.AtlasBySlot.ContainsKey(cur)) return true;
+            if (!_jewelSockets.Parents.TryGetValue(cur, out int parent) || parent == cur) return false;
+            cur = parent;
+        }
+        return false;
+    }
+
+    /// <summary>The PassiveJewels1 pane cells belonging to the Atlas tree, including nested cluster child cells.</summary>
+    public IEnumerable<int> AllAtlasJewelSlots =>
+        _jewelSockets.AtlasBySlot.Keys.Concat(_jewelSockets.Cluster.Keys.Where(IsAtlasJewelSlot));
+
+    /// <summary>The highest PassiveJewels1 cell index belonging to the Atlas tree (including nested cluster cells),
+    /// or -1 when no Atlas jewel sockets exist.</summary>
+    public int MaxAtlasJewelSlot => _jewelSockets.MaxAtlasSlot;
+
+    public ushort? AtlasJewelNodeForSlot(int slot) =>
+        _jewelSockets.AtlasBySlot.TryGetValue(slot, out ushort node) ? node : null;
+
+    public int? AtlasSlotForJewelNode(ushort graphId) =>
+        _jewelSockets.AtlasByNode.TryGetValue(graphId, out int slot) ? slot : null;
+
+    public IReadOnlyDictionary<int, ushort> AtlasJewelSlots =>
+        _jewelSockets.AtlasBySlot;
+
     /// <summary>The PassiveJewels1 pane cell (57..59) of a Wildwood Primalist charm socket, or null. The cell accepts a
     /// charm (ItemClasses AnimalCharm) only while its Charm Socket node is allocated.</summary>
     public ushort? CharmNodeForSlot(int slot) =>
@@ -232,8 +269,14 @@ public sealed class PassiveTree
 
     public bool IsCharmSocket(ushort graphId) => _jewelSockets.CharmByNode.ContainsKey(graphId);
 
-    /// <summary>A tree socket that accepts a large cluster jewel (PassiveJewelSlots' ClusterJewelSize 2), not only a
-    /// normal jewel.</summary>
+    /// <summary>Node slots reserved for a tree socket's own large cluster ring (before any child expansion blocks).</summary>
+    public const int LargeClusterRingSize = 12;
+
+    /// <summary>Total node IDs reserved for a tree socket's cluster jewel block, including nested expansions.</summary>
+    public const int ClusterBlockSize = 39;
+
+    /// <summary>A character-tree socket that accepts a large cluster jewel (PassiveJewelSlots' ClusterJewelSize 2).
+    /// Atlas sockets are intentionally excluded so character-tree consumers never treat them as character sockets.</summary>
     public bool IsLargeJewelSlot(int slot) => _jewelSockets.Large.Contains(slot);
 
     /// <summary>The expansion pane cell's node (the cluster jewel's own socket/notable/small nodes), or null for an
@@ -266,10 +309,16 @@ public sealed class PassiveTree
         _jewelSockets.ClusterIndexes.TryGetValue(cell, out int index) ? index : 0;
 
     /// <summary>The first id of a tree socket's cluster jewel block: the six tree sockets take 39 ids each in
-    /// ClusterIndex order (0, 39, 78, 117, 156, 195; measured: cell 20, ClusterIndex 5, uses 195..206). Null for an
-    /// expansion cell, whose block comes from <c>ClusterJewelLayout</c>.</summary>
-    public int? ClusterBlockBase(int cell) =>
-        IsLargeJewelSlot(cell) ? 39 * ClusterIndex(cell) : null;
+    /// ClusterIndex order (0, 39, 78, 117, 156, 195; measured: cell 20, ClusterIndex 5, uses 195..206). Also resolves
+    /// any Atlas root socket with ClusterIndex &gt;= 6. Null for an expansion cell, whose block comes from
+    /// <c>ClusterJewelLayout</c>.</summary>
+    public int? ClusterBlockBase(int cell)
+    {
+        int idx = ClusterIndex(cell);
+        return (IsLargeJewelSlot(cell) || (AtlasJewelNodeForSlot(cell) is not null && idx >= 6))
+            && idx >= 0 && idx <= (ushort.MaxValue - ClusterBlockSize) / ClusterBlockSize
+            ? ClusterBlockSize * idx : null;
+    }
 
     /// <summary>The client's socket node ids of a tree socket's cluster jewel block, for the first `count` sockets: the
     /// large template's SocketIndices (4, 8, 6) moved by the cell's StartIndices for that size (cell 20: 206 and 198).
@@ -518,6 +567,8 @@ public sealed class PassiveTree
         var clusterIndexes = new Dictionary<int, int>();
         var charmBySlot = new Dictionary<int, ushort>();
         var charmByNode = new Dictionary<ushort, int>();
+        var atlasBySlot = new Dictionary<int, ushort>();
+        var atlasByNode = new Dictionary<ushort, int>();
         if (!ClientTables.Has("PassiveJewelSlots") || !ClientTables.Has("PassiveSkills"))
             return new(bySlot, byNode, large, cluster, [], [], [], [], [], charmBySlot, charmByNode);
         var slots = ClientTables.Table("PassiveJewelSlots");
@@ -552,17 +603,44 @@ public sealed class PassiveTree
                 list.Add((order, index));
                 continue;
             }
-            bySlot[index] = (ushort)graphId;
-            byNode[(ushort)graphId] = index;
+            bool isAtlas = passive.IntOrNull("SkillType") == 1
+                || (passive.Text("Id") ?? "").StartsWith("atlas_", StringComparison.Ordinal);
+            if (isAtlas)
+            {
+                atlasBySlot[index] = (ushort)graphId;
+                atlasByNode[(ushort)graphId] = index;
+            }
+            else
+            {
+                bySlot[index] = (ushort)graphId;
+                byNode[(ushort)graphId] = index;
+            }
             int cellSize = row.IntOrNull("ClusterJewelSize") ?? -1;
             sizes[index] = cellSize;
-            if (cellSize == 2) large.Add(index);
+            // Keep Atlas sockets out of Large so character-tree callers of IsLargeJewelSlot never pick them up.
+            if (cellSize == 2 && !isAtlas) large.Add(index);
+        }
+        var parentMap = children.SelectMany(kv => kv.Value.Select(c => (Cell: c.Cell, Parent: kv.Key)))
+            .ToDictionary(x => x.Cell, x => x.Parent);
+        int maxAtlasSlot = -1;
+        foreach (int key in atlasBySlot.Keys)
+            if (key > maxAtlasSlot) maxAtlasSlot = key;
+        foreach (int key in cluster.Keys)
+        {
+            if (key <= maxAtlasSlot) continue;
+            int cur = key;
+            for (int depth = 0; depth < 8; depth++)
+            {
+                if (atlasBySlot.ContainsKey(cur)) { maxAtlasSlot = key; break; }
+                if (!parentMap.TryGetValue(cur, out int parent) || parent == cur) break;
+                cur = parent;
+            }
         }
         return new(bySlot, byNode, large, cluster,
             children.ToDictionary(kv => kv.Key, kv => kv.Value.OrderBy(c => c.Index).Select(c => c.Cell).ToArray()),
-            children.SelectMany(kv => kv.Value.Select(c => (Cell: c.Cell, Parent: kv.Key)))
-                .ToDictionary(x => x.Cell, x => x.Parent),
-            sizes, starts, clusterIndexes, charmBySlot, charmByNode);
+            parentMap,
+            sizes, starts, clusterIndexes, charmBySlot, charmByNode)
+            { AtlasBySlot = atlasBySlot, AtlasByNode = atlasByNode, MaxAtlasSlot = maxAtlasSlot };
     }
 
     private static Dictionary<int, MasteryEffect> LoadEffects(string folder)

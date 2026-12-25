@@ -635,6 +635,7 @@ static class KitavaActFive
             if (!rescued.Add(p)) return;
             await Leaving(p);
             await SetQuestFlags(p, [Complete]);
+            await ActivateWaypoint(p, "Sin rescue after Kitava");
             await ClearDock(p);
             var point = p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == "Metadata/Terrain/Act5/Area8/Objects/LandingZone");
             if (point is null) return;

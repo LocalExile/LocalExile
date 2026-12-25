@@ -246,7 +246,7 @@ public static partial class Game
             }
             // A terminal Hardcore owner may only leave for character selection or log in.
             if (HardcoreProgressBlocked(player) && id is not (InstanceProtocol.ExitToCharacterSelectId or InstanceProtocol.ExitToLoginId)
-                && !(player.PendingCharacterSelectExit && id == InstanceTransfer.LeaveAreaAckId)) continue;
+                && !(Volatile.Read(ref player.PendingCharacterSelectExit) && id == InstanceTransfer.LeaveAreaAckId)) continue;
             // While an area change is in flight (0x2b4 sent, pre-generating the destination before 0x27), ignore
             // gameplay, inventory and interaction packets; only transfer acknowledgement, exit and pause control run.
             if (player.LeavingArea && id is not (InstanceTransfer.LeaveAreaAckId or InstanceProtocol.ExitToCharacterSelectId
@@ -287,7 +287,7 @@ public static partial class Game
             // it off the inbox handler so 0x1b ticks keep getting answered while "Entering <area>" is displayed.
             if (id == InstanceTransfer.LeaveAreaAckId)
             {
-                if (player.PendingCharacterSelectExit)
+                if (Volatile.Read(ref player.PendingCharacterSelectExit))
                 {
                     await FinishCharacterSelectExit(player);
                     return;
@@ -521,15 +521,12 @@ public static partial class Game
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
                         : !lockstep && actionName == "Move" ? player.Walk.Order(use.X, use.Y, actionAt, player.BlockersAt(actionAt))
                         : player.Walk.Order(use.X, use.Y, actionAt);
-                    // A moving channel (Cyclone) starts its own walk at frame start in SkillCastPipeline; cancelling
-                    // here stalled its first movement to Frame 1.
+                    // A predictive moving channel (Cyclone) starts its own walk in SkillCastPipeline; a lockstep one stops
+                    // the walk in progress first, and its own path starts a frame later (RepathLockstepCyclone).
                     if (inPlace && chargeBonus == 0)
                     {
-                        if (!movingChannelCast)
-                        {
-                            if (lockstep) player.Walk.Cancel(actionAt);
-                            else player.Walk.Order(px, py, at);
-                        }
+                        if (lockstep) player.Walk.Cancel(actionAt);
+                        else if (!movingChannelCast) player.Walk.Order(px, py, at);
                         if (cast) player.Walk.Face((px, py), (use.X, use.Y));
                     }
                     // Readiness and reservation precede movement: a raw early Dash cannot teleport anyway. Shield Charge walks
@@ -951,7 +948,10 @@ public static partial class Game
                 else if (command.Id == InstanceItems.WarpToSanctumCommand)
                 {
                     if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
-                    if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                    bool sanctumUnlocked;
+                    lock (player.Character.LeagueQuestFlags)
+                        sanctumUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts);
+                    if (!sanctumUnlocked)
                         await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                     else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                         await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "/sanctum");
@@ -975,7 +975,10 @@ public static partial class Game
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x017e World panel Forbidden Sanctum pin");
                 if (player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) continue;
-                if (!player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts))
+                bool sanctumUnlocked;
+                lock (player.Character.LeagueQuestFlags)
+                    sanctumUnlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.SanctumIntroNewGivenTexts);
+                if (!sanctumUnlocked)
                     await Send(player, InstanceChat.ChatLine("You must complete Divinia's quests to unlock the Forbidden Sanctum."), "0x0017 Sanctum locked");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.SanctumHub) is { } sanctum && player.Layout.Hash != sanctum)
                     await ChangeArea(player, new PendingTransfer(sanctum, 0, false, AtSpawn: true) { TransitionType = InstanceTransfer.TransitionWaypoint }, "World panel Forbidden Sanctum pin");
@@ -1014,13 +1017,16 @@ public static partial class Game
             {
                 if (player.Closed || player.LeavingArea || player.PlayerLife == 0) continue;
                 // Shift held: the request's trailing source inventory and cell name the stack the client picked up.
-                // Prefer that validated cell; only a packet with no source cell falls back to the type-first search
-                // (same tab, then MainInventory / ExpandedInventory, then open non-public stash tabs).
+                // Alt-click with a held currency swaps it for its alternative (e.g. Orb of Alchemy on a rare item
+                // asks for an Orb of Scouring) and sends the type with no source cell (0xffff, 0xffff). Prefer a
+                // validated cell; otherwise search by type (same tab, then MainInventory / ExpandedInventory, then
+                // open non-public stash tabs).
                 var again = InstanceItems.ReadUseItemTypeOn(bytes);
                 var items = ItemsOf(player);
                 var stash = StashOf(player);
                 bool stashUsable = StashItemsUsable(player);
                 bool sourceSpecified = again.SourceInventoryId != 0;
+                bool altSwap = again.SourceCellX == ushort.MaxValue && again.SourceCellY == ushort.MaxValue;
                 uint sourceInventory = again.SourceInventoryId;
                 uint sourceItemId = 0;
                 if (sourceSpecified)
@@ -1031,7 +1037,7 @@ public static partial class Game
                         sourceItemId = located.ItemId;
                     }
                 }
-                else
+                if (sourceItemId == 0 && (!sourceSpecified || altSwap))
                 {
                     (int Tab, InventoryItem Item)? inStash = null;
                     if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab
@@ -1108,14 +1114,14 @@ public static partial class Game
                 // Esc → "Exit to Character Selection" or the hardcore death screen's Exit.
                 // Send S→C 0x02b4 (WorldAreas row 1 CharacterSelect, 0x4884) so the client displays
                 // "Entering Character Select" and replies with C→S 0x02cd; then flush & send clean 0x0026.
-                if (player.PendingCharacterSelectExit) continue;
-                player.PendingCharacterSelectExit = true;
+                if (Volatile.Read(ref player.PendingCharacterSelectExit)) continue;
+                Volatile.Write(ref player.PendingCharacterSelectExit, true);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0153 exit to character selection: sending 0x02b4 CharacterSelect (0x{InstanceProtocol.CharacterSelectAreaHash:x4})");
                 await Send(player, InstanceTransfer.ChangeArea(InstanceProtocol.CharacterSelectAreaHash, 0),
                     $"0x02b4 entering character select (0x{InstanceProtocol.CharacterSelectAreaHash:x4})");
                 _ = Task.Delay(2000).ContinueWith(_ =>
                 {
-                    if (player.PendingCharacterSelectExit && !player.Closed)
+                    if (Volatile.Read(ref player.PendingCharacterSelectExit) && !player.Closed)
                         _ = player.Frames.Run(() => FinishCharacterSelectExit(player));
                 });
             }
@@ -1125,21 +1131,15 @@ public static partial class Game
                 if (Interlocked.Exchange(ref player.ExitToLoginHandled, 1) == 0)
                 {
                     Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x001a exit to log in screen: flushing progress, closing login and instance connections");
+                    player.Connection.SetCloseReasonIfUnset("exit to log in screen (0x001a)");
                     if (player.Ticket != 0)
                         await InstanceControl.CallAsync(new ControlRequest { Op = "logout", Ticket = player.Ticket });
                     FlushAreaProgress(player);
-                    player.Connection.CloseReason = "exit to log in screen (0x001a)";
                     player.Closed = true;
+                    player.Connection.Disconnect();
                     player.InvalidateIncomingHits();
                 }
                 return;
-            }
-            else if (id == InstanceProtocol.TutorialCompleteId)
-            {
-                byte code = bytes.Length >= 3 ? bytes[2] : (byte)0;
-                Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x020a tutorial complete (0x{code:x2})");
-                if (code == InstanceProtocol.TutorialSkipAll)
-                    await SetQuestFlagsHeld(player, [Quests.CompletedAllTutorials]);
             }
             else if (id == InstanceProtocol.ResurrectId)
                 _ = Resurrect(player, InstanceProtocol.ReadResurrectInTown(bytes));
@@ -1647,17 +1647,19 @@ public static partial class Game
 
     // Resolves C→S 0x72's trailing source inventory and cell (x, y) to a matching usable stack. Validated for type,
     // ownership, accessibility, reservation and target: never the target itself, never offered/reserved/stolen, and a
-    // stash tab only while its panel is usable, shown and non-public.
+    // stash tab only while its panel is usable, shown and non-public. Alt-click swaps send no cell (0xffff, 0xffff):
+    // then the named source inventory is searched by type.
     static (uint InventoryId, uint ItemId)? LocateCurrencyCell(Player player, PlayerInventories items, AccountStash stash,
         bool stashUsable, InstanceItems.UseItemTypeOn use)
     {
         if (use.SourceInventoryId == 0) return null;
+        bool altSwap = use.SourceCellX == ushort.MaxValue && use.SourceCellY == ushort.MaxValue;
         if (stash.TabOf(use.SourceInventoryId) is int tab)
         {
             if (!stashUsable || !stash.IsShownTab(tab) || !HasTabSent(player, stash, tab) || stash.IsPublic(tab)
                 || stash.TabType(tab) is StashRules.Trade or StashRules.Folder) return null;
             foreach (var item in stash.Inventory(tab).Items)
-                if (item.X == use.SourceCellX && item.Y == use.SourceCellY
+                if ((altSwap || item.X == use.SourceCellX && item.Y == use.SourceCellY)
                     && item.Item.TypeHash == use.TypeHash && !item.Item.Stolen && item.Item.Reservation is null
                     && (stash.InventoryOf(tab) != use.TargetInventoryId || item.Id != use.TargetId))
                     return (use.SourceInventoryId, item.Id);
@@ -1667,7 +1669,7 @@ public static partial class Game
             && (row == PlayerInventories.MainInventory
                 || row == PlayerInventories.ExpandedInventory && ExpandedInventoryGranted(player)))
             foreach (var item in items.Items(row))
-                if (item.X == use.SourceCellX && item.Y == use.SourceCellY
+                if ((altSwap || item.X == use.SourceCellX && item.Y == use.SourceCellY)
                     && item.Item.TypeHash == use.TypeHash && !item.Item.Stolen && item.Item.Reservation is null
                     && !items.IsOffered(item.Id)
                     && (PlayerInventories.InventoryId(row) != use.TargetInventoryId || item.Id != use.TargetId))
@@ -1774,13 +1776,21 @@ public static partial class Game
 
     static async Task FinishCharacterSelectExit(Player player)
     {
-        if (!player.PendingCharacterSelectExit || player.Closed) return;
-        player.PendingCharacterSelectExit = false;
-        Console.WriteLine($"[gateway] {player.Connection.Remote} finishing exit to character selection: flushing progress and sending clean 0x0026");
-        FlushAreaProgress(player);
-        await Send(player, InstanceProtocol.Disconnect(InstanceProtocol.DisconnectCleanCode), "0x0026 clean disconnect (character select)");
-        player.Connection.CloseReason = "exit to character selection (0x0153)";
-        player.Closed = true;
-        player.InvalidateIncomingHits();
+        if (!Volatile.Read(ref player.PendingCharacterSelectExit) || player.Closed || !player.Connection.TryBeginCharacterSelectExit()) return;
+        player.Connection.SetCloseReasonIfUnset("exit to character selection (0x0153)");
+        try
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} finishing exit to character selection: flushing progress and sending clean 0x0026");
+            FlushAreaProgress(player);
+            try { await Send(player, InstanceProtocol.Disconnect(InstanceProtocol.DisconnectCleanCode), "0x0026 clean disconnect (character select)"); }
+            catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
+        }
+        finally
+        {
+            player.Closed = true;
+            Volatile.Write(ref player.PendingCharacterSelectExit, false);
+            player.Connection.Disconnect();
+            player.InvalidateIncomingHits();
+        }
     }
 }

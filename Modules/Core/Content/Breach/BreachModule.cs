@@ -44,6 +44,7 @@ public sealed class BreachModule : IModule
         module.Lifetime.Own(new Cleanup(() =>
         {
             BreachHub.Clear();
+            BreachGenesisTree.Clear();
             BreachGenesisTree.AttachFruitComponent = null;
             BreachGenesisTree.ReadFruitLevel = null;
             BreachGenesisTree.MarkFoulbornItem = null;
@@ -53,6 +54,9 @@ public sealed class BreachModule : IModule
 
         // Map Unstable Breaches, Established Hives, Hive Fortresses, Wild/Pinnacle Bosses, Atlas & Scarabs.
         _world.Register(module);
+
+        // Guarantee the first Established Hive in Act 6 Mud Flats (2_6_4) until ChayulaCompletedTutorialEncounter (LQF 694).
+        GameHooks.AreaStatsComposed.Add(id, BreachHub.PlanTerrainStats);
 
         // Flesh of Xesht: a Breach unique into its alternate form.
         BreachFlesh.Register(id);
@@ -110,6 +114,17 @@ public sealed class BreachModule : IModule
         });
 
         // Genesis Tree C→S packets: allocate (0x02d0), refund (0x02d1), fertilise Wombgift (0x02d3).
+        // The Genesis Tree's Wombgift picker requests the selected Breach-affinity stash tab (and its hidden pages)
+        // through the normal 0x00c7 request while the tree window is open (the stash panel itself is closed then).
+        GameEvents.Packet(InstanceStash.RequestTabId).Add(id, async (player, bytes) =>
+        {
+            if (player.ModuleWindow != BreachHub.TreeWindow) return false;
+            var (tab, kind) = InstanceStash.ReadRequestTab(bytes);
+            if (kind != InstanceStash.Personal || !BreachGenesisTree.IsTreeStashTab(player, tab)) return false;
+            await SendStashTab(player, tab, kind, allowWhenPanelClosed: true, rememberTab: false);
+            return true;
+        });
+
         GameEvents.Packet(InstanceBrequel.AllocateNodeId).Add(id, (player, bytes) =>
             BreachGenesisTree.HandleAllocatePacketAsync(module, player, bytes));
         GameEvents.Packet(InstanceBrequel.RefundNodeId).Add(id, (player, bytes) =>

@@ -351,7 +351,8 @@ internal static class DeepwaterEncounters
         if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
             $"0x02bb Allflame encounter 0x{id:x} {type.Split('/')[^1]} at ({x}, {y}){(opened ? " (opened)" : "")}")) return;
         await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(type));
     }
 
     static async Task SendStates(Player player, string type, uint id, StateMachineData? states, string what)
@@ -776,7 +777,7 @@ internal static class DeepwaterEncounters
         if (rolled is null)
         {
             var fallback = catalog.All
-                .Where(t => t.Supported && t.CanBeMirrored && t.DropLevel <= level
+                .Where(t => ItemDrops.Droppable(t) && t.CanBeMirrored && t.DropLevel <= level
                     && t.Components.Contains("Sockets") && !t.HasOneSocket
                     && (bodyArmourOnly ? t.Class == "Body Armour" : t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots"))
                 .ToList();

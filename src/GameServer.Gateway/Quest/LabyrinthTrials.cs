@@ -1,6 +1,7 @@
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
+using GameServer.Data.Terrain.Generation;
 
 /// <summary>
 /// The Trials of Ascendancy (Agents/docs/game/labyrinth-trials.md): LabyrinthTrials.dat names each trial's area. Its
@@ -131,7 +132,7 @@ public static class LabyrinthTrials
 
     /// <summary>Whether a room line is mirrored as placed: its room (orientation codes 4–7) or its own flip, not both
     /// (ElegantHouse secret_payload_01 was laid out with most of its track flipped).</summary>
-    public static bool PlacedMirrored(int code, bool flip) => (code is >= 4 and < 8) != flip;
+    public static bool PlacedMirrored(int code, bool flip) => PlacedTileObject.IsMirrored(code, flip);
 
     /// <summary>A room line's angle as the Gateway sends it: a corner piece (<c>spinner_rail_corner</c>,
     /// <c>SpinnerStopper_Corner</c>) mirrored as placed (<see cref="PlacedMirrored"/>) turned a quarter back. The room's angle

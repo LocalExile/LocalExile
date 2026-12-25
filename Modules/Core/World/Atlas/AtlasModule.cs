@@ -564,18 +564,24 @@ public static class AtlasFeature
         const int tookStarterMap = 216, enteredMap = 1037;
         const int introductionOption = 3;
         var flags = player.Character.LeagueQuestFlags;
+        bool alreadyDone;
+        lock (flags) alreadyDone = flags.Contains(tookStarterMap) || flags.Contains(enteredMap);
         if (player.Layout.Id != "2_11_endgame_town" || npc.Npc.Id != "Metadata/NPC/Epilogue/Kirac"
             || !player.Character.HasQuestFlag(Quests.EndGameAvailable)
-            || flags.Contains(tookStarterMap) || flags.Contains(enteredMap)) return null;
+            || alreadyDone) return null;
 
         // NPCTalk 2257 has a start flag but is categorized as Gossip. The next rows, 2258 and 2297,
         // have the manual-start sentinel. Leave their choices visible before the pre-granted Atlas
         // flags can advance unrelated automatic Elder and Maven conversations.
-        if (global::Game.Npcs.TalkOf(npc.Npc, introductionOption) is { StartLeagueFlag: int introduced } introduction
-            && !flags.Contains(introduced))
+        bool notIntroduced = false;
+        if (global::Game.Npcs.TalkOf(npc.Npc, introductionOption) is { StartLeagueFlag: int introduced } introduction)
         {
-            await global::Game.ExecuteQuestConversation(player, id, npc, introduction);
-            if (player.InNpcTalk) return true;
+            lock (flags) notIntroduced = !flags.Contains(introduced);
+            if (notIntroduced)
+            {
+                await global::Game.ExecuteQuestConversation(player, id, npc, introduction);
+                if (player.InNpcTalk) return true;
+            }
         }
         return false;
     }
@@ -585,7 +591,8 @@ public static class AtlasFeature
     internal static List<int> KiracHeardFlags(Player player, NpcCatalog.Talk talk)
     {
         if (talk.Npc != 410 || talk.RewardOffer is not null) return [];
-        return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
+        lock (player.Character.LeagueQuestFlags)
+            return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
     }
 
     // ---- Pinnacle & Atziri LeagueProgressQuestFlags (client.db QuestFlags / LeagueProgressQuestFlags) ----
@@ -778,8 +785,12 @@ public static class AtlasFeature
     internal static async Task<int> EnsureUnlocked(Player player)
     {
         var missing = UnlockFlags.Where(f => !ClientHasQuestFlag(player, f)).ToList();
-        var missingLeague = UnlockLeagueFlags.Where(id => !player.Character.LeagueQuestFlags.Contains(id)).ToList();
-        var presentStrip = StripLeagueFlags.Where(id => player.Character.LeagueQuestFlags.Contains(id)).ToList();
+        List<int> missingLeague, presentStrip;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            missingLeague = UnlockLeagueFlags.Where(id => !player.Character.LeagueQuestFlags.Contains(id)).ToList();
+            presentStrip = StripLeagueFlags.Where(id => player.Character.LeagueQuestFlags.Contains(id)).ToList();
+        }
         int n = 0;
         if (missing.Count > 0)
         {
@@ -858,58 +869,76 @@ public static class AtlasFeature
         var completed = AtlasProgress.Completed(data);
         int completedCount = completed.Count;
         int bonusCount = AtlasProgress.BonusCompleted(data).Count;
-        changed |= completedCount > 0
-            ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
-            : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
-        // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
-        // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
-        bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
-        bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
-        int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
+        // Snapshot stash flags and active preset before locking LeagueQuestFlags so stash I/O never runs under the character lock.
         var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
-        bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
-        bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
-        changed |= slot5
-            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
-            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
-        changed |= slot6
-            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
-            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
         int active = AtlasActivePreset(player);
-        for (int tree = 1; tree < TreeFlags.Length; tree++)
+        lock (player.Character.LeagueQuestFlags)
         {
-            bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
-                && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
-            changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
-            bool on = unlocked && active == tree;
-            changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
+            changed |= completedCount > 0
+                ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
+                : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
+            // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
+            // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
+            bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
+            bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
+            int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
+            bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            changed |= slot5
+                ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
+                : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
+            changed |= slot6
+                ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
+                : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
+            for (int tree = 1; tree < TreeFlags.Length; tree++)
+            {
+                bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
+                    && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
+                changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
+                bool on = unlocked && active == tree;
+                changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
+            }
         }
         return changed;
     }
 
-    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, emitting
-    /// S→C 0x01d5 award toasts when Atlas trees II or III unlock.</summary>
+    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, persisting
+    /// newly unlocked Atlas slots/trees through <see cref="Game.SetLeagueQuestFlags"/> so AccountStash, raw9, siblings,
+    /// and AwardDisplay (0x01d5) stay unified.</summary>
     internal static async Task SyncTreeFlags(Player player)
     {
-        bool hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
-        bool hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
-        bool hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
-        bool hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
-        if (!ApplyTreeFlags(player) || !player.Connection.PlayerSent) return;
-        await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)), "0x02bc Atlas tree flags");
-        if (!hadSlot5 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.LegionMapDeviceAward),
-                "0x01d5 award display: 5th Map Device slot unlocked");
-        if (!hadSlot6 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.SixthMapDeviceSlotUnlocked),
-                "0x01d5 award display: 6th Map Device slot unlocked");
-        if (!hadTree2 && player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock1),
-                "0x01d5 award display: Atlas tree II unlocked");
-        if (!hadTree3 && player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock2),
-                "0x01d5 award display: Atlas tree III unlocked");
+        bool hadSlot5, hadSlot6, hadTree2, hadTree3;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
+            hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        }
+        if (!ApplyTreeFlags(player)) return;
+        bool hasSlot5, hasSlot6, hasTree2, hasTree3;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            hasSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            hasSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            hasTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
+            hasTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        }
+        var newlyUnlocked = new List<int>();
+        if (!hadSlot5 && hasSlot5) newlyUnlocked.Add(Quests.League.Unlocked5thMapDeviceSlot);
+        if (!hadSlot6 && hasSlot6) newlyUnlocked.Add(Quests.League.Unlocked6thMapDeviceSlot);
+        if (!hadTree2 && hasTree2) newlyUnlocked.Add(TreeFlags[1].Unlocked);
+        if (!hadTree3 && hasTree3) newlyUnlocked.Add(TreeFlags[2].Unlocked);
+        if (newlyUnlocked.Count > 0 && !HardcoreProgressBlocked(player))
+            await global::Game.SetLeagueQuestFlags(player, newlyUnlocked);
+        else if (player.Connection.PlayerSent)
+        {
+            int[] bits;
+            lock (player.Character.LeagueQuestFlags)
+                bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+            await global::Game.SendWorldRecord(player, player.Id,
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
+        }
     }
 
     public sealed record AtlasSkillBook(string ItemId, int LeagueFlag, string? GrantFlag, int PassivePoints, int RespecPoints);
@@ -936,15 +965,18 @@ public static class AtlasFeature
     {
         var flags = player.Character.LeagueQuestFlags;
         int pinnacle = 0, memory = 0, maven = 0;
-        foreach (var book in _atlasSkillBooks.Values)
-            if (flags.Contains(book.LeagueFlag) || book == adding)
-            {
-                // The 6 pinnacle boss books give one point, the 3 memory boss books two.
-                if (book.PassivePoints >= 2) memory += book.PassivePoints;
-                else pinnacle += book.PassivePoints;
-            }
-        foreach (int mavenFlag in _mavenInvitationFlags)
-            if (flags.Contains(mavenFlag)) maven++;
+        lock (flags)
+        {
+            foreach (var book in _atlasSkillBooks.Values)
+                if (flags.Contains(book.LeagueFlag) || book == adding)
+                {
+                    // The 6 pinnacle boss books give one point, the 3 memory boss books two.
+                    if (book.PassivePoints >= 2) memory += book.PassivePoints;
+                    else pinnacle += book.PassivePoints;
+                }
+            foreach (int mavenFlag in _mavenInvitationFlags)
+                if (flags.Contains(mavenFlag)) maven++;
+        }
         return AtlasPointRules.Points(AtlasPointRules.Source.PinnacleBooks, pinnacle)
             + AtlasPointRules.Points(AtlasPointRules.Source.MemoryBooks, memory)
             + AtlasPointRules.Points(AtlasPointRules.Source.MavenInvitations, maven);
@@ -957,7 +989,9 @@ public static class AtlasFeature
     {
         if (!_atlasSkillBooks.TryGetValue(type.Id, out var book)) return false;
         if (HardcoreProgressBlocked(player)) return false;
-        if (player.Character.LeagueQuestFlags.Contains(book.LeagueFlag))
+        bool alreadyEarned;
+        lock (player.Character.LeagueQuestFlags) alreadyEarned = player.Character.LeagueQuestFlags.Contains(book.LeagueFlag);
+        if (alreadyEarned)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Id}: league flag {book.LeagueFlag} already earned");
             return false;
@@ -990,7 +1024,12 @@ public static class AtlasFeature
             return true;
         });
         if (!ok || taken is null) return false;
-        player.Character.LeagueQuestFlags.Add(book.LeagueFlag);
+        int[] bits;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            player.Character.LeagueQuestFlags.Add(book.LeagueFlag);
+            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+        }
         player.Character.AtlasPassivePoints = nextPoints;
         uint invId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [item.Id],
@@ -1002,7 +1041,7 @@ public static class AtlasFeature
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,
-                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits),
                 $"0x02bc Atlas Book of Skill league flag {book.LeagueFlag}");
         }
         if (book.GrantFlag is { Length: > 0 } grantFlag && ClientHasQuestFlag(player, grantFlag))
@@ -1267,15 +1306,16 @@ public static class AtlasFeature
         foreach (var (row, entry) in QuestItems.Carried(items))
         {
             if (catalog.ByHash(entry.Item.TypeHash) is not { } type) continue;
-            foreach (var alt in MapDeviceAlterations)
-            {
-                if (string.Equals(type.Id, alt.ItemId, StringComparison.OrdinalIgnoreCase)
-                    && !player.Character.LeagueQuestFlags.Contains(alt.LeagueFlag)
-                    && !toAttach.Any(a => a.LeagueFlag == alt.LeagueFlag))
+            lock (player.Character.LeagueQuestFlags)
+                foreach (var alt in MapDeviceAlterations)
                 {
-                    toAttach.Add((row, entry, alt.ItemId, alt.QuestFlag, alt.PickUpFlag, alt.LeagueFlag));
+                    if (string.Equals(type.Id, alt.ItemId, StringComparison.OrdinalIgnoreCase)
+                        && !player.Character.LeagueQuestFlags.Contains(alt.LeagueFlag)
+                        && !toAttach.Any(a => a.LeagueFlag == alt.LeagueFlag))
+                    {
+                        toAttach.Add((row, entry, alt.ItemId, alt.QuestFlag, alt.PickUpFlag, alt.LeagueFlag));
+                    }
                 }
-            }
         }
         if (toAttach.Count == 0) return;
         string? character = CharacterName(player);
@@ -1425,6 +1465,31 @@ public static class AtlasFeature
         await Send(player, AtlasTreeNamesMessage(player), $"0x003c Atlas tree names (preset {rename.Preset})");
     }
 
+    static bool HasSocketedAtlasJewel(Player player, IReadOnlyCollection<ushort> nodes)
+    {
+        if (Passives.AtlasJewelSlots.Count == 0) return false;
+        foreach (var i in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (!Passives.IsAtlasJewelSlot(i.X)) continue;
+            if (Passives.AtlasJewelNodeForSlot(i.X) is ushort socket)
+            {
+                if (nodes.Contains(socket)) return true;
+                continue;
+            }
+            int cur = i.X;
+            for (int depth = 0; depth < 8 && Passives.ClusterParent(cur) is int parent && parent != cur; depth++)
+            {
+                if (Passives.AtlasJewelNodeForSlot(parent) is ushort rootSocket)
+                {
+                    if (nodes.Contains(rootSocket)) return true;
+                    break;
+                }
+                cur = parent;
+            }
+        }
+        return false;
+    }
+
     static async Task<bool> RefuseIncompleteAtlasPreset(Player player, byte preset)
     {
         if (!global::Game.AtlasPresetsNeedingReload(player).Contains(preset)) return false;
@@ -1448,6 +1513,12 @@ public static class AtlasFeature
         if (nodes.Count == 0)
         {
             await SendAtlasSlots(player, "Atlas refund all (empty)");
+            return;
+        }
+        if (HasSocketedAtlasJewel(player, nodes))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset} refused: remove socketed jewels first");
+            await SendAtlasSlots(player, "Atlas refund all refused: remove socketed jewels first");
             return;
         }
         var links = AtlasPassiveNodes.Links;
@@ -1509,6 +1580,12 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas free reset (empty)");
             return;
         }
+        if (HasSocketedAtlasJewel(player, nodes))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset} refused: remove socketed jewels first");
+            await SendAtlasSlots(player, "Atlas free reset refused: remove socketed jewels first");
+            return;
+        }
         var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? new List<ushort>() : p).ToArray();
         Saves.Atomically(() =>
         {
@@ -1530,17 +1607,34 @@ public static class AtlasFeature
         byte preset, uint node, bool allocate, bool gold = false)
     {
         if (await RefuseIncompleteAtlasPreset(player, preset)) return;
-        if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue
-            || AtlasPassiveNodes.Find((ushort)node) is not { } passive || passive.Id == "atlas_start_node")
+        if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas passive {(allocate ? "allocate" : "refund")} {node} refused: " +
                 (preset < player.Character.AtlasPassives.Length && !TreeUnlocked(player, preset) ? $"preset {preset} locked" : "preset or node unknown"));
             await SendAtlasSlots(player, "Atlas refused");
             return;
         }
-        player.Character.AtlasPreset = preset;
         var nodes = player.Character.AtlasPassives[preset];
-        var links = AtlasPassiveNodes.Links;
+        var activeClusters = AtlasClusterPassives.ActiveJewels(player, nodes);
+        var passive = AtlasPassiveNodes.Find((ushort)node) ?? AtlasClusterPassives.FindClusterNode(activeClusters, (ushort)node, ItemsFor(player), LeagueFor(player));
+        if (passive is null || passive.Id == "atlas_start_node")
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas passive {(allocate ? "allocate" : "refund")} {node} refused: preset or node unknown");
+            await SendAtlasSlots(player, "Atlas refused");
+            return;
+        }
+        var jewelItems = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        if (!allocate && (Passives.AtlasSlotForJewelNode((ushort)node) is int jewelSlot
+                && jewelItems.Any(i => i.X == jewelSlot)
+            || activeClusters.Any(c => c.SocketNode == (ushort)node
+                || c.Layout.ChildSockets.Any(child => (ushort)(c.Layout.Base + child.Value) == (ushort)node
+                    && jewelItems.Any(i => i.X == child.Key)))))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: remove the socketed jewel first");
+            await SendAtlasSlots(player, "Atlas jewel socket occupied");
+            return;
+        }
+        var links = AtlasClusterPassives.BuildClusterLinks(AtlasPassiveNodes.Links, activeClusters);
         bool hardMode = LeagueFor(player).HardMode;
         ushort respec = AtlasRespecPoints(player);
         if (links.Count > 0 && (allocate
@@ -1589,19 +1683,24 @@ public static class AtlasFeature
             }
             // A refund spends one respec point (0x141ef3710) or gold (0x141ef5ad0), and may not take away the points
             // that the remaining nodes use (a node granting points, such as Unwavering Vision).
-            // A stale node (icon-only, off the graph or cut off from the start) is refunded free.
+            // A stale node (icon-only, off the graph or cut off from the start) and cluster small/notable nodes are refunded free.
             var rest = nodes.Where(n => n != node).ToList();
             bool stale = links.Count > 0 && (passive.IsJustIcon || !links.ContainsKey((ushort)node)
                 || !AtlasPassives.IsReached(nodes, (ushort)node, links, AtlasPassives.StartGraphId));
-            if ((!gold && respec == 0 && !stale) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
+            bool freeCluster = activeClusters.Any(c =>
+                (ushort)node >= c.Layout.Base && (ushort)node < c.Layout.Base + c.Layout.Total
+                && c.Layout.ByOffset.GetValueOrDefault((ushort)node - c.Layout.Base)
+                    is ClusterJewelLayout.Kind.Small or ClusterJewelLayout.Kind.Notable);
+            bool free = stale || freeCluster;
+            if ((!gold && respec == 0 && !free) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: " +
-                    (!gold && respec == 0 && !stale ? "no respec points" : "the remaining nodes need its points"));
+                    (!gold && respec == 0 && !free ? "no respec points" : "the remaining nodes need its points"));
                 await SendAtlasSlots(player, "Atlas refund refused");
                 return;
             }
             var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? rest : p).ToArray();
-            if (gold && !stale)
+            if (gold && !free)
             {
                 goldCost = AtlasGoldRespecCost;
                 string? error = Saves.Atomically(() =>
@@ -1621,17 +1720,18 @@ public static class AtlasFeature
             }
             else
             {
-                ushort nextRespec = stale ? respec : (ushort)(respec - 1);
+                ushort nextRespec = free ? respec : (ushort)(respec - 1);
                 Saves.Atomically(() =>
                 {
                     global::Game.SaveAccountAtlasPassives(player, nextPresets, player.Character.AtlasPassivePoints);
-                    if (!stale) SetAtlasRespecPoints(player, nextRespec);
+                    if (!free) SetAtlasRespecPoints(player, nextRespec);
                 });
                 respec = nextRespec;
             }
             nodes.Remove((ushort)node);
             if (nodes.Count == 0) await SyncTreeFlags(player);
         }
+        player.Character.AtlasPreset = preset;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas preset {preset} {(allocate ? "allocate" : "refund")} " +
             $"{passive.Name} ({node}), {nodes.Count}/{AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode)} " +
             $"points, {(goldCost > 0 ? $"{goldCost} gold paid" : $"{respec} respec")}");
@@ -1780,8 +1880,11 @@ public static class AtlasFeature
         {
             const int voidstoneSocketedFlag = 290, pickedUpVoidstoneFlag = 607;
             var missing = new List<int>(2);
-            if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
-            if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            lock (player.Character.LeagueQuestFlags)
+            {
+                if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
+                if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            }
             if (missing.Count > 0) newLeagueFlags = missing;
 
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(localFrom!.Value),

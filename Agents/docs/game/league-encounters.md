@@ -76,6 +76,7 @@ The NPC's native `in_area` state shows choices, hides him during combat and rest
 Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The last wave pays automatically
 because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
+Monster loot is held during a fighting round and drops stacked around the altar when the round succeeds; a failed round forfeits it.
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
@@ -865,6 +866,8 @@ also meet the Medallion’s drop level of 80. Division uniques become eligible a
 The chances by rank are estimates in both modes. Rank three uses 15% for a Medallion, 50% for a
 Veiled Chaos Orb and 5% for a division unique. The first two ranks scale linearly.
 [3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
+Riker's rank three Transportation chest is the only source of
+[Cloak of Tawm'r Isley](https://www.poewiki.net/wiki/Cloak_of_Tawm%27r_Isley), as an extra unique. Its 5% is an estimate.
 MapDeviceRecipes row 65 opens the Mastermind's Lair with one Medallion.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
 entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must

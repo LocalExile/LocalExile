@@ -155,7 +155,7 @@ public static partial class Game
         if (player.FlaskGrounds.Any) WakeAlliesForGrounds(player);
         double now = AreaTime(player);
         foreach (var m in player.Area.Monsters.Values) Forget(m);
-        foreach (var m in player.Area.DormantMonsters.Values) Forget(m);
+        foreach (var m in player.Area.DormantRoster.Values) Forget(m);
 
         void Forget(SpawnedMonster m)
         {
@@ -1277,7 +1277,7 @@ public static partial class Game
                     foreach (uint id in player.Area.Monsters.Keys) allIds.Add(id);
                     foreach (uint id in steps.NearbyChills.Keys) allIds.Add(id);
                     foreach (uint id in steps.NearbyFlaskShocks.Keys) allIds.Add(id);
-                    foreach (uint id in player.Area.DormantMonsters.Keys) allIds.Add(id);
+                    foreach (uint id in player.Area.DormantRoster.Keys) allIds.Add(id);
                     ids = allIds.Count == 0 ? [] : [.. allIds];
                 }
                 else if (scopeChanged)
@@ -1342,7 +1342,7 @@ public static partial class Game
                     lock (steps.Gate) steps.Touched.Remove(id);
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
                     if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
-                    if (player.Area.DormantMonsters.TryGetValue(id, out var dormant))
+                    if (player.Area.DormantRoster.TryGetValue(id, out var dormant))
                     {
                         ForgetMalignantMadnessSource(player, dormant, now);
                         if (dormant.HasSourceValues && dormant.HasSourceValue(player.Id, NearbyLifeReservationSourceKey))

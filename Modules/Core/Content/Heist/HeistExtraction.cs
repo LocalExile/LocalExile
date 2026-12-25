@@ -244,22 +244,36 @@ static class HeistExtraction
             List<(byte Row, InventoryItem Item)> carried = [];
             List<(byte Row, InventoryItem Item)> secured = [];
             List<Item> restore = [];
+            List<(int Index, uint TypeHash, ushort StackSize, (int Limit, int FullLimit) Limits)> restorePrefetch = [];
+            List<(int Limit, int FullLimit)> restoreLimits = [];
             List<string?> names = [];
             PlayerInventories.Stacking? change = null;
             HeistProgress.ProgressData? progress = null;
             List<InstanceHeist.JobExperience> gains = [];
+            if (needsItem && instance.ContentState.TryGetValue(Choice(plan), out var prefList))
+                foreach (string choice in prefList.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                    if (int.TryParse(choice, out int prefIndex) && Reward(p, plan, prefIndex) is { } prefItem)
+                        restorePrefetch.Add((prefIndex, prefItem.TypeHash, prefItem.StackSize,
+                            PlayerInventories.ResolveStackLimits(prefItem, ShapeOf)));
             Saves.Atomically(() =>
             {
                 if (p.Instance != instance || p.PlayerLife == 0 || p.Closed || p.LeavingArea || instance.HasState(claim)) return;
                 if (needsItem)
                 {
                     var choices = instance.ContentState[Choice(plan)].Split(',', StringSplitOptions.RemoveEmptyEntries);
+                    int restorePrefetchAt = 0;
                     foreach (string choice in choices)
                     {
                         if (int.TryParse(choice, out int index))
                         {
-                            if (Reward(p, plan, index) is not { } item) { complete = false; return; }
+                            if (restorePrefetchAt >= restorePrefetch.Count) { complete = false; return; }
+                            var pref = restorePrefetch[restorePrefetchAt];
+                            if (Reward(p, plan, index) is not { } item
+                                || pref.Index != index || pref.TypeHash != item.TypeHash || pref.StackSize != item.StackSize)
+                            { complete = false; return; }
                             restore.Add(item);
+                            restoreLimits.Add(pref.Limits);
+                            restorePrefetchAt++;
                         }
                         else
                         {
@@ -274,7 +288,7 @@ static class HeistExtraction
                 Saves.Db.OnRollback(() => instance.ClearState(claim));
                 if (restore.Count > 0)
                 {
-                    change = items.TryReceive(restore, ShapeOf);
+                    change = items.TryReceive(restore, ShapeOf, [.. restoreLimits]);
                     if (change is null)
                     {
                         instance.ClearState(claim);

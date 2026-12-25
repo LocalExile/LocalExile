@@ -55,7 +55,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [18](../docs/protocol/18-stash.md).
 - **Stash loading and manual placement.** Area entry preloads only the tabs with shop currency (`PreloadsForPrices`); other tabs load
   lazily on first click (`C→S 0xc7`) and stay registered for the connection so revisited cached pages accept manual
-  placement without showing a red overlay. The chest detaches ordinary inactive pages on reopen. With five populated
+  placement without showing a red overlay. The chest detaches ordinary inactive pages on reopen (their inventory ids
+  stay, so Ctrl + click out of them works). With five populated
   tabs, a small tab reopened with a 14–19 ms frame gap in both network modes on the regular 3.29.3d client.
   `SendTabChange`/`EnsureTabLoaded` registers unopened tabs before `0xbf` (affinity deposits and Map/Unique children).
   Quest items (`QuestItem` class or `Quest` component) are refused from personal and guild stashes.
@@ -92,13 +93,23 @@ Part of [Status](../Status.md); what to build next in this area is in
   Legacy items can make the native collected count exceed its current-league denominator.
   Loaded collection categories remain registered across tab changes. Category switching and close/reopen were
   checked live with a populated collection on 3.29.3c.
-  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked).
+  The Breach tab files each Wombgift group into six hidden pages (`AccountStash.Breach`; grid ESTIMATED; robot-checked);
+  hidden child page inventories advertise their sub-stash key in `0x00c0` (flag bit 3) with their sub-stash inventory
+  kind (`0x17` Map, `0x18` Unique, `0x42` Breach) so manual drops and deposits both keep the selected page's cells
+  visible; the Genesis Tree loads a Breach-affinity tab's hidden pages and consumes their Wombgifts from there.
   The client has no group for the Growing Wombgift, which 3.27.0i removed (poewiki), so the four groups are complete.
 - `AccountStash.AddTabs` appends general tabs (normal, premium, quad) for a mod; they show in the next tab list
   (0x21, on entering an area) or after a relog. Automated test: `StashAddTabsTests`.
 
 ## Partly working
 
+- **Ctrl + left-click stash withdrawal.** Withdrawals fill the main inventory completely first (matching stacks, then
+  free cells); only the remainder goes to the granted expanded backpack (row 0x54) in the same transaction. At most the
+  item's normal inventory stack size moves per Ctrl + left click, and Ctrl + right click moves the whole clicked stack
+  as fits. A stack can span both rows, each changed row receives its own 0xbf update, and occupied recovery-only
+  expanded backpacks receive no new items. Live client (3.29.3d, build 328228): a single Currency-tab withdrawal
+  filled main 18→20, put the remaining 18 in expanded, and left 23 of the 43 stack in the tab without reopening.
+  A gem with full main went to expanded; after removing the grant, the occupied backpack refused another gem.
 - Stash affinity results (`0x00d5` ordered before `0x00bf`, omitted on `0xffff` League Lockers), personal tab ids
   (`0x00d6`), and quick-moves (`0x00e2`, `0x002b`, `0x0114`).
 - Async-trade stash (`0x7b` `0x63`, mode 2, `0x01a1`, `0x01a2`, `0x02ac`–`0x02b0`, `0x008e`): offline verified.

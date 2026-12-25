@@ -47,7 +47,7 @@ public sealed partial class UltimatumModule
         public byte Level => level;
         public Live? Trial => trial;
         public readonly SemaphoreSlim Gate = trial?.Gate ?? new(1);
-        public TrialmasterState? Boss = state;
+        public volatile TrialmasterState? Boss = state;
         public double StanceChangedAt = double.NegativeInfinity;
         public long BossTick = System.Diagnostics.Stopwatch.GetTimestamp();
     }

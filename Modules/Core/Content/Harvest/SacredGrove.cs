@@ -34,8 +34,19 @@ public static class SacredGrove
 
     const string PortalSeenFlag = "HarvestTutorialPortalSeen",
         EnteredGroveFlag = "HarvestTutorialEnteredSacredGrove",
+        OshabiIntroducedFlag = "HarvestTutorialOshabiIntroduced",
         SeedsHarvestedFlag = "HarvestTutorialSeedsHarvested",
         InGardenFlag = "InMyHarvestGarden";
+    internal const string OshabiTutorialNpcType = "Metadata/NPC/League/Harvest/HarvestNPCGardenTutorial";
+    const int HarvestTutorialCompleteLqf = 1027;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<uint, uint>> GroveOshabiIds = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> OshabiGates = new();
+
+    internal static void Clear()
+    {
+        GroveOshabiIds.Clear();
+        OshabiGates.Clear();
+    }
     public enum Phase { Idle, Running, Done, Withered }
 
     /// <summary>One grove object as it is created: type, place, model, the states set on top of the type's defaults and
@@ -430,7 +441,8 @@ public static class SacredGrove
     internal static void Block(Player player, GroveObject o)
     {
         var (size, hull) = StationaryCollision.Resolve(o.Type);
-        if (size >= 0) player.SetObjectBlocker(o.Id, o.X, o.Y, size, QuestObjectTypes.Find(o.Type)?.ActorOrChest == true, hull);
+        if (size >= 0) player.SetObjectBlocker(o.Id, o.X, o.Y, size, QuestObjectTypes.Find(o.Type)?.ActorOrChest == true, hull,
+            blocks: null, phased: !StationaryCollision.StopsPhasing(o.Type));
         else player.RemoveBlocker(o.Id);
     }
 
@@ -461,10 +473,40 @@ public static class SacredGrove
         List<string>? toSet = null;
         if (!ClientHasQuestFlag(player, PortalSeenFlag)) (toSet ??= []).Add(PortalSeenFlag);
         if (firstEntry) (toSet ??= []).Add(EnteredGroveFlag);
+        if (!ClientHasQuestFlag(player, OshabiIntroducedFlag)) (toSet ??= []).Add(OshabiIntroducedFlag);
         if (!ClientHasQuestFlag(player, InGardenFlag)) (toSet ??= []).Add(InGardenFlag);
         if (toSet is not null) await SetQuestFlags(player, toSet);
-        if (firstEntry && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))
-            await Send(player, InstanceNpcs.TextAudio(0, npcRow, audioRow),
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        uint oshabiId = 0;
+        if (!player.Character.HasLeagueQuestFlag(HarvestTutorialCompleteLqf)
+            && Npcs.Find(OshabiTutorialNpcType) is { Supported: true } oshabiNpc)
+        {
+            var gate = OshabiGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync();
+            try
+            {
+                if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+                var ids = GroveOshabiIds.GetOrCreateValue(player.Area);
+                bool haveNpc = ids.TryGetValue(player.Id, out oshabiId) && oshabiId != 0;
+                if (haveNpc)
+                    lock (player.Npcs) haveNpc = player.Npcs.ContainsKey(oshabiId);
+                if (!haveNpc)
+                {
+                    var here = player.Walk.Position(AreaTime(player));
+                    var pos = player.Layout.Near((here.X + 8, here.Y));
+                    oshabiId = await SpawnNpc(player, oshabiNpc, pos.X, pos.Y, 0f);
+                    if (oshabiId != 0) ids[player.Id] = oshabiId;
+                }
+            }
+            finally { gate.Release(); }
+        }
+        else if (GroveOshabiIds.TryGetValue(player.Area, out var ids))
+        {
+            ids.TryGetValue(player.Id, out oshabiId);
+        }
+        if (firstEntry && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+            && HarvestTables.Current.OshabiIntroAudio is var (npcRow, audioRow))
+            await Send(player, InstanceNpcs.TextAudio(oshabiId, npcRow, audioRow),
                 $"0x01c7 Oshabi OshabiIntroduction (NPCs {npcRow}, NPCTextAudio {audioRow})");
     }
 
@@ -507,7 +549,10 @@ public static class SacredGrove
     public static async Task Enter(Player player)
     {
         if (await Load(player) is not { Grove: { } grove } area) return;
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced))
+        bool introduced;
+        lock (player.Character.LeagueQuestFlags)
+            introduced = player.Character.LeagueQuestFlags.Contains(Quests.League.HarvestOshabiIntroduced);
+        if (!introduced)
             await SetLeagueQuestFlags(player, [Quests.League.HarvestOshabiIntroduced]);
         // The client's HarvestRules ruleset must exist before an Extractor turns targetable: its label looks the ruleset up
         // once and the client crashes without it (live 2026-11-18). The ruleset now comes from the header (0x1d row 105),
@@ -726,8 +771,12 @@ public static class SacredGrove
         if (HarvestRules is byte rules)
             await BroadcastHarvestRules(player, instance, rules, inProgress: true);
         foreach (var member in Members(player, instance))
+        {
             if (!ClientHasQuestFlag(member, SeedsHarvestedFlag))
                 await SetQuestFlags(member, [SeedsHarvestedFlag]);
+            if (!member.Character.HasLeagueQuestFlag(HarvestTutorialCompleteLqf))
+                await SetLeagueQuestFlags(member, [HarvestTutorialCompleteLqf]);
+        }
         await Hatch(player, instance, area, grove, index);
     }
 

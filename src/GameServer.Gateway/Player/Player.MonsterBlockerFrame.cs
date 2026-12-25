@@ -125,8 +125,8 @@ public sealed partial class Player
                             Monsters.Add((id, body, blocksPlayer));
                         }
                 }
-                if (owner.Area.DormantMonsters.Count > 0)
-                    foreach (var (id, m) in owner.Area.DormantMonsters)
+                if (owner.Area.DormantRoster.Count > 0)
+                    foreach (var (id, m) in owner.Area.DormantRoster)
                         if (owner.MonsterBody(id, m, now) is { } body)
                         {
                             bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
@@ -162,7 +162,6 @@ public sealed partial class Player
         readonly Player owner;
         MonsterBlockerFrame? outer;
         readonly BlockerSet fixedBlockers = new();
-        readonly BlockerSet playerFixedBlockers = new();
         readonly BlockerSet current = new();
         readonly BlockerSet playerCurrent = new();
         readonly Dictionary<uint, (int Body, int Current, int PlayerCurrent)> indices = [];
@@ -214,12 +213,8 @@ public sealed partial class Player
             current.Reset(Read.Fixed);
             bool separatePlayer = playerView && (Read.HasSeparatePlayerFixed || Read.HasAlliedMinion);
             bool buildPlayerCurrent = separatePlayer && !Read.Phasing;
-            if (separatePlayer)
-            {
-                var pFixed = Read.HasSeparatePlayerFixed ? Read.PlayerFixed : Read.Fixed;
-                playerFixedBlockers.Reset(pFixed);
-                if (buildPlayerCurrent) playerCurrent.Reset(pFixed);
-            }
+            if (buildPlayerCurrent)
+                playerCurrent.Reset(Read.HasSeparatePlayerFixed ? Read.PlayerFixed : Read.Fixed);
             for (int i = 0; i < Read.Copies.Count; i++)
             {
                 var (id, x, y) = Read.Copies[i];
@@ -239,9 +234,9 @@ public sealed partial class Player
                 indices.Add(id, (Bodies.Count, current.Add(blocker), pIndex));
                 Bodies.Add((id, blocker.X, blocker.Y, blocker.Size));
             }
-            forPlayer = !separatePlayer
-                ? (Read.Phasing ? fixedBlockers : playerBody >= 0 ? current.Without(playerBody) : current)
-                : (Read.Phasing ? playerFixedBlockers : playerCurrent);
+            forPlayer = Read.Phasing ? owner.PhasingBlockers
+                : separatePlayer ? playerCurrent
+                : playerBody >= 0 ? current.Without(playerBody) : current;
             owner.Connection.Performance.Elapsed(LatencyPhase.BlockerBuild, startedAt);
         }
 

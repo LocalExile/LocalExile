@@ -240,12 +240,12 @@ public sealed partial class AbyssEncounter
 
     static void Rebind(Player player, State state)
     {
-        var used = state.Bodies.Where(b => player.Area.Monsters.ContainsKey(b.Id) || player.Area.DormantMonsters.ContainsKey(b.Id))
+        var used = state.Bodies.Where(b => player.Area.Monsters.ContainsKey(b.Id) || player.Area.DormantRoster.ContainsKey(b.Id))
             .Select(b => b.Id).ToHashSet();
         for (int i = 0; i < state.Bodies.Count; i++)
         {
             var body = state.Bodies[i];
-            if (player.Area.Monsters.ContainsKey(body.Id) || player.Area.DormantMonsters.ContainsKey(body.Id)) continue;
+            if (player.Area.Monsters.ContainsKey(body.Id) || player.Area.DormantRoster.ContainsKey(body.Id)) continue;
             var restored = player.Area.Monsters.FirstOrDefault(p => !used.Contains(p.Key) && p.Value.Variety?.Id == body.Path && !p.Value.Dead
                 && Distance(p.Value.Walk.Position(AreaTime(player)), (body.X, body.Y)) <= 3);
             if (restored.Value is null) continue;
@@ -367,13 +367,7 @@ public sealed partial class AbyssEncounter
     }
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Abyss row, as <see cref="LeagueChances"/> reads it.</summary>
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Abyss", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Abyss");
 
     // ---- the area ---------------------------------------------------------------------------------------------------------
 
@@ -1535,7 +1529,7 @@ public sealed partial class AbyssEncounter
 
     /// <summary>Whether any of the monsters still stands (a dormant one too).</summary>
     static bool Alive(Player player, IReadOnlyList<uint> ids) =>
-        ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id));
+        ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantRoster.ContainsKey(id));
 
     static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell, Soul? soul, int consortPriorPits = 0)
     {

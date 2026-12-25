@@ -7,7 +7,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         // A burst can roll charges thousands of times with the same equipped items. Re-read the
-        // immutable inventory snapshot for each event. Transforms, inactive requirements, formula
+        // immutable inventory snapshot for each event. Transforms, manifested weapons, inactive requirements, formula
         // hooks and unarmed passives can change independently of that snapshot.
         sealed record ChargeWeapon(object Equipment, ItemCatalog Catalog, long Revision, object? Rules, WeaponProfile Profile);
         ChargeWeapon? chargeWeapon;
@@ -15,6 +15,7 @@ public static partial class Game
         internal WeaponProfile ChargeWeaponForHit()
         {
             if (Quantities.HasOverrides || GameEvents.ItemExtraMods.Any || CurrentEnergyBlade(Player) is not null
+                || DancingDervishManifested(Player)
                 || InactiveItems.GetValueOrDefault(CharacterName(Player)) is { Count: > 0 })
                 return WeaponProfileFor(Player);
             var items = ItemsOf(Player).EquipmentSnapshot();
@@ -40,7 +41,12 @@ public static partial class Game
 
     // Called synchronously under XP -> combat lock. The outbox contains notifications of committed results.
     public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
-        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun)
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun) =>
+        CommitProjectileHit(session, contact, target, hit, damage, shot, critical, stun, playerStats: null);
+
+    public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
         var player = session.Player;
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
@@ -134,7 +140,7 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (charges.Pending)
         {
-            var final = CharacterPlayerStats(player);
+            var final = playerStats ?? CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
             charges.Observe(final, PlayerStatVersion(player, final));
             var step = charges.StepWithActiveRules(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,

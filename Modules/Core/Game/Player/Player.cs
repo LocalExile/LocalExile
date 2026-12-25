@@ -157,8 +157,14 @@ public static partial class Game
         if (InTown(player)) ClearCountedCharges(player);
         ReconcileDeathAura(player);
         ReconcileFaminebind(player);
-        if (player.Layout.Hash == StashCatalog.MenagerieHub && !player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
-            await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
+        if (player.Layout.Hash == StashCatalog.MenagerieHub)
+        {
+            bool visited;
+            lock (player.Character.LeagueQuestFlags)
+                visited = player.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie);
+            if (!visited)
+                await SetLeagueQuestFlags(player, [Quests.League.VisitedMenagerie]);
+        }
         await Send(player, [], "0x01c1 passive buffs (entering the area)", atGate: () => ForbiddenPassives.PassiveBuffPresentation(player));
     }
 
@@ -1006,6 +1012,14 @@ public static partial class Game
     // and carry the righteous_fire_aura buff (row 13). It ends at death or on leaving the area; casting it again does nothing.
     public static bool IsRighteousFire(int effect) => IsRighteousFireEffect(Skills.EffectId(effect));
 
+    static (int Life, int Shield, int Mana) RighteousFireDamageRates(IReadOnlyDictionary<uint, int> stats, bool scalesWithMana)
+    {
+        int fallback = scalesWithMana ? 0 : 4200;
+        return (stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, fallback),
+            stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, fallback),
+            stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute));
+    }
+
     static bool IsRighteousFireEffect(string? effect) => effect is "RighteousFire" or "RighteousFireAltX";
 
     static bool RighteousFireRequiresMana(Player player, int effect) =>
@@ -1299,8 +1313,9 @@ public static partial class Game
                 at = player.Walk.Position(AreaTime(player));
                 area = player.Instance;
                 bool scalesWithMana = SkillsFor(player).EffectId(supported.Effect) == "RighteousFireAltX";
+                var rates = RighteousFireDamageRates(stats, scalesWithMana);
                 state = new RighteousFireState(buff, aura, skillId,
-                    DamagePctPerMinute: Get(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, scalesWithMana ? 0 : 4200),
+                    DamagePctPerMinute: rates.Life,
                     BurnPctPerMinute: Get(Stat.BaseNonlethalFireDamagePctOfMaximumLifeTakenPerMinute, scalesWithMana ? 0 : 5400))
                 {
                     Ring = ring,
@@ -1312,9 +1327,9 @@ public static partial class Game
                     CastSpeedMore = supported.Stats.GetValueOrDefault(Stat.RighteousFireCastSpeedPlusPctFinal),
                     AuraVisual = auraVisual,
                     EnergyShieldBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumEnergyShieldTakenPerMinute, scalesWithMana ? 0 : 4200),
-                    EnergyShieldDamagePctPerMinute = Get(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, scalesWithMana ? 0 : 4200),
+                    EnergyShieldDamagePctPerMinute = rates.Shield,
                     ManaBurnPctPerMinute = Get(Stat.BaseNonlethalFireDamagePctOfMaximumManaTakenPerMinute, 0),
-                    ManaDamagePctPerMinute = Get(Stat.BaseRighteousFirePctOfMaxManaToDealToNearbyPerMinute, 0),
+                    ManaDamagePctPerMinute = rates.Mana,
                     SourceLifetime = lifetime,
                     Instance = player.Instance,
                 };
@@ -2644,9 +2659,9 @@ public static partial class Game
             + player.Pools.Mana * (double)mana) / 6000d;
     }
 
-    static double RighteousFireEnemyDps(Player player, RighteousFireState rf,
+    static double RighteousFireEnemyDps(Player player, double basis,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own) =>
-        ScaleRighteousFireDps(RighteousFireBaseDps(player, rf, own, self: false), playerStats, own)
+        ScaleRighteousFireDps(basis, playerStats, own)
             * Slayer.DamageMore(playerStats.GetValueOrDefault, uniqueTarget: false)
             * UnboundAvatarElementalMore(player, playerStats);
 
@@ -2692,7 +2707,7 @@ public static partial class Game
             var stats = new Dictionary<uint, int>(CharacterPlayerStats(player));
             var supported = CurrentRighteousFireSkillLocked(player, rf);
             double perSecond = supported is { } gem
-                ? RighteousFireEnemyDps(player, rf, stats, gem.Stats)
+                ? RighteousFireEnemyDps(player, RighteousFireBaseDps(player, rf, gem.Stats, self: false), stats, gem.Stats)
                     * RighteousFireTimedSupportFactor(rf, AreaTime(player), seconds, consume)
                 : 0;
             return (new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new DamageOverTime(DamageType.Fire, perSecond, seconds)),
@@ -2739,8 +2754,8 @@ public static partial class Game
     public static int ResistancePenalty(Player player)
     {
         bool act5, act10;
-        act5 = ResistancePenaltyAct5.Any(player.Character.QuestFlags.Contains);
-        act10 = ResistancePenaltyAct10.Any(f => player.Character.QuestFlags.Contains(f) && !player.Character.UnearnedQuestFlags.Contains(f));
+        act5 = ResistancePenaltyAct5.Any(player.Character.HasQuestFlag);
+        act10 = ResistancePenaltyAct10.Any(player.Character.EarnedQuestFlag);
         return (act5 ? -30 : 0) + (act10 ? -30 : 0);
     }
 
@@ -3193,16 +3208,30 @@ public static partial class Game
         bool washedUp = player.ArriveAt is null && player.CameFrom is null && !player.ArriveAtWaypoint
             && TutorialObjects.ShouldStartWashedUp(layout.Id, ItemsOf(player).StartWeapon is not null,
                 () => CharacterSaves.Load(CharacterName(player))?.Tutorial);
+        int[] leagueBits;
+        HashSet<int> leagueSet;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            leagueSet = [.. player.Character.LeagueQuestFlags];
+            leagueBits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+        }
+        int[] unlockBits = ComputePlayerRaw9Bits(
+            player,
+            leagueSet,
+            Quests.Rows(player.Character.QuestFlagsSnapshot()).ToHashSet(),
+            Saves.IsOpen ? PersonalStashOf(player).InvitedHideoutNpcs() : null);
+        RefreshAreaHideoutProjections(player);
         var playerObject = new PlayerObject(string.IsNullOrEmpty(name) ? "Exile" : name, ClassIndex: PackedClass(player), GridX: layout.SpawnX, GridY: layout.SpawnY, Life: player.PlayerLife, EnergyShield: player.EnergyShield.Current,
             Mana: (uint)Math.Min(player.PlayerMana, (uint)Math.Max(0, (int)pools.Mana - reservedMana)), ManaReserved: manaWire.Flat,
             LifeReserved: lifeWire.Flat,
             Experience: player.Character.Experience,
             AnimatedObject: WornMorph(player)?.Model ?? Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? cls.AnimatedObject,
-            Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!)], Stats: [.. weaponStats, .. statList],
+            Skills: [.. PlayerDefaultSkills(player, weaponStats, stats), .. GemSkills(player, [.. weaponStats, .. statList], characterInputs, panelSources!), .. GameEvents.ExtraSkills(player)], Stats: [.. weaponStats, .. statList],
             Equipped: Looks(player, PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player))),
-            QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: [.. Quests.League.Bits(player.Character.LeagueQuestFlags)],
+            QuestFlags: PlayerQuestFlags(player), Hideout: HomeHideout(player)?.Hash16 ?? 0, Hideout2: GameEvents.ResolveGuildHideoutHash(player) ?? 0, LeagueQuestFlags: leagueBits,
             Portrait: WornPortrait(player), PortraitFrame: player.Character.PortraitFrame)
         {
+            HideoutUnlockBits = unlockBits,
             LifeReservedBp = lifeWire.PercentBp,
             ManaReservedBp = manaWire.PercentBp,
             // Ground labels compare the WorldItem's owner with this key.
@@ -3272,13 +3301,15 @@ public static partial class Game
         // The player's inventories (id = row + 1), needed by UI built on entering (flask bar → row 11), with the character's items.
         var items = PlayerInventories.For(string.IsNullOrEmpty(name) ? "Exile" : name, ItemsFor(player));
         if (ItemsFor(player).Error is not null) Console.WriteLine($"[gateway] items: {ItemsFor(player).Error}");
-        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked =
-            player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
-            : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
-            : (2u, 0u, 3u, 2u);
+        (uint Left, uint Top, uint Right, uint Bottom)? mapDeviceBlocked;
+        lock (player.Character.LeagueQuestFlags)
+            mapDeviceBlocked =
+                player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot) ? null
+                : player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot) ? (2u, 1u, 3u, 2u)
+                : (2u, 0u, 3u, 2u);
         foreach (var row in InstanceInventories.PlayerDefaults)
         {
-            var slot = GameEvents.ResolveInventorySlot(player, row);
+            var slot = GameEvents.ResolveInventorySlot(player, PlayerInventories.SlotFor(row.Row));
             var inside = GameEvents.ResolveInventoryItems(player, slot.Row) ?? items.Items(slot.Row);
             uint invId = PlayerInventories.InventoryId(slot.Row);
             byte flags = slot.Flags;

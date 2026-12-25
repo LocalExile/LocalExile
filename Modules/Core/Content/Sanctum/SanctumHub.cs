@@ -500,38 +500,28 @@ public sealed class SanctumHub
         return true;
     }
 
-    /// <summary>Handles Divinia's dialogue options in the Forbidden Sanctum hub.</summary>
+    /// <summary>Handles Divinia's dialogue options in the Forbidden Sanctum hub without suppressing normal dialogue text.</summary>
     public async Task<bool> OnNpcOption(NpcOption talk)
     {
         var player = talk.Player;
         if (!SanctumTables.IsSanctumFoyerArea(player.Layout.Hash)) return false;
 
         string opt = talk.Option ?? "";
-        bool isEnterOrStart = opt.Contains("Exploring the Sanctum", StringComparison.OrdinalIgnoreCase)
-            || opt.Contains("Offer Relic", StringComparison.OrdinalIgnoreCase)
-            || opt.Contains("The Forbidden Sanctum", StringComparison.OrdinalIgnoreCase)
-            || opt.Contains("Aiding an Archivist", StringComparison.OrdinalIgnoreCase);
-        bool isRelicInfo = opt.Contains("Relics", StringComparison.OrdinalIgnoreCase)
-            || opt.Contains("The Altar", StringComparison.OrdinalIgnoreCase);
-
-        if (isEnterOrStart)
+        if (opt.Equals("Relic Reward", StringComparison.OrdinalIgnoreCase))
         {
+            await SanctumRelicSlots.OnFreeRelicTaken(player);
+            return false; // Let Divinia's reward offer (NPCTalk#2903, offer 122) play normally.
+        }
+        if (opt.Equals("Offer Relic", StringComparison.OrdinalIgnoreCase))
+        {
+            await SanctumRelicSlots.OnFreeRelicTaken(player);
             await WorldOf(player).NpcClose($"0x0084 close Divinia dialogue ({opt})");
-            // An active run continues on the Sanctum Map; a new one starts at the Relic Altar (tome + Relics).
             if (_encounter.LoadRun(player) is { Active: true })
                 await OpenSanctumMapFromHub(player);
             else
                 await OpenRelicAltarWindow(player, Of(player)?.RelicAltarId ?? 0);
             return true;
         }
-
-        if (isRelicInfo)
-        {
-            await WorldOf(player).NpcClose($"0x0084 close Divinia dialogue ({opt})");
-            await OpenRelicAltarWindow(player, Of(player)?.RelicAltarId ?? 0);
-            return true;
-        }
-
         return false;
     }
 
@@ -617,6 +607,7 @@ public sealed class SanctumHub
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(usedRow), inv.NextRevision(usedRow), [uniqueEntry.Id], []),
                 $"0x00bf consume Unique Relic '{uniqueName}' from inventory {usedRow}");
         await _encounter.AdoptTome(player, tome.Id, placed, run);
+        await SanctumRelicSlots.OnIntroCompleted(player);
 
         return run;
     }

@@ -2,7 +2,7 @@ using System.Text.Json;
 using GameServer.Storage;
 using GameServer.Core;
 
-/// <summary>Snapshot of the 11 drop/loot tables read once from world.db and shared between validation and publication.</summary>
+/// <summary>Snapshot of the 12 drop/loot tables read once from world.db and shared between validation and publication.</summary>
 internal sealed record DropTableData(
     IReadOnlyList<GameDataStore.CurrencyWeightRow> CurrencyWeights,
     IReadOnlyList<GameDataStore.CurrencySourceRow> CurrencySources,
@@ -14,7 +14,8 @@ internal sealed record DropTableData(
     IReadOnlyList<GameDataStore.BossPoolRow> BossPools,
     IReadOnlyList<GameDataStore.RewardPoolRow> RewardPools,
     IReadOnlyList<GameDataStore.UniqueDropLevelRow> UniqueDropLevels,
-    IReadOnlyList<GameDataStore.LootConstantRow> LootConstants)
+    IReadOnlyList<GameDataStore.LootConstantRow> LootConstants,
+    IReadOnlyList<string> RetiredItems)
 {
     public static DropTableData Load(GameDataStore store) => new(
         store.LoadCurrencyWeights(),
@@ -27,7 +28,8 @@ internal sealed record DropTableData(
         store.LoadBossPools(),
         store.LoadRewardPools(),
         store.LoadUniqueDropLevels(),
-        store.LoadLootConstants());
+        store.LoadLootConstants(),
+        store.LoadRetiredItems());
 }
 
 /// <summary>
@@ -147,7 +149,8 @@ public sealed class DropDataProvider
         IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>>? BossPools = null,
         IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.RewardPoolRow>>? RewardPools = null,
         IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow>? UniqueDropLevels = null,
-        IReadOnlyDictionary<string, GameDataStore.LootConstantRow>? LootConstants = null)
+        IReadOnlyDictionary<string, GameDataStore.LootConstantRow>? LootConstants = null,
+        IReadOnlySet<string>? RetiredItems = null)
     {
         static readonly IReadOnlyDictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>> EmptyBossPools =
             new Dictionary<string, IReadOnlyList<GameDataStore.BossPoolRow>>(StringComparer.Ordinal);
@@ -161,6 +164,8 @@ public sealed class DropDataProvider
         static readonly IReadOnlyDictionary<string, GameDataStore.LootConstantRow> EmptyLootConstants =
             new Dictionary<string, GameDataStore.LootConstantRow>(StringComparer.Ordinal);
         public IReadOnlyDictionary<string, GameDataStore.LootConstantRow> LootConstantsOrEmpty => LootConstants ?? EmptyLootConstants;
+        static readonly IReadOnlySet<string> EmptyRetiredItems = new HashSet<string>();
+        public IReadOnlySet<string> RetiredItemsOrEmpty => RetiredItems ?? EmptyRetiredItems;
         public IReadOnlyDictionary<string, GameDataStore.UniqueDropLevelRow> UniqueDropLevelsOrEmpty => UniqueDropLevels ?? EmptyUniqueDropLevels;
 
         public static Snapshot Empty { get; } = new(
@@ -225,9 +230,10 @@ public sealed class DropDataProvider
             .ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
         var lootConstants = data.LootConstants.ToDictionary(row => row.Key, StringComparer.Ordinal);
         Volatile.Write(ref _snapshot, new Snapshot(weights, sources, bosses, items, areas, cards, itemWeights,
-            bossPools, rewardPools, uniqueDropLevels, lootConstants));
+            bossPools, rewardPools, uniqueDropLevels, lootConstants, data.RetiredItems.ToHashSet(StringComparer.Ordinal)));
         Volatile.Write(ref _hasTable, weights.Count + sources.Count + bosses.Count + items.Count + areas.Count + cards.Count
-            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count + lootConstants.Count > 0 ? 1 : 0);
+            + itemWeights.Count + bossPools.Count + rewardPools.Count + uniqueDropLevels.Count + lootConstants.Count
+            + data.RetiredItems.Count > 0 ? 1 : 0);
         Interlocked.Increment(ref _dataRevision);
     }
 

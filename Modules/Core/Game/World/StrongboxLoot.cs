@@ -172,7 +172,7 @@ public static class StrongboxLoot
             * Math.Max(0, rules.ItemDropMultiplier);
         // Items that ignore quantity bonuses keep a chance of 1 / (area and box quantity), without the base count.
         double nonPartyQuantity = scale.Quantity(boxIiqPct) / scale.Party.Quantity * Math.Max(0, rules.ItemDropMultiplier);
-        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        int count = (int)Math.Clamp(Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0), 1, ItemDrops.MaxContainerItems);
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
         int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
@@ -191,7 +191,7 @@ public static class StrongboxLoot
             Contents.Armour => Bases(t => ArmourClasses.Contains(t.Class)),
             Contents.Weapon => Bases(t => t.Components.Contains("Weapon")),
             Contents.Jewellery => Bases(t => JewelleryClasses.Contains(t.Class)),
-            Contents.Jewel => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class is "Jewel" or "AbyssJewel")],
+            Contents.Jewel => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "Jewel")],
             Contents.Flask => boxStat("chest_drops_only_hybrid_flasks") != 0
                 ? catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "HybridFlask").ToArray() is { Length: > 0 } hybrids
                     ? hybrids
@@ -405,13 +405,13 @@ public static class StrongboxLoot
                     return uniqueDrop;
                 if (type.Class.EndsWith("Flask", StringComparison.Ordinal))
                     rarity = rolledUnique || rng.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
-                else if (type.Class is "Jewel" or "AbyssJewel")
+                else if (type.Class == "Jewel")
                     rarity = rolledUnique || rng.NextDouble() < chances.Rare ? ItemRarity.Rare : ItemRarity.Magic;
                 else
                     rarity = rolledUnique || rng.NextDouble() < chances.Rare ? ItemRarity.Rare
                         : rng.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
             }
-            else if (rarity == ItemRarity.Normal && type.Class is "Jewel" or "AbyssJewel")
+            else if (rarity == ItemRarity.Normal && type.Class == "Jewel")
             {
                 rarity = ItemRarity.Magic;
             }
@@ -439,7 +439,7 @@ public static class StrongboxLoot
             Contents.Armour => ArmourClasses.Contains(t.Class),
             Contents.Weapon => t.Components.Contains("Weapon"),
             Contents.Jewellery => JewelleryClasses.Contains(t.Class),
-            Contents.Jewel => t.Class is "Jewel" or "AbyssJewel",
+            Contents.Jewel => t.Class == "Jewel",
             Contents.Flask => t.Class.EndsWith("Flask", StringComparison.Ordinal) || t.Class == "Tincture",
             Contents.Map => t.Class is "Map" or "MapKey",
             _ => true,

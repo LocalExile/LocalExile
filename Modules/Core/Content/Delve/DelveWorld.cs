@@ -1,3 +1,4 @@
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
@@ -76,24 +77,141 @@ public sealed partial class DelveModule
         foreach (var (modPlayer, state) in _states)
         {
             var player = PlayerOf(modPlayer);
-            if (player.Layout.Id is not (HubId or MineId) || !Current(player) || state.Crawler == 0) continue;
+            if (player.Layout.Id is not (HubId or MineId) || !Current(player)) continue;
+            // Mine nodes and the rest of the scene outlive a Crawler swap. Only a fully
+            // published body transfers its light and attachments to the next generation.
+            uint crawler, light;
+            uint[] parts;
+            lock (state.Attachments)
+            {
+                crawler = state.Crawler;
+                light = crawler == 0 ? 0 : state.CrawlerLight;
+                parts = crawler == 0 ? [] : [.. state.Attachments];
+            }
             (uint, int, int, uint, bool)[] shards;
             lock (state.AzuriteShards) shards = [.. state.AzuriteShards];
             // The trip itself is cancelled on unload. The next area tick owns the world mutations.
-            uint[] monsters = state.DiscardMonsters;
-            uint[] objects = state.DiscardObjects;
+            uint[] tripMonsters = [];
+            DelveJourney? tripSnapshot = null;
             if (state.Journey is { Completed: false } trip)
             {
-                lock (trip.EncounterMonsters) monsters = [.. trip.EncounterMonsters];
-                objects = [.. state.Trail, state.StartTrigger, state.Vault?.Id ?? 0];
+                tripSnapshot = trip;
+                lock (trip.EncounterMonsters) tripMonsters = [.. trip.EncounterMonsters];
             }
-            var scene = new Scene(state.Crawler, state.CrawlerMinimapIndex, state.CrawlerLight, state.CrawlerCell,
-                [.. state.Attachments], [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
+            var baseScene = new Scene(crawler, state.CrawlerMinimapIndex, light, state.CrawlerCell,
+                parts, [.. state.Blockers], state.Generator, state.GeneratorCell, state.HubViewer,
                 state.HubViewerCell, state.Exclamation, state.MinerHubNpc, state.MinerMineNpc, state.MineNodes,
                 state.AzuriteController, state.AzuriteControllerCell, state.AzuriteState, state.AzuriteNode,
                 [.. state.AzuriteSpawners], [.. state.AzuriteVeins], shards,
-                state.ResetNeeded || state.Journey is { Completed: false }, monsters, objects);
-            player.Instance.ContentState[SceneKey(player)] = JsonSerializer.Serialize(scene, SceneJson);
+                false, [], []);
+            lock (state.Attachments)
+            {
+                if (!Current(player)) continue;
+                bool stillActive = tripSnapshot is not null
+                    && ReferenceEquals(state.Journey, tripSnapshot)
+                    && !tripSnapshot.Completed;
+                uint[] tripObjects = stillActive
+                    ? [.. state.Trail, state.DestinationLight, state.StartTrigger, state.Vault?.Id ?? 0]
+                    : [];
+                uint[] monsters = [.. state.DiscardMonsters
+                    .Concat(state.PendingAbortMonsters)
+                    .Concat(stillActive ? tripMonsters : [])
+                    .Where(id => id != 0).Distinct()];
+                uint[] objects = [.. state.DiscardObjects
+                    .Concat(state.PendingAbortObjects)
+                    .Concat(tripObjects)
+                    .Where(id => id != 0).Distinct()];
+                var scene = baseScene with
+                {
+                    ResetNeeded = state.ResetNeeded || stillActive,
+                    DiscardMonsters = monsters,
+                    DiscardObjects = objects
+                };
+                player.Instance.ContentState[SceneKey(player)] = JsonSerializer.Serialize(scene, SceneJson);
+            }
+        }
+    }
+
+    static uint[] Without(uint[] source, uint[] remove)
+    {
+        if (source.Length == 0 || remove.Length == 0) return source;
+        var set = remove.ToHashSet();
+        var kept = source.Where(id => !set.Contains(id)).ToArray();
+        return kept.Length == source.Length ? source : kept;
+    }
+
+    static void PersistDiscards(Player player, InstanceState instance, State state,
+        uint[] remMonsters, uint[] remObjects, uint[] pendingMonstersToRemove, uint[] pendingObjectsToRemove,
+        bool updateContentState)
+    {
+        uint[] cleanMonsters = remMonsters.Length == 0 ? [] : [.. remMonsters.Where(id => id != 0).Distinct()];
+        uint[] cleanObjects = remObjects.Length == 0 ? [] : [.. remObjects.Where(id => id != 0).Distinct()];
+        lock (state.Attachments)
+        {
+            state.PendingAbortMonsters = Without(state.PendingAbortMonsters, pendingMonstersToRemove);
+            state.PendingAbortObjects = Without(state.PendingAbortObjects, pendingObjectsToRemove);
+            if (cleanMonsters.Length == 0 && cleanObjects.Length == 0) return;
+            if (cleanMonsters.Length != 0)
+                state.DiscardMonsters = [.. state.DiscardMonsters.Concat(cleanMonsters).Where(id => id != 0).Distinct()];
+            if (cleanObjects.Length != 0)
+                state.DiscardObjects = [.. state.DiscardObjects.Concat(cleanObjects).Where(id => id != 0).Distinct()];
+            if (!updateContentState) return;
+            string key = SceneKey(player);
+            while (instance.ContentState.TryGetValue(key, out var text))
+            {
+                Scene? scene;
+                try { scene = JsonSerializer.Deserialize<Scene>(text, SceneJson); }
+                catch (JsonException) { return; }
+                if (scene is null) return;
+                uint[] mergedMonsters = [.. (scene.DiscardMonsters ?? []).Concat(cleanMonsters).Where(id => id != 0).Distinct()];
+                uint[] mergedObjects = [.. (scene.DiscardObjects ?? []).Concat(cleanObjects).Where(id => id != 0).Distinct()];
+                string updated = JsonSerializer.Serialize(
+                    scene with { ResetNeeded = true, DiscardMonsters = mergedMonsters, DiscardObjects = mergedObjects },
+                    SceneJson);
+                if (instance.ContentState.TryUpdate(key, updated, text)) return;
+            }
+        }
+    }
+
+    static async Task DrainPendingAsync(IModuleContext module, IPlayer modPlayer, Player player,
+        GameArea area, InstanceState instance, State state, uint[] monsters, uint[] objects,
+        Action? beforeRemove = null)
+    {
+        bool StillInInstance() => !player.Closed && !player.LeavingArea
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+        bool Open() => module.Lifetime.IsActive && StillInInstance();
+        int mSent = 0, oSent = 0;
+        try
+        {
+            beforeRemove?.Invoke();
+            for (; mSent < monsters.Length; mSent++)
+            {
+                if (!Open()) break;
+                await RemoveSceneObject(modPlayer, monsters[mSent]);
+            }
+            for (; oSent < objects.Length; oSent++)
+            {
+                if (!Open()) break;
+                await RemoveSceneObject(modPlayer, objects[oSent]);
+            }
+        }
+        finally
+        {
+            if (StillInInstance() && (mSent < monsters.Length || oSent < objects.Length))
+            {
+                uint[] remMonsters = mSent < monsters.Length ? [.. monsters.Skip(mSent)] : [];
+                uint[] remObjects = oSent < objects.Length ? [.. objects.Skip(oSent)] : [];
+                PersistDiscards(player, instance, state, remMonsters, remObjects, monsters, objects,
+                    updateContentState: !module.Lifetime.IsActive);
+            }
+            else if (monsters.Length != 0 || objects.Length != 0)
+            {
+                lock (state.Attachments)
+                {
+                    state.PendingAbortMonsters = Without(state.PendingAbortMonsters, monsters);
+                    state.PendingAbortObjects = Without(state.PendingAbortObjects, objects);
+                }
+            }
         }
     }
 
@@ -114,9 +232,11 @@ public sealed partial class DelveModule
             MinerHubNpc = scene.HubNpc, MinerMineNpc = scene.MineNpc, AzuriteController = scene.Controller,
             AzuriteControllerCell = scene.ControllerCell, AzuriteState = scene.ControllerState, AzuriteNode = scene.Node,
             GeneratorOpen = player.ModuleWindow == GeneratorWindowOwner,
-            ResetNeeded = scene.ResetNeeded, DiscardMonsters = scene.DiscardMonsters, DiscardObjects = scene.DiscardObjects
+            ResetNeeded = scene.ResetNeeded,
+            DiscardMonsters = [.. (scene.DiscardMonsters ?? []).Where(id => id != 0).Distinct()],
+            DiscardObjects = [.. (scene.DiscardObjects ?? []).Where(id => id != 0).Distinct()]
         };
-        state.Attachments.AddRange(scene.Parts);
+        lock (state.Attachments) state.Attachments.AddRange(scene.Parts);
         state.Blockers.AddRange(scene.Blockers);
         foreach (var (id, node) in scene.Nodes) state.MineNodes[id] = node;
         state.AzuriteSpawners.AddRange(scene.Spawners);
@@ -125,15 +245,23 @@ public sealed partial class DelveModule
         return state;
     });
 
+    static uint[] CrawlerObjects(State state)
+    {
+        lock (state.Attachments)
+            return state.Crawler == 0 ? [] : [state.Crawler, .. state.Attachments];
+    }
+
     static void ResetSceneRefs(State state)
     {
-        state.Crawler = 0;
-        state.CrawlerMinimapIndex = null;
-        state.CrawlerLight = 0;
-        state.CrawlerLightRadius = 60;
-        state.Attachments.Clear();
+        lock (state.Attachments)
+        {
+            state.Crawler = 0;
+            state.CrawlerMinimapIndex = null;
+            state.CrawlerLight = 0;
+            state.CrawlerLightRadius = 60;
+            state.Attachments.Clear();
+        }
         state.Blockers.Clear();
-        state.Checkpoints.Clear();
         state.Generator = 0;
 
         state.GeneratorOpen = false;
@@ -147,6 +275,7 @@ public sealed partial class DelveModule
         state.AzuriteSpawners.Clear();
         state.AzuriteVeins.Clear();
         state.AzuriteState = 0;
+        Interlocked.Increment(ref state.StartTriggerGen);
         state.StartTrigger = 0;
         state.StartTriggerAt = null;
         state.Vault = null;
@@ -156,31 +285,52 @@ public sealed partial class DelveModule
         state.ResetNeeded = false;
     }
 
-    async Task LocalDelveTeleport(Player player, (int X, int Y) to, string why, int? actionToken = null)
+    async Task LocalDelveTeleport(IModuleContext module, Player player, (int X, int Y) to, string why, int? actionToken = null, bool freezeActions = false)
     {
         var area = player.Area;
         var instance = player.Instance;
-        int action = actionToken ?? Interlocked.Increment(ref player.ActionCount);
-        bool StillValid() => !player.Closed && !player.LeavingArea && player.PendingTransfer is null
-            && player.PlayerLife > 0 && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
-            && player.ActionCount == action;
+        int expectedAction = actionToken ?? Interlocked.Increment(ref player.ActionCount);
+        bool StillValid() => module.Lifetime.IsActive && !player.Closed && !player.LeavingArea && player.PendingTransfer is null
+            && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && player.ActionCount == expectedAction;
         if (!StillValid()) return;
-        await PlayerOf(player).Send(InstanceProtocol.FadeMove(player.Id, to.X, to.Y, 0.2f),
-            $"0x00cb Delve local fade through {why} to ({to.X}, {to.Y}) fade 0.2f");
-        double until = AreaTime(player) + 0.2;
-        while (StillValid() && AreaTime(player) < until) await AreaDelay(player, 0.016);
-        if (!StillValid()) return;
-        using (global::Game.ProjectileMutation(player))
+        bool froze = false;
+        try
         {
+            while (StillValid() && player.Paused) await AreaDelay(player, 0.016, module.Lifetime.Stopping);
             if (!StillValid()) return;
-            player.Walk.Teleport(to.X, to.Y, global::Game.ProjectileWorldTime(player));
+            if (freezeActions)
+            {
+                froze = true;
+                await PlayerOf(player).Send(InstanceProtocol.FreezeActions(true), $"0x00bb freeze actions for {why}");
+                if (!StillValid()) return;
+            }
+            await PlayerOf(player).Send(InstanceProtocol.FadeMove(player.Id, to.X, to.Y, 0.2f),
+                $"0x00cb Delve local fade through {why} to ({to.X}, {to.Y}) fade 0.2f");
+            double until = AreaTime(player) + 0.2;
+            while (StillValid() && AreaTime(player) < until) await AreaDelay(player, 0.016, module.Lifetime.Stopping);
+            if (!StillValid()) return;
+            using (global::Game.ProjectileMutation(player))
+            {
+                if (!StillValid()) return;
+                player.Walk.Teleport(to.X, to.Y, global::Game.ProjectileWorldTime(player));
+            }
+            await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActorAnimation(player.Id, 0.033333f, 7),
+                $"0x01d1 Delve through-gate ActorAnimation ({why})", still: StillValid);
+            if (await global::Game.SendWorldRecord(player, player.Id,
+                () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                $"0x01b7 Delve local teleport through {why} to ({to.X}, {to.Y})", still: StillValid))
+                await GameEvents.RunLocalGateUsed(player);
         }
-        await global::Game.SendWorldRecord(player, player.Id, InstanceProtocol.ActorAnimation(player.Id, 0.033333f, 7),
-            $"0x01d1 Delve through-gate ActorAnimation ({why})", still: StillValid);
-        if (await global::Game.SendWorldRecord(player, player.Id,
-            () => InstanceProtocol.Teleport(player.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-            $"0x01b7 Delve local teleport through {why} to ({to.X}, {to.Y})", still: StillValid))
-            await GameEvents.RunLocalGateUsed(player);
+        catch (OperationCanceledException) when (module.Lifetime.Stopping.IsCancellationRequested) { }
+        finally
+        {
+            if (froze && !player.Closed && !player.LeavingArea
+                && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance))
+                try { await PlayerOf(player).Send(InstanceProtocol.FreezeActions(false), $"0x00bb unfreeze actions after {why}"); }
+                catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException) { }
+        }
     }
 
 
@@ -320,7 +470,9 @@ public sealed partial class DelveModule
         if (terrain is null) return false;
         static bool InCell(int px, int py, (int X, int Y) origin) =>
             px >= origin.X && px < origin.X + 25 * 23 && py >= origin.Y && py < origin.Y + 25 * 23;
-        if (mine.Pending is { } pending
+        // Returning along an opened route leaves its pad complete in the loaded scene.
+        // A reload must only suppress the destination of a new encounter.
+        if (mine.Pending is { Reward: true } pending
             && DelveTerrain.CellOrigin(terrain, pending.To) is { } pendingOrigin
             && InCell(x, y, pendingOrigin))
             return false;
@@ -342,7 +494,8 @@ public sealed partial class DelveModule
         {
             if (state.MineNodes.Values.Any(n => Math.Abs(n.X - o.X) <= 12 && Math.Abs(n.Y - o.Y) <= 12)) continue;
             bool isNode = o.Type == DelveNodeObject.NodePath;
-            byte complete = isNode && IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
+            // Both pad types inherit DelveNodeBase, which enables targeting on encounter_complete.
+            byte complete = IsNodeCellCompleted(mine, terrain, o.X, o.Y) ? (byte)1 : (byte)0;
             uint id = player.TakeObjectId();
             var blob = new DelveNodeObject(o.X, o.Y, o.Rotation, NoEncounter: !isNode, EncounterComplete: complete).Blob();
             string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
@@ -361,7 +514,10 @@ public sealed partial class DelveModule
                 if (!atStart && terrain is not null)
                     feature = DelveTerrain.FeatureAt(terrain, target);
                 bool isNode = !atStart && feature != 0 && feature != 1;
-                byte complete = isNode && mine.Pending is null && mine.Opened.Contains(target) ? (byte)1 : (byte)0;
+                bool completed = isNode
+                    ? mine.Pending is not { Reward: true } && mine.Opened.Contains(target)
+                    : IsNodeCellCompleted(mine, terrain, point.X, point.Y);
+                byte complete = completed ? (byte)1 : (byte)0;
                 uint id = player.TakeObjectId();
                 string type = isNode ? DelveNodeObject.NodePath : DelveNodeObject.NoEncounterPath;
                 var blob = new DelveNodeObject(point.X, point.Y, 0, NoEncounter: !isNode,

@@ -230,11 +230,14 @@ public sealed class QuestObjectsModule : IModule
                 or "Metadata/Monsters/Doedre/Doedre"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossLeader"
-                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite";
+                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite"
+                || kill.Monster.Rarity == MonsterRarity.Unique;
             if (kill.CommittedOutput is not null)
             {
                 CommitAcceptedQuestKill(kill);
-                if (defeatedBoss) kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
+                // DefeatedBoss (QF 2674) is a permanent milestone flag (matches Act1 Hillock & VaalSideAreas).
+                if (defeatedBoss && !ClientHasQuestFlag(kill.Player, "DefeatedBoss"))
+                    kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
                 return;
             }
             kill.Later(async () =>

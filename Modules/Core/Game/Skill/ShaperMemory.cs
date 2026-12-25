@@ -230,18 +230,16 @@ public static partial class Game
                     }
                     if (damage <= 0 || ApplyMonsterHitCoreLocked(player, enemy, damage, null, null, aim, cull, null, chaosDamage,
                         new ImpaleContact(physical, now, impale, random), critical: critical, breakdown: mitigated) is not { } accepted) continue;
-                    if (accepted.Life > 0)
-                    {
-                        var ailments = added.IsZero ? defaultAilments : Ailments(basis);
-                        AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                            playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
-                            blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
-                            attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
-                        if (ailments.Ignite.Max > 0)
-                            IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
-                                default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
-                    }
-                    if (accepted.Life > 0 && physical > 0)
+                    // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
+                    var ailments = added.IsZero ? defaultAilments : Ailments(basis);
+                    AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
+                        playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
+                        blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
+                        attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
+                    if (ailments.Ignite.Max > 0)
+                        IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
+                            default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
+                    if (physical > 0 && !enemy.Ailments.Shattered)
                         foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
                             critical, now, reflect: false, playerOwned: false) ?? [])
                             session.World(enemyId, packet);
@@ -253,7 +251,7 @@ public static partial class Game
                         flags: flags, kind: kind, code: code, angle: angle, u3c: speed, u3e: distance));
                     var stun = OwnerStun(player, effect, enemy, damage, mitigated, melee: true, spell: false,
                         critical, playerStats, own, lifeBefore,
-                        weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), weapon.ItemClass) with { Owner = null };
+                        weapon.LocalSources?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), weapon.ItemClass).NotThePlayers();
                     CommitDamage(enemyId, enemy, accepted, damage, dot: false, now, stun);
                 }
             }

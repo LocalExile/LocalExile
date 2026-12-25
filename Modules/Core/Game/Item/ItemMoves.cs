@@ -28,36 +28,89 @@ public static class ItemMoves
         IReadOnlyList<InventoryItem> InventoryChanged, IReadOnlyList<InventoryItem> InventoryAdded, uint TabItemId = 0, InventoryItem? LeftInTab = null)
     {
         public IReadOnlyList<uint> InventoryGone { get; init; } = [];
+        /// <summary>The complete stacking result for <see cref="Row"/> on stack withdrawals; null for item moves.</summary>
+        public PlayerInventories.Stacking? InventoryStacking { get; init; }
+        /// <summary>Further inventory rows changed by the same stacking withdrawal, each with its own result.</summary>
+        public IReadOnlyList<InventoryRowChange> ExtraInventory { get; init; } = [];
     }
 
+    /// <summary>A changed destination inventory row with the unchanged <see cref="PlayerInventories.Stacking"/> result
+    /// that describes it, so callers use <see cref="PlayerInventories.Stacking.RemovedIds"/> and
+    /// <see cref="PlayerInventories.Stacking.AddedItems"/> directly.</summary>
+    public sealed record InventoryRowChange(byte Row, PlayerInventories.Stacking Stacking);
+
+    /// <summary>The original six-parameter signature, kept for compiled mods; it forwards expandedAllowed=false.</summary>
+    public static Transfer? StashToInventory(AccountStash stash, PlayerInventories items, int tab, uint itemId,
+        Func<Item, PlayerInventories.Shape?> shapeOf, bool all = false) =>
+        StashToInventory(stash, items, tab, itemId, shapeOf, all, expandedAllowed: false);
+
     /// <summary>
-    /// An item out of a stash tab into the main inventory (Ctrl + click, C→S 0xe3): a stack onto the inventory's stacks of
-    /// its type first, then into free cells, at most one normal inventory stack per click (all: Ctrl + right click,
-    /// as much of the clicked stack as fits). What doesn't move stays in the tab; any other item into the first free
-    /// cell, keeping its id. Null (nothing changes) when it is not there, its type is unknown or nothing fits.
+    /// An item out of a stash tab into the main inventory, then the granted expanded backpack (Ctrl + click, C→S 0xe3 /
+    /// 0xf5 / 0xf9): a stack fills the main inventory completely first (its stacks of the type, then its free cells) and
+    /// sends only the remainder to the expanded backpack in the same transaction, at most one normal inventory stack per
+    /// click (all: Ctrl + right click, as much of the clicked stack as fits). What doesn't move stays in the tab; any
+    /// other item goes into the first free main-inventory cell, then the expanded backpack, keeping its id. Null (nothing
+    /// changes) when it is not there, its type is unknown or both inventories are full. Both booleans are required so
+    /// callers must state the cap and the grant explicitly.
     /// </summary>
     public static Transfer? StashToInventory(AccountStash stash, PlayerInventories items, int tab, uint itemId,
-        Func<Item, PlayerInventories.Shape?> shapeOf, bool all = false) => Saves.Atomically(() =>
+        Func<Item, PlayerInventories.Shape?> shapeOf, bool all, bool expandedAllowed)
     {
-        if (tab < 0 || tab >= stash.Count || stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } inTab
-            || shapeOf(inTab.Item) is not { } shape) return null;
-        if (shape.MaxStack > 1 || inTab.Item.StackSize > 1)
+        if (tab < 0 || tab >= stash.Count || stash.TabType(tab) is not byte prefetchType) return null;
+        var prefetched = stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId);
+        if (prefetched is null || shapeOf(prefetched.Item) is not { } prefetchShape) return null;
+        bool prefetchStack = prefetchShape.MaxStack > 1 || prefetched.Item.StackSize > 1;
+        (int Limit, int FullLimit)? limits = prefetchStack ? PlayerInventories.ResolveStackLimits(prefetched.Item, shapeOf) : null;
+        return Saves.Atomically(() =>
         {
-            ushort requested = all ? inTab.Item.StackSize : Math.Min(inTab.Item.StackSize, shape.MaxStack);
-            var stacked = items.AddStacked(Main, inTab.Item with { StackSize = requested }, shapeOf);
-            int moved = requested - stacked.Left;
-            if (moved == 0) return null;
-            var leftInTab = moved == inTab.Item.StackSize ? null : stash.Shrink(tab, itemId, moved);
-            if (leftInTab is null) stash.Take(tab, itemId);
+            if (tab < 0 || tab >= stash.Count || stash.TabType(tab) != prefetchType
+                || stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } inTab
+                || shapeOf(inTab.Item) is not { } shape) return null;
+            if (shape.MaxStack > 1 || inTab.Item.StackSize > 1)
+            {
+                if (limits is not { } resolved || inTab.Item.TypeHash != prefetched.Item.TypeHash
+                    || inTab.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack")) return null;
+                ushort requested = all ? inTab.Item.StackSize : (ushort)Math.Min(inTab.Item.StackSize, resolved.Limit);
+                var main = items.AddStacked(Main, inTab.Item with { StackSize = requested }, shapeOf, resolved);
+                int left = main.Left;
+                PlayerInventories.Stacking? expanded = null;
+                if (left > 0 && expandedAllowed)
+                {
+                    expanded = items.AddStacked(PlayerInventories.ExpandedInventory,
+                        inTab.Item with { StackSize = (ushort)left }, shapeOf, resolved);
+                    left = expanded.Left;
+                }
+                int moved = requested - left;
+                if (moved == 0) return null;
+                var parts = new List<(byte Row, PlayerInventories.Stacking Stacking)>(2);
+                if (main.Any) parts.Add((Main, main));
+                if (expanded?.Any == true) parts.Add((PlayerInventories.ExpandedInventory, expanded));
+                if (parts.Count == 0)
+                    throw new InvalidOperationException($"stack withdrawal moved {moved} of item {itemId} without an inventory change");
+                var leftInTab = moved == inTab.Item.StackSize ? null : stash.Shrink(tab, itemId, moved);
+                if (leftInTab is null) stash.Take(tab, itemId);
+                stash.SetLastTab(tab);
+                var first = parts[0];
+                return new Transfer(first.Row, 0, null, tab, [], [], first.Stacking.Changed, first.Stacking.Added, itemId, leftInTab)
+                {
+                    InventoryGone = first.Stacking.Gone,
+                    InventoryStacking = first.Stacking,
+                    ExtraInventory = [.. parts.Skip(1).Select(p => new InventoryRowChange(p.Row, p.Stacking))],
+                };
+            }
+            byte to = Main;
+            var cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            if (cell is null && expandedAllowed)
+            {
+                to = PlayerInventories.ExpandedInventory;
+                cell = items.FreeCell(to, shape.Width, shape.Height, shapeOf);
+            }
+            if (cell is not { } at || stash.Take(tab, itemId) is not { } taken) return null;
             stash.SetLastTab(tab);
-            return new Transfer(Main, 0, null, tab, [], [], stacked.Changed, stacked.Added, itemId, leftInTab)
-            { InventoryGone = stacked.Gone };
-        }
-        if (items.FreeCell(Main, shape.Width, shape.Height, shapeOf) is not { } cell || stash.Take(tab, itemId) is not { } taken) return null;
-        stash.SetLastTab(tab);
-        var placed = items.Put(Main, taken with { X = cell.X, Y = cell.Y });
-        return new Transfer(Main, 0, null, tab, [], [], [], [placed], itemId);
-    });
+            var placed = items.Put(to, taken with { X = at.X, Y = at.Y });
+            return new Transfer(to, 0, null, tab, [], [], [], [placed], itemId);
+        });
+    }
 
     /// <summary>
     /// One oil from a blight tab stack into the first free input cell beside the anoint cell (Ctrl + click, C→S 0xf5, while
@@ -92,6 +145,16 @@ public static class ItemMoves
         uint itemId, Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool allowCraftingSlot)
     {
         string reason = "";
+        var prefetched = items.RowOf(itemId) is byte pfRow ? items.Items(pfRow).FirstOrDefault(i => i.Id == itemId) : null;
+        int prefetchTab = -1;
+        AccountStash.StackLimits? prefetchLimits = null;
+        if (prefetched is not null && tab >= 0 && tab < stash.Count && shapeOf(prefetched.Item) is { } pfShape)
+        {
+            prefetchTab = stash.UniqueDestination(tab, prefetched.Item);
+            if (prefetchTab >= 0) prefetchTab = stash.MapDestination(prefetchTab, prefetched.Item, shapeOf);
+            if (prefetchTab >= 0 && (pfShape.MaxStack > 1 || prefetched.Item.Components.Contains("Stack")))
+                prefetchLimits = stash.ResolveStackLimits(prefetchTab, prefetched.Item, shapeOf);
+        }
         var result = Saves.Atomically(() =>
         {
             if (tab < 0 || tab >= stash.Count) { reason = "no such tab"; return null; }
@@ -125,7 +188,11 @@ public static class ItemMoves
             }
             if (shape.MaxStack > 1 || item.Item.Components.Contains("Stack"))
             {
-                if (stash.AddStacked(tab, item.Item, shapeOf, out reason) is not { } stacked) return null;
+                if (prefetched is null || prefetchLimits is not { } resolved || tab != prefetchTab
+                    || resolved.TabType != stash.TabType(tab) || item.Item.TypeHash != prefetched.Item.TypeHash
+                    || item.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack"))
+                { reason = "the item or stash changed"; return null; }
+                if (stash.AddStacked(tab, item.Item, shapeOf, out reason, resolved) is not { } stacked) return null;
                 if (stacked.Left == item.Item.StackSize) { reason = "the tab is full"; return null; }
                 var left = stacked.Left == 0 ? null : items.SetStackSize(from, itemId, stacked.Left);
                 if (stacked.Left == 0) items.Remove(from, itemId);
@@ -154,6 +221,11 @@ public static class ItemMoves
         string? normalized = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         if (normalized is { Length: > 250 }) normalized = normalized[..250];
         string reason = "";
+        var prefetched = items.RowOf(itemId) == sourceRow ? items.Items(sourceRow).FirstOrDefault(i => i.Id == itemId) : null;
+        AccountStash.StackLimits? prefetchLimits = null;
+        if (prefetched is not null && tab >= 0 && tab < stash.Count && shapeOf(prefetched.Item) is { } pfShape
+            && (pfShape.MaxStack > 1 || prefetched.Item.Components.Contains("Stack")))
+            prefetchLimits = stash.ResolveStackLimits(tab, prefetched.Item, shapeOf);
         var result = Saves.Atomically(() =>
         {
             if (!stash.IsShownTab(tab) || stash.TabType(tab) != StashRules.Trade)
@@ -167,7 +239,11 @@ public static class ItemMoves
             var listed = item.Item with { Note = normalized };
             if (shape.MaxStack > 1 || listed.Components.Contains("Stack"))
             {
-                if (stash.AddStacked(tab, listed, shapeOf, out reason) is not { } stacked) return null;
+                if (prefetched is null || prefetchLimits is not { } resolved
+                    || resolved.TabType != stash.TabType(tab) || listed.TypeHash != prefetched.Item.TypeHash
+                    || listed.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack"))
+                { reason = "the item or stash changed"; return null; }
+                if (stash.AddStacked(tab, listed, shapeOf, out reason, resolved) is not { } stacked) return null;
                 if (stacked.Left == listed.StackSize) { reason = "the tab is full"; return null; }
                 var left = stacked.Left == 0 ? null : items.SetStackSize(sourceRow, itemId, stacked.Left);
                 if (stacked.Left == 0) items.Remove(sourceRow, itemId);
@@ -194,6 +270,17 @@ public static class ItemMoves
         Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
     {
         string reason = "";
+        var prefetchedHeld = items.Items(Cursor).FirstOrDefault();
+        int prefetchDestination = -1;
+        AccountStash.StackLimits? prefetchLimits = null;
+        if (prefetchedHeld is not null && (itemId == 0 || prefetchedHeld.Id == itemId)
+            && tab >= 0 && tab < stash.Count && shapeOf(prefetchedHeld.Item) is { } pfShape)
+        {
+            prefetchDestination = stash.UniqueDestination(tab, prefetchedHeld.Item);
+            if (prefetchDestination >= 0) prefetchDestination = stash.MapDestination(prefetchDestination, prefetchedHeld.Item, shapeOf);
+            if (prefetchDestination >= 0 && (pfShape.MaxStack > 1 || prefetchedHeld.Item.Components.Contains("Stack")))
+                prefetchLimits = stash.ResolveStackLimits(prefetchDestination, prefetchedHeld.Item, shapeOf);
+        }
         var result = Saves.Atomically(() =>
         {
             if (tab < 0 || tab >= stash.Count) { reason = "no such tab"; return null; }
@@ -206,7 +293,12 @@ public static class ItemMoves
             if (!stash.Holds(destination, held.Item)) { reason = $"the {stash.TypeOf(destination)} tab doesn't hold that item"; return null; }
             if (shape.MaxStack > 1 || held.Item.Components.Contains("Stack"))
             {
-                if (stash.AddStacked(destination, held.Item, shapeOf, out reason) is not { } stacked) return null;
+                if (prefetchedHeld is null || prefetchLimits is not { } resolved || destination != prefetchDestination
+                    || resolved.TabType != stash.TabType(destination) || held.Id != prefetchedHeld.Id
+                    || held.Item.TypeHash != prefetchedHeld.Item.TypeHash
+                    || held.Item.Components.Contains("Stack") != prefetchedHeld.Item.Components.Contains("Stack"))
+                { reason = "the item or stash changed"; return null; }
+                if (stash.AddStacked(destination, held.Item, shapeOf, out reason, resolved) is not { } stacked) return null;
                 if (stacked.Left == held.Item.StackSize) { reason = "the tab is full"; return null; }
                 var left = stacked.Left == 0 ? null : items.SetStackSize(Cursor, held.Id, stacked.Left);
                 if (stacked.Left == 0) items.Remove(Cursor, held.Id);
@@ -335,17 +427,20 @@ public static class ItemMoves
 
     public static VendorPurchase? PurchaseVendor(PlayerInventories items, AccountStash? stash, AccountStash gold,
         Item offer, ItemCatalog catalog, Func<Item, PlayerInventories.Shape?> shapeOf, Func<bool> consume,
-        byte? destination = null, byte x = 0, byte y = 0, bool expandedAllowed = false, bool ring3Allowed = false, bool resourcePayment = false) => Saves.Atomically<VendorPurchase?>(() =>
+        byte? destination = null, byte x = 0, byte y = 0, bool expandedAllowed = false, bool ring3Allowed = false, bool resourcePayment = false)
     {
+        var bought = offer with { Price = [] };
+        var buyLimits = PlayerInventories.ResolveStackLimits(bought, shapeOf);
+        return Saves.Atomically<VendorPurchase?>(() =>
+        {
         if (resourcePayment != (offer.Price.Count == 0) || offer.Price.Any(p => p.Amount == 0)) return null;
         byte row = destination ?? Main;
         bool equipment = row is >= 1 and <= 11 or 14 or 15 || (row == PlayerInventories.Ring3 && ring3Allowed);
         bool expanded = row == PlayerInventories.ExpandedInventory;
         if (row != Main && row != Cursor && !equipment && !(expanded && expandedAllowed)) return null;
-        var bought = offer with { Price = [] };
         if (destination is null)
         {
-            if (!items.Fits(Main, bought, shapeOf)) return null;
+            if (!items.Fits(Main, bought, shapeOf, buyLimits)) return null;
         }
         else if (row == Cursor)
         {
@@ -353,7 +448,7 @@ public static class ItemMoves
         }
         else
         {
-            if (items.PreviewPurchase(row, x, y, bought, shapeOf, expandedAllowed, allowDisplace: equipment) is null) return null;
+            if (items.PreviewPurchase(row, x, y, bought, shapeOf, buyLimits, expandedAllowed, allowDisplace: equipment) is null) return null;
         }
         var costs = offer.Price.GroupBy(p => p.TypeHash).Select(g => (Currency:g.Key, Amount:g.Sum(p => (long)p.Amount))).ToArray();
         foreach (var (currency, amount) in costs)
@@ -373,15 +468,16 @@ public static class ItemMoves
                 ?? throw new InvalidOperationException("Vendor payment changed during purchase"));
         if (destination is null)
         {
-            var into = items.AddStacked(Main,bought,shapeOf);
+            var into = items.AddStacked(Main,bought,shapeOf, buyLimits);
             if (into.Left != 0) throw new InvalidOperationException("Vendor item no longer fits after payment");
             return new(payments,[.. into.Changed, .. into.Added]);
         }
         if (row == Cursor) return new(payments, [items.Add(Cursor, 0, 0, bought)]);
-        var placed = items.PlaceIncoming(row, x, y, bought, shapeOf, out var why, expandedAllowed, allowDisplace: equipment)
+        var placed = items.PlaceIncoming(row, x, y, bought, shapeOf, out var why, buyLimits, expandedAllowed, allowDisplace: equipment)
             ?? throw new InvalidOperationException($"Vendor placement changed during purchase: {why}");
         return new(payments, [placed.Placed], equipment ? placed : null, placed);
-    });
+        });
+    }
 
     /// <summary>Buys a vendor item and sockets it directly into <paramref name="targetItemId"/>'s <paramref name="socket"/>
     /// (<c>C→S 0x0089</c>) in one transaction, moving any displaced gem onto the empty cursor.</summary>
@@ -665,21 +761,31 @@ public static class ItemMoves
 
     /// <summary>As much of a stackable item as fits into the main inventory, and the record of how much, together.</summary>
     public static (int Placed, IReadOnlyList<PlayerInventories.Stacking> Stacks) ReceiveCurrency(PlayerInventories items, Item item, int amount,
-        Func<Item, PlayerInventories.Shape?> shapeOf, Func<int, bool> commit) => Saves.Atomically(() =>
+        Func<Item, PlayerInventories.Shape?> shapeOf, Func<int, bool> commit) =>
+        ReceiveCurrency(items, item, amount, shapeOf, commit, PlayerInventories.ResolveStackLimits(item, shapeOf));
+
+    /// <summary>As <see cref="ReceiveCurrency(PlayerInventories, Item, int, Func{Item, PlayerInventories.Shape?}, Func{int, bool})"/>
+    /// with stack limits resolved once by the caller before any transaction (for example a claim limited to one stack).</summary>
+    public static (int Placed, IReadOnlyList<PlayerInventories.Stacking> Stacks) ReceiveCurrency(PlayerInventories items, Item item, int amount,
+        Func<Item, PlayerInventories.Shape?> shapeOf, Func<int, bool> commit, (int Limit, int FullLimit)? limits)
     {
-        var stacks = new List<PlayerInventories.Stacking>();
-        int placed = 0;
-        while (placed < amount)
+        var resolved = limits ?? PlayerInventories.ResolveStackLimits(item, shapeOf);
+        return Saves.Atomically(() =>
         {
-            int chunk = Math.Min(amount - placed, ushort.MaxValue);
-            var into = items.AddStacked(Main, item with { StackSize = (ushort)chunk }, shapeOf);
-            if (into.Any) stacks.Add(into);
-            placed += chunk - into.Left;
-            if (into.Left > 0) break;
-        }
-        if (placed > 0 && !commit(placed)) throw new InvalidOperationException("What was received could not be recorded");
-        return (placed, (IReadOnlyList<PlayerInventories.Stacking>)stacks);
-    });
+            var stacks = new List<PlayerInventories.Stacking>();
+            int placed = 0;
+            while (placed < amount)
+            {
+                int chunk = Math.Min(amount - placed, ushort.MaxValue);
+                var into = items.AddStacked(Main, item with { StackSize = (ushort)chunk }, shapeOf, resolved);
+                if (into.Any) stacks.Add(into);
+                placed += chunk - into.Left;
+                if (into.Left > 0) break;
+            }
+            if (placed > 0 && !commit(placed)) throw new InvalidOperationException("What was received could not be recorded");
+            return (placed, (IReadOnlyList<PlayerInventories.Stacking>)stacks);
+        });
+    }
 
     /// <summary>
     /// Ctrl + click on a shop item (C→S 0x8a): the price (or nothing, when free) paid (<see cref="Pay"/>: the inventory, then
@@ -690,13 +796,14 @@ public static class ItemMoves
         (uint Currency, int Amount)? price, Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
     {
         // Checked before anything is paid: the room as the inventory is now (paying first could free a cell, never take one).
-        if (!items.Fits(Main, item, shapeOf)) { why = "no room in the inventory"; return null; }
+        var itemLimits = PlayerInventories.ResolveStackLimits(item, shapeOf);
+        if (!items.Fits(Main, item, shapeOf, itemLimits)) { why = "no room in the inventory"; return null; }
         string reason = "";
         var result = Saves.Atomically<(Price?, PlayerInventories.Stacking)?>(() =>
         {
             Price? paid = null;
             if (price is var (currency, amount) && (paid = Pay(items, stash, currency, amount)) is null) { reason = "not enough to pay"; return null; }
-            var into = items.AddStacked(Main, item, shapeOf);
+            var into = items.AddStacked(Main, item, shapeOf, itemLimits);
             if (into.Left > 0) throw new InvalidOperationException("a bought item that fit before the payment didn't after it");
             return (paid, into);
         });
@@ -717,10 +824,43 @@ public static class ItemMoves
     /// one of it), else with <paramref name="one"/> one of the held stack into an empty cell, else the whole item, swapping
     /// the one item it was dropped on onto the cursor. Null with the reason (nothing changes).
     /// </summary>
+    public sealed record HeldToStashPrefetch(InventoryItem Held, PlayerInventories.Shape? Shape, int Destination,
+        AccountStash.StackLimits? Limits);
+
+    /// <summary>Resolves the held cursor item's destination and stack-limit subscribers outside any transaction; pass the
+    /// result to <see cref="HeldToStash(AccountStash, PlayerInventories, int, int, int, bool, Func{Item, PlayerInventories.Shape?}, out string, HeldToStashPrefetch?)"/>
+    /// when the caller's own transaction is already open.</summary>
+    public static HeldToStashPrefetch? PrefetchHeldToStash(AccountStash stash, PlayerInventories items, int tab,
+        Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        var held = items.Items(Cursor).FirstOrDefault();
+        if (held is null) return null;
+        var shape = shapeOf(held.Item);
+        int destination = -1;
+        AccountStash.StackLimits? limits = null;
+        if (shape is not null && tab >= 0 && tab < stash.Count)
+        {
+            destination = stash.UniqueDestination(tab, held.Item);
+            if (destination >= 0) destination = stash.MapDestination(destination, held.Item, shapeOf);
+            if (destination >= 0) limits = stash.ResolveStackLimits(destination, held.Item, shapeOf);
+        }
+        return new(held, shape, destination, limits);
+    }
+
     public static StashPlacement? HeldToStash(AccountStash stash, PlayerInventories items, int tab, int x, int y, bool one,
-        Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
+        Func<Item, PlayerInventories.Shape?> shapeOf, out string why) =>
+        HeldToStash(stash, items, tab, x, y, one, shapeOf, out why, PrefetchHeldToStash(stash, items, tab, shapeOf));
+
+    /// <summary>As <see cref="HeldToStash(AccountStash, PlayerInventories, int, int, int, bool, Func{Item, PlayerInventories.Shape?}, out string)"/>
+    /// with the cursor item's destination and stack limits prefetched before any transaction.</summary>
+    public static StashPlacement? HeldToStash(AccountStash stash, PlayerInventories items, int tab, int x, int y, bool one,
+        Func<Item, PlayerInventories.Shape?> shapeOf, out string why, HeldToStashPrefetch? prefetch)
     {
         string reason = "";
+        var prefHeld = prefetch?.Held;
+        var prefShape = prefetch?.Shape;
+        int prefDestination = prefetch?.Destination ?? -1;
+        AccountStash.StackLimits? prefLimits = prefetch?.Limits;
         var result = Saves.Atomically(() =>
         {
             if (items.Items(Cursor) is not [var held, ..]) { reason = "nothing held"; return null; }
@@ -738,7 +878,13 @@ public static class ItemMoves
             }
             tab = destination;
             one &= held.Item.StackSize > 1;
-            if (stash.Merge(tab, x, y, held, shapeOf, one ? 1 : int.MaxValue) is var (stack, moved))
+            if (prefHeld is null || held.Id != prefHeld.Id || held.Item.TypeHash != prefHeld.Item.TypeHash
+                || held.Item.Components.Contains("Stack") != prefHeld.Item.Components.Contains("Stack"))
+            { reason = "the item or stash changed"; return null; }
+            if (prefShape is not null && (prefLimits is not { } resolved || tab != prefDestination
+                || resolved.TabType != stash.TabType(tab)))
+            { reason = "the item or stash changed"; return null; }
+            if (prefShape is not null && stash.Merge(tab, x, y, held, shapeOf, one ? 1 : int.MaxValue, prefLimits!.Value) is var (stack, moved))
                 return new StashPlacement(stack, held, items.SetStackSize(Cursor, held.Id, held.Item.StackSize - moved), null, Merged: true, One: one, Tab: tab);
             if (one)
             {
@@ -763,13 +909,21 @@ public static class ItemMoves
     /// character item, at most the item's max stack (a currency slot holds more). Returns the tab's stack as it is now and
     /// the held part, or null (nothing changes).</summary>
     public static (InventoryItem? Left, InventoryItem Part)? SplitFromStash(AccountStash stash, PlayerInventories items, int tab, uint itemId, int amount,
-        Func<Item, PlayerInventories.Shape?> shapeOf) =>
-        Saves.Atomically<(InventoryItem?, InventoryItem)?>(() =>
+        Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        if (tab < 0 || tab >= stash.Count || stash.TabType(tab) is not byte prefetchType) return null;
+        var prefetched = stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId);
+        if (prefetched is null || shapeOf(prefetched.Item) is not { } prefetchShape) return null;
+        int prefetchLimit = stash.StackLimit(tab, prefetched.Item, prefetchShape);
+        return Saves.Atomically<(InventoryItem?, InventoryItem)?>(() =>
         {
             if (items.Items(Cursor).Count > 0 || tab < 0 || tab >= stash.Count || amount < 1
+                || stash.TabType(tab) != prefetchType
                 || stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == itemId) is not { } source
+                || source.Item.TypeHash != prefetched.Item.TypeHash
+                || source.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack")
                 || shapeOf(source.Item) is not { } shape) return null;
-            amount = Math.Min(amount, Math.Max((int)shape.MaxStack, 1));
+            amount = Math.Min(amount, prefetchLimit);
             // The whole stack: a plain click on a special tab's item sends it this way (a currency slot, live 2026-10-20). It
             // goes onto the cursor as it is, keeping its id; a bigger slot gives a full stack and keeps the rest.
             if (amount >= source.Item.StackSize)
@@ -778,6 +932,7 @@ public static class ItemMoves
             var part = items.Put(Cursor, PlayerInventories.Completed(new InventoryItem(items.NewItemId(), 0, 0, source.Item with { StackSize = (ushort)amount }), shape));
             return (left, part);
         });
+    }
 
     /// <summary>Where an item is for <see cref="Use"/>: a stash tab (<paramref name="Tab"/>) or a character
     /// inventory row (<paramref name="Row"/>), and its id.</summary>

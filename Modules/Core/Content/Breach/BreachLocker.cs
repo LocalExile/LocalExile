@@ -310,13 +310,18 @@ public static class BreachLocker
     }
 
     /// <summary>Atomically removes a Wombgift from the shared locker (used by Genesis Tree harvesting).</summary>
-    public static InventoryItem? TryConsumeSharedWombgift(Player player, uint itemId)
+    public static InventoryItem? TryConsumeSharedWombgift(Player player, uint itemId) =>
+        TryConsumeSharedWombgift(player, itemId, static _ => true);
+
+    /// <summary>Atomically removes a Wombgift from the shared locker only when the current decoded item still
+    /// matches <paramref name="match"/>; returns null without mutating otherwise.</summary>
+    public static InventoryItem? TryConsumeSharedWombgift(Player player, uint itemId, Func<InventoryItem, bool> match)
     {
         EnsureMigrated(player);
         return Shared.Mutate<InventoryItem?>(PersonalStashOf(player), ItemsFor(player), (shared, _) =>
         {
             int idx = shared.FindIndex(i => i.Id == itemId);
-            if (idx < 0) return (false, null);
+            if (idx < 0 || !match(shared[idx])) return (false, null);
             var taken = shared[idx];
             shared.RemoveAt(idx);
             return (true, taken);

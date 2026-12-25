@@ -669,12 +669,14 @@ public static partial class Game
                         sourceMultiplier + ImpaleCriticalBonus(m, playerStats, skillStats, now, player), critical ? critImpale : impale, splashScale);
                     damage = impaleResult.Damage;
                     ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
-                    var stun = OwnerStun(player, gem.Effect, m, damage, mitigated, melee: true, spell: false, critical, playerStats,
+                    var stun = OwnerStun(player, gem.Effect, m, StunDamage(player, m, damage), mitigated, melee: true, spell: false, critical, playerStats,
                         skillStats, localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct) ?? 0,
-                        weaponClass: weapon.ItemClass);
+                        weaponClass: weapon.ItemClass)
+                        .NotThePlayers();
                     var cull = Cull.Of(playerStats, skillStats, critical, spell: false).WithWeapon(local);
                     if (!splashMore.ContainsKey(id) && skillStats.GetValueOrDefault(Stat.GlacialHammerShatterFrozenEnemiesAt33PctLife) != 0)
                         cull = cull with { ShatterFrozen = true };
+                    cull = StunCullsLocked(ref stun, cull, m, playerStats, skillStats, now, AreaRng(player));
                     if (ApplyMonsterHitCoreLocked(player, m, damage, rampageSource: null, playerStats: null, allyAt: origin,
                         cull: cull, cullPlayer: playerStats,
                         chaosDamage: chaosDamage, critical: critical, breakdown: mitigated, impaleBonus: damage - directDamage) is not { } applied) continue;
@@ -705,11 +707,11 @@ public static partial class Game
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite
                             : ScaleSnipeIgnite(SupportedIgnite(player, skillId, false, playerStats, null, 0, hitInputs), factor);
                         knockback = TakeNativeKnockbackLocked(m);
-                        if (applied.Life > 0 && hitIgnite.CanIgnite(rolled)
+                        if (hitIgnite.CanIgnite(rolled)
                             && IgniteOnHitLocked(player, id, m, damageMore == 1 ? hitIgnite : RepeatAilment(hitIgnite, damageMore),
                                 critical, now, default, out _, playerIgnite: false, ailmentOwned: false) is { } ign)
                             dotPackets.AddRange(ign);
-                        if (applied.Life > 0 && rolled[DamageType.Physical].Max > 0
+                        if (!m.Ailments.Shattered && rolled[DamageType.Physical].Max > 0
                             && BleedOnHitLocked(player, id, m, damageMore == 1 ? bleed : RepeatAilment(bleed, damageMore),
                                 critical, now, reflect: false, playerOwned: false, playerStats: playerStats,
                                 attackHit: true, impaleToken: impaleToken) is { } bld)

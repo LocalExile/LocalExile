@@ -26,7 +26,7 @@ public static partial class Game
         // The next path queries beyond each step by the player's collision search radius
         // (see Step). A monster centred just outside the landing region can close its exit.
         int radius = landing ? ResyncRadius + player.Walk.Size + 4 : ResyncRadius;
-        var candidates = landing ? player.Area.MonstersNear(playerAt, radius) : player.Area.Monsters;
+        var candidates = landing ? player.Area.MonstersNear(playerAt, radius, includeNonTargetable: true) : player.Area.Monsters;
         foreach (var (id, m) in candidates)
         {
             if (m.Dead || m.Life <= 0 || m.Asleep) continue;
@@ -287,7 +287,7 @@ public static partial class Game
     }
 
     static bool QuickstepEnemy(SpawnedMonster enemy) =>
-        enemy is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false };
+        enemy is { Hostile: true, Dead: false, Life: > 0, OwnerId: null, WorldHidden: false, NonTargetable: false };
 
     // Resolve Dash through the current terrain-aware landing before payment and commit it in the same
     // admission transaction: a blocked endpoint or a stale action cannot displace the player without a paid use.
@@ -312,8 +312,8 @@ public static partial class Game
         if (landing == from || landing.X < 0 || landing.Y < 0 || landing.X >= player.Layout.GridW
             || landing.Y >= player.Layout.GridH || !walkable(landing.X, landing.Y) || player.Barrier.Contains(landing))
             return false;
-        return !player.Blockers.Any(b => Math.Max(Math.Abs((long)landing.X - b.X), Math.Abs((long)landing.Y - b.Y))
-            - b.Size < 2);
+        return !ClientPathfinder.ObjectBlocks(player.Blockers, landing.X, landing.Y,
+            LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
     }
 
     internal static double FlameDashPointToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)
@@ -447,7 +447,7 @@ public static partial class Game
                 }
                 if (walk.ReachedGoal || player.ChannelSkill != 0 || now < player.NextAttackAt) return null;
                 var at = walk.Position(now);
-                foreach (var (_, m) in player.Area.MonstersNear(at, ResyncRadius))
+                foreach (var (_, m) in player.Area.MonstersNear(at, ResyncRadius, includeNonTargetable: true))
                     if (m.Hostile && !m.Asleep && LivingCollision.Blocks(m) && !LivingCollision.PlayerPassesThrough(m)
                         && Dist(m.Walk.Position(now), at) <= ResyncRadius)
                         return InstanceProtocol.Teleport(player.Id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ);

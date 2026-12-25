@@ -9,6 +9,9 @@ public static partial class Game
     const uint MadnessExplosionChance =
         Stat.ExplodeEnemiesFor25PctLifeAsChaosOnKillWhileAffectedByGloriousMadnessChancePct;
 
+    sealed record CapturedMadnessWeapons(WeaponProfile Weapons);
+    static readonly RuleTable<MadnessExplosion, CapturedMadnessWeapons> MadnessExplosionWeapons = new();
+
     static void CaptureMadnessExplosionLocked(Player player, SpawnedMonster corpse)
     {
         if (!corpse.Hostile || player.PlayerLife == 0 || !CurrentGameRules || !MadnessAt(player).Active) return;
@@ -16,14 +19,17 @@ public static partial class Game
         var playerStats = new Dictionary<uint, int>(CharacterPlayerStats(player));
         int Get(uint key) => playerStats.GetValueOrDefault(key);
         if (!RandomRolls.Chance(Get(MadnessExplosionChance), 100, player.Madness.Random)) return;
+        var weapons = WeaponProfileFor(player, activeSet: true);
         var raw = DamagePacket.Of(DamageType.Chaos, corpse.MaxLife * .25, corpse.MaxLife * .25);
         foreach (var type in DamageTypes.ConversionOrder)
         {
             string slug = type.ToString().ToLowerInvariant();
             raw = raw.Add(type, new(Get(Stat.Of($"global_minimum_added_{slug}_damage")), Get(Stat.Of($"global_maximum_added_{slug}_damage"))));
         }
-        corpse.MadnessExplosion = new(CombatLifetime!, player, playerStats, raw,
+        var receipt = new MadnessExplosion(CombatLifetime!, player, playerStats, raw,
             SkillArea.Radius(MadnessExplosionBaseRadius, Get, spell: false), corpse.Walk.Position(ProjectileWorldTime(player)));
+        MadnessExplosionWeapons.AddOrUpdate(receipt, new(weapons));
+        corpse.MadnessExplosion = receipt;
     }
 
     public static void QueueMadnessExplosionLocked(Player player, uint id, SpawnedMonster corpse)
@@ -77,13 +83,18 @@ public static partial class Game
             var penetration = Penetration.Of(playerStats, Stats, attack: false);
             var resistanceMods = HitResistMods(playerStats);
             var hitRolls = HitRollsFor(playerStats) with { AreaHit = true };
+            var weapons = MadnessExplosionWeapons.TryGetValue(receipt, out var capturedWeapons)
+                ? capturedWeapons.Weapons : WeaponProfileFor(player, activeSet: true);
+            MadnessExplosionWeapons.Remove(receipt);
+            int critChance = SecondaryCriticalChance(0, weapons, Get);
+            int baseCritMultiplier = CriticalHitMultiplier(150L + GlobalCriticalMultiplierBonus(weapons, Get), playerStats);
             bool previousSecondary = player.Reservations.Secondary;
             player.Reservations.Secondary = true;
             try
             {
                 foreach (var (id, target) in player.Area.Monsters.ToArray())
                 {
-                    if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
+                    if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep
                         || MonsterAsleep(player, id) || Dist(at, target.Walk.Position(now)) > receipt.Radius) continue;
                     int webs = target.SpiderWebs.Count(now);
                     bool ignited = target.Ignites.IgnitedAt(now), bleeding = target.Bleeds.IgnitedAt(now);
@@ -96,8 +107,6 @@ public static partial class Game
                             (contactDamage ? ContactDamage(player, target, now, playerStats) : default)
                             with { AddedPhysical = added })
                         : isBlinded ? blinded : normal;
-                    int critChance = Get(Stat.GlobalCannotCrit) != 0 ? 0
-                        : CriticalChanceFinal.Project(Get(AddedBaseCriticalStrike.Generic), Get(Stat.CriticalStrikeChancePlusPct), Get, _ => 0);
                     bool critical = CanCritTarget(target, playerStats, now)
                         && RollCriticalStrikeCore(player, critChance, out _, own: null, attack: false, spell: false,
                             skillRoll: null, playerStats, forced: false, random: player.Madness.Random);
@@ -116,12 +125,12 @@ public static partial class Game
                         return range.Scale(Math.Max(0, 1 - HitResistances.FinalValue(resistanceType, value, strike, defenses, invert) / 100));
                     });
                     int witheredElemental = WitheredElementalHitTaken(target, player.Id, now, playerStats);
-                    int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: witheredElemental);
-                    if (critical) damage = DamageModel.CriticalDamage(damage,
-                        CriticalMultiplierOn(target, CriticalHitMultiplier(150L + Get(Stat.BaseCriticalStrikeMultiplierPlus),
-                            playerStats), now, playerStats, null, player));
+                    int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: witheredElemental,
+                        secondary: true);
+                    int criticalMultiplier = critical ? CriticalMultiplierOn(target, baseCritMultiplier, now, playerStats, null, player) : 100;
+                    if (critical) damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
                     int chaosDamage = MonsterHitChaosDamage(target, mitigated, false, now, damage,
-                        new HitTakenRules(0, witheredElemental, false));
+                        new HitTakenRules(0, witheredElemental, false, Secondary: true));
                     if (ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, playerStats: playerStats,
                         cull: new Cull(0, 0, CannotKill: playerStats.GetValueOrDefault(Stat.HitsCannotKillEnemies) != 0)
                         { OnlyKillsFrozen = playerStats.GetValueOrDefault(Stat.HitsCanOnlyKillFrozenEnemies) > 0 }) is not { } hit) continue;
@@ -130,8 +139,9 @@ public static partial class Game
                         CommitBossStage(player, id, target, now);
                         hit = hit with { StageStarts = false };
                     }
-                    AilmentsOnHitLocked(player, id, target, mitigated, false, critical, 100, playerStats, null, now,
-                        player.Madness.Random, poison: profile.Poison, blind: BlindHitInput.Capture(playerStats, null));
+                    AilmentsOnHitLocked(player, id, target, mitigated, false, critical, criticalMultiplier, playerStats, null, now,
+                        player.Madness.Random, sourceEffect: -1, poison: profile.Poison,
+                        blind: BlindHitInput.CaptureSecondary(playerStats, null), secondaryHit: true);
                     if (target.Life == 0)
                         KillIgnitedLocked(player, target, profile.Ignite, critical, now, playerStats: playerStats);
                     if (target.Life > 0 && (critical ? profile.Ignite.CriticalMax : profile.Ignite.Max) > 0

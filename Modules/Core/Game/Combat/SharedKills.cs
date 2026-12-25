@@ -164,7 +164,7 @@ public static partial class Game
         if (MapDeathMarkDuration(recipient, monster) is > 0 and var markMs)
             await ApplyMapDeathMarkOnKill(recipient, markMs);
         if (monster.TauntedAtDeath) RecordTauntedKillLocked(recipient, now);
-        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)));
+        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)) { Producer = source });
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
         await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
@@ -172,7 +172,7 @@ public static partial class Game
         if (corpseConsumed)
             await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
         await ExplodeOnKill(recipient, id, monster, position);
-        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true });
+        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true, Producer = source });
     }
 
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
@@ -201,7 +201,7 @@ public static partial class Game
         life == 0 && !(m.Variety is { } variety && Monsters.DegenDeathClipDiffers(variety.Id))
             ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal;
 
-    // An ignite, bleed or poison killed the monster on the runner's tick: the kill is the one's whose hit landed last,
+    // An unsourced ignite, bleed or poison killed the monster on the runner's tick: the kill is the one's whose hit landed last,
     // on their own connection (their client gets the corpse, their kill effects and rewards; the others their shares).
     public static async Task DotKilled(Player player, uint id,
         SpawnedMonster m)
@@ -212,6 +212,29 @@ public static partial class Game
             return;
         }
         await MonsterKilled(player, id, m, byHit: false);
+    }
+
+    // Finish on the area's frame. A departing source may never drain its personal KillShares.
+    // Use the same scoped view as other cross-player kills, without privatizing the area's drops.
+    static async Task FinishIgniteKill(Player runner, InstanceState? instance, Player? owner, uint id, SpawnedMonster m)
+    {
+        if (instance is not null)
+        {
+            if (owner is not null && IsStillIn(owner, instance))
+            {
+                UseOwnView(owner, instance);
+            }
+            else
+            {
+                owner = null;
+                if (!StayInArea(ref runner, instance)) return;
+            }
+        }
+        else if (runner.Instance is not null || runner.Closed || runner.LeavingArea) return;
+
+        // The death record may have awaited the send gate. Restore the source captured under mutation.
+        m.LastHitBy = owner;
+        await MonsterKilled(owner ?? runner, id, m, byMinion: owner is null, byHit: false);
     }
 
     static Player? OtherDotKillOwner(Player player, SpawnedMonster monster) =>

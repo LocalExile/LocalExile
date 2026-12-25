@@ -161,6 +161,7 @@ public static partial class MapStrongboxes
             lock (area) area.Spawning?.Dispose();
         flushWaves?.Dispose();
         flushWaves = null;
+        RetireZones();
     }
 
     internal static void LoadGameData()
@@ -844,8 +845,8 @@ public static partial class MapStrongboxes
             await SendWorldRecord(player, box.Id, InstanceProtocol.EnterWakeZone(box.Id), null);
             area.Shown[box.Id] = box;
         }
-        // The box blocks each player's own walk.
-        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true);
+        // The box blocks each player's own walk (passed while phasing/Cyclone, 0x141e65ae0).
+        player.SetObjectBlocker(box.Id, box.X, box.Y, 1, true, collisionRadius: null, blocks: null, phased: true);
         shown.Add(box.Id);
         await Wear(player, box);
     }
@@ -1113,7 +1114,8 @@ public static partial class MapStrongboxes
             SendAfter(player, OpenClipSeconds, () =>
             {
                 if (Survivor(player) is { } viewer)
-                    CastDaemons(viewer, area, opened, box, new Random(unchecked((int)viewer.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warningOnly: true);
+                    CastDaemons(viewer, area, opened, box, new Random(unchecked((int)viewer.Seed ^ box.Index * 9973 ^ box.Cycle * 31)),
+                        warningOnly: true, openerLeft: viewer != player);
                 return Task.CompletedTask;
             });
         }
@@ -1485,7 +1487,7 @@ public static partial class MapStrongboxes
             foreach (var waiting in area.Boxes!.Where(b => b.Phase == 1).ToArray())
             {
                 bool weylamCleared = waiting.WeylamGuards is { } pirates && !pirates.Any(id =>
-                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantMonsters.TryGetValue(id, out monster))
+                    (player.Area.Monsters.TryGetValue(id, out var monster) || player.Area.DormantRoster.TryGetValue(id, out monster))
                     && !monster.Dead && monster.Life > 0);
                 var prior = ReleaseWaves(waiting, DateTime.UtcNow, weylamCleared);
                 if (!ReferenceEquals(prior, waiting))

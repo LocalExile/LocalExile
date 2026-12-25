@@ -334,17 +334,18 @@ public static class BestiaryOutcomes
         string d = recipe.Description;
         if (Has(d, "Talisman Base"))
         {
-            // Talisman1_* … Talisman4: another base of the same tier, keeping every modifier (the recipe's note).
-            if (slot.Mirrored || slot.Vestigial || slot.Rarity == ItemRarity.Unique || !slot.Identified
-                || !IsTalisman(type) || type!.Id[(type.Id.LastIndexOf('/') + 1)..] is not { } name
-                || !name.StartsWith("Talisman", StringComparison.Ordinal) || name.Length < 9 || !char.IsDigit(name[8]))
-                return Result.Refused("Place an identified, non-unique tiered Talisman in the Blood Altar.", wrongBaseType: true);
-            string tier = "Talisman" + name[8];
-            var others = ctx.Catalog.All.Where(t => t.Supported && t.Hash != type.Hash && IsTalisman(t)
-                && t.Id[(t.Id.LastIndexOf('/') + 1)..].StartsWith(tier, StringComparison.Ordinal)).ToList();
-            if (others.Count == 0) return Result.Refused("No other Talisman base of that tier.");
-            var next = others[ctx.Random.Next(others.Count)];
-            return new(slot with { TypeHash = next.Hash, Components = next.Components, VisualIdentity = next.VisualIdentity }, []);
+            // Any Talisman, a legacy one too, becomes another current base with that base's enchantment. Implicit and explicit
+            // modifiers stay (the recipe's note).
+            if (slot.Mirrored || slot.Vestigial || slot.Rarity == ItemRarity.Unique || !slot.Identified || !IsTalisman(type))
+                return Result.Refused("Place an identified, non-unique Talisman in the Blood Altar.", wrongBaseType: true);
+            var others = ctx.Catalog.All.Where(t => t.Supported && t.Hash != type!.Hash && TalismanBases.Obtainable(t.Id)).ToList();
+            if (others.Count == 0) return Result.Refused("No other Talisman base.");
+            var next = ItemCatalog.Create(others[ctx.Random.Next(others.Count)], random: ctx.Random);
+            return new(slot with
+            {
+                TypeHash = next.TypeHash, Components = next.Components, VisualIdentity = next.VisualIdentity,
+                Mods = [.. next.Mods.Where(m => m.Section == ModSection.Enchant), .. slot.Mods.Where(m => m.Section != ModSection.Enchant)],
+            }, []);
         }
         if (Has(d, "Experience to an Exceptional"))
         {

@@ -56,14 +56,22 @@ public static partial class Game
     }
 
     static IReadOnlyDictionary<string, bool> RequalifyElusive(Player player, IReadOnlyDictionary<string, bool> flags,
-        IReadOnlyDictionary<uint, int> raw, IEnumerable<Item>? activeItems = null)
+        IReadOnlyDictionary<uint, int> raw, IEnumerable<Item>? activeItems = null) =>
+        RequalifyElusive(player, flags, raw, activeItems, out _);
+
+    /// <param name="qualified">What this call derived, null while leaving the area. Taken from its own inputs: the live
+    /// state may already hold a grant another path wrote.</param>
+    static IReadOnlyDictionary<string, bool> RequalifyElusive(Player player, IReadOnlyDictionary<string, bool> flags,
+        IReadOnlyDictionary<uint, int> raw, IEnumerable<Item>? activeItems, out ElusiveQualification? qualified)
     {
+        qualified = null;
         if (player.LeavingArea) return WithFlags(flags, ("_while_affected_by_elusive", false), ("_while_elusive", false), ("_while_you_have_elusive", false));
         var state = ElusiveOf(player);
         bool alive = CurrentGameWork && !player.Closed && !player.RageRetired && player.PlayerLife > 0;
         int Get(uint n) => GolemStat(raw, n);
         bool lowLifeSource = alive && Get(ElusiveOnLowLife) > 0;
-        state.LowLifeThreshold = lowLifeSource ? LowLifeThresholdPct(raw) : null;
+        int? lowLifeThreshold = lowLifeSource ? LowLifeThresholdPct(raw) : null;
+        state.LowLifeThreshold = lowLifeThreshold;
         string identity = "";
         if (alive && (Get(ElusiveOnCritical) > 0 || Get(ElusiveOnKill) > 0 || lowLifeSource))
         {
@@ -84,12 +92,22 @@ public static partial class Game
             state.Clear(); state.Rules = CombatLifetime; state.Epoch = player.ProjectileEpoch;
         }
         state.Source = identity;
-        state.Grant = ElusiveGrantFrom(raw);
+        var grant = ElusiveGrantFrom(raw);
+        state.Grant = grant;
+        qualified = new(identity, grant, lowLifeThreshold);
         double now = ResourceEffectsTime(player);
         bool running = alive && state.Effect(now) > 0;
         player.ElusiveUntil = running ? now + state.Remaining(now) : 0;
         return WithFlags(flags, ("_while_affected_by_elusive", running), ("_while_elusive", running), ("_while_you_have_elusive", running));
     }
+
+    /// <summary>What RequalifyElusive derives from the worn items, passives and stats, without the running effect.
+    /// A class: it is published on the shared stat source cache, where a reader sees it whole or not at all.</summary>
+    internal sealed record ElusiveQualification(string Source, ElusiveGrant Grant, int? LowLifeThreshold);
+
+    static bool ElusiveStillQualified(Player player, ElusiveQualification qualified) =>
+        Elusives.TryGetValue(player, out var state) && state.Source == qualified.Source && state.Grant == qualified.Grant
+        && state.LowLifeThreshold == qualified.LowLifeThreshold;
 
     static ElusiveGrant ElusiveGrantFrom(IReadOnlyDictionary<uint, int> raw)
     {

@@ -131,9 +131,15 @@ public static partial class Game
         var accountAtlas = RecoverAccountAtlas(player);
         var atlasPresets = accountAtlas?.Presets ?? save?.AtlasPassivePresets ?? [];
         IncompleteAtlasPresetsOnEntry.AddOrUpdate(player,
-            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(atlasPresets[i]))]);
+            [.. Enumerable.Range(0, atlasPresets.Count).Where(i => HasUnavailableAtlasPassives(player, atlasPresets[i]))]);
         for (int i = 0; i < player.Character.AtlasPassives.Length; i++)
-            player.Character.AtlasPassives[i] = i < atlasPresets.Count ? [.. atlasPresets[i].Where(n => AtlasPassiveNodes.Find(n) is not null).Distinct().Order()] : [];
+        {
+            if (i >= atlasPresets.Count) { player.Character.AtlasPassives[i] = []; continue; }
+            var activeClusters = AtlasClusterPassives.ActiveJewels(player, atlasPresets[i]);
+            player.Character.AtlasPassives[i] = [.. atlasPresets[i]
+                .Where(n => AtlasPassiveNodes.Find(n) is not null || AtlasClusterPassives.ContainsClusterNode(activeClusters, n))
+                .Distinct().Order()];
+        }
         player.Character.AtlasPassivePoints = accountAtlas?.Points ?? save?.AtlasPassivePoints ?? 0;
 
         // The Atlas layout picked on the map device follows the account+league Atlas; fall back to the character save or starting node.
@@ -146,11 +152,14 @@ public static partial class Game
         // Legacy saves (before OpeningTutorial) and imported builds have no Tutorial record: keep their tutorials
         // disabled without rewriting the save, while new characters start with tutorials active until skipped or completed.
         var initialFlags = save is { Tutorial: null } ? Quests.EveryCharacter.Concat(Quests.AllTutorialFlags) : Quests.EveryCharacter;
-        player.Character.UnearnedQuestFlags = [.. initialFlags.Except(save?.QuestFlags ?? [])];
-        // An unearned endgame flag is not the character's (Quests.EndgameOnly): PlayerQuestFlags sends it where it is needed.
-        player.Character.QuestFlags = [.. save?.QuestFlags ?? [], .. initialFlags.Where(f => !(Quests.EndgameOnly.Contains(f) && player.Character.UnearnedQuestFlags.Contains(f)))];
+        lock (player.Character.QuestFlagsLock)
+        {
+            player.Character.UnearnedQuestFlags = [.. initialFlags.Except(save?.QuestFlags ?? [])];
+            // An unearned endgame flag is not the character's (Quests.EndgameOnly): PlayerQuestFlags sends it where it is needed.
+            player.Character.QuestFlags = [.. save?.QuestFlags ?? [], .. initialFlags.Where(f => !(Quests.EndgameOnly.Contains(f) && player.Character.UnearnedQuestFlags.Contains(f)))];
+        }
         // The league's (SetLeagueQuestFlags): every character of the account in this league shares them.
-        player.Character.LeagueQuestFlags.UnionWith(PersonalStashOf(player).LeagueQuestFlags);
+        player.Character.AddLeagueQuestFlags(PersonalStashOf(player).LeagueQuestFlags);
         SyncAccountUnlocksAndBackfill(player, save);
         player.Character.ExtraPassivePoints = save?.ExtraPassivePoints ?? 0;
         player.Character.RefundPoints = save?.RefundPoints ?? 0;
@@ -238,7 +247,7 @@ public static partial class Game
         var added = new List<int>();
         void EnsureLqf(int id)
         {
-            if (player.Character.LeagueQuestFlags.Add(id)) added.Add(id);
+            if (player.Character.AddLeagueQuestFlag(id)) added.Add(id);
         }
 
         // Account-wide hideout unlock propagation across leagues and characters (including skip-campaign / legacy saves).
@@ -262,7 +271,7 @@ public static partial class Game
             }
 
             CharacterSaves.Save? sourceSave = null;
-            if (save is not null && SaveHasHideoutProgress(save, player.Character.QuestFlags, player.Character.Visited))
+            if (save is not null && SaveHasHideoutProgress(save, player.Character.QuestFlagsSnapshot(), player.Character.Visited))
                 sourceSave = save;
             else if (Saves.IsOpen && !string.IsNullOrWhiteSpace(player.Character.Account))
             {
@@ -287,15 +296,15 @@ public static partial class Game
                     : sourceSave.Visited is not null && sourceSave.Visited.Contains("2_11_lab") && sourceSave.HideoutPlacements is not { Count: > 0 }
                         ? "HideoutTemplarLab"
                         : HideoutCatalog.DefaultArea;
-                bool hadUnlockedHideouts = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts);
-                bool hadHaveHideout = player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout);
+                bool hadUnlockedHideouts = player.Character.HasLeagueQuestFlag(Quests.League.UnlockedHideouts);
+                bool hadHaveHideout = player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout);
                 if (BackfillLegacyAccountHideout(player, sourceSave, defaultArea) is not null)
                 {
                     unlockedHideouts = AccountUnlockedHideouts(player);
                     home = HomeHideout(player);
-                    if (!hadUnlockedHideouts && player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedHideouts))
+                    if (!hadUnlockedHideouts && player.Character.HasLeagueQuestFlag(Quests.League.UnlockedHideouts))
                         added.Add(Quests.League.UnlockedHideouts);
-                    if (!hadHaveHideout && player.Character.LeagueQuestFlags.Contains(Quests.League.HaveHideout))
+                    if (!hadHaveHideout && player.Character.HasLeagueQuestFlag(Quests.League.HaveHideout))
                         added.Add(Quests.League.HaveHideout);
                 }
             }
@@ -330,7 +339,8 @@ public static partial class Game
                 EnsureLqf(Quests.League.ChayulaGraftLockerUnlocked);
             }
 
-            if (player.Character.HasQuestFlag("a6q4-AreaCleared") || player.Character.HasQuestFlag("a6q4-QuestRewardTaken"))
+            if (player.Character.HasQuestFlag(GemVendorStock.LillyUnlock)
+                || player.Character.HasQuestFlag("a6q4-QuestRewardSeen"))
                 EnsureLqf(Quests.League.LillyHideoutUnlocked);
 
             if (player.Character.HasQuestFlag(Quests.EndGameAvailable)
@@ -501,7 +511,8 @@ public static partial class Game
         var catalog = ItemsFor(player);
         long extraModsRev = GameEvents.ItemExtraMods.Revision;
         long grantedPassivesRev = GameEvents.GrantedPassives.Revision;
-        long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.EquipmentHandRules.Revision;
+        long reqAttrRev = GameEvents.RequirementAttribute.Revision + GameEvents.RequirementLevel.Revision
+            + GameEvents.EquipmentHandRules.Revision;
         long passiveHooksRev = PassiveTree.StatsHookRevision + PassiveTree.MasteryStatsHookRevision + ClusterJewelStats.AlsoGrantHookRevision;
         var rawBefore = InactiveItems.GetValueOrDefault(CharacterName(player));
         var exemptions = GameEvents.ExemptItems(player);
@@ -547,6 +558,7 @@ public static partial class Game
         foreach (var jewel in orderedJewels)
         {
             if (!jewel.Item.Identified) continue;
+            if (tree.IsAtlasJewelSlot(jewel.X)) continue;
             if (IsCharm(jewel.Item))
             {
                 if (tree.CharmNodeForSlot(jewel.X) is { } charmNode && allocated.Contains(charmNode))
@@ -617,7 +629,7 @@ public static partial class Game
             (int)Math.Min(int.MaxValue, player.Pools.EnergyShield));
         poisonStacks = player.IncomingAilments.PoisonStacks(conditionNow);
         conditionFlags = ItemConditionFlags(player, conditionNow, null, out lifeReservationConditions,
-            wardNow: ResourceEffectsTime(player), recent: recentEvents);
+            ResourceEffectsTime(player), recentEvents, out var elusiveQualification);
         if (conditionFlags.GetValueOrDefault("cursed_by_vulnerability"))
             auraEffects = StatConditions.AuraSet(AffectingAuras(player).Where(a => a.EffectId != "Vulnerability")
                 .Select(a => a.EffectId).Append("Vulnerability"));
@@ -655,6 +667,8 @@ public static partial class Game
             && StandingAttributesMatch(cached.StandingAttributes, standingAttrs))
         {
             player.RecentEvents.RecordDependencies(cached.RecentDependencies);
+            // What ItemConditionFlags above derived for these inputs.
+            if (cached.HasElusiveStat) cached.Elusive = elusiveQualification;
             PublishQualifiedItemLifeReservationPercent(player, cached.Key.QualifiedItemLifeReservationPercent);
             player.Connection.Performance.LookupHit(probe);
             return (new(cached.Sources), cached.Attributes, WithLockedRing(new(cached.Inactive)), cached.Worn);
@@ -1458,7 +1472,8 @@ public static partial class Game
                     GameEvents.ResolveRequirementAttribute(player, Stat.Dexterity, Math.Max(dex, requirement)),
                     GameEvents.ResolveRequirementAttribute(player, Stat.Intelligence, Math.Max(intel, requirement)));
             }
-            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment, level ?? player.Pools.Level,
+            (inactive, active) = ResolveRestrictedEquipment(qualifying, equipment,
+                GameEvents.ResolveRequirementLevel(player, level ?? player.Pools.Level),
                 Totals, before, exemptions, catalog.Mods);
         }
         if (invalidOffHand != 0) inactive.Add(invalidOffHand);
@@ -2466,6 +2481,8 @@ public static partial class Game
         internal bool HasAvatarOfFireStat { get; init; }
         internal bool HasHerEmbraceStat { get; init; }
         internal bool HasElusiveStat { get; init; }
+        // What the last full key match qualified the Elusive state as. Null until one has run for this result.
+        internal ElusiveQualification? Elusive { get; set; }
         internal bool HasSourcePhasingStat { get; init; }
         internal bool HasBaseOnslaught { get; init; }
         internal bool HasConditionalOnslaught { get; init; }
@@ -2730,7 +2747,12 @@ public static partial class Game
             case "_while_you_have_elusive":
             {
                 if (player.LeavingArea) return 0;
-                if (cached.HasElusiveStat) return -2;
+                // The sources and grant depend only on inputs the fast path has already matched, so the state needs no new
+                // qualification while it still holds what the last full match gave it.
+                if (cached.HasElusiveStat && (!alive || !activeOwner || cached.Elusive is not { } qualified
+                    || player.ResourceEffectsState is not ResourceEffectsState resources || !ResourceEffectsCurrent(player, resources)
+                    || !ElusiveStillQualified(player, qualified)))
+                    return -2;
                 if (alive && activeOwner)
                 {
                     // Must requalify on area/epoch/rule change so ElusiveState.Epoch tracks the new area for Nightblade/Withering Step.
@@ -3878,10 +3900,9 @@ public static partial class Game
         long spellCriticalChance = SpellCriticalIncrease(weapons, Get);
         int criticalMultiplier = ActorScale.Saturate(AttackCriticalMultiplierBonus(weapons, Get));
         int spellCriticalMultiplier = ActorScale.Saturate(SpellCriticalMultiplierBonus(weapons, Get));
-        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks and spells.
-        int nearbyMultiplier = (int)Slayer.CritMultiplierFromNearby(Get);
-        criticalMultiplier += nearbyMultiplier;
-        spellCriticalMultiplier += nearbyMultiplier;
+        // Overwhelm's per-nearby-enemy multiplier joins the generic one (client 0x14276e1f0), for attacks, spells and
+        // secondary hits (GlobalCriticalMultiplierBonus already includes it for spells and secondary hits).
+        criticalMultiplier += (int)Slayer.CritMultiplierFromNearby(Get);
         // Accuracy passives: generic flat and increased, the weapon-specific flat and increased stats, and the Accuracy
         // Mastery's conversions, plus its two target-conditional "more" effects (below; TargetAccuracy applies them to
         // the hit's own target at the roll). Other conditional accuracy stays unmodelled. Unarmed attacks count as dual
@@ -4577,7 +4598,7 @@ public static partial class Game
         var layouts = new Dictionary<int, ClusterJewelLayout.Layout>();
         foreach (var jewel in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
         {
-            if (ClusterSize(jewel.Item) is null) continue;
+            if (Passives.IsAtlasJewelSlot(jewel.X) || ClusterSize(jewel.Item) is null) continue;
             if (ClusterJewelLayout.For(jewel.X, jewel.Item) is { } layout)
                 layouts[jewel.X] = layout;
         }
@@ -5052,7 +5073,7 @@ public static partial class Game
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
         var skills = SkillsFor(player);
-        int playerLevel = player.Pools.Level;
+        int playerLevel = GameEvents.ResolveRequirementLevel(player, player.Pools.Level);
         int corruptedBonus = PlayerStat(player, Stat.CorruptedGemExperienceGainPlusPct);
         Item? lastBlueHost = null;
         int blueBonus = 0;

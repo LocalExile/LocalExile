@@ -56,7 +56,7 @@ public static partial class Game
             var own = player.Character.QuestFlagsSnapshot();
             var client = PlayerQuestFlags(player);
             bool Has(string flag) => Quests.ClientHas(flag, own, client);
-            bool HasLeague(int flag) => player.Character.LeagueQuestFlags.Contains(flag);
+            bool HasLeague(int flag) { lock (player.Character.LeagueQuestFlags) return player.Character.LeagueQuestFlags.Contains(flag); }
             var carried = QuestItems.Carried(items).Select(c => QuestFlagsOf(player, c.Item.Item)).OfType<QuestItemFlags>().ToHashSet();
             (set, clear, var remove) = QuestItems.Sync(QuestItemTypes(player), carried, Has, HasLeague);
             if (removeItems && remove.Count > 0) removed = QuestItems.RemoveAll(items, i => QuestFlagsOf(player, i), remove);
@@ -76,7 +76,7 @@ public static partial class Game
     public static async Task RemoveDoneQuestItemsFromGround(Player player)
     {
         var done = player.Instance.Ground.All().Where(e => QuestFlagsOf(player, e.Item.Item) is { } q
-            && QuestItems.Removed(q, f => ClientHasQuestFlag(player, f), lqf => player.Character.LeagueQuestFlags.Contains(lqf))
+            && QuestItems.Removed(q, f => ClientHasQuestFlag(player, f), lqf => { lock (player.Character.LeagueQuestFlags) return player.Character.LeagueQuestFlags.Contains(lqf); })
             && QuestDropVisibleTo(player, e.Id))
             .Select(e => e.Id).ToList();
         foreach (uint id in done)
@@ -104,7 +104,7 @@ public static partial class Game
         // This character's copy only: in a shared instance another player's quest item is theirs (SharedKills.cs).
         bool onGround = player.Instance.Ground.All().Any(e => e.Item.Item.TypeHash == type.Hash
             && QuestDropVisibleTo(player, e.Id));
-        if (!QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround, lqf => player.Character.LeagueQuestFlags.Contains(lqf)))
+        if (!QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround, lqf => { lock (player.Character.LeagueQuestFlags) return player.Character.LeagueQuestFlags.Contains(lqf); }))
         {
             Console.WriteLine($"[gateway] {remote} {source}: no {type.Name}, the character has one or does not need it");
             return [];
@@ -248,8 +248,27 @@ public static partial class Game
             await Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, inventoryId, item.Id), $"0x0263 {type.Name} used");
             if (type.Id.StartsWith("Metadata/Items/QuestItems/SkillBooks/", StringComparison.OrdinalIgnoreCase))
                 await SendSkillBookUseEffect(player);
-            await SetQuestFlagsHeld(player, [flags.Use!]);
+            ushort beforeRefunds = player.Character.RefundPoints;
+            var committed = await SetQuestFlagsHeldWithResult(player, [flags.Use!]);
             if (flags.Grant is { } grant) await SetQuestFlagsHeld(player, [grant], on: false);
+            if (committed is not null && committed.Changed.Contains(flags.Use!) && QuestStaticRewards.Default.Find(flags.Use!) is { } reward)
+            {
+                int passivePoints = QuestStaticRewards.BookPoints(reward.PassivePoints);
+                if (passivePoints > 0)
+                    await Send(player, InstanceProtocol.GameMessage(
+                            InstanceProtocol.GameMessageSource.BackendError,
+                            passivePoints == 1 ? InstanceProtocol.BackendErrorId.ReceivedPassivePoint1 : InstanceProtocol.BackendErrorId.ReceivedPassivePointN,
+                            numericArgs: passivePoints == 1 ? null : [(0, passivePoints)]),
+                        $"0x0018 {type.Name}: +{passivePoints} passive point(s)");
+                // Only report refund points that were actually credited (respects QuestRefundsCredited & cap).
+                int refundDelta = player.Character.RefundPoints - beforeRefunds;
+                if (refundDelta > 0)
+                    await Send(player, InstanceProtocol.GameMessage(
+                            InstanceProtocol.GameMessageSource.BackendError,
+                            refundDelta == 1 ? InstanceProtocol.BackendErrorId.ReceivedRespecPoint1 : InstanceProtocol.BackendErrorId.ReceivedRespecPointN,
+                            numericArgs: refundDelta == 1 ? null : [(0, refundDelta)]),
+                        $"0x0018 {type.Name}: +{refundDelta} respec point(s)");
+            }
             return true;
         }
         finally { player.Character.QuestGate.Release(); }
@@ -285,18 +304,29 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int> CachedQuestStats(Player player)
     {
         var slot = QuestStatCaches.GetOrCreateValue(player);
-        if (slot.Flags is null || !slot.Flags.SetEquals(player.Character.QuestFlags))
+        var cur = slot.Current;
+        HashSet<string>? snapshot = null;
+        lock (player.Character.QuestFlagsLock)
         {
-            slot.Flags = [.. player.Character.QuestFlags];
-            slot.Stats = QuestStaticRewards.Default.Stats(slot.Flags.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
+            if (cur is not null && cur.Flags.SetEquals(player.Character.QuestFlags))
+                return cur.Stats;
+            snapshot = [.. player.Character.QuestFlags];
         }
-        return slot.Stats;
+        var stats = QuestStaticRewards.Default.Stats(snapshot.Except(ResistancePenaltyAct5).Except(ResistancePenaltyAct10));
+        // Only publish if no newer snapshot superseded us while computing stats outside QuestFlagsLock.
+        lock (player.Character.QuestFlagsLock)
+        {
+            if (snapshot.SetEquals(player.Character.QuestFlags))
+                slot.Current = new(snapshot, stats);
+        }
+        return stats;
     }
+
+    sealed record QuestStatSnapshot(HashSet<string> Flags, IReadOnlyDictionary<uint, int> Stats);
 
     sealed class QuestStatCache
     {
-        public HashSet<string>? Flags;
-        public IReadOnlyDictionary<uint, int> Stats = new Dictionary<uint, int>();
+        public volatile QuestStatSnapshot? Current;
     }
     static readonly Store<Player, QuestStatCache> QuestStatCaches = new();
 
@@ -495,7 +525,7 @@ public static partial class Game
 
     static bool AnyKilledAllRemaining(Player player, Quests.KilledAllRule rule) =>
         player.Area.Monsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
-        || player.Area.DormantMonsters.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
+        || player.Area.DormantRoster.Values.Any(o => o.Variety is { } v && rule.Varieties.Contains(v.Id) && !o.Dead && o.Life > 0)
         || HeldBackLocked(player).Any(h => Monsters.Find(h.Variety.ToString()) is { } v && rule.Varieties.Contains(v.Id));
 
     // ---- area entry ----
@@ -659,11 +689,15 @@ public static partial class Game
             return;
         }
         if (rule.GoneWhenTransitioned && QuestObjectTransitioned(player, rule)) return;
-        if (!QuestsOf(player).Exists(rule.ObjectType, f => ClientHasQuestFlag(player, f))) return;
+        if (!QuestsOf(player).Exists(player.Layout.Id, rule.ObjectType, f => ClientHasQuestFlag(player, f))) return;
         uint id = player.TakeObjectId();
+        // The summit room's fixed heights put the Resonator, lever and exit effect above the platform.
+        // Let Positioned follow the terrain, as for the exit in ApplyCampaignTransitionState.
+        if (rule.ObjectType is ResonatorDeviceType or ResonatorLeverType) at = at with { Z = null };
         lock (player.QuestObjects) player.QuestObjects[id] = (rule, at, info);
         bool done = QuestObjectTransitioned(player, rule);
-        if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        if (info.Blocking && !done) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(rule.ObjectType));
         if (!done) ApplyQuestObjectBarrier(player, id, at, info, blocked: true);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ObjectType), QuestObjectBlob(player, rule, at, info)),
             $"0x02bb quest object 0x{id:x} {rule.ObjectType} at ({at.X}, {at.Y}), {(done ? "transitioned" : "untransitioned")}" +
@@ -729,7 +763,8 @@ public static partial class Game
         foreach (string id in quests.SpawnsOnUse(area, rule.ObjectType))
         {
             bool Has(string flag) => ClientHasQuestFlag(player, flag);
-            if (restoring && quests.SpawnEncounterFinished(area, id, Has)) continue;
+            if (restoring && (quests.SpawnEncounterFinished(area, id, Has)
+                    || id == KitavaActFive.First && Has(KitavaActFive.Complete))) continue;
             if (Monsters.Find(id) is not { Supported: true } variety || variety.Id != id) continue;
             string claim = Quests.InstanceFlag($"quest-spawn:{rule.ObjectType}:{id}");
             var instance = player.Instance;
@@ -777,10 +812,43 @@ public static partial class Game
     // their flags in UpdateQuestNpcs, QuestNpcs.cs.)
     public static async Task UpdateQuestObjectStates(Player player, IReadOnlyCollection<string> effective)
     {
-        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> objects;
+        string area = player.Layout.Id;
+        var quests = QuestsOf(player);
+        bool Has(string f) => ClientHasQuestFlag(player, f);
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> snapshot;
         lock (player.QuestObjects)
-            objects = [.. player.QuestObjects.Where(o => o.Value.Rule.TransitionedBy is { } f && effective.Contains(f)
-                || o.Value.Rule.UntransitionedBy is { } u && effective.Contains(u)).Select(o => (o.Key, o.Value.Rule, o.Value.At, o.Value.Info))];
+        {
+            if (player.QuestObjects.Count == 0) return;
+            snapshot = new(player.QuestObjects.Count);
+            foreach (var o in player.QuestObjects)
+                snapshot.Add((o.Key, o.Value.Rule, o.Value.At, o.Value.Info));
+        }
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)>? objects = null;
+        List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)>? vanished = null;
+        foreach (var entry in snapshot)
+        {
+            if (!quests.Exists(area, entry.Rule.ObjectType, Has))
+                (vanished ??= []).Add(entry);
+            else if (entry.Rule.TransitionedBy is { } f && effective.Contains(f)
+                || entry.Rule.UntransitionedBy is { } u && effective.Contains(u))
+                (objects ??= []).Add(entry);
+        }
+        if (vanished is not null)
+        foreach (var (id, rule, at, info) in vanished)
+        {
+            bool removed;
+            lock (player.QuestObjects) removed = player.QuestObjects.Remove(id);
+            if (!removed) continue;
+            await Private(player, async () =>
+            {
+                if (info.Blocking) player.RemoveBlocker(id);
+                ApplyQuestObjectBarrier(player, id, at, info, blocked: false);
+                await HideQuestObjectMinimapIcon(player, id, rule.ObjectType);
+                await Game.SendWorldRemoval(player, id,
+                    $"0x02bd quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} removed (ExistsRule false)");
+            });
+        }
+        if (objects is not null)
         foreach (var (id, rule, at, info) in objects)
             // The objects are the player's own view: what is written about them is theirs alone (Private).
             await Private(player, async () =>
@@ -789,7 +857,8 @@ public static partial class Game
                 if (info.Blocking)
                 {
                     if (done) player.RemoveBlocker(id);
-                    else player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+                    else player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(rule.ObjectType));
                 }
                 if (done && QuestObjectTypes.OpensInPlace(rule.ObjectType) && QuestObject.TransitionableIndex(info.Components) is int opening and >= 0)
                 {
@@ -888,8 +957,12 @@ public static partial class Game
     // the opened state per character, so another player opening the chest in a shared instance does not consume it.
     static string QuestChestOwner(Player player) => CharacterName(player);
 
-    static bool ChestDoneByLeagueFlag(Player player, Quests.ChestRule rule) =>
-        rule.UntilLeagueFlag is int lqf && player.Character.LeagueQuestFlags.Contains(lqf);
+    static bool ChestDoneByLeagueFlag(Player player, Quests.ChestRule rule)
+    {
+        if (rule.UntilLeagueFlag is not int lqf) return false;
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(lqf);
+    }
 
     static bool PersonalChestComplete(Player player, Quests.ChestRule rule) =>
         ChestDoneByLeagueFlag(player, rule)
@@ -954,7 +1027,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.QuestChests) { player.QuestChests.Remove(id); player.QuestChests[next] = (rule, at); }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
+            player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
+                collisionRadius: null, blocks: null, phased: true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
@@ -971,7 +1045,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.GlyphNests) { player.GlyphNests.Remove(id); player.GlyphNests[next] = nest; }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
+            player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true,
+                collisionRadius: null, blocks: null, phased: true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, nest.Type);
@@ -990,7 +1065,8 @@ public static partial class Game
         bool opened = collected || player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player));
         uint id = player.TakeObjectId();
         lock (player.QuestChests) player.QuestChests[id] = (rule, at);
-        player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
+        player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
+            collisionRadius: null, blocks: null, phased: true);
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
             $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));
@@ -1052,21 +1128,22 @@ public static partial class Game
         const string claim = "instance:ossuary-puritybox-ambush";
         if (!player.Instance.SetState(claim)) return;
         byte level = (byte)Math.Clamp(Packs.For(player.Layout.Id)?.AreaLevel ?? 43, 1, 100);
-        (string VarietyId, int Dx, int Dy)[] ambush =
+        (string VarietyId, int Dx, int Dy, MonsterRarity Rarity)[] ambush =
         [
-            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black", -4, -3),
-            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black2", 4, -3),
-            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black", -4, 3),
-            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black2", 4, 3),
-            ("Metadata/Monsters/Skeletons/SkeletonCasterBlack", 0, -5),
-            ("Metadata/Monsters/Skeletons/SkeletonCasterBlack", 0, 5),
+            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black", -4, -3, MonsterRarity.Normal),
+            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black2", 4, -3, MonsterRarity.Normal),
+            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black", -4, 3, MonsterRarity.Normal),
+            ("Metadata/Monsters/Skeletons/SkeletonMelee2Black2", 4, 3, MonsterRarity.Normal),
+            ("Metadata/Monsters/Skeletons/SkeletonCasterBlack", 0, -5, MonsterRarity.Normal),
+            ("Metadata/Monsters/Skeletons/SkeletonCasterBlack", 0, 5, MonsterRarity.Normal),
+            ("Metadata/Monsters/SkeletonCannon/SkeletonCannon1", 0, -7, MonsterRarity.Rare),
         ];
-        foreach (var (varietyId, dx, dy) in ambush)
+        foreach (var (varietyId, dx, dy, rarity) in ambush)
         {
             if (Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId) continue;
             var target = (at.X + dx, at.Y + dy);
             var (sx, sy) = player.Layout.Walkable is { } walks && !walks(target.Item1, target.Item2) ? player.Layout.Near(target) : target;
-            await SpawnMonster(player, variety, level, MonsterRarity.Normal, sx, sy,
+            await SpawnMonster(player, variety, level, rarity, sx, sy,
                 owned: (_, spawned) => spawned.Aggro = true);
         }
     }

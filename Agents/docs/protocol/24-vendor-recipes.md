@@ -54,6 +54,14 @@ all original items. Socketed equipment cannot enter the sale until its gems have
   Berek's Grip, Berek's Pass and Berek's Respite. Kingmaker and The Taming carry uniform Shaper or Elder influence.
   Kingmaker and the five-matching-bases recipe refuse corrupted inputs; Breach Rings, Thief's Trinkets, Talismans
   and corrupted maps stay allowed, as their bases are corrupted by nature.
+- Combat Focus from an uncorrupted Prismatic-tagged gem (by its variant, the support gem included) at 20% quality and
+  two different Ruby/Sapphire/Topaz rings of any rarity; the jewel blocks the element of the ring left out. Estimated:
+  it comes before the other recipes, rare sets included; 20% is a minimum and the gem's level does not matter; a
+  mirrored gem or ring does not count, any other ring does, corrupted, unidentified, split, influenced, fractured or
+  Foulborn too; each gem and pair gives one jewel, as often as the offer allows; the jewel's item level is the lowest
+  ring's, not below the unique's minimum; each jewel takes the least valuable gem (lowest level, then experience, then
+  quality, then item id), the two ring types with the most rings left, ties going to the type with the cheapest ring,
+  and the cheapest ring of each (lowest rarity, then identified, then lowest item id).
 - A set of influenced rares pays one Exalted Orb (two when all are unidentified), as since 3.28.0.
 - The flask upgrade chain stops at Sanctified; Divine and Eternal flasks cannot be combined.
 - 60 Breach rings (any mix of Cryonic, Enthalpic, Synaptic, Organic and Fugitive, or 60 legacy Breach Rings; any rarity,

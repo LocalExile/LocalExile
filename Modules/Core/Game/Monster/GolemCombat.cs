@@ -1452,7 +1452,7 @@ public static partial class Game
             double spread = 24 * a.Radius / 10;
             var enemyList = new List<ProjectileVector>();
             foreach (var (_, monster) in player.Area.MonstersNear(action.Aim, spread + 2, now))
-                if (monster.Hostile && !monster.Dead && monster.Life > 0)
+                if (monster.Hostile && !monster.Dead && monster.Life > 0 && !monster.NonTargetable)
                     enemyList.Add(ProjectileSession.Vector(monster.Walk.Position(now)));
             var landings = RainLandings("RainOfArrows", ProjectileSession.Vector(action.Aim), count, spread, enemyList, AreaRng(player));
             for (int i = 0; i < landings.Count; i++)
@@ -1578,7 +1578,7 @@ public static partial class Game
         List<(uint Id, (int X, int Y) At)>? sunderHits = a.Effect == 5634 && g.Definition.Kind == "Spectre" ? [] : null;
         foreach (var (id, m) in player.Area.Monsters.ToArray())
         {
-            if (!m.Hostile || m.Dead || m.Life == 0) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable) continue;
             if (area ? Dist(m.Walk.Position(now), centre) > a.Radius + LivingCollision.Size(m)
                 : id != action.Target || Dist(m.Walk.Position(now), at) > a.Attack.Range + LivingCollision.Size(m) + 2) continue;
             var hitAt = m.Walk.Position(now);
@@ -2452,9 +2452,9 @@ public static partial class Game
         {
             CriticalUse = use?.Critical,
             NoArmour = effects[Stat.EnduranceChargeOnHitPctVsNoArmour] != 0
-                && AfterCorrosion(target, target.Effects.Armour(Monsters.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
+                && HasNoArmour(target, now),
             NoEvasion = effects[Stat.FrenzyChargeOnHitPctVsNoEvasionRating] != 0
-                && AfterCorrosion(target, target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+                && HasNoEvasion(target, now),
             Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
             Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,
@@ -3138,7 +3138,7 @@ public static partial class Game
             var centre = hazard.Follows ? g.Monster.Walk.Position(now) : hazard.At;
             foreach (var (id, m) in player.Area.Monsters.ToArray())
             {
-                if (!m.Hostile || m.Dead || m.Invulnerable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
+                if (!m.Hostile || m.Dead || m.Invulnerable || m.NonTargetable || Dist(m.Walk.Position(now), centre) > hazard.Radius) continue;
                 if (hazard.Effect == 5908)
                 {
                     if (now < hazard.Until && now >= hazard.NextDischarge

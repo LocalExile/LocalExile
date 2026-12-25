@@ -83,6 +83,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- League unlocks sync Player +0x1e8, AwardDisplay (0x01d5), and 0x0018 book/remaining notices (live check pending).
+- Atlas cluster jewel support (mod-supplied tables, themes, marker stat and also-grant mappings) is wired
+  (live PoE 3.29.3d cluster ring allocation, atomic subtree refund, and relog verified; standalone mod owns content).
+  Docs: [cluster jewels](../docs/game/cluster-jewels.md).
+
 - Missing passive nodes refund on load when both graph and table agree. Incomplete Atlas presets stay protected.
 
 - All 27 timeless keystone rows (23 Legion, 4 Abyss) and all 4 Reclaimed Malevolence notables have consumers.

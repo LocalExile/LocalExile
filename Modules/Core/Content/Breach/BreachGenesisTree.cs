@@ -40,24 +40,11 @@ public static partial class BreachGenesisTree
     public const string UniqueItemFruitId = "Metadata/Items/Chayula/UniqueItemFruit";
     public const string MiscFruitId = "Metadata/Items/Chayula/MiscFruit";
 
-    // Foulborn & Graft currency BaseItemTypes Ids.
+    // Foulborn currency BaseItemTypes Ids.
     const string FoulbornAugId = "Metadata/Items/Currency/CurrencyMutatedAddModToMagic";
     const string FoulbornRegalId = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
     const string FoulbornExaltId = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
     static readonly string[] FoulbornCurrencyIds = [FoulbornAugId, FoulbornRegalId, FoulbornExaltId];
-    static readonly string[] GraftCurrencyIds =
-    [
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueFire",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueCold",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueLightning",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniquePhysical",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueChaos",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral",
-        "Metadata/Items/Currency/CurrencyGraftAddModToMagic",
-        "Metadata/Items/Currency/CurrencyGraftUpgradeMagicToRare",
-        "Metadata/Items/Currency/CurrencyGraftAddModToRare",
-        "Metadata/Items/Currency/CurrencyGraftCorrupt",
-    ];
     static readonly string[] BreachSpecialUniqueNames =
     [
         "Xoph's Heart", "Xoph's Blood", "Xoph's Inception", "Xoph's Nurture", "The Formless Flame", "The Formless Inferno",
@@ -75,7 +62,6 @@ public static partial class BreachGenesisTree
         "Metadata/Items/Currency/CurrencyRerollRareShard",
         "Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard",
         "Metadata/Items/Currency/CurrencyRemoveModShard",
-        "Metadata/Items/Currency/CurrencyRerollUniqueShard",
         "Metadata/Items/Currency/CurrencyAddModToRareShard",
         "Metadata/Items/Currency/CurrencyFractureRareShard",
         "Metadata/Items/Currency/CurrencyDuplicateShard",
@@ -186,21 +172,27 @@ public static partial class BreachGenesisTree
     static Item? FoulbornUniqueOf(IEnumerable<string> names, Player player, int level, Random rng, bool mirage)
     {
         var uniques = UniquesFor(player);
+        var mods = ItemsFor(player).Mods;
         var pool = names
-            .Where(name => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(name)) && uniques.Find(name) is not null)
+            .Where(name => MutatedUniqueCatalog.HasFoulborn(name, mods) && uniques.Find(name) is not null)
             .Select(name => (Name: name, Weight: DropsFor(player).UniqueWeight(name))).ToList();
-        if (pool.Count == 0) return null;
-        if (pool.All(p => p.Weight <= 0)) pool = [.. pool.Select(p => (p.Name, Weight: 1.0))];
-        double pick = rng.NextDouble() * pool.Sum(p => Math.Max(0, p.Weight));
-        string chosen = pool[^1].Name;
-        foreach (var (name, weight) in pool)
+        // A unique without any of its pairs' originals (a mod's overlay can name others) gives none: another takes its place.
+        while (pool.Count > 0)
         {
-            if (pick < Math.Max(0, weight)) { chosen = name; break; }
-            pick -= Math.Max(0, weight);
+            if (pool.All(p => p.Weight <= 0)) pool = [.. pool.Select(p => (p.Name, Weight: 1.0))];
+            double pick = rng.NextDouble() * pool.Sum(p => Math.Max(0, p.Weight));
+            string chosen = pool[^1].Name;
+            foreach (var (name, weight) in pool)
+            {
+                if (pick < Math.Max(0, weight)) { chosen = name; break; }
+                pick -= Math.Max(0, weight);
+            }
+            if (uniques.Create(chosen, rng) is { } item
+                && Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, mods, 1, rng, mirage) is { } foulborn)
+                return foulborn;
+            pool.RemoveAll(p => p.Name == chosen);
         }
-        return uniques.Create(chosen, rng) is { } item
-            ? Foulborn(item with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen, ItemsFor(player).Mods, 1, rng, mirage)
-            : null;
+        return null;
     }
 
     // Loaded static tables.
@@ -579,17 +571,59 @@ public static partial class BreachGenesisTree
 
     const uint BreachAffinity = 1u << 16;
 
+    // A Breach tab's hidden Wombgift pages belong to the visible tab: their storage is accepted when the visible
+    // Breach tab carries the Breach affinity. Other hidden children never feed the tree.
+    static bool BreachAffinityOwns(AccountStash stash, int tab, out int owner)
+    {
+        owner = stash.TabType(tab) == StashRules.Breach ? stash.UniqueParent(tab) : tab;
+        return (stash.AffinitiesOfTab(owner) & BreachAffinity) != 0;
+    }
+
+    /// <summary>Whether <paramref name="tab"/> is a stash tab (or hidden Breach page) the Genesis Tree's Wombgift
+    /// picker may load: a visible personal tab carrying the Breach affinity, or a hidden page of a Breach-affinity
+    /// Breach tab.</summary>
+    internal static bool IsTreeStashTab(Player player, int tab)
+    {
+        var stash = PersonalStashOf(player);
+        if (tab < 0 || tab >= stash.Count) return false;
+        int owner = stash.TabType(tab) == StashRules.Breach ? stash.UniqueParent(tab) : tab;
+        return (stash.AffinitiesOfTab(owner) & BreachAffinity) != 0;
+    }
+
     internal static async Task SyncAffinityTabsAsync(Player player)
     {
         var stash = PersonalStashOf(player);
-        foreach (var tab in stash.Records(null).Where(t => !t.Hidden && (t.Affinities & BreachAffinity) != 0))
+        var net = PlayerOf(player);
+        foreach (var tab in stash.Records(null).Where(t => !t.Hidden && t.HiddenKey == 0 && (t.Affinities & BreachAffinity) != 0))
         {
-            if (!MarkTabSent(player, stash, tab.Index)) continue;
-            var (slot, items) = stash.Inventory(tab.Index);
-            await PlayerOf(player).Send(InstanceInventories.AddInventory(stash.InventoryOf(tab.Index), slot, 0, items),
-                $"0x00c0 Genesis Tree Breach affinity tab {tab.Index}");
+            if (MarkTabSent(player, stash, tab.Index))
+            {
+                var (slot, items) = stash.Inventory(tab.Index);
+                ulong? tabKey = stash.SubTabKey(tab.Index) is var key and not 0 ? key : null;
+                await net.Send(InstanceInventories.AddInventory(stash.InventoryOf(tab.Index), slot, 0, items,
+                        flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: tabKey),
+                    $"0x00c0 Genesis Tree Breach affinity tab {tab.Index}");
+            }
+            await net.Send(InstanceStash.TabLoaded((ushort)tab.Index, stash.InventoryOf(tab.Index)),
+                $"0x00c8 Genesis Tree Breach affinity tab {tab.Index} loaded");
+            // A Breach tab's Wombgifts live on its hidden sub-stash pages (AccountStash.Breach): give the tree's
+            // Wombgift picker those page inventories and their loaded marks, just as opening the tab in the stash does.
+            if (stash.TabType(tab.Index) != StashRules.Breach) continue;
+            foreach (int child in stash.UniqueChildren(tab.Index))
+            {
+                if (MarkTabSent(player, stash, child))
+                {
+                    var (slot, items) = stash.Inventory(child);
+                    ulong? pageKey = stash.SubTabKey(child) is var key and not 0 ? key : null;
+                    await net.Send(InstanceInventories.AddInventory(stash.InventoryOf(child), slot, 0, items,
+                            flags: (byte)(slot.Flags | InstanceInventories.FlagAccount), subTabKey: pageKey),
+                        $"0x00c0 Genesis Tree Breach page {child}: {items.Count} item(s)");
+                }
+                await net.Send(InstanceStash.TabLoaded((ushort)child, stash.InventoryOf(child)),
+                    $"0x00c8 Genesis Tree Breach page {child} loaded");
+            }
         }
-        await PlayerOf(player).Send(InstanceStash.TabList(stash.Records(null, SnapshotTabsSent(player, stash))),
+        await net.Send(InstanceStash.TabList(stash.Records(null, SnapshotTabsSent(player, stash))),
             "0x0136 Genesis Tree stash tab affinities");
     }
 
@@ -605,7 +639,7 @@ public static partial class BreachGenesisTree
         IReadOnlyList<InventoryItem> source;
         var items = ItemsOf(player);
         bool fromSharedLocker = row == BreachLocker.LockerRow;
-        if (stashTab is int tab && stash is not null && (stash.AffinitiesOfTab(tab) & BreachAffinity) != 0)
+        if (stashTab is int tab && stash is not null && BreachAffinityOwns(stash, tab, out _))
             source = stash.Inventory(tab).Items;
         else if (fromSharedLocker)
             source = BreachLocker.Items(player);
@@ -629,65 +663,104 @@ public static partial class BreachGenesisTree
             return ($"insufficient Hiveblood (need {cost}, have {BreachHiveblood.Balance(player)})", []);
 
         string spendReason = $"fertilise {fruit.BaseItemId}";
-        if (stash is not null && stashTab is int affinityTab)
+        int lifetimeSpent = 0;
+        string? sourceKind;
+        uint expectedId = invItem.Id, expectedType = invItem.Item.TypeHash;
+        byte expectedX = invItem.X, expectedY = invItem.Y;
+        bool SameFruit(InventoryItem current) =>
+            current.Id == expectedId && current.X == expectedX && current.Y == expectedY
+            && current.Item.TypeHash == expectedType
+            && (ReadFruitLevel?.Invoke(current.Item) ?? current.Item.ItemLevel) == level;
+        if (stash is not null && stashTab is int sourceTab)
         {
-            int lifetimeSpent = 0;
-            var taken = Saves.Atomically(() => stash.TakeMatching(affinityTab, itemId, (_, current) =>
-                current == invItem && (stash.AffinitiesOfTab(affinityTab) & BreachAffinity) != 0
-                && BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent)));
+            bool page = stash.UniqueParent(sourceTab) != sourceTab;
+            var taken = Saves.Atomically(() =>
+            {
+                if (!BreachAffinityOwns(stash, sourceTab, out _)) return null;
+                bool Accepted(string pageName, InventoryItem current) =>
+                    SameFruit(current) && BreachAffinityOwns(stash, sourceTab, out _);
+                var item = page
+                    ? stash.TakeBreachPageMatching(sourceTab, itemId, Accepted)
+                    : stash.TakeMatching(sourceTab, itemId, Accepted);
+                if (item is null) return null;
+                // Re-check affinity and coordinate the Hiveblood debit with this exact removal in the same transaction.
+                if (!BreachAffinityOwns(stash, sourceTab, out _)
+                    || !BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent))
+                {
+                    stash.RestoreItem(sourceTab, item);
+                    return null;
+                }
+                return item;
+            });
             if (taken is null)
                 return ("Wombgift moved, stash affinity changed, or insufficient Hiveblood", []);
-            await BreachHiveblood.SyncSpendAsync(player, lifetimeSpent, countTowardTreeQuests: true, spendReason);
-            await PlayerOf(player).Send(
-                InstanceItems.InventoryChange(inventoryId, stash.NextRevision(affinityTab), [itemId], []),
-                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
+            sourceKind = "stash";
         }
         else
         {
-            // Remove the Wombgift atomically before deducting Hiveblood.
-            InventoryItem? removed = fromSharedLocker
-                ? BreachLocker.TryConsumeSharedWombgift(player, itemId)
-                : null;
-            if (!fromSharedLocker)
-                Saves.Atomically(() => removed = items.Remove(row, itemId));
+            InventoryItem? removed = null, toRestore = null;
+            Saves.Atomically(() =>
+            {
+                var candidate = fromSharedLocker
+                    ? BreachLocker.TryConsumeSharedWombgift(player, itemId, SameFruit)
+                    : items.RemoveMatching(row, itemId, SameFruit);
+                if (candidate is null) return;
+                if (!BreachHiveblood.TryDebit(player, cost, countTowardTreeQuests: true, out lifetimeSpent))
+                {
+                    if (fromSharedLocker) toRestore = candidate;
+                    else items.Put(row, candidate);
+                    return;
+                }
+                removed = candidate;
+            });
             if (removed is null)
-                return ("Wombgift moved before fertilising", []);
-
-            if (!await BreachHiveblood.TrySpendAsync(player, cost, countTowardTreeQuests: true, reason: spendReason))
             {
-                // Roll back item removal if concurrent Hiveblood spend failed.
-                if (fromSharedLocker) await BreachLocker.RestoreSharedWombgiftAsync(player, removed);
-                else Saves.Atomically(() => items.Put(row, removed));
-                return ("insufficient Hiveblood", []);
+                if (toRestore is not null && fromSharedLocker)
+                    await TryNotifyAsync(() => BreachLocker.RestoreSharedWombgiftAsync(player, toRestore));
+                return ("Wombgift moved before fertilising or insufficient Hiveblood", []);
             }
-
-            if (fromSharedLocker)
-            {
-                await BreachLocker.BroadcastLockerChangeAsync(player, [itemId], [],
-                    $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
-            }
-            else
-            {
-                await PlayerOf(player).Send(
-                    InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [itemId], []),
-                    $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree");
-            }
+            sourceKind = fromSharedLocker ? "locker" : "inventory";
         }
 
+        // Everything below is authoritative gameplay state: roll and commit rewards before any network output, so a
+        // failed send cannot strand the already-spent Wombgift/Hiveblood without its reward.
         var stats = CollectSubTreeStats(state, fruit.SubTree);
-        var rewards = await RollRewardsAsync(player, fruit.SubTree, Math.Clamp(level, 1, 86), stats, rng);
+        var goldGrant = new GoldGrant();
+        var rewards = RollRewardsCore(player, fruit.SubTree, Math.Clamp(level, 1, 86), stats, rng, goldGrant);
 
         int harvested = 0;
         MutateState(player, s => { harvested = ++s.TotalHarvested; return true; }, out _);
 
         bool inMonastery = PlayerOf(player).AreaId == BreachHub.HubAreaId;
-        await DeliverRewardsAsync(player, rewards, dropAtTree: inMonastery);
+        await DeliverRewardsAsync(player, rewards, dropAtTree: inMonastery, goldGrant);
+
+        await TryNotifyAsync(() => BreachHiveblood.SyncSpendAsync(player, lifetimeSpent, countTowardTreeQuests: true, spendReason));
+        if (sourceKind == "stash" && stash is not null && stashTab is int notifyTab)
+            await TryNotifyAsync(() => PlayerOf(player).Send(
+                InstanceItems.InventoryChange(inventoryId, stash.NextRevision(notifyTab), [itemId], []),
+                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree"));
+        else if (sourceKind == "locker")
+            await TryNotifyAsync(() => BreachLocker.BroadcastLockerChangeAsync(player, [itemId], [],
+                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree"));
+        else if (sourceKind == "inventory")
+            await TryNotifyAsync(() => PlayerOf(player).Send(
+                InstanceItems.InventoryChange(inventoryId, items.NextRevision(row), [itemId], []),
+                $"0x00bf inventory {inventoryId}: consumed Wombgift {itemId} on Genesis Tree"));
         if (inMonastery)
-            await BreachHub.NotifyFruitGrownAsync(player, harvested);
+            await TryNotifyAsync(() => BreachHub.NotifyFruitGrownAsync(player, harvested));
 
         if (!player.Character.LeagueQuestFlags.Contains(BreachHub.LqfFirstFruitGrown))
-            await SetLeagueQuestFlags(player, [BreachHub.LqfFirstFruitGrown]);
+            await TryNotifyAsync(() => SetLeagueQuestFlags(player, [BreachHub.LqfFirstFruitGrown]));
         return (null, rewards);
+    }
+
+    static async Task TryNotifyAsync(Func<Task> send)
+    {
+        try { await send(); }
+        catch (Exception e)
+        {
+            Console.WriteLine($"[breach] Genesis Tree notification failed: {e.Message}");
+        }
     }
 
     // ---- Point budget & unlock rules ----
@@ -749,21 +822,73 @@ public static partial class BreachGenesisTree
         return spent;
     }
 
+    static readonly (string One, string Many)[] ReceivedPointStrings =
+    [
+        ("ReceivedBrequelTreeEquipmentPassivePoint1", "ReceivedBrequelTreeEquipmentPassivePointsN"),
+        ("ReceivedBrequelTreeCurrencyPassivePoint1", "ReceivedBrequelTreeCurrencyPassivePointsN"),
+        ("ReceivedBrequelTreeUniqueItemPassivePoint1", "ReceivedBrequelTreeUniqueItemPassivePointsN"),
+        ("ReceivedBrequelTreeMiscPassivePoint1", "ReceivedBrequelTreeMiscPassivePointsN"),
+    ];
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, int[]> LastEarnedPoints = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> MilestoneGates = new();
+
+    internal static void Clear()
+    {
+        LastEarnedPoints.Clear();
+        MilestoneGates.Clear();
+    }
+
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {
-        await SyncStateAsync(player, reason);
-        module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        if (HardcoreProgressBlocked(player)) return;
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (HardcoreProgressBlocked(player) || player.Closed || player.LeavingArea) return;
+            bool hasPrevious = LastEarnedPoints.TryGetValue(player, out var previous);
+            var earned = EarnedPointsBySubTree(player);
+            await SendStateAsync(player, earned, reason);
+            if (hasPrevious && previous is not null)
+            {
+                for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+                {
+                    int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
+                    if (delta <= 0) continue;
+                    var (one, many) = ReceivedPointStrings[sub];
+                    if (delta == 1)
+                        await BreachTables.SendClientStringNoticeAsync(player, one);
+                    else
+                        await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+                }
+            }
+            module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        }
+        finally { gate.Release(); }
     }
 
     /// <summary>Syncs the Genesis Tree allocation and sub-tree points to the client via <c>S→C 0x02cf</c>.</summary>
-    public static Task SyncStateAsync(Player player, string reason = "sync")
+    public static async Task SyncStateAsync(Player player, string reason = "sync")
+    {
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea) return;
+            await SendStateAsync(player, EarnedPointsBySubTree(player), reason);
+        }
+        finally { gate.Release(); }
+    }
+
+    static async Task SendStateAsync(Player player, int[] earned, string reason)
     {
         var state = LoadState(player);
-        var earned = EarnedPointsBySubTree(player);
-        return PlayerOf(player).Send(
+        await PlayerOf(player).Send(
             BuildTreeStatePacket(state, earned),
             $"0x02cf Genesis Tree ({state.Allocated.Count} nodes, {reason})");
+        LastEarnedPoints.AddOrUpdate(player, earned);
     }
 
     // ---- Node allocation & refund validation ----
@@ -931,7 +1056,7 @@ public static partial class BreachGenesisTree
 
         var catalog = ItemsFor(player);
         if (catalog.ById(fullId) is not { } baseType) return null;
-        if (!baseType.Supported) return null;
+        if (!baseType.Supported || baseType.DropLevel > areaLevel) return null;
 
         byte ilvl = (byte)Math.Clamp(areaLevel, 1, 100);
         var item = ItemCatalog.Create(baseType, random: rng) with { ItemLevel = ilvl };
@@ -960,14 +1085,20 @@ public static partial class BreachGenesisTree
         }
     }
 
-    static async Task DeliverRewardsAsync(Player player, IReadOnlyList<Item> rewards, bool dropAtTree = false)
+    static async Task DeliverRewardsAsync(Player player, IReadOnlyList<Item> rewards, bool dropAtTree = false, GoldGrant? goldGrant = null)
     {
-        if (rewards.Count == 0) return;
+        if (rewards.Count == 0 && goldGrant is not { Any: true }) return;
         var items = ItemsOf(player);
         var modPlayer = PlayerOf(player);
         var world = WorldOf(player);
         var origin = dropAtTree ? BreachHub.TreeDropOrigin(player) : player.Walk.Position(AreaTime(player));
+        var sends = new List<Func<Task>>(rewards.Count + (goldGrant is { Any: true } ? 1 : 0));
+        if (goldGrant is { Any: true })
+            sends.Add(() => modPlayer.Send(InstanceEntities.Gold(goldGrant.Total),
+                $"0x02aa gold: {goldGrant.Total} (Genesis Tree Lavish Wombgift Encrusted Fruit)"));
 
+        // Commit every reward locally first. Presentation packets are best-effort afterwards so a send failure cannot
+        // leave a paid Wombgift with only part of its rolled reward delivered.
         foreach (var item in rewards)
         {
             if (dropAtTree && player.Instance is { } treeInstance)
@@ -975,7 +1106,9 @@ public static partial class BreachGenesisTree
                 var spot = world.FindOpenSpot(origin, minRadius: 8, maxRadius: 28) ?? player.Walk.Position(AreaTime(player));
                 var worldItem = new WorldItemObject(spot.X, spot.Y, item);
                 uint groundId = treeInstance.Ground.Add(worldItem, player, shared: false);
-                await SendGroundItem(player, groundId, worldItem, $"0x02bb Genesis Tree birthed reward 0x{groundId:x}", justDropped: true);
+                if (groundId != 0)
+                    sends.Add(() => SendGroundItem(player, groundId, worldItem,
+                        $"0x02bb Genesis Tree birthed reward 0x{groundId:x}", justDropped: true));
                 continue;
             }
 
@@ -983,35 +1116,55 @@ public static partial class BreachGenesisTree
             if (items.FreeCell(PlayerInventories.MainInventory, shape.Width, shape.Height, ShapeOf) is { } cell)
             {
                 var added = items.Add(PlayerInventories.MainInventory, cell.X, cell.Y, item);
-                await modPlayer.Send(
-                    InstanceItems.InventoryChange(PlayerInventories.InventoryId(PlayerInventories.MainInventory),
-                        items.NextRevision(PlayerInventories.MainInventory), [], [added]),
-                    $"0x00bf Genesis Tree reward item {added.Id} at ({added.X}, {added.Y})");
+                uint inventory = PlayerInventories.InventoryId(PlayerInventories.MainInventory);
+                uint revision = items.NextRevision(PlayerInventories.MainInventory);
+                sends.Add(() => modPlayer.Send(
+                    InstanceItems.InventoryChange(inventory, revision, [], [added]),
+                    $"0x00bf Genesis Tree reward item {added.Id} at ({added.X}, {added.Y})"));
             }
             else if (player.Instance is { } instance)
             {
                 var spot = world.FindOpenSpot(origin, minRadius: 2, maxRadius: 20) ?? origin;
                 var worldItem = new WorldItemObject(spot.X, spot.Y, item);
                 uint groundId = instance.Ground.Add(worldItem, player, shared: false);
-                await SendGroundItem(player, groundId, worldItem, $"0x02bb Genesis Tree reward drop 0x{groundId:x}", justDropped: true);
+                if (groundId != 0)
+                    sends.Add(() => SendGroundItem(player, groundId, worldItem,
+                        $"0x02bb Genesis Tree reward drop 0x{groundId:x}", justDropped: true));
             }
         }
+        foreach (var send in sends) await TryNotifyAsync(send);
     }
 
     // ---- Reward generation (evaluating all 88 brequel_*_fruit_* passive stats) ----
+
+    sealed class GoldGrant
+    {
+        public bool Any;
+        public uint Total;
+    }
+
+    static List<Item> RollRewardsCore(Player player, int subTree, int itemLevel, IReadOnlyDictionary<uint, int> stats, Random rng, GoldGrant? goldGrant)
+    {
+        return subTree switch
+        {
+            SubTreeEquipment => RollEquipmentRewards(player, itemLevel, stats, rng),
+            SubTreeCurrency => RollCurrencyRewardsAsync(player, itemLevel, stats, rng, goldGrant),
+            SubTreeUniques => RollUniqueRewards(player, itemLevel, stats, rng),
+            SubTreeMisc => RollMiscRewards(player, itemLevel, stats, rng),
+            _ => [],
+        };
+    }
 
     /// <summary>Rolls all reward items for a harvested Wombgift using the player's allocated Genesis Tree stats.</summary>
     public static async Task<List<Item>> RollRewardsAsync(
         Player player, int subTree, int itemLevel, IReadOnlyDictionary<uint, int> stats, Random rng)
     {
-        return subTree switch
-        {
-            SubTreeEquipment => RollEquipmentRewards(player, itemLevel, stats, rng),
-            SubTreeCurrency => await RollCurrencyRewardsAsync(player, itemLevel, stats, rng),
-            SubTreeUniques => RollUniqueRewards(player, itemLevel, stats, rng),
-            SubTreeMisc => RollMiscRewards(player, itemLevel, stats, rng),
-            _ => [],
-        };
+        var gold = new GoldGrant();
+        var rewards = RollRewardsCore(player, subTree, itemLevel, stats, rng, gold);
+        if (gold.Any)
+            await TryNotifyAsync(() => PlayerOf(player).Send(InstanceEntities.Gold(gold.Total),
+                $"0x02aa gold: {gold.Total} (Genesis Tree Lavish Wombgift Encrusted Fruit)"));
+        return rewards;
     }
 
     static int RollItemCount(int additionalPct, Random rng)
@@ -1306,8 +1459,8 @@ public static partial class BreachGenesisTree
 
     // ---- 2. Currency Wombgift (Lavish) ----
 
-    static async Task<List<Item>> RollCurrencyRewardsAsync(
-        Player player, int ilvl, IReadOnlyDictionary<uint, int> stats, Random rng)
+    static List<Item> RollCurrencyRewardsAsync(
+        Player player, int ilvl, IReadOnlyDictionary<uint, int> stats, Random rng, GoldGrant? goldGrant = null)
     {
         var catalog = ItemsFor(player);
         var drops = DropsFor(player);
@@ -1324,8 +1477,6 @@ public static partial class BreachGenesisTree
                 .Where(type => type.Supported && type.DropLevel <= ilvl).ToArray()
             : [];
         int mutatedPct = StatVal(stats, Stat.BrequelCurrencyFruitMutatedCurrencyChancePlusPct);
-        bool canGraft = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateGraftCurrency) > 0;
-        int graftPct = StatVal(stats, Stat.BrequelCurrencyFruitGraftCurrencyChancePlusPct);
         int fullStackPct = StatVal(stats, Stat.BrequelCurrencyFruitFullStackChancePct);
         int goldPct = StatVal(stats, Stat.BrequelCurrencyFruitGoldChancePct);
         bool toShards = StatVal(stats, Stat.BrequelCurrencyFruitBasicCurrencyConvertedToShards) > 0;
@@ -1339,7 +1490,16 @@ public static partial class BreachGenesisTree
             if (goldPct > 0 && rng.Next(100) < goldPct)
             {
                 long gold = rng.Next(250, 750) * Math.Max(1, ilvl / 10);
-                await WorldOf(player).AddGoldAsync(gold, "Genesis Tree Lavish Wombgift (Encrusted Fruit)");
+                if (!HardcoreProgressBlocked(player))
+                {
+                    var stash = PersonalStashOf(player);
+                    uint total = stash.AddGold(gold);
+                    if (goldGrant is not null)
+                    {
+                        goldGrant.Any = true;
+                        goldGrant.Total = total;
+                    }
+                }
                 continue;
             }
 
@@ -1350,19 +1510,6 @@ public static partial class BreachGenesisTree
                 ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
                 rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
                 continue;
-            }
-
-            // Chance to roll Breach / Graft currency (Grasping Flesh).
-            if (canGraft && rng.NextDouble() < Math.Clamp(0.10 * (100 + graftPct) / 100.0, 0.01, 0.65))
-            {
-                var eligible = GraftCurrencyIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
-                if (eligible.Length > 0)
-                {
-                    var gt = eligible[rng.Next(eligible.Length)];
-                    ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? gt.MaxStack : (ushort)1;
-                    rawDrops.Add(new(ItemCatalog.Create(gt) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, gt));
-                    continue;
-                }
             }
 
             // Standard currency drop with Fertile Genesis lucky rolls (keep rarest = lowest weight).

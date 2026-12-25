@@ -228,9 +228,10 @@ Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox);
   Adiyah's contracts can use the same area without consuming the invitation.
 - The owner's first entry consumes most anomalies. River's End, Forgotten Shrine, Gambling District and
   Manor Foyer wait for a reward decision.
-- The Nameless Seer (NPC 657) and Ipaatiki (807) offer the owner one free unique. The selection of three
-  is an estimate. Ipaatiki's three nodes share an area, so the selected invitation determines whether new
-  offers are twice-corrupted jewellery, weapons or armour. Existing saved offers retain their items.
+- The Nameless Seer (NPC 657) and Ipaatiki (807) offer the owner one free unique from a random selection of
+  8-13 (retail clips; the wiki gives no number), saved per Anomaly. Existing current-version saved offers retain
+  their items; old 3-item saves are re-rolled once under the version key. Ipaatiki's three nodes share an area, so
+  the selected invitation determines whether new offers are twice-corrupted jewellery, weapons or armour.
   The native vendor tab needs an explicit empty price on each displayed copy (Base bit 7, count zero).
   An absent price lets the client calculate a cost from the item level and rarity. Ordinary clicks (0x88)
   name a destination cell or equipment slot. Ctrl-click (0x8a) searches the bags for a free cell.
@@ -243,8 +244,8 @@ Facts from poewiki (Atlas anomaly, Nameless Seer, Ipaatiki, Ventor's Strongbox);
   Only the run owner can use Lockpick (local policy). It spends all remaining opens without charging Gold, even
   on failure. A success (estimated 50% chance) draws once from the paid reward pool.
 - Manor Foyer offers the owner one gold purchase through Cadiro's native panel. Closing it keeps the same offer.
-  A purchase or rejecting the last offer consumes the anomaly. Stock size (three), the level 83 unique pool and
-  pricing from `GoldPriceFromItemLevel` (1,228 gold) are local tuning.
+  A purchase or rejecting the last offer consumes the anomaly. Stock size (three; Cadiro passes it explicitly),
+  the level 83 unique pool and pricing from `GoldPriceFromItemLevel` (1,228 gold) are local tuning.
 - Lake Islet uses the Reflecting Mist window. The owner chooses one of two mirrored versions of the same
   rare jewellery item. Closing, leaving and returning preserves the pair until claimed. The base and
   modifier pools are estimates. Both slots need clearing before unloading the inventory.

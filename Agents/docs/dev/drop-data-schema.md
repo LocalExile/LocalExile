@@ -44,22 +44,27 @@ drop_penalty_character_level_cap = 68
 
 The initial rows live in `sql/updates/world/*_drop_tables.sql`, extended by the loot parity updates in
 `sql/updates/world/` and `sql/updates/pending_world/1_drop_pool_placement_fixes.sql` (drop-restricted uniques, card
-sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs, the legacy breachstone pool and two
-loot constants); nothing is read from the docs.
+sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs and a loot constant)
+and by `sql/updates/pending_world/drop_pools_329_audit.sql` (switches off what 3.29 cannot give); this PR's three pending scripts (`1_volatile_vaal_orb_sources.sql`,
+`3_heist_marker_map_drops.sql`, `4_unique_drop_source_audit.sql`) and their stock/opt-in custom-policy split (owner-directed
+legacy drops live in the opt-in LocalExile-Mods `legacydrops` mod, not world.db) are documented in the
+[loot parity checklist](../game/loot-parity-checklist.md#pending-world-sql-scope-and-checks);
+nothing is read from the docs.
 The counts below are the rows of a world.db built from `sql/` (base, then the update files, then the pending files):
 
 | Table | Rows |
 |---|---|
-| `drop_currency_weights` | 36 rows (34 enabled core orbs recalibrated to PoE 3.28/3.29 ratios; Engineer's/Harbinger's disabled; Ruthless scaling via `ruthless_currency_weights` reward pool), each with its `BaseItemTypes.DropLevel` |
-| `drop_currency_sources` | 437 rows (411 enabled; retired Atlas Scouting Reports, Harbinger Shards, Tainted Blessing, Scrying Orb's GlobalRare row and three Zorath's Eye league rows disabled; `AbyssPinnacleKeyHypnotic` stays enabled until Kurgal spawns) (the drop engine rolls only the `core`/`GlobalRare` rows today; the rest are an estimated catalogue: their drop source and level come from poewiki 3.29, their weights are server estimates) covering 4 `core`/`GlobalRare` per-kill rare drops (`Valdo's Puzzle Box`, `Voidborn Reliquary Key`, `Reflecting Mist`, `Forbidden Tome`) plus boss, league, atlas, vendor, and future currency/fragment families (Blight Oils, Incursion Vials, Maven Chisels, Uber Reliquary Keys, Betrayal Allflames, Expedition Artifacts, Ritual, Delirium, Harvest, Settlers/Runegrafts, Originator Memory Orbs, Mirage/Faridun, Abyss Pinnacle Keys, Invitations) |
+| `drop_currency_weights` | 36 rows (33 enabled core orbs recalibrated to PoE 3.28/3.29 ratios; Engineer's Orb, Harbinger's Orb and Cartographer's Chisel disabled; Ruthless scaling via `ruthless_currency_weights` reward pool), each with its `BaseItemTypes.DropLevel` |
+| `drop_currency_sources` | 437 rows (360 enabled; retired Atlas Scouting Reports, Essence of Desolation, the whole Harbinger source, Breach Splinters and Blessings, Maven's Invitations, Alchemical Resonators, Tainted Blessing, Scrying Orb's GlobalRare row, three Zorath's Eye league rows and Volatile Vaal Orb's ordinary Beyond row disabled; `AbyssPinnacleKeyHypnotic` stays enabled until Kurgal spawns) (the drop engine rolls only the `core`/`GlobalRare` rows today; the rest are an estimated catalogue: their drop source and level come from poewiki 3.29, their weights are server estimates) covering 4 `core`/`GlobalRare` per-kill rare drops (`Valdo's Puzzle Box`, `Voidborn Reliquary Key`, `Reflecting Mist`, `Forbidden Tome`) plus boss, league, atlas, vendor, and future currency/fragment families (Blight Oils, Incursion Vials, Maven Chisels, Uber Reliquary Keys, Betrayal Allflames, Expedition Artifacts, Ritual, Delirium, Harvest, Settlers/Runegrafts, Originator Memory Orbs, Mirage/Faridun, Abyss Pinnacle Keys, Invitations) |
 | `drop_bosses` | `WorldAreas.Bosses_MonsterVarietiesKeys` (630 distinct boss ids), plus the three Tier 4 Sacred Grove bosses, which drop the Sacred Blossom, and Oshabi (635 rows, plus 24 league variants that had drop rows: 659); each row has a `pool_policy` (`per_boss`, `pinnacle`, `campaign`, `unique_map`, `global`; see [boss-drops](../game/boss-drops.md) section 1); the category comes from the area's `IsUniqueMapArea`/`IsMapArea`/`IsLabyrinthArea`/`IsLabyrinthBossArea` flags, else `campaign` (act > 0) or `other` |
-| `drop_boss_items` | 334 rows (285 enabled; no-chance uniques that never roll beside a boss's pool, and Lycia's rows, which the Sanctum module owns, disabled) across 59 bosses: pinnacle/endgame boss unique pools (PoEDB/PoEwiki), Shaper/Elder/Conqueror/Memory/T17 fragments, boss-only currency, King in the Mists exact chances, Tier 4 Sacred Grove Sacred Blossom, Oshabi, and Breach bosses |
-| `drop_boss_pools` | 677 rows (584 enabled) across 103 endgame, pinnacle, league, and future bosses (Atziri/Uber, Shaper/Uber, Elder/Uber Elder, Sirus/Uber, Maven/Uber, Exarch/Uber, Eater/Uber, Black Star, Infinite Hunger, Conquerors, Shaper/Elder Guardians, T17 Nightmare bosses, Breachlords, Delve Aul/Kurgal/Ahuatotli, Bestiary Farrul/Craiceann/Fenumus/Saqawal, Synthesis Venarius & Synthetes, Vaal Omnitect, Kosis/Omniphobia, Expedition Vorana/Medved/Uhtred/Olroth, Abyssal Liches (Ulaman and Amanamu always drop a Stygian Vise; Zorath's Eye 20% / 20% / 50%), Zorath, Incarnation of Neglect + Uber, Harvest Oshabi & T4, King in the Mists, Catarina (+ Nightmare of Catarina), Lycia, Trialmaster, Heist contract bosses, Izaro) split into `guaranteed_unique`, `uber_unique`, `guaranteed_fragment`, `uber_fragment`, `independent`, `guaranteed_currency`, and `uber_independent` groups. The Incarnations of Fear and Dread (+ Uber) have no pool: their `drop_boss_items` rows drop through `AtlasBosses.Drops` (uniques) and `BossDrops` (the rest) |
-| `drop_reward_pools` | 516 rows (509 enabled; the retired Blight Abyss and Legion chest categories, the Legion Abyss icon and the `abyss_pinnacle_keys` pool disabled) across 32 pools: `ruthless_currency_weights` (29), `legion_reward_icons` (16, one retired), `legion_incubators` (33), `ritual_unique_tier_price` (6), `ritual_omens` (16), `ritual_bases` (27), `ritual_favour_currency` (19), `blight_oils` (17), `blight_chest_categories` (18), `blight_chest_categories_hardmode` (8), `delve_resonators` (8), `beyond_tainted_currency` (10), `incursion_vials` (9), `betrayal_allflames` (8), `maven_chisels` (5), `uber_reliquary_keys` (10), `karui_tattoos` (100), `delirium_cluster_jewels` (3), `heist_contracts` (9), `heist_blueprints` (9), `heist_rogue_gear` (57), `sanctum_relics` (10), `expedition_artifacts` (17), `atlas_memories_and_idols` (10), `mirage_astrolabes` (11), `abyss_pinnacle_keys` (4), `maven_and_eldritch_invitations` (7), `mercenary_rucksack` (21), `settlers_admiral_uniques` (1), `settlers_bandit_lord_uniques` (2), `settlers_black_knight_uniques` (1), and `breach_hive_legacy_breachstones` (15, the legacy Charged/Enriched/Pure breachstones dropped by Breach Hive, Hive Fortress and Hive Colony completion) |
+| `drop_boss_items` | 337 rows (287 enabled; no-chance uniques that never roll beside a boss's pool, and Lycia's rows, which the Sanctum module owns, disabled) across 59 bosses: pinnacle/endgame boss unique pools (PoEDB/PoEwiki), Shaper/Elder/Conqueror/Memory/T17 fragments, boss-only currency, King in the Mists exact chances, Tier 4 Sacred Grove bosses (the exclusive uniques Bear's Girdle / Plume of Pursuit / The Felbog Fang rolled once through `EncounterJewels`, and the Sacred Blossom row rolled once by `HarvestLifeforce`), Oshabi (her weighted guaranteed unique and other rows roll through `OshabiEncounter.Drops`; `KillRewards` skips `EncounterJewels` for her to avoid a double roll), and Breach bosses |
+| `drop_boss_pools` | 685 rows (584 enabled) across 103 endgame, pinnacle, league, and future bosses (Atziri/Uber, Shaper/Uber, Elder/Uber Elder, Sirus/Uber, Maven/Uber, Exarch/Uber, Eater/Uber, Black Star, Infinite Hunger, Conquerors, Shaper/Elder Guardians, T17 Nightmare bosses, Breachlords, Delve Aul/Kurgal/Ahuatotli, Bestiary Farrul/Craiceann/Fenumus/Saqawal, Synthesis Venarius & Synthetes, Vaal Omnitect, Kosis/Omniphobia, Expedition Vorana/Medved/Uhtred/Olroth, Abyssal Liches (Ulaman and Amanamu always drop a Stygian Vise; Zorath's Eye 20% / 20% / 50%), Zorath, Incarnation of Neglect + Uber, Harvest Oshabi (T4 bosses use `drop_boss_items` only; their legacy Blossom pool rows are deleted), King in the Mists, Catarina (+ Nightmare of Catarina), Lycia, Trialmaster, Heist contract bosses, Izaro) split into `guaranteed_unique`, `uber_unique`, `guaranteed_fragment`, `uber_fragment`, `independent`, `guaranteed_currency`, and `uber_independent` groups. The Incarnations of Fear and Dread (+ Uber) have no pool: their `drop_boss_items` rows drop through `AtlasBosses.Drops` (uniques) and `BossDrops` (the rest) |
+| `drop_reward_pools` | 520 rows (380 enabled; the retired Blight Abyss, Breach, Harbinger and Legion chest categories, the Legion Abyss, Breach, fossil and Harbinger icons, 47 Ancestor and Forbidden Tattoos and the whole `abyss_pinnacle_keys`, `atlas_memories_and_idols`, `breach_hive_legacy_breachstones`, `legion_incubators` and `maven_and_eldritch_invitations` pools disabled) across 33 pools: `ruthless_currency_weights` (29), `legion_reward_icons` (16, four retired), `legion_incubators` (33), `ritual_unique_tier_price` (6), `ritual_omens` (16), `ritual_bases` (27), `ritual_favour_currency` (19), `blight_oils` (17), `blight_chest_categories` (18), `blight_chest_categories_hardmode` (8), `delve_resonators` (8), `beyond_tainted_currency` (10), `incursion_vials` (9), `betrayal_allflames` (8), `maven_chisels` (5), `uber_reliquary_keys` (10), `karui_tattoos` (100), `delirium_cluster_jewels` (3), `heist_contracts` (9), `heist_blueprints` (9), `heist_rogue_gear` (57), `sanctum_relics` (10), `expedition_artifacts` (17), `atlas_memories_and_idols` (10), `mirage_astrolabes` (11), `abyss_pinnacle_keys` (4), `maven_and_eldritch_invitations` (7), `mercenary_rucksack` (21), `settlers_admiral_uniques` (1), `settlers_bandit_lord_uniques` (2), `settlers_black_knight_uniques` (1), `settlers_shipping_special_uniques` (4, the port-quota rows Tawhoa's Felling, Kaom's Command, Ynda's Stand and Cadigan's Authority), and `breach_hive_legacy_breachstones` (15, retired and unread) |
+| `retired_items` | 79 item ids the client still holds and nothing gives any more, each with its reason and version: old Quivers, Wands and Talismans, the first experimented bases, Vaal Breach, four Omens and others |
 | `drop_card_areas` | 788 area/card pairs (campaign and Atlas maps, with `Maelström of Chaos` UTF-8 fixed) |
 | `drop_card_sources` | 102 rows (89 enabled) covering area-restricted (`House of Mirrors` in `MapAtziri2` / `The Alluring Abyss`, Hall of Grandmasters, Cortex, Crimson Temple/Township, `Justified Ambition` in Chambers of Impurity T13+), league-exclusive, and boss-only divination card source rows (including Monochrome, Nook's Crown, Perfection, The Strategist and Triskaidekaphobia) |
-| `drop_item_weights` | 844 rows (794 enabled; retired cards, 15 retired Charged/Enriched/Pure Breachstones, 4 duplicate/retired Delirium Orbs, 8 Delirium Orbs retired in 3.29, and 15 scarabs no longer obtainable in 3.29 (poewiki; Harbinger, Hunted Traitors, ...) marked `enabled = 0`) across all 9 categories |
-| `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 668 locked `encounter_only` names in 683 rows (`corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
+| `drop_item_weights` | 844 rows (738 enabled; retired cards, Breachstones, Breach Splinters and Blessings, Unrelenting Timeless Emblems, vendor-only and corruption-only Essences, 4 duplicate/retired Delirium Orbs, 8 Delirium Orbs retired in 3.29, and 15 scarabs no longer obtainable in 3.29 (poewiki; Harbinger, Hunted Traitors, ...) marked `enabled = 0`) across all 9 categories |
+| `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 772 `encounter_only` rows (757 distinct names; `corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
 
 `chance` is `NULL` when GGG does not publish per-item probabilities. For
 `item_kind = 'unique'` rows in `drop_boss_items`, `chance IS NULL` (with
@@ -111,24 +116,28 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (115 of the 130
   3.29 scarabs, never retired tiers or retired scarabs), and `ItemDrops.RewardPoolDrop` rolls
   weighted league pools (`ritual_omens`, `beyond_tainted_currency`, `blight_oils`,
-  `delve_resonators`, `breach_hive_legacy_breachstones`) directly from `drop_reward_pools`.
+  `delve_resonators`) directly from `drop_reward_pools`.
   A map kill also rolls `drop_card_chance_pct` (0.5) and `drop_scarab_chance_pct`
   (0.2) per kill scaled by item quantity.
 - Delirium mirror and Simulacrum reward pools read the drop snapshot: disabled or
   non-positive `drop_item_weights` rows are excluded; reward kinds roll weighted
-  from the enabled categories `breachstone`, `essence`, `fossil`, `catalyst` and
-  `delirium-orb`; oils roll weighted from the enabled `blight_oils` pool (17 rows,
-  honoring `min_level`); cluster jewels roll weighted from the enabled
+  from the enabled categories `essence` and `delirium-orb` (`fossil` and `catalyst`
+  only for rewards that an older save still holds);
+  oils roll weighted from the enabled `blight_oils` pool (16 rows, honoring
+  `min_level`); cluster jewels roll weighted from the enabled
   `delirium_cluster_jewels` pool; `DeliriumMirrorEncounter.OrbBases` rolls
   weighted from the enabled `delirium-orb` category intersected with
   `DeliriumOrbs.Obtainable`. The module catalog is only the uniform fallback when
   a table, category or pool is absent; the `OrbBases` and `ClusterBases` caches
   are keyed by `DropDataProvider.Snapshot` reference.
-- `BreachTables.DropLegacyBreachstone` rolls `breach_hive_legacy_breachstones` at
-  `breach.legacy_breachstone.chance` (fallback 0.25) once per member on successful
-  Breach Hive, Hive Fortress and Hive Colony completion. `DeepwaterLoot.Drops`
-  rolls Dread Captain's Cutlass from Captainsbane and The Draugur's Lantern from
-  Filthscrabble at `deepwater.miniboss.unique_chance` (fallback 0.10).
+- Pools built from client ids instead of rows skip `ItemDrops.IsRetired`, the ids in `retired_items`;
+  `ItemDrops.Droppable` includes it, and the divination card generator reads the same table. It does not filter the
+  drop tables: their own rows decide. `TalismanBases.Obtainable` and `EssenceBases.Droppable` are the shared rules
+  for those two families.
+  Modules build some of these pools once from the item catalog, so a hand edit of `retired_items` needs a Gateway
+  restart; `/reload` alone does not rebuild them.
+- `DeepwaterLoot.Drops` rolls Dread Captain's Cutlass from Captainsbane and
+  The Draugur's Lantern from Filthscrabble at `deepwater.miniboss.unique_chance` (fallback 0.10).
 - Unique drops pick from pre-indexed category pools (`EquipmentPool`,
   `RecoveryFlaskPool`, `UtilityFlaskPool`, `TincturePool`, `JewelPool`,
   `MapPool`, `AllDroppable`) weighted directly by calibrated tier weights and
@@ -136,9 +145,10 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   decay distortion while preserving exact-base selection for custom overlay
   bases.
 - `KillRewards` calls `ItemDrops.EncounterJewels` and `ItemDrops.BossDrops` on
-  unique boss kills (skipping `BossDrops` for bosses owned by dedicated module
-  drop handlers: `KingInMists`, `Sirus` when active, and `LeagueHarvest` /
-  Oshabi). `ItemDrops.BossDrops` evaluates explicit normal/uber `drop_boss_pools`
+  unique boss kills (skipping `EncounterJewels` for Oshabi, whose
+  `OshabiEncounter.Drops` rolls her weighted uniques, and skipping `BossDrops`
+  for bosses owned by dedicated module drop handlers: `KingInMists`, `Sirus`
+  when active, and `LeagueHarvest` / Oshabi). `ItemDrops.BossDrops` evaluates explicit normal/uber `drop_boss_pools`
   groups when present (`areaLevel >= 85` or `MapAtziri2`), and falls back to
   `drop_boss_items` (guaranteed-1-unique pool for `chance IS NULL` rows plus
   independent/mutually-exclusive fragment rolls) for all remaining bosses.
@@ -153,7 +163,7 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   party tooltip lists (`PartyModifierInfoHoverLootNoArgs`: armour, jewellery,
   currency, gold, gems, uniques; weapons, flasks, jewels, cards, scarabs and the
   rest drop at the solo rate); +100% currency and gold, 3.26.0 patch notes, never
-  for `IgnoreQuantBonus` items (Cartographer's Chisel, Orb of Horizons);
+  for `IgnoreQuantBonus` items (Orb of Horizons);
   +50% uniques per extra player in total, from the poewiki Partying table's quantity × rarity equivalents;
   a mercenary is not a party member, 3.29.0 patch notes; never maps,
   Cartographer's/Diviner's strongboxes or fixed league chests), Monster IIQ/IIR
@@ -182,9 +192,7 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
 
 ## loot_constants
 
-`loot_constants` has 361 keys in world.db. Two were added by
-`sql/updates/pending_world/1_drop_pool_placement_fixes.sql`:
-`breach.legacy_breachstone.chance` (0.25) and `deepwater.miniboss.unique_chance` (0.10).
+`loot_constants` has 339 keys in world.db.
 
 Loot numbers that were literals in module code, one row each with its `source` and `confidence`
 (`verified`, `estimated`, `unknown`). Keys are `<area>.<thing>`, lowercase and dotted (for example

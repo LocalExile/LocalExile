@@ -390,6 +390,7 @@ public static partial class VaalSideAreas
         var gate = new AreaTransitionObject(at.X, at.Y, origin.Area, exit?.Model, Rotation: exit?.Rotation ?? 0, Height: height, Type: resolvedType)
         {
             Kind = 3,
+            Flipped = exit?.Mirrored ?? false, Scale = exit?.Scale ?? 1,
             SourceType = exit?.Type,
             Components = components,
             // A retained unmanaged return-portal Transitionable is opened at its final state; state 1 disables

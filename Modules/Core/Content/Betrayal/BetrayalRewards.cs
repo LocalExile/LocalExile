@@ -246,7 +246,7 @@ internal static class BetrayalRewards
             var pool = items.All.Where(t => t.Supported && t.DropLevel <= level && !t.Unmodifiable
                 && ((id, job) switch
                 {
-                    ("Jorgin", Job.Research) => t.Id.Contains("/Amulets/Talismans/", StringComparison.Ordinal),
+                    ("Jorgin", Job.Research) => TalismanBases.Obtainable(t.Id),
                     ("Jorgin", Job.Fortification) => ItemDrops.Droppable(t) && (t.Class == "Amulet"
                         || t.Tags.Contains("one_hand_weapon") || t.Tags.Contains("two_hand_weapon")),
                     ("Guff", Job.Research) => t.Class is "Ring" or "Amulet" && t.CanBeMirrored && ItemDrops.Droppable(t),
@@ -276,7 +276,6 @@ internal static class BetrayalRewards
                 "Hillock" => InfluencedItems.WithInfluencedAffix(rolls, type, item, rng),
                 "Vagan" => ItemRolls.FractureDropped(item, type, rng),
                 "Elreon" => CorruptOneDrop(items, rolls, Uniques, MapDevices, drops.UniqueWeight, new(item, type), rng).Item,
-                "Jorgin" => item with { Corrupted = true },
                 _ => item,
             };
         }
@@ -314,6 +313,15 @@ internal static class BetrayalRewards
                 if (mod.Level < minimum) excluded.Add(mod.Hash);
         }
         return rolls.Roll(blank, ItemRarity.Rare, rng, mod => !excluded.Contains(mod.Hash));
+    }
+
+    // Since 3.26 Riker's rank 3 Transportation chest is the only source of this unique, as an extra item.
+    internal static Item? RikerCloak(ItemCatalog items, UniqueCatalog uniques, int level, Random rng)
+    {
+        if (uniques.Find("Cloak of Tawm'r Isley") is not { } definition
+            || uniques.Create(definition with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, rng) is not { } item
+            || items.ByHash(item.TypeHash) is not { } type) return null;
+        return UniqueCatalog.WithUniqueSockets(item, type, items, rng, naturalDropSockets: true) with { Identified = false };
     }
 
     internal static Item? Bargain(ItemDrops drops, BetrayalRun.Due reward, int level, Random rng) => reward switch
@@ -355,6 +363,10 @@ internal static class BetrayalRewards
             }
             rolled.Add(item);
         }
+        // GGG has not published the chance: 5% is a local estimate, like the division uniques in LeaderLoot.
+        if (fromChest && run.Plan.Member is { Job: Job.Transportation, Id: "Riker", Rank: >= 3 } && rng.Next(20) == 0
+            && RikerCloak(items, UniquesFor(player), run.Level, rng) is { } cloak)
+            rolled.Add(cloak);
         // A raid's reward chest's loot goes through GameEvents.ChestDrops (kind "chest", the chest's type id), as other
         // containers' does.
         if (fromChest && Chest(run.Plan.Member, LeagueFor(player).HardMode) is { } chest)

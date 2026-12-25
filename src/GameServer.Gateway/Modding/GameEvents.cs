@@ -444,6 +444,8 @@ public sealed record KillContext(Player Player, SpawnedMonster Monster, string V
     // Attributed owned kills still dispatch league content; only owner-specific triggers filter this flag.
     public bool PlayerKill { get; init; } = true;
     public bool CreditedByGravebind { get; init; }
+    /// <summary>When Gravebind credits a party member, the player whose kill/loot chain produced this death.</summary>
+    public Player? Producer { get; init; }
     // An atomic kill supplies a primitive packet sink: handlers commit their drops now, rather than
     // retaining a module's deferred mutation across a network await. Ordinary async kills keep Later.
     public List<(byte[] Packet, string? Log)>? CommittedOutput { get; init; }
@@ -848,7 +850,34 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, string, bool>> FeatureFilled = new();
 
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
-    public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
+    public static bool FillsFeature(Player player, string row)
+    {
+        foreach (var (owner, run) in FeatureFilled.Subscribers(player))
+        {
+            bool filled = false;
+            if (GameEventOwners.Guard(owner, nameof(FeatureFilled), () => filled = run(player, row)) && filled) return true;
+        }
+        return false;
+    }
+
+    /// <summary>A module's special reward pool produced its items (e.g. a shipping port's rewards): subscribers may add,
+    /// change or remove rewards before they are stored. <see cref="RewardPoolRoll.PoolId"/> and
+    /// <see cref="RewardPoolRoll.Details"/> name the pool and its source context.</summary>
+    public static readonly GameEvent<Action<RewardPoolRoll>> RewardPool = new();
+
+    public static void RunRewardPool(RewardPoolRoll roll)
+    {
+        foreach (var (owner, run) in RewardPool.Subscribers(roll.Player))
+        {
+            var before = roll.Rewards.ToArray();
+            bool applied = GameEventOwners.Guard(owner, nameof(RewardPool), () => run(roll));
+            // A throwing listener, or invalid edits such as a null item, must not leave partial state for the next
+            // listener or break reward serialization for the caller.
+            if (applied && roll.Rewards.All(reward => reward is not null)) continue;
+            roll.Rewards.Clear();
+            roll.Rewards.AddRange(before);
+        }
+    }
 
     /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
     /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
@@ -1056,6 +1085,29 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, player)) continue;
             try { if (subscriber.Run(player, attribute, resolved) is int next) resolved = next; }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(RequirementAttribute), ex); }
+        }
+        return resolved;
+    }
+
+    /// <summary>Overrides the character level that level requirements are checked against: socketing and using gems,
+    /// the requirement a socketed gem adds to its item, how far a gem's experience may level it, and equipping and
+    /// wearing items (charms, jewels and tinctures too). Return a replacement level or null to keep the character's own.
+    /// The client checks levels itself: gems by its own tables, so a mod raising this needs a client half for them, and an
+    /// item by the requirement the server sends (<c>Item.LevelRequirementOf</c>, which the mod can wrap to lower it).</summary>
+    public static readonly GameEvent<Func<Player, int, int?>> RequirementLevel = new();
+
+    public static int ResolveRequirementLevel(Player player, int level)
+    {
+        var subscribers = RequirementLevel.Snapshot;
+        if (subscribers.IsEmpty) return level;
+        var league = Program.LeagueFor(player);
+        int resolved = level;
+        for (int i = 0; i < subscribers.Length; i++)
+        {
+            var subscriber = subscribers[i];
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { if (subscriber.Run(player, resolved) is int next) resolved = next; }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(RequirementLevel), ex); }
         }
         return resolved;
     }
@@ -1512,8 +1564,29 @@ public static class GameEvents
     /// area), where other league content (altars, encounters a kill rolls) is not placed.</summary>
     public static readonly GameEvent<Func<Player, (int X, int Y), bool>> LeagueContentBlockedAt = new();
 
-    public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at) =>
-        LeagueContentBlockedAt.For(player).Any(run => run(player, at));
+    public static bool BlocksLeagueContentAt(Player player, (int X, int Y) at)
+    {
+        foreach (var (owner, run) in LeagueContentBlockedAt.Subscribers(player))
+        {
+            bool blocked = false;
+            if (GameEventOwners.Guard(owner, nameof(LeagueContentBlockedAt), () => blocked = run(player, at)) && blocked) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether this area instance currently contains the named content. Subscribers use their own key;
+    /// the framework knows none of them (for example a module can report that an area rolled its encounter).</summary>
+    public static readonly GameEvent<Func<Player, string, bool>> AreaContentPresent = new();
+
+    public static bool AreaHasContent(Player player, string content)
+    {
+        foreach (var (owner, run) in AreaContentPresent.Subscribers(player))
+        {
+            bool present = false;
+            if (GameEventOwners.Guard(owner, nameof(AreaContentPresent), () => present = run(player, content)) && present) return true;
+        }
+        return false;
+    }
 
     public static async Task<bool> AnyRewardClosing(Player player)
     {
@@ -1663,6 +1736,14 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, string?, ushort, (int X, int Y), Func<bool>, bool?>> SkillCast = new();
     /// <summary>A currency used; true when it was this module's.</summary>
     public static readonly GameEvent<Func<Player, byte, InventoryItem, ItemCatalog.BaseType, Task<bool>>> ItemUse = new();
+    /// <summary>How many of an item type one cell of the player's inventory or a normal grid stash tab holds: the item
+    /// type's HASH32 and the limit so far (<see cref="ItemCatalog.BaseType.MaxStack"/>). A subscriber returns the limit it
+    /// wants, at most 65,535 (the item's stack size is a u16 on the wire). Only stackable types with a Stack component
+    /// use it; non-stackable items, socketed items, full-stack conversion sizes, special stash tabs/lockers, card sets and
+    /// generated reward piles keep catalogue values. Subscribers run before container locks are taken (they may read
+    /// another store) and every subscriber runs, whatever its leagues; keep it cheap. Stacks above a lowered limit stay as
+    /// they are until split or moved.</summary>
+    public static readonly GameEvent<Func<uint, ushort, ushort>> ItemStackLimit = new();
     /// <summary>How many of an item type one cell of a slotted stash tab holds (the currency, essence, fragment, delve,
     /// blight, delirium, ultimatum… tabs): the StashType row, the item type's HASH32 and the limit so far
     /// (CurrencyItems.CurrencyTab_StackSize, else <see cref="StashRules.SlotStack"/>). A subscriber returns the limit it
@@ -1765,6 +1846,16 @@ public static class GameEvents
     /// <summary>Why this currency (its type HASH32) may not be used on the target item, for the log; null for no
     /// objection. The first objection wins, before anything is spent.</summary>
     public static readonly GameEvent<Func<Player, Item, uint, string?>> CurrencyRefusal = new();
+    /// <summary>An additional source for a currency item used on a strongbox, an essence monolith or a Vaal side-area
+    /// entrance: asked only when the carried inventories and the usable open stash have no matching stack, while the
+    /// target serializes its state. Ventor's Strongbox is excluded because its validation and payment run inside a save
+    /// transaction. The first valid non-null answer supplies the exact stack the unchanged target handler rolls, applies
+    /// and debits through <see cref="WorldObjectCurrencySource.Consume"/>. The callback runs after the target's change
+    /// is validated, outside persistence locks on the supported paths; it must spend one unit atomically and return the
+    /// action that publishes the debit, or null when the stack has gone. Lookup, Consume and the returned action are
+    /// guarded under the winning subscriber's owner; an exception is logged. The handlers keep all of their own rules,
+    /// rolls and refusals.</summary>
+    public static readonly GameEvent<Func<WorldObjectCurrencySourceContext, WorldObjectCurrencySource?>> WorldObjectCurrencySources = new();
     /// <summary>Opening an owned Mystery Box record (C→S 0x0206, record id). Return <c>true</c> to claim handling
     /// before the local offline-shop mystery box handler runs.</summary>
     public static readonly GameEvent<Func<Player, uint, Task<bool>>> OpenMysteryBox = new();
@@ -2002,6 +2093,16 @@ public static class GameEvents
     {
         foreach (var run in PlayerStatSources.For(player)) sources = run(player, sources);
         return sources;
+    }
+
+    /// <summary>An item's per-cell stack limit in the player inventory and normal stash tabs after
+    /// <see cref="ItemStackLimit"/>'s subscribers, at least 1.</summary>
+    public static ushort WithItemStackLimit(uint itemType, ushort limit)
+    {
+        foreach (var subscriber in ItemStackLimit.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(ItemStackLimit), () =>
+                limit = Math.Max((ushort)1, subscriber.Run(itemType, limit)));
+        return Math.Max((ushort)1, limit);
     }
 
     /// <summary>A slotted stash tab's stack limit after <see cref="StashStackLimit"/>'s subscribers, at least 1.</summary>
@@ -2534,6 +2635,49 @@ public static class GameEvents
 
     public static Task<bool> RunMirroredCurrencyUse(CurrencyUseContext context) =>
         RunCurrencyUseCore(MirroredCurrencyUse, nameof(MirroredCurrencyUse), context);
+
+    /// <summary>The first source a mod offers for this world-object currency use, or null when none does.</summary>
+    public static WorldObjectCurrencySource? FindWorldObjectCurrencySource(WorldObjectCurrencySourceContext context)
+    {
+        if (context.CurrencyTypeHash == 0 && context.ItemId == 0) return null;
+        if (!WorldObjectCurrencySources.Any) return null;
+        foreach (var (owner, run) in WorldObjectCurrencySources.Subscribers(context.Player))
+        {
+            WorldObjectCurrencySource? source = null;
+            if (!GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), () => source = run(context))
+                || source is null)
+                continue;
+            var consume = source.Consume;
+            if (source.Stack is not { Item: { StackSize: > 0 } item }
+                || consume is null
+                || item.Stolen
+                || context.CurrencyTypeHash != 0 && item.TypeHash != context.CurrencyTypeHash
+                || context.InventoryId != 0 && source.InventoryId != context.InventoryId
+                || context.ItemId != 0 && source.Stack.Id != context.ItemId)
+            {
+                GameEventOwners.Failed(owner, nameof(WorldObjectCurrencySources),
+                    new InvalidOperationException("WorldObjectCurrencySource must supply the requested non-stolen stack with a positive stack size and a Consume callback."));
+                continue;
+            }
+            return new WorldObjectCurrencySource
+            {
+                InventoryId = source.InventoryId,
+                Stack = source.Stack,
+                Consume = description =>
+                {
+                    Func<Task>? publish = null;
+                    if (!GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), () => publish = consume(description))
+                        || publish is null)
+                        return null;
+                    return async () =>
+                    {
+                        await GameEventOwners.Guard(owner, nameof(WorldObjectCurrencySources), publish);
+                    };
+                },
+            };
+        }
+        return null;
+    }
 
     static async Task<bool> RunCurrencyUseCore(GameEvent<Func<CurrencyUseContext, Task>> ev, string name, CurrencyUseContext context)
     {

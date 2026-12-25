@@ -100,12 +100,59 @@ public static partial class Game
 
     // The ignited (or bleeding) buff's timer runs to the monster's last ignite's (bleed's) end: every new one sends it
     // again (the old instance off first). In the area's frame.
-    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now)
+    // A proliferating ignite's buff goes as an aura source with its radius (AddBuff flags bit0): the client then draws
+    // the row's BuffVisuals EPKFiles2, the Elemental Proliferation flames (supports/aurafy/fire, large_fire), in place of
+    // EPKFiles1. The aura and the plain buff are two keys, so the other one is taken off.
+    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now) =>
+        ShowDotBuffLocked(player, id, set, row, now, by: player);
+
+    // by: whose damage over time it is, their id and art, when not of the player whose tick shows it.
+    static void ShowDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, double now, Player by) =>
+        SendDotBuffLocked(player, id, set, row, by.Id, row == IgnitedBuffRow
+                ? AilmentArtVisual(by, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
+                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(by, "bleed") : null, now);
+
+    /// <summary>The visual a spreading ailment's buff goes with: a variation without aura art would draw nothing, so the
+    /// row's own (the Elemental Proliferation art) stands in for it.</summary>
+    static ushort? AuraVisual(ushort? visual) => visual is ushort row && Art?.HasAuraArt(row) == false ? null : visual;
+
+    static void SendDotBuffLocked(Player player, uint id, MonsterIgnites set, ushort row, uint source, ushort? visual, double now)
     {
-        ShowDot(player, id, ref set.Buff, ref set.BuffSource, new(row, player.Id, U68: Buff.Seconds(set.RemainingBase(now)),
-            Visual: row == IgnitedBuffRow
-                ? AilmentArtVisual(player, "ignite") ?? (set.TakenAsChaosAt(now) ? Art?.BuffVisual("ignite", BlackflameIgniteArtVariation) : null)
-                : row == LabyrinthTrials.BleedingBuffRow ? AilmentArtVisual(player, "bleed") : null));
+        int aura = row == IgnitedBuffRow ? set.AuraRadius(now) : 0;
+        bool wasAura = set.BuffAura > 0;
+        if (set.Buff is ushort shown && (wasAura != aura > 0 || wasAura && (shown != row || set.BuffSource != source)))
+            player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: wasAura);
+        ShowDot(player, id, ref set.Buff, ref set.BuffSource, new Buff(row, source, U68: Buff.Seconds(set.RemainingBase(now)),
+            Visual: aura > 0 ? AuraVisual(visual) : visual, AuraSource: aura > 0) { AuraRadius = AuraRadiusByte(aura),
+                // Only an ignite's timer is corrected when the rate changes (RefreshIgniteAuraLocked).
+                ExpiryRate = row == IgnitedBuffRow ? set.ExpiryRate : 1 });
+        set.BuffAura = aura;
+        (set.BuffUntil, set.BuffRate) = (set.Until, set.ExpiryRate);
+        set.BuffVisual = visual;
+    }
+
+    /// <summary>Sends a burning monster's ignited buff again when its proliferation radius changed (a spreading ignite
+    /// started or ran out under a longer one), so the aura art follows it, and when its timer is off (a copy that burns
+    /// longer came or went while it was showing, or the monster's debuff expiry rate changed). The buff keeps the
+    /// source and art it was shown with, whoever drives the area's tick. Once per AI tick, after the copies are applied:
+    /// their ends count.</summary>
+    static void RefreshIgniteAuraLocked(Player player, uint id, SpawnedMonster m, double now)
+    {
+        var set = m.Ignites;
+        if (set.Buff != IgnitedBuffRow || m.Dead || m.NonTargetable || !set.BurningAt(now)) return;
+        if (set.BuffRate == set.ExpiryRate && !MonsterElementalAilments.TimerOff(set.BuffUntil, set.Until, now)
+            && set.AuraRadius(now) == set.BuffAura) return;
+        SendDotBuffLocked(player, id, set, IgnitedBuffRow, set.BuffSource, set.BuffVisual, now);
+    }
+
+    /// <summary>Takes a damage-over-time set's buff off, the aura key included when it went as a proliferation aura.</summary>
+    internal static void EndDotBuffLocked(Player player, uint id, MonsterIgnites set)
+    {
+        if (set.Buff is ushort shown) player.Area.Buffs.Clear(id, shown, set.BuffSource, auraSource: set.BuffAura > 0);
+        set.Buff = null;
+        set.BuffAura = 0;
+        set.BuffUntil = 0;
+        set.BuffVisual = null;
     }
 
     // A damage-over-time set's buff on an entity: one row from one source (the set keeps its key), set when it starts or
@@ -345,9 +392,9 @@ public static partial class Game
             player: player, usingOffHand: sourceWeapon.OffHand), playerStats, null, spell: false, "main_hand");
     }
 
-    // Called under the combat lock at an accepted hit that dealt fire damage and left the monster alive: the hit's ignite
-    // (MonsterIgnites.TryApply, its duration less by the target's base_self_ignite_duration_-%), and the packets of the
-    // monster's ignited buff, or null when it did not ignite.
+    // Called under the combat lock at an accepted hit that dealt fire damage, a killing one included (a shattered
+    // monster's is kill credit alone): the hit's ignite (MonsterIgnites.TryApply, its duration less by the target's
+    // base_self_ignite_duration_-%), and the packets of the monster's ignited buff, or null when it did not ignite.
     public static List<byte[]>? IgniteOnHitLocked(Player player, uint id, SpawnedMonster target,
         MonsterIgnites.Settings settings, bool critical, double now, bool playerIgnite = true) =>
         IgniteOnHitLocked(player, id, target, settings, critical, now, default(AttackAilmentGains), playerIgnite);
@@ -391,13 +438,25 @@ public static partial class Game
     static bool CannotBeIgnited(MonsterModEffects e) =>
         PlayerElementalAilments.Immune(PlayerElementalAilments.Kind.Ignite, key => e[key]);
 
-    // A lethal hit never puts its ignite on the monster (there is nothing left to burn), but one that would have ignited it
-    // killed an ignited enemy ("Ignited Enemies you Kill Explode"). No on-ignite effect runs for it.
+    // A lethal hit still ignites the monster, as any hit does: the corpse keeps the ignite (the next burn tick moves it to
+    // MonsterIgnites' corpse list and marks DiedBurning), so it proliferates from the corpse, the kill counts as an ignited
+    // enemy's ("Ignited Enemies you Kill Explode") and the on-ignite effects run.
     static void KillIgnitedLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings, bool critical, double now,
         bool playerIgnite = true, IReadOnlyDictionary<uint, int>? playerStats = null,
         IReadOnlyDictionary<uint, int>? skillStats = null, bool? cursedBeforeHit = null)
     {
         if (target.Invulnerable || target.Ignites.DiedBurning) return;
+        IgniteOnHitLocked(player, MonsterIdOf(player, target), target, settings, critical, now, default, out _,
+            playerIgnite, ownIgnite: playerIgnite, playerStats, skillStats, cursedBeforeHit);
+    }
+
+    // A killing hit that shattered its monster leaves no corpse to burn or spread from, but an ignite it would have
+    // inflicted still makes it an ignited kill (MonsterIgnites.DiedBurning: KillRecovery, KillExplosions).
+    static void CreditShatteredIgniteLocked(Player player, SpawnedMonster target, MonsterIgnites.Settings settings,
+        bool critical, double now, bool playerIgnite, IReadOnlyDictionary<uint, int>? playerStats,
+        IReadOnlyDictionary<uint, int>? skillStats, bool? cursedBeforeHit)
+    {
+        if (target.Ignites.DiedBurning) return;
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         bool igniteCrit = critical && !settings.NeverFromCrit;
@@ -410,10 +469,15 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, AttackAilmentGains attackGains,
         out double igniteDps, bool playerIgnite = true, bool ownIgnite = true,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
-        bool? cursedBeforeHit = null, bool ailmentOwned = true)
+        bool? cursedBeforeHit = null, bool ailmentOwned = true, bool spreadsOnKill = true)
     {
         igniteDps = 0;
-        if (target.Invulnerable) return null;
+        if (target.Invulnerable || target.NonTargetable) return null;
+        if (target.Ailments.Shattered)
+        {
+            CreditShatteredIgniteLocked(player, target, settings, critical, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
+            return null;
+        }
         settings = IgniteAgainst(player, target, settings, now, playerIgnite, playerStats, skillStats, cursedBeforeHit);
         var e = target.Effects;
         var controlledBlaze = playerIgnite && ownIgnite && target.Hostile ? settings.ControlledBlaze : null;
@@ -426,6 +490,8 @@ public static partial class Game
             && (UtilityFlaskStat(player, UtilityFlasks.IgnitedDuringEffectMaledictionStat) != 0
                 || ((playerStats?.GetValueOrDefault(Stat.IgnitedEnemiesHaveMalediction) ?? 0) != 0));
         bool igniteCrit = critical && !settings.NeverFromCrit;
+        bool killed = target.Dead || target.Life == 0;
+        double burning = killed ? target.Ignites.StrongestDamagePerSecond(now) : 0;
         if (!target.Ignites.TryApply(settings, critical, now,
                 AvoidIgnitePct(e, igniteCrit), CannotBeIgnited(e), player.IgniteRandom,
                 flaskIgnitedTaken, out igniteDps,
@@ -443,6 +509,10 @@ public static partial class Game
         ApplyIgniteFirePenaltyLocked(target, settings, now);
         if (target.Hostile && settings.PreventsWitherExpiry)
             ExtendWitherThroughIgniteLocked(target, now, now + settings.Seconds / target.Ignites.ExpiryRate);
+        // The kill already spread what the monster burned with (ShockOnKillLocked): the killing hit's own ignite if stronger.
+        // spreadsOnKill false: a minion's hit, whose kill spreads nothing.
+        if (killed && spreadsOnKill && target.Hostile && target.Ignites.StrongestDamagePerSecond(now) > burning)
+            IgniteOnKillProliferateLocked(player, target, playerStats ?? StatSourceValues(player), now, ownAilment: ailmentOwned);
         if (playerIgnite && target.Hostile)
         {
             AlchemistGroundOnAilmentLocked(player, target, DamageType.Fire, now);
@@ -566,11 +636,11 @@ public static partial class Game
             {
                 double at = Math.BitDecrement(boundary);
                 ignites.Accrue(boundary, MonsterDotTaken(monster, DamageType.Fire, at),
-                    ignites.HasTakenAsChaos ? MonsterDotTaken(monster, DamageType.Chaos, at) : 0);
+                    chaosFactor: ignites.HasTakenAsChaos ? MonsterDotTaken(monster, DamageType.Chaos, at) : 0);
             }
         double sample = Math.BitDecrement(now);
         ignites.Accrue(now, MonsterDotTaken(monster, DamageType.Fire, sample),
-            ignites.HasTakenAsChaos ? MonsterDotTaken(monster, DamageType.Chaos, sample) : 0);
+            chaosFactor: ignites.HasTakenAsChaos ? MonsterDotTaken(monster, DamageType.Chaos, sample) : 0);
         ignites.Refresh(now);
     }
 
@@ -587,10 +657,12 @@ public static partial class Game
         Action<SpawnedMonster, double>? beforeAdvance = null, Func<SpawnedMonster, double, double>? chaosFactor = null)
     {
         if (activeSet.Count == 0) return;
-        var hits = new List<(uint Id, SpawnedMonster M, uint Life, int Damage, bool Unowned)>();
+        InstanceState? instance;
+        var hits = new List<(uint Id, SpawnedMonster M, uint Life, bool HasSource, Player? Owner)>();
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || activeSet.Count == 0) return;
+            instance = player.Instance;
             double now = ProjectileWorldTime(player);
             List<uint>? done = null;
             List<uint>? proliferatedIgnites = null;
@@ -601,6 +673,13 @@ public static partial class Game
                 if (OwnedGolemActor(player, id, m) || m.IsAlliedCompanion) { (done ??= []).Add(id); continue; }
                 var set = of(m);
                 if (set.Idle) { (done ??= []).Add(id); continue; }
+                if (m.NonTargetable)
+                {
+                    set.ExpireWithoutDamage(now);
+                    if (!set.Burning) EndDotBuffLocked(player, id, set);
+                    if (set.Idle) (done ??= []).Add(id);
+                    continue;
+                }
                 int damage = 0, chaosDamage = 0;
                 if (m.Dead || m.Life == 0) set.Clear();
                 else
@@ -614,7 +693,7 @@ public static partial class Game
                             {
                                 double at = Math.BitDecrement(boundary);
                                 if (chaosFactor is not null)
-                                    set.Accrue(boundary, factor(m, at), set.HasTakenAsChaos ? chaosFactor(m, at) : 0);
+                                    set.Accrue(boundary, factor(m, at), chaosFactor: set.HasTakenAsChaos ? chaosFactor(m, at) : 0);
                                 else
                                     set.Accrue(boundary, factor(m, at));
                             }
@@ -638,14 +717,14 @@ public static partial class Game
                         chaosDamage = type == DamageType.Chaos ? damage : 0;
                     }
                 }
-                if (!set.Burning) EndDot(player, id, ref set.Buff, set.BuffSource);
+                if (!set.Burning) EndDotBuffLocked(player, id, set);
                 if (set.Idle) (done ??= []).Add(id);
+                var spreadOwner = set.TakeDamageSpreadOwner();
                 if (damage == 0) continue;
                 uint lifeBefore = m.Life;
                 uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                 int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaosDamage, AreaTime(player));
                 bool stageStarts = false;
-                var spreadOwner = set.DamageSpreadOwner;
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
                 if (lifeDamage > 0)
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
@@ -658,21 +737,21 @@ public static partial class Game
                     m.Dead = true;
                     CleanupDeadMonsterLocked(player.Area, id, m);
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
-                    EndDot(player, id, ref set.Buff, set.BuffSource);
+                    EndDotBuffLocked(player, id, set);
                     RecordDegenLoot(player.Area, m, set.DamageLoot is null ? now : set.DamageLootAt, set.DamageLoot);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, deferIgniteAdd, ref proliferatedIgnites);
                     set.Clear(burnt: true);
                     (done ??= []).Add(id);
                 }
                 ReportMonsterDotLocked(owner ?? player, id, m, (long)chaosDamage * 2 > damage ? DamageType.Chaos : type, damage, lifeBefore, shieldBefore, now);
-                hits.Add((id, m, m.Life, damage, owner is null));
+                hits.Add((id, m, m.Life, spreadOwner is not null, owner));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }
             if (done is not null) foreach (uint id in done) activeSet.Remove(id);
             if (proliferatedIgnites is not null)
                 foreach (uint id in proliferatedIgnites) player.Area.ActiveIgniteMonsters.Add(id);
         }
-        foreach (var (id, m, life, damage, unowned) in hits)
+        foreach (var (id, m, life, hasSource, owner) in hits)
         {
             if (life == 0)
             {
@@ -685,11 +764,9 @@ public static partial class Game
                     $"0x01b1 monster 0x{id:x} ({m.Label}) {died}");
             else
                 Note(life == 0 ? $"0x01b1 monster 0x{id:x} ({m.Label}) {died}" : null);
-            if (life == 0)
-            {
-                if (unowned) await MonsterKilled(player, id, m, byMinion: true);
-                else await DotKilled(player, id, m);
-            }
+            if (life != 0) continue;
+            if (hasSource) await FinishIgniteKill(player, instance, owner, id, m);
+            else await DotKilled(player, id, m);
         }
     }
 }

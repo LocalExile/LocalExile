@@ -203,7 +203,7 @@ static class HeistRewards
                 if (name == "Scarab") return DropsFor(p).Scarab(rng, level)?.Item;
                 var currency = catalog.All.FirstOrDefault(t => t.Name == name && t.Supported && t.DropLevel <= level
                     && t.Id.StartsWith("Metadata/Items/Currency/", StringComparison.Ordinal));
-                if (currency is null) return null;
+                if (currency is null || currency.Id == CurrencyEffects.CartographersChisel) return null;
                 // The records count stacks but do not list their sizes.
                 int count = category == "Common currency stack" ? Math.Min(currency.MaxStack, rng.Next(2, 6)) : 1;
                 return ItemCatalog.Create(currency) with { StackSize = (ushort)Math.Max(1, count) };
@@ -231,7 +231,8 @@ static class HeistRewards
         var uniques = UniquesFor(p);
         var drops = DropsFor(p);
         var catalog = ItemsFor(p);
-        var pool = uniques.All.Where(u => (replica ? u.Name.StartsWith("Replica ", StringComparison.Ordinal)
+        // A replica with no weight is one of the Replicas removed from the game.
+        var pool = uniques.All.Where(u => (replica ? u.Name.StartsWith("Replica ", StringComparison.Ordinal) && drops.UniqueWeight(u.Name) > 0
             : !u.EncounterOnly && drops.IsDropEligibleUnique(u, level))
             && catalog.Find(u.BaseTypeId) is { Supported: true } type && type.DropLevel <= level).ToArray();
         for (int i = 0; pool.Length > 0 && i < 10; i++)
@@ -267,39 +268,39 @@ static class HeistRewards
         if (kind is "Currency" or "Generic") return Currency(p, level, rng);
         if (kind is "Jewellery" or "Trinkets") kind = "Jewellery";
         if (kind == "Weapons") kind = "Weapon";
+        // Retired reward types can still occur on an existing item. They pay what replaced them: Gold for Breach (3.27),
+        // Harbinger (3.28), Legion and Talismans (3.29), Maps for Metamorphosis (3.29). Abyss Jewels and Fossils have no
+        // replacement and fall back to Currency.
+        kind = kind switch
+        {
+            "Breach" or "Harbinger" or "Legion" or "Talismans" or "Perandus" => "Gold",
+            "Metamorphosis" => "Maps",
+            _ => kind,
+        };
         string map = $"Metadata/Items/Maps/MapKeyTier{Math.Clamp(level - 67, 1, 16)}";
-        // Retired reward types can still occur on an existing item. Avoid spawning
-        // non-functional prophecies, retired coins or legacy itemised organs.
         bool Eligible(ItemCatalog.BaseType t) => t.Supported && t.DropLevel <= level
             && !t.Id.EndsWith("Gamble", StringComparison.Ordinal) && kind switch
         {
-            "Experimented" => t.Tags.Contains("experimental_base"),
+            "Experimented" => t.Tags.Contains("experimental_base") && !ItemDrops.IsRetired(t.Id),
             "EnchantBody" or "EnchantMulti" => t.Class == "Body Armour" && ItemDrops.Droppable(t),
             "EnchantWeapon" => t.Components.Contains("Weapon") && ItemDrops.Droppable(t),
             "Enchanted" => (t.Components.Contains("Weapon") || t.Class == "Body Armour") && ItemDrops.Droppable(t),
             "Trinket" => t.Id == "Metadata/Items/Trinkets/Trinket1",
             "Maps" => t.Id == map,
-            "Gold" or "Perandus" => t.Id == "Metadata/Items/Currency/GoldCoin",
+            "Gold" => t.Id == "Metadata/Items/Currency/GoldCoin",
             "Jewellery" => t.Class is "Amulet" or "Belt" or "Ring" && ItemDrops.Droppable(t),
             "Jewels" => t.Class == "Jewel" && ItemDrops.Droppable(t),
-            "Abyss" => t.Class == "AbyssJewel",
             "Weapon" => t.Components.Contains("Weapon") && ItemDrops.Droppable(t),
             "Armour" => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) && ItemDrops.Droppable(t),
-            "Essences" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal),
+            "Essences" => EssenceBases.Droppable(t),
             "Fragments" => t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal),
             "Blight" => t.Id.StartsWith("Metadata/Items/Currency/Mushrune", StringComparison.Ordinal),
-            "Fossils" or "Delve" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal),
-            "Talismans" => t.Id.StartsWith("Metadata/Items/Amulets/Talisman", StringComparison.Ordinal),
-            "Harbinger" => t.Id is "Metadata/Items/Currency/CurrencyUpgradeMapTier" or "Metadata/Items/Currency/CurrencyRerollUnique",
-            "Legion" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyLegion", StringComparison.Ordinal)
-                && t.Id.EndsWith("Shard", StringComparison.Ordinal),
-            "Metamorphosis" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyJewelleryQuality", StringComparison.Ordinal),
             "Prophecies" or "StackedDecks" => t.Id == "Metadata/Items/DivinationCards/DivinationCardDeck",
             "Corrupted" => t.Id == "Metadata/Items/Currency/CurrencyCorrupt",
             "QualityCurrency" => t.Id is "Metadata/Items/Currency/CurrencyWeaponQuality"
                 or "Metadata/Items/Currency/CurrencyArmourQuality" or "Metadata/Items/Currency/CurrencyGemQuality"
-                or "Metadata/Items/Currency/CurrencyFlaskQuality" or "Metadata/Items/Currency/CurrencyMapQuality",
-            "Delirium" => t.Id.StartsWith("Metadata/Items/Currency/CurrencyAfflictionOrb", StringComparison.Ordinal) && ItemDrops.Droppable(t),
+                or "Metadata/Items/Currency/CurrencyFlaskQuality",
+            "Delirium" => DeliriumOrbs.Obtainable(t.Id) && ItemDrops.Droppable(t),
             _ => false,
         };
         var types = catalog.All.Where(Eligible).ToArray();
@@ -314,9 +315,9 @@ static class HeistRewards
             var type = types[rng.Next(types.Length)];
             var item = ItemCatalog.Create(type) with { ItemLevel = (byte)level };
             // Estimated: no client or retail source; the gold stack size is the area level.
-            if (kind is "Gold" or "Perandus")
+            if (kind == "Gold")
                 return item with { StackSize = (ushort)Math.Clamp(level, 1, (int)type.MaxStack) };
-            if (kind is "Armour" or "Weapon" or "Jewellery" or "Jewels" or "Abyss" or "Talismans"
+            if (kind is "Armour" or "Weapon" or "Jewellery" or "Jewels"
                 or "Enchanted" or "EnchantBody" or "EnchantMulti" or "EnchantWeapon" or "Experimented" or "Trinket")
             {
                 if (Gear(p, type, (byte)level, rng) is not { } rare) continue;
@@ -327,16 +328,32 @@ static class HeistRewards
                     if (HeistEnchantments.Roll(catalog, type, item, rng, multiple) is { } enchanted) return enchanted;
                     continue;
                 }
-                if (kind is "Talismans" or "Trinket") item = item with { Corrupted = true };
+                if (kind == "Trinket") item = item with { Corrupted = true };
             }
             return item;
         }
         return null;
     }
 
-    // The currency's drop level and rogue gear weights are data. The rate
-    // per kill and the Marker stack curve are estimates. Check map blocking
-    // before adding the stack, so trinkets can only duplicate real drops.
+    // The currency's drop level and rogue gear weights are data. The rate per kill and the Marker stack curve are
+    // estimates, kept in loot_constants. Retail drops Markers from monsters in map areas excluding Heist areas only
+    // while the map has a Smuggler's Cache (the Heist encounter enables Marker drops in that map); campaign monsters
+    // and maps without the encounter do not drop them. Check map blocking before adding the stack, so trinkets can
+    // only duplicate real drops.
+    const string SmugglersCacheContent = "smugglers-cache";
+    static readonly LootConstant MapMarkerRate = new("heist.marker.map_monster.rate", 0.03),
+        MapMarkerStackMin = new("heist.marker.map_monster.stack_min", 5),
+        MapMarkerStackMax = new("heist.marker.map_monster.stack_max", 10),
+        MapMarkerStackPerLevel = new("heist.marker.map_monster.stack_per_level_divisor", 3);
+    const int MaxMapMarkerStack = 1_000_000;
+
+    static int BoundedMarkerSetting(double value)
+    {
+        if (!double.IsFinite(value) || value <= 0) return 0;
+        double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
+        return rounded >= MaxMapMarkerStack ? MaxMapMarkerStack : (int)rounded;
+    }
+
     public static void MonsterLoot(DropRoll roll)
     {
         var p = roll.Player;
@@ -365,15 +382,22 @@ static class HeistRewards
             return;
         }
 
-        if (monster.Level < 48 || !IsCampaignCombatArea(p.Layout.Id) && !MapDevices.IsMapArea(p.Layout.Hash)) return;
+        if (monster.Level < 48 || !MapDevices.IsMapArea(p.Layout.Hash)
+            || !GameEvents.AreaHasContent(p, SmugglersCacheContent)) return;
         var rng = AreaRng(p);
-        if (rng.NextDouble() >= CurrencyDropExpected(monster.Rarity) * roll.Quantity * 0.03
+        if (rng.NextDouble() >= CurrencyDropExpected(monster.Rarity) * roll.Quantity * MapMarkerRate.Value
             * ItemDrops.DropPenaltyMultiplier(p.Pools.Level, monster.Level)) return;
         var stats = p.Instance.AreaStats(() => AreaLeagueStats(p));
         if (stats.GetValueOrDefault(Stat.MapDisableHeistCoinContractBlueprintDrops) != 0
             || ItemsFor(p).Find(HeistTables.HeistCoinPath) is not { Supported: true } coin || coin.DropLevel > monster.Level) return;
-        int count = rng.Next(5, 11) + (monster.Level - coin.DropLevel) / 3;
-        count = count * (100 + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct)) / 100;
+        int min = BoundedMarkerSetting(MapMarkerStackMin.Value);
+        int max = Math.Max(min, BoundedMarkerSetting(MapMarkerStackMax.Value));
+        int perLevel = Math.Max(1, BoundedMarkerSetting(MapMarkerStackPerLevel.Value));
+        long baseCount = min + rng.NextInt64((long)max - min + 1);
+        long extra = Math.Max(0L, (long)(monster.Level - coin.DropLevel) / perLevel);
+        long percent = Math.Max(0L, 100L + stats.GetValueOrDefault(Stat.HeistCoinsFromMonstersPlusPct));
+        long scaled = (baseCount + extra) * percent / 100L;
+        int count = (int)Math.Clamp(scaled, 0, MaxMapMarkerStack);
         if (count > 0) roll.Stacks.Add((coin.Id, count));
     }
 

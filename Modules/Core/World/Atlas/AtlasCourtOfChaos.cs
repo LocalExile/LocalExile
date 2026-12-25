@@ -106,7 +106,8 @@ public static partial class AtlasAnomalies
         switch (family)
         {
             case "Currency": return drops.CurrencyDrop(OfferLevel, rng, excludeScrolls: true, context: context)?.Item;
-            case "TaintedCurrency": return drops.RewardPoolDrop("beyond_tainted_currency", OfferLevel, rng)?.Item;
+            case "TaintedCurrency": return drops.RewardPoolDrop("beyond_tainted_currency", OfferLevel, rng,
+                static bt => bt.Id != VaalCorruption.VolatileOrb)?.Item;
             case "Scarabs": return drops.Scarab(rng, OfferLevel, null, null, context)?.Item;
             case "Ruthless": return drops.RewardPoolDrop("ruthless_currency_weights", OfferLevel, rng)?.Item;
             case "VaalDivinationCards":
