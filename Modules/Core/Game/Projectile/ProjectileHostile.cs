@@ -947,19 +947,30 @@ public static partial class Game
             return viewer is null ? Task.CompletedTask : MonsterSummon(viewer, id, m, vassal,
                 BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at), onSpawn: null, exactAim: true);
         }
+        Func<(int X, int Y), Task> land = at =>
+            Interlocked.Decrement(ref balls) >= 0 ? Spawn(at) : Task.CompletedTask;
+        bool Flying()
+        {
+            lock (LevelUpdatesFor(player).Gate)
+                return session.Runtime.Projectiles.Any(p => p.Use.Payload is HostileProjectileOffense shot
+                    && ReferenceEquals(shot.OnEnd, land));
+        }
+        // A pause, a chain or a fork keeps a ball up past its line's time. The watch still ends after a minute of
+        // quarter-second looks, so a flight that never reports cannot keep it: past that, leaving only costs a Vassal.
+        int looks = 240;
         void Await(double seconds) => MonsterAreaAfter(player, area, seconds, async () =>
         {
             if (Volatile.Read(ref balls) <= 0) return;
-            // A connection still here reports the ends itself; a paused one is still holding the ball.
+            // A connection still here reports the ends itself, so this only watches for it going while a ball is up.
             if (session.Active)
             {
-                if (player.Paused) Await(.25);
+                if (player.Paused || looks-- > 0 && Flying()) Await(.25);
                 return;
             }
             for (int rest = Interlocked.Exchange(ref balls, 0); rest > 0; rest--) await Spawn(planned);
         });
         Await((end - origin).Length / profile.Speed + .25);
-        return at => Interlocked.Decrement(ref balls) >= 0 ? Spawn(at) : Task.CompletedTask;
+        return land;
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =
