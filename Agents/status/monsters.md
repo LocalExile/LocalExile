@@ -507,8 +507,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (`MavenArena.SetOuterPlatforms`;
   `MavenPlatform_01.ao`'s hull leaves the east/west wedges open, `_02` closes the full ring) instead of the ruleset
   events; `OnPlatform` mirrors those wedges. The Memory Game's pink circle keeps the 18,846/s tri-element DoT (no
-  penetration) and each wrong step now multiplies the expansion speed by 2.5 with no cap (stacking, `MemoryWrongSpeedup`) so green/red
-  farming is no longer viable. Live verification is pending. The Volatile Orb chain follows the video: the
+  penetration) and each wrong step now multiplies the expansion speed by 2.5 with no cap (stacking,
+  `MemoryWrongSpeedup`) so green/red farming is no longer viable. Live verification is pending. The Volatile Orb chain follows the video: the
   Nucleus fires a 16-projectile piercing cold volley (11729, `always_pierce`, `epic_barrage_01`) every 35 s; a
   projectile that reaches the arena edge leaves an orb on one of two counter-rotating tracks (outer r 84
   clockwise, inner r 58 counter-clockwise, both at pi/16 rad/s; exact cells via `MonsterPlacement.Established`

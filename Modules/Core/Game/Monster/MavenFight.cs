@@ -347,18 +347,6 @@ static partial class MavenEncounter
         return Math.Sqrt(Math.Pow(p.X - px, 2) + Math.Pow(p.Y - py, 2));
     }
 
-    /// <summary>Physical damage converted 100% to each of fire, cold and lightning (the game's conversion caps the
-    /// total at 100%, so each element receives one third).</summary>
-    internal static DamagePacket PhysToThreeElements(int min, int max)
-    {
-        var packet = DamagePacket.Of(DamageType.Physical, new DamageRange(min, max));
-        var conversion = new DamageConversion()
-            .AddSkill(DamageType.Physical, DamageType.Fire, 100)
-            .AddSkill(DamageType.Physical, DamageType.Cold, 100)
-            .AddSkill(DamageType.Physical, DamageType.Lightning, 100);
-        return packet.Convert(conversion);
-    }
-
     internal static string DamageTrace(DamagePacket damage) => string.Join("/", new[]
     {
         damage[DamageType.Physical], damage[DamageType.Fire], damage[DamageType.Cold], damage[DamageType.Lightning],
@@ -1236,19 +1224,6 @@ sealed partial class MavenFight(uint id, SpawnedMonster boss, Player player) : A
                 (float)((MavenEncounter.ArenaRadius - outerR) / MavenEncounter.FinalBeamLengthCells)));
         }
         nextFinalBeamTick = 0;
-    }
-
-    async Task StopFinalBeams(Player player)
-    {
-        var s = Sync(player);
-        s.FinalBeamsOn = false;
-        MavenEncounter.Save(player);
-        await RemoveEffect(finalOrbFx); finalOrbFx = 0;
-        foreach (uint fx in finalBeamsFx) await RemoveEffect(fx);
-        finalBeamsFx = [];
-        foreach (uint fx in finalOuterBeamsFx) await RemoveEffect(fx);
-        finalOuterBeamsFx = [];
-        await RemoveEffect(finalRingFx); finalRingFx = 0;
     }
 
     bool MemoryGameHigherLevel => UberEncounter || boss.Level >= 85;
