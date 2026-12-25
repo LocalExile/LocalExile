@@ -486,7 +486,7 @@ public static partial class Game
                     mirage: chieftain.Id);
                 return;
             }
-            if (skillAction == GroundSlamWave.Action && effect == "GroundSlam")
+            if (skillAction == GroundSlamWave.Action)
             {
                 ScheduleMirageGroundSlam(player, session, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
                     criticalRoll, origin, aim, now, factor);

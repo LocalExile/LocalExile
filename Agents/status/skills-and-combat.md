@@ -1288,6 +1288,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   It drenches enemies along its path, applies cold and lightning Exposure, and pulses using its current ailments.
   A projectile hitting the sphere takes its per-hit damage rolls and exerted damage into the ailment check.
   Rampage daemons' and animated weapons' shots pass through it, as minions' hits cannot reach the sphere.
+  Not checked live.
 - Tornado absorbs projectiles while travelling, then chases enemies and reflects part of the absorbed damage.
   Elemental Turbulence chases from release and can keep three tornadoes active.
   An absorbed hit takes the projectile's per-hit damage rolls and exerted damage.
@@ -1344,8 +1345,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
   Autoexertion runs base General's Cry without extra native actions in both modes.
 - Mirage Warriors give transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path
-  the same area or projectiles as the player's use.
-  Tawhoa's Chosen does so for Earthshatter.
+  the same area shape, projectile pattern or teleport as the player's use.
+  Tawhoa's Chosen does the same for transfigured Earthshatter and Ground Slam.
+  Mirage Warriors apply neither Reave stages nor Molten Strike's fifth attack.
   Not checked live.
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with

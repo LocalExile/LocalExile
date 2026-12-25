@@ -266,7 +266,8 @@ public static partial class Game
                 || contact.At < sphere.HitAgain || HydrosphereEffect(SkillsFor(Player).EffectId(shot.Effect))
                 || !contact.IsArea && contact.Projectile.CompletedChains > 0
                 || shot.ActualCaster is not null && !shot.FromTrapOrMine && !shot.FromTotem
-                // Rampage daemons' and animated weapons' shots: only the owner and their proxies can hit the sphere.
+                // Passing through: other shots with their own caster (mirages' too, though they are proxies), and
+                // Rampage daemons' and animated weapons' shots, as minions cannot hit the sphere.
                 || shot.RampageEpoch is not null)
                 return ProjectileHitResult.Miss;
             var stats = shot.ActualCaster ?? CharacterPlayerStats(Player);
