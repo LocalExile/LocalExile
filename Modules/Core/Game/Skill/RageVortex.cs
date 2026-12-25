@@ -173,8 +173,7 @@ public static partial class Game
             Player.TrackProjectileObject(visual.Id);
             Create(visual.Id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(visual.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (travelTime > 0)
@@ -333,7 +332,7 @@ public static partial class Game
         {
             Player.UntrackProjectileObject(visual.Id);
             rageVortexObjects?.Remove(visual);
-            if (!visual.Created) return;
+            if (!visual.End()) return;
             var area = Player.Area;
             var remove = InstanceProtocol.RemoveObject(visual.Id);
             string log = $"0x02bd Rage Vortex storm 0x{visual.Id:x} leaves";

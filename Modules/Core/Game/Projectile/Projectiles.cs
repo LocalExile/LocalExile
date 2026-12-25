@@ -203,6 +203,26 @@ public static partial class Game
             // An ended flight whose stop keeps the object (an impact clip, a stuck arrow) is still created when its
             // creation snapshot runs late: the shot then appears at its impact rather than not at all.
             public bool StaysAfterEnd;
+            // A create on the output side and a teardown that asks whether there is an object to remove meet under
+            // MoveGate: the create sees the teardown and builds nothing, or the teardown sees the create and removes it.
+            // A flight commits with CreateCommitted, because its Created waits for the move its create carries.
+            public bool CreateCommitted;
+            public bool TryCreate()
+            {
+                lock (MoveGate)
+                {
+                    if (Ended) return false;
+                    return Created = true;
+                }
+            }
+            public bool End()
+            {
+                lock (MoveGate)
+                {
+                    Ended = true;
+                    return Created;
+                }
+            }
         }
         readonly Dictionary<long, Visual> visuals = [];
         readonly Dictionary<long, ProjectileAimHeight.Ray> flightRays = [];
@@ -599,9 +619,10 @@ public static partial class Game
             // removals cannot run, so pass live objects to the replacement generation first.
             foreach (var visual in visuals.Values)
             {
-                bool created;
-                lock (visual.MoveGate) created = visual.Created;
-                if (created) RetireSkillEffectObject(visual.Id);
+                // invalid is already set: a create not committed here sees it under MoveGate and builds nothing.
+                bool made;
+                lock (visual.MoveGate) made = visual.Created || visual.CreateCommitted;
+                if (made) RetireSkillEffectObject(visual.Id);
                 else Player.UntrackProjectileObject(visual.Id);
             }
             Runtime.Clear();
@@ -2513,8 +2534,12 @@ public static partial class Game
                 {
                     // A flight that ended before this snapshot is created only when its stop keeps the object (the impact
                     // clip or stuck arrow then shows where it hit); otherwise a create followed by its removal is a flash.
+                    // Nothing below refuses the create, so this is where it commits (see Visual.CreateCommitted).
                     lock (visual.MoveGate)
-                        if (visual.Ended && !visual.StaysAfterEnd) return null;
+                    {
+                        if (!Active || visual.Ended && !visual.StaysAfterEnd) return null;
+                        visual.CreateCommitted = true;
+                    }
                     // Created where it was released, not where the simulation has it when this snapshot is taken: an arrow
                     // covers a cell every 3 ms, so the late snapshot put it one to ten cells past the bow (live 2026-10-29).
                     // The first glide starts here too; the visual trails the simulation by the output delay and catches
@@ -2700,8 +2725,7 @@ public static partial class Game
             Player.TrackProjectileObject(id);
             Create(id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (thenClip is { } next && (lifetime is null || next.After < lifetime))
@@ -2723,11 +2747,11 @@ public static partial class Game
             void Remove()
             {
                 if (visual.Ended) return;
-                visual.Ended = true;
+                bool made = visual.End();
                 if (!Active)
                 {
                     RetireSkillEffectObject(id);
-                    if ((Player.Closed || Player.LeavingArea) && visual.Created)
+                    if ((Player.Closed || Player.LeavingArea) && made)
                     {
                         var remove = InstanceProtocol.RemoveObject(id);
                         effectArea.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, Player);
