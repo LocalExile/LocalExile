@@ -1620,14 +1620,13 @@ public static partial class Game
 
 /// <summary>One hit window for every shot that carries it: a target meets at most one of their contacts per period (in
 /// projectile runtime quanta), a dodged or avoided one included;
-/// a contact refused before the target decides the hit does not use it. Targets are told apart by object id: each
-/// session numbers its own generations, and one Dark Effigy is in the path of every member's copy of the shots.</summary>
+/// a contact refused before the target decides the hit does not use it.</summary>
 internal sealed class HostileHitWindow(long period)
 {
-    readonly Dictionary<uint, long> last = [];
-    public bool Closed(uint target, long at) =>
+    readonly Dictionary<ProjectileActorKey, long> last = [];
+    public bool Closed(ProjectileActorKey target, long at) =>
         last.TryGetValue(target, out long hit) && Math.Abs(at - hit) < period;
-    public void Take(uint target, long at) => last[target] = at;
+    public void Take(ProjectileActorKey target, long at) => last[target] = at;
 }
 
 /// <summary>A monster's projectile attack in flight: the monster that released it, its attack and the AI action it belongs
