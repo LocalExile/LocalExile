@@ -77,9 +77,9 @@ public static class BrineKing
         && player.Instance is { } instance && CampaignBossHelpers.IsStarted(instance, PhaseKey)
         && (Fights.TryGetValue(instance, out var fight) ? fight.Holds : LivingBossIn(player.Area));
     // A module reload clears Fights while the instance keeps its start: until the next Tick binds a Fight again,
-    // the king himself tells whether the fight holds. Reached only for the arena pad of a started Reef instance, from the
-    // pad's use message and UpdateDisabledTransitions: both on the area's frame, the only one that adds or removes a
-    // monster (MonsterTable), so the walk needs no lock.
+    // the king himself tells whether the fight holds. Its callers (the pad's use message, and every send of the pad's
+    // disabled state through Quests.TransitionDisabled) are game code, which runs on the area's frame (AreaFrames): the
+    // only one that adds or removes a monster (MonsterTable), so the walk needs no lock.
     static bool LivingBossIn(GameArea area) =>
         area.Monsters.Any(p => IsBoss(p.Value.Variety) && !p.Value.Dead && p.Value.Life > 0);
     /// <summary>A locked arena pad shows disabled on the client (the model stays; no label, click or map icon), as in retail;
