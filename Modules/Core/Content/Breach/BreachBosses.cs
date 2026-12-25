@@ -49,7 +49,11 @@ public sealed class BreachBosses
     {
         public List<WildBossRecord> Bosses { get; set; } = [];
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
+        [JsonIgnore] internal SemaphoreSlim VoiceGate { get; } = new(1, 1);
+        // 0 = active, 1 = killed.
+        [JsonIgnore] internal ConcurrentDictionary<uint, int> BossStates { get; } = new();
         [JsonIgnore] internal BreachAtlas? Atlas;
+        [JsonIgnore] internal volatile bool Retired;
     }
 
     static readonly ConditionalWeakTable<InstanceState, WildBossState> WildStates = new();
@@ -57,13 +61,81 @@ public sealed class BreachBosses
 
     static WildBossState? WildOf(InstanceState instance)
     {
-        if (WildStates.TryGetValue(instance, out var known)) return known;
+        if (WildStates.TryGetValue(instance, out var known))
+        {
+            if (!known.Retired) return known;
+            WildStates.Remove(instance);
+        }
         if (!instance.ContentState.TryGetValue(WildStateKey, out var text)) return null;
-        return WildStates.GetValue(instance, _ => JsonSerializer.Deserialize<WildBossState>(text, Json) ?? new());
+        return WildStates.GetValue(instance, _ =>
+        {
+            var state = JsonSerializer.Deserialize<WildBossState>(text, Json) ?? new();
+            foreach (var rec in state.Bosses)
+                if (!rec.Dead) state.BossStates.TryAdd(rec.BossId, 0);
+            return state;
+        });
     }
 
-    static void SaveWild(InstanceState instance, WildBossState state) =>
+    static void SaveWild(InstanceState instance, WildBossState state)
+    {
+        if (state.Retired) return;
         instance.ContentState[WildStateKey] = JsonSerializer.Serialize(state, Json);
+    }
+
+    static void TrySaveWild(InstanceState instance, WildBossState state, string context)
+    {
+        try { SaveWild(instance, state); }
+        catch (Exception e) { Console.WriteLine($"[breach] Vruun state save failed ({context}): {e.Message}"); }
+    }
+
+    static bool IsAliveInArea(GameArea area, uint bossId) =>
+        (area.Monsters.TryGetValue(bossId, out var m) || area.DormantRoster.TryGetValue(bossId, out m))
+        && !m.Dead && m.Life > 0;
+
+    internal static async Task SendRemovalToMembers(
+        InstanceState instance, IReadOnlyList<Player> members, uint bossId, uint entityId)
+    {
+        bool framedSent = false;
+        bool scoped = Program.ViewOf.Value is not null;
+        foreach (var member in members)
+        {
+            if (member.Closed || member.LeavingArea || !ReferenceEquals(member.Instance, instance)
+                || member.Connection.WorldOutput.Closed) continue;
+            bool framed = !scoped && member.Area.Owned && member.Connection.WorldOutput.Started;
+            if (framed && framedSent) continue;
+            bool memberAdmitted = false;
+            try
+            {
+                bool sent = await TrySendWorldRemoval(
+                    member, entityId, null, null, null,
+                    onAdmitted: () =>
+                    {
+                        memberAdmitted = true;
+                        if (framed) framedSent = true;
+                    },
+                    sendRemaining: false);
+                if (sent)
+                {
+                    memberAdmitted = true;
+                    if (framed) framedSent = true;
+                }
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"[breach] Vruun 0x{bossId:x}: remove entity 0x{entityId:x} "
+                    + $"for {member.Character} failed: {e.Message}");
+            }
+            if (memberAdmitted)
+            {
+                try { await SendRemainingMonsters(member); }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[breach] Vruun 0x{bossId:x}: remaining monsters "
+                        + $"for {member.Character} failed: {e.Message}");
+                }
+            }
+        }
+    }
 
     public static Task<uint> SpawnWildBoss(Player runner, (int X, int Y) at, byte level, BreachAtlas atlas, Random rng) =>
         SpawnWildBoss(runner, at, level, atlas, rng, bells: false);
@@ -86,31 +158,101 @@ public sealed class BreachBosses
             return 0;
         }
         var extra = atlas.BuildMonsterMods(level, isBoss: true);
-        uint id = await SpawnMonster(runner, BreachEncounter.Risen(variety), level, MonsterRarity.Unique, at.X, at.Y,
-            alone: false, extraMods: extra);
+        var state = WildOf(instance) ?? WildStates.GetValue(instance, _ => new WildBossState { Atlas = atlas });
+        var area = runner.Area;
+        double spawnAt = area.Driven ? area.Time : AreaTime(runner);
+        uint presetId = instance.World.NewMonsterId();
+        state.BossStates.TryAdd(presetId, 0);
+        bool admitted = false;
+        uint id;
+        void CleanOrphan()
+        {
+            state.BossStates.TryRemove(presetId, out _);
+            if (area.Monsters.Remove(presetId, out var orphan)
+                || area.DormantRoster.Remove(presetId, out orphan))
+            {
+                orphan.Dead = true;
+                orphan.Life = 0;
+                orphan.ActionGeneration++;
+            }
+            instance.World.MonsterOrigins.TryRemove(presetId, out _);
+            area.Buffs.Removed(presetId);
+        }
+        try
+        {
+            id = await SpawnMonster(presetId, runner, BreachEncounter.Risen(variety), level, MonsterRarity.Unique,
+                at.X, at.Y, alone: false, extraMods: extra,
+                owned: (bossId, _) => { admitted = true; state.BossStates.TryAdd(bossId, 0); });
+            if (id != 0) admitted = true;
+        }
+        catch
+        {
+            bool inArea = admitted || area.Monsters.ContainsKey(presetId) || area.DormantRoster.ContainsKey(presetId);
+            if (inArea)
+            {
+                CleanOrphan();
+                var liveMembers = instance.PlayersExcept(0)
+                    .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
+                await SendRemovalToMembers(instance, liveMembers, presetId, presetId);
+            }
+            throw;
+        }
+        finally
+        {
+            if (!admitted) CleanOrphan();
+        }
         if (id == 0) return 0;
         // map_breach_faridun_empowered_monsters (3.30 Mirage): Vruun is Astral-touched.
         if (atlas.FaridunEmpoweredMonsters) MakeAstralTouched(runner, id);
 
         // Once he is up his id is returned whatever a send below does, so the Breach waits for him.
-        try { await SetMonsterStates(runner, id, ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1)); }
+        try
+        {
+            await SetMonsterStates(instance, area, id,
+                ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1));
+        }
         catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: his states failed to send: {e.Message}"); }
-        var state = WildOf(instance) ?? WildStates.GetValue(instance, _ => new WildBossState { Atlas = atlas });
+        bool dead;
         await state.Gate.WaitAsync();
         try
         {
+            if (state.Retired) return id;
+            double now = area.Driven ? area.Time : spawnAt;
             state.Bosses.Add(new WildBossRecord
             {
                 BossId = id,
                 SpawnX = at.X,
                 SpawnY = at.Y,
                 Level = level,
-                NextMechanicAt = AreaTime(runner) + 6.0,
-                BellsAt = bells ? [.. BellDelays.Select(d => AreaTime(runner) + d)] : [],
+                NextMechanicAt = now + 6.0,
+                BellsAt = bells ? [.. BellDelays.Select(d => now + d)] : [],
             });
-            SaveWild(instance, state);
+            TrySaveWild(instance, state, "spawn");
+            dead = (state.BossStates.TryGetValue(id, out var bossState) && bossState == 1)
+                || !IsAliveInArea(area, id);
         }
         finally { state.Gate.Release(); }
+        if (!dead && !state.Retired)
+        {
+            await state.VoiceGate.WaitAsync();
+            try
+            {
+                bool stillAlive = !state.Retired
+                    && state.BossStates.TryGetValue(id, out var cur) && cur == 0
+                    && IsAliveInArea(area, id);
+                if (stillAlive)
+                {
+                    var emergeMembers = instance.PlayersExcept(0)
+                        .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
+                    try { await EmitVruunVoiceAsync(emergeMembers, instance, emerge: true); }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[breach] Vruun 0x{id:x}: emerge voice failed: {e.Message}");
+                    }
+                }
+            }
+            finally { state.VoiceGate.Release(); }
+        }
         Console.WriteLine($"[breach] Spawned Vruun 0x{id:x} at ({at.X}, {at.Y}), level {level}");
         return id;
     }
@@ -119,24 +261,43 @@ public sealed class BreachBosses
     {
         if (runner.Instance is not { } instance || WildOf(instance) is not { } state || !Current(runner) || runner.Paused
             || !IsMonsterRunner(runner)) return;
-        if (!state.Bosses.Any(b => !b.Dead)) return;
+        var area = runner.Area;
+        if (state.Retired || state.BossStates.IsEmpty) return;
+        List<(uint BossId, List<Player> Members)>? deathVoices = null;
         if (!await state.Gate.WaitAsync(0)) return;
+        bool dirty = false;
         try
         {
+            if (state.Retired) return;
             double now = AreaTime(runner);
             var rng = AreaRng(runner);
-            bool dirty = false, stale = false;
+            bool stale = false;
             foreach (var rec in state.Bosses)
             {
+                if (state.Retired) break;
                 if (rec.Dead) continue;
                 // A runner who walks out of range can leave Vruun dormant. He still owns his adds,
                 // and a sleeping boss has neither been defeated nor earned his party payout.
-                if (!runner.Area.Monsters.TryGetValue(rec.BossId, out var boss)
-                    && runner.Area.DormantRoster.TryGetValue(rec.BossId, out boss) && !boss.Dead && boss.Life > 0) continue;
+                if (!area.Monsters.TryGetValue(rec.BossId, out var boss)
+                    && area.DormantRoster.TryGetValue(rec.BossId, out boss) && !boss.Dead && boss.Life > 0) continue;
                 if (boss is null || boss.Dead || boss.Life == 0)
                 {
-                    await CleanupWildBoss(runner, rec, state.Atlas ?? BreachAtlas.From(runner));
+                    var members = Members(runner);
+                    rec.Dead = true;
+                    bool killed = (state.BossStates.TryRemove(rec.BossId, out var bossState) && bossState == 1)
+                        || (boss is not null && (boss.Dead || boss.Life == 0));
+                    if (killed) (deathVoices ??= []).Add((rec.BossId, members));
                     dirty = true;
+                    try
+                    {
+                        await CleanupWildBoss(
+                            runner, instance, area, rec, members, state.Atlas ?? BreachAtlas.From(runner));
+                    }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: cleanup failed: {e.Message}");
+                    }
+                    if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
                     continue;
                 }
                 var pos = boss.Walk.Position(now);
@@ -153,92 +314,173 @@ public sealed class BreachBosses
                 // His three bells right after he rises (retail 3.30); the bell-or-hand mechanic below after that.
                 while (rec.BellsAt is { Count: > 0 } bells && now >= bells[0])
                 {
-                    if (!Current(runner) || !ReferenceEquals(runner.Instance, instance)) { stale = true; break; }
+                    if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance))
+                    {
+                        stale = true;
+                        break;
+                    }
                     rec.BellsAt.RemoveAt(0);
                     try { await SpawnAdd(WildBossBellId); }
                     catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: a bell failed to spawn: {e.Message}"); }
                     dirty = true;
                 }
                 // A runner gone during a bell's spawn steps nothing more (the next runner takes over).
-                if (stale || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
+                if (stale || state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
                 if (now < rec.NextMechanicAt) continue;
                 rec.NextMechanicAt = now + 7.5;
                 dirty = true;
-                rec.Adds.RemoveAll(id => !(runner.Area.Monsters.TryGetValue(id, out var m)
-                    || runner.Area.DormantRoster.TryGetValue(id, out m)) || m.Dead || m.Life == 0);
+                rec.Adds.RemoveAll(id => !(area.Monsters.TryGetValue(id, out var m)
+                    || area.DormantRoster.TryGetValue(id, out m)) || m.Dead || m.Life == 0);
                 if (rec.Adds.Count >= 3) continue;
-                await SpawnAdd(rng.Next(2) == 0 ? WildBossBellId : WildBossHandId);
+                try { await SpawnAdd(rng.Next(2) == 0 ? WildBossBellId : WildBossHandId); }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: an add failed to spawn: {e.Message}");
+                }
+                if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
             }
-            if (dirty) SaveWild(instance, state);
         }
-        finally { state.Gate.Release(); }
+        finally
+        {
+            try
+            {
+                if (dirty) TrySaveWild(instance, state, "step");
+            }
+            finally { state.Gate.Release(); }
+        }
+        if (deathVoices is not null && !state.Retired)
+        {
+            await state.VoiceGate.WaitAsync();
+            try
+            {
+                if (state.Retired) return;
+                foreach (var (bossId, members) in deathVoices)
+                {
+                    if (state.Retired) break;
+                    try { await EmitVruunVoiceAsync(members, instance, emerge: false); }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[breach] Vruun 0x{bossId:x}: death voice failed: {e.Message}");
+                    }
+                }
+            }
+            finally { state.VoiceGate.Release(); }
+        }
     }
 
-    static async Task CleanupWildBoss(Player runner, WildBossRecord rec, BreachAtlas atlas)
+    static async Task CleanupWildBoss(
+        Player runner, InstanceState instance, GameArea area,
+        WildBossRecord rec, List<Player> members, BreachAtlas atlas)
     {
-        rec.Dead = true;
-        var members = Members(runner);
-        foreach (uint addId in rec.Adds)
-        {
-            if (runner.Area.Monsters.Remove(addId, out var m) || runner.Area.DormantRoster.Remove(addId, out m))
-            {
-                m.Dead = true;
-                m.Life = 0;
-                m.ActionGeneration++;
-            }
-            runner.Instance.World.MonsterOrigins.TryRemove(addId, out _);
-            foreach (var member in members) await SendWorldRemoval(member, addId, null);
-        }
-        rec.Adds.Clear();
-
         var rng = AreaRng(runner);
+        try
+        {
+            foreach (uint addId in rec.Adds)
+            {
+                if (area.Monsters.Remove(addId, out var m) || area.DormantRoster.Remove(addId, out m))
+                {
+                    m.Dead = true;
+                    m.Life = 0;
+                    m.ActionGeneration++;
+                }
+                instance.World.MonsterOrigins.TryRemove(addId, out _);
+                area.Buffs.Removed(addId);
+                await SendRemovalToMembers(instance, members, rec.BossId, addId);
+            }
+        }
+        finally { rec.Adds.Clear(); }
+
         int baseBlood = atlas.BossHivebloodInsteadOfGold ? 240 : 140;
         foreach (var member in members)
         {
-            await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
-            int gifts = atlas.RollWombgiftQuantity(1, rng);
-            if (atlas.BossAdditionalWombgiftChancePct > 0 && rng.Next(100) < atlas.BossAdditionalWombgiftChancePct)
-                gifts++;
-            for (int i = 0; i < gifts; i++)
+            if (!Current(member) || !ReferenceEquals(member.Instance, instance)) continue;
+            try
             {
-                string? giftId = atlas.RollWombgiftBaseId(member, rec.Level, rng);
-                if (giftId is not null && MakeWombgift(member, giftId, rec.Level, rng) is { } gift)
+                await GiveHiveblood(member, atlas.ScaleHiveblood(member, baseBlood));
+                int gifts = atlas.RollWombgiftQuantity(1, rng);
+                if (atlas.BossAdditionalWombgiftChancePct > 0 && rng.Next(100) < atlas.BossAdditionalWombgiftChancePct)
+                    gifts++;
+                for (int i = 0; i < gifts; i++)
                 {
-                    bool held = BreachWorldHost.Current is { } host
-                        && host.Unstable.TryHoldWombgift(member, rec.BossId, gift);
-                    if (!held) await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
+                    string? giftId = atlas.RollWombgiftBaseId(member, rec.Level, rng);
+                    if (giftId is not null && MakeWombgift(member, giftId, rec.Level, rng) is { } gift)
+                    {
+                        bool held = BreachWorldHost.Current is { } host
+                            && host.Unstable.TryHoldWombgift(member, rec.BossId, gift);
+                        if (!held) await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), gift, "Vruun Wombgift");
+                    }
                 }
+                // Hivebrain Gland & Breach ring / gems drop via world.db drop_boss_items on Vruun's kill
+                // (OnDrops upgrades RingB1..5 to Rare).
+                if (BreachHub.TryRollBodyPart(member, rec.Level, rng, BreachHub.BodyPartSource.Vruun) is { } bodyPart)
+                    await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), bodyPart, "Vruun quest body part");
             }
-            // Hivebrain Gland & Breach ring / gems drop via world.db drop_boss_items on Vruun's kill (OnDrops upgrades RingB1..5 to Rare).
-            if (BreachHub.TryRollBodyPart(member, rec.Level, rng, BreachHub.BodyPartSource.Vruun) is { } bodyPart)
-                await DropGroundItem(member, (rec.SpawnX, rec.SpawnY), bodyPart, "Vruun quest body part");
+            catch (Exception e)
+            {
+                Console.WriteLine(
+                    $"[breach] Vruun 0x{rec.BossId:x}: payout for {member.Character} failed: {e.Message}");
+            }
         }
     }
 
     /// <summary>Dismisses a wild boss without awarding kill rewards (e.g. when a Hive Fortress fails).</summary>
-    public static async Task DismissWildBoss(Player runner, uint bossId)
+    public static Task DismissWildBoss(Player runner, uint bossId) =>
+        runner.Instance is { } instance ? DismissWildBoss(instance, runner.Area, bossId) : Task.CompletedTask;
+
+    internal static async Task DismissWildBoss(InstanceState instance, GameArea area, uint bossId)
     {
-        if (bossId == 0 || runner.Instance is not { } instance || WildOf(instance) is not { } state) return;
+        if (bossId == 0 || WildOf(instance) is not { } state) return;
         await state.Gate.WaitAsync();
         try
         {
+            if (state.Retired) return;
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
             if (rec is null) return;
             rec.Dead = true;
-            var members = Members(runner);
-            foreach (uint addId in rec.Adds)
+            state.BossStates.TryRemove(rec.BossId, out _);
+            var members = instance.PlayersExcept(0)
+                .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
+            try
             {
-                if (runner.Area.Monsters.Remove(addId, out var add) || runner.Area.DormantRoster.Remove(addId, out add))
+                foreach (uint addId in rec.Adds)
                 {
-                    add.Dead = true;
-                    add.Life = 0;
-                    add.ActionGeneration++;
+                    if (area.Monsters.Remove(addId, out var add) || area.DormantRoster.Remove(addId, out add))
+                    {
+                        add.Dead = true;
+                        add.Life = 0;
+                        add.ActionGeneration++;
+                    }
+                    instance.World.MonsterOrigins.TryRemove(addId, out _);
+                    area.Buffs.Removed(addId);
+                    await SendRemovalToMembers(instance, members, rec.BossId, addId);
                 }
-                runner.Instance.World.MonsterOrigins.TryRemove(addId, out _);
-                await global::Game.SendToAreaMembers(members, member => SendWorldRemoval(member, addId, null));
             }
-            rec.Adds.Clear();
-            SaveWild(instance, state);
+            finally
+            {
+                try
+                {
+                    if (area.Monsters.Remove(bossId, out var boss)
+                        || area.DormantRoster.Remove(bossId, out boss))
+                    {
+                        boss.Dead = true;
+                        boss.Life = 0;
+                        boss.Aggro = false;
+                        boss.ActionGeneration++;
+                    }
+                    instance.World.MonsterOrigins.TryRemove(bossId, out _);
+                    area.Buffs.Removed(bossId);
+                    await SendRemovalToMembers(instance, members, bossId, bossId);
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[breach] Vruun 0x{bossId:x}: dismiss cleanup failed: {e.Message}");
+                }
+                finally
+                {
+                    rec.Adds.Clear();
+                    TrySaveWild(instance, state, "dismiss");
+                }
+            }
         }
         finally { state.Gate.Release(); }
     }
@@ -282,6 +524,13 @@ public sealed class BreachBosses
     }
 
     readonly ConditionalWeakTable<InstanceState, PinnacleState> _pinnacle = new();
+
+    internal static void ClearWildStates()
+    {
+        foreach (var (_, state) in WildStates)
+            state.Retired = true;
+        WildStates.Clear();
+    }
 
     public void Clear()
     {
@@ -806,10 +1055,18 @@ public sealed class BreachBosses
         }
     }
 
+    internal void MarkWildBossKilled(InstanceState instance, uint objectId)
+    {
+        if (WildOf(instance) is { } wild)
+            wild.BossStates.TryUpdate(objectId, 1, 0);
+    }
+
     public async Task OnMonsterKilled(MonsterKill kill)
     {
         var killer = kill.Player;
-        if (killer.Instance is not { } instance || !_warcryMarks.TryGetValue(instance, out var marks)
+        if (killer.Instance is not { } instance) return;
+        MarkWildBossKilled(instance, kill.Monster.ObjectId);
+        if (!_warcryMarks.TryGetValue(instance, out var marks)
             || !marks.TryRemove(kill.Monster.ObjectId, out var mark)) return;
         var at = (kill.Monster.X, kill.Monster.Y);
         await BreachHive.ShowArt(killer, at,
