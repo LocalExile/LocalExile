@@ -3,7 +3,7 @@ using GameServer.Core.Protocol.Instance;
 namespace GameServer.Modules.Atlas;
 
 /// <summary>
-/// The unique a Valdo Map or the Voidborn Reliquary rewards, by its name in world.db. Exact names only, never
+/// The unique a Valdo Map or a Reliquary vault rewards, by its name in world.db. Exact names only, never
 /// UniqueCatalog.Find's substring fallback ("Cortex" must not become Replica Cortex): a class or base variant
 /// ("Forbidden Flame (Witch)"), an exact unique, or a legendary map (Cortex, Vaults of Atziri).
 /// </summary>
