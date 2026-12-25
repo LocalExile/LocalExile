@@ -155,6 +155,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The flask chain stops at Sanctified.
   The five-matching-bases recipe refuses corrupted inputs (not checked live).
   60 Breach rings give an unidentified Grasping Mail with 1-3 Breachlord modifiers (not checked live).
+  Feastbind, Faminebind and an Orb of Fusing give The Retch (not checked in the real client).
   Live visibility verification pending; see protocol/17-npcs.md.
 - Captured gem grouping is restored; uncaptured gems follow it in the same tab (not checked live).
 - Campaign lore interactables (`Metadata/NPC/Info/*` from rooms and tiles, including Letters of Exile, Weathered
