@@ -95,8 +95,9 @@ public static class BrineKing
             fight.DropViewer(player);
         return TideAt(player, false, 0);
     }
-    // Tide and the boss's death cleanup snapshot their players before this runs, and Leaving runs outside the fight's
-    // gate: a closed or leaving player never takes the tide, while switching it off still clears its state.
+    // Tide, the boss's death cleanup and Leaving (an area change or a disconnect) all run on the area's frame (AreaFrames),
+    // and nothing below awaits before the final snapshot: once LeavingArea or Closed is set, no later call gives the tide,
+    // and a call already past the checks has set its state before Leaving can run and switch it off.
     static async Task TideAt(Player player, bool active, double rawDps)
     {
         if (player.Closed)
@@ -114,12 +115,6 @@ public static class BrineKing
         bool changed;
         double dps = active ? rawDps * (1 - Math.Min(MaxResistance(player, DamageType.Cold), Resistance(player, DamageType.Cold)) / 100.0) : 0;
         player.Degens.Set(tide, DamageType.Cold, dps);
-        // A leave that landed after the checks above may have cleared the tide already: take this one back.
-        if (active && (player.Closed || player.LeavingArea))
-        {
-            DropTide(player);
-            return;
-        }
         tide.Degen = dps;
         changed = tide.Active != active;
         tide.Active = active;
