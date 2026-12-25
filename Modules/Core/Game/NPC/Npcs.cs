@@ -13,6 +13,9 @@ public static partial class Game
         var obj = new NpcObject(x, y, npc.Components!, rotation, npc.StateMachine, npc.TransitionState, npc.Model, npc.Height);
         uint type = InstanceEntities.ObjectTypeHash(npc.Id);
         string log = $"0x02bb create npc 0x{id:x} {npc} type=0x{type:x8} at ({x}, {y}) rotation {rotation:0.##}, components {string.Join(", ", npc.Components!)}";
+        // Collision first: if it throws, nothing was created or recorded, so the caller's id stays 0 with no NPC behind it.
+        await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation,
+            HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null, npc.Model);
         // An NPC is the player's quest view: their quest state chose it, so it is theirs alone to see (AreaDelta's private entities).
         if (InAreaFrame(player))
         {
@@ -31,8 +34,6 @@ public static partial class Game
             finally { Program.ViewOf.Value = previousView; }
         }
         lock (player.Npcs) player.Npcs[id] = new SpawnedNpc(npc, x, y);
-        await RegisterPlayerCollision(player, id, npc.Id, x, y, rotation,
-            HideoutCatalog.ByArea(player.Layout.Hash) is not null ? "npc:" + npc.Id : null, npc.Model);
         return id;
     }
 
