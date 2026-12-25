@@ -366,14 +366,16 @@ level's `active_skill_area_of_effect_radius` and `total_skill_area_of_effect_rad
 `skill_behaviour_variation` (`GrantedEffects.SkillID`, e.g. ChestExplode's 30), or the client draws the wrong effect or
 none. The daemon's action is held open for the skill's own cast time (GrantedEffects `CastTime`: Ice Nova 800 ms,
 storms 900 ms, Explode 1000 ms) and ended together with the effect: ending it at once made every spell appear the
-moment the box opened (live 2026-11-23). The Vaalsmithed Thrown Weapon is the exception: its weapons leave half way
-through the cast, at the action's contact, and the action ends when the cast time is up, while they are still
-flying. Firestorm's and Lightning Storm's strikes are picked by the client alone (3.29.3c): one generator per cast,
+moment the box opened (live 2026-11-23). The Vaalsmithed Thrown Weapon and Volcanic Fissure are the exceptions: the
+weapons and the first leg leave from the action's contact, half way through the cast, and the action ends when the
+cast time is up, while the weapons are still flying or the legs still running. Firestorm's and Lightning Storm's
+strikes are picked by the client alone (3.29.3c): one generator per cast,
 seeded with the action's sequence, 2 and the daemon's object id; each strike draws its distance (square root of a
 uniform draw up to radius²) and angle; the radius is 25 by the skill's behaviour variation, scaled by the area
 percents (`skill_area_of_effect_+%`, not `base_skill_area_of_effect_+%`); one strike per delay up to the duration
 inclusive, none behind a blocked line (`ClientStorm`). The strikes hit only those sent the daemon's action who have
-not changed area since; the ground they leave hits everyone. Not solved (issue "Strongbox daemon spells"):
+not started an area move since (one that then failed drops them too, as it drops their projectiles); the ground they
+leave hits everyone. Not solved (issue "Strongbox daemon spells"):
 Putrifying's corpse detonation (one delayed cast, 21 cells).
 
 The client draws the Vaalsmithed Thrown Weapon's spectral weapons and the Vaalsmithed Firestorm's meteors itself
@@ -386,5 +388,6 @@ cell, inside the box, and finds nothing, so at the contact it erupts there. The 
 the first 0.1 s after the contact and the later ones also after the action has ended. The daemon's skill record carries
 the number of legs sent, one `vaal_volcanic_fissure_crack_repeat_count` more than the skill's: with 6 there, the client
 started all 6 legs. With no walkable way for a leg, the server sends a count of zero, which finishes the action; for the
-first leg it still hits, erupts and throws the molten projectiles at the box. The legs are sent to, and they and the
-eruptions seek and hit, only those sent the daemon's action who have not changed area since.
+first leg it still hits, erupts and throws the molten projectiles at the box. The legs are sent only to those sent the
+daemon's action who have not started an area move since. A leg and its eruption hit, and the next leg seeks, only those
+that leg was sent to (for a first leg with no way, all sent the action who have started no area move since).
