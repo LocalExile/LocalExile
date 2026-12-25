@@ -457,8 +457,7 @@ public static partial class Game
         return ActorScale.Saturate(milliseconds);
     }
 
-    // The less cooldown recovery the map and an Ultimatum put on every cooldown (Cooldowns.cs for a hand cast), for the
-    // triggered and support cooldowns that build their own rate.
+    // The less cooldown recovery the map and an Ultimatum put on every cooldown.
     internal static double AreaCooldownRateFactor(Player player, IReadOnlyDictionary<uint, int> playerStats) =>
         MapCooldownRateFactor(player)
             * Math.Max(0, 1 + GolemStat(playerStats, Stat.UltimatumCooldownSpeedPlusPctFinal) / 100.0);
@@ -469,10 +468,15 @@ public static partial class Game
         Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct) + extraPct) / 100.0)
             * AreaCooldownRateFactor(player, playerStats);
 
-    static SingleUseCooldown WithAreaCooldown(Player player, SingleUseCooldown plan, IReadOnlyDictionary<uint, int> playerStats)
+    // Puts those, and a skill's own final modifier, on a plan of stored uses. It starts from the plan's percent:
+    // RecoveryRate already holds the cooldown_recovery_rate override, which would then apply again on the next read.
+    static SingleUseCooldown WithAreaCooldown(Player player, SingleUseCooldown plan, IReadOnlyDictionary<uint, int> playerStats,
+        double more = 1)
     {
-        double factor = AreaCooldownRateFactor(player, playerStats);
-        return factor == 1 ? plan : plan with { RecoveryPercent = (int)Math.Round((plan.RecoveryRate * factor - 1) * 100) };
+        double factor = AreaCooldownRateFactor(player, playerStats) * more;
+        if (factor == 1) return plan;
+        double rate = Math.Max(0, 1 + plan.RecoveryPercent / 100.0) * factor;
+        return plan with { RecoveryPercent = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100) };
     }
 
     static double TriggerCooldownRate(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) =>

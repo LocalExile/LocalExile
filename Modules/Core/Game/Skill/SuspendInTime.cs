@@ -226,9 +226,10 @@ public static partial class Game
             var mirage = new SuspendedMirage(grant, from, aim, variety, skill, replay);
             var waiting = suspendedMirages ??= [];
             waiting.Add(mirage);
-            // A rate of 0 never recovers; Time takes finite seconds only.
-            nextSuspendedMirage = Runtime.Now + ProjectileRuntime.Time(Math.Min(1e9,
-                catalog.CooldownMs(grant.Effect, grant.Level) / 1000d / TriggerRecoveryRate(Player, source.Owner)));
+            // A rate of 0 never recovers. Time takes finite seconds only, and no cooldown at that rate would be 0 / 0.
+            int cooldownMs = catalog.CooldownMs(grant.Effect, grant.Level);
+            nextSuspendedMirage = Runtime.Now + ProjectileRuntime.Time(cooldownMs <= 0 ? 0
+                : Math.Min(1e9, cooldownMs / 1000d / TriggerRecoveryRate(Player, source.Owner)));
             Enqueue(() => SpawnSuspendedMirage(mirage));
             if (waiting.Count == SuspendedMiragesPerRelease)
             {

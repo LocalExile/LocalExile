@@ -229,7 +229,7 @@ public static partial class Game
                 graph.MarkRule(area);
                 graph.MarkRule(timing);
             }
-            // The map's cooldown mod (WithMapCooldown) is the area's, not a stat.
+            // The map's cooldown mod (MapCooldownRateFactor) is the area's, not a stat.
             var mods = MapModsOf(owner);
             if (!ReferenceEquals(mods, mapMods)) { mapMods = mods; graph.MarkRule(cooldown); }
             if ((Supported.Stats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0

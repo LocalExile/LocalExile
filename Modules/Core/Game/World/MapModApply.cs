@@ -774,14 +774,6 @@ public static partial class Game
         return new(ItemCatalog.Create(chosen.Type) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen.Type);
     }
 
-    static SingleUseCooldown? WithMapCooldown(Player player, SingleUseCooldown? plan)
-    {
-        if (plan is not { } cooldown) return plan;
-        double factor = MapCooldownRateFactor(player);
-        if (factor == 1) return cooldown;
-        return cooldown with { RecoveryPercent = (int)Math.Round((cooldown.RecoveryRate * factor - 1) * 100) };
-    }
-
     static double MapCooldownRateFactor(Player player) =>
         DamageFactor(MapModsOf(player)?.Get(Stat.MapPlayerCooldownSpeedPlusPctFinal) ?? 0);
 }
