@@ -1311,9 +1311,9 @@ public static partial class Game
     public static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot) =>
         HostileHit(session, contact, shot, out _);
 
-    // rolled: the contact reached the target's hit roll, a dodged, evaded or avoided one included. Not one the shot passes
-    // over (an excluded or dead player, another member's minion) nor one the target refuses before any roll (the Grace
-    // Period, immunity, a friendly cast's shield).
+    // rolled: the target decided the hit: a dodged, evaded or avoided one included, and one attacks_never_hit_you turns
+    // down without a roll. Not one the shot passes over (an excluded or dead player, another member's minion) nor one the
+    // target refuses before that (the Grace Period, immunity, a friendly cast's shield).
     static ProjectileHitResult HostileHit(ProjectileSession session, ProjectileDamage contact, HostileProjectileOffense shot,
         out bool rolled)
     {
@@ -1620,7 +1620,7 @@ public static partial class Game
 
 /// <summary>One hit window for every shot that carries it: a target meets at most one of their contacts per period (in
 /// projectile runtime quanta), a dodged or avoided one included;
-/// a contact that reaches no hit roll does not use it.</summary>
+/// a contact refused before the target decides the hit does not use it.</summary>
 internal sealed class HostileHitWindow(long period)
 {
     readonly Dictionary<ProjectileActorKey, long> last = [];
