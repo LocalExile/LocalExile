@@ -110,59 +110,53 @@ static partial class Game
             }
             int bodySize = LivingCollision.Size(m);
             if (FindNextToPlayer(player, bodySize, minion.Id, requireClear: true) is not { } at) continue;
-            int oldGen = m.ActionGeneration;
-            int newGen = oldGen + 1;
-            var queue = player.Minions.OutputQueue;
-            bool preservedLiveFlinch = false;
-            bool droppedExpiredFlinch = false;
-            bool activeFlinchQueued = false;
-            GolemActionClock? active = null;
-            bool hasActive = fighter is not null && GolemActionClocks.TryGetValue(fighter, out active);
-            int expectedFlinchGen = hasActive && active!.Generation < oldGen ? active.Generation + 1 : 0;
-            for (int i = 0; i < queue.Count; i++)
-            {
-                var queued = queue[i];
-                if (queued.TargetId != minion.Id || queued.Kind != PlayerMinions.OutputKind.Flinch) continue;
-                if (expectedFlinchGen != 0 && queued.Action == expectedFlinchGen) activeFlinchQueued = true;
-                if (queued.Action != oldGen) continue;
-                if (queued.Until > now)
-                {
-                    queue[i] = queued with { Action = newGen };
-                    preservedLiveFlinch = true;
-                }
-                else
-                {
-                    droppedExpiredFlinch = true;
-                }
-            }
             if (fighter is not null)
             {
-                bool forceEnd = !preservedLiveFlinch && droppedExpiredFlinch && activeFlinchQueued;
-                bool actionLiveOnClient = hasActive && !active!.ActionEndedSent
-                    && ((active.Generation == oldGen && now >= m.FlinchUntil) || forceEnd);
-                if (hasActive)
+                bool inActiveClocks = GolemActionClocks.TryGetValue(fighter, out var active);
+                PendingFlinchTeardowns.TryGetValue(fighter, out var evicted);
+                var teardown = inActiveClocks ? active : evicted;
+                bool clientActionLive = teardown is not null && !teardown.ActionEndedSent
+                    && PublishedFlinchGeneration(m) <= teardown.Generation;
+                if (inActiveClocks && active!.Charge is not null)
+                    EndSpectreShieldCharge(player, fighter, active, now, rate: 1, forceEnd: clientActionLive);
+                else if (clientActionLive && teardown!.Charge is not null)
                 {
-                    if (active!.Charge is not null)
-                        EndSpectreShieldCharge(player, fighter, active, now, rate: 1, forceEnd: forceEnd);
-                    else if (actionLiveOnClient && active.IsBlight)
-                    {
-                        active.ActionEndedSent = true;
-                        queue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id, m, WorldId: fighter.Id));
-                    }
+                    teardown.ActionEndedSent = true;
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id, m, WorldId: fighter.Id));
                 }
-                bool endedChannel = StopEldritchEyeChannelLocked(player, fighter, now, forceEnd: forceEnd);
-                if (!endedChannel && fighter.Definition.Id == "AnimateGuardianAltX" && lockstepPresent && actionLiveOnClient)
-                    queue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), GuardianSmiteEndedLog, fighter.Id, m, WorldId: fighter.Id));
+                if (clientActionLive && teardown!.IsEldritchEyeChannel)
+                {
+                    teardown.ChannelAim = null;
+                    teardown.ActionEndedSent = true;
+                    player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(fighter.Id, teardown.ChannelSequence),
+                        .. InstanceProtocol.ActionEnded(fighter.Id)], null, fighter.Id, m, WorldId: fighter.Id));
+                }
+                else if (inActiveClocks && active!.ChannelAim is not null)
+                {
+                    active.ChannelAim = null;
+                }
+                if (clientActionLive && teardown!.IsBlight)
+                {
+                    teardown.ActionEndedSent = true;
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id, m, WorldId: fighter.Id));
+                }
+                if (clientActionLive && teardown!.Charge is null && !teardown.IsEldritchEyeChannel && !teardown.IsBlight
+                    && fighter.Definition.Id == "AnimateGuardianAltX" && lockstepPresent)
+                {
+                    teardown.ActionEndedSent = true;
+                    player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), GuardianSmiteEndedLog, fighter.Id, m, WorldId: fighter.Id));
+                }
                 GolemActionClocks.Remove(fighter);
+                PendingFlinchTeardowns.Remove(fighter);
             }
             m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), bodySize, false);
-            m.ActionGeneration = newGen; m.LastTarget = null; m.BusyUntil = preservedLiveFlinch ? Math.Max(now, m.FlinchUntil) : now;
+            m.ActionGeneration++; m.LastTarget = null; m.BusyUntil = now;
             if (fighter is not null)
             {
                 fighter.Pending = null; fighter.Repeat = null; fighter.Target = 0; fighter.LastStep = now;
                 fighter.Pulses.RemoveAll(p => p.Follows);
             }
-            queue.Add(PlayerMinions.Output.Teleport(minion.Id, m, at, "Convocation recall"));
+            player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(minion.Id, m, at, "Convocation recall"));
         }
     }
 

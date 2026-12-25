@@ -3210,12 +3210,19 @@ public static partial class Game
     // A walker on frames is stopped here, in the frame the client gets the 0x1d1 in, not where the hit was committed
     // (HitReaction.TryFlinch): a projectile's output goes out after its commit, often a frame later, and the client walks
     // until then.
+    sealed class PublishedFlinchState { public int Generation = -1; }
+    static readonly RuleTable<SpawnedMonster, PublishedFlinchState> PublishedFlinchGenerations = new();
+
+    static int PublishedFlinchGeneration(SpawnedMonster monster) =>
+        PublishedFlinchGenerations.TryGetValue(monster, out var state) ? state.Generation : -1;
+
     public static byte[] TakeHitPacket(Player player, uint id, SpawnedMonster m, double until, double now)
     {
         float seconds = (float)(until - now);
         if (m.Walk.OnFrames(now)) m.Walk.Cancel(now);
         if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && m.FlinchUntil == until)
             m.FlinchUntil = LockstepRecoveryEnds(frame, seconds);
+        PublishedFlinchGenerations.GetOrCreateValue(m).Generation = m.ActionGeneration;
         return InstanceProtocol.ActorAnimation(id, seconds, PlayerHitRecovery.TakeHitAnimation);
     }
 

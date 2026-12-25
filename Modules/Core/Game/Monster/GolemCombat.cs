@@ -21,6 +21,7 @@ public static partial class Game
         public Queue<(double At, Action<double> Hit)>? ReaperStrikes;
         public GolemState.Action? Blight;
         public bool IsBlight;
+        public bool IsEldritchEyeChannel;
         public bool ActionEndedSent;
         public int BlightPulse = 1;
         public SpectreChargeRun? Charge;
@@ -43,6 +44,19 @@ public static partial class Game
     public const int SpectreBlightPulses = 5;
     const string GuardianSmiteEndedLog = "guardian Smite ended";
     static readonly RuleTable<GolemState.Golem, GolemActionClock> GolemActionClocks = new();
+    static readonly RuleTable<GolemState.Golem, GolemActionClock> PendingFlinchTeardowns = new();
+
+    static void EvictGolemActionClockLocked(GolemState.Golem g, GolemActionClock? timing = null)
+    {
+        if (timing is null) GolemActionClocks.TryGetValue(g, out timing);
+        GolemActionClocks.Remove(g);
+        if (timing is not null && !timing.ActionEndedSent
+            && timing.Generation < g.Monster.ActionGeneration
+            && PublishedFlinchGeneration(g.Monster) <= timing.Generation
+            && (timing.Charge is not null || timing.IsBlight || timing.IsEldritchEyeChannel
+                || g.Definition.Id == "AnimateGuardianAltX"))
+            PendingFlinchTeardowns.AddOrUpdate(g, timing);
+    }
     static readonly RuleTable<GolemState.Ability, SupportedGem> ShatteringReleases = new();
     static readonly RuleTable<GolemState.Hazard, GolemState.Ability> LightningOrbEchoes = new();
     const int CycloneIceRadius = 4;
@@ -584,10 +598,13 @@ public static partial class Game
             bool pendingStarted = g.Pending is { Started: true } p && p.Generation == m.ActionGeneration && now >= m.FlinchUntil;
             bool activeUnpowered = unpowered is { Charge: null } && unpowered.Generation == m.ActionGeneration && now >= m.FlinchUntil;
             if (!endedChannel && unpowered is not { ActionEndedSent: true } && (pendingStarted || activeUnpowered))
+            {
+                if (unpowered is not null) unpowered.ActionEndedSent = true;
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
+            }
             g.Pending = null;
             g.Repeat = null;
-            GolemActionClocks.Remove(g);
+            EvictGolemActionClockLocked(g, unpowered);
             g.Pulses.RemoveAll(pulse => pulse.Follows);
             m.BusyUntil = now;
             FlushPendingMinionSkillsLocked(player, g, now);
@@ -611,20 +628,20 @@ public static partial class Game
             {
                 if (interrupted.IsBlight)
                 {
-                    GolemActionClocks.Remove(g);
+                    interrupted.ActionEndedSent = true;
                     m.BusyUntil = now;
                     player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
                 }
                 else if (g.Definition.Id == "AnimateGuardianAltX"
                     && (player.Connection.LockstepClient || player.Frames.Players().Any(p => p.Connection.LockstepClient)))
                 {
-                    GolemActionClocks.Remove(g);
+                    interrupted.ActionEndedSent = true;
                     player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), GuardianSmiteEndedLog, g.Id, m, WorldId: g.Id));
                 }
             }
             StopEldritchEyeChannelLocked(player, g, now);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
-            GolemActionClocks.Remove(g);
+            EvictGolemActionClockLocked(g, interrupted);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
@@ -1034,12 +1051,14 @@ public static partial class Game
         var timing = new GolemActionClock(pending.Generation, clock, duration)
         {
             IsBlight = a.Effect == SpectreBlight,
+            IsEldritchEyeChannel = beamChannel,
         };
         if (beamChannel)
         {
             timing.ChannelAim = pending.Aim;
             timing.ChannelSequence = NextMonsterMoveSequence(player, g.Monster);
         }
+        PendingFlinchTeardowns.Remove(g);
         GolemActionClocks.AddOrUpdate(g, timing);
         pending.Started = true;
         pending.At = clock.Deadline(duration * (beamChannel ? 1 : a.Contact));
@@ -1178,7 +1197,7 @@ public static partial class Game
         {
             if (m.FlinchUntil > now)
             {
-                GolemActionClocks.Remove(g);
+                EvictGolemActionClockLocked(g, timing);
                 return;
             }
             if (timing.Blight is { } blight)
@@ -1191,7 +1210,7 @@ public static partial class Game
                     PulseSpectreBlight(player, g, blight, at);
                 }
             }
-            if (now >= m.BusyUntil)
+            if (now >= m.BusyUntil && !timing.ActionEndedSent)
             {
                 timing.ActionEndedSent = true;
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, m, WorldId: g.Id));
@@ -1206,7 +1225,7 @@ public static partial class Game
         }
         if (m.ActionGeneration != timing.Generation)
         {
-            GolemActionClocks.Remove(g);
+            EvictGolemActionClockLocked(g, timing);
             return;
         }
         if (timing.ReaperStrikes is { } strikes)
@@ -1243,7 +1262,6 @@ public static partial class Game
 
     static void EndSpectreShieldCharge(Player player, GolemState.Golem g, GolemActionClock timing, double now, double rate, bool forceEnd = false)
     {
-        GolemActionClocks.Remove(g);
         g.Monster.Walk.ChargesThrough = false;
         g.Monster.Walk.SetSpeed(GolemWalkSpeed(g, now, rate), now);
         SetStats(player, g.Id, [(Stat.MovementVelocityPlusPct,
@@ -1253,6 +1271,7 @@ public static partial class Game
             timing.ActionEndedSent = true;
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(g.Id), null, g.Id, g.Monster, WorldId: g.Id));
         }
+        EvictGolemActionClockLocked(g, timing);
     }
 
     static void PlaceCycloneIceLocked(Player player, GolemActionClock timing, (int X, int Y) at, double now)
