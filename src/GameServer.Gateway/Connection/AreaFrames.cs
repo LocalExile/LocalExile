@@ -1034,7 +1034,8 @@ public sealed class AreaFrames
     /// output is open. That is the next end that takes the delta, or the one after while the entity's create waits for
     /// the next. A pause does not count: it stops the whole area's Clock, and the record waits or goes in a paused
     /// frame. A member yet to have its first frame reads it only when that frame is an earlier one: the creates its
-    /// client is missing go in its first frame, and the client applies them after the record.</summary>
+    /// client is missing go in its first frame, and the client applies them after the record. It reads the area's
+    /// delta, so call it in the area owner's frame.</summary>
     public bool Writes(Player player, uint entity)
     {
         double frame = Program.FrameMs / 1000d;

@@ -340,8 +340,7 @@ public static partial class Game
         {
             origin = from;
             target = aim;
-            double life = SkillDurationModifiers.Seconds(SkillStat(Stat.BaseSkillEffectDuration), EffectStat, SkillStat);
-            int randomDuration = SkillStat(Stat.SparkRandomDurationPct);
+            var (life, randomDuration) = MonsterSparkLife(skill, effects);
             profile = profile with
             {
                 ContactCells = SkillsFor(player).ProjectileContactCells(projectile.Metadata),
@@ -1618,15 +1617,36 @@ public static partial class Game
     }
 }
 
+public static partial class Game
+{
+    /// <summary>The life in seconds of a monster's spark, and the percentage each spark's own life is drawn within
+    /// (<see cref="SparkLegs"/>).</summary>
+    static (double Life, int RandomPct) MonsterSparkLife(IReadOnlyDictionary<uint, int>? skill, MonsterModEffects effects) =>
+        (SkillDurationModifiers.Seconds(NativeMonsterStat(skill, Stat.BaseSkillEffectDuration), key => effects[key],
+                key => NativeMonsterStat(skill, key)),
+            NativeMonsterStat(skill, Stat.SparkRandomDurationPct));
+
+    /// <summary>The longest life in seconds a spark of this skill can be drawn with when <paramref name="releaser"/>'s
+    /// session releases it: read in that player's league, whose quantities may change durations.</summary>
+    internal static double LongestMonsterSparkLife(Player releaser, SpawnedMonster monster, int effect)
+    {
+        using var scope = new GameEvents.ItemLeagueScope(releaser);
+        var (life, randomPct) = MonsterSparkLife(
+            NativeMonsterSkillStats(SkillsFor(releaser), effect, (byte)monster.Level), monster.Effects);
+        return life * (1 + Math.Clamp(randomPct, 0, 100) / 100.0);
+    }
+}
+
 /// <summary>One hit window for every shot that carries it: a target meets at most one of their contacts per period (in
 /// projectile runtime quanta), a dodged or avoided one included;
-/// a contact refused before the target decides the hit does not use it.</summary>
+/// a contact refused before the target decides the hit does not use it. Targets are told apart by object id: each
+/// session numbers its own generations, and one object can be in the path of every member's copy of the shots.</summary>
 internal sealed class HostileHitWindow(long period)
 {
-    readonly Dictionary<ProjectileActorKey, long> last = [];
-    public bool Closed(ProjectileActorKey target, long at) =>
+    readonly Dictionary<uint, long> last = [];
+    public bool Closed(uint target, long at) =>
         last.TryGetValue(target, out long hit) && Math.Abs(at - hit) < period;
-    public void Take(ProjectileActorKey target, long at) => last[target] = at;
+    public void Take(uint target, long at) => last[target] = at;
 }
 
 /// <summary>A monster's projectile attack in flight: the monster that released it, its attack and the AI action it belongs

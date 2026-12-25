@@ -605,8 +605,9 @@ public static partial class MapStrongboxes
                         // fan by up to 90 degrees, so it is put far out.
                         ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
                             MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
-                        // The daemon stays while its sparks fly: their hits name it.
-                        await Delay(runner, seconds);
+                        // The daemon stays while its sparks fly: their hits name it. The longest life one can draw, from
+                        // the same inputs as the release (a mod may lengthen it).
+                        await Delay(runner, LongestMonsterSparkLife(runner, body, row));
                         break;
                     }
                 case "ChestVaalBladeVortex":
@@ -899,10 +900,12 @@ public static partial class MapStrongboxes
         if (catalog.ArtVariation(effect) is > 0 and var art) stats[Stat.SkillArtVariation] = art;
         if (SkillCatalog.ActionTypeId(effect) == "ThrownWeaponProjectile") AddThrownWeaponCount(stats);
         if (catalog.FindByRow(skillId, effect, level, [.. stats.Select(p => (p.Key, p.Value))]) is not { } skill) return 0;
+        SpawnedMonster? spawned = null;
         Task<uint> Spawn(Player by) => SpawnMonster(by, variety, (byte)AreaLevel(by), MonsterRarity.Normal, at.X, at.Y,
             friendly: true, log: false, alone: false, scripted: true, ownedSkills: [skill], placement: MonsterPlacement.Established,
             instanceOwned: shared, owned: (_, m) =>
             {
+                spawned = m;
                 m.NoRewards = true;
                 m.Attack = null;
                 m.EncounterStats = new Dictionary<uint, int> { [Stat.BaseCannotBeDamaged] = 1 };
@@ -936,7 +939,8 @@ public static partial class MapStrongboxes
         }
         catch
         {
-            if (home.Monsters.GetValueOrDefault(id) is { } body) DropDaemon(home, instance, id, body, "daemon start failed");
+            // No lookup here: this may run off the area's frame, and DropDaemon checks the body once it is on it.
+            if (spawned is not null) DropDaemon(home, instance, id, spawned, "daemon start failed");
             throw;
         }
         return id;
