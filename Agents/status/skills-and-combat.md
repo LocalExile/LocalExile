@@ -10,7 +10,6 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
   Generalized to other fresh non-arrival summons with an emerge clip, excluding falling zombies, clones,
   Misty Reflection, Holy Armament, and instant/animated families.
-- Summon Skeletons of Mages bolts are aimed at where the target stands at release.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
@@ -268,6 +267,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Not checked on the client with a moving target: Skeleton Mage bolts aim where the target stands at release.
 - Vaal Power Siphon and Lightning Arrow totems fire once.
   Power Siphon's totem and mine shots and Lightning Arrow's mine shots are not confirmed on screen.
   [Doc](../docs/game/projectile-skills.md)
