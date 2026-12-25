@@ -64,9 +64,12 @@ public static partial class Game
         lock (fixtures) return fixtures.Shapes.ContainsKey(id);
     }
 
-    internal static void ForgetStationaryCollision(Player player, uint id)
+    public static void ForgetStationaryCollision(Player player, uint id) =>
+        ForgetStationaryCollision(player.Area, id);
+
+    public static void ForgetStationaryCollision(GameArea area, uint id)
     {
-        var fixtures = FixturesOf(player);
+        if (!Fixtures.TryGetValue(area, out var fixtures)) return;
         lock (fixtures)
         {
             fixtures.Collisions.Remove(id);

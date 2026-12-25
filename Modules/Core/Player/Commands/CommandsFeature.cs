@@ -66,7 +66,9 @@ public static class CommandsFeature
         {
             await SendResync(player, "/oosme");
             await player.Commands!.Reply("Resynced.");
-        });
+        })
+        .Add("hideout", "/hideout [name] (travel to your hideout or another player's hideout)", async args =>
+            await HandleHideoutCommand(player, string.Join(' ', args)));
     }
 
     internal static async Task ReplyRemaining(Player player)
