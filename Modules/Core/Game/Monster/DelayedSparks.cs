@@ -32,6 +32,9 @@ public static partial class Game
         return null;
     }
 
+    static void LogSparkNovaFailure(Player player, uint id, Exception? error) =>
+        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} delayed spark nova failed: {error}");
+
     // The daemon is placed by a marker on the aimed cell, timed to the spark's duration; no visible actor.
     internal static async Task DelayedSparkNova(Player player, uint id, SpawnedMonster monster, MonsterAttack cast,
         int summon, int action, ushort sequence, double contact, (int X, int Y) aim)
@@ -57,7 +60,9 @@ public static partial class Game
             bool CanPlace(Player peer) => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
                 && MonsterActionCurrent(peer, id, monster, action);
             var viewer = CanPlace(player) ? player : Array.Find(instance.PlayersSnapshot, CanPlace);
-            if (viewer is not null) await Place(viewer);
+            // The caller's task has already completed here, so this release reports its own failure.
+            try { if (viewer is not null) await Place(viewer); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { LogSparkNovaFailure(player, id, ex); }
         });
     }
 }

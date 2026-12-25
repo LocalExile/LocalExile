@@ -4337,7 +4337,7 @@ public static partial class Game
             if (a.Effect is int sparkCast && SparkSummonOf(m.Variety, sparkCast) is int sparkSummon)
                 _ = DelayedSparkNova(player, id, m, a, sparkSummon, action, seq,
                     startedAt + MonsterLaunchDelay(a, contact, seconds), areaAim).ContinueWith(
-                    t => Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} delayed spark nova failed: {t.Exception?.GetBaseException()}"),
+                    t => LogSparkNovaFailure(player, id, t.Exception?.GetBaseException()),
                     CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default);
             if (a.Projectile is { } mercenaryBarrage && a.Effect is int barrageSkill && IsMercenaryBarrage(barrageSkill))

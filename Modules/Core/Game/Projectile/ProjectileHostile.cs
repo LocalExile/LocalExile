@@ -136,8 +136,9 @@ public static partial class Game
                 && Get(Stat.BaseFireDamageToDealPerMinute) is > 0 and var damage)
             {
                 double radius = SkillArea.Radius((int)Math.Round(groundK.ArtCells), Get, spell: true);
-                a = a with { Ground = new("Fire", variation,
-                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damage }, radius, duration / 1000d) };
+                a = a with { Ground = new("Fire", variation, new Dictionary<uint, int>
+                    { [Stat.BaseFireDamageTakenPerMinute] = MonsterSkills.MonsterGroundDamage(player, m, damage, DamageType.Fire) },
+                    radius, duration / 1000d) };
             }
         }
         double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
@@ -1030,13 +1031,13 @@ public static partial class Game
             or (7780, 8890 or 1838) or (7783, 1839)
         || attack.Effect == IncursionWaterVortex || DefiledExtractorSawblade.Handles(monster.Variety, attack.Effect)
         || ScoutQuicksand.Handles(monster, attack.Effect)
-        || attack.Effect is IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2
+        || SpiralShot(attack)
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
     // The spiral shots are StagedShot only to be mirrored: once fired they fly and hit even if the caster has died.
     static bool SpiralShot(MonsterAttack attack) =>
-        attack.Effect is IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
+        attack.Effect is IgnaVaalFireball or IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
 
     static bool StagedSourcePresent(Player player, HostileProjectileOffense shot) =>
         shot.Monster.Variety?.Row == 10658 && shot.Attack.Effect == PitWalkerDeathImpact
@@ -1368,28 +1369,59 @@ public static partial class Game
         double duration = span / 1000d * count / basis;
         // Chosen here: every shot keeps the first shot's origin and aim, even if the monster has moved on since. The
         // tables say only that the spiral ends with its caster's death (projectile_spiral_end_on_death).
-        session.Advance();
-        long start = session.Runtime.Now;
+        (int X, int Y)? origin = null; // set by the first shot that leaves
         ProjectileUse? captured = null;
+        ProjectileSession? capturedBy = null;
+        ProjectileUse Shot(ProjectileSession by, double turn)
+        {
+            if (captured is null || capturedBy != by)
+            {
+                origin ??= monster.Walk.Position(AreaTime(by.Player));
+                var use = MonsterProjectileUse(by, id, monster, attack, fireball, action, orderedAim: aim,
+                    sequence: sequence, releasedFrom: origin);
+                captured = use with { ProjectileTargets = null,
+                    Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
+                capturedBy = by;
+            }
+            var line = captured.Aim - captured.Origin;
+            var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(turn);
+            return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
+        }
+        bool Holds(Player viewer) => MonsterPresent(viewer, id, monster) && monster.Hostile
+            && (origin is not null || MonsterActionCurrent(viewer, id, monster, action));
+        double Delay(int index) => index * duration / Math.Max(1, count - 1);
+
+        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2)
+        {
+            session.Advance();
+            long start = session.Runtime.Now;
+            for (int index = 0; index < count; index++)
+            {
+                double turn = startAngle + index * step;
+                session.Schedule(start + ProjectileRuntime.Time(Delay(index)),
+                    () => session.Active && Holds(player), () => Shot(session, turn));
+            }
+            return;
+        }
+        // As ScheduleStagedShot: in a party the target may leave before the last shot, so the area's clock holds each
+        // release and another view of the area takes it.
+        var area = player.Area;
+        monster.SharedActionGeneration = action;
         for (int index = 0; index < count; index++)
         {
             double turn = startAngle + index * step;
-            session.Schedule(start + ProjectileRuntime.Time(index * duration / Math.Max(1, count - 1)),
-                () => session.Active && MonsterPresent(player, id, monster) && monster.Hostile
-                    && (captured is not null || MonsterActionCurrent(player, id, monster, action)),
-                () =>
+            StagedAttack.After(player, Delay(index), () =>
+            {
+                bool CanRelease(Player peer) => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
+                    && Holds(peer);
+                if ((CanRelease(player) ? player : Array.Find(instance.PlayersSnapshot, CanRelease)) is { } viewer)
                 {
-                    if (captured is null)
-                    {
-                        var use = MonsterProjectileUse(session, id, monster, attack, fireball, action, orderedAim: aim,
-                            sequence: sequence, releasedFrom: monster.Walk.Position(AreaTime(player)));
-                        captured = use with { ProjectileTargets = null,
-                            Profile = use.Profile with { Count = 1, SpreadRadians = 0, HideVisual = false } };
-                    }
-                    var line = captured.Aim - captured.Origin;
-                    var direction = (line.Length > 0 ? line.Unit : new ProjectileVector(1, 0)).Rotate(turn);
-                    return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
-                });
+                    var by = ProjectilesFor(viewer);
+                    by.Advance();
+                    by.Schedule(by.Runtime.Now, () => by.Active && Holds(viewer), () => Shot(by, turn));
+                }
+                return Task.CompletedTask;
+            });
         }
     }
 

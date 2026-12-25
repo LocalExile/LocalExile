@@ -1481,7 +1481,8 @@ public static partial class MonsterSkills
     }
 
     /// <summary>The Unstable Aberrations (MonsterVarieties 1225) that a leap slam with
-    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands.</summary>
+    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands. The client's tables name no limit on them, so
+    /// they gather until the leaper dies.</summary>
     static async Task SummonLeapSlamZombies(Player player, uint id, SpawnedMonster monster, int effect, (int X, int Y) at)
     {
         int zombies = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
@@ -1492,7 +1493,7 @@ public static partial class MonsterSkills
     }
 
     // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.
-    static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
+    internal static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
         (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type)
             * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 0, int.MaxValue);
 
