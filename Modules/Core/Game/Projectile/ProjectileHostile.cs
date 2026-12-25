@@ -1391,46 +1391,50 @@ public static partial class Game
             && (origin is not null || MonsterActionCurrent(viewer, id, monster, action));
         double Delay(int index) => index * duration / Math.Max(1, count - 1);
 
-        if (player.Instance is not { } instance || instance.PlayersSnapshot.Length < 2)
-        {
-            session.Advance();
-            long start = session.Runtime.Now;
-            for (int index = 0; index < count; index++)
-            {
-                double turn = startAngle + index * step;
-                session.Schedule(start + ProjectileRuntime.Time(Delay(index)),
-                    () => session.Active && Holds(player), () => Shot(session, turn));
-            }
-            return;
-        }
-        // As ScheduleStagedShot: in a party the target may leave before the last shot, so the area's clock holds each
-        // release and another view of the area takes it.
+        // The first shot leaves at once. The area's clock holds each later one and picks who takes it when it is due:
+        // one who joins after the first shot gets the rest when the target leaves.
         var area = player.Area;
+        var instance = player.Instance;
         monster.SharedActionGeneration = action;
+        void Release(Player viewer, double turn)
+        {
+            var by = ProjectilesFor(viewer);
+            by.Advance();
+            by.Schedule(by.Runtime.Now, () => by.Active && Holds(viewer), () =>
+            {
+                var use = Shot(by, turn);
+                // One victim for a non-piercing shot, as ArchitectProjectiles.Launch: the mirrored copies share this
+                // path, so the player it reaches first takes it.
+                return instance?.PlayersSnapshot.Length > 1
+                    && use.Profile is { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
+                    && use.Payload is HostileProjectileOffense offense
+                    ? use with { ProjectilePayloads = [ArchitectProjectiles.Path(offense, by)] } : use;
+            });
+        }
         for (int index = 0; index < count; index++)
         {
             double turn = startAngle + index * step;
-            StagedAttack.After(player, Delay(index), () =>
-            {
-                bool CanRelease(Player peer) => StagedAttack.Eligible(peer, instance) && ReferenceEquals(peer.Area, area)
-                    && Holds(peer);
-                if ((CanRelease(player) ? player : Array.Find(instance.PlayersSnapshot, CanRelease)) is { } viewer)
+            if (index == 0 && HeldReleaseViewer(player, instance, area, Holds) == player)
+                Release(player, turn);
+            else
+                StagedAttack.After(player, Delay(index), () =>
                 {
-                    var by = ProjectilesFor(viewer);
-                    by.Advance();
-                    by.Schedule(by.Runtime.Now, () => by.Active && Holds(viewer), () =>
-                    {
-                        var use = Shot(by, turn);
-                        // One victim for a non-piercing shot, as ArchitectProjectiles.Launch: the mirrored copies
-                        // share this path, so the player it reaches first takes it.
-                        return use.Profile is { Pierce: 0, Split: 0, Chain: 0, Fork: 0 }
-                            && use.Payload is HostileProjectileOffense offense
-                            ? use with { ProjectilePayloads = [ArchitectProjectiles.Path(offense, by)] } : use;
-                    });
-                }
-                return Task.CompletedTask;
-            });
+                    if (HeldReleaseViewer(player, instance, area, Holds) is { } viewer) Release(viewer, turn);
+                    return Task.CompletedTask;
+                });
         }
+    }
+
+    // Who takes a release the area's clock held: the player it was aimed at, else another in the area. Alone in the
+    // instance, that player takes it even when dead or immune, as on their own projectile clock.
+    static Player? HeldReleaseViewer(Player target, InstanceState? instance, GameArea area, Func<Player, bool> holds)
+    {
+        bool Here(Player peer) => ReferenceEquals(peer.Area, area) && holds(peer);
+        if (instance is null) return Here(target) ? target : null;
+        var players = instance.PlayersSnapshot;
+        if (players.Length < 2) return Array.Find(players, Here);
+        bool Can(Player peer) => StagedAttack.Eligible(peer, instance) && Here(peer);
+        return Can(target) ? target : Array.Find(players, Can);
     }
 
     // Called under the XP -> Monsters lock by the runtime. Only the player takes a monster's projectile; a friendly monster in

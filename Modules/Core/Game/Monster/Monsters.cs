@@ -6071,7 +6071,7 @@ public static partial class Game
                 ?? previous + (1 - previous) / (3 - hit);
             previous = fraction;
             if (!await WaitMonsterActionTime(player, id, monster, action, startedAt + seconds * fraction)) return;
-            var use = thirdMore > 1.0 && hit == 2 ? attack with { Damage = attack.Damage.Scale(thirdMore) } : attack;
+            var use = thirdMore != 1.0 && hit == 2 ? attack with { Damage = attack.Damage.Scale(thirdMore) } : attack;
             await MonsterContact(player, id, monster, action, sequence, use);
         }
     }

@@ -62,7 +62,7 @@ public static partial class Game
             (int X, int Y) target;
             if (isSpawn)
             {
-                // SpawnBloodMeteors: 20 blobs around the arena
+                // SpawnBloodMeteors: the skill's count, spread around the arena
                 double angle = i * 2 * Math.PI / count;
                 // Add jitter from AreaRng
                 double jitter = AreaRng(player).NextDouble();
