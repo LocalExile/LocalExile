@@ -27,7 +27,7 @@ public static partial class Game
         var own = context.Own;
         var placed = PlacedKind(SupportedSkill(player, context.SkillId));
         var owner = CharacterPlayerStats(player);
-        var caster = shot.ActualCaster ?? (placed is (true, _) or (_, true) ? TotemCasterStats(owner) : owner);
+        var caster = shot.ActualCaster ?? (placed is (true, _) or (_, true) ? PlacedCasterStats(owner) : owner);
         double increased = DamageStats.GlobalDamageIncrease(get) + get(Stat.ChaosDamagePlusPct)
             + get(Stat.DamageOverTimePlusPct) + get(Stat.ChaosDamageOverTimePlusPct)
             + get(Stat.DamageOverTimePlusPctWithSpells) + get(Stat.SoulrendDamagePlusPct);

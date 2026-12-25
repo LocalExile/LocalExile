@@ -463,7 +463,7 @@ public static partial class Game
             use.Placement.Apply(Player, marker.At, radius, ProjectileWorldTime(Player));
             if (SkillsFor(Player).EffectId(device.Effect) == "StormCallAltX")
                 PlaceStormCallBlood(marker.At, radius, device.Own,
-                    device.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player)), use.Placement.DamageMore, device.Mine);
+                    device.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(Player)), use.Placement.DamageMore, device.Mine);
         }
 
         internal void PlaceStormCallBlood((int X, int Y) at, int radius, IReadOnlyDictionary<uint, int> own,

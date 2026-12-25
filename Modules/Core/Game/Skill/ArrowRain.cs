@@ -216,7 +216,7 @@ public static partial class Game
             shot = shot with
             {
                 KillerId = killerId,
-                ActualCaster = shot.ActualCaster ?? TotemCasterStats(playerStats),
+                ActualCaster = shot.ActualCaster ?? PlacedCasterStats(playerStats),
                 MirageSource = null,
                 CriticalTrigger = null,
                 Leech = new(DamagePacket.Empty, DamagePacket.Empty, DamagePacket.Empty),

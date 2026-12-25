@@ -393,7 +393,9 @@ public static partial class Game
                 blast(death, now);
                 return;
             }
-            var stats = mark.PlayerOwned ? CharacterPlayerStats(Player) : TotemCasterStats(CharacterPlayerStats(Player));
+            var stats = mark.PlayerOwned ? CharacterPlayerStats(Player)
+                : IsTotemSkill(Player, mark.SkillId) ? TotemCasterStats(CharacterPlayerStats(Player))
+                : PlacedCasterStats(CharacterPlayerStats(Player));
             int StatValue(uint key) => ActorScale.Add(key, stats.GetValueOrDefault(key), mark.Stats.GetValueOrDefault(key));
             double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * (double)mark.LifePercent / 100;
             var conversionStats = new Dictionary<uint, int>(stats);

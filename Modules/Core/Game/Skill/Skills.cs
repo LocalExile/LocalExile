@@ -1037,6 +1037,7 @@ public static partial class Game
             if (totem)
             {
                 var proxy = FireDotProxy(caster);
+                proxy[Stat.CoveredInSpidersDamagePlusPctFinal] = 0;
                 var merged = new SkillStatMap(proxy);
                 MergeSkillStatsInto(merged.GetValueOrDefault, merged.Set, own);
                 dps = TotemScorchingRayDps(player, own, proxy, merged, 1, 1, now);
@@ -1058,6 +1059,7 @@ public static partial class Game
             else
                 SkillDynamic.Record(SkillDynamicKey.TotemShield, defences.MaxEnergyShield);
             var proxy = FireDotProxy(caster);
+            proxy[Stat.CoveredInSpidersDamagePlusPctFinal] = 0;
             proxy[Stat.DamagePlusPct] = RighteousFireTotemIncrease(proxy);
             dps = RighteousFireTotemDamage(proxy, own, placement.Life, defences.MaxEnergyShield, 1).DamagePerSecond;
         }

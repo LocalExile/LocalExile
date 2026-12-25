@@ -1877,6 +1877,14 @@ public static partial class Game
             caster = copy;
         }
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Covered in Spiders is on the player: a totem skill's hit and ailments take none of its less damage.
+        if (casterReads.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal) != 0
+            && (totem || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0))
+        {
+            caster = new(caster);
+            caster.Remove(Stat.CoveredInSpidersDamagePlusPctFinal);
+            casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        }
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);

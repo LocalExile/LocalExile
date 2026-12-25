@@ -66,7 +66,7 @@ static partial class Game
         var gem = supported ?? SupportedSkill(player, skillId);
         var own = gem.Stats;
         var owner = CharacterPlayerStats(player);
-        var playerStats = fromPlacement || totem ? TotemCasterStats(owner) : owner;
+        var playerStats = totem ? TotemCasterStats(owner) : fromPlacement ? PlacedCasterStats(owner) : owner;
         var merged = MergeSkillStats(playerStats, own);
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);

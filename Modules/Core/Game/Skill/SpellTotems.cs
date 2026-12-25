@@ -83,6 +83,17 @@ public static partial class Game
         caster.Remove(Stat.GainArcaneSurgeOnCritPctChance);
         // "Curse Enemies with <Hex> on Hit" is the owner's hits too.
         foreach (var (stat, _) in ItemCurseOnHitStats) caster.Remove(stat);
+        // Covered in Spiders is on the player, not on his totems.
+        caster.Remove(Stat.CoveredInSpidersDamagePlusPctFinal);
+        return caster;
+    }
+
+    /// <summary><see cref="TotemCasterStats"/> for a trap or mine, which keeps Covered in Spiders' less damage.</summary>
+    public static Dictionary<uint, int> PlacedCasterStats(IReadOnlyDictionary<uint, int> owner)
+    {
+        var caster = TotemCasterStats(owner);
+        if (owner.TryGetValue(Stat.CoveredInSpidersDamagePlusPctFinal, out int covered))
+            caster[Stat.CoveredInSpidersDamagePlusPctFinal] = covered;
         return caster;
     }
 
