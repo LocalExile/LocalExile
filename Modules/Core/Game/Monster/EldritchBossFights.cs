@@ -2113,6 +2113,9 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             // Teleport back to the centre and reappear where the boss was hidden.
             boss.Walk.Teleport(meteorMavenAt.X, meteorMavenAt.Y, now);
             await SetWorldHidden(player, id, boss, false);
+            // Re-send the boss_life_bar/aggro StateMachine state to every viewer: the hidden->shown create alone
+            // leaves the client without its boss bar (84 live 2026-12-25).
+            foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
             EndIntermission();
             nextFlameWall = now + 3;
             nextBarrage = now + 3;
