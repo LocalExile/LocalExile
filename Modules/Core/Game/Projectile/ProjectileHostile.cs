@@ -943,7 +943,7 @@ public static partial class Game
         Task Spawn((int X, int Y) at)
         {
             // The thrower's target can leave while the ball still belongs to the area.
-            var viewer = instance is not null && StagedAttack.Viewer(player, instance, area) is { } peer ? peer
+            var viewer = instance is not null ? StagedAttack.Viewer(player, instance, area)
                 : ReferenceEquals(player.Area, area) ? player : null;
             return viewer is null ? Task.CompletedTask : MonsterSummon(viewer, id, m, vassal,
                 BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at), onSpawn: null, exactAim: true);
