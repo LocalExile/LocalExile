@@ -928,6 +928,8 @@ public static class DaressoKaomEncounters
         readonly List<GlyphQuest.Placement> trioDoorPlacements;
         readonly List<GlyphQuest.Placement> daressoDoorPlacements;
         readonly List<(int X0, int Y0, int X1, int Y1)> daressoArenaBounds = [];
+        readonly List<(int X, int Y)> trioBossPoints = [];
+        readonly HashSet<string> recoveredTrioVarieties = new(StringComparer.Ordinal);
         readonly List<ArenaGate> trioDoors = [];
         readonly List<ArenaGate> daressoDoors = [];
         readonly List<(uint Id, string Type)> arenaScriptObjects = [];
@@ -1037,7 +1039,6 @@ public static class DaressoKaomEncounters
             var placements = LoadAreaPlacements(GrandArena, seed);
             var allColosseumDoors = placements.Of(ColosseumDoorsType);
             List<(int X0, int Y0, int X1, int Y1)> trioBounds = [];
-            List<(int X, int Y)> trioBossPoints = [];
             if (ServerLevels.For(GrandArena, seed) is { } level)
             {
                 var seenRooms = new HashSet<(string, int, int, int)>();
@@ -1118,10 +1119,11 @@ public static class DaressoKaomEncounters
 
         async Task SetTrioLocked(Player runner, bool locked)
         {
-            if (trioLocked == locked) return;
-            trioLocked = locked;
+            bool anyMismatch = trioDoors.Any(g => g.Locked != locked);
+            if (trioLocked == locked && !anyMismatch) return;
             for (int i = 0; i < trioDoors.Count; i++)
                 trioDoors[i] = await SetOneWayGateLocked(runner, trioDoors[i], locked);
+            trioLocked = trioDoors.Count > 0 ? trioDoors.Any(g => g.Locked) : locked;
         }
 
         async Task SetDaressoLocked(Player runner, bool locked)
@@ -1277,6 +1279,51 @@ public static class DaressoKaomEncounters
                     {
                         hasPendingDormantOrHeld = true;
                         break;
+                    }
+                }
+            }
+            if (!trioCompleted && !hasPendingDormantOrHeld && trioBossPoints.Count > 0)
+            {
+                // Recover genuinely missing required trio varieties once without bypassing kills or duplicating
+                // living, dormant, held, or already tracked members.
+                byte trioLevel = (byte)Math.Clamp(Packs.For(GrandArena)?.AreaLevel ?? 40, 1, 100);
+                for (int i = 0; i < GladiatorTrio.Length; i++)
+                {
+                    string varietyId = GladiatorTrio[i];
+                    bool accountedFor;
+                    lock (trioKillLock)
+                        accountedFor = confirmedDeadTrioVarieties.Contains(varietyId)
+                            || recoveredTrioVarieties.Contains(varietyId)
+                            || trackedTrio.Values.Any(e => e.VarietyId == varietyId);
+                    if (accountedFor) continue;
+                    var spot = trioBossPoints[i % trioBossPoints.Count];
+                    SpawnedMonster? spawnedMonster = null;
+                    uint recoveredId = await SpawnAdd(runner, varietyId, trioLevel, spot, 0, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Unique,
+                        ownedCurrent: () => !stopped && !trioCompleted, unrisen: false, scripted: false,
+                        onAdmitted: mid =>
+                        {
+                            lock (trioKillLock)
+                            {
+                                recoveredTrioVarieties.Add(varietyId);
+                                if (runner.Area.Monsters.TryGetValue(mid, out var sm))
+                                {
+                                    spawnedMonster = sm;
+                                    trackedTrio[mid] = (varietyId, sm);
+                                }
+                            }
+                        });
+                    if (recoveredId != 0)
+                    {
+                        if (spawnedMonster is null && runner.Area.Monsters.TryGetValue(recoveredId, out var sm))
+                        {
+                            spawnedMonster = sm;
+                            lock (trioKillLock) trackedTrio[recoveredId] = (varietyId, sm);
+                        }
+                        if (spawnedMonster is not null && Alive(spawnedMonster))
+                            livingTrio.Add((recoveredId, spawnedMonster));
+                        if (TraceEnabled)
+                            Console.WriteLine($"[gateway] Grand Arena: recovered missing trio boss {varietyId} as 0x{recoveredId:x} at {spot}");
                     }
                 }
             }
