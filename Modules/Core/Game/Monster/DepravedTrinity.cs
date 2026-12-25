@@ -24,9 +24,13 @@ public static class DepravedTrinity
     static readonly Store<InstanceState, ConcurrentDictionary<string, (uint Id, SpawnedMonster Monster)>> Seen = new();
     static readonly Dictionary<string, string> DeathStates = Souls.Append(Boss)
         .ToDictionary(variety => variety, variety => Quests.InstanceFlag("rotting-core-death:" + variety), StringComparer.Ordinal);
+    // Area frame only: enumerating the monster table is not safe off it. Off the frame, Record what is already held.
     static void Watch(Player c)
     {
-        var seen = Seen.GetValue(c.Instance, static _ => new(StringComparer.Ordinal));
+        // With every death on the instance nothing is left to record. A reloaded module holds no entry yet, so it
+        // scans once more for the bodies still in the area.
+        if (Seen.TryGetValue(c.Instance, out var seen) && AllRecorded(c.Instance)) return;
+        seen ??= Seen.GetValue(c.Instance, static _ => new(StringComparer.Ordinal));
         foreach (var (id, m) in c.Area.Monsters)
             if (m.Variety?.Id is { } variety && DeathStates.ContainsKey(variety)
                 && (!seen.TryGetValue(variety, out var held) || held.Monster != m)) seen[variety] = (id, m);
@@ -36,6 +40,12 @@ public static class DepravedTrinity
     {
         foreach (var (variety, state) in DeathStates)
             if (seen.TryGetValue(variety, out var held) && Dead(held.Monster) && !instance.HasState(state)) instance.SetState(state);
+    }
+    static bool AllRecorded(InstanceState instance)
+    {
+        foreach (var state in DeathStates.Values)
+            if (!instance.HasState(state)) return false;
+        return true;
     }
     public static bool Died(Player c, string variety) => c.Instance.HasState(DeathStates[variety]);
     static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
@@ -284,7 +294,8 @@ public static class DepravedTrinity
     public static async Task<bool> Use(Player c, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (c.Layout.Id != Area || c.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition is not { } gate) return false;
-        Watch(c);
+        // This runs off the area frame: a death of a monster Tick already holds counts before the next tick.
+        if (Seen.TryGetValue(c.Instance, out var seen)) Record(c.Instance, seen);
         if (Destination(c, gate) is not { } destination) return false;
         if (!TransitionShown(c, use.TargetId, gate)) return true;
         if (!TryBeginObjectWalk(c, requestedAt, gate.GridX, gate.GridY, AreaTransitionObjectSize, out var walk)) return true;
