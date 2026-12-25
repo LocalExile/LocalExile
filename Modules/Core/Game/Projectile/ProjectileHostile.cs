@@ -835,7 +835,6 @@ public static partial class Game
             profile = profile with { DirectDamage = false, EndArea = null, HideVisual = false };
         a = grenadeHit ?? rocBurst ?? expeditionOrbBurst ?? a;
         var projectileArea = player.Area;
-        var projectileInstance = player.Instance;
         var owner = session.ActorKey(id, m);
         double flightCells = projectile.Lobbed ? landing : (aim - origin).Length;
         var presentation = MonsterProjectilePresentation(SkillsFor(player).Clips(projectile.Metadata), flightCells / profile.Speed);
@@ -890,17 +889,7 @@ public static partial class Game
                                 ? LeaveSkillGround(player, id, a, at) : Task.CompletedTask
                             : a.Effect == 5572 && a.Summon is { } orb ? at => MonsterSummon(player, id, m, orb, at)
                             : a.Effect == BossSummons.IntiBloodProjectile && BossSummons.IntiVassal() is { } vassal
-                                ? at =>
-                                {
-                                    // The thrower's target can leave while the ball still belongs to the area.
-                                    var viewer = projectileInstance is not null
-                                        && StagedAttack.Viewer(player, projectileInstance, projectileArea)
-                                            is { } peer ? peer
-                                        : ReferenceEquals(player.Area, projectileArea) ? player : null;
-                                    return viewer is null ? Task.CompletedTask : MonsterSummon(viewer, id, m, vassal,
-                                        BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at),
-                                        onSpawn: null, exactAim: true);
-                                }
+                                ? IntiBloodLanding(session, projectileArea, id, m, vassal, profile, origin, target)
                             : nativeEffect == MercenaryCreepingFrostTrap
                                 ? at =>
                                 {
@@ -934,6 +923,43 @@ public static partial class Game
         double attackRemaining = m.BusyUntil - AreaTime(player);
         return PrepareVaalLightningArrow(volley, attackRemaining > 0 ? attackRemaining : a.Seconds,
             SkillStat(Stat.ProjectileRandomAngleBasedOnDistanceToTargetLocationPct));
+    }
+
+    // Inti's blood balls leave one Vassal each where they end. A flight belongs to its target's connection, which drops
+    // it without an end when that player leaves, so the area's clock waits it out too and then lands what is still in
+    // the air at the end of its line. balls counts those not landed yet: each lands once, here or at its end.
+    static Func<(int X, int Y), Task> IntiBloodLanding(ProjectileSession session, GameArea area, uint id,
+        SpawnedMonster m, SkillCatalog.MonsterSummonInfo vassal, ProjectileProfile profile, ProjectileVector origin,
+        ProjectileVector aim)
+    {
+        var player = session.Player;
+        var instance = player.Instance;
+        int balls = profile.Count;
+        var end = origin + (aim - origin).Unit * profile.Range;
+        if (session.TraceTerrain(origin, end) is { } wall)
+            end = wall.StopPosition ?? origin + (end - origin) * wall.Fraction;
+        var planned = ((int)Math.Round(end.X), (int)Math.Round(end.Y));
+        Task Spawn((int X, int Y) at)
+        {
+            // The thrower's target can leave while the ball still belongs to the area.
+            var viewer = instance is not null && StagedAttack.Viewer(player, instance, area) is { } peer ? peer
+                : ReferenceEquals(player.Area, area) ? player : null;
+            return viewer is null ? Task.CompletedTask : MonsterSummon(viewer, id, m, vassal,
+                BossSummons.IntiVassalSpot(viewer, vassal.Variety, origin, at), onSpawn: null, exactAim: true);
+        }
+        void Await(double seconds) => MonsterAreaAfter(player, area, seconds, async () =>
+        {
+            if (Volatile.Read(ref balls) <= 0) return;
+            // A connection still here reports the ends itself; a paused one is still holding the ball.
+            if (session.Active)
+            {
+                if (player.Paused) Await(.25);
+                return;
+            }
+            for (int rest = Interlocked.Exchange(ref balls, 0); rest > 0; rest--) await Spawn(planned);
+        });
+        Await((end - origin).Length / profile.Speed + .25);
+        return at => Interlocked.Decrement(ref balls) >= 0 ? Spawn(at) : Task.CompletedTask;
     }
 
     static readonly HashSet<ProjectileEndReason> ImpactReasons =

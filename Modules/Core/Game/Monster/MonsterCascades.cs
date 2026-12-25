@@ -41,9 +41,13 @@ public static partial class Game
     }
 
     static Task<bool> TriggerAt(Player player, uint id, SpawnedMonster monster, int action, ushort seq,
-        MonsterAttack child, (int X, int Y) origin, (int X, int Y) at) =>
+        MonsterAttack child, (int X, int Y) origin, (int X, int Y) at, Action? building = null) =>
         SendMonsterAction(player, id, monster, action, () =>
-            InstanceProtocol.InstantAction(id, child.SkillId, at.X, at.Y, origin, sequence: seq, triggered: true),
+            {
+                building?.Invoke();
+                return InstanceProtocol.InstantAction(id, child.SkillId, at.X, at.Y, origin, sequence: seq,
+                    triggered: true);
+            },
             ServerTrace.Combat || ServerTrace.Ai
                 ? $"0x01ce monster 0x{id:x} ({monster.Label}) cascade {child.Effect} at {at}, sequence {seq}"
                 : null);
@@ -125,7 +129,23 @@ public static partial class Game
         {
             if (!ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, monster, action,
                 contact + (i + 1) * interval))) return;
-            if (!await TriggerAt(player, id, monster, action, seq, scaled, cells[i], cells[i])) return;
+            bool built = false;
+            while (true)
+            {
+                try
+                {
+                    if (await TriggerAt(player, id, monster, action, seq, scaled, cells[i], cells[i],
+                            () => built = true))
+                        break;
+                }
+                // Leaving cancels a wait that comes before the send; a trigger already built is never built again.
+                catch (OperationCanceledException) when (!built
+                    && AreaUpdateContext.Value?.Stop.IsCancellationRequested == true) { }
+                // Not sent: send this spike once for another player, when the one it was for can no longer be sent to.
+                var previous = player;
+                if (built || instance is null || !ContinueAsLivingViewer(ref player, instance, area)
+                    || ReferenceEquals(previous, player)) return;
+            }
             // The others got the trigger even if this player left during its send: place the rain for one still there.
             if (instance is null ? !ReferenceEquals(player.Area, area)
                 : !ContinueAsLivingViewer(ref player, instance, area)) return;
@@ -135,8 +155,8 @@ public static partial class Game
         }
     }
 
-    // Go on as a living player the area's work can be sent to, the current one first; false when there is none, and then
-    // no one is left for the rain to hit.
+    // Go on as a living player the area's work can be sent to, the current one first; false when there is none, and
+    // then no one is left for the rain to hit.
     static bool ContinueAsLivingViewer(ref Player player, InstanceState instance, GameArea area)
     {
         var current = player;
