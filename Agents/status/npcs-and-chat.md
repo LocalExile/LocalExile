@@ -153,7 +153,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The five-matching-bases recipe refuses corrupted inputs (not checked live).
   60 Breach rings give an unidentified Grasping Mail with 1-3 Breachlord modifiers (not checked live).
   Live visibility verification pending; see protocol/17-npcs.md.
-- Captured gem grouping is restored; uncaptured classes/vendors use documented ordering.
+- Captured gem grouping is restored; uncaptured gems follow it in the same tab (not checked live).
 - Campaign lore interactables (`Metadata/NPC/Info/*` from rooms and tiles, including Letters of Exile, Weathered
   Carvings, Sailor's Skin, Damp Diary, Shavronne's Journal and Arteri's Letter) spawn with `.ot`-matched components,
   read/close via `0x84`/`0x85` and fire `CharacterAudioEvents` lore reactions (not checked live).

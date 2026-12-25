@@ -153,13 +153,27 @@ public static partial class Game
         bool inOwnHideout = inHideout && !isGuildHideout && OwnHideout(player);
         bool sameOwnerLeague = inOwnHideout;
         bool ownerHasFaustus = false;
-        if (inHideout && !isGuildHideout && HideoutOwnerIdentity(player) is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
+        if (inHideout && !isGuildHideout)
         {
-            sameOwnerLeague = string.Equals(ownerAcc, player.Character.Account, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
-            if (!sameOwnerLeague)
-                ownerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague), ItemsForLeague(ownerLeague))
-                    .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
+            var owner = HideoutOwnerIdentity(player);
+            if (owner is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
+            {
+                sameOwnerLeague = string.Equals(ownerAcc, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
+                if (!sameOwnerLeague)
+                    ownerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague),
+                        ItemsForLeague(ownerLeague))
+                        .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
+            }
+            else if (owner is null && string.IsNullOrEmpty(player.InstanceOwner))
+            {
+                // Virtual/local non-guild hideout with no owning character: project Faustus from the
+                // visitor's league without granting ownership flags, while failing closed for unresolved
+                // non-empty foreign owners (deleted/renamed/missing saves).
+                lock (player.Character.LeagueQuestFlags)
+                    ownerHasFaustus = player.Character.LeagueQuestFlags.Contains(
+                        Quests.League.VillageFaustusMet);
+            }
         }
         bool hasClaimable = HideoutCatalog.ClaimForSpawnArea(layout.Id) is { } claimable
             && Saves.IsOpen

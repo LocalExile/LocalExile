@@ -50,7 +50,8 @@ public static partial class Game
         {
             hadSale = player.Sale is not null;
             hadDialogue = player.TalkingTo != 0 || player.Shop is not null || hadSale
-                || player.NpcWindowOpen || player.NpcRewardOffer is not null || player.NpcListReturn is not null;
+                || player.InNpcTalk || player.NpcWindowOpen || player.NpcRewardOffer is not null
+                || player.NpcListReturn is not null || player.NpcTalkScript is not null;
         }
         if (!hadDialogue) return;
         player.NpcWindowOpen = false;

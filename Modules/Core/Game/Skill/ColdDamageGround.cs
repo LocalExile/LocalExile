@@ -310,8 +310,7 @@ public static partial class Game
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale };
             Create(id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             AddDamageGround(Vector(at), end, duration, DamageType.Cold, dps, Runtime.Now, visual, area,
@@ -339,8 +338,7 @@ public static partial class Game
                 { Flags0 = EffectObject.FixedRotation, Scale = radius / 23f };
             Create(id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             AddDamageGround(centre, radius, duration, DamageType.Cold, dps, Runtime.Now, visual, chill, movement, loot: loot, proxy: proxy);

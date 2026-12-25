@@ -321,7 +321,7 @@ public sealed class HeistCacheEncounter
         }
         finally { state.Gate.Release(); }
 
-        await PresentDrops(player, placed, ChestAnimations.ChestDropDelaySeconds, async () =>
+        await PresentDrops(player, placed, HeistCacheTables.DropSeconds, async () =>
         {
             // The icon's index in the type's component list (6 is InteractionAction: the client crashed with a
             // Buffer Underflow on the click).

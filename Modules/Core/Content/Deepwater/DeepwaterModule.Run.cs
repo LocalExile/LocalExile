@@ -219,6 +219,7 @@ public sealed partial class DeepwaterModule
         await DeepwaterExtraction.SyncFlags(player, run);
         await DeepwaterCursedDucats.SyncFlags(player);
         await DeepwaterProgression.SyncQuestItemFlags(player);
+        bool syncedEnv = false;
         if (run.Phase != DeepwaterRun.RunPhase.Ended)
         {
             ushort activeEnv = run.CollapseState > 0
@@ -228,7 +229,26 @@ public sealed partial class DeepwaterModule
                     : (run.Voyage ? DeepwaterConstants.EnvVoyageEncounter : DeepwaterConstants.EnvChartEncounter);
             AreaEnvironments.EnsureState(player, DeepwaterConstants.EnvKey, (activeEnv, DeepwaterConstants.EnvTransitionSeconds));
         }
-        await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
+        else
+        {
+            bool extracting;
+            lock (run.Gate)
+                extracting = (run.Extracting || run.ExtractionRiders.Count > 0) && !Volatile.Read(ref run.EnvCleared);
+            if (!extracting)
+            {
+                syncedEnv = true;
+                try
+                {
+                    await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -1e-7f,
+                        "0x00df clear stale Deepwater environment on entry");
+                    await AreaEnvironments.SyncWithFadeOut(player, DeepwaterExtraction.DeepwaterEnvFallbackRows, -1e-7f,
+                        "0x00df sync Deepwater environment on entry");
+                }
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player)) { }
+            }
+        }
+        if (!syncedEnv)
+            await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
         if (firstOwnerEntry) Greet(player, run);
         if (run.Phase == DeepwaterRun.RunPhase.Ended && (ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub)
             || run.Board.OnDeck(player.Walk.Position(AreaTime(player)))))

@@ -129,16 +129,22 @@ public sealed partial class DeepwaterModule
     /// Bathysphere portal, Crafting Vats, Valerie/Vesper/CorpseBattery, deck &amp; below-deck Stashes, and bench props.</summary>
     internal async Task EnterPseudoHubDeck(IModuleContext module, Player player)
     {
-        var modPlayer = PlayerOf(player);
-        if (!IsOnDeck(player) || !DeepwaterGrid.IsEncounter(modPlayer.AreaId)) return;
-        var state = _states.GetOrCreateValue(modPlayer);
-        if (state.DeckSpawned) return;
-        if (HubOwner(player) && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner))
-            await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
-        await FourCharts(module, player, live: true);
-        await DeepwaterCursedDucats.SyncFlags(player);
-        await DeepwaterUpgrades.TryGrantHubPieces(module, player);
-        await PopulateDeck(module, player, state);
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            var modPlayer = PlayerOf(player);
+            if (!IsOnDeck(player) || !DeepwaterGrid.IsEncounter(modPlayer.AreaId)) return;
+            var state = _states.GetOrCreateValue(modPlayer);
+            if (state.DeckSpawned) return;
+            if (HubOwner(player) && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner))
+                await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
+            await FourCharts(module, player, live: true);
+            await DeepwaterCursedDucats.SyncFlags(player);
+            await DeepwaterUpgrades.TryGrantHubPieces(module, player);
+            await PopulateDeck(module, player, state);
+        }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     async Task PopulateDeck(IModuleContext module, Player player, State state)

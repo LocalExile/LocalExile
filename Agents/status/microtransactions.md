@@ -53,6 +53,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 ## Partly working
 
 - Apparitions follow the player and repeat on the area clock. Fade timing still needs live checks across skins.
+- Armour and jewellery skins also show with nothing equipped in their slot (not checked live).
 - Tiered MTX bytes (VisibleItem), incremental deltas (`0x1ff`–`0x205`, `0x0204` equip/unequip, `tag=2` passive jewel
   skill slots, `0x1f7`–`0x20f`), and mannequins (`0x5f`–`0x6f`) are built.
 - Tier stats (`TieredMicrotransactions` __col6-8: Night Lotus vines, petal blood, Elemancer variations) join

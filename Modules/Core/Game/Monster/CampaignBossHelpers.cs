@@ -41,6 +41,10 @@ internal static class CampaignBossHelpers
         public bool Locked;
         /// <summary>The type's deserialized components, for the door's create (<see cref="GateCreate"/>).</summary>
         public IReadOnlyList<string> Components { get; init; } = [];
+        /// <summary>Whether the gate placement is mirrored along local X (<c>Positioned</c> flags0 0x01).</summary>
+        public bool Flipped { get; init; }
+        /// <summary>Uniform <c>Positioned</c> scale from the placement (default 1).</summary>
+        public float Scale { get; init; } = 1f;
     }
 
     public sealed record ArenaMarker(uint Id, string Key, string Type, int X, int Y, float Rotation, float? Z);
@@ -285,15 +289,21 @@ internal static class CampaignBossHelpers
             await SendWorldRemoval(runner, fx.Id, null);
     }
 
-    public static async Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
+    public static Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
         uint summonerId, HashSet<uint>? track = null, bool friendly = false, bool entranceGrace = false,
-        MonsterRarity rarity = MonsterRarity.Normal, Func<bool>? ownedCurrent = null, bool? unrisen = null)
+        MonsterRarity rarity = MonsterRarity.Normal, Func<bool>? ownedCurrent = null, bool? unrisen = null) =>
+        SpawnAdd(runner, varietyId, level, at, summonerId, track, friendly, entranceGrace, rarity,
+            ownedCurrent, unrisen, scripted: false, onAdmitted: null);
+
+    public static async Task<uint> SpawnAdd(Player runner, string varietyId, byte level, (int X, int Y) at,
+        uint summonerId, HashSet<uint>? track, bool friendly, bool entranceGrace,
+        MonsterRarity rarity, Func<bool>? ownedCurrent, bool? unrisen, bool scripted, Action<uint>? onAdmitted)
     {
         if (Monsters.Find(varietyId) is not { Supported: true } v || !v.Id.Equals(varietyId, StringComparison.OrdinalIgnoreCase))
             return 0;
         var spot = WalkableNear(runner, at);
         uint id = await SpawnMonster(runner, v, level, rarity, spot.X, spot.Y,
-            friendly: friendly, unrisen: unrisen,
+            friendly: friendly, scripted: scripted, unrisen: unrisen,
             instanceOwned: true,
             owned: (mid, m) =>
             {
@@ -302,6 +312,7 @@ internal static class CampaignBossHelpers
                 m.Aggro = !friendly;
                 m.EntranceGrace = entranceGrace;
                 track?.Add(mid);
+                onAdmitted?.Invoke(mid);
             },
             ownedCurrent: ownedCurrent);
         return id;
@@ -439,6 +450,8 @@ internal static class CampaignBossHelpers
         {
             Locked = startLocked,
             Components = info.Components,
+            Flipped = at.Flipped,
+            Scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f,
         };
         // The instance's own record of the object, as the arena markers have (RegisterSceneMarkers).
         SaveGateSceneObject(runner.Instance, gate);
@@ -466,6 +479,8 @@ internal static class CampaignBossHelpers
         {
             Locked = locked,
             Components = info.Components,
+            Flipped = at.Flipped,
+            Scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f,
         };
         SaveGateSceneObject(instance, gate);
         return gate;
@@ -512,15 +527,20 @@ internal static class CampaignBossHelpers
         instance.World.SceneObjects[GateSceneKey(gate)] = (gate.Id, gate.Type, new QuestObject(
             gate.X, gate.Y, gate.Components, gate.Rotation, gate.Z, gate.Model,
             TransitionState: gate.Locked ? gate.LockedState : gate.UnlockedState,
-            Blocked: gate.HasBlockage && gate.Locked));
+            Blocked: gate.HasBlockage && gate.Locked)
+        {
+            Flipped = gate.Flipped,
+            Scale = gate.Scale,
+        });
 
     /// <summary>The door's create as it stands now: its Transitionable state and its blockage as the gate is locked or not.</summary>
     static byte[] GateCreate(ArenaGate gate)
     {
         bool locked = gate.Locked;
         // Always pass blockage: true so Positioned uses dynamic + blocksNoWalker and never stamps a permanent static Hull.
-        var blob = LabyrinthTrials.Blob(gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, 1f,
-            locked ? gate.LockedState : gate.UnlockedState, gate.Z, blockage: true, blocked: locked);
+        var blob = LabyrinthTrials.Blob(gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, gate.Scale,
+            locked ? gate.LockedState
+                : gate.UnlockedState, gate.Z, blockage: true, blocked: locked, states: null, flipped: gate.Flipped);
         return InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob);
     }
 
@@ -610,13 +630,14 @@ internal static class CampaignBossHelpers
     {
         if (!string.IsNullOrEmpty(gate.Model))
         {
-            var hull = ServerLevels.ModelWalkCells(gate.Model, gate.X, gate.Y, gate.Rotation);
+            var hull = ServerLevels.ModelWalkCells(gate.Model, gate.X, gate.Y, gate.Rotation, scale: gate.Scale,
+                mirrored: gate.Flipped);
             if (hull.Count > 0) return hull;
         }
         if (player.Layout.Walkable is { } walk)
         {
             var (halfX, halfY) = LabyrinthTrials.DoorHull(gate.Model ?? "");
-            var cells = LabyrinthTrials.HullCells(gate.X, gate.Y, gate.Rotation, halfX, halfY)
+            var cells = LabyrinthTrials.HullCells(gate.X, gate.Y, gate.Rotation, halfX * gate.Scale, halfY * gate.Scale)
                 .Where(c => walk(c.X, c.Y)).ToHashSet();
             if (cells.Count > 0) return cells;
         }

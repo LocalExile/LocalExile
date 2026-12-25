@@ -158,7 +158,7 @@ public static partial class Game
                 }
             }
 
-            var visual = new Visual(Player.TakeObjectId(), default);
+            var visual = new Visual(Player.TakeObjectId(), default, Player.Area);
             long start = Math.Max(Runtime.Now, ProjectileRuntime.Time(now));
             long expires = double.IsFinite(duration) ? start + ProjectileRuntime.Time(duration) : long.MaxValue;
             long travelTime = !followsPlayer && destination != origin
@@ -174,11 +174,11 @@ public static partial class Game
                 Flags0 = EffectObject.FixedRotation,
                 Scale = radius / 20f,
             };
+            unremoved[visual.Id] = visual;
             Player.TrackProjectileObject(visual.Id);
             Create(visual.Id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(visual.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true);
             if (travelTime > 0)
@@ -306,17 +306,10 @@ public static partial class Game
         {
             if (rageVortexObjects is { } visuals)
                 foreach (var visual in visuals.ToArray())
-                {
-                    visual.Ended = true;
                     PurgeRageVortexObject(visual);
-                }
             if (rageVortices is { } active)
                 foreach (var storm in active)
-                    if (!storm.Visual.Ended)
-                    {
-                        storm.Visual.Ended = true;
-                        PurgeRageVortexObject(storm.Visual);
-                    }
+                    if (!storm.Visual.Ended) PurgeRageVortexObject(storm.Visual);
             rageVortices = null;
             rageVortexObjects = null;
         }
@@ -325,7 +318,7 @@ public static partial class Game
         {
             var visual = storm.Visual;
             if (visual.Ended) return;
-            visual.Ended = true;
+            visual.End();
             rageVortices?.Remove(storm);
             if (!Active)
             {
@@ -341,22 +334,11 @@ public static partial class Game
         }
 
         // A leaving session's detach records are skipped, so a kept instance would keep replaying the storm (and, when
-        // attached to a Berserking player, a parent that left). Remove it from the area's object records as well.
+        // attached to a Berserking player, a parent that left): RemoveInactive takes it from the area then.
         void PurgeRageVortexObject(Visual visual)
         {
-            Player.UntrackProjectileObject(visual.Id);
             rageVortexObjects?.Remove(visual);
-            if (!visual.Created) return;
-            var area = Player.Area;
-            var remove = InstanceProtocol.RemoveObject(visual.Id);
-            string log = $"0x02bd Rage Vortex storm 0x{visual.Id:x} leaves";
-            if (area.Owned)
-            {
-                area.Delta.RemoveSharedObject(visual.Id, remove, log);
-                return;
-            }
-            area.Objects.RecordDirect(visual.Id, remove, AreaDelta.Kind.Remove, Player, log);
-            if (area.Driven) area.Defer(a => a.Delta.RemoveSharedObject(visual.Id, remove, log));
+            RemoveInactive(visual, visual.End(), $"0x02bd Rage Vortex storm 0x{visual.Id:x} leaves");
         }
     }
 }

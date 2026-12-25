@@ -180,7 +180,7 @@ public static partial class Game
                         if (!task.IsCompleted) throw new InvalidOperationException("Orb of Storms contact must not yield.");
                         task.GetAwaiter().GetResult();
                     }, companion: null, hitHydrosphere: victim => HydrosphereSkillHit(victim, gem.Id, source, spell: true, criticalRoll: null,
-                        area: true, more: more * beidatMore));
+                        area: true, more: more * beidatMore), suppressCasterVisual: !sacrifice.Triggered);
                     return;
                 }
                 if (BladefallEffect(effect))

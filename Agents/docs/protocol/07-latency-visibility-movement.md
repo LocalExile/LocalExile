@@ -525,7 +525,9 @@ not establish a universal trigger or selection radius. It does not prove that ev
 by 0x128. The [build contract manifest](../re/tooling.md#network-contract-evidence) pins the native branch.
 
 The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby monster
-and omits the player, to avoid correcting the player to an inaccurate server estimate. `/oos`, recovery and the other
+and omits the player, to avoid correcting the player to an inaccurate server estimate. Both `landing` and `!landing`
+scans skip `Dead`, `Life <= 0`, `Asleep`, and `LivingCollision.PlayerPassesThrough(m)`; `landing` additionally skips
+`!m.Hostile || !LivingCollision.Blocks(m) || m.Walk.Slides || m.Walk.ChargesThrough`. `/oos`, recovery and the other
 resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave alone;
 restoring player-first snapshots requires validating the server's player estimate as well.
 
@@ -539,8 +541,10 @@ walk. A stopped walk short of its goal near a hostile blocker can get one player
 attacks and channels. In dense packs, 0x128 left 8–14 cell gaps for several seconds because of its 20-cell
 threshold. Lockstep ignores 0x128 altogether. The timing of this visible correction is unverified against retail.
 
-For a Predictive Shield Charge that walks into range, the server sends the action start and end together.
-A new aim during bash recovery waits for the attack timer. An intervening action or stun cancels that aim.
+For a Predictive Shield Charge that walks into range, the owner receives only 0x1ac (co-op observers keep 0x1ab and
+0x1ac, matching Leap Slam and Whirling Blades below). A new aim during bash recovery waits for the attack timer,
+including after a Predictive Move cancels the post-arrival or stationary bash recovery (`ShieldCharge.cs`
+`MarkShieldChargeMoveCancel`); a non-Move skill, stun, or pause clears that queued follow-up.
 
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.
@@ -566,12 +570,13 @@ The native 0x1ac handler decrements the pending counter, then in Predictive rele
 It does not stop the local player's predicted nonnegative-sequence action. For an action walking into range, the release
 permits its swing; the historical `ActionEnded` helper name must not be read as a generic stop instruction.
 
-**Predictive Leap Slam acknowledgement.** The 3.29.3c Actor dispatcher (`0x14219aa10`) treats a local predictive
-actor's nonnegative-sequence 0x1ab as a source-cell check, not an action start: squared error at least `0x2110`
-(92 cells) relocates it to that source. A live Leap Slam had already landed at the packet target, 109 cells from
-the server's old source, and this handler put it back there. 0x1ac decrements Actor's pending-action counter
-(`+0x22c`) without stopping its predicted positive-sequence action. The Game module therefore sends only 0x1ac
-to that Leap Slam owner; observers retain the original 0x1ab and 0x1ac, including target and sequence.
+**Predictive movement acknowledgement (Leap Slam, Whirling Blades, Shield Charge).** The 3.29.3c Actor dispatcher
+(`0x14219aa10`) treats a local predictive actor's nonnegative-sequence 0x1ab as a source-cell check, not an action
+start: squared error at least `0x2110` (92 cells) relocates it to that source. A live Leap Slam had already landed at
+the packet target, 109 cells from the server's old source, and this handler put it back there. 0x1ac decrements Actor's
+pending-action counter (`+0x22c`) without stopping its predicted positive-sequence action. The Game module therefore
+sends only 0x1ac to the predictive owner for nonnegative-sequence Leap Slam, Whirling Blades, and Shield Charge
+(`PredictsMovementAction`); co-op observers retain the full 0x1ab and 0x1ac, including target and sequence.
 Lockstep and negative-sequence server actions retain their full replies. This does not establish that all other
 movement or collision drift is resolved.
 

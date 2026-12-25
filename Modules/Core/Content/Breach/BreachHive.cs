@@ -22,6 +22,7 @@ namespace GameServer.Modules.Breach;
 /// </summary>
 public sealed class BreachHive
 {
+    internal BreachEncounter? Unstable { get; set; }
     const string StateKey = "Breach.Hive";
     const uint RollSalt = 0x48495645;
     /// <summary>A map Hive's waves: 6 to 8 (3.27 Keepers guides: "4-5 waves in Acts and 6-8 in maps"); Protracted Siege
@@ -295,11 +296,17 @@ public sealed class BreachHive
         if (HoldsRoomHive(layout)) return true;
         if (!MapDevices.IsMapArea(layout.Hash)) return false;
         if (level?.Records.Any(r => r.FeatureRow == HiveFeatureRow) == true) return true;
-        // Manual fallback when the record is absent: only when the map explicitly forces a ground Hive (not an empty Fortress).
-        // Dimensional Foothold (OnlyBreachHives) only turns a rolled Breach into a Hive; it adds none.
+        // Manual fallback when the record is absent: when the map forces a ground Hive (not an empty Fortress),
+        // or when Dimensional Foothold (OnlyBreachHives) converted a successful Breach roll into a Hive.
         if (level?.Records.Any(r => r.FeatureRow == SkyHiveFeatureRow) == true) return false;
         var atlas = BreachAtlas.From(player);
-        return !atlas.HiveIsAlwaysSkyFortress && atlas.ContainsBreachHive;
+        if (atlas.HiveIsAlwaysSkyFortress) return false;
+        if (atlas.ContainsBreachHive) return true;
+        return atlas.OnlyBreachHives && !atlas.OnlyUnstableBreaches
+            && (Unstable is not null
+                ? Unstable.RolledDimensionalFootholdHive(player)
+                : BreachEncounter.RolledDimensionalFootholdHive(
+                    player, BreachEncounter.LoadAreaInfoUncached));
     }
 
     /// <summary><c>GameEvents.LeagueContentBlockedAt</c> (3.29.2: "Abysses no longer spawn inside Breach Hive encounters"):

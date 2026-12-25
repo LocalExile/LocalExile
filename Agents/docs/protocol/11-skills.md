@@ -2034,6 +2034,18 @@ repeat) sets a marker that strikes its area when the skill duration ends, and th
 marker out; quality's chance strikes a new marker on cast. Storm Call and Vaal Storm Call capture the resolved skill
 art for their server-created marker and impacts.
 
+Consecrated Path's ground radius scales with the skill's area of effect.
+
+Vaal skill duration also reaches Vaal Cleave's buffs, Vaal Lightning Warp's delay and a Mercenary's Vaal Lightning
+Trap ground. It lengthens Vaal Molten Shell and Vaal Spark. It also lengthens the soul gain prevention of every Vaal
+gem whose data lets skill effect duration affect it; where the data lets buff effect duration affect it (the Vaal
+auras), increased skill effect duration applies there as well. Added projectiles lengthen Vaal Fireball's spiral.
+
+**Vaal shapes:** the player's Vaal Burning Arrow explosion has base radius 16 (PoB `skills/VaalBurningArrow`
+`radius = 16`; the 3.29.3c client's ground ring at +300% area spans about 30-33 cells, the server's 32); enemy and
+mercenary Vaal Burning Arrows keep 12. Area of effect widens the player's Vaal Glacial Hammer ring; the player's Vaal
+Ice Shot's Mirage Sharpshooters stand in a half circle in front of the caster.
+
 **Multi-strike** (`SkillMultiStrike.cs`, `GemAttackStrikeGap`): a gem attack whose StatSet carries
 `base_skill_number_of_additional_hits` repeats its whole sweep once per extra strike (Double Strike: 1). Each strike
 has its own target scan, hit chance, damage roll, on-hit effects and ailments, and all share the use's one critical

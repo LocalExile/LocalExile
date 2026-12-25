@@ -35,7 +35,8 @@ public static class MonsterKits
     }
 
     // These native actions read final speed or area stats derived from the actor's modifiers.
-    internal static bool UsesActorModifiers(int effect) => MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect);
+    internal static bool UsesActorModifiers(int effect) =>
+        MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect) || Game.IsMonsterBladefall(effect);
 
     /// <summary>Pre-resolved on-death skill specification (Porcupine Goliath spine nova, death explosions, chilled/caustic ground, on-death curses).</summary>
     public sealed record DeathSkillSpec(

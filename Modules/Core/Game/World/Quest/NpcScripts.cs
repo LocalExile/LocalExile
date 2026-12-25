@@ -98,8 +98,10 @@ public static partial class Game
     sealed record PersistedTalk534State(uint NpcId, int TalkRow, string Area, string[] DeferrableFlags, string[] DeferredEffective);
 
     static readonly RuleTable<Player, PendingTalkScript> PendingTalk534 = new();
+    static readonly RuleTable<Player, string> PendingTalk534Keys = new();
 
-    static string PendingTalk534Key(uint playerId) => $"PendingTalk534/{playerId}";
+    static string PendingTalk534Key(Player player) =>
+        PendingTalk534Keys.GetValue(player, static p => $"PendingTalk534/{p.Id}");
 
     static void PersistPendingTalk534(Player player, PendingTalkScript pending)
     {
@@ -110,12 +112,12 @@ public static partial class Game
             pending.Area,
             [.. pending.DeferrableFlags],
             [.. pending.DeferredEffective]);
-        instance.ContentState[PendingTalk534Key(player.Id)] = System.Text.Json.JsonSerializer.Serialize(saved);
+        instance.ContentState[PendingTalk534Key(player)] = System.Text.Json.JsonSerializer.Serialize(saved);
     }
 
     static void RemovePersistedPendingTalk534(Player player, InstanceState? instance = null)
     {
-        string key = PendingTalk534Key(player.Id);
+        string key = PendingTalk534Key(player);
         (instance ?? player.Instance)?.ContentState.TryRemove(key, out _);
         if (instance is not null && !ReferenceEquals(instance, player.Instance))
             player.Instance?.ContentState.TryRemove(key, out _);
@@ -132,17 +134,17 @@ public static partial class Game
     {
         if (PendingTalk534.TryGetValue(player, out var existing)) return existing;
         if (player.Instance is not { } instance) return null;
-        if (!instance.ContentState.TryGetValue(PendingTalk534Key(player.Id), out var raw)) return null;
+        if (!instance.ContentState.TryGetValue(PendingTalk534Key(player), out var raw)) return null;
         PersistedTalk534State? saved;
         try { saved = System.Text.Json.JsonSerializer.Deserialize<PersistedTalk534State>(raw); }
         catch (System.Text.Json.JsonException)
         {
-            instance.ContentState.TryRemove(PendingTalk534Key(player.Id), out _);
+            instance.ContentState.TryRemove(PendingTalk534Key(player), out _);
             return null;
         }
         if (saved is null)
         {
-            instance.ContentState.TryRemove(PendingTalk534Key(player.Id), out _);
+            instance.ContentState.TryRemove(PendingTalk534Key(player), out _);
             return null;
         }
         var talk = ResolveTalkRowForNpc(player, saved.NpcId, saved.TalkRow);
@@ -162,7 +164,7 @@ public static partial class Game
     {
         if (!PendingTalk534.TryGetValue(player, out var pending))
         {
-            if (!instance.ContentState.ContainsKey(PendingTalk534Key(player.Id))) return false;
+            if (!instance.ContentState.ContainsKey(PendingTalk534Key(player))) return false;
             pending = GetOrRestorePendingTalk534(player);
             if (pending is null) return false;
         }

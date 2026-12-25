@@ -97,7 +97,8 @@ public static partial class Game
         double now = area.Time;
         int execMs = skill.GetValueOrDefault(Stat.BaseSecondarySkillEffectDuration);
         if (execMs <= 0) execMs = 20000;
-        double execSec = SkillDurationModifiers.Seconds(execMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault)
+        double execSec = SkillDurationModifiers.Seconds(execMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault,
+                SkillDurationModifiers.Kinds.Vaal | SkillDurationModifiers.Kinds.Secondary)
             / RecipientEffectTime.Rate(1, playerStats.GetValueOrDefault);
         if (execSec > 0)
         {
@@ -124,7 +125,8 @@ public static partial class Game
         if (stats.Count == 0) return;
         int stealMs = skill.GetValueOrDefault(Stat.BaseSkillEffectDuration);
         if (stealMs <= 0) stealMs = 20000;
-        double stealSec = SkillDurationModifiers.Seconds(stealMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault);
+        double stealSec = SkillDurationModifiers.Seconds(stealMs, playerStats.GetValueOrDefault, skill.GetValueOrDefault,
+            SkillDurationModifiers.Kinds.Vaal);
         if (stealSec <= 0) return;
         bool stolenActive = VaalCleaveStolenBuffs.TryGetValue(player, out var stolen)
             && ReferenceEquals(stolen.Area, area) && stolen.Until > now;

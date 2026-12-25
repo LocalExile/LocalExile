@@ -37,6 +37,9 @@ public static class SkillArea
             : Game.LacerateEffect(effect) ? LacerateWaves.BaseRadius
             : Game.CleaveAttack(effect) ? Game.CleaveBaseRadius
             : Game.IsBladestorm(effect) ? 24
+            // The player's (enemy and mercenary arrows keep 12): PoB skills/VaalBurningArrow radius = 16; the 3.29.3c
+            // client's ground ring at +300% area spans about 30-33 cells, the server's 32.
+            : effect == Game.VaalBurningArrowEffect ? 16
             : effect is "TectonicSlam" or "VaalBladeVortex" or Game.SpectrumHitEffect ? 15
             : effect == "PrismaticBurst" ? 13
             : GatewayProjectileSkillProfiles.IsShatteringSteel(effect) ? 28

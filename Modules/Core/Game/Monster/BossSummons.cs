@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameServer.Core.Projectiles;
 using System.Text.RegularExpressions;
 using static Game;
 
@@ -63,6 +64,34 @@ public static partial class BossSummons
         [6675] = ("Metadata/Monsters/Totems/ShavronneTowerLightningBook", 2),                 // ShavronneSummonLightningBooksOnTarget
         [DwellerSummonEffect] = ("Metadata/Monsters/SandSpitters/SandSpitterColdDwellerMinion", 2),
     };
+
+    internal const int IntiBloodProjectile = 2629;
+
+    /// <summary>The smaller copy Inti of the Blood Moon's blood projectile leaves where it ends
+    /// (kiweth_projectile_spawn_kiweth). The tables name no monster and no number: taking the Vassal of Inti is ours
+    /// (by its name), and so is how many may stand at once: four, a small pack, since each throws its own blood balls
+    /// in a low-level side area. Not an override: the cast stays a projectile attack.</summary>
+    internal static SkillCatalog.MonsterSummonInfo? IntiVassal() =>
+        Game.Monsters.Find("Metadata/Monsters/Kiweth/KiwethBossMinion") is { Supported: true } vassal
+            ? new(vassal.Row, 1, 0, NoRewards: true, 0, 0) { Limit = 4, DiesWithParent = true,
+                DiesWhenParentDeleted = true }
+            : null;
+
+    /// <summary>Where the copy goes: where the ball ends, or the first cell back towards where it was thrown from that
+    /// its body fits on, so a ball stopped by a thin wall does not leave it on the far side.</summary>
+    internal static (int X, int Y) IntiVassalSpot(Player player, int variety, ProjectileVector from, (int X, int Y) end)
+    {
+        int size = Math.Max(0, (Game.Monsters.Find(variety)?.ObjectSize ?? 1) - 1);
+        double dx = from.X - end.X, dy = from.Y - end.Y;
+        int steps = (int)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy));
+        for (int i = 0; i <= steps; i++)
+        {
+            double back = steps == 0 ? 0 : i / (double)steps;
+            (int X, int Y) cell = ((int)Math.Round(end.X + dx * back), (int)Math.Round(end.Y + dy * back));
+            if (player.Layout.WalkableFor(cell.X, cell.Y, size) && !player.Barrier.Contains(cell)) return cell;
+        }
+        return end;
+    }
 
     /// <summary>Whether the row has an explicit summon override (<see cref="Overrides"/>).</summary>
     public static bool HasOverride(int effect) => Overrides.ContainsKey(effect);

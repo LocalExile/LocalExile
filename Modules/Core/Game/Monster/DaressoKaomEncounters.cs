@@ -51,7 +51,6 @@ public static class DaressoKaomEncounters
     }
 
     const ushort DaressoEnrageBuff = 376; // daresso_enrage
-    const ushort DaressoHiddenBuff = 138; // hidden_monster
     const string EnrageStatsKey = "daresso_enrage_cycle";
     const string IcePrisonType = "Metadata/Effects/Spells/monsters_effects/act4/daresso/clone/ice/IcePrison";
     const string DaressoSwordTrapType = "Metadata/Monsters/Daemon/DaressoSwordTrap";
@@ -929,6 +928,8 @@ public static class DaressoKaomEncounters
         readonly List<GlyphQuest.Placement> trioDoorPlacements;
         readonly List<GlyphQuest.Placement> daressoDoorPlacements;
         readonly List<(int X0, int Y0, int X1, int Y1)> daressoArenaBounds = [];
+        readonly List<(int X, int Y)> trioBossPoints = [];
+        readonly HashSet<string> recoveredTrioVarieties = new(StringComparer.Ordinal);
         readonly List<ArenaGate> trioDoors = [];
         readonly List<ArenaGate> daressoDoors = [];
         readonly List<(uint Id, string Type)> arenaScriptObjects = [];
@@ -936,6 +937,7 @@ public static class DaressoKaomEncounters
         readonly List<uint> pendingPrisonRemovals = [];
         readonly HashSet<uint> clones = [];
         readonly List<ActiveSwordTrap> swordTraps = [];
+        readonly Lock swordTrapsLock = new();
         readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
         readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
         readonly Lock trioKillLock = new();
@@ -1037,7 +1039,6 @@ public static class DaressoKaomEncounters
             var placements = LoadAreaPlacements(GrandArena, seed);
             var allColosseumDoors = placements.Of(ColosseumDoorsType);
             List<(int X0, int Y0, int X1, int Y1)> trioBounds = [];
-            List<(int X, int Y)> trioBossPoints = [];
             if (ServerLevels.For(GrandArena, seed) is { } level)
             {
                 var seenRooms = new HashSet<(string, int, int, int)>();
@@ -1094,7 +1095,6 @@ public static class DaressoKaomEncounters
                 b.RemoveTemporaryStats(EnrageStatsKey);
                 b.RebuildStats();
                 area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
-                area.Buffs.Clear(daressoBossId, DaressoHiddenBuff, daressoBossId);
             }
             foreach (var (prisonId, _) in icePrisons)
                 area.Delta.RemoveSharedObject(prisonId, InstanceProtocol.RemoveObject(prisonId));
@@ -1102,23 +1102,28 @@ public static class DaressoKaomEncounters
                 area.Delta.RemoveSharedObject(prisonId, InstanceProtocol.RemoveObject(prisonId));
             foreach (var fx in effects)
                 area.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
-            var toRetire = clones.Concat(swordTraps.Select(t => t.Id)).ToArray();
+            uint[] toRetire;
+            lock (swordTrapsLock)
+            {
+                toRetire = [.. clones, .. swordTraps.Select(t => t.Id)];
+                clones.Clear();
+                swordTraps.Clear();
+            }
             if (toRetire.Length > 0)
                 RetireMonsters(area, instance.World, toRetire);
             icePrisons.Clear();
             pendingPrisonRemovals.Clear();
-            clones.Clear();
-            swordTraps.Clear();
             vortexes.Clear();
             effects.Clear();
         }
 
         async Task SetTrioLocked(Player runner, bool locked)
         {
-            if (trioLocked == locked) return;
-            trioLocked = locked;
+            bool anyMismatch = trioDoors.Any(g => g.Locked != locked);
+            if (trioLocked == locked && !anyMismatch) return;
             for (int i = 0; i < trioDoors.Count; i++)
                 trioDoors[i] = await SetOneWayGateLocked(runner, trioDoors[i], locked);
+            trioLocked = trioDoors.Count > 0 ? trioDoors.Any(g => g.Locked) : locked;
         }
 
         async Task SetDaressoLocked(Player runner, bool locked)
@@ -1213,11 +1218,14 @@ public static class DaressoKaomEncounters
         async Task ExpireSwordTraps(Player runner, double now)
         {
             List<uint>? expired = null;
-            for (int i = swordTraps.Count - 1; i >= 0; i--)
+            lock (swordTrapsLock)
             {
-                if (swordTraps[i].Ends > now) continue;
-                (expired ??= []).Add(swordTraps[i].Id);
-                swordTraps.RemoveAt(i);
+                for (int i = swordTraps.Count - 1; i >= 0; i--)
+                {
+                    if (swordTraps[i].Ends > now) continue;
+                    (expired ??= []).Add(swordTraps[i].Id);
+                    swordTraps.RemoveAt(i);
+                }
             }
             if (expired is not null)
                 await RetireMonsters(runner, expired);
@@ -1271,6 +1279,58 @@ public static class DaressoKaomEncounters
                     {
                         hasPendingDormantOrHeld = true;
                         break;
+                    }
+                }
+            }
+            if (runner.Instance.World.Populated && !trioCompleted && !hasPendingDormantOrHeld
+                && trioBossPoints.Count > 0)
+            {
+                // Recover genuinely missing required trio varieties once without bypassing kills or duplicating
+                // living, dormant, held, or already tracked members.
+                byte trioLevel = (byte)Math.Clamp(Packs.For(GrandArena)?.AreaLevel ?? 40, 1, 100);
+                for (int i = 0; i < GladiatorTrio.Length; i++)
+                {
+                    string varietyId = GladiatorTrio[i];
+                    bool accountedFor;
+                    lock (trioKillLock)
+                        accountedFor = confirmedDeadTrioVarieties.Contains(varietyId)
+                            || recoveredTrioVarieties.Contains(varietyId)
+                            || trackedTrio.Values.Any(e => e.VarietyId == varietyId);
+                    if (accountedFor) continue;
+                    var spot = trioBossPoints[i % trioBossPoints.Count];
+                    SpawnedMonster? spawnedMonster = null;
+                    uint recoveredId = await SpawnAdd(runner, varietyId, trioLevel, spot, 0, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Unique,
+                        ownedCurrent: () => !stopped && !trioCompleted, unrisen: false, scripted: false,
+                        onAdmitted: mid =>
+                        {
+                            lock (trioKillLock)
+                            {
+                                recoveredTrioVarieties.Add(varietyId);
+                                if (runner.Area.Monsters.TryGetValue(mid, out var sm))
+                                {
+                                    sm.NoRewards = false;
+                                    sm.Aggro = false;
+                                    spawnedMonster = sm;
+                                    trackedTrio[mid] = (varietyId, sm);
+                                }
+                            }
+                        });
+                    if (recoveredId != 0)
+                    {
+                        if (spawnedMonster is null && runner.Area.Monsters.TryGetValue(recoveredId, out var sm))
+                        {
+                            sm.NoRewards = false;
+                            sm.Aggro = false;
+                            spawnedMonster = sm;
+                            lock (trioKillLock) trackedTrio[recoveredId] = (varietyId, sm);
+                        }
+                        if (spawnedMonster is not null && Alive(spawnedMonster))
+                            livingTrio.Add((recoveredId, spawnedMonster));
+                        if (TraceEnabled)
+                            Console.WriteLine(
+                                $"[gateway] Grand Arena: recovered missing trio boss {varietyId} "
+                                + $"as 0x{recoveredId:x} at {spot}");
                     }
                 }
             }
@@ -1369,7 +1429,6 @@ public static class DaressoKaomEncounters
                 boss.RemoveTemporaryStats(EnrageStatsKey);
                 boss.RebuildStats();
                 runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-                runner.Area.Buffs.Clear(bossId, DaressoHiddenBuff, bossId);
             }
 
             while (enrageCount < EnrageThresholds.Length
@@ -1382,14 +1441,19 @@ public static class DaressoKaomEncounters
                 boss.SetTemporaryStats(EnrageStatsKey, DaressoEnrageStats);
                 boss.RebuildStats();
                 runner.Area.Buffs.Set(bossId, new(DaressoEnrageBuff, bossId, U68: Buff.Seconds(enrageSeconds)));
-                runner.Area.Buffs.Set(bossId, new(DaressoHiddenBuff, bossId));
                 var rng = AreaRng(runner);
-                int livingClones = clones.Count(id => runner.Area.Monsters.TryGetValue(id, out var c) && Alive(c));
+                uint[] cloneSnapshot;
+                lock (swordTrapsLock) cloneSnapshot = [.. clones];
+                int livingClones = cloneSnapshot.Count(
+                    id => runner.Area.Monsters.TryGetValue(id, out var c) && Alive(c));
                 for (int i = 0; i < 2 && livingClones + i < 4; i++)
                 {
                     var cSpot = RingSpot(runner, pos, rng.NextDouble() * Math.Tau, 14);
-                    await SpawnAdd(runner, DaressoClone, boss.Level, cSpot, bossId, clones,
-                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
+                    await SpawnAdd(runner, DaressoClone, boss.Level, cSpot, bossId, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss),
+                        unrisen: null, scripted: false,
+                        onAdmitted: mid => { lock (swordTrapsLock) clones.Add(mid); });
                     uint prison = await SpawnArenaQuestObjectAt(runner, IcePrisonType, cSpot.X, cSpot.Y, 1);
                     if (prison != 0) icePrisons.Add((prison, now + 0.8));
                 }
@@ -1397,6 +1461,12 @@ public static class DaressoKaomEncounters
                 {
                     daressoPart2 = true;
                     await SwapDaressoModel(runner, bossId, Part2);
+                }
+                // Provisional: third-enrage timing triggers the Part3 swap before death.
+                if (enrageCount == 3 && !daressoPart3)
+                {
+                    daressoPart3 = true;
+                    await SwapDaressoModel(runner, bossId, Part3);
                 }
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
@@ -1437,9 +1507,11 @@ public static class DaressoKaomEncounters
                 {
                     var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 6 + i * 8);
                     await SpawnTimedEffect(runner, effects, spot, SwordTornadoArt, ends, scale: 1.0f);
-                    uint trapId = await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
-                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
-                    if (trapId != 0) swordTraps.Add(new(trapId, ends));
+                    await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss),
+                        unrisen: null, scripted: true,
+                        onAdmitted: mid => { lock (swordTrapsLock) swordTraps.Add(new(mid, ends)); });
                     vortexes.Add(new(spot, ends, 9.0));
                 }
             }
@@ -1512,7 +1584,6 @@ public static class DaressoKaomEncounters
             boss.RemoveTemporaryStats(EnrageStatsKey);
             boss.RebuildStats();
             runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-            runner.Area.Buffs.Clear(bossId, DaressoHiddenBuff, bossId);
             await CleanupDaressoEntities(runner);
         }
 
@@ -1521,7 +1592,6 @@ public static class DaressoKaomEncounters
             if (daressoBossId != 0)
             {
                 runner.Area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
-                runner.Area.Buffs.Clear(daressoBossId, DaressoHiddenBuff, daressoBossId);
             }
             await CleanupDaressoEntities(runner);
         }
@@ -1530,22 +1600,33 @@ public static class DaressoKaomEncounters
         {
             RecordDaressoKill();
             await SetDaressoLocked(runner, false);
-            if (swordTraps.Count > 0)
+            uint[]? trapIds = null;
+            lock (swordTrapsLock)
             {
-                var trapIds = swordTraps.Select(t => t.Id).ToArray();
-                swordTraps.Clear();
-                await RetireMonsters(runner, trapIds);
+                if (swordTraps.Count > 0)
+                {
+                    trapIds = swordTraps.Select(t => t.Id).ToArray();
+                    swordTraps.Clear();
+                }
             }
+            if (trapIds is not null)
+                await RetireMonsters(runner, trapIds);
             foreach (var (prisonId, _) in icePrisons)
                 if (!pendingPrisonRemovals.Contains(prisonId))
                     pendingPrisonRemovals.Add(prisonId);
             icePrisons.Clear();
             await DrainPendingPrisonRemovals(runner);
-            if (clones.Count > 0)
+            uint[]? cloneIds = null;
+            lock (swordTrapsLock)
             {
-                await RetireMonsters(runner, clones);
-                clones.Clear();
+                if (clones.Count > 0)
+                {
+                    cloneIds = [.. clones];
+                    clones.Clear();
+                }
             }
+            if (cloneIds is not null)
+                await RetireMonsters(runner, cloneIds);
             vortexes.Clear();
             ResetGroundExposures(runner);
             await ClearAllEffects(runner, effects);

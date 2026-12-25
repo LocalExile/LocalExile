@@ -35,7 +35,7 @@ public static partial class Game
         }
         if (!PrepareChargeClocks(player, state, body)) return false;
         bool channel = GolemActionClocks.TryGetValue(fighter, out var action) && action.Generation == body.ActionGeneration
-            && (action.Blight is not null || action.ChannelAim is not null || fighter.Pending?.Ability.Effect == SpectreBlight);
+            && (action.IsBlight || action.ChannelAim is not null);
         return AdvanceChargeClocks(player, body, state, from, now, channel, channel,
             (gain, at) => ApplyMinionChargeGain(player, fighter, gain, at));
     }

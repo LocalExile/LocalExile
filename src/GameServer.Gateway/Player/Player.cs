@@ -314,6 +314,8 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }
     public bool Ranged { get; init; }
+    /// <summary>A ranged skill whose use needs no line of sight to its target (blast_rain_no_los_required).</summary>
+    public bool NoSightRequired { get; init; }
     public double StunDurationIncrease { get; init; }
     /// <summary>When and from where a projectile skill releases its shot; null: half the attack time, 1.5 cells ahead at
     /// the default height (no rig data for the variety).</summary>

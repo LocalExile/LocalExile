@@ -22,6 +22,9 @@ the modules the offline exit audit checks it; the Rotting Core's portals,
 Trinity encounter and blood landing are also verified with the 3.29.3c client. The remaining modular quests have
 not been replayed live. The sections
 after the status are the research done before the act was built. What differs from the sections below:
+- The client itself places Maligaro's cascade (8481) from his skill record: 4 arms of 6 Bladefall Firestorm (1488)
+  spikes spiralling out from him, seeded by the caster and the cast's sequence; the server hits the same cells.
+  Depraved Trinity's 8479 / 8480 cascades still use their own arm count and shape.
 - Every boss is placed (the numbered boss points: Shakari's two stages, the three spirits and the Trinity at their
   numbered points). The Basilisk drops its acid, Garukhan the Sekhema Feather, Boulderback the calendar (no table names
   the droppers: the wiki and the log).

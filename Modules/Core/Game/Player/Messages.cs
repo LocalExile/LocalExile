@@ -224,11 +224,260 @@ public static partial class Game
             : OperatingSystem.IsLinux() && ClockGetTime(3, out var time) == 0 ? time.Seconds * 1000 + time.Nanoseconds / 1_000_000
             : 0;
 
-    public static async Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
-        Player player, long readAt = 0, bool walkedUp = false)
+    sealed class HoldGraceState
     {
-        foreach (var (id, bytes) in messages)
+        public int Generation;
+        public int InterruptionGeneration;
+        public int Epoch;
+        public int Retries;
+        public bool Scheduled;
+        public bool InFlight;
+        public readonly List<(ushort Id, byte[] Bytes, bool WalkedUp)> Pending = [];
+    }
+
+    static readonly Store<Player, HoldGraceState> HoldGraceStates = new();
+    const int MaxHoldGraceDefers = 3;
+    const int MaxHoldGracePending = 16;
+
+    static void EnqueueHoldGrace(Player player, HoldGraceState slot, ushort msgId, byte[] msgBytes, bool msgWalkedUp)
+    {
+        if (slot.Pending.Count >= MaxHoldGracePending)
         {
+            // Prefer evicting the oldest redundant Move, then oldest ChannelUpdate, before dropping arbitrary orders
+            // (so ChannelEndId is never evicted ahead of redundant moves/aims).
+            int evict = -1;
+            for (int i = 0; i < slot.Pending.Count; i++)
+            {
+                if (slot.Pending[i].Id == InstanceProtocol.UseSkillAtLocationId
+                    && SkillsFor(player)
+                        .ActionName(InstanceProtocol.ReadUseSkillAtLocation(slot.Pending[i].Bytes).SkillId) == "Move")
+                { evict = i; break; }
+            }
+            if (evict < 0)
+            {
+                for (int i = 0; i < slot.Pending.Count; i++)
+                {
+                    if (InstanceProtocol.IsChannelUpdate(slot.Pending[i].Id))
+                    { evict = i; break; }
+                }
+            }
+            if (evict < 0)
+            {
+                for (int i = 0; i < slot.Pending.Count; i++)
+                {
+                    if (slot.Pending[i].Id != InstanceProtocol.ChannelEndId)
+                    { evict = i; break; }
+                }
+            }
+            slot.Pending.RemoveAt(evict >= 0 ? evict : 0);
+        }
+        slot.Pending.Add((msgId, msgBytes, msgWalkedUp));
+    }
+
+    static void ClearHoldGraceDeferral(Player player, bool preserveChannelEnd = false)
+    {
+        if (HoldGraceStates.TryGetValue(player, out var slot))
+        {
+            slot.Generation++;
+            if (preserveChannelEnd && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+                && !player.Connection.LockstepClient
+                && slot.Epoch == player.ProjectileEpoch
+                && slot.InterruptionGeneration == player.ActionInterruptionGeneration)
+                slot.Pending.RemoveAll(static item => item.Id != InstanceProtocol.ChannelEndId);
+            else
+                slot.Pending.Clear();
+            slot.Scheduled = false;
+            slot.InFlight = false;
+            slot.Retries = 0;
+        }
+    }
+
+    static void ResumeHoldGraceChannelEnds(Player player)
+    {
+        if (!HoldGraceStates.TryGetValue(player, out var slot) || slot.Pending.Count == 0
+            || slot.Scheduled || slot.InFlight)
+            return;
+        if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
+            || player.Connection.LockstepClient
+            || slot.Epoch != player.ProjectileEpoch
+            || slot.InterruptionGeneration != player.ActionInterruptionGeneration)
+        {
+            ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+            return;
+        }
+        ScheduleHoldGraceReplay(player, slot, slot.Epoch, slot.InterruptionGeneration, 0, 0);
+    }
+
+    static bool IsHoldGraceFollowUp(ushort id) =>
+        InstanceProtocol.IsChannelUpdate(id)
+            || id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId;
+
+    static bool HasNonChannelAction(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items)
+    {
+        for (int i = 0; i < items.Length; i++)
+            if (!IsHoldGraceFollowUp(items[i].Id)) return true;
+        return false;
+    }
+
+    static void ScheduleHoldGraceReplay(Player player, HoldGraceState slot, int epoch, int interruption, double left,
+        int nextRetry)
+    {
+        if (slot.Scheduled) return;
+        slot.InFlight = false;
+        int gen = ++slot.Generation;
+        slot.Scheduled = true;
+        slot.Retries = nextRetry;
+        AfterAsPlayer(player, left + .001, async p =>
+        {
+            if (!HoldGraceStates.TryGetValue(p, out var cur) || cur != slot || cur.Generation != gen)
+                return;
+            if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                || p.ActionInterruptionGeneration != interruption)
+            {
+                ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
+                return;
+            }
+            cur.Scheduled = false;
+            cur.InFlight = true;
+            await DrainHoldGraceAsync(p, cur, gen, epoch, interruption);
+        });
+    }
+
+    static async Task DrainHoldGraceAsync(Player p, HoldGraceState cur, int gen, int epoch, int interruption)
+    {
+        void PreserveRemainingChannelEnds(ReadOnlySpan<(ushort Id, byte[] Bytes, bool WalkedUp)> items, int start)
+        {
+            if (p.Closed || p.LeavingArea || p.PlayerLife == 0
+                || p.Connection.LockstepClient
+                || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption
+                || cur.Epoch != epoch || cur.InterruptionGeneration != interruption)
+                return;
+            if (!p.Paused && cur.Generation == gen) return;
+            bool preserved = false;
+            for (int i = start; i < items.Length; i++)
+            {
+                if (items[i].Id != InstanceProtocol.ChannelEndId) continue;
+                EnqueueHoldGrace(p, cur, items[i].Id, items[i].Bytes, items[i].WalkedUp);
+                preserved = true;
+            }
+            if (preserved && !p.Paused)
+                ResumeHoldGraceChannelEnds(p);
+        }
+        try
+        {
+            while (true)
+            {
+                if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                    || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                    || p.ActionInterruptionGeneration != interruption)
+                    return;
+                var batch = cur.Pending.ToArray();
+                cur.Pending.Clear();
+                if (batch.Length == 0) return;
+                if (VaalCycloneHolds(p, AreaTime(p))) return;
+                if (PlayerActionBlocked(p, p.ClockAt(0), AreaTime(p)))
+                {
+                    double again = HoldEndsWithin(p, HoldEndGraceSeconds);
+                    if (again > 0 && cur.Retries < MaxHoldGraceDefers)
+                    {
+                        cur.Epoch = epoch;
+                        cur.InterruptionGeneration = interruption;
+                        for (int ri = 0; ri < batch.Length; ri++)
+                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp);
+                        ScheduleHoldGraceReplay(p, cur, epoch, interruption, again, cur.Retries + 1);
+                        return;
+                    }
+                    // Scan backward to the last non-follow-up so a trailing aim/release/retarget doesn't drop a Move.
+                    for (int k = batch.Length - 1; k >= 0; k--)
+                    {
+                        if (IsHoldGraceFollowUp(batch[k].Id)) continue;
+                        p.HeldMove = batch[k].Id == InstanceProtocol.UseSkillAtLocationId
+                            && InstanceProtocol.ReadUseSkillAtLocation(batch[k].Bytes) is var deferredHeld
+                            && SkillsFor(p).ActionName(deferredHeld.SkillId) == "Move" ? deferredHeld : null;
+                        break;
+                    }
+                    // If the player had an older channel active before the hold, pressed Move, then released the
+                    // channel,
+                    // still dispatch any ChannelEndId so the running channel is never left stuck.
+                    for (int k = 0; k < batch.Length; k++)
+                    {
+                        if (batch[k].Id != InstanceProtocol.ChannelEndId) continue;
+                        await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, 0, batch[k].WalkedUp,
+                            MaxHoldGraceDefers, replayed: true);
+                        if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                            || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                            || p.ActionInterruptionGeneration != interruption)
+                        {
+                            PreserveRemainingChannelEnds(batch, k + 1);
+                            return;
+                        }
+                    }
+                    if (cur.Pending.Count == 0) return;
+                    continue;
+                }
+                for (int qi = 0; qi < batch.Length; qi++)
+                {
+                    if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                        || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                        || p.ActionInterruptionGeneration != interruption)
+                    {
+                        PreserveRemainingChannelEnds(batch, qi);
+                        return;
+                    }
+                    double reLeft = HoldEndsWithin(p, HoldEndGraceSeconds);
+                    if (reLeft > 0 && cur.Retries < MaxHoldGraceDefers)
+                    {
+                        var newer = cur.Pending.Count > 0 && cur.Epoch == epoch
+                            && cur.InterruptionGeneration == interruption
+                            ? cur.Pending.ToArray() : [];
+                        cur.Pending.Clear();
+                        cur.Epoch = epoch;
+                        cur.InterruptionGeneration = interruption;
+                        for (int ri = qi; ri < batch.Length; ri++)
+                            EnqueueHoldGrace(p, cur, batch[ri].Id, batch[ri].Bytes, batch[ri].WalkedUp);
+                        for (int ni = 0; ni < newer.Length; ni++)
+                            EnqueueHoldGrace(p, cur, newer[ni].Id, newer[ni].Bytes, newer[ni].WalkedUp);
+                        if (HasNonChannelAction(batch.AsSpan(qi)) || HasNonChannelAction(newer))
+                            p.HeldMove = null;
+                        ScheduleHoldGraceReplay(p, cur, epoch, interruption, reLeft, cur.Retries + 1);
+                        return;
+                    }
+                    var item = batch[qi];
+                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, 0, item.WalkedUp, MaxHoldGraceDefers,
+                        replayed: true);
+                    if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                        || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
+                        || p.ActionInterruptionGeneration != interruption)
+                    {
+                        PreserveRemainingChannelEnds(batch, qi + 1);
+                        return;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
+        finally
+        {
+            if (cur.Generation == gen)
+            {
+                cur.InFlight = false;
+                if (!cur.Scheduled)
+                    ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
+            }
+        }
+    }
+
+    public static Task OnClientMessages(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
+        Player player, long readAt = 0, bool walkedUp = false) =>
+        OnClientMessagesCore(messages, unknown, player, readAt, walkedUp, holdGraceRetries: 0);
+
+    static async Task OnClientMessagesCore(IReadOnlyList<(ushort Id, byte[] Bytes)> messages, byte[] unknown,
+        Player player, long readAt, bool walkedUp, int holdGraceRetries, bool replayed = false)
+    {
+        for (int msgIndex = 0; msgIndex < messages.Count; msgIndex++)
+        {
+            var (id, bytes) = messages[msgIndex];
             if (player.Closed) return;
             using var timing = player.Connection.Performance.Message(id);
             // One character snapshot for this message: its validation, payment and launch read the same stats instead of
@@ -261,11 +510,11 @@ public static partial class Game
                 continue;
             }
             // Let ClientMessage intercept chat and slash commands before ChatModule consumes 0x0015 at ModuleRank.
-            if (id == InstanceChat.ChatId && GameEvents.ClientMessage.Any
+            if (!replayed && id == InstanceChat.ChatId && GameEvents.ClientMessage.Any
                 && await GameEvents.AnyClientMessage(player, InstanceChat.ReadChat(bytes)))
                 continue;
             // A mod may take the message (Program.Mods.cs): then the Gateway's own handler below does not run.
-            if (GameEvents.WantsPacket(id) && await GameEvents.AnyPacket(player, id, bytes)) continue;
+            if (!replayed && GameEvents.WantsPacket(id) && await GameEvents.AnyPacket(player, id, bytes)) continue;
             // Immediate transfer ingress cuts the old epoch off instead of replaying overdue old-world damage.
             // Movement/combat handlers also advance atomically inside their mutation boundaries.
             bool transferIngress = id is InstanceTransfer.ChooseInstanceId or InstanceTransfer.LeaveAreaAckId
@@ -296,6 +545,28 @@ public static partial class Game
                 continue;
             }
             if (id is InstanceProtocol.UseSkillAtLocationId or InstanceTransfer.UseSkillOnObjectId) WalkOffNpcList(player);
+            if (!replayed && !player.Connection.LockstepClient
+                && id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId
+                && HoldGraceStates.TryGetValue(player, out var channelSlot)
+                && (channelSlot.Pending.Count > 0 || channelSlot.InFlight))
+            {
+                int epoch = channelSlot.Epoch;
+                int interruption = channelSlot.InterruptionGeneration;
+                if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
+                    && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                {
+                    EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp);
+                    if (!channelSlot.InFlight && HoldEndsWithin(player, HoldEndGraceSeconds) <= 0)
+                    {
+                        channelSlot.Scheduled = false;
+                        int gen = ++channelSlot.Generation;
+                        channelSlot.InFlight = true;
+                        await DrainHoldGraceAsync(player, channelSlot, gen, epoch, interruption);
+                    }
+                    continue;
+                }
+                ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+            }
             // Native TakeHit blocks predicted action starts too. Buffered normal actions must not restart the server's
             // movement/cast timeline during that same recovery. Flasks and instant skills retain their own paths.
             if (id is InstanceProtocol.UseSkillAtLocationId or InstanceTransfer.UseSkillOnObjectId or InstanceProtocol.ChannelUpdateId
@@ -306,16 +577,62 @@ public static partial class Game
                 // A paused world never reaches the hold's end, and the resume (C→S 0x1d4 0) queues behind this message.
                 // Lockstep already gated admission in StartLockstepActions at frameStart.
                 if (!player.Connection.LockstepClient)
-                    while (!player.Paused && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
+                {
+                    if (!player.Paused && player.PlayerLife > 0 && holdGraceRetries < MaxHoldGraceDefers
+                        && HoldEndsWithin(player, HoldEndGraceSeconds) is > 0 and var left)
                     {
-                        await AreaDelay(player, left + .001);
-                        readAt = 0;
+                        var slot = HoldGraceStates.GetOrCreateValue(player);
+                        int epoch = player.ProjectileEpoch;
+                        int interruption = player.ActionInterruptionGeneration;
+                        if (slot.Epoch != epoch || slot.InterruptionGeneration != interruption)
+                        {
+                            slot.Generation++;
+                            slot.Pending.Clear();
+                            slot.Scheduled = false;
+                            slot.InFlight = false;
+                            slot.Retries = 0;
+                            slot.Epoch = epoch;
+                            slot.InterruptionGeneration = interruption;
+                        }
+                        // Defer only hold-grace-subject action/channel messages so flasks, pause, exit, and chat run
+                        // immediately.
+                        EnqueueHoldGrace(player, slot, id, bytes, walkedUp);
+                        if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
+                        if (!slot.Scheduled && !slot.InFlight)
+                            ScheduleHoldGraceReplay(player, slot, epoch, interruption, left,
+                                Math.Max(slot.Retries, holdGraceRetries) + 1);
+                        continue;
                     }
+                    // Drain any previously deferred action messages in FIFO order before running the new live action.
+                    if (holdGraceRetries == 0 && HoldGraceStates.TryGetValue(player, out var slotToDrain)
+                        && (slotToDrain.Pending.Count > 0 || slotToDrain.InFlight))
+                    {
+                        int epoch = slotToDrain.Epoch;
+                        int interruption = slotToDrain.InterruptionGeneration;
+                        if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
+                            && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                        {
+                            EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp);
+                            if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
+                            if (!slotToDrain.InFlight)
+                            {
+                                slotToDrain.Scheduled = false;
+                                int gen = ++slotToDrain.Generation;
+                                slotToDrain.InFlight = true;
+                                await DrainHoldGraceAsync(player, slotToDrain, gen, epoch, interruption);
+                            }
+                            continue;
+                        }
+                        ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+                    }
+                    else if (holdGraceRetries == 0)
+                        ClearHoldGraceDeferral(player);
+                }
                 if (VaalCycloneHolds(player, AreaTime(player))) continue;
                 if (PlayerActionBlocked(player, player.ClockAt(readAt), AreaTime(player)))
                 {
                     // The client starts the newest click when it can again: the server walks it then (ReleaseHeldMove).
-                    if (!InstanceProtocol.IsChannelUpdate(id))
+                    if (!IsHoldGraceFollowUp(id))
                         player.HeldMove = id == InstanceProtocol.UseSkillAtLocationId && InstanceProtocol.ReadUseSkillAtLocation(bytes) is var held
                             && SkillsFor(player).ActionName(held.SkillId) == "Move" ? held : null;
                     continue;
@@ -450,9 +767,24 @@ public static partial class Game
                 // button is held. A use before the next attack is not a new action: it must not cancel the swing in progress
                 // (its pending hit), pay its cost or get a 0x1ab (live 2026-10-25).
                 bool leapSkill = attack && !IsTotemSkill(player, use.SkillId) && IsLeapSlam(player, gem.Effect);
-                if (attack && !leapSkill && !AttackReady(player, use.SkillId, gem.Effect, gem.Level, out double attackSeconds, use.Slot))
+                bool CheckAttackReady(out double seconds)
+                {
+                    if (!player.Connection.LockstepClient && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect)))
+                    {
+                        var wbFrom = player.Walk.Position(Math.Max(at, ProjectileWorldTime(player)));
+                        var wbLanding = MovementLanding(player, gem.Effect, wbFrom, (use.X, use.Y), use.SkillId,
+                            use.Flags);
+                        seconds = WhirlingBladesDuration(StartingAttackSeconds(player, use.SkillId, use.Slot), wbFrom,
+                            wbLanding);
+                        return AttackReadyAt(player, LockstepScheduledAt(player, AreaTime(player)), player.NextAttackAt,
+                            seconds);
+                    }
+                    return AttackReady(player, use.SkillId, gem.Effect, gem.Level, out seconds, use.Slot);
+                }
+                if (attack && !leapSkill && !CheckAttackReady(out double attackSeconds))
                 {
                     if (QueueChargeAfterBash(player, use.SkillId, ground: bytes)) continue;
+                    ClearShieldChargeFollowUp(player, disable: false);
                     ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
                     Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{use.SkillId:x4} {gem.Name}: ignored, the previous attack is still running (attack time {attackSeconds:0.00} s) (t={AreaTime(player):0.000})");
                     continue;
@@ -513,9 +845,14 @@ public static partial class Game
                     if (lockstep || (actionName == "Move" && IsMonsterRunner(player) && player.Walk.ArrivesAt > player.WalkersSteppedTo))
                         StepWalkers(player, actionAt);
                     AdvanceShieldChargeForUse(player, actionAt, attack);
-                    if (chargeBonus == 0) EndShieldChargeIfInterrupted(player);
+                    bool canContinueChargeMove = actionName == "Move" && chargeBonus == 0
+                        && CanContinueShieldChargeMoveCancel(player);
+                    if (chargeBonus == 0) EndShieldChargeIfInterrupted(player, isMove: actionName == "Move");
                     CancelMeleeRepeats(player, at);
+                    int previousAction = Volatile.Read(ref player.ActionCount);
                     action = Interlocked.Increment(ref player.ActionCount);
+                    if (canContinueChargeMove)
+                        MarkShieldChargeMoveCancel(player, previousAction, action);
                     // Predictive starts a Move at input time. A queued order must see the bodies at
                     // that same time, or it can route around the opposite side of an approaching pack.
                     (px, py) = inPlace ? player.Walk.Position(actionAt)
@@ -612,8 +949,13 @@ public static partial class Game
                             }
                             : illusoryWarp ? () => IllusoryWarpLanding(player, player.Walk.Position(ProjectileWorldTime(player)),
                                 (use.X, use.Y)) is not null
-                            : IsWhirlingBlades(moveEffect) ? () => WhirlingBladesStarts(player, use.SkillId, use.Slot, gem.Effect,
-                                player.Walk.Position(ProjectileWorldTime(player)), (use.X, use.Y), atObject: false)
+                            : IsWhirlingBlades(moveEffect) ? () =>
+                            {
+                                double t = ProjectileWorldTime(player);
+                                double walkAt = player.Connection.LockstepClient ? t : Math.Max(at, t);
+                                return WhirlingBladesStarts(player, use.SkillId, use.Slot, gem.Effect,
+                                    player.Walk.Position(walkAt), (use.X, use.Y), atObject: false);
+                            }
                             : null))
                     {
                         ResyncPredictiveBypassCharge(player, use.SkillId, gem.Effect);
@@ -658,10 +1000,18 @@ public static partial class Game
                 if (castTask is { IsCompletedSuccessfully: true, Result: false }) continue;
                 Mark("cast");
                 bool acknowledged = false;
-                bool predictedLeap = cast && PredictsLeapSlam(player, SkillsFor(player).EffectId(gem.Effect), use.Slot);
+                bool predictedMovement = cast
+                    && PredictsMovementAction(player, SkillsFor(player).EffectId(gem.Effect), use.Slot,
+                        shieldCharge: chargeBonus != 0);
                 Func<Task> echo = async () =>
                 {
-                    string echoLog = $"{(predictedLeap ? "0x01ac predicted Leap Slam acknowledged" : "0x01ab action started")} {use} at ({px}, {py}){(cast ? " (gem skill cast)" : $", walk ends at {player.Walk.Destination} in {player.Walk.ArrivesAt - at:0.00} s")} (t={at:0.000})";
+                    string echoPrefix = predictedMovement
+                        ? $"0x01ac predicted {gem.Name} acknowledged"
+                        : "0x01ab action started";
+                    string echoSuffix = cast
+                        ? " (gem skill cast)"
+                        : $", walk ends at {player.Walk.Destination} in {player.Walk.ArrivesAt - at:0.00} s";
+                    string echoLog = $"{echoPrefix} {use} at ({px}, {py}){echoSuffix} (t={at:0.000})";
                     bool EchoStill() => acknowledged = cast
                         ? SkillAcknowledgementAllowed(player, gem.Effect, use.SkillId,
                             () => cooldownUse?.CommitNativeUse(player, use.SkillId) ?? PlayerActionCurrent(player, action))
@@ -669,10 +1019,10 @@ public static partial class Game
                     // A walked-up spell's cast: the client's action has run since its walk-up's 0x1ab (StartGroundSpellWalkUp).
                     if (walkedUp)
                     {
-                        Interlocked.Exchange(ref startCharge, null)?.Invoke();
-                        EchoStill();
+                        if (EchoStill())
+                            Interlocked.Exchange(ref startCharge, null)?.Invoke();
                     }
-                    else if (predictedLeap)
+                    else if (predictedMovement)
                         await Send(player, [], echoLog, still: EchoStill, atGate: () =>
                         {
                             Interlocked.Exchange(ref startCharge, null)?.Invoke();
@@ -906,7 +1256,10 @@ public static partial class Game
                 // "Refund All" (after the client's Yes): every passive but the ascendancy ones, for their full gold cost.
                 var nodes = PassiveState(player).Nodes.Where(n => PassivesFor(player).Find(n) is not { IsAscendancy: true }).ToList();
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0037 refund all passives ({nodes.Count})");
-                await ChangePassives(player, nodes, allocate: false, "Respecialisation, Refund All", goldRespec: true);
+                string? error = await ChangePassives(player, nodes, allocate: false, "Respecialisation, Refund All",
+                    goldRespec: true);
+                if (error is not null && player.Commands is { } commands)
+                    await commands.Reply(error);
             }
             else if (id == InstanceEntities.PanelToggleId)
             {
@@ -1570,7 +1923,7 @@ public static partial class Game
         if (player.Closed || player.LeavingArea) return;
         // a1q5: after a read that moved items, the Medicine Chest's flag (and its removal once Nessa has one), here on the
         // message path so the inventory revisions stay in order.
-        await GameEvents.RunMessagesHandled(player, [.. messages.Select(m => m.Id)]);
+        if (!replayed) await GameEvents.RunMessagesHandled(player, [.. messages.Select(m => m.Id)]);
         if (unknown.Length > 0)
         {
             ushort uid = unknown.Length > 1 ? (ushort)(unknown[0] << 8 | unknown[1]) : unknown[0];

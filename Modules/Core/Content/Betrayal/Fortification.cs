@@ -65,7 +65,7 @@ public sealed partial class BetrayalEncounter
     // walk/sight maps, even when sharing a restored fort or rejoining mid-siege.
     internal void BindFort(Player player)
     {
-        if (LiveOf(player)?.Run.Plan is not { Job: Job.Fortification, MastermindStage: 0 }) return;
+        if (!HasFort(player)) return;
         bool changed = false;
         foreach (var (id, body) in player.Area.Monsters)
         {

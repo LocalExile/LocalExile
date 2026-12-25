@@ -129,7 +129,8 @@ public static partial class Game
             if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
             var playerStats = CharacterPlayerStats(player);
             int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
-            double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own);
+            double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own,
+                vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
             if (vaal)
             {
                 session.Runtime.Schedule(session.Runtime.Now + ProjectileRuntime.Time(delay), () =>
@@ -170,11 +171,11 @@ public static partial class Game
     }
 
     static double ProxyLightningWarpDelay(Player player, SupportedGem source, IReadOnlyDictionary<uint, int> caster,
-        (int X, int Y) origin, (int X, int Y) landing)
+        (int X, int Y) origin, (int X, int Y) landing, bool vaal)
     {
         int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
         return .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(caster, n),
-            n => GolemStat(source.Stats, n));
+            n => GolemStat(source.Stats, n), vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
     }
 
     internal static bool ReleaseProxyLightningWarp(Player player, ProjectileSession session,
@@ -191,7 +192,7 @@ public static partial class Game
         var landing = MovementLanding(player, gem.Effect, origin, aim, source.Stats, caster);
         if (landing == origin || player.Walk.Speed <= 0) return false;
         int radius = SkillRadius(player, SkillArea.BaseRadius(effect, source.Stats.GetValueOrDefault), source.Stats, spell: true, gem.Effect, caster);
-        delay = ProxyLightningWarpDelay(player, source, caster, origin, landing);
+        delay = ProxyLightningWarpDelay(player, source, caster, origin, landing, vaal);
         session.ScheduleContact(session.Runtime.Now + ProjectileRuntime.Time(delay),
             () => session.Active && current(), () =>
             {

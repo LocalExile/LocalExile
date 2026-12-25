@@ -61,6 +61,10 @@ public static partial class Game
         // (live 2026-11-04: one SplitArrowDefault child instead of the nine the stats resolve to).
         var volley = Get(Stat.ProjectilesRain) != 0 && profile.EndEmission is { } rain ? rain.Child : profile;
         int total = IsBarrageGem(Skills.EffectId(effect)) ? BarrageProjectileCount(volley.Count, Get) : volley.Count;
+        // The client draws Vaal Fireball's spiral itself and runs no calculator on the record: its final count includes
+        // base_number_of_projectiles_in_spiral_nova - 1. The split conversion's profile already carries that.
+        if (Skills.EffectId(effect) == "VaalFireball" && Get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) == 0)
+            total = (int)Math.Min(256, total + Math.Max(0L, Get(Stat.BaseNumberOfProjectilesInSpiralNova) - 1L));
         Put(Stat.TotalNumberOfProjectilesToFire, total);
         Put(Stat.VirtualTotalNumberOfProjectiles, total);
         if (arrows)

@@ -453,9 +453,14 @@ public static partial class Game
         // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
         int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
         int speed = AttackSpeedWithDelta(pools, weapons, stats, mainHandSpeedPct, bonus);
-        double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats);
-        return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
+        double factor = SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats)
+            * EchoingShrineAttackSpeedMultiplier(stats);
+        return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
     }
+
+    static double EchoingShrineAttackSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.EchoingShrineAttackSpeedPlusPctFinal) is int more and not 0
+            ? Math.Max(.01, 1 + more / 100d) : 1;
 
     static double OffHandRunegraftSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
         Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.RunegraftOffhandAttackSpeedPlusPctFinal) / 100d);
@@ -510,12 +515,14 @@ public static partial class Game
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
         if (weapon is not { ItemClass: null, Melee: true })
         {
-            double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats);
-            return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
+            double factor = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats)
+                * EchoingShrineAttackSpeedMultiplier(stats);
+            return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
         }
         speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault)
-            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats);
+            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats)
+            * EchoingShrineAttackSpeedMultiplier(stats);
         if (mult == 1.0) return speed;
         return SkillAttackTiming.FinalSpeedPercent(speed, mult);
     }

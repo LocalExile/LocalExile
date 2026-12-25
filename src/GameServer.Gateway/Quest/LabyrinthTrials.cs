@@ -201,9 +201,11 @@ public static class LabyrinthTrials
     /// <summary>What a plate deals a second while the player stands in its lava: BuffDefinitions
     /// <c>labyrinth_lava_aura</c> ("Lava", invisible, BuffVisuals <c>lava_aura_ignited</c>: the burning look) takes
     /// <c>base_fire_damage_%_of_maximum_life_taken_per_minute_in_normal</c> and <c>…_of_maximum_es_…</c>, whose values
-    /// the client data lacks: these shares are ours, the roomba's, as fire damage (wiki: less the player's fire
-    /// resistance), energy shield first.</summary>
-    public static (double Life, double EnergyShield) LavaDamagePerSecond = (0.40, 0.50);
+    /// the client data lacks: fire damage mitigated by fire resistance, energy shield first. Life rate (<c>1.00</c>)
+    /// yields <c>25%</c> max life/s at <c>75%</c> fire resistance (~4 s TTK, per
+    /// https://www.poewiki.net/wiki/Trap_(Labyrinth)#Furnace_traps).</summary>
+    // Provisional: 0.60 energy shield ratio (15% max ES/s at 75% fire res) is not stated in client data or poewiki.net.
+    public static (double Life, double EnergyShield) LavaDamagePerSecond = (1.00, 0.60);
 
     /// <summary>The <c>labyrinth_lava_aura</c> BuffDefinitions row, or null without the table.</summary>
     public static ushort? LavaBuffRow => BuffRows.TryGetValue("labyrinth_lava_aura", out ushort row) ? row : null;
@@ -1607,11 +1609,11 @@ public static class LabyrinthTrials
         float? height, bool blockage, bool blocked) =>
         Blob(components, model, x, y, angle, scale, state, height, blockage, blocked, states: null);
 
-    /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
-    /// <c>StateMachine</c> component (such as <c>OrionBlockingWall1/2</c>, whose <c>.ot</c> defines the shared state
-    /// <c>detonate</c>).</summary>
+    /// <summary>The blob of an object with these components, an optional <paramref name="states"/> block, and an
+    /// optional
+    /// mirror flag (<c>Positioned</c> flags0 0x01).</summary>
     public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale, byte state,
-        float? height, bool blockage, bool blocked, StateMachineData? states)
+        float? height, bool blockage, bool blocked, StateMachineData? states, bool flipped)
     {
         var w = new BlobWriter().U8(0).U8(0);
         foreach (string c in components)
@@ -1627,7 +1629,7 @@ public static class LabyrinthTrials
                     // A smashable wall keeps its static position: the client stamps its Hull (walking and projectiles) and
                     // its transition removes it (RemoveCollidability).
                     w.Positioned(x, y, angle, scale: scale, fixedHeight: height is float z ? BlobWriter.FixedHeight(z) : null,
-                        dynamic: blockage, blocksNoWalker: blockage);
+                        dynamic: blockage, blocksNoWalker: blockage, flags0: flipped ? (byte)0x01 : (byte)0);
                     break;
                 case "Animated": if (model.EndsWith(".ao", StringComparison.OrdinalIgnoreCase)) w.U8(1).WStr32(model); else w.U8(0); break;
                 case "InteractionAction": w.U8(0); break;
@@ -1642,4 +1644,12 @@ public static class LabyrinthTrials
             }
         return w.U8(0).ToArray();   // tasks
     }
+
+    /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
+    /// <c>StateMachine</c> component (such as <c>OrionBlockingWall1/2</c>, whose <c>.ot</c> defines the shared state
+    /// <c>detonate</c>).</summary>
+    public static byte[] Blob(IReadOnlyList<string> components, string model, int x, int y, float angle, float scale,
+        byte state,
+        float? height, bool blockage, bool blocked, StateMachineData? states) =>
+        Blob(components, model, x, y, angle, scale, state, height, blockage, blocked, states, flipped: false);
 }

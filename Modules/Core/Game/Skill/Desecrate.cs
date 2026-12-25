@@ -124,8 +124,7 @@ public static partial class Game
                         { Scale = scale, Team = 0 };
                     Create(id, () =>
                     {
-                        if (visual.Ended) return null;
-                        visual.Created = true;
+                        if (!visual.TryCreate()) return null;
                         return InstanceEntities.CreateObject(id,
                             InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
                     }, wake: true);

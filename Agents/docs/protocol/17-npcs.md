@@ -473,7 +473,8 @@ Generated equipment rolls are observations, not fixed stock templates.
 [Gem layout groups](../../../scripts/re/vendor-stock/gem-layout.json) preserve captured ordering and row breaks.
 Campaign vendors mix colours/supports. Lilly separates them into seven sections; blue active gems overflow,
 producing eight tabs with 79, 54, 92, 53, 103, 10, 66 and 2 items.
-Locked groups consume no space. Other classes append uncaptured gems by level/base row;
+Locked groups consume no space. Other classes append uncaptured gems by level/base row, on the line after the captured
+groups in the same tab; the row breaks go when they alone would cost another tab.
 Siosa and later vendors use Lilly's ordering filtered to their stock. Those fallbacks remain unmeasured.
 Same-name legacy rows are not interchangeable: captured shops use SkillGemPhaseRun, SkillGemArcticArmour
 and SkillGemConvocationNew; the alternatives have missing prices or different progression.

@@ -29,7 +29,7 @@ public static partial class Game
         return end;
     }
 
-    static (int X, int Y) SnakingFissureFallback(Player player, (int X, int Y) at, double blast)
+    internal static (int X, int Y) SnakingFissureFallback(Player player, (int X, int Y) at, double blast)
     {
         var end = at;
         double angle = AreaRng(player).NextDouble() * Math.Tau;
