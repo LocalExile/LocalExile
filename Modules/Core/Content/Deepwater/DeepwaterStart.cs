@@ -394,11 +394,17 @@ public sealed partial class DeepwaterModule
             }
         });
         module.Log($"{plan.Owner}: the Voyage did not start ({reason}); {back.Count}/{plan.Consumed.Count} charts back in the charted inventory");
-        if (back.Count > 0 && !player.Closed) await SendRow(player, DeepwaterLocker.ChartedRow, [], back, "the Voyage's charts back");
         if (plan.PreviousBorder is { } previous)
-        {
             DeepwaterPlanner.Put(player, previous);
-            if (!player.Closed) await DeepwaterPlanner.Send(player, previous);
+        if (back.Count > 0 && !player.Closed)
+        {
+            try { await SendRow(player, DeepwaterLocker.ChartedRow, [], back, "the Voyage's charts back"); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        }
+        if (plan.PreviousBorder is { } previousToSend && !player.Closed)
+        {
+            try { await DeepwaterPlanner.Send(player, previousToSend); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }
 

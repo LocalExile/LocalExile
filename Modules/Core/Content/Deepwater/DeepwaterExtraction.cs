@@ -215,8 +215,7 @@ internal static class DeepwaterExtraction
         global::Game.SendWorldRecord(PlayerOf(player), device.Id, InstanceProtocol.AnimationUpdate(device.Id, 0, open ? HatchOpenClip : HatchCloseClip, 1),
             $"0x01b2 Allflame Bathysphere 0x{device.Id:x} hatch {(open ? "opens" : "closes")}");
 
-    /// <summary>The Bathysphere that can be used now (a Chart's start one, a Voyage's called one once landed) opens its
-    /// hatch on every member's connection; once per Bathysphere.</summary>
+    /// <summary>Sends a per-viewer device update to each live member with isolated transport-error handling.</summary>
     static async Task BroadcastDeviceUpdate(IEnumerable<Player> members, Func<Player, Task> send)
     {
         var previousView = Program.ViewOf.Value;
@@ -233,6 +232,8 @@ internal static class DeepwaterExtraction
         finally { Program.ViewOf.Value = previousView; }
     }
 
+    /// <summary>The Bathysphere that can be used now (a Chart's start one, a Voyage's called one once landed) opens its
+    /// hatch on every member's connection; once per Bathysphere.</summary>
     public static async Task OpenHatch(Player player, DeepwaterRun run)
     {
         Device? device;
