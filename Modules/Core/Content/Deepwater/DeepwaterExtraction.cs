@@ -757,7 +757,7 @@ internal static class DeepwaterExtraction
         {
             var members = DeepwaterLoot.Members(player).ToList();
             await DeepwaterLoot.SendAbout(members, capsule.Id, member => Transition(member, capsule));
-            await global::Game.SendToAreaMembers(members, member => Create(member, bathysphere, 0));
+            await DeepwaterLoot.SendEach(members, bathysphere.Id, member => Create(member, bathysphere, 0));
             if (start is not null)
                 await DeepwaterLoot.SendAbout(members, start.Id, async member =>
                 {
