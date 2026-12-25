@@ -2092,8 +2092,13 @@ public static partial class Game
         {
             golem.Abilities = GolemAbilities(player, m.Variety!, m.Level, golem, playerStats, now, ownerResistances);
             golem.Skills = GolemNativeSkills(player, m.Level, golem.Abilities);
-            player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []), "golem abilities updated", golem.Id, m, WorldId: golem.Id)
-            { InvalidatesSkillSignature = golem });
+            if (GolemActionInProgressLocked(golem, now))
+                PendingMinionSkillRefreshes.AddOrUpdate(golem, PendingMinionSkillRefreshMarker);
+            else
+            {
+                PendingMinionSkillRefreshes.Remove(golem);
+                EnqueueGolemSkillsChangeLocked(player, golem);
+            }
         }
         int publishedMovement = m.Mods.Effects.MovementPct;
         if (GolemActionClocks.TryGetValue(golem, out var activeClock) && activeClock.Charge is { } activeCharge)
@@ -2101,8 +2106,6 @@ public static partial class Game
         if (!m.MaimedMovementShown || m.Mods.Effects[Stat.ActiveSkillMinionMovementVelocityPlusPctFinal] == 0)
             SetStats(player, golem.Id, [(Stat.MovementVelocityPlusPct,
                 MonsterClientMovementPct(m.Mods.Effects, publishedMovement))]);
-        if (player.MinionOrigins.TryGetValue(golem.Id, out origin))
-            player.MinionOrigins[golem.Id] = origin with { Object = origin.Object with { Skills = golem.Skills } };
     }
 
     static MonsterObject SyncLifeMaximum(MonsterObject origin, SpawnedMonster monster, uint maximum)

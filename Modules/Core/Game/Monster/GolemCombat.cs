@@ -100,6 +100,36 @@ public static partial class Game
         public object? SkillsRef;
     }
     static readonly RuleTable<GolemState.Golem, PublishedMinionSkillSignature> PublishedMinionSkillSignatures = new();
+    static readonly RuleTable<GolemState.Golem, object> PendingMinionSkillRefreshes = new();
+    static readonly object PendingMinionSkillRefreshMarker = new();
+
+    static bool GolemActionInProgressLocked(GolemState.Golem golem, double now) =>
+        now < golem.Monster.BusyUntil
+        || golem.Pending is not null
+        || (GolemActionClocks.TryGetValue(golem, out var timing) && timing.Generation == golem.Monster.ActionGeneration);
+
+    static void EnqueueGolemSkillsChangeLocked(Player player, GolemState.Golem golem)
+    {
+        player.Minions.OutputQueue.Add(new(InstanceEntities.PlayerSkillsChange(golem.Id, golem.Skills, []),
+            "golem abilities updated", golem.Id, golem.Monster, WorldId: golem.Id)
+        { InvalidatesSkillSignature = golem });
+        if (player.MinionOrigins.TryGetValue(golem.Id, out var origin))
+            player.MinionOrigins[golem.Id] = origin with { Object = origin.Object with { Skills = golem.Skills } };
+    }
+
+    static void FlushPendingMinionSkillsLocked(Player player, GolemState.Golem golem, double now)
+    {
+        if (!PendingMinionSkillRefreshes.TryGetValue(golem, out _)) return;
+        if (golem.Monster.Dead || golem.Monster.Life == 0 || !GolemCurrent(player, golem)
+            || golem.Definition.Kind.StartsWith("Skitter", StringComparison.Ordinal))
+        {
+            PendingMinionSkillRefreshes.Remove(golem);
+            return;
+        }
+        if (GolemActionInProgressLocked(golem, now)) return;
+        PendingMinionSkillRefreshes.Remove(golem);
+        EnqueueGolemSkillsChangeLocked(player, golem);
+    }
 
     static ulong PeersMembershipHash(Player player)
     {
@@ -556,6 +586,7 @@ public static partial class Game
             GolemActionClocks.Remove(g);
             g.Pulses.RemoveAll(pulse => pulse.Follows);
             m.BusyUntil = now;
+            FlushPendingMinionSkillsLocked(player, g, now);
             var at = m.Walk.Position(now);
             m.Walk.Order(at.X, at.Y, now);
             m.LastTarget = null;
@@ -581,6 +612,7 @@ public static partial class Game
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             GolemActionClocks.Remove(g);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
+            FlushPendingMinionSkillsLocked(player, g, now);
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
         }
@@ -609,6 +641,7 @@ public static partial class Game
             ResetMinionStuck(g);
             return;
         }
+        FlushPendingMinionSkillsLocked(player, g, now);
         if (RepeatMinionActionLocked(player, g, now)) return;
         if (g.Definition.Kind == LivingLightningFamily && LivingLightningAttackBudgetSpent(g))
         {
