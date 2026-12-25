@@ -79,10 +79,11 @@ public static partial class Game
     public static QuestNpc AppearingNpc(string area, Quests.AppearsRule rule, NpcCatalog.Npc npc, int x, int y) =>
         new(npc, x, y, 0, area, rule.NpcType, rule, roomState: false);
 
-    // The candidates being created right now. UpdateQuestNpcs runs from several frames without one lock held across its
-    // awaits (a kill's own publish, a peer's kill share, a minion kill), so two runs may both see a candidate missing:
-    // the first claims it, the second skips it instead of creating it twice. A run that finds it no longer wanted while
-    // it is created leaves it: the claiming run looks again once its id is set (both under the QuestNpcs lock).
+    // The candidates being created right now. Several runs of UpdateQuestNpcs can be under way at once (a kill's own
+    // publish, a peer's kill share, a minion kill), with no lock held across their awaits, so two may both see a
+    // candidate missing: the first claims it, the second skips it instead of creating it twice. A run that finds it no
+    // longer wanted while it is created leaves it: the claiming run looks again once its id is set (both under the
+    // QuestNpcs lock).
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestNpc, object> SpawningNpcs = new();
 
     // The quest NPCs as the flags have them: created when they stand there now, removed when they no longer do, moved to

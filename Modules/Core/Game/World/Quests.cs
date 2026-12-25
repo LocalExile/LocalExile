@@ -489,7 +489,8 @@ public static partial class Game
     }
 
     // The newly effective flags' world changes, minus those an open row 534 talk holds back until it closes
-    // (TryDeferTalk534Flags). The caller holds QuestGate: PublishQuestFlags, or a minion's kill (MinionOutcomes).
+    // (TryDeferTalk534Flags). Called by PublishQuestFlags and by a minion's queued kill flags (MinionOutcomes, under
+    // QuestGate).
     internal static async Task ApplyOrDeferEffectiveQuestFlags(Player player, List<string> effective)
     {
         List<string> immediateEffective = effective;

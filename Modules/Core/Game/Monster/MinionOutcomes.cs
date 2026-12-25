@@ -425,8 +425,8 @@ public static partial class Game
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
                 List<string> effectiveFlags = [.. quest.Effective];
-                // As PublishQuestFlags runs them: under QuestGate (PublishMinionOutcomesFor's QuestKill output takes it
-                // too, so no caller of it can hold the gate) and with an open row 534 talk's flags held back.
+                // Under QuestGate, as SetQuestFlags publishes (PublishMinionOutcomesFor's QuestKill output takes the gate
+                // too, so no caller of it can hold it), and with an open row 534 talk's flags held back.
                 MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
                 {
                     await player.Character.QuestGate.WaitAsync();
