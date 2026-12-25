@@ -18,7 +18,8 @@ using static Program;
 /// </list>
 /// The floors come from the area's forward local transitions in X order: a floor ends halfway between its exit and the
 /// next floor's arrival (both maps lay their floors out left to right). Spiders do not hold Oba's rooms shut (poewiki).
-/// Not modelled: the area level's +1 a floor, the stairs' and doors' own animations.
+/// Not modelled: the Doomed debuff's skull, the stairs' and doors' own animations. The area level's +1 a floor is
+/// modelled: Oba's rooms place their monsters one level higher per room after the first (LevelAt).
 /// </summary>
 public static class UniqueMapFloors
 {
@@ -297,6 +298,15 @@ public static class UniqueMapFloors
 
     static byte FloorLevel(Player player, Floor floor) =>
         (byte)Math.Clamp((MapRunOf(player)?.Area.Level ?? 68) + Math.Max(0, floor.Index - 1), 1, 100);
+
+    /// <summary>The level a monster placed at x plays at: Oba's trove raises it one per room after the first
+    /// (poewiki), every other area keeps the given level.</summary>
+    public static byte LevelAt(Player player, byte level, double x)
+    {
+        if (player.Layout.Id != ObasTrove) return level;
+        var floor = FloorsOf(player).FirstOrDefault(f => f.Contains(x));
+        return floor is null ? level : (byte)Math.Clamp(level + Math.Max(0, floor.Index - 1), 1, 100);
+    }
 
     static async Task SpawnTrialBoss(Player player, Floor floor, PlacedTileObject spot)
     {
