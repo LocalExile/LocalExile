@@ -748,7 +748,7 @@ public sealed class AreaFrames
                                 components.Stats.Publish();
                                 components.Life.Publish();
                                 delta = components.Delta.Take(duePlayers);
-                                taken = boundary;
+                                lock (gate) taken = boundary;
                                 monsterCreates = CollectMonsterCreates(components, delta, duePlayers);
                             });
                         if (dueMembers.Count == 1)
