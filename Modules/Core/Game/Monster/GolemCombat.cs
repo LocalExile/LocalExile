@@ -154,11 +154,18 @@ public static partial class Game
     static readonly RuleTable<GolemState.Golem, object> PendingMinionSkillRefreshes = new();
     static readonly object PendingMinionSkillRefreshMarker = new();
 
+    static bool HasLivePendingFlinchTeardownLocked(GolemState.Golem golem) =>
+        PendingFlinchTeardowns.TryGetValue(golem, out var evicted)
+        && !evicted.ActionEndedSent
+        && PublishedFlinchGeneration(golem.Monster) <= evicted.Generation;
+
     static bool GolemActionInProgressLocked(GolemState.Golem golem, double now) =>
         now < golem.Monster.BusyUntil
+        || now < golem.Monster.FlinchUntil
         || golem.Pending is not null
         || MonsterActionFactor(golem.Monster, now) == 0
-        || (GolemActionClocks.TryGetValue(golem, out var timing) && timing.Generation == golem.Monster.ActionGeneration);
+        || (GolemActionClocks.TryGetValue(golem, out var timing) && timing.Generation == golem.Monster.ActionGeneration)
+        || HasLivePendingFlinchTeardownLocked(golem);
 
     static void EnqueueGolemSkillsChangeLocked(Player player, GolemState.Golem golem)
     {
@@ -639,6 +646,7 @@ public static partial class Game
             g.Pending = null;
             g.Repeat = null;
             EvictGolemActionClockLocked(g, unpowered);
+            if (now >= m.FlinchUntil) FlushPendingFlinchTeardownLocked(player, g);
             g.Pulses.RemoveAll(pulse => pulse.Follows);
             m.BusyUntil = now;
             FlushPendingMinionSkillsLocked(player, g, now);
@@ -676,6 +684,7 @@ public static partial class Game
             StopEldritchEyeChannelLocked(player, g, now);
             g.Pending = null; g.Repeat = null; g.Pulses.RemoveAll(p => p.Follows);
             EvictGolemActionClockLocked(g, interrupted);
+            if (now >= m.FlinchUntil) FlushPendingFlinchTeardownLocked(player, g);
             if (double.IsPositiveInfinity(m.BusyUntil)) m.BusyUntil = now;
             m.Walk.Order(m.Walk.Position(now).X, m.Walk.Position(now).Y, now);
             return;
@@ -700,6 +709,7 @@ public static partial class Game
             }
             else return;
         }
+        if (now >= m.FlinchUntil) FlushPendingFlinchTeardownLocked(player, g);
         if (now < m.BusyUntil || now < m.FlinchUntil)
         {
             ResetMinionStuck(g);
@@ -1166,10 +1176,10 @@ public static partial class Game
         }
         if (a.Effect == SpectreSolarCannon && double.IsFinite(pending.At))
             ProjectilesFor(player).MarkSpectreSolarCannon(pending, pending.At - now);
+        byte[]? priorActionEnd = TakePendingFlinchTeardownLocked(player, g)?.Packet;
         // The generic start for MoveDaemon deadlocks the 3.29.3d client. The moving wave
         // actor carries the presentation at contact, after the normal cast and cooldown.
-        if (a.Effect == NavalTidalWave) return [];
-        byte[]? priorActionEnd = TakePendingFlinchTeardownLocked(player, g)?.Packet;
+        if (a.Effect == NavalTidalWave) return priorActionEnd is null ? [] : [priorActionEnd];
         // The skeleton dash needs movement presentation. A generic skill start can crash the 3.29.3d client.
         // Contact publishes the authoritative landing position after checking the path again.
         if (IsSkeletonDashEffect(a.Effect))
