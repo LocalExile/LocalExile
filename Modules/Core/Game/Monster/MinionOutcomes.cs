@@ -593,7 +593,7 @@ public static partial class Game
             {
                 Task notification;
                 if (!Current() || player.Closed || player.LeavingArea || state.OutputQueue.Count == 0
-                    || !ReferenceEquals(state.OutputQueue[0], output)) return;
+                    || !ReferenceEquals(state.OutputQueue[0], output)) break;
                 state.OutputQueue.RemoveAt(0);
                 // Start exactly once while claimed by the current owner. No Game callback is stored in the receipt.
                 notification = GameEvents.RunMonsterKilled(new(player, output.Kill!));
@@ -722,7 +722,9 @@ public static partial class Game
             else await Send(player, [], output.Log, atGate: Project);
 
         }
-        while (Current() && !player.Closed && !player.LeavingArea
+        // What committed kills left to do (their quest flags' world changes, animated drops) belongs to the kills, not to
+        // the worker that published them: a superseded worker (ProjectileOutputGuard) still runs it; only other rules stop it.
+        while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
             && MinionKillAfterwards.TryGetValue(player, out var afterwards)
             && afterwards.TryDequeue(out var send))
             await send();
