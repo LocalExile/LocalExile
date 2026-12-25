@@ -351,11 +351,38 @@ public static partial class Game
         + (weapons.Dagger ? get(Stat.DaggerAttackSpeedPlusPct) : 0)
         + (weapons.Wand ? get(Stat.WandAttackSpeedPlusPct) : 0);
 
-    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
-        (long)get(Stat.CriticalStrikeChancePlusPct) + get(Stat.SpellCriticalStrikeChancePlusPct)
+    public static long GlobalCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.CriticalStrikeChancePlusPct)
         + (weapons.Shield ? get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
+
+    static long ClampLong(Int128 value) => (long)Int128.Clamp(value, long.MinValue, long.MaxValue);
+
+    public static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill = null, bool herald = false, long extraIncrease = 0,
+        int extraBaseCrit = 0) =>
+        SecondaryCriticalChance(basePerMyriad, weapons, player, skill, herald, (Int128)extraIncrease, extraBaseCrit);
+
+    static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill, bool herald, Int128 extraIncrease, int extraBaseCrit)
+    {
+        int Own(uint name) => skill?.Invoke(name) ?? 0;
+        if (basePerMyriad is null or < 0
+            || player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0
+            || player(Stat.VirtualGlobalCannotCrit) != 0 || Own(Stat.VirtualGlobalCannotCrit) != 0)
+            return 0;
+        long basis = (long)basePerMyriad.Value + extraBaseCrit
+            + player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
+            + (herald ? player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0);
+        if (basis <= 0) return 0;
+        Int128 increased = (Int128)GlobalCriticalIncrease(weapons, player)
+            + Own(Stat.CriticalStrikeChancePlusPct) + extraIncrease;
+        return CriticalChanceFinal.Project(basis, ClampLong(increased), player, skill);
+    }
+
+    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        GlobalCriticalIncrease(weapons, get) + get(Stat.SpellCriticalStrikeChancePlusPct);
 
     public static long AttackCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus) + get(Stat.AttackCriticalStrikeMultiplierPlus)
@@ -368,11 +395,15 @@ public static partial class Game
         + (weapons.Staff ? (long)get(Stat.StaffCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
         + (get(Stat.TinctureApplied) != 0 ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
 
-    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+    public static long GlobalCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus)
-        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus)
+        + Slayer.CritMultiplierFromNearby(get)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
+
+    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        GlobalCriticalMultiplierBonus(weapons, get)
+        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus);
 
     static long AttackFamilyCriticalMultiplier(WeaponProfile weapons, Func<uint, int> get) =>
         (weapons.Axe ? (long)get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)
@@ -509,22 +540,25 @@ public static partial class Game
     public static double SupportedAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
         AttackSecondsForHand(player, skillId, hand, startingPair: false);
 
-    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
-        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false);
+    // With a source, the storm keeps the gem and supports it was made with (they may have left their sockets since),
+    // while the weapon and the character's stats are the current ones.
+    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand, SupportedGem? source = null) =>
+        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false, source: source);
 
     static double StartingAttackSeconds(Player player, ushort skillId, ushort sequence) =>
         AttackSecondsForHand(player, skillId, AttackHandFor(player, skillId, sequence), startingPair: true);
 
     static double AttackSecondsForHand(Player player, ushort skillId, AttackHand hand, bool startingPair,
-        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true)
+        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true, SupportedGem? source = null)
     {
         double Seconds(SkillCatalog.Unarmed? weapon) =>
             SupportedAttackTiming(player, skillId, weapon, clampToTick: true, proxy: false,
-                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed).Seconds;
+                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed,
+                source: source).Seconds;
         if (hand == AttackHand.Main || EquippedOffhandWeaponFor(player) is not { } off) return Seconds(null);
         double offSeconds = Seconds(off);
         if (hand == AttackHand.Off) return offSeconds;
-        int Own(string name) => Stats.Key(name) is uint key ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(key) : 0;
+        int Own(string name) => Stats.Key(name) is uint key ? (source ?? SupportedSkill(player, skillId)).Stats.GetValueOrDefault(key) : 0;
         double seconds = Own("dual_strike_off_hand_weapon_determines_attack_time") != 0 ? offSeconds
             : (Seconds(null) + offSeconds) / 2;
         return Math.Max(TickSeconds, seconds / Math.Max(.01, 1 + Own("viper_strike_dual_wield_attack_speed_+%_final") / 100.0));

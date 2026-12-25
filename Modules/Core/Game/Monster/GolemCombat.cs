@@ -2756,9 +2756,9 @@ public static partial class Game
         {
             CriticalUse = use?.Critical,
             NoArmour = effects[Stat.EnduranceChargeOnHitPctVsNoArmour] != 0
-                && AfterCorrosion(target, target.Effects.Armour(Monsters.BaseArmour(target.Variety, target.Level) ?? 0), 5000) == 0,
+                && HasNoArmour(target, now),
             NoEvasion = effects[Stat.FrenzyChargeOnHitPctVsNoEvasionRating] != 0
-                && AfterCorrosion(target, target.Effects.Evasion(Monsters.BaseEvasion(target.Variety, target.Level) ?? 0), 1000) <= 0,
+                && HasNoEvasion(target, now),
             Ignited = target.Ignites.Burning || target.Ignites.DiedBurning || target.Ignites.IgnitedAt(now),
             Chilled = target.ChilledAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
             Shocked = target.ShockedAtDeath ?? target.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now) > 0,

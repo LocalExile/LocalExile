@@ -549,8 +549,11 @@ public static partial class Game
             state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
         // Self-buffs and Bladefall's righteous_blades already carry their visuals. The native
-        // Bladefall toggle rejects a second activation. Sync the cooldown without a second action.
-        bool serverBuff = player.Connection.LockstepClient && (bladefall || resolution.Kind == TriggerPayloadKind.SelfBuff);
+        // Bladefall toggle rejects a second activation. General's Cry's synthetic native action crashes in
+        // both networking modes, including when replayed by peers. Its warcry and Mirage Warriors run below.
+        // Synchronize its spent cooldown without starting that additional client action.
+        bool serverBuff = player.Connection.LockstepClient && (bladefall || resolution.Kind == TriggerPayloadKind.SelfBuff)
+            || trigger.Row == AutoexertionBuffRow && IsGeneralsCryEffect(effect);
         ticket.CommitNativeUse(player, skillId, synchronizeProgress: serverBuff);
         if (frostblink) FinishFrostblinkCooldown(player, skillId, ticket, aim, instantAim);
         release?.Invoke();

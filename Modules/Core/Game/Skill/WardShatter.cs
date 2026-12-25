@@ -80,7 +80,7 @@ public static partial class Game
         monster.PresentationChanged?.Invoke();
     }
 
-    static bool Enervated(SpawnedMonster monster, double now) =>
+    internal static bool Enervated(SpawnedMonster monster, double now) =>
         Enervations.TryGetValue(monster, out var window) && now < window.Until;
 
     static double EnervationOverlap(SpawnedMonster monster, double from, double to) =>

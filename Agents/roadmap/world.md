@@ -107,6 +107,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   the separate `Metadata/MiscellaneousObjects/Checkpoint` objects are not placed yet, so "last activated" across
   standalone checkpoint objects is open.
   Dying in a map revives in the hideout / map device's area (done).
+- Check mirrored transition highlights on both ends of a rotating map encounter with a late party arrival.
 - **One-way entries:** the arrival next to the exit back needs an exit back.
   Lioneye's Watch from The Twilight Strand uses the town's named point `entrance1` (`AreaLayout.OneWayArrivals`,
   [08](../docs/protocol/08-area-transitions.md) §3): in the real game the player comes out on the town side of the
@@ -177,7 +178,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   (`ChestDaemonVaal*`: Spark, Flameblast, Firestorm, Caustic Arrow, Blade Vortex, Thrown Weapon, Volcanic Fissure).
 - **Done:** Vaal Temple Map vessels and the Exquisite Vessel implicit are placed, and their Vaal side-area boss is
   summoned ([status](../status/hideouts-and-maps.md)).
-- **Start:** each Vaalsmithed daemon, as the strongbox spell daemons are (`StrongboxDaemonSpells.cs`).
+- **Done:** the Vaalsmithed Firestorm, Caustic Arrow and Flameblast daemons and the Of the Vaal suffix's Blade Vortex
+  daemon act ([status](../status/world.md), "Strongboxes").
+- **Start:** the three left -- Spark, Thrown Weapon, Volcanic Fissure -- as the strongbox spell daemons are
+  (`StrongboxDaemonSpells.cs`).
 - **Done when:** the Vaalsmithed prefixes act.
 
 ### The Labyrinth

@@ -120,16 +120,7 @@ static class QuestObjectsFeature
             foreach (var (id, _) in gone) player.QuestRoomObjects.Remove(id);
             if (gone.Count > 0) player.UpdateBarrier();
             foreach (var (id, flag) in gone)
-            {
-                if (QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag) is { } wall
-                    && QuestObjectTypes.Find(wall) is { } info && QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
-                {
-                    await global::Game.SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)tr, 2),
-                        $"0x02bc room object 0x{id:x} {wall.Split('/')[^1]} Transitionable → 2 (tutorials skipped)");
-                    continue;
-                }
-                await global::Game.SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (tutorials skipped)");
-            }
+                await global::Game.ReleaseQuestRoomObject(player, id, flag);
             return;
         }
         if (CharacterSaves.TutorialWallProgress(CharacterName(player)) is not { } tutorial) return;

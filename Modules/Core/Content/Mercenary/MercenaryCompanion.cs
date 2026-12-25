@@ -713,6 +713,8 @@ public sealed partial class MercenaryModule
         {
             if (run.Stage is Stage.Duel or Stage.Countdown && IsDuelInitiator(player, run))
                 await LoseDuel(player, run, $"the initiator left the area ({why})", leaving: true);
+            else if (run.Stage is Stage.Duel or Stage.Countdown && ClientHasQuestFlag(player, MercenaryCombatStartedFlag))
+                await SetQuestFlags(player, [MercenaryCombatStartedFlag], on: false);
             else if (run.Stage == Stage.Failed && (IsDuelInitiator(player, run) || !Members(player).Any()))
                 await RemoveFailedLeavers(player, run);
         }

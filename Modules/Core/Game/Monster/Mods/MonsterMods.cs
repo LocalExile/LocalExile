@@ -728,8 +728,9 @@ public static partial class Game
             overwhelmPhysicalReduction: overwhelmPhysicalReduction);
 
     static int MonsterTakesMitigated(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
-        int additionalElementalTakenPct, bool ignorePhysicalReduction = false, Random? random = null)
-        => MonsterTakesMitigatedCore(m, mitigated, spell, now, 0, ignorePhysicalReduction, random, additionalElementalTakenPct);
+        int additionalElementalTakenPct, bool ignorePhysicalReduction = false, Random? random = null, bool secondary = false)
+        => MonsterTakesMitigatedCore(m, mitigated, spell, now, 0, ignorePhysicalReduction, random, additionalElementalTakenPct,
+            secondary: secondary);
 
     public static int MonsterTakesTrapOrMineHit(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
         Random? random = null, bool ignorePhysicalReduction = false)
@@ -783,6 +784,15 @@ public static partial class Game
         return AfterCorrosion(m, (int)Math.Min(int.MaxValue, Math.Round(rating)), 5000);
     }
 
+    /// <summary>"Enemies with no Armour": the rating hits are mitigated with, after Corrosion and every modifier.</summary>
+    internal static bool HasNoArmour(SpawnedMonster m, double now) =>
+        MonsterArmourAt(m, Monsters?.BaseArmour(m.Variety, m.Level) ?? 0, now) <= 0;
+
+    /// <summary>"Enemies with no Evasion Rating": the rating hits are checked against. With <paramref name="attacker"/>,
+    /// what that player's own recent hits take from it counts too; a minion or an ally passes none.</summary>
+    internal static bool HasNoEvasion(SpawnedMonster m, double now, Player? attacker = null) =>
+        EnemyEvasionAt(m, m.Effects, Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0, now, attacker) <= 0;
+
     static double PhysicalAfterReduction(double physical, double reduction, bool ignore, int overwhelm)
     {
         if (ignore && reduction > 0) reduction = 0;
@@ -792,21 +802,22 @@ public static partial class Game
 
     static int MonsterTakesMitigatedCore(SpawnedMonster m, DamagePacket mitigated, bool spell, double now,
         int additionalTakenPct, bool ignorePhysicalReduction, Random? random, int additionalElementalTakenPct = 0,
-        int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null, bool cannotSuppress = false) =>
+        int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null, bool cannotSuppress = false,
+        bool secondary = false) =>
         MonsterTakesMitigatedCoreWithTaken(m, mitigated, spell, now, additionalTakenPct, ignorePhysicalReduction, random,
-            additionalElementalTakenPct, overwhelmPhysicalReduction, physicalAfterReduction, cannotSuppress, false).Damage;
+            additionalElementalTakenPct, overwhelmPhysicalReduction, physicalAfterReduction, cannotSuppress, false, secondary: secondary).Damage;
 
     static (int Damage, DamagePacket Taken) MonsterTakesMitigatedCoreWithTaken(SpawnedMonster m, DamagePacket mitigated,
         bool spell, double now, int additionalTakenPct, bool ignorePhysicalReduction, Random? random,
         int additionalElementalTakenPct = 0, int overwhelmPhysicalReduction = 0, double? physicalAfterReduction = null,
-        bool cannotSuppress = false, bool wantTaken = true, bool? suppressed = null)
+        bool cannotSuppress = false, bool wantTaken = true, bool? suppressed = null, bool secondary = false)
     {
         // The shrine aura's base_cannot_be_damaged (MonsterAuraEffect, temporary stats by name): the Divine shrine's
         // monsters cannot be damaged while it is unclaimed, as the row's own buff promises.
         var e = m.Effects;
         var derived = Derived(e);
         if (derived.BaseCannotBeDamaged) return (0, DamagePacket.Empty);
-        var rules = new HitTakenRules(additionalTakenPct, additionalElementalTakenPct, ignorePhysicalReduction, overwhelmPhysicalReduction);
+        var rules = new HitTakenRules(additionalTakenPct, additionalElementalTakenPct, ignorePhysicalReduction, overwhelmPhysicalReduction, secondary);
         var (damage, _, taken) = MonsterHitAmountsWithTaken(m, mitigated, spell, now, rules, physicalAfterReduction, derived, e, wantTaken);
         if (!cannotSuppress && spell && (suppressed ?? (e.BaseSpellSuppressionPct is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, random ?? Random.Shared))))
@@ -817,7 +828,7 @@ public static partial class Game
         return ((int)Math.Round(damage), taken);
     }
 
-    internal readonly record struct HitTakenRules(int General, int Elemental, bool IgnorePhysicalReduction, int OverwhelmPhysicalReduction = 0);
+    internal readonly record struct HitTakenRules(int General, int Elemental, bool IgnorePhysicalReduction, int OverwhelmPhysicalReduction = 0, bool Secondary = false);
 
     /// <summary>Computes the explicit chaos-damage portion of <paramref name="finalDamage"/> (after crits, suppression,
     /// and global multipliers, before physical Impale reflection) so <see cref="AbsorbMonsterEnergyShieldLocked"/> lets
@@ -942,7 +953,7 @@ public static partial class Game
             increased += derived.ChaosTakenPct;
         }
         return factor * MonsterDamageTaken(m, spell, now, elemental, true, type == DamageType.Chaos,
-            increased, false, null, mine, derived, e);
+            increased, false, null, mine, derived, e, secondary: rules.Secondary);
     }
 
     // Allies already applied elemental reduction alongside armour, before flat hit adjustments.
@@ -1534,7 +1545,8 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
-    static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount, double instantPct = 0)
+    internal static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount,
+        double instantPct = 0)
     {
         var effects = monster.Effects;
         var rules = MonsterLeechFor(monster);

@@ -213,13 +213,13 @@ public sealed partial class Player
                 planningCorpses.Add((cid, c.Monster, frame.BodySlotOf(cid), !LivingCollision.PlayerPassesThrough(c.Monster)));
         }
         planningDormant.Clear();
-        if (Area.DormantMonsters.Count > 0)
+        if (Area.DormantRoster.Count > 0)
         {
-            foreach (var (did, dm) in Area.DormantMonsters)
+            foreach (var (did, dm) in Area.DormantRoster)
                 planningDormant.Add((did, dm, frame.BodySlotOf(did), !LivingCollision.PlayerPassesThrough(dm)));
         }
-        planningDormantVersion = Area.DormantMonsters.Version;
-        planningDormantCount = Area.DormantMonsters.Count;
+        planningDormantVersion = Area.DormantRoster.Version;
+        planningDormantCount = Area.DormantRoster.Count;
         lastPlan = frame;
         planningRevision = revision;
         return frame;
@@ -227,7 +227,7 @@ public sealed partial class Player
 
     bool RefreshPlan(MonsterBlockerFrame frame, IReadOnlyList<(uint Id, SpawnedMonster Monster)> changing, double now)
     {
-        if (planningDormantVersion != Area.DormantMonsters.Version || planningDormantCount != Area.DormantMonsters.Count
+        if (planningDormantVersion != Area.DormantRoster.Version || planningDormantCount != Area.DormantRoster.Count
             || corpses.Count != planningCorpses.Count)
             return false;
         var old = frame.Read;
@@ -276,7 +276,7 @@ public sealed partial class Player
         for (int i = 0; i < planningDormant.Count; i++)
         {
             var (did, dm, dslot, dBlocksPlayer) = planningDormant[i];
-            if (!Area.DormantMonsters.TryGetValue(did, out var live) || !ReferenceEquals(live, dm)) return false;
+            if (!Area.DormantRoster.TryGetValue(did, out var live) || !ReferenceEquals(live, dm)) return false;
             if (LivingCollision.PlayerPassesThrough(dm) == dBlocksPlayer) return false;
             var body = MonsterBody(did, dm, now);
             if (body is not { } b)

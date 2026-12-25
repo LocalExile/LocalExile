@@ -49,7 +49,7 @@ public static partial class Game
             if (version != area.MonstersVersion) RetireDeaths(area);
             if (version == area.MonstersVersion && members.Count - retired.Count == area.Monsters.Count)
             {
-                if (dormant != area.DormantMonsters.Version) SyncDormant(area);
+                if (dormant != area.DormantRoster.Version) SyncDormant(area);
                 return;
             }
             Atlas.Clear();
@@ -92,9 +92,9 @@ public static partial class Game
 
         void SyncDormant(GameArea area)
         {
-            dormant = area.DormantMonsters.Version;
+            dormant = area.DormantRoster.Version;
             DormantLiving.Clear();
-            foreach (var (id, m) in area.DormantMonsters)
+            foreach (var (id, m) in area.DormantRoster)
             {
                 Player.TrackMonsterLife(id, m, Changed);
                 if (MonsterLiving(m)) DormantLiving.Add(id);
@@ -109,8 +109,8 @@ public static partial class Game
                 Add(id, m);
                 version++;
             }
-            else if (version == area.MonstersVersion && dormant + 1 == area.DormantMonsters.Version
-                && ReferenceEquals(area.DormantMonsters.GetValueOrDefault(id), m))
+            else if (version == area.MonstersVersion && dormant + 1 == area.DormantRoster.Version
+                && ReferenceEquals(area.DormantRoster.GetValueOrDefault(id), m))
             {
                 dormant++;
                 Player.TrackMonsterLife(id, m, Changed);
@@ -271,6 +271,7 @@ public static partial class Game
     internal static int MonsterRadiusPercent(SkillCatalog catalog, int effect, int level, MonsterModEffects? effects)
     {
         int final = effect is MonsterPulse.Viper or ArchitectBloodExplosion
+            or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain
             ? GolemData.Skill(catalog, effect, level).Stats.GetValueOrDefault(Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal)
             : 0;
         return (100 + GeometryRadiusPercent(effects ?? MonsterModEffects.None)) * (100 + final) / 100 - 100;
@@ -306,7 +307,10 @@ public static partial class Game
             var (speed, radius) = MonsterRainStats(rain, effects ?? MonsterModEffects.None);
             stats = [.. stats, (Stat.ArrowRainFallSpeedPlusPct, speed), (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, radius)];
         }
-        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect) || effect == ArchitectBloodExplosion)
+        // The client sizes a Bladefall's volley rectangle by this stat (0x14193efd0).
+        if ((MonsterCombos.GuardConeArrow(effect) || ArchitectStomps.IsStomp(effect) || MonsterPulse.Applies(effect)
+            || effect is ArchitectBloodExplosion
+                or MonsterCandidateCues.OakRain or MonsterCandidateCues.AliraRain || IsMonsterBladefall(effect))
             && MonsterRadiusPercent(SkillsFor(player), effect, level, effects) is int percent and not 0)
             stats = [.. stats, (Stat.TotalSkillAreaOfEffectRadiusPlusPctIncludingFinal, percent)];
         if (!attack.Proxy) return stats;
@@ -329,6 +333,11 @@ public static partial class Game
         IReadOnlyList<(uint, int)> Art(IReadOnlyList<(uint, int)> stats) =>
             catalog.ArtVariation(effect) is int art and > 0 && Stat.SkillArtVariation is var key
                 && stats.All(s => s.Item1 != key) ? [.. stats, (key, art)] : stats;
+        // Maligaro's cascade is cast as a spell (RottingCoreSoulsEncounter passes forceSpell), so its record needs the
+        // cast time too: the client scales the clip to virtual_base_spell_cast_time_ms (0x1419ea070), and a clip of
+        // length 0 mostly skips the contact event that starts the cascade.
+        if (effect == RottingCoreSoulsEncounter.MaligaroCascade)
+            attack = attack with { Spell = true, Seconds = catalog.CastTimeMs(effect) / 1000d };
         if (effect == TempleScholarIncinerate)
             return Art(WithBehaviourVariation(player, effect, (attack with { Seconds = attack.Seconds / TempleIncinerateStageCount }).SkillStats()));
         if (attack.Projectile is not null) return Art(MonsterProjectileSkillStats(player, effect, level, attack));
@@ -366,15 +375,23 @@ public static partial class Game
             int spears = NativeMonsterStat(NativeMonsterSkillStats(catalog, effect, (byte)level), Stat.BloodSpearsBaseNumberOfSpears);
             return [.. own, (Stat.VirtualBloodSpearsTotalNumberOfSpears, spears)];
         }
-        if (catalog.EffectId(effect) is { } suicideId
-            && suicideId is "InsectSuicideExplosionHuge" or "InsectSuicideExplosionLarge"
-                or "SpawnSuicideExplosion" or "BanditSuicideExplosion" or "InsectSuicideExplosion")
+        if (catalog.EffectId(effect) is { } suicideId && IsSuicideExplosionEffect(suicideId))
             return EssenceInsectSkillStats(player, attack, own, effects, suicideId);
         // Monster ChargedBlast (0x20af) has empty client visual hooks (+0x4f0/+0x4f8 at 0x14344dab0) and would
         // multiply attack.Seconds by (1 + skill_repeat_count) if raw repeats were forwarded, locking client walk.
         if (attack.Summon is null && attack.Trap is null && catalog.ActionHash(effect) == ChargedBlastAction)
             return [.. own, (Stat.SkillRepeatCount, 0)];
         var raw = catalog.EffectStats(effect, level);
+        // The client runs a trigger cascade from the skill record alone: without the cascade's stats it reads every
+        // cascade stat as 0 and places no spike.
+        // The effect number is enough: the only records holding one are those whose spikes the server builds (the
+        // archers' combo and the Rotting Core's bind of Maligaro's soul). A generic kit leaves a bare cascade out, so
+        // KraitynArcher and the other Maligaro varieties that list 8429 / 8481 never send it.
+        if (MonsterCandidateCues.IsArcherCascade(effect) || effect == RottingCoreSoulsEncounter.MaligaroCascade)
+        {
+            var sent = own.Select(s => s.Item1).Concat(MonsterSkillStatsNotSent).ToHashSet();
+            return [.. raw.Where(s => !sent.Contains(s.Item1)), .. own];
+        }
         // The client receives final stats without running the Nova targeting calculator.
         if (attack.Spell && !attack.AreaAtSelf && catalog.IsNova(effect)
             && raw.Any(s => s.Item1 == Stat.NovaSpellsCastAtTargetLocation && s.Item2 != 0))
@@ -1205,8 +1222,9 @@ public static partial class Game
         // An owned kit is the whole of what the monster plays: its first entry is the default attack too, never the variety's own.
         bool hasOwnedKit = ownedKit is { Count: > 0 } && !scripted && !kingActor && !brine && !atlas;
         int? mapCoreEffect = MapVolatileExplosion(variety.Id);
-        int kamikazeEffect = mapCoreEffect is null && !hasOwnedKit && ChasingSuicideEffectFor(variety.Id) is { } suicideEffectId
-            ? catalog.EffectRow(suicideEffectId) : -1;
+        string? chaserEffect = SpawnChaserEffectFor(variety.Id, friendly);
+        int kamikazeEffect = mapCoreEffect is null && !hasOwnedKit && chaserEffect is not null
+            ? catalog.EffectRow(chaserEffect) : -1;
         int effect = mapCoreEffect is int explosion ? explosion
             : kamikazeEffect >= 0 ? kamikazeEffect
             : hasOwnedKit ? ownedKit![0].Effect
@@ -1360,8 +1378,14 @@ public static partial class Game
                     Get(Stat.ProjectileGroundCausticCloudRadius), Get(Stat.BaseProjectileGroundEffectDuration) / 1000d)
             };
         }
-        else if (ChasingSuicideEffectFor(variety.Id) is { } chasingSuicideId)
-            attack = EssenceInsectAttack(player, level, skillId, mods.Effects, chasingSuicideId);
+        else if (chaserEffect is not null)
+        {
+            attack = EssenceInsectAttack(player, level, skillId, mods.Effects, chaserEffect);
+            // A Tormented Spirit's touch rebuilds the attack from KitSource.Damage, which must then be the blast's own,
+            // not the physical fallback of a blast without a spell pair. The chasers main already had keep theirs.
+            if (AddedChaserEffectFor(variety.Id) is not null)
+                baseDamage = SuicideBlastDamage(EssenceInsectStats(player, level, chaserEffect).Stats);
+        }
         else if (effect == TempleScholarIncinerate && BossKits.Shaped(player, variety, level, effect, attack) is { } incinerate)
             attack = incinerate with { Seconds = attack.Seconds * TempleIncinerateStageCount };
         else if (friendly && !baseDamage.IsZero)
@@ -1471,6 +1495,18 @@ public static partial class Game
         if (skills is not null) skills = MonsterCombos.WithChildSkills(player, variety, level, kit, skills, mods.Effects);
         if (skills is not null) skills = Yugul.AddSkills(player, variety, level, skills);
         if (skills is not null) skills = SolarisLunaris.AddSkills(player, variety, level, skills);
+        // A low-life suicide monster's kit leaves its blast out (the kits drop suicide effects); the actor carries it
+        // too when the client data builds it, so the swapped action names a skill the actor has (MonsterPlanPhases.cs
+        // SwapToLowLifeSuicideLocked).
+        if (skills is not null && !friendly && LowLifeSuicideEffectFor(variety.Id) is { } lowLifeBlast
+            && catalog.EffectRow(lowLifeBlast) is var lowLifeRow && LowLifeSuicideSkillId(catalog, lowLifeRow) is ushort lowLifeId
+            && !skills.Any(s => s.Id == lowLifeId))
+        {
+            var blastAttack = EssenceInsectAttack(player, level, lowLifeId, mods.Effects, lowLifeBlast);
+            if (catalog.FindByRow(lowLifeId, lowLifeRow, level,
+                    MonsterActionSkillStats(player, lowLifeRow, level, blastAttack, mods.Effects)) is { } lowLifeSkill)
+                skills = [.. skills, lowLifeSkill];
+        }
         if (!friendly && mods.Mods.Count > 0) skills = WithTormentGrants(player, mods, skills);
         List<(uint, int)>? stats = skill is null ? null : [.. (kit.Count > 0 ? kit[0].Attack : attack).Stats()];
         // The final maximum too: the client applies no modifier of its own (as for the player's maximum_life), so without it
@@ -1720,7 +1756,7 @@ public static partial class Game
                 if (!friendly) GameHooks.RunMonsterSpawned(player, id, added);
                 register?.Invoke(id);
             }
-            else if (!friendly && player.Area.DormantMonsters.TryGetValue(id, out var dormantMonster))
+            else if (!friendly && player.Area.DormantRoster.TryGetValue(id, out var dormantMonster))
                 GameHooks.RunMonsterSpawned(player, id, dormantMonster);
             // Owned callbacks and league hooks can change allegiance, expiry, exclusions and mods.
             if (Rosters.TryGetValue(player.Area, out var current))
@@ -1735,7 +1771,7 @@ public static partial class Game
             if (!friendly && rarity == MonsterRarity.Unique)
                 MapPilfering.TrackBoss(player, id, made, pilferedStolen);
             // Spawn callbacks may have changed stance/elevation/state on the live monster; the replay origin must match.
-            var live = addedMonster ?? (player.Area.DormantMonsters.TryGetValue(id, out var dormant) ? dormant : made);
+            var live = addedMonster ?? (player.Area.DormantRoster.TryGetValue(id, out var dormant) ? dormant : made);
             var originMonster = monster with
             {
                 ActorStance = live.ActorStance,
@@ -1747,7 +1783,7 @@ public static partial class Game
             {
                 player.Instance.World.MonsterOrigins[id] = new(type, originMonster, (ushort)variety.Row, level, rarity);
                 if (soulPack is not null
-                    && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantMonsters.GetValueOrDefault(id)) is { } packmate)
+                    && (player.Area.Monsters.GetValueOrDefault(id) ?? player.Area.DormantRoster.GetValueOrDefault(id)) is { } packmate)
                     RegisterUnionOfSoulsMember(player.Area, soulPack, id, packmate, baseLife, party);
             }
         }
@@ -1756,7 +1792,7 @@ public static partial class Game
         if (owned is null && damagedLife < life)
             await SendWorldRecord(player, id, InstanceProtocol.LifeUpdate(id, damagedLife.Value), !log ? null : $"0x01b1 monster 0x{id:x} life {damagedLife}/{life}");
         if (!friendly && QuestKillCommitOutput is null)
-            await BrineKing.EnsureArenaMiddleAsync(player, variety, x, y);
+            await BrineKing.EnsureArenaMiddleAsync(player, variety);
         if (!friendly && MonsterControllers.For(variety) is { } controller
             && player.Area.Monsters.TryGetValue(id, out var boundMonster))
             await controller.Bind(player, id, boundMonster);
@@ -3754,6 +3790,16 @@ public static partial class Game
             LaunchMonsterProjectile(player, id, m, a, cloneArrow, action, projectileAim, release, seq);
             return false;
         }
+        if (IsMonsterBladefall(a.Effect))
+        {
+            int effect = a.Effect!.Value;
+            ShowMonsterBladefall(player, id, m, effect);
+            // Wait for the client's own start point: an interruption before it cancels the volleys, not one after it.
+            double start = startedAt + seconds * MonsterBladefallStart(effect);
+            if (ContinueMonsterAction(ref player, await WaitSharedMonsterAction(player, id, m, action, start)))
+                ReleaseMonsterBladefall(player, id, m, a, beamOrigin, areaAim, seq, effect, startedAt, seconds);
+            return false;
+        }
         if (a.Effect == MercenaryBladefallEffect)
         {
             double contact = startedAt + MonsterLaunchDelay(a, a.Release?.Fraction ?? .5, seconds);
@@ -3872,11 +3918,15 @@ public static partial class Game
                     startedAt + seconds * Math.Clamp(contactMs / (double)nativeDuration, 0, 1), seq);
             return false;
         }
-        if (IsChasingSuicideMonster(m.Variety?.Id))
+        // The blast only when the action that started is the suicide attack: a low-life monster's own swing that began
+        // before its attack swap lands as that swing, even when the mark came while the swing's action was being sent.
+        if (IsSuicideAttack(player, m, a))
         {
             double contact = ReleaseOrCustomContact(a, CustomAnimationContact(player, m, a, seq)) ?? 1;
+            var blastTarget = m.Target ?? player;
+            var blastInstance = player.Instance;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact))
-                await ExplodeEssenceInsect(player, id, m, a, action);
+                await ExplodeEssenceInsect(player, id, m, a, action, blastTarget, blastInstance);
             return false;
         }
         if (BossKits.EffectOf(m, a) == BossKits.PietyBeamEffect)
@@ -4182,7 +4232,7 @@ public static partial class Game
             await RunMercenaryDoubleStrike(player, id, m, a, action, seq, startedAt, seconds);
             return false;
         }
-        if (a.Effect == MercenaryTunnelslam)
+        if (a.Effect is MercenaryTunnelslam or UtulaRemoteSlam)
         {
             double release = StanceContact(player, m, a, seq) ?? 0.5;
             if (await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * release))
@@ -6661,21 +6711,8 @@ public static partial class Game
         TrimLeechLocked(player);
         // The enemy must already be bleeding or have the required stacks before this hit applies its own.
         int conditionalMaim = blocked ? 0 : ConditionalMonsterMaimChance(player, a, m.Effects, now);
-        var incomingAilments = MergeMonsterModAilments(a.Ailments, m);
-        if (attackHit)
-            incomingAilments = incomingAilments with
-            {
-                Attack = true,
-                IgniteChance = ActorScale.Saturate((long)incomingAilments.IgniteChance
-                    + incomingAilments.SourceStat(Stat.AttackIgniteChancePct)),
-            };
         // Snapshot before this hit applies freeze or takes the victim across the low-life threshold.
-        if (incomingAilments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
-            && CriticalOnLowLife((uint)lifeBefore, player.PlayerMaxLife, stats))
-            incomingAilments = incomingAilments with { ShockChance = 100 };
-        else if (spellHit && incomingAilments.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct) is int frozenShockChance and not 0
-            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
-            incomingAilments = incomingAilments with { ShockChance = ActorScale.Saturate((long)incomingAilments.ShockChance + frozenShockChance) };
+        var incomingAilments = IncomingHitAilments(player, m, a, (uint)lifeBefore, stats, now);
         bool preventDamagingAilments = !blocked && BlindedEnemyModifier(player, m, now,
             Stat.EnemiesBlindedByYouCannotInflictDamagingAilments, reduction: false) != 0;
         if (preventDamagingAilments) incomingAilments = incomingAilments with { NeverIgnite = true };
@@ -6686,7 +6723,11 @@ public static partial class Game
         // Retail PoE: suppressing a spell also reduces damaging ailments (ignite, bleed, poison) inflicted by that hit.
         double suppressionAilmentFactor = suppressed ? Math.Max(0, 100.0 - Math.Max(0, suppression.Effect)) / 100.0 : 1.0;
         var ailmentBaseHit = suppressionAilmentFactor < 1 ? dotBaseHit.Scale(suppressionAilmentFactor) : dotBaseHit;
-        if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now)
+        if (m.Hostile && !blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player)
+            && AilmentBearerLocked(player, player.Id, here) is { } bearer)
+            RedirectHitAilmentsLocked(player, bearer, id, m, a, PlayerDamageTaken.Landed(rolled, StatOf, avoided), dotBaseHit,
+                monsterCritical, isAreaHit, a.ProjectileContact);
+        else if (!BlockedByCursedEnemyAilmentImmunity(m, stats, now) && !IsMonsterExtinguished(m, now)
             && !MonsterSuppressedByLinkBeamLocked(player, m, stats, now)
             && CanInflictAilmentFromSpellHit(suppressed, stats))
         {
@@ -7085,6 +7126,26 @@ public static partial class Game
         // Retail PoE 3.29: Cast when Stunned Support triggers "when Stunned or when you Block a Stunning Hit".
         RecordIncomingHitTriggers(player, 0, now, stunned: true, attacker: attacker);
         return new(player.ProjectileEpoch, action, player.HitRecovery.Until, seconds, stunnedNearby);
+    }
+
+    // What a monster's hit can inflict on the player, from the state they were in before it.
+    static PlayerElementalAilments.HitSettings IncomingHitAilments(Player player, SpawnedMonster m, MonsterAttack a,
+        uint lifeBefore, IReadOnlyDictionary<uint, int> stats, double now)
+    {
+        var ailments = MergeMonsterModAilments(a.Ailments, m);
+        if (!a.Spell && !a.Secondary)
+            ailments = ailments with
+            {
+                Attack = true,
+                IgniteChance = ActorScale.Saturate((long)ailments.IgniteChance + ailments.SourceStat(Stat.AttackIgniteChancePct)),
+            };
+        if (ailments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
+            && CriticalOnLowLife(lifeBefore, player.PlayerMaxLife, stats))
+            return ailments with { ShockChance = 100 };
+        if (a.Spell && !a.Secondary && ailments.SourceStat(Stat.SpellChanceToShockFrozenEnemiesPct) is int frozenShockChance and not 0
+            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
+            return ailments with { ShockChance = ActorScale.Saturate((long)ailments.ShockChance + frozenShockChance) };
+        return ailments;
     }
 
     static PlayerElementalAilments.HitSettings MergeMonsterModAilments(PlayerElementalAilments.HitSettings skill, SpawnedMonster m) =>

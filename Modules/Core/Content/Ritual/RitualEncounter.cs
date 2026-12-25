@@ -334,13 +334,7 @@ public sealed class RitualEncounter
 
     // ---- Roll & Placement (Maps + Retail Campaign Act 2) ---------------------------------------------------------------
 
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Ritual", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Ritual");
 
     static (int Count, int ForcedAltars, string Roll) Roll(AreaPopulated area, IReadOnlyDictionary<uint, int> stats, bool isMap)
     {
@@ -1478,7 +1472,7 @@ public sealed class RitualEncounter
         {
             List<uint>? stranded = null;
             foreach (uint id in run.Alive.Keys)
-                if ((player.Area.Monsters.TryGetValue(id, out var m) || player.Area.DormantMonsters.TryGetValue(id, out m))
+                if ((player.Area.Monsters.TryGetValue(id, out var m) || player.Area.DormantRoster.TryGetValue(id, out m))
                     && run.Arena.Stranded(id, m.Walk.Position(areaNow)))
                     (stranded ??= []).Add(id);
             if (stranded is not null) await Retire(player, run, stranded);
@@ -1646,7 +1640,7 @@ public sealed class RitualEncounter
             run.AliveEntities.Remove(id, out var tracked);
             using (ProjectileMutation(player, advance: false))
             {
-                if (!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                if (!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantRoster.TryGetValue(id, out m)) continue;
                 if (tracked is not null && !ReferenceEquals(m, tracked)) continue;
                 m.NoRewards = true;
                 m.Dead = true;
@@ -1656,7 +1650,7 @@ public sealed class RitualEncounter
                 ClearMonsterAuraCarrier(player.Area, m);
                 if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
                 removed |= player.Area.Monsters.Remove(id);
-                removed |= player.Area.DormantMonsters.Remove(id);
+                removed |= player.Area.DormantRoster.Remove(id);
                 player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             }
             await SendWorldRemoval(player, id, $"Ritual survivor 0x{id:x} retired");
@@ -2047,7 +2041,7 @@ public sealed class RitualEncounter
     }
 
     static bool Alive(Player player, uint id) =>
-        player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id);
+        player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantRoster.ContainsKey(id);
 
     // ---- Helpers -------------------------------------------------------------------------------------------------------
 

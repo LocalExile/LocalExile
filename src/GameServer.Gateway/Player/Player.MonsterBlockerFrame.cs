@@ -125,8 +125,8 @@ public sealed partial class Player
                             Monsters.Add((id, body, blocksPlayer));
                         }
                 }
-                if (owner.Area.DormantMonsters.Count > 0)
-                    foreach (var (id, m) in owner.Area.DormantMonsters)
+                if (owner.Area.DormantRoster.Count > 0)
+                    foreach (var (id, m) in owner.Area.DormantRoster)
                         if (owner.MonsterBody(id, m, now) is { } body)
                         {
                             bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);

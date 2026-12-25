@@ -69,7 +69,10 @@ public static partial class Game
         readonly Dictionary<uint, StormOrb> stormOrbs = [];
         // Oldest first: a caster over its limit loses the first of its own.
         readonly List<HostileStormOrb> hostileStormOrbs = [];
-        readonly HashSet<uint> stormOrbBeams = [];
+        GameArea? stormOrbArea;
+        // Gameplay can finish before the output queue admits the removal. Keep ownership
+        // until then so disconnect and transfer can still retire the original area's copies.
+        readonly HashSet<uint> stormOrbObjects = [];
 
         sealed class HostileStormOrb(uint caster, uint id, uint areaId, (int X, int Y) at, double radius, MonsterAttack hit,
             int chargeCount, double chargedDamageScale, bool diesWithCaster)
@@ -346,13 +349,14 @@ public static partial class Game
 
         void ShowStormOrbObjects(uint id, uint area, (int X, int Y) at, double radius)
         {
+            stormOrbArea = Player.Area;
             Show(id, StormOrbArt, 1);
             Show(area, StormOrbArea, Art.ArtRadius(StormOrbArea) is int nativeRadius and > 0
                 ? (float)(radius * (250d / 23) / nativeRadius) : 1);
 
             void Show(uint objectId, string art, float scale)
             {
-                Player.TrackProjectileObject(objectId);
+                TrackStormOrbObject(objectId);
                 Create(objectId, () => InstanceEntities.CreateObject(objectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                     new EffectObject(at.X, at.Y, art) { Scale = scale }.Blob()), wake: true);
             }
@@ -472,14 +476,9 @@ public static partial class Game
             uint id = Player.TakeObjectId();
             var beam = new BeamEffectObject(from.X, from.Y, source, to.X * BeamEffectObject.WorldPerCell,
                 to.Y * BeamEffectObject.WorldPerCell, target, StormOrbBeamRow);
-            stormOrbBeams.Add(id);
-            Player.TrackProjectileObject(id);
+            TrackStormOrbObject(id);
             Create(id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()), wake: true);
-            Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.3), () =>
-            {
-                stormOrbBeams.Remove(id);
-                RemoveStormOrbObject(id);
-            });
+            Runtime.Schedule(Runtime.Now + ProjectileRuntime.Time(.3), () => RemoveStormOrbObject(id));
         }
 
         public void RemoveStormOrbForCaster(uint caster)
@@ -495,28 +494,38 @@ public static partial class Game
             RemoveStormOrbObject(orb.Id);
         }
 
-        void RemoveStormOrbObject(uint id) => WorldRecords(id, () =>
+        void TrackStormOrbObject(uint id)
         {
+            lock (stormOrbObjects) stormOrbObjects.Add(id);
+            Player.TrackProjectileObject(id);
+        }
+
+        void RemoveStormOrbObject(uint id) => Enqueue(async () =>
+        {
+            if (stormOrbArea is not { } area) return;
+            await SendWorldRecordsNow(id, () => [InstanceProtocol.RemoveObject(id)], null,
+                create: false, remove: true, wake: false);
+            // A cancelled admission leaves the create in the area's replay.
+            if (area.Objects.Has(id)) return;
+            lock (stormOrbObjects)
+                if (!stormOrbObjects.Remove(id)) return;
             Player.UntrackProjectileObject(id);
-            return [InstanceProtocol.RemoveObject(id)];
-        }, remove: true);
+        });
 
         void ClearStormOrbs()
         {
-            foreach (var orb in hostileStormOrbs)
-            {
-                RetireSkillEffectObject(orb.AreaId);
-                RetireSkillEffectObject(orb.Id);
-            }
             hostileStormOrbs.Clear();
-            foreach (var orb in stormOrbs.Values)
-            {
-                RetireSkillEffectObject(orb.Id);
-                RetireSkillEffectObject(orb.AreaId);
-            }
-            foreach (uint beam in stormOrbBeams) RetireSkillEffectObject(beam);
             stormOrbs.Clear();
-            stormOrbBeams.Clear();
+            uint[] objects;
+            lock (stormOrbObjects)
+            {
+                objects = [.. stormOrbObjects];
+                stormOrbObjects.Clear();
+            }
+            foreach (uint id in objects) RetireSkillEffectObject(id);
+            if ((Player.LeavingArea || Player.Closed) && stormOrbArea is { } area)
+                RetirePlacedObjects(Player, area, objects.Where(area.Objects.Has).ToArray());
+            stormOrbArea = null;
         }
     }
 }

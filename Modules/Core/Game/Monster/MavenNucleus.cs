@@ -64,6 +64,7 @@ public static partial class Game
                     || BossKits.IsDamageTakenTrigger(skills, effect) || skills.IsAura(effect)
                     || MonsterCandidateCues.IsPayloadOnly(variety, effect)
                     || MonsterCandidateCues.IsDisgustVomit(variety, effect)
+                    || MonsterCandidateCues.IsArcherRain(variety, effect)
                     // A mercenary's way out is no attack: a variety with nothing else has no combat effect here (-1), so the
                     // duel opponent's kit has to supply the swing (MercenaryEncounter.KitOf); nothing here falls back to a plain hit.
                     || BossKits.IsLeavePortal(skills, effect)) continue;

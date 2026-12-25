@@ -3,6 +3,8 @@ namespace GameServer.Modules.Betrayal;
 internal sealed class BetrayalQuests : Quests.Act
 {
     const string Jun = "Metadata/NPC/League/Betrayal/BetrayalNinjaCop";
+    const int LqfFirstBetrayalEncounterComplete = 592;
+    const int LqfCompletedBetrayalSiege = 588;
 
     public override int Number => 9;
     public override IReadOnlyList<Quests.Quest> Table { get; } =
@@ -25,6 +27,11 @@ internal sealed class BetrayalQuests : Quests.Act
     internal static IReadOnlyList<NpcCatalog.Placement> ExtraTownNpcs(Player player)
     {
         var town = player.Layout.Hash switch { 0x23f3 => Highgate, 0xf580 => Oriath, 0xb4e7 => KaruiShores, _ => null };
-        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        if (town is null) return [];
+        if (player.Layout.Hash != 0xb4e7
+            && !player.Character.HasLeagueQuestFlag(LqfFirstBetrayalEncounterComplete)
+            && !player.Character.HasLeagueQuestFlag(LqfCompletedBetrayalSiege))
+            return [];
+        return town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
     }
 }

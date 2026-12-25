@@ -331,7 +331,7 @@ public static partial class Game
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return false;
         var target = player.Connection.WorldOutput.PublishedObject(id);
-        return await SendWorldBatch(player, [target], _ => records() is { } batch
+        return await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ => records() is { } batch
             ? new(batch.Where(p => p.Length > 0).Select(p => PresentedRecord(target, p, log)).ToArray()) : null,
             still);
     }

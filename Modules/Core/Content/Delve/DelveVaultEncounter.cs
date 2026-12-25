@@ -207,8 +207,8 @@ public sealed partial class DelveModule
 
         if (ids.Count == 0) return false;
         while (valid() && player.PlayerLife > 0
-            && (ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantMonsters.ContainsKey(id))
-                || trip.DestinationMonsters.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantMonsters.ContainsKey(id))))
+            && (ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantRoster.ContainsKey(id))
+                || trip.DestinationMonsters.Any(id => player.Area.Monsters.TryGetValue(id, out var m) ? (!m.Dead && m.Life > 0) : player.Area.DormantRoster.ContainsKey(id))))
             await AreaDelay(player, 0.2);
         if (!valid() || player.PlayerLife == 0) return false;
         if (!_attempts.TryGetValue(attempt.Plan.Id, out var active) || !ReferenceEquals(active, attempt)) return false;
@@ -251,10 +251,11 @@ public sealed partial class DelveModule
                         new StateMachineData([1, 0], 0, ["encounter_complete", "encounter_active"])),
                     "0x02bc DelveNode encounter_complete=1");
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
+            int legacyDepth = int.TryParse(WorldOf(modPlayer).AccountData.Get(DepthKey), out _)
+                ? 0 : ReadBestLegacyDepth(earningCharacter, player.Character.League);
             Saves.Atomically(() =>
             {
-                WorldOf(modPlayer).CharacterData.Change(DepthKey,
-                    text => Math.Max(int.TryParse(text, out int deepest) ? deepest : 0, trip.Depth).ToString());
+                RecordDeepestDepthWithLegacy(WorldOf(modPlayer), trip.Depth, legacyDepth);
                 DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
                     && (m.PendingIntroProgressionCharacter is null
                         || string.Equals(m.PendingIntroProgressionCharacter, earningCharacter, StringComparison.OrdinalIgnoreCase))

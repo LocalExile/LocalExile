@@ -38,16 +38,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Gold: per account and league, level/rarity-scaled monster drops picked up automatically in one saved transaction.
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
-- Loot: stock retail currency weights (34 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
+- Loot: stock retail currency weights (33 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
   gems, flasks, equipment, uniques, campaign and map divination cards by area tag, scarabs, stacked drops, and
   class/ilvl-bounded socket counts and one-socket implicits; owner-directed legacy drop policies (legacy boss/shipping
   assignments, Delve/Mirage substitutes, Rotting Legion on Blighted chests, half-weight quality currency) live in the
   opt-in LocalExile-Mods `legacydrops` mod, not world.db.
+  Ordinary Cartographer's Chisels are retired from drops and rewards. Existing stacks still work on maps.
   The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
   Nook's Crown pool row; Delirium mirror/Simulacrum rewards roll weighted from drop tables/pools (retired orbs off);
-  Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
+  Deepwater Captainsbane and Filthscrabble roll their uniques. No drop, reward or card pool gives items 3.29 retired
+  (Breach and Harbinger currency, old Talismans, Quivers and Wands, Necropolis embers; checked live for Xoph and the
+  King in the Mists only).
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, and Shift + right-click or Ctrl + Shift + right-click drops one on the ground outside no-drop areas and

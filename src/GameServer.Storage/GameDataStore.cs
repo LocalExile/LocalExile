@@ -681,6 +681,20 @@ public sealed class GameDataStore : IDisposable
         }
     }
 
+    /// <summary>The items whose client row stayed after the game stopped giving them (<c>retired_items</c>).</summary>
+    public IReadOnlyList<string> LoadRetiredItems()
+    {
+        lock (_gate)
+        {
+            if (!TableExists("retired_items")) return [];
+            using var command = Command("SELECT item_id FROM retired_items ORDER BY item_id");
+            using var reader = command.ExecuteReader();
+            var ids = new List<string>();
+            while (reader.Read()) ids.Add(reader.GetString(0));
+            return ids;
+        }
+    }
+
     private bool TableExists(string tableName)
     {
         using var command = Command("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name LIMIT 1", ("$name", tableName));

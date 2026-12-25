@@ -41,7 +41,8 @@ sealed record AbilityDefinition(
             skill.CooldownGroup,
             PhaseMask: 0,
             Target: AbilityTarget.Enemy,
-            RequiresLineOfSight: attack.Ranged && attack.Summon is null && attack.Projectile?.Lobbed != true,
+            RequiresLineOfSight: attack is { Ranged: true, NoSightRequired: false, Summon: null }
+                && attack.Projectile?.Lobbed != true,
             IsTrigger: skill.TriggerThreshold > 0,
             TriggerThreshold: skill.TriggerThreshold,
             Weight: 1.0,
@@ -59,7 +60,8 @@ sealed record AbilityDefinition(
         CooldownGroup: 0,
         PhaseMask: 0,
         Target: AbilityTarget.Enemy,
-        RequiresLineOfSight: attack.Ranged && attack.Summon is null && attack.Projectile?.Lobbed != true,
+        RequiresLineOfSight: attack is { Ranged: true, NoSightRequired: false, Summon: null }
+            && attack.Projectile?.Lobbed != true,
         IsTrigger: false,
         TriggerThreshold: 0,
         Weight: 1.0,

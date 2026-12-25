@@ -137,6 +137,7 @@ public static partial class Game
         {
             foreach (var item in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
             {
+                if (Passives.IsAtlasJewelSlot(item.X)) continue;
                 if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout) continue;
                 foreach (ushort id in player.Character.ClusterPassives)
                 {

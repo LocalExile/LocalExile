@@ -165,7 +165,7 @@ internal static class DeathAndTaxes
     }
 
     static SpawnedMonster? FindMonster(GameArea area, uint id) =>
-        id == 0 ? null : area.Monsters.GetValueOrDefault(id) ?? area.DormantMonsters.GetValueOrDefault(id);
+        id == 0 ? null : area.Monsters.GetValueOrDefault(id) ?? area.DormantRoster.GetValueOrDefault(id);
 
     public static async Task Tick(Player player)
     {

@@ -185,7 +185,7 @@ public sealed class HeistCacheEncounter
     }
 
     static bool HasLivingGuards(Player player, int pack) => pack != 0
-        && (player.Area.Monsters.Values.Concat(player.Area.DormantMonsters.Values)
+        && (player.Area.Monsters.Values.Concat(player.Area.DormantRoster.Values)
                 .Any(monster => monster.PackId == pack && MonsterLiving(monster))
             || HeldBackLocked(player).Any(monster => monster.PackId == pack));
 

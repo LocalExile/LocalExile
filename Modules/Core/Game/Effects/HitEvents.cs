@@ -26,6 +26,8 @@ public sealed record HitLanded(bool Critical, bool Spell, bool Killed, IReadOnly
     public bool EnemyWasFullLife { get; init; }
     /// <summary>Whether the target monster was NOT already chilled when this hit was evaluated (before hit chill applied).</summary>
     public bool WasNotChilledBefore { get; init; }
+    /// <summary>Whether the hit dealt secondary damage (neither an attack nor a spell).</summary>
+    public bool Secondary { get; init; }
 }
 
 public static partial class Game
@@ -68,7 +70,7 @@ public static partial class Game
     /// <summary>Whether a hit was a melee one: its skill's own type, or the weapon's for the default attack.</summary>
     public static bool MeleeHit(Player player, HitLanded hit)
     {
-        if (hit.Spell) return false;
+        if (hit.Spell || hit.Secondary) return false;
         if (hit.Skill != 0 && SupportedSkill(player, hit.Skill) is { Effect: >= 0 } gem) return SkillsFor(player).IsMelee(gem.Effect);
         return ActiveMainHand(player) is not { Type.Class: "Bow" or "Wand" };
     }
@@ -82,13 +84,13 @@ public static partial class Game
         GameServer.Core.World.DamagePacket? damage = null, IReadOnlyDictionary<uint, int>? playerStats = null, uint monsterId = 0,
         bool? enemyWasFullLife = null, bool? wasNotChilledBefore = null) =>
         HitLandedLocked(player, m, critical, spell, skill, who, sourceSkill, at, damage, playerStats, monsterId,
-            enemyWasFullLife, wasNotChilledBefore, killing: m.Dead || m.Life == 0);
+            enemyWasFullLife, wasNotChilledBefore, killing: m.Dead || m.Life == 0, secondary: false);
 
     // killing: false for the other hits of a kill that several made together, so one of them counts as the killing one.
-    static void HitLandedLocked(Player player, SpawnedMonster m, bool critical, bool spell,
+    internal static void HitLandedLocked(Player player, SpawnedMonster m, bool critical, bool spell,
         IReadOnlyDictionary<uint, int>? skill, string who, ushort sourceSkill, double? at,
         GameServer.Core.World.DamagePacket? damage, IReadOnlyDictionary<uint, int>? playerStats, uint monsterId,
-        bool? enemyWasFullLife, bool? wasNotChilledBefore, bool killing)
+        bool? enemyWasFullLife, bool? wasNotChilledBefore, bool killing, bool secondary = false)
     {
         bool rules = EffectRules.Enabled && EffectRules.Listens(player, EffectRules.What.Hit);
         if (!rules && !GameEvents.Combat.Any) return;
@@ -99,7 +101,7 @@ public static partial class Game
         {
             Monster = m, Who = who, Depth = TriggerDepth, Skill = sourceSkill, At = at, Damage = damage,
             PlayerStats = playerStats, MonsterId = monsterId, EnemyWasFullLife = wasFullLife,
-            WasNotChilledBefore = notChilledBefore,
+            WasNotChilledBefore = notChilledBefore, Secondary = secondary,
         };
         if (rules) EffectRules.Run(player, hit);
         GameEvents.RaiseCombat(player, hit);

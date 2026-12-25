@@ -142,7 +142,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Their original cells/items remain reserved in the durable save;
   take-back/cancel restores the view, disconnect/crash preserves items, and acceptance exchanges items/payment in one
   save.
-  Recipe quotes cover rare sets, gem transforms, Books of Reform (20 Regrets + amulet), salvage, upgrades and gear.
+  Recipe quotes cover rare sets, gem transforms, Combat Focus, Books of Reform (20 Regrets + amulet), salvage, upgrades
+  and gear.
   Maps: three of one tier (any rarity) give a normal one a tier up; five corrupted of one base give an uncorrupted one.
   Acceptance pays the cached outputs atomically, refuses a full inventory and preserves ingredients on save failure.
   Exact affix prices and special league/unique recipes remain partial; real-client recipe verification is pending.
@@ -159,6 +160,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [17](../docs/protocol/17-npcs.md).
 - Nessa's development catalogue (awakened/exceptional gems, generic/originator/unique maps) is the mod
   `nessadevelopmenttabs` in LocalExile-Mods: after her progression tabs or replacing them; no league lists it.
+  Both map tabs offer identified rare Nightmare Maps at item level 84 so Chaos Orbs can reroll them.
   Standard uses progression stock; full unique modifiers, unique-area routing and the updated development display remain partial.
   See [17](../docs/protocol/17-npcs.md#vendor-evidence-and-local-policy).
 - **Player bots** are the mod `playerbots` in LocalExile-Mods (its README has what they do and what is open). Core

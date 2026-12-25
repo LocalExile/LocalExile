@@ -15,10 +15,10 @@ using GameServer.Core.World;
 /// player of it reads the same. The table does not mark which rows are "special", so both draw from the whole pool.</item>
 /// <item>Synthesised monsters' rewards from those mods (by the monster's rarity: <c>map_synthesised_{rare_|magic_|}monster_*</c>):
 /// item quantity and rarity (hundredths of a percent, as poewiki's texts read them), experience, corrupted drops, and the
-/// additional currency, divination card, map, shard, splinter, fossil, essence, Vaal fragment, jewel, abyss jewel,
-/// talisman and Shaper/Elder item drops, increased unique and map chances, fractured drops (our 1% base), pack upgrades,
-/// duplicated rares, mods to the killer and the rare that stands up as an ally. The ambush chests and veiled drops roll
-/// and show but do not act: no client table names the chest, and the drops roll no veiled mods.</item>
+/// additional currency, divination card, map, shard, essence, Vaal fragment, jewel and Shaper/Elder item drops, increased
+/// unique and map chances, fractured drops (our 1% base), pack upgrades, duplicated rares, mods to the killer and the rare
+/// that stands up as an ally. The ambush chests and veiled drops roll and show but do not act: no client table names the
+/// chest, and the drops roll no veiled mods.</item>
 /// <item>"Unique Boss gives X% increased Experience" (<c>display_map_boss_gives_experience_+%</c>: Death and Taxes,
 /// Hallowed Ground) and "X% of Flask Charges recovered every 3 seconds" (<c>map_flask_charges_recovered_per_3_seconds_%</c>,
 /// Hallowed Ground).</item>
@@ -172,7 +172,7 @@ public static partial class Game
                     uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
                     if (id != 0)
                     {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
+                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantRoster.TryGetValue(id, out revived))
                             revived.NoRewards = true;
                         await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                     }
@@ -469,21 +469,16 @@ public static partial class Game
 
     // Synthesised monsters' extra drops (SynthesisedExtraDrops).
     static readonly SynthesisedStatKeys
-        K_additional_abyss_jewel_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalAbyssJewelDropChancePct),
-        K_additional_breach_splinter_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalBreachSplinterDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalBreachSplinterDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalBreachSplinterDropChancePct),
         K_additional_currency_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalCurrencyItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalCurrencyItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalCurrencyItemDropChancePct),
         K_additional_currency_shard_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalCurrencyShardDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalCurrencyShardDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalCurrencyShardDropChancePct),
         K_additional_divination_card_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalDivinationCardDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalDivinationCardDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalDivinationCardDropChancePct),
         K_additional_elder_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalElderItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalElderItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalElderItemDropChancePct),
         K_additional_essence_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalEssenceDropChancePct),
-        K_additional_fossil_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalFossilDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalFossilDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalFossilDropChancePct),
         K_additional_jewel_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalJewelDropChancePct),
         K_additional_map_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalMapDropChancePct),
         K_additional_quality_currency_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalQualityCurrencyItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalQualityCurrencyItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalQualityCurrencyItemDropChancePct),
         K_additional_shaper_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalShaperItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalShaperItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalShaperItemDropChancePct),
-        K_additional_talisman_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalTalismanDropChancePct),
         K_additional_vaal_fragment_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalVaalFragmentDropChancePct),
-        K_drop_additional_breach_splinter = new(0, 0, Stat.MapSynthesisedRareMonsterDropAdditionalBreachSplinter),
         K_drop_additional_currency = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalCurrency, Stat.MapSynthesisedRareMonsterDropAdditionalCurrency),
         K_drop_additional_currency_shard = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalCurrencyShard, Stat.MapSynthesisedRareMonsterDropAdditionalCurrencyShard),
         K_drop_additional_quality_currency = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalQualityCurrency, Stat.MapSynthesisedRareMonsterDropAdditionalQualityCurrency);
@@ -548,18 +543,14 @@ public static partial class Game
         "Metadata/Items/Currency/CurrencyArmourQuality",
         "Metadata/Items/Currency/CurrencyFlaskQuality",
         "Metadata/Items/Currency/CurrencyGemQuality",
-        "Metadata/Items/Currency/CurrencyMapQuality",
     ];
 
-    static readonly (SynthesisedStatKeys Chance, SynthesisedStatKeys? Count, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
+    // No Breach Splinters (3.27), Fossils (3.28), Talismans or Abyss Jewels (3.29): other content no longer gives them, and
+    // the client's synthesised map mods for them have no spawn weight.
+    static readonly (SynthesisedStatKeys Chance, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
     [
-        (K_additional_breach_splinter_drop_chance, K_drop_additional_breach_splinter,
-            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)),
-        (K_additional_fossil_drop_chance, null,
-            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)),
-        (K_additional_essence_drop_chance, null,
-            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal)),
-        (K_additional_vaal_fragment_drop_chance, null,
+        (K_additional_essence_drop_chance, EssenceBases.Droppable),
+        (K_additional_vaal_fragment_drop_chance,
             t => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)),
     ];
 
@@ -567,12 +558,6 @@ public static partial class Game
     [
         (K_additional_jewel_drop_chance,
             t => t.Id is "Metadata/Items/Jewels/JewelStr" or "Metadata/Items/Jewels/JewelDex" or "Metadata/Items/Jewels/JewelInt",
-            ItemInfluence.None),
-        (K_additional_abyss_jewel_drop_chance,
-            t => t.Class == "AbyssJewel" && !t.Id.Contains("Conglomerate", StringComparison.Ordinal),
-            ItemInfluence.None),
-        (K_additional_talisman_drop_chance,
-            t => t.Class == "Amulet" && t.Id.Contains("/Talisman", StringComparison.Ordinal),
             ItemInfluence.None),
         (K_additional_shaper_item_drop_chance, t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Shaper),
         (K_additional_elder_item_drop_chance, t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Elder),
@@ -605,9 +590,9 @@ public static partial class Game
         int shards = Extra(K_additional_currency_shard_drop_chance, K_drop_additional_currency_shard);
         for (int i = 0; i < shards; i++)
             if (CurrencyShard(player, m.Level, rng) is { } shard) yield return shard;
-        foreach (var (chanceKey, countKey, pick) in SynthesisedStackableDrops)
+        foreach (var (chanceKey, pick) in SynthesisedStackableDrops)
         {
-            int count = Extra(chanceKey, countKey);
+            int count = Extra(chanceKey);
             for (int i = 0; i < count; i++)
                 if (Stackable(player, pick, m.Level, rng) is { } stack) yield return stack;
         }
@@ -619,7 +604,7 @@ public static partial class Game
         }
     }
 
-    // One of the five standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
+    // One of the four standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
     static ItemDrops.Drop? QualityCurrency(Player player, int level, Random rng)
     {
         var catalog = ItemsFor(player);

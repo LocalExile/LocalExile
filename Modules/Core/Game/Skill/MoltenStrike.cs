@@ -710,25 +710,39 @@ public static partial class Game
         }
 
         var supportedStats = SupportedSkill(player, skillId).Stats;
-        foreach (var r in results)
+        List<Task>? critFlasks = null;
+        bool unwinding = false;
+        try
         {
-            if (r.Critical) _ = GainFlaskChargesOnCrit(player);
-            if (r.Critical) await MaybeCreateProfaneGround(player, r.Monster.Walk.Position(ProjectileWorldTime(player)));
-            await NotifyMonsterHit(player, r.Id, r.Monster, r.Hit, r.Damage,
-                $"{gem.Name}{(r.Critical ? " (critical)" : "")}{(r.Resistance is null ? "" : $", {r.Resistance}")}",
-                melee: true, sequence: sequence, deaths: deaths, stun: r.Stun);
-            await SendDotBuff(player, r.Ignited, r.IgniteLog);
-            await SendDotBuff(player, r.Bled, r.BleedLog);
-            ChargesOnHit(player, r.Monster, r.Critical, spell: false, gem.Effect, gem.Level, gem.Quality, primary: r.Id == results[0].Id,
-                skillStats: supportedStats);
+            foreach (var r in results)
+            {
+                if (r.Critical) StartCritFlaskCharges(player, ref critFlasks);
+                if (r.Critical) await MaybeCreateProfaneGround(player, r.Monster.Walk.Position(ProjectileWorldTime(player)));
+                await NotifyMonsterHit(player, r.Id, r.Monster, r.Hit, r.Damage,
+                    $"{gem.Name}{(r.Critical ? " (critical)" : "")}{(r.Resistance is null ? "" : $", {r.Resistance}")}",
+                    melee: true, sequence: sequence, deaths: deaths, stun: r.Stun);
+                await SendDotBuff(player, r.Ignited, r.IgniteLog);
+                await SendDotBuff(player, r.Bled, r.BleedLog);
+                ChargesOnHit(player, r.Monster, r.Critical, spell: false, gem.Effect, gem.Level, gem.Quality, primary: r.Id == results[0].Id,
+                    skillStats: supportedStats);
+            }
+            if (reflected.Count > 0 && playerStats is not null)
+                using (ProjectileMutation(player)) ReflectAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));
+            foreach (var (deadId, dead) in deaths)
+                await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: supportedStats, meleeKill: true);
+            string contactNote = contactClip is null ? "the attack1 fallback" : contactClip;
+            Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee hit {hitTargets}/{totalTargets} monster(s), "
+                + $"launched {emitted} molten projectile(s), contact {contactFraction:0.###} of the attack ({contactNote}) (t={AreaTime(player):0.000})");
         }
-        if (reflected.Count > 0 && playerStats is not null)
-            using (ProjectileMutation(player)) ReflectAilmentsLocked(player, reflected, ProjectileWorldTime(player), playerStats, AreaRng(player));
-        foreach (var (deadId, dead) in deaths)
-            await MonsterKilled(player, deadId, dead, byMinion: false, byHit: true, skillStats: supportedStats, meleeKill: true);
-        string contactNote = contactClip is null ? "the attack1 fallback" : contactClip;
-        Console.WriteLine($"[gateway] {player.Connection.Remote} skill 0x{skillId:x4} {gem.Name}: melee hit {hitTargets}/{totalTargets} monster(s), "
-            + $"launched {emitted} molten projectile(s), contact {contactFraction:0.###} of the attack ({contactNote}) (t={AreaTime(player):0.000})");
+        catch
+        {
+            unwinding = true;
+            throw;
+        }
+        finally
+        {
+            await AwaitCritFlasksAsync(critFlasks, unwinding);
+        }
     }
 
     /// <summary>Distributes and releases Molten Strike's balls across struck targets. Call in the area's frame.</summary>
@@ -777,10 +791,7 @@ public static partial class Game
             if (Merged(Stat.MaximumNumberOfProjectilesToFireIs1) == 0) totalCount += fifthExtra;
             if (fifthMorePct != 0) damageScale *= Math.Max(0, 1 + fifthMorePct / 100.0);
         }
-        if (damageScale != 1)
-            shot = shot with { Hit = shot.Hit.Scale(damageScale), AreaHit = shot.AreaHit?.Scale(damageScale),
-                Ignite = RepeatAilment(shot.Ignite, damageScale), Bleed = RepeatAilment(shot.Bleed, damageScale),
-                Poison = RepeatAilment(shot.Poison, damageScale) };
+        shot = shot.ScaleHitAndAilmentDamage(damageScale);
 
         var areaStats = SkillAreaStats(player, own, gem.Effect);
         int AreaGet(uint name) => name == SkillArea.BaseIncreased

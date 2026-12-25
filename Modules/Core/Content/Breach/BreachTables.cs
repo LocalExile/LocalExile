@@ -30,6 +30,9 @@ public static class BreachTables
     public const string ArmBlockageType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockage";
     public const string ArmBlockageCoreType = "Metadata/Terrain/Leagues/Breach/BreachTower/Objects/BreachTower_ArmBlockageCore";
     public const string ChayulaFarmerNpcType = "Metadata/NPC/League/Chayula/ChayulaFarmerWild";
+    public const string ChayulaFarmerFirstEncounterType = "Metadata/NPC/League/Chayula/ChayulaFarmerWildFirstEncounter";
+    public const string MonasteryPortalType = "Metadata/MiscellaneousObjects/Brequel/MonasteryPortal";
+    public const string MudFlatsBlockerType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlocker";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
     public const string DialogueControllerType = "Metadata/Monsters/BreachBossFallenKnight/EshTulDialogueTimerController";
@@ -518,6 +521,96 @@ public static class BreachTables
             && initSpec.StateMachineIndex >= 0
             ? (initSpec.Components, initStates, (byte)initSpec.StateMachineIndex)
             : null;
+
+        LoadAilithVoices();
+    }
+
+    // ---- Ailith wild encounter NPCTextAudio (resolved dynamically by Id from 3.29 client.db) -------------------------
+
+    /// <summary>0-based <c>NPCs</c> row for <c>ChayulaFarmerWild</c> monster (index 771; 314 <c>NPCTextAudio</c> rows
+    /// reference 771, 0 reference NPC row 772; <c>ChayulaFarmerWildFirstEncounter</c> is index 773).</summary>
+    public static ushort AilithWildNpcRow { get; private set; }
+    public static ushort[] AilithFirstPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithBeingHitVoices { get; private set; } = [];
+    public static ushort[] AilithDyingFailVoices { get; private set; } = [];
+    public static ushort[] AilithNearSuccessVoices { get; private set; } = [];
+    public static ushort[] AilithExplodeSuccessVoices { get; private set; } = [];
+    public static ushort[][] AilithSkillVoices { get; private set; } = [];
+
+    static void LoadAilithVoices()
+    {
+        AilithWildNpcRow = 0;
+        foreach (var r in ClientTables.TableOrEmpty("NPCs"))
+        {
+            if (r.Index is < 0 or > ushort.MaxValue) continue;
+            if (r.TextOrNull("Id") == ChayulaFarmerWildMonsterId)
+            {
+                AilithWildNpcRow = (ushort)r.Index;
+                break;
+            }
+        }
+        var byPrefix = new List<(string Id, ushort Row)>();
+        foreach (var r in ClientTables.TableOrEmpty("NPCTextAudio"))
+            if (r.Index is >= 0 and <= ushort.MaxValue && r.TextOrNull("Id") is { Length: > 0 } aid
+                && aid.StartsWith("Ailith_", StringComparison.Ordinal))
+                byPrefix.Add((aid, (ushort)r.Index));
+
+        ushort[] Group(string prefix) =>
+            [.. byPrefix.Where(e => e.Id.StartsWith(prefix, StringComparison.Ordinal)).Select(e => e.Row)];
+
+        AilithFirstPortalInVoices = Group("Ailith_Wild_FortFirstTimePortalIn_");
+        AilithPortalInVoices = Group("Ailith_Wild_FortPortalIn_");
+        AilithBeingHitVoices = Group("Ailith_Wild_FortBeingHit_");
+        AilithDyingFailVoices = Group("Ailith_Wild_FortDyingFail_");
+        AilithNearSuccessVoices = Group("Ailith_Wild_FortNearSuccess_");
+        AilithExplodeSuccessVoices = Group("Ailith_Wild_FortExplodeSuccess_");
+        // Skill indices match BrequelEncounterSkills rows 0..7.
+        AilithSkillVoices =
+        [
+            Group("Ailith_AbilityMeteorRain_"),
+            Group("Ailith_AbilityPurpleFlameWall_"),
+            Group("Ailith_AbilityFreezeHinder_"),
+            Group("Ailith_AbilityDecoy_"),
+            Group("Ailith_AbilityHeal_"),
+            Group("Ailith_AbilityProxShield_"),
+            Group("Ailith_AbilityFlameAura_"),
+            Group("Ailith_AbilityGraspingMines_"),
+        ];
+    }
+
+    /// <summary>Emits a random Ailith <c>S→C 0x01c7</c> <c>NPCTextAudio</c> voice line to each ready member using a fresh
+    /// packet buffer per recipient (no closure allocation).</summary>
+    public static async Task EmitAilithVoiceAsync(IReadOnlyList<Player> members, IReadOnlyDictionary<uint, uint> npcIdsByPlayer,
+        ushort[] rows, string label, uint fallbackObjectId = 0)
+    {
+        if (AilithWildNpcRow == 0 || rows.Length == 0 || members.Count == 0) return;
+        ushort row = rows[Random.Shared.Next(rows.Length)];
+        foreach (var m in members)
+        {
+            if (m.Closed || m.LeavingArea || !m.Connection.PlayerSent) continue;
+            uint objId = npcIdsByPlayer.TryGetValue(m.Id, out uint id) && id != 0 ? id : fallbackObjectId;
+            try
+            {
+                await Send(m, InstanceNpcs.TextAudio(objId, AilithWildNpcRow, row),
+                    $"0x01c7 Ailith {label} (NPCs idx {AilithWildNpcRow}, NPCTextAudio idx {row})");
+            }
+            catch (Exception e) { Console.WriteLine($"[breach] Ailith voice to {m.Character} failed: {e.Message}"); }
+        }
+    }
+
+    /// <summary>Sends a localized <c>S→C 0x0018</c> <c>ClientStrings</c> notification resolved by <c>Id</c> from
+    /// 3.29 <c>client.db</c>.</summary>
+    public static Task SendClientStringNoticeAsync(Player player, string clientStringId,
+        IReadOnlyList<(byte Slot, int Value)>? numericArgs = null, IReadOnlyList<string>? stringArgs = null,
+        string? log = null)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return Task.CompletedTask;
+        ushort row1 = MissionTrackers.ClientStringRow1Based(clientStringId);
+        if (row1 == 0) return Task.CompletedTask;
+        return Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, row1,
+                numericArgs: numericArgs, stringArgs: stringArgs),
+            log ?? $"0x0018 ClientString {clientStringId} (row {row1})");
     }
 
     // ---- Shared world & drop helpers ---------------------------------------------------------------------------------
@@ -708,18 +801,7 @@ public static class BreachTables
 
     static readonly LootConstant WombgiftFortress = new("breach.wombgift.base_chance.fortress", 0.35),
         WombgiftLarge = new("breach.wombgift.base_chance.large", 0.40), WombgiftSmall = new("breach.wombgift.base_chance.small", 0.14),
-        WombgiftMax = new("breach.wombgift.max_chance", 0.95),
-        LegacyBreachstoneChance = new("breach.legacy_breachstone.chance", 0.25);
-
-    /// <summary>Rolls the shared legacy Breachstone chance and drops the result of the
-    /// <c>breach_hive_legacy_breachstones</c> reward pool (legacy Charged/Enriched/Pure Breachstones by area level) at
-    /// <paramref name="near"/>. Drops nothing when the roll fails or the pool has no eligible row.</summary>
-    public static async Task DropLegacyBreachstone(Player player, (int X, int Y) near, Random rng, string log)
-    {
-        if (rng.NextDouble() >= LegacyBreachstoneChance.Value) return;
-        if (DropsFor(player).RewardPoolDrop("breach_hive_legacy_breachstones", AreaLevel(player), rng) is not { } drop) return;
-        await DropGroundItem(player, near, drop.Item, log);
-    }
+        WombgiftMax = new("breach.wombgift.max_chance", 0.95);
 
     /// <summary>Commits Hiveblood and ground loot for a Breach Clasped Hand / Grasping Coffer (<c>BrequelChestBase</c>)
     /// synchronously into the instance so deferred wire presentation cannot lose rewards.

@@ -40,24 +40,11 @@ public static partial class BreachGenesisTree
     public const string UniqueItemFruitId = "Metadata/Items/Chayula/UniqueItemFruit";
     public const string MiscFruitId = "Metadata/Items/Chayula/MiscFruit";
 
-    // Foulborn & Graft currency BaseItemTypes Ids.
+    // Foulborn currency BaseItemTypes Ids.
     const string FoulbornAugId = "Metadata/Items/Currency/CurrencyMutatedAddModToMagic";
     const string FoulbornRegalId = "Metadata/Items/Currency/CurrencyMutatedUpgradeMagicToRare";
     const string FoulbornExaltId = "Metadata/Items/Currency/CurrencyMutatedAddModToRare";
     static readonly string[] FoulbornCurrencyIds = [FoulbornAugId, FoulbornRegalId, FoulbornExaltId];
-    static readonly string[] GraftCurrencyIds =
-    [
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueFire",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueCold",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueLightning",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniquePhysical",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueChaos",
-        "Metadata/Items/Currency/CurrencyBreachUpgradeUniqueGeneral",
-        "Metadata/Items/Currency/CurrencyGraftAddModToMagic",
-        "Metadata/Items/Currency/CurrencyGraftUpgradeMagicToRare",
-        "Metadata/Items/Currency/CurrencyGraftAddModToRare",
-        "Metadata/Items/Currency/CurrencyGraftCorrupt",
-    ];
     static readonly string[] BreachSpecialUniqueNames =
     [
         "Xoph's Heart", "Xoph's Blood", "Xoph's Inception", "Xoph's Nurture", "The Formless Flame", "The Formless Inferno",
@@ -75,7 +62,6 @@ public static partial class BreachGenesisTree
         "Metadata/Items/Currency/CurrencyRerollRareShard",
         "Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard",
         "Metadata/Items/Currency/CurrencyRemoveModShard",
-        "Metadata/Items/Currency/CurrencyRerollUniqueShard",
         "Metadata/Items/Currency/CurrencyAddModToRareShard",
         "Metadata/Items/Currency/CurrencyFractureRareShard",
         "Metadata/Items/Currency/CurrencyDuplicateShard",
@@ -836,21 +822,73 @@ public static partial class BreachGenesisTree
         return spent;
     }
 
+    static readonly (string One, string Many)[] ReceivedPointStrings =
+    [
+        ("ReceivedBrequelTreeEquipmentPassivePoint1", "ReceivedBrequelTreeEquipmentPassivePointsN"),
+        ("ReceivedBrequelTreeCurrencyPassivePoint1", "ReceivedBrequelTreeCurrencyPassivePointsN"),
+        ("ReceivedBrequelTreeUniqueItemPassivePoint1", "ReceivedBrequelTreeUniqueItemPassivePointsN"),
+        ("ReceivedBrequelTreeMiscPassivePoint1", "ReceivedBrequelTreeMiscPassivePointsN"),
+    ];
+
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, int[]> LastEarnedPoints = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, SemaphoreSlim> MilestoneGates = new();
+
+    internal static void Clear()
+    {
+        LastEarnedPoints.Clear();
+        MilestoneGates.Clear();
+    }
+
     /// <summary>Called when Ailith completes a Hiveblood or Body Part quest milestone.</summary>
     public static async Task GrantMilestonePointsAsync(IModuleContext module, Player player, string reason)
     {
-        await SyncStateAsync(player, reason);
-        module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        if (HardcoreProgressBlocked(player)) return;
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (HardcoreProgressBlocked(player) || player.Closed || player.LeavingArea) return;
+            bool hasPrevious = LastEarnedPoints.TryGetValue(player, out var previous);
+            var earned = EarnedPointsBySubTree(player);
+            await SendStateAsync(player, earned, reason);
+            if (hasPrevious && previous is not null)
+            {
+                for (int sub = 0; sub < Math.Min(SubTreeCount, ReceivedPointStrings.Length); sub++)
+                {
+                    int delta = earned[sub] - (sub < previous.Length ? previous[sub] : 0);
+                    if (delta <= 0) continue;
+                    var (one, many) = ReceivedPointStrings[sub];
+                    if (delta == 1)
+                        await BreachTables.SendClientStringNoticeAsync(player, one);
+                    else
+                        await BreachTables.SendClientStringNoticeAsync(player, many, numericArgs: [(0, delta)]);
+                }
+            }
+            module.Log($"{PlayerOf(player).Character}: Genesis Tree milestone ({reason})");
+        }
+        finally { gate.Release(); }
     }
 
     /// <summary>Syncs the Genesis Tree allocation and sub-tree points to the client via <c>S→C 0x02cf</c>.</summary>
-    public static Task SyncStateAsync(Player player, string reason = "sync")
+    public static async Task SyncStateAsync(Player player, string reason = "sync")
+    {
+        var gate = MilestoneGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea) return;
+            await SendStateAsync(player, EarnedPointsBySubTree(player), reason);
+        }
+        finally { gate.Release(); }
+    }
+
+    static async Task SendStateAsync(Player player, int[] earned, string reason)
     {
         var state = LoadState(player);
-        var earned = EarnedPointsBySubTree(player);
-        return PlayerOf(player).Send(
+        await PlayerOf(player).Send(
             BuildTreeStatePacket(state, earned),
             $"0x02cf Genesis Tree ({state.Allocated.Count} nodes, {reason})");
+        LastEarnedPoints.AddOrUpdate(player, earned);
     }
 
     // ---- Node allocation & refund validation ----
@@ -1439,8 +1477,6 @@ public static partial class BreachGenesisTree
                 .Where(type => type.Supported && type.DropLevel <= ilvl).ToArray()
             : [];
         int mutatedPct = StatVal(stats, Stat.BrequelCurrencyFruitMutatedCurrencyChancePlusPct);
-        bool canGraft = StatVal(stats, Stat.BrequelCurrencyFruitCanCreateGraftCurrency) > 0;
-        int graftPct = StatVal(stats, Stat.BrequelCurrencyFruitGraftCurrencyChancePlusPct);
         int fullStackPct = StatVal(stats, Stat.BrequelCurrencyFruitFullStackChancePct);
         int goldPct = StatVal(stats, Stat.BrequelCurrencyFruitGoldChancePct);
         bool toShards = StatVal(stats, Stat.BrequelCurrencyFruitBasicCurrencyConvertedToShards) > 0;
@@ -1474,19 +1510,6 @@ public static partial class BreachGenesisTree
                 ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? ft.MaxStack : (ushort)1;
                 rawDrops.Add(new(ItemCatalog.Create(ft) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, ft));
                 continue;
-            }
-
-            // Chance to roll Breach / Graft currency (Grasping Flesh).
-            if (canGraft && rng.NextDouble() < Math.Clamp(0.10 * (100 + graftPct) / 100.0, 0.01, 0.65))
-            {
-                var eligible = GraftCurrencyIds.Select(catalog.ById).OfType<ItemCatalog.BaseType>().Where(t => t.Supported).ToArray();
-                if (eligible.Length > 0)
-                {
-                    var gt = eligible[rng.Next(eligible.Length)];
-                    ushort stack = fullStackPct > 0 && rng.Next(100) < fullStackPct ? gt.MaxStack : (ushort)1;
-                    rawDrops.Add(new(ItemCatalog.Create(gt) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(ilvl, 1, 100) }, gt));
-                    continue;
-                }
             }
 
             // Standard currency drop with Fertile Genesis lucky rolls (keep rarest = lowest weight).

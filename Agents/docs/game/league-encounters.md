@@ -866,6 +866,8 @@ also meet the Medallion’s drop level of 80. Division uniques become eligible a
 The chances by rank are estimates in both modes. Rank three uses 15% for a Medallion, 50% for a
 Veiled Chaos Orb and 5% for a division unique. The first two ranks scale linearly.
 [3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
+Riker's rank three Transportation chest is the only source of
+[Cloak of Tawm'r Isley](https://www.poewiki.net/wiki/Cloak_of_Tawm%27r_Isley), as an extra unique. Its 5% is an estimate.
 MapDeviceRecipes row 65 opens the Mastermind's Lair with one Medallion.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
 entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must
