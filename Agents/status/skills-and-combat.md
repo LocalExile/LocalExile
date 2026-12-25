@@ -8,6 +8,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
   Targeted summons keep their aim.
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
+  Generalized to other fresh non-arrival summons with an emerge clip, excluding instant/clone/animated families.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
@@ -1321,6 +1322,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Leap Slam checks both walk and sight barriers.
   Code: `Messages.cs`, `GolemCombat.cs`, `MercenaryCompanion.cs`, `CooldownTriggers.cs`, `CraftedAspects.cs`,
   `LeapSlam.cs`.
+- Not checked live: Cyclone/Tumult/Vaal Cyclone check `MeleeArcSight`; Echoing Shrine repeats Dash, applies
+  `SkillRepeatCount` to eligible attacks, and multiplies `EchoingShrineAttackSpeedPlusPctFinal`; Flameblast starts at
+  stage 1 so early release detonates; self-cast Orb of Storms suppresses duplicate caster orb/ring while keeping party
+  viewer objects; totem MTX resolves `TotemArtVariation` from active and linked totem support gems; Skeletal Mages
+  map `SkeletonMinionProjectile*` to `PlayerSkill` projectiles.
+  Code: `AreaHitPipeline.cs`, `Combat.cs`, `Resync.cs`, `Lockstep.cs`, `GemSupports.Rules.cs`, `Flameblast.cs`,
+  `OrbOfStorms.cs`, `TimedAreaSpells.cs`, `Totems.Rules.cs`, `PlacedSkills.cs`, `Skills.cs`, `SkillCatalog.cs`.
 
 ## Not working yet
 

@@ -680,6 +680,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   reachable from the arrival; barrels, pots and urns break when a projectile lands or a swing reaches them.
   Code: `BrineKing.cs`, `CampaignBossHelpers.cs`, `MapStrongboxes.cs`, `EssenceEncased.cs`, `MonsterPacks.cs`,
   `CampaignChests.cs`.
+- Not checked live: boss/kit monsters keep evaluating `PlanMonsterKitChoice` and consuming cooldowns when targeting
+  a minion; `MinionTactics` enforces `CannotBeTauntedWhenTauntedMs`; untaunted Purity sentinels do not permanently
+  lock aggro on unique bosses.
+  Code: `MonsterPlanPhases.cs`, `GolemDamage.cs`, `MinionTactics.cs`.
 
 ## Not working yet
 
