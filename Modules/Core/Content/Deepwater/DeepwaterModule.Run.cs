@@ -230,8 +230,11 @@ public sealed partial class DeepwaterModule
         }
         else
         {
-            await AreaEnvironments.Clear(player, DeepwaterConstants.EnvKey, -1e-7f,
-                "0x00df clear stale Deepwater environment on entry");
+            bool hatchClosing;
+            lock (run.Gate) hatchClosing = run.ExtractionRiders.Count > 0;
+            if (!hatchClosing)
+                await DeepwaterExtraction.ClearDeepwaterEnvironment(player,
+                    "0x00df clear stale Deepwater environment on entry");
         }
         await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
         if (firstOwnerEntry) Greet(player, run);

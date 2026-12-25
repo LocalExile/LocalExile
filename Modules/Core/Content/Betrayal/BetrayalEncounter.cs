@@ -276,18 +276,18 @@ public sealed partial class BetrayalEncounter
 
     static byte? RulesetPayload(Live[] all)
     {
-        byte? idle = null;
+        byte? active = null, idle = null;
         foreach (var live in all)
         {
             if (live.Run.Plan.Job != Job.Intervention) continue;
             if (live.Run.Failed) return null;
             if (live.Run.RulesetPayload is { } payload)
             {
-                if (payload == 1) return 1;
-                idle = payload;
+                if (payload == 1) active = 1;
+                else idle = payload;
             }
         }
-        return idle;
+        return active ?? idle;
     }
     static Player? Owner(Player player) => Clients(player).FirstOrDefault(p => string.Equals(CharacterName(p),
         MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player),
