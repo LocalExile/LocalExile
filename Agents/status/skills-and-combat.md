@@ -1379,8 +1379,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Mirage Warriors use transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path,
   and Tawhoa's Chosen transfigured Earthshatter and Ground Slam, with the player's shape, projectiles or teleport.
   Reave of Refraction converts to a random element on each Mirage Warrior strike.
-  Both launch Molten Strike and Zenith balls from their struck target only.
-  An area-tagged Strike by Tawhoa's Chosen also hits its approached target beyond the sweep radius
+  Both launch Molten Strike and Zenith balls from their target, or the hit nearest the aim if not swept.
+  Both mirages' area-tagged Strikes also hit the approached target beyond the sweep radius
   but within the approach's start reach.
   Not applied: Molten Strike's fifth attack and extra Strike targets (both), Reave stages (Mirage Warriors).
   Not checked live. Docs: [11](../docs/protocol/11-skills.md), "Brands, Snipe and General's Cry".
