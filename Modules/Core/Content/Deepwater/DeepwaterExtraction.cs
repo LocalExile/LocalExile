@@ -1146,7 +1146,8 @@ internal static class DeepwaterExtraction
                             }
                             catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                         }
-                        else if (deckRiders.Select(r => r.Member).FirstOrDefault(m => ReferenceEquals(m.Instance, instance)) is { } staleTarget)
+                        else if (deckRiders.Select(r => r.Member).Concat(members).Concat(committedMembers).Append(player)
+                            .FirstOrDefault(m => ReferenceEquals(m.Instance, instance)) is { } staleTarget)
                         {
                             AreaEnvironments.EnsureState(staleTarget, DeepwaterConstants.EnvKey);
                         }
@@ -1188,6 +1189,24 @@ internal static class DeepwaterExtraction
                             await SendCount(member);
                         }
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                    }
+                }
+                else if (!module.Lifetime.Stopping.IsCancellationRequested)
+                {
+                    if (members.Concat(committedMembers).Append(player)
+                        .FirstOrDefault(m => !m.Closed && !m.LeavingArea && ReferenceEquals(m.Instance, instance)) is { } envTarget)
+                    {
+                        try
+                        {
+                            await AreaEnvironments.Clear(envTarget, DeepwaterConstants.EnvKey, -1e-7f,
+                                "0x00df clear Deepwater environment on extraction end");
+                        }
+                        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                    }
+                    else if (members.Concat(committedMembers).Append(player)
+                        .FirstOrDefault(m => ReferenceEquals(m.Instance, instance)) is { } staleTarget)
+                    {
+                        AreaEnvironments.EnsureState(staleTarget, DeepwaterConstants.EnvKey);
                     }
                 }
             }
@@ -1355,6 +1374,19 @@ internal static class DeepwaterExtraction
                 [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend, .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
             await SendEnd(member, success: false);
             await DeepwaterLoot.RemovePointer(member, run);
+        }
+        if (members.FirstOrDefault(m => !m.Closed && !m.LeavingArea && ReferenceEquals(m.Instance, player.Instance)) is { } failEnvTarget)
+        {
+            try
+            {
+                await AreaEnvironments.Clear(failEnvTarget, DeepwaterConstants.EnvKey, -1e-7f,
+                    "0x00df clear Deepwater environment on run failure");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+        }
+        else if (members.FirstOrDefault(m => ReferenceEquals(m.Instance, player.Instance)) is { } staleFailTarget)
+        {
+            AreaEnvironments.EnsureState(staleFailTarget, DeepwaterConstants.EnvKey);
         }
         if (run.OnEnd is { } ended) await ended(members, false);
         return members;

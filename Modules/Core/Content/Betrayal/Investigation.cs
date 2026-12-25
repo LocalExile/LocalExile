@@ -214,10 +214,13 @@ internal static class Investigation
     static string NewPendingToken() =>
         string.Create(CultureInfo.InvariantCulture, $"{JunPendingPrefix}{Guid.NewGuid():N}:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}");
 
-    public static async Task BringJun(Player player, BetrayalRun run)
+    public static Task BringJun(Player player, BetrayalRun run) => TryBringJun(player, run);
+
+    internal static async Task<bool> TryBringJun(Player player, BetrayalRun run)
     {
         string actor = run.Plan.MastermindStage == 2 ? CatarinaJun : Jun;
-        if (Monsters.Find(actor) is not { Supported: true } variety || player.Instance is not { } instance) return;
+        if (Monsters.Find(actor) is not { Supported: true } variety) return true;
+        if (player.Instance is not { } instance) return false;
         var state = instance.ContentState;
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
         var at = player.Layout.Near((cell.X + 8, cell.Y - 4));
@@ -233,7 +236,7 @@ internal static class Investigation
                 if (state.TryAdd(JunKey, claim)) { token = claim; break; }
                 continue;
             }
-            if (IsActivePending(current)) return;
+            if (IsActivePending(current)) return false;
             if (uint.TryParse(current, NumberStyles.Integer, CultureInfo.InvariantCulture, out uint existingId)
                 && player.Area.Monsters.TryGetValue(existingId, out var existing)
                 && !existing.Dead && existing.Variety?.Id == actor)
@@ -261,11 +264,12 @@ internal static class Investigation
             string reclaim = NewPendingToken();
             if (state.TryUpdate(JunKey, reclaim, current)) { token = reclaim; break; }
         }
-        if (token is null) return;
+        if (token is null) return false;
 
         if (relocateId != 0)
         {
             bool relocated = false;
+            bool committed = false;
             bool missingOrDead = false;
             try
             {
@@ -284,10 +288,10 @@ internal static class Investigation
                     || currentBody.Dead || currentBody.Variety?.Id != actor)
                 {
                     missingOrDead = true;
-                    return;
+                    return false;
                 }
                 var carrier = LiveAreaPlayer(player, instance);
-                if (carrier is null) return;
+                if (carrier is null || (instance.World.Area.Driven && !instance.World.Area.Owned)) return false;
                 using (ProjectileMutation(carrier))
                     currentBody.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(carrier));
                 if (instance.World.MonsterOrigins.TryGetValue(relocateId, out var origin))
@@ -308,9 +312,12 @@ internal static class Investigation
             {
                 if (relocated)
                 {
-                    if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token)
-                        && LiveAreaPlayer(player, instance) is { } liveClient)
-                        foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
+                    if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token))
+                    {
+                        committed = true;
+                        if (LiveAreaPlayer(player, instance) is { } liveClient)
+                            foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
+                    }
                 }
                 else if (missingOrDead || !instance.World.Area.Monsters.TryGetValue(relocateId, out var stillAlive)
                     || stillAlive.Dead || stillAlive.Variety?.Id != actor)
@@ -319,16 +326,19 @@ internal static class Investigation
                 }
                 else
                 {
-                    state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token);
+                    if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token)
+                        && LiveAreaPlayer(player, instance) is { } liveClient)
+                        foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
                 }
             }
-            return;
+            return committed;
         }
 
         // The runner may leave before spawn admission or during replacement/publication.
         // Release an empty reservation, retain a Jun already in the instance, and clean up orphans.
         uint id = 0;
         bool replacedOld = false;
+        bool spawned = false;
         try
         {
             if (replaceId != 0)
@@ -343,7 +353,7 @@ internal static class Investigation
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                 }
                 var replaceCarrier = LiveAreaPlayer(player, instance);
-                if (replaceCarrier is null) return;
+                if (replaceCarrier is null || (instance.World.Area.Driven && !instance.World.Area.Owned)) return false;
                 using (ProjectileMutation(replaceCarrier))
                 {
                     if (replaceCarrier.Area.Monsters.Remove(replaceId, out var oldBody))
@@ -360,7 +370,7 @@ internal static class Investigation
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             }
             var spawnCarrier = LiveAreaPlayer(player, instance);
-            if (spawnCarrier is null) return;
+            if (spawnCarrier is null || (instance.World.Area.Driven && !instance.World.Area.Owned)) return false;
             await SpawnMonster(spawnCarrier, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
                 friendly: true, alone: false, instanceOwned: true, scripted: actor == CatarinaJun,
                 shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
@@ -385,6 +395,7 @@ internal static class Investigation
             }
             else if (state.TryUpdate(JunKey, id.ToString(CultureInfo.InvariantCulture), token))
             {
+                spawned = true;
                 if (LiveAreaPlayer(player, instance) is { } liveClient)
                     foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
             }
@@ -402,10 +413,10 @@ internal static class Investigation
                         orphan.ActionGeneration++;
                     }
                 }
-                if (cleanupCarrier is not null)
-                    using (ProjectileMutation(cleanupCarrier)) RemoveOrphan(cleanupCarrier.Area);
-                else if (area.Driven && !area.Owned)
+                if (area.Driven && !area.Owned)
                     area.Defer(RemoveOrphan);
+                else if (cleanupCarrier is not null)
+                    using (ProjectileMutation(cleanupCarrier)) RemoveOrphan(cleanupCarrier.Area);
                 else
                     RemoveOrphan(area);
                 instance.World.MonsterOrigins.TryRemove(id, out _);
@@ -416,6 +427,7 @@ internal static class Investigation
                 }
             }
         }
+        return spawned;
     }
 
     public static async Task OnMapCompleted(Player player)

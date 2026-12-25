@@ -276,19 +276,18 @@ public sealed partial class BetrayalEncounter
 
     static byte? RulesetPayload(Live[] all)
     {
-        bool interventionFailed = false;
         byte? idle = null;
         foreach (var live in all)
         {
             if (live.Run.Plan.Job != Job.Intervention) continue;
-            if (live.Run.Failed) { interventionFailed = true; continue; }
+            if (live.Run.Failed) return null;
             if (live.Run.RulesetPayload is { } payload)
             {
                 if (payload == 1) return 1;
                 idle = payload;
             }
         }
-        return interventionFailed ? null : idle;
+        return idle;
     }
     static Player? Owner(Player player) => Clients(player).FirstOrDefault(p => string.Equals(CharacterName(p),
         MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player),
@@ -1223,7 +1222,7 @@ public sealed partial class BetrayalEncounter
         if (drops > 0) await BetrayalRewards.Drop(player, run, drops);
         if (AllOf(player).All(l => l.Pending == PendingGrant.Jun || Settled(l)))
         {
-            await Investigation.BringJun(player, run);
+            if (!await Investigation.TryBringJun(player, run)) return;
             await EnsureResearchExitPortal(player, run);
             live.Pending = PendingGrant.None;
             foreach (var member in Clients(player))
