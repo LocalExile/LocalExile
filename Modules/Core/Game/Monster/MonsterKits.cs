@@ -1043,6 +1043,7 @@ public static class MonsterKits
             && !HasDeathDaemon(variety.Id)) return;
         // A no-reward type let through for its death spell or daemon still leaves none of the altar's grounds.
         bool altarGrounds = !BossMods.NoRewards(variety);
+        Game.GrowSlainMonsterBerserking(player.Area, player.Frames, id, m);
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);

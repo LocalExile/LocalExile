@@ -2392,6 +2392,14 @@ public static partial class MonsterSkills
             NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
         }
+        // The walk factor and the monster's own movement speed can change before this (Berserking grows once a stun has
+        // ended the run), so both are read again rather than put back as they were at the start.
+        double endFactor = m.Ailments.WalkFactor;
+        if (endFactor > 0) m.Walk.SetSpeed(motion.Baseline * endFactor, AreaTime(player));
+        else m.WalkSpeedAtZeroFactor = motion.Baseline;
+        m.Walk.ChargesThrough = false;
+        if (!player.Closed && !m.Dead)
+            SetStats(player, id, [(Stat.MovementVelocityPlusPct, OwnPct())]);
 
         try
         {

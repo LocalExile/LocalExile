@@ -15,32 +15,47 @@ public static partial class Game
         for (int i = 0; i < living.Count; i++)
         {
             var (id, m) = living[i];
-            // A charge holds the walk speed it started with and puts it back at its end, so the growth waits for that.
+            // A charge publishes its own movement speed while it runs, so the growth waits for its end.
             if (m.Dead || m.Life == 0 || m.MaxLife == 0 || m.Walk.ChargesThrough || !m.Mods.HeldBack) continue;
-            var mods = m.Mods.Mods;
-            for (int j = 0; j < mods.Count; j++)
-            {
-                if (mods[j].Hash != mod.Hash) continue;
-                long lost = m.MaxLife - Math.Min(m.Life, m.MaxLife);
-                var values = mods[j].Values;
-                int count = Math.Min(mod.Stats.Count, values.Count), granted = 0;
-                var held = m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey);
-                bool same = true;
-                for (int k = 0; k < count; k++)
-                    if ((int)(values[k] * lost / m.MaxLife) is int value and not 0)
-                    {
-                        granted++;
-                        same &= held?.GetValueOrDefault(BerserkingStat(mod.Stats[k].Id)) == value;
-                    }
-                // Most ticks change nothing, so nothing is built for them.
-                if (same && granted == (held?.Count ?? 0)) break;
-                var stats = new Dictionary<uint, int>(granted);
-                for (int k = 0; k < count; k++)
-                    if ((int)(values[k] * lost / m.MaxLife) is int value and not 0)
-                        stats[BerserkingStat(mod.Stats[k].Id)] = value;
-                SetMonsterBerserkingLocked(area, frames, id, m, stats);
-                break;
-            }
+            GrowMonsterBerserkingLocked(area, frames, id, m, mod, m.MaxLife - Math.Min(m.Life, m.MaxLife));
+        }
+    }
+
+    // A slain monster has lost all its Life, however few hits that took: what it does on death takes the whole growth,
+    // though the step above skips the dead.
+    internal static void GrowSlainMonsterBerserking(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m)
+    {
+        if (m.MaxLife == 0 || !m.Mods.HeldBack || MonsterModRolls.Mods.ById(BerserkingModId) is not { } mod) return;
+        GrowMonsterBerserkingLocked(area, frames, id, m, mod, m.MaxLife);
+        // The death's skills are built at once, ahead of the next stats phase.
+        m.RebuildStats();
+    }
+
+    static void GrowMonsterBerserkingLocked(GameArea area, AreaFrames? frames, uint id, SpawnedMonster m,
+        ModCatalog.Mod mod, long lost)
+    {
+        var mods = m.Mods.Mods;
+        for (int j = 0; j < mods.Count; j++)
+        {
+            if (mods[j].Hash != mod.Hash) continue;
+            var values = mods[j].Values;
+            int count = Math.Min(mod.Stats.Count, values.Count), granted = 0;
+            var held = m.TemporaryStats.GetValueOrDefault(MonsterBerserkingStatsKey);
+            bool same = true;
+            for (int k = 0; k < count; k++)
+                if ((int)(values[k] * lost / m.MaxLife) is int value and not 0)
+                {
+                    granted++;
+                    same &= held?.GetValueOrDefault(BerserkingStat(mod.Stats[k].Id)) == value;
+                }
+            // Most ticks change nothing, so nothing is built for them.
+            if (same && granted == (held?.Count ?? 0)) break;
+            var stats = new Dictionary<uint, int>(granted);
+            for (int k = 0; k < count; k++)
+                if ((int)(values[k] * lost / m.MaxLife) is int value and not 0)
+                    stats[BerserkingStat(mod.Stats[k].Id)] = value;
+            SetMonsterBerserkingLocked(area, frames, id, m, stats);
+            break;
         }
     }
 
