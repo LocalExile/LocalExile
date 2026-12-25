@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Modules.Settlers.Town;
 
 namespace GameServer.Modules.Settlers.Operations;
 
@@ -419,6 +420,7 @@ public sealed class VillageShippingService(IOperationsHost host)
             return true;
         }
 
+        await KaruiShoresIntro.OnShipmentDispatchedAsync(player);
         await Send(player, InstanceVillage.ShipUpdate(cmd.ShipIndex, cmd.PortRow, InstanceVillage.NoneRow, cmd.ExportAmounts),
             $"0x02c9 village ShipUpdate(ship={cmd.ShipIndex}, port={cmd.PortRow}, val={shipmentValue}, risk={launch.RiskPct}%, eta={travelSec}s)");
         await host.SyncFullVillageStateAsync(player);
@@ -617,7 +619,32 @@ public sealed class VillageShippingService(IOperationsHost host)
         {
             host.SimulateToNow(account, league);
         }
-        else if (host.Settings.GoldBurnRateMultiplier > 0 && host.GetTreasuryGold(account, league) == 0)
+
+        // A returned ship with no reward rows is idle. Normally the last claim does this before presenting anything;
+        // reconcile here as well so a save from an interrupted or disconnected claim cannot stay busy forever.
+        var reconciled = host.MutateSnapshot<List<int>>(account, league, snap =>
+        {
+            var emptied = snap.Ships
+                .Where(s => s.State == ShipStateReturned && !snap.RewardItems.Any(r =>
+                    r.SourceKind == VillageRewardsService.SourceShipping && r.SourceIndex == s.ShipIndex))
+                .Select(s => s.ShipIndex).ToList();
+            if (emptied.Count == 0) return (null, []);
+            var ships = snap.Ships.Select(s => emptied.Contains(s.ShipIndex)
+                ? new VillageStore.ShipRow(s.ShipIndex, ShipStateIdle, 0, 0, 0, 0, 0,
+                    SerializeCargoBlob(new uint[OperationsData.ExportCount], 0, 0), "[]", 0, 0, false)
+                : s).ToList();
+            return (snap with { Ships = ships }, emptied);
+        }, persistNow: true);
+        if (reconciled.Count > 0 && OperationsSubsystem.IsVillageArea(player))
+        {
+            foreach (int shipIndex in reconciled)
+                await Send(player, IdleShipUpdate((byte)shipIndex),
+                    $"0x02c9 village ShipUpdate(ship={shipIndex}, idle-after-reconcile)");
+            await host.SyncFullVillageStateAsync(player);
+        }
+
+        if (!host.UsesAuthoritativeClock && host.Settings.GoldBurnRateMultiplier > 0
+            && host.GetTreasuryGold(account, league) == 0)
         {
             return false;
         }

@@ -34,7 +34,7 @@ public static partial class Game
     static readonly uint[] SupportedAreaRules = [Stat.MapNoExiles, Stat.MapNoExperienceGain, Stat.MapPlayerLoseNoExperienceOnDeath];
     static IReadOnlyDictionary<ushort, IReadOnlyDictionary<uint, int>> NativeAreaRules =
         new Dictionary<ushort, IReadOnlyDictionary<uint, int>>();
-    static HashSet<ushort> CampaignWithoutVaalDestination = [];
+    static HashSet<ushort> AreasWithoutVaalDestination = [];
 
     public static int NativeAreaRule(ushort area, uint stat) =>
         NativeAreaRules.TryGetValue(area, out var rules) ? rules.GetValueOrDefault(stat) : 0;
@@ -45,7 +45,7 @@ public static partial class Game
         var noDestination = new HashSet<ushort>();
         foreach (var area in ClientTables.TableOrEmpty("WorldAreas"))
         {
-            if (area.Int("Act") is >= 1 and <= 10 && !area.Ints("VaalArea").Any()
+            if (!area.Bool("IsVaalArea") && !area.Ints("VaalArea").Any()
                 && area.Text("Id") is { } id && LeagueChances.Current.ChanceOf(id, LeagueChances.VaalSideArea).Chance > 0)
                 noDestination.Add((ushort)area.Int("HASH16"));
             var rules = new Dictionary<uint, int>();
@@ -57,7 +57,7 @@ public static partial class Game
             if (rules.Count > 0) areaRules[(ushort)area.Int("HASH16")] = rules;
         }
         NativeAreaRules = areaRules;
-        CampaignWithoutVaalDestination = noDestination;
+        AreasWithoutVaalDestination = noDestination;
 
         var minTiers = new Dictionary<byte, int> { [1] = 1 };
         foreach (var row in ClientTables.TableOrEmpty("AtlasPrimordialBossInfluence"))
@@ -170,10 +170,14 @@ public static partial class Game
         if (NativeAreaRules.TryGetValue(request.Area, out var rules))
             foreach (var (key, value) in rules)
                 stats[key] = Math.Max(value, stats.GetValueOrDefault(key));
-        // A shared league chance can roll an entrance even when WorldAreas has no destination.
+        // A shared league chance can roll an entrance in campaign areas and maps even when WorldAreas has no
+        // VaalArea destination; MapWorldsColonnade and MapWorldsLaboratory rolled one this way.
         // Cancel that roll in the stats both generators receive so the client sees the same layout.
-        if (request.Map is null && !request.HardMode && CampaignWithoutVaalDestination.Contains(request.Area))
+        if (!request.HardMode && AreasWithoutVaalDestination.Contains(request.Area))
+        {
             stats[Stat.MapSideAreaChancePlusPct] = -100;
+            stats.Remove(Stat.MapForceSideArea);
+        }
         GameHooks.RunAreaStatsComposed(request, stats);
         return stats;
     }

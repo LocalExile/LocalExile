@@ -333,6 +333,24 @@ public static class MavenWitnessing
 
     // ---- Transient AreaQuestFlags ------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// A completed invitation keeps its return portal open until the portals are used or replaced, but those portals no
+    /// longer mean "enter the Crucible". Leaving them in the transient flag set would match QuestStates 1543 again and
+    /// make The Maven's tracker regress to that earlier objective after the player returns to the hideout.
+    /// </summary>
+    static bool CruciblePortalAlreadyWon(Player player, MapDevice.OpenMap open)
+    {
+        foreach (var instance in Instances.Snapshot())
+        {
+            if (instance.Map?.ActivationId != open.Run) continue;
+            if (CrucibleStates.TryGetValue(instance, out var state) && (state.Completed || state.RewardClaimed))
+                return true;
+        }
+        // The in-memory state is rebuilt on reload; the persisted completion flag is the durable evidence.
+        return open.ItemRow > 0 && MapBossFights.Current?.InvitationOf(open.ItemRow) is { CompleteLeagueFlag: > 0 } fight
+            && player.Character.LeagueQuestFlags.Contains(fight.CompleteLeagueFlag);
+    }
+
     /// <summary>Zero-allocation transient quest flags for <c>MavenHub</c> and <c>MavenBoss</c>.</summary>
     internal static IReadOnlyList<string> TransientAreaFlags(Player player)
     {
@@ -357,7 +375,8 @@ public static class MavenWitnessing
             if (started) return owner ? FlagsHubAtlasStartedOwner : FlagsHubAtlasStarted;
             return owner ? FlagsHubAtlasReadyOwner : FlagsHubAtlasReady;
         }
-        if (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0, Area.Id: MavenHubAreaId } open)
+        if (MapDevice.OpenOf(CharacterName(player)) is { PortalsLeft: > 0, Area.Id: MavenHubAreaId } open
+            && !CruciblePortalAlreadyWon(player, open))
         {
             bool isVoid = open.ItemRow > 0 && MapBossFights.Current.InvitationOf(open.ItemRow)?.IsVoid == true;
             return isVoid ? FlagsVoidPortalsOpen : FlagsAtlasPortalsOpen;

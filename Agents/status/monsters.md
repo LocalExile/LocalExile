@@ -350,6 +350,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   stages, and Conflagration arrows detonate nearby with spread scaling and rolled extra projectiles (not checked live).
   Effective hire level scales traps, accuracy and evasion; Noble Blood scales by level (temporary followers excluded);
   withdrawal guards a roster slot, wild-exile provenance filters Infamy companions, and escorts join or clear on kill.
+  Duel wins require the main mercenary's pinned entity id and death evidence; a missing body alone is not a win.
+  Victory grants move by stable id into each recipient's durable character inbox before presentation, so an absent
+  payer collects after logging in again and after the winning map expires. Gold credit and inbox removal share one
+  transaction; item delivery uses the recipient's current instance only. Permanent hires commit before callbacks.
   Mercenaries keep their build's armour art and speak during encounters, combat and roster changes.
   Party members can walk through hired followers while enemies still collide with them (not checked live).
   A temporary recruit replaces the permanent follower until dismissal or expiry. Followers can be at most
@@ -504,6 +508,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Generic boss kit fallback rejects unusable, blocked and out-of-range entries; boss-like actors chase into range and
   hold an arena leash while recently hit. Held-back population keeps campaign bosses; Malachai's active phases keep
   basic AI with spawn watchdogs (offline checks).
+  Map Malachai's P1→P2 transition no longer sends campaign-style Transitionable states to `MapMalachai2`, whose type
+  has only one state; those out-of-range updates crashed the client at `0x1df80f6` (2026-12-22 dump). Transition
+  targets above a variety's state count are skipped while the encounter's logical transition still advances.
 - The campaign Trinity has native attacks and two scorpion phases; organ portals use their native domain labels,
   room entrance pads and return pairs; Doedre's soul starts visible on creation and instance restore.
   Exact official AI weights remain unverified.

@@ -393,6 +393,17 @@ internal static class CampaignBossHelpers
         if (m.Variety is null) return false;
         int idx = m.Variety.ComponentsOrBase.ToList().IndexOf("Transitionable");
         if (idx < 0) return false;
+        // Transitionable states are one-based and bounded by the type's num_states. A target past that range
+        // dispatches a nonexistent client transition event (the map Malachai P2 has one state, while the campaign
+        // P2's script has eight); the map variant is already in its only, fully active pose. The logical transition
+        // still completes for the encounter's state tracking, without sending an invalid wire state.
+        int maxState = Math.Max(1, (int)m.Variety.TransitionStates);
+        if (state > maxState)
+        {
+            if (log is not null)
+                Console.WriteLine($"[gateway] {log}: skipped, {m.Variety.Id} has {maxState} Transitionable state(s)");
+            return true;
+        }
         var bytes = InstanceEntities.TransitionableUpdate(id, (byte)idx, state);
         if (!await SendWorldRecord(runner, id, () => bytes, log))
             return false;

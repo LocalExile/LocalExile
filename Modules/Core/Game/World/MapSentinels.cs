@@ -99,7 +99,13 @@ public static partial class Game
         Task Hud(Player player, byte[] payload) => Send(player, InstanceRulesets.Data(row, payload), $"Sentinel HUD {payload[0]}");
         Task Bind(Player player, uint id) => Hud(player, new BlobWriter().U8(1).U32(id).ToArray());
 
-        static StateMachineData CacheStates(bool collected) => new([collected ? 1 : 0], 0, ["interacted"]);
+        static StateMachineData CacheStates(bool collected)
+        {
+            var initial = new StateMachineData([0], 0, ["interacted"]);
+            // An update that omits the override flag lets the client keep its own default shared state. The cache's
+            // "interacted" state is driven by the server's interaction result, so the repaired update must set it.
+            return collected ? initial.Set("interacted", 1) : initial;
+        }
         static RewardDisplayData Display(bool collected) => new(null, OpenAttempts: collected ? 1 : 0);
 
         async Task Generate(Player player)

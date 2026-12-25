@@ -21,6 +21,7 @@ public sealed partial class MercenaryModule : IModule
 {
     const string StateKey = "Mercenary.Encounter";
     const string RosterSaveKey = "mercenary.roster";
+    const string PendingGrantsKey = "mercenary.pendingGrants";
 
     /// <summary>The draws of the encounter, apart from the packs' (the same instance gets the same mercenary).</summary>
     const int RollTag = 0x4d657263, PlanTag = 0x4d657232;
@@ -30,6 +31,36 @@ public sealed partial class MercenaryModule : IModule
 
     /// <summary>The duel outcome chosen in the encounter window before the countdown starts.</summary>
     public enum DuelOfferKind { None, TakeGearItem, TakeRucksack, Rematch, Hire, Custom }
+
+    /// <summary>One durable victory grant, paid into the recipient's state at most once before any presentation send.</summary>
+    public sealed class DuelPayout
+    {
+        /// <summary>Stable id of this grant; enqueueing and settling are idempotent by this id.</summary>
+        public string Id { get; set; } = "";
+        public string Recipient { get; set; } = "";
+        public bool IsGold { get; set; }
+        public uint Gold { get; set; }
+        public Item? Item { get; set; }
+        public string Log { get; set; } = "";
+        /// <summary>Retained for old instance-ledger saves; the persistent mailbox removes a grant once delivered.</summary>
+        public bool Settled { get; set; }
+        public int RewardX { get; set; }
+        public int RewardY { get; set; }
+        public int RewardOrdinal { get; set; }
+        public int RewardSeed { get; set; }
+        public byte RewardLevel { get; set; }
+        public string? RewardAreaId { get; set; }
+        public ulong RewardInstanceNumber { get; set; }
+        /// <summary>Consecutive failed delivery attempts; used only for bounded, exponentially spaced retries.</summary>
+        public int Attempts { get; set; }
+        public long NextAttemptUtcTicks { get; set; }
+    }
+
+    /// <summary>A character's durable inbox. It is independent of the encounter's map instance and survives its expiry.</summary>
+    public sealed class PendingGrants
+    {
+        public List<DuelPayout> Grants { get; set; } = [];
+    }
 
     public sealed class Run
     {
@@ -68,6 +99,17 @@ public sealed partial class MercenaryModule : IModule
         public string? DuelInitiator { get; set; }
         public uint WagerPaidByInitiator { get; set; }
         public List<string> OptedInPlayers { get; set; } = [];
+        /// <summary>Victory grants snapshotted at settlement, before any awaits. Settled entries are never paid again.</summary>
+        public bool DuelPayoutsPrepared { get; set; }
+        public bool DuelPayoutsCommitted { get; set; }
+        /// <summary>Stable identity for this encounter's refund and reward grants.</summary>
+        public string PayoutLedgerId { get; set; } = Guid.NewGuid().ToString("N");
+        public int DuelRewardX { get; set; }
+        public int DuelRewardY { get; set; }
+        public List<DuelPayout> DuelPayouts { get; set; } = [];
+        public bool HireCommitted { get; set; }
+        public int HiredKey { get; set; } = -1;
+        [System.Text.Json.Serialization.JsonIgnore] public PermanentHireCommit? PendingHirePresentation;
 
         // Encounter gear (placed in manager-1 inventory 0x640) and optional rucksack (0x641)
         public List<MercenaryEquipment.Worn> Equipment { get; set; } = [];
@@ -101,6 +143,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<Player, PlayerMercenarySnapshot> lastPlayerSnapshot = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, EntitySyncSnapshot>> lastEntitySync = new();
     readonly ConditionalWeakTable<Player, object> refreshingPlayer = new();
+    readonly ConditionalWeakTable<Player, SemaphoreSlim> pendingGrantGates = new();
     IModuleContext context = null!;
 
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }

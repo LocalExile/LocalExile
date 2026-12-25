@@ -511,8 +511,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Vaal side areas: rolled side areas get a real entrance from the parent's kept `sidearea` node at `parentLevel + 1`,
   Domain-5 corrupted area mods, a Vaal Vessel chest, co-op shared instance entry, and a return gate to the origin
-  instance; the generator removes the matching `VaalSideArea` pool row. Campaign areas without a Vaal destination
-  suppress the shared entrance chance on both the client and server.
+  instance; the generator removes the matching `VaalSideArea` pool row. Areas without a Vaal destination, in
+  campaign zones and maps, suppress the shared entrance chance on both the client and server.
   Code: `AreaExits.cs`, `AreaTransitionCatalog.cs`, `VaalSideAreas.cs`.
 
 ## Not working yet

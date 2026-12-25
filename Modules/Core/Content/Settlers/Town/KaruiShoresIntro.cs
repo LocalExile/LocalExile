@@ -64,6 +64,15 @@ public static class KaruiShoresIntro
     public const int LqfTutorialComplete = 1440;
     public const int LqfMappingTalkIsla = 1577;            // VillageKingsmarchMappingTalkIsla
     public const int LqfRecombinatorUnlocked = 1578;       // VillageKingsmarchRecombinatorUnlocked
+    // QuestStates 198..202 use these mid-quest flags on the activity step. Johan's dialogue rows 3616..3620
+    // require 617/621/625/628/631 respectively AND exclude the final 732/876/878/368/345, so a completed quest
+    // stops offering that reward. QuestRewardOffers 124..128 grant those final flags (not the rows above).
+    public const int LqfShipmentDispatched = 615;
+    public const int LqfShippingRewardsClaimed = 617;
+    public const int LqfBarSmelted = 621;
+    public const int LqfFarmCropsAssigned = 625;
+    public const int LqfItemDisenchanted = 628;
+    public const int LqfRunnerMapCompleted = 631;
 
     /// <summary>All 3.29 core pre-unlocked Kingsmarch infrastructure &amp; interactable league quest flags.</summary>
     static readonly int[] KingsmarchCoreLeagueFlags =
@@ -194,6 +203,7 @@ public static class KaruiShoresIntro
         }
 
         await VillageTownService.SyncFullAsync(player);
+        await ReconcileProductionQuestProgressAsync(player);
     }
 
     /// <summary>Handles <c>InviteToHideout</c>, Johan/Faustus intro flags, and pre-open village state sync on NPC options.</summary>
@@ -341,6 +351,7 @@ public static class KaruiShoresIntro
             acc.Seconds = 0.0;
             acc.Elapsed += 1.0;
             await VillageTownService.TickPlayerAsync(p);
+            await ReconcileProductionQuestProgressAsync(p);
             if (KingsmarchHubWorld.IsKingsmarch(p) && acc.Elapsed >= acc.NextHubCalloutAt)
                 await TryTriggerHubNpcCalloutAsync(p, acc);
         };
@@ -435,6 +446,46 @@ public static class KaruiShoresIntro
     /// <summary>Called when a player discovers/clears a Strange Ore encounter in maps (Quest 197 <c>settlers_mining</c>).</summary>
     public static Task OnStrangeOreDiscoveredAsync(Player player, bool cleared) =>
         SetMissingLeagueFlagsAsync(player, cleared ? [LqfDiscoverStrangeOres, LqfClearedStrangeOre] : [LqfDiscoverStrangeOres]);
+
+    // ---- Side-quest activity milestones (Quest 198..202) -------------------------------------------
+
+    public static Task OnShipmentDispatchedAsync(Player player) =>
+        SetMissingLeagueFlagsAsync(player, [LqfShipmentDispatched]);
+
+    public static Task OnShippingRewardsClaimedAsync(Player player) =>
+        SetMissingLeagueFlagsAsync(player, [LqfShippingRewardsClaimed]);
+
+    public static Task OnFarmCropsAssignedAsync(Player player) =>
+        SetMissingLeagueFlagsAsync(player, [LqfFarmCropsAssigned]);
+
+    public static Task OnItemDisenchantedAsync(Player player) =>
+        SetMissingLeagueFlagsAsync(player, [LqfItemDisenchanted]);
+
+    public static Task OnRunnerMapCompletedAsync(Player player) =>
+        SetMissingLeagueFlagsAsync(player, [LqfRunnerMapCompleted]);
+
+    /// <summary>Catches up the two side-quest milestones whose completed state is still in the village snapshot:
+    /// a planted crop and any refined-bar stock. Called after simulated production and on area entry.</summary>
+    static async Task ReconcileProductionQuestProgressAsync(Player player)
+    {
+        var state = VillageTownService.GetState(player);
+        bool cropsPlanted = false, barSmelted;
+        lock (state.Gate)
+        {
+            foreach (byte crop in state.FarmPlotCropResource)
+                if (crop is >= VillageData.ResWheat and <= VillageData.ResOrbisfera) { cropsPlanted = true; break; }
+            // Once a bar exists the milestone is earned even if a shipment spends it before this tick. The latch is
+            // part of the village save, and stock remains a catch-up source for saves from before the latch existed.
+            barSmelted = state.TutorialFlags.HasFlag(VillageTutorialFlags.FirstBarSmelted);
+            if (!barSmelted)
+                for (int resource = VillageData.ResRefinedIron; resource <= VillageData.ResRefinedVerisium; resource++)
+                    if (state.Resources[resource] != 0) { barSmelted = true; break; }
+        }
+        var milestones = new List<int>(2);
+        if (cropsPlanted) milestones.Add(LqfFarmCropsAssigned);
+        if (barSmelted) milestones.Add(LqfBarSmelted);
+        if (milestones.Count > 0) await SetMissingLeagueFlagsAsync(player, milestones);
+    }
 
     static async Task EnsureKingsmarchUnlockedFlagsAsync(Player player)
     {

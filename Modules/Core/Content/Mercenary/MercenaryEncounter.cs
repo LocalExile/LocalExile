@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -835,6 +836,25 @@ public sealed partial class MercenaryModule
     async Task Tick(Player player, double seconds)
     {
         EnsureArmamentWeapons(player);
+        if (!player.Paused && Peek(player) is { Stage: Stage.Hired, DuelPayoutsPrepared: true, DuelPayoutsCommitted: false } uncommittedPayout)
+            CommitDuelPayouts(player, uncommittedPayout);
+        if (!player.Paused && !player.Closed && !player.LeavingArea)
+            await DeliverPendingMercenaryGrantsAsync(player);
+        if (!player.Paused && !player.Closed && !player.LeavingArea
+            && Peek(player) is { Stage: Stage.Hired, ChosenOffer: DuelOfferKind.Hire, HireCommitted: false } pendingHire
+            && IsDuelInitiator(player, pendingHire)
+            && MercenaryTables.ClassOf(pendingHire.Class) is { } pendingKind
+            && MercenaryTables.BuildOf(pendingHire.Build) is { } pendingBuild)
+            await CompletePermanentHire(player, pendingHire, pendingKind, pendingBuild,
+                (pendingHire.DuelRewardX, pendingHire.DuelRewardY));
+        if (!player.Paused && IsMonsterRunner(player) && Peek(player) is { Stage: Stage.Duel } fallen)
+        {
+            // A lookup miss is not death: the body may be dormant, temporarily absent, or removed without dying.
+            // Only the same instance's still-tracked, actually dead body with the pinned id is evidence of a win.
+            uint pinnedId = fallen.Body;
+            if (EncounterActor(player, pinnedId) is { Dead: true } fallenBody && fallenBody.ObjectId == pinnedId)
+                await SettleDeadDuelAsync(player, fallen, pinnedId, fallenBody);
+        }
         if (!player.Paused && IsMonsterRunner(player) && Peek(player) is { WildsPlanned: false } pending
             && MapDevices.IsMapArea(player.Layout.Hash))
         {
@@ -1339,62 +1359,369 @@ public sealed partial class MercenaryModule
             || kill.VarietyId != kind.Path) return;
         uint bodyId;
         lock (run) bodyId = run.Body;
-        if (!ReferenceEquals(EncounterActor(kill.Player, bodyId), kill.Monster)) return;
-        // The reward is the owner's who paid the wager, not the party member who landed the kill.
-        var owner = Members(kill.Player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? kill.Player;
-        MercenaryDuelOutcome? outcome;
-        lock (run)
-        {
-            if (run.Stage != Stage.Duel || run.Body != bodyId) return;
-            run.Stage = Stage.Hired;
-            foreach (var wild in run.Wilds)
-                if (wild is { Escort: true, Joined: true, Paid: false }
-                    && EncounterActor(kill.Player, wild.Body) is { Dead: false } escort)
-                    escort.CombatParticipants = null;
-            outcome = CaptureDuelOutcomeLocked(owner, run, won: true);
-        }
-        ClearEncounterShrines(kill.Player, kill.Monster);
-        Save(kill.Player, run);
+        // Use the entity id rather than the area lookup: DoT cleanup may already have removed the dead mercenary
+        // when the kill callback runs. Escorts have different ids, so the encounter can still only be won by its body.
+        if (kill.Monster.ObjectId != bodyId) return;
+        if (!BeginDuelWin(kill.Player, run, bodyId, kill.Monster, kill.At, out var owner, out var outcome)) return;
         kill.Later(() => CompleteDuelWin(owner, run, kill.At, outcome));
     }
 
-    async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at, MercenaryDuelOutcome? outcome = null)
+    bool BeginDuelWin(Player player, Run run, uint bodyId, SpawnedMonster deadBody, (int X, int Y) at,
+        out Player owner, out MercenaryDuelOutcome? outcome)
     {
-        // Authoritative victory notification runs once before any fallible presentation or departure checks.
-        if (outcome is not null)
-            await GameEvents.RunMercenaryDuelResolved(outcome);
-        if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
-        const int mercenariesTutorialCompleteLqf = 1575; // QuestStates#1904 MercenariesTutorial complete
-        foreach (var member in Members(player))
+        // The reward is the owner's who paid the wager, not the party member who landed the kill.
+        owner = Members(player).FirstOrDefault(m => IsDuelInitiator(m, run)) ?? player;
+        lock (run)
         {
-            if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
-                await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false);
-            if (!member.Character.HasLeagueQuestFlag(mercenariesTutorialCompleteLqf))
-                await SetLeagueQuestFlags(member, [mercenariesTutorialCompleteLqf]);
+            if (run.Stage != Stage.Duel || run.Body != bodyId) { outcome = null; return false; }
+            run.Stage = Stage.Hired;
+            run.DuelRewardX = at.X;
+            run.DuelRewardY = at.Y;
+            foreach (var wild in run.Wilds)
+                if (wild is { Escort: true, Joined: true, Paid: false }
+                    && EncounterActor(player, wild.Body) is { Dead: false } escort)
+                    escort.CombatParticipants = null;
+            outcome = CaptureDuelOutcomeLocked(owner, run, won: true);
+            PrepareDuelPayouts(owner, run);
         }
+        ClearEncounterShrines(player, deadBody);
+        Save(player, run);
+        // The win is now persisted. Move each grant into the recipient's own durable inbox and commit a chosen
+        // permanent hire before returning to callbacks or network presentation. Either can be retried after a
+        // disconnect precisely because the receiver, not this map instance, owns the outstanding work.
+        CommitDuelPayouts(player, run);
+        if (run.ChosenOffer == DuelOfferKind.Hire
+            && MercenaryTables.ClassOf(run.Class) is { } winKind
+            && MercenaryTables.BuildOf(run.Build) is { } winBuild)
+        {
+            try { CommitPermanentHire(player, run, winKind, winBuild); }
+            catch (Exception ex) { context.Log($"{player.Layout.Id}: mercenary hire commit deferred: {ex.Message}"); }
+        }
+        return true;
+    }
 
-        // 1. Refund wager gold (+ any map wager return bonus) to duel initiator and any opted-in party members
-        int bonusPct = MercenaryEquipment.MapStatsOf(player).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
+    async Task SettleDeadDuelAsync(Player player, Run run, uint pinnedId, SpawnedMonster deadBody)
+    {
+        if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build
+            || deadBody.ObjectId != pinnedId || !deadBody.Dead) return;
+        var at = deadBody.Walk.Position(AreaTime(player));
+        if (!BeginDuelWin(player, run, pinnedId, deadBody, at, out var owner, out var outcome)) return;
+        context.Log($"{player.Layout.Id}: mercenary 0x{pinnedId:x} settled as won from its dead body");
+        await CompleteDuelWin(owner, run, at, outcome);
+    }
+
+    // Snapshot every victory grant in the persisted run before the first await. Later delivery only reads this list,
+    // so a reload or a disconnect cannot change the rolled rewards or lose an unpaid entry.
+    void PrepareDuelPayouts(Player owner, Run run)
+    {
+        if (run.DuelPayoutsPrepared) return;
+        if (string.IsNullOrEmpty(run.PayoutLedgerId)) run.PayoutLedgerId = Guid.NewGuid().ToString("N");
+        int ordinal = 0;
+        void Grant(DuelPayout payout)
+        {
+            payout.Id = $"{run.PayoutLedgerId}:{ordinal:D3}";
+            payout.RewardOrdinal = ordinal++;
+            payout.RewardX = run.DuelRewardX;
+            payout.RewardY = run.DuelRewardY;
+            payout.RewardSeed = run.Seed;
+            payout.RewardLevel = run.Level;
+            payout.RewardAreaId = owner.Layout.Id;
+            payout.RewardInstanceNumber = owner.InstanceNumber;
+            run.DuelPayouts.Add(payout);
+        }
+        var rng = AreaRng(owner);
+        int bonusPct = MercenaryEquipment.MapStatsOf(owner).GetValueOrDefault(Stat.MapMercenaryWagerGoldReturnedPlusPct);
         uint Refund(uint paid)
         {
             double amount = Math.Round(paid * (1.0 + bonusPct / 100.0));
             if (Quantities.HasOverrides)
                 amount = Quantities.OfDouble("mercenary_wager_refund_gold", amount,
-                    MercenaryWagerRefundInputs, [paid, bonusPct], LeagueFor(player));
+                    MercenaryWagerRefundInputs, [paid, bonusPct], LeagueFor(owner));
             return (uint)Math.Clamp(amount, 0, uint.MaxValue);
         }
-        if (run.WagerPaidByInitiator > 0 || run.OptedInPlayers.Count > 0)
+        string initiator = string.IsNullOrEmpty(run.DuelInitiator) ? CharacterName(owner) : run.DuelInitiator;
+        var names = new List<string> { initiator };
+        foreach (string name in run.OptedInPlayers)
+            if (!names.Contains(name, StringComparer.OrdinalIgnoreCase)) names.Add(name);
+        foreach (string name in names)
         {
-            foreach (var member in Members(player))
+            uint paid = string.Equals(name, initiator, StringComparison.OrdinalIgnoreCase) ? run.WagerPaidByInitiator
+                : run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase) ? run.WagerCost : 0;
+            if (paid == 0) continue;
+            uint refund = Refund(paid);
+            if (refund > 0)
+                Grant(new DuelPayout { Recipient = name, IsGold = true, Gold = refund, Log = "refund mercenary wager" });
+        }
+        string ownerName = initiator;
+        void Reward(Item item, string log) =>
+            Grant(new DuelPayout { Recipient = ownerName, Item = item, Log = log });
+        switch (run.ChosenOffer)
+        {
+            case DuelOfferKind.TakeGearItem:
+                if (run.GearItems.FirstOrDefault(i => i.Id == run.ChosenItemId) is { } chosen)
+                {
+                    int count = GearRewardCount(run.GearItems.Count, MercenaryEquipment.MapStatsOf(owner), rng);
+                    var other = run.GearItems.Where(i => i.Id != chosen.Id).ToList();
+                    Reward(chosen.Item with { Identified = true, MercenaryLocked = false }, "Mercenary Take Item reward");
+                    for (int i = 1; i < count; i++)
+                    {
+                        int index = rng.Next(other.Count);
+                        var extra = other[index].Item with { Identified = true, MercenaryLocked = false };
+                        other.RemoveAt(index);
+                        Reward(extra, "Mercenary additional equipment reward");
+                    }
+                }
+                break;
+            case DuelOfferKind.TakeRucksack:
+                foreach (var entry in run.RucksackItems) Reward(entry.Item, "Mercenary Rucksack reward");
+                break;
+            case DuelOfferKind.Rematch:
+                if (CreateWarrantItem(run, MercenaryTables.BuildOf(run.Build)!) is { } warrantItem)
+                    Reward(warrantItem, "Mercenary Warrant rematch reward");
+                break;
+        }
+        run.DuelPayoutsPrepared = true;
+    }
+
+    static readonly string EmptyPendingGrantsJson = JsonSerializer.Serialize(new PendingGrants());
+
+    static PendingGrants ReadPendingGrants(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new PendingGrants();
+        try { return JsonSerializer.Deserialize<PendingGrants>(json) ?? new PendingGrants(); }
+        catch (JsonException) { return new PendingGrants(); }
+    }
+
+    static DuelPayout CopyDuelPayout(DuelPayout p) => new()
+    {
+        Id = p.Id, Recipient = p.Recipient, IsGold = p.IsGold, Gold = p.Gold, Item = p.Item, Log = p.Log,
+        RewardX = p.RewardX, RewardY = p.RewardY, RewardOrdinal = p.RewardOrdinal, RewardSeed = p.RewardSeed,
+        RewardLevel = p.RewardLevel, RewardAreaId = p.RewardAreaId, RewardInstanceNumber = p.RewardInstanceNumber,
+    };
+
+    void AddPendingGrant(string character, DuelPayout source)
+    {
+        CharacterSaves.ChangeModuleData(character, PendingGrantsKey, existing =>
+        {
+            PendingGrants box = ReadPendingGrants(existing);
+            if (box.Grants.Any(g => g.Id == source.Id)) return null;
+            box.Grants.Add(CopyDuelPayout(source));
+            return JsonSerializer.Serialize(box);
+        });
+    }
+
+    /// <summary>
+    /// Hands the immutable victory snapshot from the map's ledger to each recipient's character save. Enqueueing is
+    /// idempotent by payout id; the run is marked committed only after every recipient owns its entry, so a failed
+    /// midway commit is retried without duplicating the recipients already written.
+    /// </summary>
+    bool CommitDuelPayouts(Player actor, Run run)
+    {
+        List<DuelPayout> payouts;
+        lock (run)
+        {
+            if (run.DuelPayoutsCommitted) return true;
+            if (!run.DuelPayoutsPrepared) return false;
+            // Saves from the first revision have the snapshot but not the durable handoff marker. Give those entries
+            // stable ids now and never enqueue one the old delivery already marked settled.
+            int nextOrdinal = run.DuelPayouts.Count;
+            if (string.IsNullOrEmpty(run.PayoutLedgerId)) run.PayoutLedgerId = Guid.NewGuid().ToString("N");
+            foreach (DuelPayout old in run.DuelPayouts.Where(p => string.IsNullOrEmpty(p.Id)))
             {
-                string name = CharacterName(member);
-                uint paid = string.Equals(name, run.DuelInitiator, StringComparison.OrdinalIgnoreCase) ? run.WagerPaidByInitiator
-                    : run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase) ? run.WagerCost : 0;
-                if (paid == 0) continue;
-                uint refund = Refund(paid);
-                uint total = PersonalStashOf(member).AddGold(refund);
-                await Send(member, InstanceEntities.Gold(total), $"0x026e refund mercenary wager {refund}g (total {total})");
+                old.Id = $"{run.PayoutLedgerId}:{nextOrdinal:D3}";
+                old.RewardOrdinal = nextOrdinal++;
+                old.RewardX = run.DuelRewardX;
+                old.RewardY = run.DuelRewardY;
+                old.RewardSeed = run.Seed;
+                old.RewardLevel = run.Level;
             }
+            payouts = run.DuelPayouts.Where(p => !p.Settled).Select(CopyDuelPayout).ToList();
+        }
+        try
+        {
+            foreach (DuelPayout payout in payouts)
+            {
+                if (string.IsNullOrWhiteSpace(payout.Recipient)) continue;
+                AddPendingGrant(payout.Recipient, payout);
+            }
+            lock (run) run.DuelPayoutsCommitted = true;
+            Save(actor, run);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            context.Log($"{actor.Layout.Id}: mercenary payout handoff not committed: {ex.Message}");
+            return false;
+        }
+    }
+
+    static Player? LivePendingGrantRecipient(string name) =>
+        InGame.Keys.FirstOrDefault(p => p.Connection.PlayerSent && !p.Closed && !p.LeavingArea
+            && string.Equals(CharacterName(p), name, StringComparison.OrdinalIgnoreCase));
+
+    static bool RemovePendingGrant(string character, string id)
+    {
+        bool removed = false;
+        CharacterSaves.ChangeModuleData(character, PendingGrantsKey, existing =>
+        {
+            PendingGrants box = ReadPendingGrants(existing);
+            if (box.Grants.RemoveAll(g => g.Id == id) == 0) return null;
+            removed = true;
+            return JsonSerializer.Serialize(box);
+        });
+        return removed;
+    }
+
+    void DeferPendingGrant(string character, string id, Exception error)
+    {
+        PendingGrants logged = new();
+        CharacterSaves.ChangeModuleData(character, PendingGrantsKey, existing =>
+        {
+            PendingGrants box = ReadPendingGrants(existing);
+            DuelPayout? grant = box.Grants.FirstOrDefault(g => g.Id == id);
+            if (grant is null) return null;
+            grant.Attempts = Math.Min(grant.Attempts + 1, 1_000_000);
+            int exponent = Math.Min(grant.Attempts - 1, 6);
+            double delaySeconds = Math.Min(60, 1 << exponent);
+            grant.NextAttemptUtcTicks = DateTime.UtcNow.AddSeconds(delaySeconds).Ticks;
+            logged = new PendingGrants { Grants = [CopyDuelPayout(grant)] };
+            return JsonSerializer.Serialize(box);
+        });
+        DuelPayout? failed = logged.Grants.FirstOrDefault();
+        if (failed is null) return;
+        // Log attempts 1, 2, 4, 8 ... only: a persistent presentation failure stays pending without flooding the log.
+        if ((failed.Attempts & (failed.Attempts - 1)) == 0)
+            context.Log($"{character}: mercenary grant '{failed.Log}' attempt {failed.Attempts} failed: {error.Message}");
+    }
+
+    /// <summary>
+    /// Drains this live character's own durable inbox, anywhere in the world and after any number of logins. Gold is
+    /// credited and its mailbox entry removed in one save transaction; an item is placed on the recipient's current
+    /// instance ground (or the original reward spot when that is still their instance) and only then removed. A
+    /// non-reentrant gate reserves the recipient during external work, so a ground/admission callback cannot pay the
+    /// same entry twice. Failed attempts back off exponentially and are logged sparsely.
+    /// </summary>
+    async Task DeliverPendingMercenaryGrantsAsync(Player target)
+    {
+        if (!target.Connection.PlayerSent || target.Closed || target.LeavingArea) return;
+        SemaphoreSlim gate = pendingGrantGates.GetValue(target, _ => new SemaphoreSlim(1, 1));
+        if (!await gate.WaitAsync(0)) return;
+        string character = CharacterName(target);
+        try
+        {
+            for (int processed = 0; processed < 16; processed++)
+            {
+                if (target.Closed || target.LeavingArea || !target.Connection.PlayerSent) return;
+                string? json = CharacterSaves.ModuleData(character, PendingGrantsKey);
+                if (string.IsNullOrWhiteSpace(json) || json == EmptyPendingGrantsJson) return;
+                PendingGrants box = ReadPendingGrants(json);
+                if (box.Grants.Count == 0) return;
+                long now = DateTime.UtcNow.Ticks;
+                DuelPayout? grant = box.Grants.Where(g => g.NextAttemptUtcTicks == 0 || g.NextAttemptUtcTicks <= now)
+                    .OrderBy(g => g.NextAttemptUtcTicks).FirstOrDefault();
+                if (grant is null) return;
+
+                if (grant.IsGold)
+                {
+                    uint total = 0;
+                    try
+                    {
+                        Saves.Atomically(() =>
+                        {
+                            total = PersonalStashOf(target).AddGold(grant.Gold);
+                            bool removed = false;
+                            CharacterSaves.ChangeModuleData(character, PendingGrantsKey, existing =>
+                            {
+                                PendingGrants current = ReadPendingGrants(existing);
+                                if (current.Grants.RemoveAll(g => g.Id == grant.Id) == 0) return null;
+                                removed = true;
+                                return JsonSerializer.Serialize(current);
+                            });
+                            if (!removed) throw new InvalidOperationException("pending grant disappeared during atomic settlement");
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        DeferPendingGrant(character, grant.Id, ex);
+                        continue;
+                    }
+                    try
+                    {
+                        await Send(target, InstanceEntities.Gold(total),
+                            $"0x026e {grant.Log} {grant.Gold}g (total {total})");
+                    }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+                    {
+                        context.Log($"{character}: mercenary grant '{grant.Log}' settled but its gold notice failed: {ex.Message}");
+                    }
+                    continue;
+                }
+
+                if (grant.Item is not { } item)
+                {
+                    RemovePendingGrant(character, grant.Id);
+                    continue;
+                }
+                WorldItemObject? ground = null;
+                uint id = 0;
+                string? failure = null;
+                try
+                {
+                    var origin = (grant.RewardX, grant.RewardY);
+                    if (!string.Equals(target.Layout.Id, grant.RewardAreaId, StringComparison.OrdinalIgnoreCase)
+                        || target.InstanceNumber != grant.RewardInstanceNumber)
+                        origin = target.Walk.Position(AreaTime(target));
+                    var rng = new Random(unchecked(grant.RewardSeed * 397
+                        ^ (grant.RewardOrdinal + 1) * 7919 ^ grant.RewardLevel));
+                    var dropAt = ScatterDropPosition(target, origin, rng);
+                    ground = new WorldItemObject(dropAt.X, dropAt.Y, item);
+                    id = target.Instance.Ground.Add(ground, target);
+                    if (!RemovePendingGrant(character, grant.Id))
+                        throw new InvalidOperationException("pending grant disappeared after ground placement");
+                }
+                catch (Exception ex) { failure = ex.Message; }
+                if (failure is not null || ground is null)
+                {
+                    if (id == 0) DeferPendingGrant(character, grant.Id, new IOException(failure ?? "ground placement refused"));
+                    continue;
+                }
+                // A placement hook may already have consumed the drop (the mailbox entry is settled either way).
+                if (target.Instance.Ground.Get(id) is null) continue;
+                try { await SendGroundItem(target, id, ground, grant.Log, justDropped: true); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException)
+                {
+                    context.Log($"{character}: mercenary grant '{grant.Log}' settled but its ground notice failed: {ex.Message}");
+                }
+            }
+        }
+        finally { gate.Release(); }
+    }
+
+    async Task CompleteDuelWin(Player player, Run run, (int X, int Y) at, MercenaryDuelOutcome? outcome = null)
+    {
+        // The win already handed its grants to the recipients' durable inboxes. Drain them for recipients who are
+        // online now; absent ones keep their entries until their own next tick in any area after login.
+        if (MercenaryTables.ClassOf(run.Class) is not { } kind || MercenaryTables.BuildOf(run.Build) is not { } build) return;
+        CommitDuelPayouts(player, run);
+        foreach (string name in run.DuelPayouts.Select(p => p.Recipient).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (LivePendingGrantRecipient(name) is { Paused: false } recipient)
+                await DeliverPendingMercenaryGrantsAsync(recipient);
+        // Authoritative victory notification runs once when the original kill path is still in memory.
+        if (outcome is not null)
+        {
+            try { await GameEvents.RunMercenaryDuelResolved(outcome); }
+            catch (Exception ex) { context.Log($"{player.Layout.Id}: mercenary duel-resolved callback failed after payout settlement: {ex.Message}"); }
+        }
+        const int mercenariesTutorialCompleteLqf = 1575; // QuestStates#1904 MercenariesTutorial complete
+        foreach (var member in Members(player))
+        {
+            if (ClientHasQuestFlag(member, MercenaryCombatStartedFlag))
+            {
+                try { await SetQuestFlags(member, [MercenaryCombatStartedFlag], on: false); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            }
+            if (!member.Character.HasLeagueQuestFlag(mercenariesTutorialCompleteLqf))
+                await SetLeagueQuestFlags(member, [mercenariesTutorialCompleteLqf]);
         }
 
         // Clean up encounter manager-1 inventories on the clients that were sent them (at their first talk)
@@ -1409,43 +1736,10 @@ public sealed partial class MercenaryModule
         });
 
         if (!IsDuelInitiator(player, run) || player.Closed || player.LeavingArea) return;
-        var rng = AreaRng(player);
-
-        // 2. Grant offer reward
-        switch (run.ChosenOffer)
+        if (run.ChosenOffer == DuelOfferKind.Hire)
         {
-            case DuelOfferKind.TakeGearItem:
-                if (run.GearItems.FirstOrDefault(i => i.Id == run.ChosenItemId) is { } chosen)
-                {
-                    int count = GearRewardCount(run.GearItems.Count, MercenaryEquipment.MapStatsOf(player), rng);
-                    var other = run.GearItems.Where(i => i.Id != chosen.Id).ToList();
-                    await DropOrGiveReward(player, chosen.Item with { Identified = true, MercenaryLocked = false }, at, rng, "Mercenary Take Item reward");
-                    for (int i = 1; i < count; i++)
-                    {
-                        int index = rng.Next(other.Count);
-                        var extra = other[index].Item with { Identified = true, MercenaryLocked = false };
-                        other.RemoveAt(index);
-                        await DropOrGiveReward(player, extra, at, rng, "Mercenary additional equipment reward");
-                    }
-                }
-                break;
-
-            case DuelOfferKind.TakeRucksack:
-                foreach (var entry in run.RucksackItems)
-                    await DropOrGiveReward(player, entry.Item, at, rng, "Mercenary Rucksack reward");
-                break;
-
-            case DuelOfferKind.Rematch:
-                if (CreateWarrantItem(run, build) is { } warrantItem)
-                    await DropOrGiveReward(player, warrantItem, at, rng, "Mercenary Warrant rematch reward");
-                break;
-
-            case DuelOfferKind.Hire:
-                await CompletePermanentHire(player, run, kind, build, at);
-                return;
-
-            case DuelOfferKind.Custom:
-                break;
+            await CompletePermanentHire(player, run, kind, build, at);
+            return;
         }
 
         // An over-level recruit cannot follow. Leave the current follower and its inventory intact.
@@ -1496,13 +1790,23 @@ public sealed partial class MercenaryModule
             run.CustomOfferId);
     }
 
-    async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
+    public sealed record PermanentHireCommit(byte Key, HiredMercenary Record, bool Fresh, bool Joins,
+        IReadOnlyList<uint> OldIds, IReadOnlyList<InventoryItem> PlacedItems);
+
+    /// <summary>
+    /// Persists the chosen permanent hire in the character's roster and equipment row before any packet or callback
+    /// is presented. The encounter ledger id on the roster entry makes a retry find the existing slot instead of
+    /// hiring twice. The returned record is presentation state for this process only; after a reload EnterRoster
+    /// already sends the saved roster and its companion.
+    /// </summary>
+    PermanentHireCommit? CommitPermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build)
     {
+        PermanentHireCommit? existingPresentation = run.PendingHirePresentation;
         var inv = ItemsOf(player);
         byte? assignedKey = null;
         HiredMercenary? hiredRecord = null;
-        // One more than 20 levels above the player is hired to the reserve: it cannot follow yet.
         bool joins = run.HireJoinImmediately && MercenaryTables.UsableBy(run.Level, player.Pools.Level);
+        bool already = false;
         IReadOnlyList<InventoryItem> placedItems = [];
         IReadOnlyList<uint> oldIds = [];
 
@@ -1510,11 +1814,26 @@ public sealed partial class MercenaryModule
         {
             MutateRoster(player, roster =>
             {
+                var prior = roster.Slots.Values.FirstOrDefault(m =>
+                    string.Equals(m.HireLedgerId, run.PayoutLedgerId, StringComparison.Ordinal))
+                    ?? roster.Slots.Values.FirstOrDefault(m => m.ClassRow == run.Class && m.BuildRow == run.Build
+                        && m.Level == run.Level && m.Seed == run.Seed
+                        && m.FirstNameHash32 == run.FirstNameHash32 && m.SecondNameHash32 == run.SecondNameHash32
+                        && m.FlavourHash16 == run.FlavourHash16);
+                if (prior is not null)
+                {
+                    prior.HireLedgerId = run.PayoutLedgerId;
+                    assignedKey = prior.Key;
+                    hiredRecord = prior;
+                    already = true;
+                    return;
+                }
                 assignedKey = FirstFreePermanentKey(roster);
                 if (assignedKey is not byte key) return;
                 hiredRecord = new HiredMercenary
                 {
                     Key = key,
+                    HireLedgerId = run.PayoutLedgerId,
                     ClassRow = run.Class,
                     BuildRow = run.Build,
                     Level = run.Level,
@@ -1534,7 +1853,7 @@ public sealed partial class MercenaryModule
                 }
             });
 
-            if (assignedKey is byte k && PlayerInventories.MercenaryRowForKey(k) is byte row)
+            if (assignedKey is byte k && !already && PlayerInventories.MercenaryRowForKey(k) is byte row)
             {
                 var toPlace = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment);
                 // Mark initial rolled equipment locked in place (header bit 0x0040): cannot be removed, only replaced.
@@ -1542,32 +1861,57 @@ public sealed partial class MercenaryModule
             }
         });
 
-        if (assignedKey is not byte slotKey || hiredRecord is null) return;
-
-        if (PlayerInventories.MercenaryRowForKey(slotKey) is byte mercRow)
+        if (assignedKey is not byte slotKey || hiredRecord is null) return null;
+        var commit = new PermanentHireCommit(slotKey, hiredRecord, !already, joins, oldIds, placedItems);
+        lock (run)
         {
-            await Send(player, InstanceItems.InventoryChange(
-                PlayerInventories.InventoryId(mercRow), inv.NextRevision(mercRow), oldIds, placedItems),
-                $"0x0041 populate hired mercenary inventory row {mercRow} ({placedItems.Count} items)");
+            run.HireCommitted = true;
+            run.HiredKey = slotKey;
+            if (!already && existingPresentation is null) run.PendingHirePresentation = commit;
+        }
+        Save(player, run);
+        return existingPresentation ?? commit;
+    }
+
+    async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
+    {
+        PermanentHireCommit? commit;
+        lock (run) commit = run.PendingHirePresentation;
+        commit ??= CommitPermanentHire(player, run, kind, build);
+        if (commit is null) return;
+        var inv = ItemsOf(player);
+
+        if (commit.Fresh)
+        {
+            if (PlayerInventories.MercenaryRowForKey(commit.Key) is byte mercRow)
+                await Send(player, InstanceItems.InventoryChange(
+                    PlayerInventories.InventoryId(mercRow), inv.NextRevision(mercRow), commit.OldIds, commit.PlacedItems),
+                    $"0x0041 populate hired mercenary inventory row {mercRow} ({commit.PlacedItems.Count} items)");
+            await Send(player, InstanceMercenaries.AreaInsert(commit.Record.ToWireRecord()),
+                $"0x02c9 ruleset 0xa2 sub 3 insert permanent mercenary key {commit.Key}");
+            if (commit.Joins)
+                await Send(player, InstanceMercenaries.AreaSetInvited(commit.Key),
+                    $"0x02c9 ruleset 0xa2 sub 6 invited key {commit.Key}");
         }
 
-        await Send(player, InstanceMercenaries.AreaInsert(hiredRecord.ToWireRecord()),
-            $"0x02c9 ruleset 0xa2 sub 3 insert permanent mercenary key {slotKey}");
-
-        if (joins)
+        if (commit.Joins)
         {
-            await Send(player, InstanceMercenaries.AreaSetInvited(slotKey),
-                $"0x02c9 ruleset 0xa2 sub 6 invited key {slotKey}");
-            await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
-            if (companions.TryGetValue(player, out var comp))
+            if (!companions.TryGetValue(player, out var current) || current.Closed || current.Monster.Dead)
+                await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
+            if (companions.TryGetValue(player, out var comp) && !comp.Closed)
             {
-                lock (run) run.Hired = comp.EntityId;
+                lock (run)
+                {
+                    run.Hired = comp.EntityId;
+                    run.PendingHirePresentation = null;
+                }
                 Save(player, run);
-                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "hired");
+                if (commit.Fresh) await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "hired");
                 return;
             }
         }
-        await SayVoice(player, kind, build, "JoinParty", "hired to the reserve");
+        lock (run) run.PendingHirePresentation = null;
+        if (commit.Fresh) await SayVoice(player, kind, build, "JoinParty", "hired to the reserve");
     }
 
     async Task CompleteTemporaryRecruit(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
@@ -1675,11 +2019,4 @@ public sealed partial class MercenaryModule
         Save(player, run);
     }
 
-    static async Task DropOrGiveReward(Player player, Item item, (int X, int Y) at, Random rng, string log)
-    {
-        var dropAt = ScatterDropPosition(player, at, rng);
-        var ground = new WorldItemObject(dropAt.X, dropAt.Y, item);
-        uint id = player.Instance.Ground.Add(ground, player);
-        await SendGroundItem(player, id, ground, log, justDropped: true);
-    }
 }

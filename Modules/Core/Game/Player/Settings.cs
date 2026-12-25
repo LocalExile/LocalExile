@@ -99,10 +99,12 @@ public static partial class Game
     // The map device's portals are MultiplexPortals of the player type (1): the map device type (3) is only drawn after an
     // open transition, which hung or crashed the client (21-hideouts.md §5). Game_MAP_PORTAL_TYPE overrides it.
     public static readonly byte MapPortalType = byte.TryParse(Environment.GetEnvironmentVariable("Game_MAP_PORTAL_TYPE"), out byte t) ? t : MapPortalObject.PlayerPortal;
-    // Map portal timing (ms): each portal's 0x8f after its create, the gap between portals, the first one after entering
-    // the hideout (Game_MAP_PORTAL_LIST_MS, _GAP_MS, _ENTRY_MS).
+    // Map portal timing (ms): each portal's 0x8f after its create, the gap between portals, and the entry area sync.
+    // Entry used to wait 1500 ms; the area-generated handshake already precedes PlayerEntered, so a normal frame delay
+    // is enough to list a portal after the standing object is created (the relist still covers a slow client).
+    // (Game_MAP_PORTAL_LIST_MS, _GAP_MS, _ENTRY_MS).
     public static readonly int MapPortalListMs = EnvMs("Game_MAP_PORTAL_LIST_MS", 100), MapPortalGapMs = EnvMs("Game_MAP_PORTAL_GAP_MS", 150),
-        MapPortalEntryMs = EnvMs("Game_MAP_PORTAL_ENTRY_MS", 1500),
+        MapPortalEntryMs = EnvMs("Game_MAP_PORTAL_ENTRY_MS", 100),
         // A portal is listed once more this long after its first 0x8f (Game_MAP_PORTAL_RELIST_MS): Game.ListPortal.
         MapPortalRelistMs = EnvMs("Game_MAP_PORTAL_RELIST_MS", 600),
         // Portal Scroll uses its own list/relist delays (at least two lockstep frames so 0x8f lands after 0x02bb) without speeding up the 6-portal Map Device animation.

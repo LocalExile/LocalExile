@@ -289,6 +289,11 @@ item moved into or out of a tab (0x28, 0x2a, 0xe0, 0xe3). Stacks merge into a ta
   Divination tab (6) too, a card's slot being its DivinationCardStashTabLayout row. The client builds a
   map from each row's card (its BaseItemTypes Id) to the row index (`0x140b306d0`), and 470 rows run past the tab's
   255 cells. So slot n is cell (n mod width, n / width): rows 255–469 go into the second row of its 255 × 2. Every other
+  Only rows with both `IsInGame` and `IsEnabled` set are shown. A hidden row still names a card but the client draws no
+  slot for it: `Luck of the Vaal` is row 154 with `IsInGame=0`, so storing it at that coordinate produces an invisible
+  stack. `StashRules` still gives the card its Divination affinity, but no dedicated row; deposits borrow the first
+  free visible row of the same tab (`OverflowFallbackSlots`) instead. Account load's `Repair` moves an older hidden-row
+  stack to a free visible row the same way. Every other
   layout except fragments fits its first row. FragmentStashTabLayout `Subtab` is the inventory row, not the visible
   category (`Tab`): cell `(FirstSlotIndex, Subtab)`, flattened as `Subtab * 255 + FirstSlotIndex`.
   Allflame uses columns 3–10 of row 1; reusing row 0 collides with Vaal fragments and leaves Allflame empty.

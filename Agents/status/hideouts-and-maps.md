@@ -251,7 +251,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Ready map-ore nodes and altars advertise the interaction click flag; each encounter clears it when it starts.
+  Wave counters advance only after every planned ore guardian is admitted; pending spawns retry via a current viewer.
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
+  Kingsmarch side quests 198..202 set their mid-quest league flags (615/617, 621, 625, 628, 631) on a launched
+  shipment, claimed shipping reward, smelted bar, assigned crop, completed disenchant and finished map run;
+  Johan's dialogue rows 3616..3620 require 617/621/625/628/631 and exclude 732/876/878/368/345; offers 124..128
+  grant the latter. The first produced bar is latched in the village save even if exported before catch-up;
+  only actual reward placement sets 617. Claim and disenchant milestones commit before presentation sends, and an
+  emptied shipping slot settles Idle independently of viewer delivery so a reconnect can dispatch again.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`
@@ -276,6 +284,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
+  A completed Crucible's leftover return portals no longer re-advertise `AtlasMavenTemp`/`MavenPortalsOpen`; the
+  Maven tracker stays on the next objective after leaving instead of regressing to "Enter the Maven's Crucible".
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
   Altars open their choice UI at any click distance and accept `0x028e` without a range check.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
@@ -416,6 +426,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   arena (direct-entry level/modifiers from the parent map). The guardian breaks out of its cocoon; at 66% and 33% the
   Elder moves it and every party member to the next platform (late joiners and resurrects follow). Its death plays the
   Elder drain; the 66/33 thresholds are not in the client data. A module reload cleans the scene and retries it.
+  If the generated layout contains more than one copy of the `arena_k_1` rooms, all three platforms are taken from
+  the copy set anchored at the entering player's telepad. Otherwise a later copy overwrote the first platform and the
+  cocoon was teleported to the far copy, leaving the player's platform empty (live Allflame `MapWorldsElder_Volcano`).
   Code: `ElderGuardianMaps.cs`, `ElderGuardianArena.cs`, `ElderGuardianShared.cs`.
 - The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from

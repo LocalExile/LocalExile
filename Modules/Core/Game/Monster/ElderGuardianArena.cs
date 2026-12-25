@@ -223,35 +223,73 @@ public static partial class Game
             Console.WriteLine($"[elder-arena] {player.Layout.Id}: no generated level records, platform moves stay on the current platform");
             return;
         }
-        foreach (var record in records)
-            foreach (var room in record.Rooms)
+        // A league layout can place a second copy of the three arena rooms (Allflame doubles the map width). Both
+        // copies carry the same arena_k_1 name, so assigning Boss[i]/Landing[i] in the loop used to leave the last
+        // copy: on entry the player stood on the left telepad while the cocoon was moved to the right copy. Group
+        // the candidates by their generated record, anchor the first platform at the copy beside the entering
+        // player, and take the other platforms from that same set.
+        var choices = new List<((int X, int Y)? Boss, (int X, int Y)? Landing, int Record)>[3];
+        for (int i = 0; i < choices.Length; i++) choices[i] = [];
+        for (int recordIndex = 0; recordIndex < records.Count; recordIndex++)
+            foreach (var room in records[recordIndex].Rooms)
             {
                 var match = ElderArenaRoom.Match(room.Room.Tag ?? "");
                 if (!match.Success) match = ElderArenaRoom.Match(room.Room.Path);
                 if (!match.Success || !int.TryParse(match.Groups[1].Value, out int k) || k is < 1 or > 3) continue;
                 int i = k - 1;
+                (int X, int Y)? boss = null, landing = null;
                 foreach (var d in room.Room.Doodads)
                     if (d.Type.StartsWith(ElderBossMarker, StringComparison.Ordinal))
                     {
                         var (x, y, _) = AreaObjects.Place(room, d.X, d.Y, d.Angle);
-                        run.Boss[i] = (x, y);
+                        boss = (x, y);
                     }
                 foreach (var p in room.Room.Points)
                 {
-                    if (p.Name == "telepad" && run.Landing[i] is null)
+                    if (p.Name == "telepad" && landing is null)
                     {
                         var (x, y, _) = AreaObjects.Place(room, p.X, p.Y, p.Angle);
-                        run.Landing[i] = (x, y);
+                        landing = (x, y);
                     }
-                    else if (p.Name == "mapboss" && run.Boss[i] is null)
+                    else if (p.Name == "mapboss" && boss is null)
                     {
                         var (x, y, _) = AreaObjects.Place(room, p.X, p.Y, p.Angle);
-                        run.Boss[i] = (x, y);
+                        boss = (x, y);
                     }
                 }
+                if (boss is not null || landing is not null) choices[i].Add((boss, landing, recordIndex));
             }
+        long Distance((int X, int Y)? a, (int X, int Y)? b)
+        {
+            if (a is not { } p || b is not { } q) return long.MaxValue;
+            long dx = p.X - q.X, dy = p.Y - q.Y;
+            return dx * dx + dy * dy;
+        }
+        int anchorRecord = -1;
+        var position = player.Walk.Position(AreaTime(player));
+        if (choices[0].Count > 0)
+        {
+            var anchor = choices[0].OrderBy(c => Math.Min(Distance(c.Landing, position), Distance(c.Boss, position))).First();
+            anchorRecord = anchor.Record;
+            run.Boss[0] = anchor.Boss;
+            run.Landing[0] = anchor.Landing;
+        }
+        for (int i = anchorRecord >= 0 ? 1 : 0; i < choices.Length; i++)
+        {
+            if (choices[i].Count == 0) continue;
+            var same = choices[i].Where(c => c.Record == anchorRecord).ToList();
+            var options = same.Count > 0 ? same : choices[i];
+            var pick = options.Count > 1
+                ? options.OrderBy(c => Math.Min(Distance(c.Landing, run.Landing[0]), Distance(c.Boss, run.Boss[0]))).First()
+                : options[0];
+            run.Boss[i] = pick.Boss;
+            run.Landing[i] = pick.Landing;
+        }
         if (run.Boss[0] is null && run.Landing[0] is null)
             Console.WriteLine($"[elder-arena] {player.Layout.Id}: no platform markers found");
+        else
+            Console.WriteLine($"[elder-arena] {player.Layout.Id}: platforms " + string.Join(", ",
+                Enumerable.Range(0, 3).Select(i => $"{i + 1}: boss {run.Boss[i]?.ToString() ?? "?"} landing {run.Landing[i]?.ToString() ?? "?"}")));
     }
 
     /// <summary>One of the Elder's scene objects (ElderCreateGuardian, ElderMoveGuardian, ElderKillGuardian): ElderReach

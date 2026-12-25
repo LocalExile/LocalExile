@@ -339,7 +339,12 @@ public static class VillageWorkersAndEconomy
             return changed;
         });
 
-        if (changed) await VillageTownService.SyncStateAsync(player, state);
+        if (changed)
+        {
+            if (cropResource != VillageData.EmptyFarmPlot)
+                await KaruiShoresIntro.OnFarmCropsAssignedAsync(player);
+            await VillageTownService.SyncStateAsync(player, state);
+        }
     }
 
     // ---- 0x18 DepositGold & 0x19 WithdrawGold -----------------------------------------------------------------------
@@ -557,6 +562,8 @@ public static class VillageWorkersAndEconomy
                 {
                     state.Resources[inputRes] -= (uint)produced;
                     state.Resources[prod.OutputResource] = SaturatingAdd(state.Resources[prod.OutputResource], produced);
+                    if (jobType == VillageData.JobTypeSmelting)
+                        state.TutorialFlags |= VillageTutorialFlags.FirstBarSmelted;
                     changed = true;
                 }
             }

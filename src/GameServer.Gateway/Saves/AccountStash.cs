@@ -1256,8 +1256,26 @@ public sealed partial class AccountStash
                 .FirstOrDefault() ?? _rules.TrialCells(t.Saved.Type).Select(c => ((int, int)?)c).First();
         if (_rules.AreaCells(t.Saved.Type, item.TypeHash) is { Count: > 0 } area)   // the first free cell of its run of cells
             return area.Where(c => !t.Items.Any(i => i.X == c.X && i.Y == c.Y)).Select(c => ((int, int)?)c).FirstOrDefault() ?? area[0];
-        if (_rules.SlotOf(t.Saved.Type, item.TypeHash) is not int slot) { why = $"the {TypeName(t)} tab has no slot for that item"; return null; }
-        return SlotCell(t, slot);
+        if (_rules.SlotOf(t.Saved.Type, item.TypeHash) is int slot) return SlotCell(t, slot);
+        if (t.Saved.Type == StashRules.Divination && _rules.OverflowFallbackSlots(t.Saved.Type) is { Count: > 0 } sharedVisible)
+        {
+            // A card with a hidden layout row has no drawn cell of its own. Give it a visible slot belonging to
+            // another card while that slot is free (or already holds this same card type).
+            int requested = y * t.Grid.W + x;
+            if (sharedVisible.Contains(requested)
+                && !t.Items.Any(i => i.X == x && i.Y == y && i.Item.TypeHash != item.TypeHash))
+                return (x, y);
+            foreach (int candidate in sharedVisible)
+            {
+                var (cx, cy) = SlotCell(t, candidate);
+                if (t.Items.Any(i => i.X == cx && i.Y == cy)) continue;
+                return (cx, cy);
+            }
+            why = $"the {TypeName(t)} tab has no free visible slot for that item";
+            return null;
+        }
+        why = $"the {TypeName(t)} tab has no slot for that item";
+        return null;
     }
 
     // The blight or delirium tab's map row for a Ctrl + click (0xe1 affinity 13, or 0xe0): a Blighted or Blight-ravaged map,
@@ -1453,12 +1471,20 @@ public sealed partial class AccountStash
             if (t.Saved.Type != resolved.TabType) { why = "the tab changed"; return null; }
             bool slotted = _rules.Slotted(t.Saved.Type);
             List<(int X, int Y)> spots;
-            if (CellIn(t, item, 0, 0, out why) is var (slotX, slotY))
-                spots = slotted ? [(slotX, slotY), .. _rules.OverflowSlots(t.Saved.Type).Select(s => (s, 0))] : [];
-            else if (slotted && _rules.Holds(t.Saved.Type, item.TypeHash) && _rules.OverflowFallbackSlots(t.Saved.Type) is { Count: > 0 } overflow)
+            var fallback = _rules.OverflowFallbackSlots(t.Saved.Type);
+            if (t.Saved.Type == StashRules.Divination
+                && _rules.SlotOf(t.Saved.Type, item.TypeHash) is null && _rules.Holds(t.Saved.Type, item.TypeHash)
+                && fallback.Count > 0)
             {
                 why = "";
-                spots = [.. overflow.Select(s => (s, 0))];
+                spots = [.. fallback.Select(s => SlotCell(t, s))];
+            }
+            else if (CellIn(t, item, 0, 0, out why) is var (slotX, slotY))
+                spots = slotted ? [(slotX, slotY), .. _rules.OverflowSlots(t.Saved.Type).Select(s => (s, 0))] : [];
+            else if (slotted && _rules.Holds(t.Saved.Type, item.TypeHash) && fallback.Count > 0)
+            {
+                why = "";
+                spots = [.. fallback.Select(s => (s, 0))];
             }
             else return null;
             if (!t.Saved.Public && item.Note is not null) item = item with { Note = PrivateTabNote(item.Note) };   // as in Place

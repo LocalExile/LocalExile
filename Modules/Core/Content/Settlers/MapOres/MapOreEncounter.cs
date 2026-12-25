@@ -64,6 +64,16 @@ public sealed class MapOreEncounter
         public List<MarkerObj> Markers = [];
         public List<(uint Id, string Type, int X, int Y, float Rotation)> DecoObjects = [];
 
+        /// <summary>
+        /// Monsters planned for the current wave. A wave is admitted only when every entry has actually entered the
+        /// instance world; a refused create or a viewer disconnect leaves the unfinished entries for the next tick
+        /// (with whichever member is now the current viewer). The preset id makes an already-admitted entry
+        /// recognisable after a later send throws.
+        /// </summary>
+        public readonly List<PendingOreSpawn> PendingSpawns = [];
+        public int PendingWaveNumber;
+        public int PendingWaveAdmitted;
+
         // Active encounter tracking
         public double StartedAt;
         public double NextWaveAt;
@@ -93,6 +103,21 @@ public sealed class MapOreEncounter
 
         // Marker light-up timer (claimed 2 -> 3)
         public double LightUpMarkersAt = double.PositiveInfinity;
+    }
+
+    public sealed class PendingOreSpawn
+    {
+        public uint Id { get; init; }
+        public MonsterCatalog.Variety Variety { get; init; } = null!;
+        public MonsterRarity Rarity { get; init; }
+        public int X { get; init; }
+        public int Y { get; init; }
+        public bool IsPod { get; init; }
+        public bool Pulse { get; init; }
+        public int EscalationStacks { get; init; }
+        public bool Admitted;
+        public bool PulseSent;
+        public bool FailureLogged;
     }
 
     public sealed class InstanceOres
@@ -394,6 +419,9 @@ public sealed class MapOreEncounter
                     {
                         n.AliveMonsters.Clear();
                         n.AlivePods.Clear();
+                        n.PendingSpawns.Clear();
+                        n.PendingWaveNumber = 0;
+                        n.PendingWaveAdmitted = 0;
                         n.ChannellingPlayerId = 0;
                         n.WavesSpawned = 0;
                         n.Stage = NodeStage.Ready;
@@ -444,14 +472,22 @@ public sealed class MapOreEncounter
                     _ => MapOreTables.MakeStates(MapOreTables.CrimsonIronStates,
                         ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("interactable", 1), ("growths_alive", 1)),
                 };
-                var q = new QuestObject(node.X, node.Y, MapOreTables.CrimsonIronComponents, node.Rotation, height) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.CrimsonIronComponents, node.Rotation, height)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.CrimsonIronObject, q.Blob(), $"Settlers Crimson Iron #{node.Index + 1}");
                 break;
             }
             case MapOreSlotKind.Orichalcum:
             {
                 var sm = OrichalcumState(node);
-                var q = new QuestObject(node.X, node.Y, MapOreTables.DemonCopperComponents, node.Rotation, height) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.DemonCopperComponents, node.Rotation, height)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.DemonCopperObject, q.Blob(), $"Settlers Orichalcum #{node.Index + 1}");
 
                 var altarCell = layout.Near((node.X + 7, node.Y));
@@ -487,7 +523,11 @@ public sealed class MapOreEncounter
                     _ => MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
                         ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("am_dead", 0)),
                 };
-                var q = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents, node.Rotation, height, Blocked: false) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.PetrifiedWoodComponents, node.Rotation, height, Blocked: false)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.PetrifiedWoodObject, q.Blob(), $"Settlers Petrified Amber #{node.Index + 1}");
                 break;
             }
@@ -496,7 +536,11 @@ public sealed class MapOreEncounter
                 bool claimed = node.Stage is NodeStage.Claimed or NodeStage.Failed;
                 var sm = MapOreTables.MakeStates(MapOreTables.BismuthStates,
                     ("activated", claimed ? 1 : 0), ("in_progress", 0), ("ore_empty", 0), ("effect_off", claimed ? 1 : 0));
-                var q = new QuestObject(node.X, node.Y, MapOreTables.BismuthComponents, node.Rotation, height) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.BismuthComponents, node.Rotation, height)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.BismuthObject, q.Blob(), $"Settlers Bismuth #{node.Index + 1}");
                 break;
             }
@@ -513,7 +557,11 @@ public sealed class MapOreEncounter
                     _ => MapOreTables.MakeStates(MapOreTables.VerisiumStates,
                         ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("encounter", 0), ("begun_channelling", 0), ("channelling", 0), ("in_zone", 0)),
                 };
-                var q = new QuestObject(node.X, node.Y, MapOreTables.VerisiumComponents, node.Rotation, height) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.VerisiumComponents, node.Rotation, height)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.VerisiumObject, q.Blob(), $"Settlers Verisium #{node.Index + 1}");
                 break;
             }
@@ -528,7 +576,11 @@ public sealed class MapOreEncounter
                     _ => MapOreTables.MakeStates(MapOreTables.HourglassStates,
                         ("activated", 0), ("in_progress", 0), ("ore_empty", 0), ("encounter", 0), ("type", 1), ("lights", 0)),
                 };
-                var q = new QuestObject(node.X, node.Y, MapOreTables.HourglassComponents, node.Rotation, height) { StateMachine = sm };
+                var q = new QuestObject(node.X, node.Y, MapOreTables.HourglassComponents, node.Rotation, height)
+                {
+                    StateMachine = sm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.PrimaryId, MapOreTables.HourglassObject, q.Blob(), $"Settlers Dust Hourglass #{node.Index + 1}");
 
                 var altarCell = layout.Near((node.X + 4, node.Y));
@@ -538,7 +590,12 @@ public sealed class MapOreEncounter
                     NodeStage.Claimed or NodeStage.Failed => MapOreTables.MakeStates(MapOreTables.AltarStates, ("encounter", 1), ("type", 1), ("claimed", 1)),
                     _ => MapOreTables.MakeStates(MapOreTables.AltarStates, ("encounter", 0), ("type", 1), ("claimed", 0)),
                 };
-                var aq = new QuestObject(altarCell.X, altarCell.Y, MapOreTables.HourglassAltarComponents, node.Rotation, layout.GroundHeight(altarCell.X, altarCell.Y)) { StateMachine = asm };
+                var aq = new QuestObject(altarCell.X, altarCell.Y, MapOreTables.HourglassAltarComponents, node.Rotation,
+                    layout.GroundHeight(altarCell.X, altarCell.Y))
+                {
+                    StateMachine = asm,
+                    InteractionFlags = node.Stage == NodeStage.Ready ? (byte)1 : (byte)0,
+                };
                 await CreateSharedObject(player, node.AltarId, MapOreTables.HourglassAltarObject, aq.Blob(), $"Settlers Hourglass Altar #{node.Index + 1}");
                 break;
             }
@@ -694,14 +751,18 @@ public sealed class MapOreEncounter
     async Task StartCrimsonIron(Player player, InstanceOres state, OreNodeState node)
     {
         node.Stage = NodeStage.Active;
+        // Publish the Active shape and its complete first-wave plan together. WavesSpawned stays zero until the
+        // admission callback confirms every guardian, so a failed create cannot satisfy the completion test.
+        int podCount = 3 + state.Stats.CrimsonAdditionalPods;
+        node.TotalWaves = 2;
+        node.WavesSpawned = 0;
+        node.PendingWaveNumber = 1;
+        node.PendingWaveAdmitted = 0;
+        node.NextWaveAt = state.Now + 6.0;
         var sm = MapOreTables.MakeStates(MapOreTables.CrimsonIronStates,
             ("activated", 0), ("in_progress", 1), ("ore_empty", 0), ("interactable", 0), ("growths_alive", 1));
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
-
-        int podCount = 3 + state.Stats.CrimsonAdditionalPods;
-        node.TotalWaves = 2;
-        node.WavesSpawned = 1;
-        node.NextWaveAt = state.Now + 6.0;
+        await ClearInteraction(player, node.PrimaryId);
 
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x101));
         string podPath = state.IsMap ? MapOreTables.CrimsonPodMap : MapOreTables.CrimsonPodCampaign;
@@ -712,14 +773,10 @@ public sealed class MapOreEncounter
             double angle = p * Math.Tau / podCount + 0.3;
             var pos = player.Layout.Near((node.X + (int)(16 * Math.Cos(angle)), node.Y + (int)(16 * Math.Sin(angle))));
             if (podVariety is { Supported: true })
-            {
-                uint podId = await SpawnOreMonster(player, state, node, podVariety, MonsterRarity.Rare, pos.X, pos.Y, isPod: true);
-                if (podId != 0) node.AlivePods.TryAdd(podId, 0);
-                if (podId != 0)
-                    await SendWorldRecord(player, podId, InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse");
-            }
-            await SpawnWavePack(player, state, node, MapOreTables.CrimsonFodder, MapOreTables.CrimsonElites, pos, 3, rng);
+                QueueOreSpawn(player, state, node, podVariety, MonsterRarity.Rare, pos.X, pos.Y, isPod: true, pulse: true);
+            QueueWavePack(player, state, node, MapOreTables.CrimsonFodder, MapOreTables.CrimsonElites, pos, 3, rng);
         }
+        await AdmitPendingOreSpawns(player, state, node);
     }
 
     // ---- 2. Orichalcum (Demon Copper) ----
@@ -734,7 +791,7 @@ public sealed class MapOreEncounter
             ("activated", 1), ("in_progress", 0), ("ore_empty", 1), ("encounter", 1), ("type", node.Variant), ("lights", 2)),
     };
 
-    static Task ClearCopperInteraction(Player player, uint id) =>
+    static Task ClearInteraction(Player player, uint id) =>
         Shared(player, member => SendWorldRecord(member, id,
             InstanceEntities.ComponentUpdate(id, MapOreTables.CopperInteractionIndex, [0]), null));
 
@@ -796,16 +853,32 @@ public sealed class MapOreEncounter
     {
         node.Stage = NodeStage.Active;
         node.TotalWaves = 3;
-        node.WavesSpawned = 1;
+        node.WavesSpawned = 0;
+        node.PendingWaveNumber = 1;
+        node.PendingWaveAdmitted = 0;
         node.NextWaveAt = state.Now + 5.5;
 
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, OrichalcumState(node));
+        await ClearInteraction(player, node.PrimaryId);
 
         var asm = MapOreTables.MakeStates(MapOreTables.AltarStates,
             ("encounter", 1), ("type", node.Variant), ("claimed", 0));
         await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex, asm);
 
-        await ClearCopperInteraction(player, node.AltarId);
+        await ClearInteraction(player, node.AltarId);
+
+        // Queue the whole first wave before any other awaited presentation, so a disconnect cannot leave an Active
+        // node with no admitted monsters and no record to recover them through the remaining viewers.
+        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x202));
+        for (int s = 0; s < 3; s++)
+        {
+            double angle = s * Math.Tau / 3.0;
+            var pos = player.Layout.Near((node.X + (int)(18 * Math.Cos(angle)), node.Y + (int)(18 * Math.Sin(angle))));
+            var (fodder, elites) = node.Variant == 1
+                ? (MapOreTables.OrichalcumDemonFodder, MapOreTables.OrichalcumDemonElites)
+                : (MapOreTables.OrichalcumPaleFodder, MapOreTables.OrichalcumPaleElites);
+            QueueWavePack(player, state, node, fodder, elites, pos, 4, rng);
+        }
 
         // Grant Orichalcum elemental buff (K'Tash's Anger / Beidat's Wrath) scaled by Orichalcum Infusion.
         double duration = BaseOrichalcumBuffSeconds * Math.Max(0.25, (100.0 + state.Stats.OrichalcumBuffDurationPlusPct) / 100.0);
@@ -819,7 +892,6 @@ public sealed class MapOreEncounter
         }
 
         // Spawn CopperSpawner1/2 portals around the node.
-        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x202));
         for (int s = 0; s < 3; s++)
         {
             double angle = s * Math.Tau / 3.0;
@@ -829,12 +901,8 @@ public sealed class MapOreEncounter
             var sq = new QuestObject(pos.X, pos.Y, MapOreTables.CopperSpawnerComponents, (float)angle, player.Layout.GroundHeight(pos.X, pos.Y), Blocked: false);
             await CreateSharedObject(player, sid, spawnerType, sq.Blob(), null);
             node.DecoObjects.Add((sid, spawnerType, pos.X, pos.Y, (float)angle));
-
-            var (fodder, elites) = node.Variant == 1
-                ? (MapOreTables.OrichalcumDemonFodder, MapOreTables.OrichalcumDemonElites)
-                : (MapOreTables.OrichalcumPaleFodder, MapOreTables.OrichalcumPaleElites);
-            await SpawnWavePack(player, state, node, fodder, elites, pos, 4, rng);
         }
+        await AdmitPendingOreSpawns(player, state, node);
     }
 
     // ---- 3. Petrified Amber ----
@@ -843,13 +911,23 @@ public sealed class MapOreEncounter
     {
         node.Stage = NodeStage.Active;
         node.TotalWaves = 3;
-        node.WavesSpawned = 1;
+        node.WavesSpawned = 0;
+        node.PendingWaveNumber = 1;
+        node.PendingWaveAdmitted = 0;
         node.NextWaveAt = state.Now + 6.0;
         node.NextTreeAttackAt = state.Now + AmberAttackTickInterval;
+        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));
+        for (int f = 0; f < 3; f++)
+        {
+            double angle = f * Math.Tau / 4.0;
+            var pos = player.Layout.Near((node.X + (int)(22 * Math.Cos(angle)), node.Y + (int)(22 * Math.Sin(angle))));
+            QueueWavePack(player, state, node, MapOreTables.AmberAttackers, MapOreTables.AmberElites, pos, 3, rng);
+        }
 
         var sm = MapOreTables.MakeStates(MapOreTables.PetrifiedWoodStates,
             ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("am_dead", 0));
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await ClearInteraction(player, node.PrimaryId);
 
         // Tree defense health scaled to area level (friendly target).
         node.TreeMaxLife = Math.Max(500, state.AreaLevel * 85);
@@ -861,7 +939,6 @@ public sealed class MapOreEncounter
         }
 
         // Spawn FungalSpawner1..4 around the tree and first wave of attackers.
-        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x303));
         for (int f = 0; f < MapOreTables.FungalSpawnerObjects.Length; f++)
         {
             double angle = f * Math.Tau / MapOreTables.FungalSpawnerObjects.Length;
@@ -870,10 +947,8 @@ public sealed class MapOreEncounter
             var fq = new QuestObject(pos.X, pos.Y, MapOreTables.FungalSpawnerComponents, (float)angle, player.Layout.GroundHeight(pos.X, pos.Y));
             await CreateSharedObject(player, fid, MapOreTables.FungalSpawnerObjects[f], fq.Blob(), null);
             node.DecoObjects.Add((fid, MapOreTables.FungalSpawnerObjects[f], pos.X, pos.Y, (float)angle));
-
-            if (f < 3)
-                await SpawnWavePack(player, state, node, MapOreTables.AmberAttackers, MapOreTables.AmberElites, pos, 3, rng);
         }
+        await AdmitPendingOreSpawns(player, state, node);
     }
 
     // ---- 4. Bismuth (Instant Claim + Elemental Map Empowerment + Optional Tornadoes) ----
@@ -883,6 +958,7 @@ public sealed class MapOreEncounter
         var sm = MapOreTables.MakeStates(MapOreTables.BismuthStates,
             ("activated", 1), ("in_progress", 0), ("ore_empty", 0), ("effect_off", 1));
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await ClearInteraction(player, node.PrimaryId);
 
         // Empower alive Magic and Rare monsters across the map with Bismuth elemental energy.
         state.BismuthActive = true;
@@ -974,6 +1050,30 @@ public sealed class MapOreEncounter
         node.ChannelDuration = Math.Clamp(now - node.ChannelStartedAt, 0.25, node.MaxChannelSeconds);
         node.ChannelChargeRatio = Math.Clamp(node.ChannelDuration / BaseVerisiumChannelSeconds, 0.1,
             Math.Max(1.0, (100.0 + state.Stats.VerisiumMaximumChannelPlusPct) / 100.0));
+        // The release commits an encounter plan before any send can fail, as for Crimson Iron.
+        node.TotalWaves = 1;
+        node.WavesSpawned = 0;
+        node.PendingWaveNumber = 1;
+        node.PendingWaveAdmitted = 0;
+
+        // Plan the complete guardian set before any presentation. The wave becomes admitted only after every
+        // planned guardian entered the instance; an interrupted release is resumed from these entries by Tick.
+        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x505));
+        int packs = Math.Clamp((int)Math.Ceiling(1 + node.ChannelChargeRatio * 3.0), 1, 5);
+        int perPack = Math.Clamp((int)Math.Round(3 + node.ChannelChargeRatio * 3.0), 3, 7);
+        for (int p = 0; p < packs; p++)
+        {
+            double angle = p * Math.Tau / packs;
+            var pos = player.Layout.Near((node.X + (int)(16 * Math.Cos(angle)), node.Y + (int)(16 * Math.Sin(angle))));
+            QueueWavePack(player, state, node, MapOreTables.VerisiumFodder, MapOreTables.VerisiumElites, pos, perPack, rng,
+                extraRareBias: (int)(node.ChannelChargeRatio * 30));
+        }
+        // High channel charge (>= 85%) summons a Forged Unique guardian!
+        if (node.ChannelChargeRatio >= 0.85 && MapOreTables.PickSupported(MapOreTables.VerisiumUniques, rng) is { } boss)
+        {
+            var bossPos = player.Layout.Near((node.X + 10, node.Y + 6));
+            QueueOreSpawn(player, state, node, boss, MonsterRarity.Unique, bossPos.X, bossPos.Y);
+        }
 
         // Remove Verisium channel shield.
         foreach (var member in InstanceMembers(player))
@@ -986,28 +1086,9 @@ public sealed class MapOreEncounter
             ("activated", 0), ("in_progress", 1), ("ore_empty", 0), ("encounter", 1),
             ("begun_channelling", 1), ("channelling", 0), ("in_zone", 0));
         await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, sm);
+        await ClearInteraction(player, node.PrimaryId);
 
-        // Spawn Verisium guardians scaled by channel intensity (0.1..1.3+).
-        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x505));
-        int packs = Math.Clamp((int)Math.Ceiling(1 + node.ChannelChargeRatio * 3.0), 1, 5);
-        int perPack = Math.Clamp((int)Math.Round(3 + node.ChannelChargeRatio * 3.0), 3, 7);
-        node.TotalWaves = 1;
-        node.WavesSpawned = 1;
-
-        for (int p = 0; p < packs; p++)
-        {
-            double angle = p * Math.Tau / packs;
-            var pos = player.Layout.Near((node.X + (int)(16 * Math.Cos(angle)), node.Y + (int)(16 * Math.Sin(angle))));
-            await SpawnWavePack(player, state, node, MapOreTables.VerisiumFodder, MapOreTables.VerisiumElites, pos, perPack, rng,
-                extraRareBias: (int)(node.ChannelChargeRatio * 30));
-        }
-
-        // High channel charge (>= 85%) summons a Forged Unique guardian!
-        if (node.ChannelChargeRatio >= 0.85 && MapOreTables.PickSupported(MapOreTables.VerisiumUniques, rng) is { } boss)
-        {
-            var bossPos = player.Layout.Near((node.X + 10, node.Y + 6));
-            await SpawnOreMonster(player, state, node, boss, MonsterRarity.Unique, bossPos.X, bossPos.Y);
-        }
+        await AdmitPendingOreSpawns(player, state, node);
     }
 
     // ---- 6. Thaumaturgic Dust Hourglass ----
@@ -1016,24 +1097,29 @@ public sealed class MapOreEncounter
     {
         node.Stage = NodeStage.Active;
         node.TotalWaves = 2;
-        node.WavesSpawned = 1;
+        node.WavesSpawned = 0;
+        node.PendingWaveNumber = 1;
+        node.PendingWaveAdmitted = 0;
         node.NextWaveAt = state.Now + 6.0;
-
-        var nsm = MapOreTables.MakeStates(MapOreTables.HourglassStates,
-            ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("encounter", 1), ("type", 1), ("lights", 1));
-        await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, nsm);
-
-        var asm = MapOreTables.MakeStates(MapOreTables.AltarStates,
-            ("encounter", 1), ("type", 1), ("claimed", 0));
-        await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex, asm);
-
         var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ 0x606));
         for (int s = 0; s < 3; s++)
         {
             double angle = s * Math.Tau / 3.0;
             var pos = player.Layout.Near((node.X + (int)(16 * Math.Cos(angle)), node.Y + (int)(16 * Math.Sin(angle))));
-            await SpawnWavePack(player, state, node, MapOreTables.HourglassFodder, MapOreTables.HourglassElites, pos, 4, rng);
+            QueueWavePack(player, state, node, MapOreTables.HourglassFodder, MapOreTables.HourglassElites, pos, 4, rng);
         }
+
+        var nsm = MapOreTables.MakeStates(MapOreTables.HourglassStates,
+            ("activated", 2), ("in_progress", 1), ("ore_empty", 0), ("encounter", 1), ("type", 1), ("lights", 1));
+        await UpdateStateMachine(player, node.PrimaryId, MapOreTables.OreNodeSmIndex, nsm);
+        await ClearInteraction(player, node.PrimaryId);
+
+        var asm = MapOreTables.MakeStates(MapOreTables.AltarStates,
+            ("encounter", 1), ("type", 1), ("claimed", 0));
+        await UpdateStateMachine(player, node.AltarId, MapOreTables.AltarSmIndex, asm);
+        await ClearInteraction(player, node.AltarId);
+
+        await AdmitPendingOreSpawns(player, state, node);
     }
 
     // ---- 7. Lost Shipment Chest (Lost in Transit) ----
@@ -1282,12 +1368,32 @@ public sealed class MapOreEncounter
                 {
                     PruneDeadMonsters(player, node);
 
-                    // Subsequent waves.
+                    // A planned wave is not complete until every guardian entered the world. A refused create or a
+                    // disconnect can leave entries pending: retry them through whoever is the current viewer instead
+                    // of letting an empty AliveMonsters set satisfy the completion test below.
+                    if (node.PendingSpawns.Count > 0)
+                    {
+                        bool firstWave = node.WavesSpawned == 0;
+                        await AdmitPendingOreSpawns(player, state, node);
+                        if (node.PendingSpawns.Count > 0) continue;
+                        node.NextWaveAt = state.Now + (firstWave ? 6.0 : 6.5);
+                    }
+
+                    // Subsequent waves are queued only after the previous wave was fully admitted.
                     if (node.WavesSpawned < node.TotalWaves && (now >= node.NextWaveAt || node.AliveMonsters.IsEmpty))
                     {
-                        node.WavesSpawned++;
+                        node.PendingWaveNumber = node.WavesSpawned + 1;
+                        node.PendingWaveAdmitted = 0;
                         node.NextWaveAt = now + 6.5;
-                        await SpawnAdditionalWave(player, state, node);
+                        QueueAdditionalWave(player, state, node);
+                        if (node.Kind == MapOreSlotKind.CrimsonIron)
+                            foreach (uint podId in node.AlivePods.Keys)
+                                await Shared(player, member => SendWorldRecord(member, podId,
+                                    InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse"));
+                        bool firstWave = node.WavesSpawned == 0;
+                        await AdmitPendingOreSpawns(player, state, node);
+                        if (node.PendingSpawns.Count > 0) continue;
+                        node.NextWaveAt = state.Now + (firstWave ? 6.0 : 6.5);
                     }
 
                     // Petrified Amber tree defense simulation.
@@ -1324,7 +1430,8 @@ public sealed class MapOreEncounter
                     }
 
                     // Check encounter completion.
-                    if (node.WavesSpawned >= node.TotalWaves && node.AliveMonsters.IsEmpty && node.AlivePods.IsEmpty)
+                    if (node.PendingSpawns.Count == 0 && node.WavesSpawned >= node.TotalWaves
+                        && node.AliveMonsters.IsEmpty && node.AlivePods.IsEmpty)
                     {
                         double mult = node.Kind == MapOreSlotKind.Verisium
                             ? 1.0 + node.ChannelChargeRatio * 2.0 // 1.0x .. 3.6x at 130% channel
@@ -1337,9 +1444,10 @@ public sealed class MapOreEncounter
         finally { state.Gate.Release(); }
     }
 
-    async Task SpawnAdditionalWave(Player player, InstanceOres state, OreNodeState node)
+    void QueueAdditionalWave(Player player, InstanceOres state, OreNodeState node)
     {
-        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ (node.WavesSpawned * 1009)));
+        int wave = node.PendingWaveNumber;
+        var rng = new Random(unchecked(state.Seed ^ (node.Index * 7919) ^ (wave * 1009)));
         var (fodder, elites) = node.Kind switch
         {
             MapOreSlotKind.CrimsonIron => (MapOreTables.CrimsonFodder, MapOreTables.CrimsonElites),
@@ -1352,14 +1460,9 @@ public sealed class MapOreEncounter
 
         for (int s = 0; s < 3; s++)
         {
-            double angle = s * Math.Tau / 3.0 + node.WavesSpawned * 0.5;
+            double angle = s * Math.Tau / 3.0 + wave * 0.5;
             var pos = player.Layout.Near((node.X + (int)(18 * Math.Cos(angle)), node.Y + (int)(18 * Math.Sin(angle))));
-            await SpawnWavePack(player, state, node, fodder, elites, pos, 4, rng);
-        }
-        if (node.Kind == MapOreSlotKind.CrimsonIron)
-        {
-            foreach (uint podId in node.AlivePods.Keys)
-                await SendWorldRecord(player, podId, InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse");
+            QueueWavePack(player, state, node, fodder, elites, pos, 4, rng);
         }
     }
 
@@ -1400,7 +1503,7 @@ public sealed class MapOreEncounter
                 node.MinerId = player.Instance.World.TakeObjectId();
                 node.MinerCrateId = player.Instance.World.TakeObjectId();
                 await CreateMiningIntro(player, node);
-                await ClearCopperInteraction(player, node.PrimaryId);
+                await ClearInteraction(player, node.PrimaryId);
                 var claimedNodeSm = OrichalcumState(node);
                 var claimedAltarSm = MapOreTables.MakeStates(MapOreTables.AltarStates,
                     ("encounter", 1), ("type", node.Variant), ("claimed", 1));
@@ -1498,7 +1601,7 @@ public sealed class MapOreEncounter
 
     // ---- Monster Spawning & Kill / Drop / Stat Hooks ----
 
-    async Task SpawnWavePack(Player player, InstanceOres state, OreNodeState node,
+    void QueueWavePack(Player player, InstanceOres state, OreNodeState node,
         IReadOnlyList<string> fodderPool, IReadOnlyList<string> elitePool,
         (int X, int Y) center, int count, Random rng, int extraRareBias = 0)
     {
@@ -1520,14 +1623,106 @@ public sealed class MapOreEncounter
             double angle = i * Math.Tau / Math.Max(1, count) + rng.NextDouble();
             int radius = rng.Next(3, 10);
             var pos = player.Layout.Near((center.X + (int)(radius * Math.Cos(angle)), center.Y + (int)(radius * Math.Sin(angle))));
-            await SpawnOreMonster(player, state, node, variety, rarity, pos.X, pos.Y);
+            QueueOreSpawn(player, state, node, variety, rarity, pos.X, pos.Y);
         }
     }
 
-    async Task<uint> SpawnOreMonster(Player player, InstanceOres state, OreNodeState node,
-        MonsterCatalog.Variety variety, MonsterRarity rarity, int x, int y, bool isPod = false)
+    PendingOreSpawn QueueOreSpawn(Player player, InstanceOres state, OreNodeState node,
+        MonsterCatalog.Variety variety, MonsterRarity rarity, int x, int y,
+        bool isPod = false, bool pulse = false)
     {
         int escalating = state.Stats.EscalatingEncounters ? state.CompletedOres : 0;
+        var pending = new PendingOreSpawn
+        {
+            Id = player.Instance.World.NewMonsterId(),
+            Variety = variety,
+            Rarity = rarity,
+            X = x,
+            Y = y,
+            IsPod = isPod,
+            Pulse = pulse,
+            EscalationStacks = escalating,
+        };
+        node.PendingSpawns.Add(pending);
+        return pending;
+    }
+
+    /// <summary>
+    /// Admits the pending wave entries in order. Success is recorded only after the preset id exists in the current
+    /// instance (also checked when a later send throws), never by incrementing the wave counter
+    /// before the monsters exist. Entries stay pending while creation is refused; Tick retries them with the current
+    /// viewer so a second party member can finish the wave after the initiating connection drops.
+    /// </summary>
+    async Task AdmitPendingOreSpawns(Player player, InstanceOres state, OreNodeState node)
+    {
+        while (node.PendingSpawns.Count > 0)
+        {
+            PendingOreSpawn pending = node.PendingSpawns[0];
+            if (!pending.Admitted)
+            {
+                try
+                {
+                    uint id = await SpawnOreMonster(player, state, node, pending);
+                    if (id != 0) AdmitOreMonster(state, node, pending, id);
+                }
+                catch (Exception ex)
+                {
+                    if (!pending.Admitted && IsOreMonsterAdmitted(player, pending.Id))
+                        AdmitOreMonster(state, node, pending, pending.Id);
+                    if (!pending.Admitted)
+                    {
+                        if (!pending.FailureLogged)
+                        {
+                            pending.FailureLogged = true;
+                            Console.WriteLine($"[gateway] map ore {node.Kind} node {node.Index}: guardian {pending.Id:x} not admitted ({ex.Message}); will retry with the current viewer");
+                        }
+                        return;
+                    }
+                }
+                if (!pending.Admitted)
+                {
+                    if (!pending.FailureLogged)
+                    {
+                        pending.FailureLogged = true;
+                        Console.WriteLine($"[gateway] map ore {node.Kind} node {node.Index}: guardian {pending.Id:x} refused admission; will retry with the current viewer");
+                    }
+                    return;
+                }
+            }
+            if (pending.Pulse && !pending.PulseSent)
+            {
+                uint podId = pending.Id;
+                await Shared(player, member => SendWorldRecord(member, podId,
+                    InstanceEntities.CallFunction(podId, "pulse"), "0x0285 SmallGrowth pulse"));
+                pending.PulseSent = true;
+            }
+            node.PendingSpawns.RemoveAt(0);
+        }
+        if (node.PendingWaveNumber > node.WavesSpawned && node.PendingWaveAdmitted > 0)
+            node.WavesSpawned = node.PendingWaveNumber;
+    }
+
+    static bool IsOreMonsterAdmitted(Player player, uint id) =>
+        player.Area.Monsters.ContainsKey(id) || player.Area.DormantMonsters.ContainsKey(id)
+        || player.Instance.World.Area.Monsters.ContainsKey(id) || player.Instance.World.Area.DormantMonsters.ContainsKey(id)
+        || player.Instance.World.MonsterOrigins.ContainsKey(id);
+
+    static void AdmitOreMonster(InstanceOres state, OreNodeState node, PendingOreSpawn pending, uint id)
+    {
+        if (pending.Admitted) return;
+        pending.Admitted = true;
+        pending.FailureLogged = false;
+        node.PendingWaveAdmitted++;
+        state.MonsterOwner[id] = node;
+        state.OreMonsters[id] = 0;
+        if (pending.EscalationStacks > 0) state.EscalationStacks[id] = pending.EscalationStacks;
+        if (pending.IsPod) node.AlivePods.TryAdd(id, 0);
+        else node.AliveMonsters.TryAdd(id, 0);
+    }
+
+    async Task<uint> SpawnOreMonster(Player player, InstanceOres state, OreNodeState node, PendingOreSpawn pending)
+    {
+        int escalating = pending.EscalationStacks;
         int lifeMore = MapOreTables.MonsterMoreLifePct(state.AreaLevel) + escalating * 20;
         var extraStats = new List<(uint Key, int Value)>
         {
@@ -1542,14 +1737,9 @@ public sealed class MapOreEncounter
             extraMods = new MonsterModSet([], [], new MonsterModEffects(modStats));
         }
 
-        uint id = await SpawnMonster(player, variety, (byte)state.AreaLevel, rarity, x, y,
-            log: false, extraMods: extraMods, extraStats: extraStats);
-        if (id == 0) return 0;
-
-        state.MonsterOwner[id] = node;
-        state.OreMonsters[id] = 0;
-        if (escalating > 0) state.EscalationStacks[id] = escalating;
-        if (!isPod) node.AliveMonsters.TryAdd(id, 0);
+        uint id = await global::Game.SpawnMonster(pending.Id, player, pending.Variety, (byte)state.AreaLevel,
+            pending.Rarity, pending.X, pending.Y, log: false, extraMods: extraMods, extraStats: extraStats);
+        if (id != 0) AdmitOreMonster(state, node, pending, id);
         return id;
     }
 
@@ -1641,8 +1831,18 @@ public sealed class MapOreEncounter
 
     static async Task Shared(Player player, Func<Player, Task> send)
     {
-        if (Framed(player)) { await send(player); return; }
-        foreach (var member in InstanceMembers(player)) await send(member);
+        if (Framed(player))
+        {
+            try { await send(player); return; }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+            // The framed publish failed. Fall through to the other viewers instead of abandoning the encounter setup.
+        }
+        foreach (var member in InstanceMembers(player))
+        {
+            if (Framed(player) && ReferenceEquals(member, player)) continue;
+            try { await send(member); }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException) { }
+        }
     }
 
     static Task CreateSharedObject(Player player, uint id, string type, byte[] blob, string? log)
