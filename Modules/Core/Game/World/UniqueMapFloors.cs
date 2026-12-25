@@ -18,7 +18,7 @@ using static Program;
 /// </list>
 /// The floors come from the area's forward local transitions in X order: a floor ends halfway between its exit and the
 /// next floor's arrival (both maps lay their floors out left to right). Spiders do not hold Oba's rooms shut (poewiki).
-/// Not modelled: the area level's +1 a floor, the Doomed debuff's skull, the stairs' and doors' own animations.
+/// Not modelled: the area level's +1 a floor, the stairs' and doors' own animations.
 /// </summary>
 public static class UniqueMapFloors
 {
@@ -29,6 +29,7 @@ public static class UniqueMapFloors
         ObaKillPlayer = 158, Oba75 = 159, Oba50 = 160, Oba25 = 161, CowardsNextWave = 162, CowardsRoomClear = 163,
         CowardsLevelClear = 164, ObaCompleted = 277;
 
+    const ushort ObaDoomedBuffRow = 270; // BuffDefinitions: oba_death_buff, "Doomed"
     const int WavesPerFloor = 6;
     const double WaveSeconds = 40, ObaSoloSeconds = 540, ObaPartySeconds = 360;
     const string SpawnerPrefix = "Metadata/Monsters/Skeletons/CowardsTrial/", SpawnerObject = "Metadata/Terrain/EndGame/MapCowardsTrial/Objects/Spawner";
@@ -411,6 +412,13 @@ public static class UniqueMapFloors
         if (timerChanged) SaveObaTimer(player, run);
         if (run.TimerStage < lines.Length || now < run.NextCountdownAt) return;
         run.NextCountdownAt = now + 1;
+        // While the countdown runs, each living player without it gets
+        // ApplyPlayerDebuff(p, ObaDoomedBuffRow, 0, <empty stats>, run.Countdown,
+        //     holder: null, endsOnDeath: true)
+        // via AddPlayerDebuff (ApplyPlayerDebuff is private in Game).
+        foreach (var p in players)
+            if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
+                await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(), run.Countdown, true);
         if (--run.Countdown > 0)
         {
             SaveObaTimer(player, run);
