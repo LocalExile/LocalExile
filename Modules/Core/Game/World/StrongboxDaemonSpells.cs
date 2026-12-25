@@ -304,8 +304,9 @@ public static partial class MapStrongboxes
                     && (!needsLife || p.PlayerLife > 0) && p.Connection.PlayerSent)
                 : null;
         }
-        // The daemon body must still be the live one before a delayed step acts (the meteors, the vortex ticks and the
-        // Vaal Flameblast stages): it may have been retired by the finally, by an area unload, or by a replacement id.
+        // The daemon body must still be the live one before a delayed step acts (the storm strikes and meteors, the
+        // vortex ticks and the Vaal Flameblast stages): it may have been retired by the finally, by an area unload, or
+        // by a replacement id.
         bool SourceLive() => shown != 0 && body is { Dead: false }
             && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
         // Whether one of those who still hold the action is in the area.
@@ -429,7 +430,7 @@ public static partial class MapStrongboxes
                         if (Runner() is not { } waiting) break;
                         double remaining = start + after - AreaTime(waiting);
                         if (remaining > 0) await Delay(waiting, remaining);
-                        if (!Watched(saw) || Runner() is not { } member) break;
+                        if (!SourceLive() || !Watched(saw) || Runner() is not { } member) break;
                         // The client draws no strike whose line from the box is blocked.
                         if (EncounterProjectiles(member).TraceTerrain(
                                 ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
@@ -1076,7 +1077,8 @@ public static partial class MapStrongboxes
     /// one damage multiplier and fire conversion, as the player's gem does. Walls stop the legs, the eruptions and the
     /// molten projectiles' blasts. The legs are sent to those <paramref name="saw"/> holds (sent the action,
     /// and no area move started since). A leg's hits, its eruption and the search for the next leg take only those its
-    /// update was sent to; a first leg with no way needs none, as the client erupts at the box by itself.</summary>
+    /// update was sent to; a first leg with no way needs none, as the client erupts at the box by itself. The molten
+    /// projectiles go to every member in the area: the server draws them.</summary>
     static async Task VaalFissure(Func<Player?> runner, Func<bool> live, ActionHolders saw, SkillCatalog catalog,
         MonsterCatalog.Variety variety, int row, ushort skillId, ushort actionHash, uint shown, SpawnedMonster body, (int X, int Y) start, (int X, int Y) end,
         double castEnd, Func<uint, int> get, CancellationToken stopping)

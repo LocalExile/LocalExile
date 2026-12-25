@@ -36,7 +36,8 @@ public static class ClientStorm
     {
         if (delayMs <= 0) return [];
         var random = new AnimationVariantSelector.NativeRandom([sequence, ServerStartedByte, owner, 0, 0, 0, 0, 0]);
-        int count = Math.Clamp(durationMs / delayMs + 1, 1, SkillCatalog.StormInfo.MaxFalls);
+        // In long: an extreme override duration would overflow the + 1 before the clamp.
+        int count = (int)Math.Clamp((long)durationMs / delayMs + 1, 1, SkillCatalog.StormInfo.MaxFalls);
         var strikes = new (double, (int, int))[count];
         for (int i = 0; i < strikes.Length; i++)
         {

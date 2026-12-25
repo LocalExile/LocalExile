@@ -390,4 +390,5 @@ the number of legs sent, one `vaal_volcanic_fissure_crack_repeat_count` more tha
 started all 6 legs. With no walkable way for a leg, the server sends a count of zero, which finishes the action; for the
 first leg it still hits, erupts and throws the molten projectiles at the box. The legs are sent only to those sent the
 daemon's action who have not started an area move since. A leg and its eruption hit, and the next leg seeks, only those
-that leg was sent to (for a first leg with no way, all sent the action who have started no area move since).
+that leg was sent to (for a first leg with no way, all sent the action who have started no area move since). The molten
+projectiles go to every member in the area: the server draws them.
