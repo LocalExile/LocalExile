@@ -143,7 +143,10 @@ internal static class BetrayalRewards
             _ => null,
         };
         if (name == null || uniques.Find(name) is not { } basis) yield break;
-        if (CreateVeiledUnique(uniques, basis, itemLevel, rng) is { } unique) yield return unique;
+        Item? unique = VeiledUniqueSlots.ContainsKey(basis.Name)
+            ? CreateVeiledUnique(uniques, basis, itemLevel, rng)
+            : uniques.Create(basis with { ItemLevel = itemLevel }, rng) is { } plain ? plain with { Identified = false } : null;
+        if (unique is not null) yield return unique;
     }
 
     internal static Task DropLeader(Player player, BetrayalRun run)

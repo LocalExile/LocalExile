@@ -243,19 +243,22 @@ public sealed partial class BetrayalEncounter
         return result;
     }
 
-    bool HasFort(Player player)
+    Live[] AllScheduledOf(Player player)
     {
-        if (player.Instance is not { } instance) return false;
+        if (player.Instance is not { } instance) return [];
         if (!lives.TryGetValue(instance, out var list))
         {
             AllOf(player);
-            if (!lives.TryGetValue(instance, out list)) return false;
+            if (!lives.TryGetValue(instance, out list)) return [];
         }
-        lock (list)
-        {
-            for (int i = 0; i < list.Count; i++)
-                if (list[i].Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }) return true;
-        }
+        lock (list) return list.ToArray();
+    }
+
+    bool HasFort(Player player)
+    {
+        var scheduled = AllScheduledOf(player);
+        for (int i = 0; i < scheduled.Length; i++)
+            if (scheduled[i].Run.Plan is { Job: Job.Fortification, MastermindStage: 0 }) return true;
         return false;
     }
     Live? LiveOf(Player player) => AllOf(player).FirstOrDefault();
@@ -273,15 +276,19 @@ public sealed partial class BetrayalEncounter
 
     static byte? RulesetPayload(Live[] all)
     {
-        if (all.Any(l => l.Run.Failed)) return null;
+        bool interventionFailed = false;
         byte? idle = null;
         foreach (var live in all)
+        {
+            if (live.Run.Plan.Job != Job.Intervention) continue;
+            if (live.Run.Failed) { interventionFailed = true; continue; }
             if (live.Run.RulesetPayload is { } payload)
             {
                 if (payload == 1) return 1;
                 idle = payload;
             }
-        return idle;
+        }
+        return interventionFailed ? null : idle;
     }
     static Player? Owner(Player player) => Clients(player).FirstOrDefault(p => string.Equals(CharacterName(p),
         MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player),
@@ -463,7 +470,7 @@ public sealed partial class BetrayalEncounter
 
     /// <summary>The ruleset registration for an entering client, once the encounter exists.</summary>
     public IEnumerable<(string Log, byte[] Message)> EnterMessages(Player player) =>
-        RulesetPayload(AllOf(player)) is not null && AssassinationRules is { } row
+        RulesetPayload(AllScheduledOf(player)) is not null && AssassinationRules is { } row
             ? [($"0x001f ruleset JobAssassinationRules (row {row})", InstanceProtocol.AddRuleset(row))] : [];
 
     /// <summary>A player entered (a party member, a re-entry through a portal or after a death): the ruleset's current data.
@@ -472,10 +479,11 @@ public sealed partial class BetrayalEncounter
     {
         await CancelInteractions(player);
         var all = AllOf(player);
+        var scheduled = AllScheduledOf(player);
         // SendPlayer runs before the first population. Register here on every entry,
         // immediately before that client's first data, including a guest arriving first.
         foreach (var (log, message) in EnterMessages(player)) await Send(player, message, log);
-        if (RulesetPayload(all) is { } payload && AssassinationRules is { } row)
+        if (RulesetPayload(scheduled) is { } payload && AssassinationRules is { } row)
             await Send(player, InstanceRulesets.Data(row, [payload]), $"0x02c9 JobAssassinationRules {payload}");
         // Unlike the JunMission flags, BetrayalOwner is absent from SessionQuestFlags.
         // Clear a previous instance's ownership even when this area has no encounter.
@@ -520,7 +528,12 @@ public sealed partial class BetrayalEncounter
                 await SyncTransportHud(player, (float)frac, (float)(1.0 / Math.Max(0.05, route.Seconds)), only: player);
         }
         foreach (var live in all) ShowDeparture(player, live.Run);
-        await WakeNearbyFieldJun(player);
+        var enteredInstance = player.Instance;
+        player.Frames.AfterFirstFrame(player, () =>
+        {
+            if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, enteredInstance))
+                _ = AreaFrames.Start(() => WakeNearbyFieldJun(player));
+        });
         bool complete = MissionComplete(all);
         bool ready = all.All(Settled) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -631,6 +644,7 @@ public sealed partial class BetrayalEncounter
             {
                 var viewer = viewers[v];
                 if (viewer.Closed || viewer.LeavingArea || viewer.PlayerLife == 0
+                    || viewer.Frames.WaitingFirstFrame(viewer)
                     || !ReferenceEquals(viewer.Instance, instance)
                     || Distance(viewer.Walk.Position(now), junPos) > FieldJunWakeDistance)
                     continue;
@@ -642,7 +656,8 @@ public sealed partial class BetrayalEncounter
                 try
                 {
                     if (live.Run.Current != BetrayalRun.Stage.Waiting || live.Run.Jun != expectedJun
-                        || viewer.Closed || viewer.LeavingArea || !ReferenceEquals(viewer.Instance, instance))
+                        || viewer.Closed || viewer.LeavingArea || viewer.Frames.WaitingFirstFrame(viewer)
+                        || !ReferenceEquals(viewer.Instance, instance))
                         continue;
                     var woken = wokenJunByViewer.GetOrCreateValue(viewer);
                     bool added;

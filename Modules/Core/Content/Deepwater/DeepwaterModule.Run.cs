@@ -228,6 +228,10 @@ public sealed partial class DeepwaterModule
                     : (run.Voyage ? DeepwaterConstants.EnvVoyageEncounter : DeepwaterConstants.EnvChartEncounter);
             AreaEnvironments.EnsureState(player, DeepwaterConstants.EnvKey, (activeEnv, DeepwaterConstants.EnvTransitionSeconds));
         }
+        else
+        {
+            AreaEnvironments.EnsureState(player, DeepwaterConstants.EnvKey);
+        }
         await AreaEnvironments.Sync(player, "0x00df sync Deepwater environment on entry");
         if (firstOwnerEntry) Greet(player, run);
         if (run.Phase == DeepwaterRun.RunPhase.Ended && (ClientHasQuestFlag(player, DeepwaterConstants.InPseudoHub)

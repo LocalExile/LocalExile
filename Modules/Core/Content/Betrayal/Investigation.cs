@@ -266,6 +266,7 @@ internal static class Investigation
         if (relocateId != 0)
         {
             bool relocated = false;
+            bool missingOrDead = false;
             try
             {
                 if (relocateDist > 20)
@@ -279,12 +280,16 @@ internal static class Investigation
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                     }
                 }
-                if (!ReferenceEquals(player.Instance, instance)
-                    || !player.Area.Monsters.TryGetValue(relocateId, out var currentBody)
+                if (!instance.World.Area.Monsters.TryGetValue(relocateId, out var currentBody)
                     || currentBody.Dead || currentBody.Variety?.Id != actor)
+                {
+                    missingOrDead = true;
                     return;
-                using (ProjectileMutation(player))
-                    currentBody.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(player));
+                }
+                var carrier = LiveAreaPlayer(player, instance);
+                if (carrier is null) return;
+                using (ProjectileMutation(carrier))
+                    currentBody.Walk.Teleport(at.X, at.Y, ProjectileWorldTime(carrier));
                 if (instance.World.MonsterOrigins.TryGetValue(relocateId, out var origin))
                     instance.World.MonsterOrigins[relocateId] = origin with
                     {
@@ -292,7 +297,7 @@ internal static class Investigation
                     };
                 try
                 {
-                    await SendWorldRecord(player, relocateId,
+                    await SendWorldRecord(carrier, relocateId,
                         InstanceProtocol.Teleport(relocateId, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ),
                         $"0x01b7 relocate Jun 0x{relocateId:x} to ({at.X}, {at.Y})");
                 }
@@ -303,12 +308,18 @@ internal static class Investigation
             {
                 if (relocated)
                 {
-                    if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token))
-                        foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+                    if (state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token)
+                        && LiveAreaPlayer(player, instance) is { } liveClient)
+                        foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
+                }
+                else if (missingOrDead || !instance.World.Area.Monsters.TryGetValue(relocateId, out var stillAlive)
+                    || stillAlive.Dead || stillAlive.Variety?.Id != actor)
+                {
+                    state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
                 }
                 else
                 {
-                    state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
+                    state.TryUpdate(JunKey, relocateId.ToString(CultureInfo.InvariantCulture), token);
                 }
             }
             return;
@@ -317,7 +328,7 @@ internal static class Investigation
         // The runner may leave before spawn admission or during replacement/publication.
         // Release an empty reservation, retain a Jun already in the instance, and clean up orphans.
         uint id = 0;
-        uint orphanId = 0;
+        bool replacedOld = false;
         try
         {
             if (replaceId != 0)
@@ -331,52 +342,79 @@ internal static class Investigation
                     try { await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for replacing Jun 0x{replaceId:x}"); }
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                 }
-                using (ProjectileMutation(player))
+                var replaceCarrier = LiveAreaPlayer(player, instance);
+                if (replaceCarrier is null) return;
+                using (ProjectileMutation(replaceCarrier))
                 {
-                    if (player.Area.Monsters.Remove(replaceId, out var oldBody))
+                    if (replaceCarrier.Area.Monsters.Remove(replaceId, out var oldBody))
                     {
-                        player.Area.MonstersVersion++;
+                        replaceCarrier.Area.MonstersVersion++;
                         oldBody.Dead = true;
                         oldBody.Life = 0;
                         oldBody.ActionGeneration++;
+                        replacedOld = true;
                     }
                 }
                 instance.World.MonsterOrigins.TryRemove(replaceId, out _);
-                try { await SendWorldRemoval(player, replaceId, $"0x02bd replace distant Jun 0x{replaceId:x}"); }
+                try { await SendWorldRemoval(replaceCarrier, replaceId, $"0x02bd replace distant Jun 0x{replaceId:x}"); }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
             }
-            await SpawnMonster(player, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
+            var spawnCarrier = LiveAreaPlayer(player, instance);
+            if (spawnCarrier is null) return;
+            await SpawnMonster(spawnCarrier, variety, run.Level, MonsterRarity.Normal, at.X, at.Y,
                 friendly: true, alone: false, instanceOwned: true, scripted: actor == CatarinaJun,
                 shape: m => m with { HasDialogue = true, InteractionFlags = 1 },
                 owned: (admitted, m) => { id = admitted; m.NonBlocking = true; m.NoRewards = true; m.DamageImmune = true; });
         }
         finally
         {
-            if (id == 0) state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
+            if (id == 0)
+            {
+                if (replaceId != 0 && !replacedOld
+                    && instance.World.Area.Monsters.TryGetValue(replaceId, out var stillOld)
+                    && !stillOld.Dead && stillOld.Variety?.Id == actor)
+                {
+                    state.TryUpdate(JunKey, replaceId.ToString(CultureInfo.InvariantCulture), token);
+                    if (LiveAreaPlayer(player, instance) is { } liveClient)
+                        foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
+                }
+                else
+                {
+                    state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
+                }
+            }
             else if (state.TryUpdate(JunKey, id.ToString(CultureInfo.InvariantCulture), token))
             {
-                foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+                if (LiveAreaPlayer(player, instance) is { } liveClient)
+                    foreach (var client in BetrayalEncounter.Clients(liveClient)) RegisterJun(client);
             }
             else
             {
-                orphanId = id;
-            }
-        }
-        if (orphanId != 0)
-        {
-            using (ProjectileMutation(player))
-            {
-                if (player.Area.Monsters.Remove(orphanId, out var orphan))
+                var cleanupCarrier = LiveAreaPlayer(player, instance);
+                var area = instance.World.Area;
+                void RemoveOrphan(GameArea world)
                 {
-                    player.Area.MonstersVersion++;
-                    orphan.Dead = true;
-                    orphan.Life = 0;
-                    orphan.ActionGeneration++;
+                    if (world.Monsters.Remove(id, out var orphan))
+                    {
+                        world.MonstersVersion++;
+                        orphan.Dead = true;
+                        orphan.Life = 0;
+                        orphan.ActionGeneration++;
+                    }
+                }
+                if (cleanupCarrier is not null)
+                    using (ProjectileMutation(cleanupCarrier)) RemoveOrphan(cleanupCarrier.Area);
+                else if (area.Driven && !area.Owned)
+                    area.Defer(RemoveOrphan);
+                else
+                    RemoveOrphan(area);
+                instance.World.MonsterOrigins.TryRemove(id, out _);
+                if (cleanupCarrier is not null)
+                {
+                    try { await SendWorldRemoval(cleanupCarrier, id, $"0x02bd remove orphaned Jun 0x{id:x}"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                 }
             }
-            instance.World.MonsterOrigins.TryRemove(orphanId, out _);
-            try { await SendWorldRemoval(player, orphanId, $"0x02bd remove orphaned Jun 0x{orphanId:x}"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
         }
     }
 
