@@ -53,6 +53,7 @@ funded second (`0x1424c2e20`, `0x1424c5250`). Per-item durations remain estimate
 - **C→S `0x010b` (9B):** `u16be 0x010b, u32be itemId, u8 sourceFlag, u8 intoRecombinator, u8 isOutputInv93`.
 - **C→S `0x0109` (8B, live 2026-12-04):** Ctrl+click in Rog's disenchanting window (row 87): `u16be 0x0109, u32be itemId, u8 fromExpanded, u8 into`.
 - **C→S `0x010a` (9B, live 2026-12-04):** Ctrl+click in a map device (row 88, one grid row per device): `u16be 0x010a, u32be itemId, u8 fromExpanded, u8 into, u8 device` (the open device for a move into it; `0` was seen for a move out).
+- Clicking a placed `RecombinatingBench` hideout decoration (`HideoutDoodads` row `1543`) opens `0x7b` kind `0x54` after walk-up once `VillageKingsmarchRecombinatorUnlocked` (`1578`) is set.
 
 ## 4. Hub Objects, Persistence & Waypoint Settings
 

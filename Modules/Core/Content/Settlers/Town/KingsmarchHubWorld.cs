@@ -275,7 +275,9 @@ public static class KingsmarchHubWorld
 
     public static async Task<bool> OnObjectUseAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!use.InitialPress || !IsKingsmarch(player)) return false;
+        if (!use.InitialPress) return false;
+        if (!IsKingsmarch(player))
+            return await TryUseHideoutRecombinatorAsync(player, use, requestedAt);
         if (!TryGetOrRebuildVisuals(player, out var visuals)) return false;
 
         InteractableEntry? entry;
@@ -297,6 +299,68 @@ public static class KingsmarchHubWorld
         await Program.Send(player, InstanceWaypoints.OpenUi(entry.ScreenKind, entry.Param1),
             $"0x007b kingsmarch open {entry.Label} (kind=0x{entry.ScreenKind:x2}, p1={entry.Param1})",
             still: () => G.PlayerActionCurrent(player, action));
+        return true;
+    }
+
+    static async Task<bool> TryUseHideoutRecombinatorAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (use.SkillId != 0x266 || HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+        if (doodad?.Type != TypeRecombinatingBench) return false;
+
+        if (!player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked)
+            || player.Trade is not null)
+            return true;
+
+        int reach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
+        if (!G.TryBeginObjectWalk(player, requestedAt, doodad.X, doodad.Y, reach, out var walk))
+            return true;
+
+        var (action, now, _, stop, arrive) = walk;
+        if (arrive > now) await G.AreaDelay(player, arrive - now);
+
+        bool Current()
+        {
+            if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Trade is not null
+                || !G.PlayerActionCurrent(player, action)
+                || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+                return false;
+
+            HideoutCatalog.Doodad? live;
+            lock (player.HideoutDoodads)
+                live = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+            if (live is null || live.Type != TypeRecombinatingBench) return false;
+
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
+            return GameServer.Core.World.PlayerWalk.InWalkUpRange(stop, (live.X, live.Y), liveReach);
+        }
+
+        if (!Current()) return true;
+
+        await VillageTownService.TickPlayerAsync(player);
+        await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
+        await VillageTownService.SyncStateAsync(player);
+        if (!Current()) return true;
+
+        await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
+        if (!Current()) return true;
+
+        player.Shop = null;
+        player.StashOpen = false;
+        player.GuildStashOpen = false;
+        player.TradeStashOpen = false;
+        player.BenchOpen = false;
+        player.ModuleWindow = null;
+        player.ModuleWindowAnchor = null;
+        await G.RefreshBenchBalance(player, clear: true);
+        if (!Current()) return true;
+
+        await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
+            $"0x007b hideout open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
+            still: Current);
         return true;
     }
 
