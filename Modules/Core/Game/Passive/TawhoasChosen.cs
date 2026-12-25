@@ -153,6 +153,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, playerStats, own) is { } plan)
         {
+            plan = WithAreaCooldown(player, plan, playerStats);
             var cd = CooldownStateLocked(player, grant.Effect, plan, now);
             if (!cd.Ready) return false;
             if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)) && !cd.TryUse(now, plan)) return false;
@@ -162,7 +163,8 @@ public static partial class Game
         {
             int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
             if (cdMs <= 0) cdMs = 1000;
-            player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
+            player.SkillReadyAt[grant.Effect] = now + SingleUseCooldown.EffectiveSeconds(cdMs, TriggerRecoveryRate(player, playerStats,
+                (long)own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) + own.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)));
         }
 
         var origins = grant.FromItem && HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];

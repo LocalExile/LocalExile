@@ -1148,7 +1148,7 @@ public static partial class Game
         var skills = SkillsFor(player);
         int effect = skills.EffectRow("TriggeredDetonateMines");
         if (effect < 0) return;
-        double rate = Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct) / 100d);
+        double rate = TriggerRecoveryRate(player, stats);
         double seconds = skills.CooldownMs(effect, 1) / 1000d / rate;
         DetonateMinesLocked(player, now);
         MovingMineReady.AddOrUpdate(player, new(player.Area, now + seconds));

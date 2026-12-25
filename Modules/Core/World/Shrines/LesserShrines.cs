@@ -155,9 +155,7 @@ public static class LesserShrines
     {
         if (grant is null) return 0;
         var stats = PlayerStatValues(player);
-        int recovery = Stat.VirtualCooldownSpeedPlusPct is var key ? stats.GetValueOrDefault(key) : 0;
-        double rate = Math.Max(0, 1 + recovery / 100.0)
-            * Math.Max(0, 1 + (MapModsOf(player)?.Get(Stat.MapPlayerCooldownSpeedPlusPctFinal) ?? 0) / 100.0);
+        double rate = TriggerRecoveryRate(player, stats);
         return rate > 0 ? SkillsFor(player).CooldownMs(grant.Effect, grant.Level) / 1000.0 / rate : double.PositiveInfinity;
     }
 

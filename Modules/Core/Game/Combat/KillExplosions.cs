@@ -537,6 +537,7 @@ public static partial class Game
         if (effect < 0) return;
         var plan = new SingleUseCooldown(skills.CooldownMs(effect, 1), stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct),
             skills.CooldownUses(effect, 1));
+        plan = WithAreaCooldown(player, plan, stats);
         var state = UniqueKeystoneStateOf(player);
         if (!(state.ToadCooldown ??= new(now, plan.RecoveryRate)).TryUse(now, plan)) return;
         var aim = ExplosiveToadAim(player, origin, now);
