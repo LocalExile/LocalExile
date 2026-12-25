@@ -15,6 +15,9 @@ internal static class Investigation
     internal const string Jun = "Metadata/Monsters/LeagueBetrayal/MasterNinjaCop";
     internal const string CatarinaJun = Jun + "Catarina";
     const string JunKey = "Betrayal.master";
+    const string JunPendingPrefix = "pending:";
+    const long JunPendingTimeoutMs = 30_000;
+    const double JunRelocateMaxDistance = 120;
     const int SyndicateLeader = 593, Safehouse = 597;
     internal const int FirstFortInterrogated = 94, SeenJanus = 594, LeaderIntelligence = 596;
 
@@ -188,7 +191,7 @@ internal static class Investigation
     internal static bool RegisterJun(Player player)
     {
         if (!player.Instance.ContentState.TryGetValue(JunKey, out var text) || !uint.TryParse(text, out uint id)
-            || !player.Area.Monsters.TryGetValue(id, out var body) || body.Variety?.Id is not (Jun or CatarinaJun)
+            || !player.Area.Monsters.TryGetValue(id, out var body) || body.Dead || body.Variety?.Id is not (Jun or CatarinaJun)
             || Npcs.Find(body.Variety.Id) is not { } npc)
             return false;
         var at = body.Walk.Position(AreaTime(player));
@@ -197,12 +200,99 @@ internal static class Investigation
         return true;
     }
 
+    static bool IsActivePending(string text)
+    {
+        if (!text.StartsWith(JunPendingPrefix, StringComparison.Ordinal)) return false;
+        int sep = text.LastIndexOf(':');
+        return sep > JunPendingPrefix.Length && long.TryParse(text.AsSpan(sep + 1), out long at)
+            && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - at < JunPendingTimeoutMs;
+    }
+
+    static string NewPendingToken() => $"{JunPendingPrefix}{Guid.NewGuid():N}:{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}";
+
     public static async Task BringJun(Player player, BetrayalRun run)
     {
         string actor = run.Plan.MastermindStage == 2 ? CatarinaJun : Jun;
-        if (Monsters.Find(actor) is not { Supported: true } variety || !player.Instance.ContentState.TryAdd(JunKey, "")) return;
+        if (Monsters.Find(actor) is not { Supported: true } variety || player.Instance is not { } instance) return;
+        var state = instance.ContentState;
         var cell = run.ChoiceCell ?? run.Plan.MemberCell;
         var at = player.Layout.Near((cell.X + 8, cell.Y - 4));
+        string? token = null;
+        uint replaceId = 0;
+
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            if (!state.TryGetValue(JunKey, out var current))
+            {
+                string claim = NewPendingToken();
+                if (state.TryAdd(JunKey, claim)) { token = claim; break; }
+                continue;
+            }
+            if (IsActivePending(current)) return;
+            if (uint.TryParse(current, out uint existingId)
+                && player.Area.Monsters.TryGetValue(existingId, out var existing)
+                && !existing.Dead && existing.Variety?.Id == actor)
+            {
+                var oldAt = existing.Walk.Position(AreaTime(player));
+                double dist = double.Hypot(oldAt.X - at.X, oldAt.Y - at.Y);
+                if (dist <= JunRelocateMaxDistance)
+                {
+                    if (dist > 20)
+                    {
+                        foreach (var member in BetrayalEncounter.Clients(player))
+                        {
+                            if (member.TalkingTo != existingId) continue;
+                            member.TalkingTo = 0;
+                            member.InNpcTalk = false;
+                            await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for relocating Jun 0x{existingId:x}");
+                        }
+                    }
+                    existing.Walk.Teleport(at.X, at.Y, AreaTime(player));
+                    if (instance.World.MonsterOrigins.TryGetValue(existingId, out var origin))
+                        instance.World.MonsterOrigins[existingId] = origin with
+                        {
+                            Object = origin.Object with { GridX = at.X, GridY = at.Y },
+                        };
+                    await SendWorldRecord(player, existingId, InstanceProtocol.Teleport(existingId, at.X, at.Y),
+                        $"0x01b7 relocate Jun 0x{existingId:x} to ({at.X}, {at.Y})");
+                    foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
+                    return;
+                }
+                string claim = NewPendingToken();
+                if (state.TryUpdate(JunKey, claim, current)) { token = claim; replaceId = existingId; break; }
+                continue;
+            }
+            // Stale reservation (empty, timed-out pending, dead/missing entity, or different variety): reclaim it.
+            string reclaim = NewPendingToken();
+            if (state.TryUpdate(JunKey, reclaim, current)) { token = reclaim; break; }
+        }
+        if (token is null) return;
+
+        // Replace an out-of-range Jun cleanly before spawning a fresh one beside the new division.
+        if (replaceId != 0)
+        {
+            foreach (var member in BetrayalEncounter.Clients(player))
+            {
+                lock (member.Npcs) member.Npcs.Remove(replaceId);
+                if (member.TalkingTo != replaceId) continue;
+                member.TalkingTo = 0;
+                member.InNpcTalk = false;
+                await Send(member, InstanceNpcs.Talk(0), $"0x0084 close dialogue for replacing Jun 0x{replaceId:x}");
+            }
+            using (ProjectileMutation(player))
+            {
+                if (player.Area.Monsters.Remove(replaceId, out var oldBody))
+                {
+                    player.Area.MonstersVersion++;
+                    oldBody.Dead = true;
+                    oldBody.Life = 0;
+                    oldBody.ActionGeneration++;
+                }
+            }
+            instance.World.MonsterOrigins.TryRemove(replaceId, out _);
+            await SendWorldRemoval(player, replaceId, $"0x02bd replace distant Jun 0x{replaceId:x}");
+        }
+
         // The runner may leave before spawn admission or during publication.
         // Release an empty reservation, but retain a Jun already in the instance.
         uint id = 0;
@@ -215,10 +305,10 @@ internal static class Investigation
         }
         finally
         {
-            if (id == 0) player.Instance.ContentState.TryRemove(JunKey, out _);
+            if (id == 0) state.TryRemove(new KeyValuePair<string, string>(JunKey, token));
             else
             {
-                player.Instance.ContentState[JunKey] = id.ToString();
+                state.TryUpdate(JunKey, id.ToString(), token);
                 foreach (var client in BetrayalEncounter.Clients(player)) RegisterJun(client);
             }
         }

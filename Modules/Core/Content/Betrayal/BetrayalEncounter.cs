@@ -23,6 +23,9 @@ public sealed partial class BetrayalEncounter
     /// shows the start but not where the character stood when it came].</summary>
     public const int StartDistance = 55;
 
+    /// <summary>Field Jun is created asleep (spots can exceed the 171-cell wake zone) and woken once a viewer is within this range.</summary>
+    const int FieldJunWakeDistance = 140;
+
     /// <summary>The member does not die: a hit that would kill it stops at this much of its life and it kneels instead.</summary>
     public const int KneelLifePercent = 1;
 
@@ -462,6 +465,7 @@ public sealed partial class BetrayalEncounter
                 await SyncTransportHud(player, (float)frac, (float)(1.0 / Math.Max(0.05, route.Seconds)), only: player);
         }
         foreach (var live in all) ShowDeparture(player, live.Run);
+        await WakeNearbyFieldJun(player);
         bool complete = MissionComplete(all);
         bool ready = all.All(Settled) && all.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated);
         var flags = new Dictionary<string, bool>
@@ -533,11 +537,36 @@ public sealed partial class BetrayalEncounter
     public bool IsActivePause(Player player) => AllOf(player).Any(l =>
         l.Run.Plan.Job == Job.Research && l.Run.Current == BetrayalRun.Stage.Fight);
 
+    async Task WakeNearbyFieldJun(Player player)
+    {
+        if (player.Instance is not { } instance || !lives.TryGetValue(instance, out var list)) return;
+        Live[] snapshot;
+        lock (list) snapshot = list.ToArray();
+        var viewers = Clients(player);
+        if (viewers.Count == 0) return;
+        double now = AreaTime(player);
+        foreach (var live in snapshot)
+        {
+            var run = live.Run;
+            if (run.Current != BetrayalRun.Stage.Waiting || run.Jun == 0 || run.Plan.Raid != null || run.Plan.MastermindStage != 0)
+                continue;
+            string wokenKey = $"Betrayal.junWoken.{run.Jun}";
+            if (instance.ContentState.ContainsKey(wokenKey)) continue;
+            if (!viewers.Any(c => c.PlayerLife > 0 && Distance(c.Walk.Position(now), run.Plan.Jun) <= FieldJunWakeDistance))
+                continue;
+            if (!instance.ContentState.TryAdd(wokenKey, "1")) continue;
+            uint junId = run.Jun;
+            await SendWorldRecord(player, junId, InstanceProtocol.EnterWakeZone(junId),
+                $"0x01a9 field Jun 0x{junId:x} enters wake zone");
+        }
+    }
+
     /// <summary>One tick of the mission, by the connection that steps the area's monsters: what is due, the start when a
     /// character comes close, and the kneel when the member is brought down.</summary>
     public async Task Advance(Player player, double seconds)
     {
         if (!IsMonsterRunner(player) || !Current(player)) return;
+        await WakeNearbyFieldJun(player);
         var all = AllOf(player);
         if (all.Length == 0) return;
         all[0].Banners.Step(player.Area, AreaTime(player));
