@@ -13,7 +13,6 @@ public static partial class Game
     public static async Task RefreshBenchBalance(Player player, bool clear, Func<bool>? still)
     {
         clear |= !LeagueFor(player).Rules.CraftingBench;
-        if (clear && !player.BenchBalanceSent) return;
         if (still is not null && !still()) return;
         var gate = BenchBalanceGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
