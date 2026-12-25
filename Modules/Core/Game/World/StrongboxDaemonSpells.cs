@@ -308,8 +308,9 @@ public static partial class MapStrongboxes
         // Vaal Flameblast stages): it may have been retired by the finally, by an area unload, or by a replacement id.
         bool SourceLive() => shown != 0 && body is { Dead: false }
             && ReferenceEquals((world ?? originalArea).Monsters.GetValueOrDefault(shown), body);
-        // Whether one of those sent the action is still in the area.
-        bool Watched(Player[] sent) => Array.Exists(sent, p => InOriginalInstance(p) && ReferenceEquals(p.Area, originalArea));
+        // Whether one of those who still hold the action is in the area.
+        bool Watched(ActionHolders held) =>
+            held.Holding().Any(p => InOriginalInstance(p) && ReferenceEquals(p.Area, originalArea));
         // Every wait runs on the area clock: a pause holds the whole cast, the marker and the stages alike.
         Task Delay(Player current, double seconds) => AreaDelay(current, seconds, stopping);
         try
@@ -358,9 +359,9 @@ public static partial class MapStrongboxes
             if (thrown && thrownAim == at)
                 thrownAim = SnakingFissureFallback(aimer, at, SkillArea.Radius(14, GetKey, spell: false));
             // Who the action went to: only their clients draw what a client draws from it (the thrown weapons, the
-            // storms' strikes, the Vaal Firestorm's meteors, the Volcanic Fissure's legs). Nobody when the send was
-            // refused.
-            Player[] saw = [];
+            // storms' strikes, the Vaal Firestorm's meteors, the Volcanic Fissure's legs), and only until they change
+            // area. Nobody when the send was refused.
+            var saw = ActionHolders.None;
             // When the daemon's ActionStarted went out: the client times its Vaal Firestorm from the cast's start.
             double sent = 0;
             shown = await Show(player, daemon, row, at, shared, Runner, thrown ? thrownAim : fissureAim,
@@ -432,7 +433,7 @@ public static partial class MapStrongboxes
                         // The client draws no strike whose line from the box is blocked.
                         if (EncounterProjectiles(member).TraceTerrain(
                                 ProjectileSession.Vector(at), ProjectileSession.Vector(spot)) is not null) continue;
-                        await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw);
+                        await HitPlayers(member, spot, storm.ImpactRadius, type, hit, only: saw.Holds);
                         if (ground > 0 && Runner() is { } groundRunner)
                             AddZone(groundRunner, area, new(spot, impact, AreaTime(groundRunner) + ground, type, fire ? burning : 0, fire ? null : "shock", 0),
                                 fire ? "Metadata/Effects/Spells/ground_effects/fire/fire1.ao" : "Metadata/Effects/Spells/ground_effects/lightning/lightning_ground_01.ao");
@@ -479,11 +480,11 @@ public static partial class MapStrongboxes
                         // is dropped, so the overdue ones do not all land at once.
                         if (AreaTime(member) - due > delayMs / 1000.0) continue;
                         var inst = member.Instance;
-                        foreach (var p in Members(member).Where(saw.Contains).ToArray())
+                        foreach (var p in Members(member).Where(saw.Holds).ToArray())
                         {
                             try { await ArenaHazards.Hit(p, shown, body, attack,
                                 pos2 => Distance(pos2, spot) <= mradius,
-                                () => Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
+                                () => saw.Holds(p) && Runner() is { } r2 && ReferenceEquals(r2.Instance, inst)); }
                             catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                             { Console.WriteLine($"[map-content] strongbox daemon {skill} hit on {p.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
                         }
@@ -588,8 +589,8 @@ public static partial class MapStrongboxes
                         {
                             var direction = toward.Rotate(side);
                             released++;
-                            // It skips those who have left the area.
-                            ReleaseMercenaryProjectiles(member, saw, shown, body, attack, shot, null, at,
+                            // It skips those who are not in the area.
+                            ReleaseMercenaryProjectiles(member, [.. saw.Holding()], shown, body, attack, shot, null, at,
                                 direction, MonsterActionSequence, use =>
                                 {
                                     return use with
@@ -906,7 +907,7 @@ public static partial class MapStrongboxes
     /// <paramref name="started"/> is told who the action went to, and is not called when it was refused. A send that
     /// throws takes the body away and throws on.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
-        Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null,
+        Func<Player?>? current = null, (int X, int Y)? aim = null, Action<ActionHolders, double>? started = null,
         Action<SpawnedMonster>? spawnedBody = null, int mapArea = 0)
     {
         var catalog = SkillsFor(player);
@@ -986,11 +987,13 @@ public static partial class MapStrongboxes
             if (spawned is not null) spawnedBody?.Invoke(spawned);
             // Nobody alive to carry the cast on (the opener dead or gone during the spawn): the caller takes the body away.
             if ((current is null ? spawner : current()) is not { } sender) return id;
-            Player[] reached = [];
+            var reached = ActionHolders.None;
             double when = 0;
             if (await SendWorldRecord(sender, id, () =>
                 {
-                    (reached, when) = (ReachedThrough(sender, id), AreaTime(sender));
+                    // The epochs are read here, as the action goes out: a member can leave while the send waits.
+                    (reached, when) = (new([.. ReachedThrough(sender, id).Select(p => (p, p.ProjectileEpoch))]),
+                        AreaTime(sender));
                     return InstanceProtocol.ActionStarted(id, at.X, at.Y, (aim ?? at).X, (aim ?? at).Y, skillId, 0xffff,
                         sender.MonsterOrderFlags);
                 }, $"strongbox daemon {daemon}"))
@@ -1004,6 +1007,18 @@ public static partial class MapStrongboxes
             if (spawned is not null) DropDaemon(home, instance, spawnedId, spawned, "daemon start failed");
             throw;
         }
+    }
+
+    /// <summary>Who a daemon's action was sent to, each with its <see cref="Player.ProjectileEpoch"/> then. An area
+    /// change reloads the client, which drops the action: a member who left and came back no longer holds it.</summary>
+    sealed class ActionHolders((Player To, int Epoch)[] sent)
+    {
+        public static readonly ActionHolders None = new([]);
+
+        /// <summary>Those who still hold the action.</summary>
+        public IEnumerable<Player> Holding() => sent.Where(s => s.To.ProjectileEpoch == s.Epoch).Select(s => s.To);
+
+        public bool Holds(Player player) => Holding().Contains(player);
     }
 
     /// <summary>Whether a cast can go through this player: not on the way out of the area, and its connection still written
@@ -1054,9 +1069,9 @@ public static partial class MapStrongboxes
     /// next leg goes to the nearest player within range that the last eruption did not catch, a hit would not pass over
     /// and no wall cuts off, else some other way. The set 2 stats give the extra projectiles; both parts take the skill's
     /// one damage multiplier and fire conversion, as the player's gem does. Walls stop the legs, the eruptions and the
-    /// molten projectiles' blasts. The legs are sent to, and they and the eruptions seek and hit, only
-    /// <paramref name="saw"/>, who were sent the action.</summary>
-    static async Task VaalFissure(Func<Player?> runner, Func<bool> live, Player[] saw, SkillCatalog catalog,
+    /// molten projectiles' blasts. The legs are sent to, and they and the eruptions seek and hit, only those
+    /// <paramref name="saw"/> holds: who were sent the action and have not changed area since.</summary>
+    static async Task VaalFissure(Func<Player?> runner, Func<bool> live, ActionHolders saw, SkillCatalog catalog,
         MonsterCatalog.Variety variety, int row, ushort skillId, ushort actionHash, uint shown, SpawnedMonster body, (int X, int Y) start, (int X, int Y) end,
         double castEnd, Func<uint, int> get, CancellationToken stopping)
     {
@@ -1111,7 +1126,7 @@ public static partial class MapStrongboxes
 
         async Task Update(Player from, IReadOnlyList<(int X, int Y)> path, double length)
         {
-            foreach (var p in Members(from).Where(saw.Contains).ToArray())
+            foreach (var p in Members(from).Where(saw.Holds).ToArray())
             {
                 // ViewOf keeps the record to this player in an area frame, which would write it to every member.
                 var previousView = Program.ViewOf.Value;
@@ -1120,7 +1135,8 @@ public static partial class MapStrongboxes
                 {
                     // Built for each: the writer encrypts its buffer in place.
                     await SendWorldRecord(p, shown, InstanceProtocol.ActionUpdate(shown, actionHash, skillId, 0xffff,
-                        SnakingFissureUpdate(path, length), detachId: SnakingFissureDetachId), null, still: live);
+                        SnakingFissureUpdate(path, length), detachId: SnakingFissureDetachId), null,
+                        still: () => live() && saw.Holds(p));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
@@ -1135,12 +1151,13 @@ public static partial class MapStrongboxes
         async Task Hit(Player member, HashSet<uint> contacted, double radius, Func<(int X, int Y), bool> inside)
         {
             var instance = member.Instance;
-            foreach (var p in Members(member).Where(saw.Contains).ToArray())
+            foreach (var p in Members(member).Where(saw.Holds).ToArray())
             {
                 try
                 {
                     await ArenaHazards.Hit(p, shown, body, own with { AreaRadius = radius }, inside,
-                        () => live() && runner() is { } r && ReferenceEquals(r.Instance, instance), 1, actorSource: true,
+                        () => live() && saw.Holds(p) && runner() is { } r && ReferenceEquals(r.Instance, instance),
+                        1, actorSource: true,
                         affectsMinions: true, contact: contacted.Add);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
@@ -1213,7 +1230,8 @@ public static partial class MapStrongboxes
                 ? PlayersNear(judge, erupted, blast).Where(p => contacted.Contains(p.Id)
                     && Visible(erupted, p.Walk.Position(AreaTime(p)))).Select(p => p.Id).ToHashSet()
                 : [];
-            if (count > 0 && runner() is { } thrower)
+            // The eruption's hits wait on sends: the cast may have stopped meanwhile.
+            if (count > 0 && live() && runner() is { } thrower)
             {
                 var heading = new ProjectileVector(end.X - start.X, end.Y - start.Y);
                 heading = heading.Length > 0 ? heading.Unit : new(1, 0);
@@ -1244,7 +1262,7 @@ public static partial class MapStrongboxes
             start = end;
             // A player a hit would pass over (ArenaHazards.Hit) is not sought, as the vortex does not seek one.
             end = PlayersNear(seeker, erupted, SnakingFissureRange)
-                .Where(p => saw.Contains(p) && !p.Closed && !p.LeavingArea && p.PendingTransfer is null && !p.Paused
+                .Where(p => saw.Holds(p) && !p.Closed && !p.LeavingArea && p.PendingTransfer is null && !p.Paused
                     && !InGracePeriod(p))
                 .Select(p => (p.Id, At: p.Walk.Position(AreaTime(p))))
                 .Where(t => !caught.Contains(t.Id) && t.At != erupted && SnakingFissureEnd(seeker, erupted, t.At) == t.At)
@@ -1334,14 +1352,15 @@ public static partial class MapStrongboxes
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
 
     /// <summary>A spell hit on the players within the radius, through the player's own defences (as a shrine's spell).
-    /// With <paramref name="only"/>, on those among them alone.</summary>
+    /// With <paramref name="only"/>, on those among them it accepts, asked as each one's turn comes.</summary>
     static async Task HitPlayers(Player source, (int X, int Y) at, double radius, DamageType type, DamagePacket packet,
-        Player[]? only = null)
+        Func<Player, bool>? only = null)
     {
         // Read once: the source can leave between two hits, and the others are still where they were.
         var instance = source.Instance;
-        foreach (var player in PlayersNear(source, at, radius).Where(p => only is null || only.Contains(p)).ToArray())
+        foreach (var player in PlayersNear(source, at, radius).ToArray())
         {
+            if (only is not null && !only(player)) continue;
             try { await HitPlayer(instance, player, type, packet); }
             catch (Exception ex) when (ex is not OperationCanceledException || !(CombatLifetime?.Stopping ?? default).IsCancellationRequested)
             { Console.WriteLine($"[map-content] strongbox daemon hit on {player.Id} failed: {ex.GetType().Name}: {ex.Message}"); }

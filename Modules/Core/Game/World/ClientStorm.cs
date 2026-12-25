@@ -17,11 +17,14 @@ public static class ClientStorm
     public static int DropRadius(int variation, int additionalRadius, int stormAreaPct, int skillAreaPct,
         int moreAreaPct, int radiusMorePct)
     {
-        int baseRadius = variation switch { 1 or 2 or 4 => 22, 3 => 20, _ => 25 } + additionalRadius;
-        int area = (100 + stormAreaPct + skillAreaPct) * Math.Max(0, 100 + moreAreaPct) / 100;
-        int side = (int)Math.Sqrt(Math.Max(0, area) * 100);
-        side = side * (100 + radiusMorePct) / 100;
-        return baseRadius * side / 100;
+        // Every factor is kept in 0..int.MaxValue: an override cannot turn the radius negative (squared, it would
+        // still scatter strikes) or overflow the products.
+        static long Bound(long value) => Math.Clamp(value, 0, int.MaxValue);
+        long baseRadius = Bound((variation switch { 1 or 2 or 4 => 22, 3 => 20, _ => 25 }) + (long)additionalRadius);
+        long area = Bound(Bound(100L + stormAreaPct + skillAreaPct) * Bound(100L + moreAreaPct) / 100);
+        long side = (long)Math.Sqrt(area * 100);
+        side = Bound(side * Bound(100L + radiusMorePct) / 100);
+        return (int)Bound(baseRadius * side / 100);
     }
 
     /// <summary>One strike per <paramref name="delayMs"/> from the start to the duration inclusive: seconds after
