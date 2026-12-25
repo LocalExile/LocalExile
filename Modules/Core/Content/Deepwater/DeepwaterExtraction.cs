@@ -910,11 +910,21 @@ internal static class DeepwaterExtraction
                     catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
                 }
             }
-            await global::Game.SendToAreaMembers(committed, async member =>
+            bool sharedHatchSent = false;
+            foreach (var member in committed)
             {
-                try { await PlayHatch(member, device, open: false); }
+                if (member.Closed || member.LeavingArea) continue;
+                bool framedShared = Program.ViewOf.Value is null
+                    && member.Area.Owned && member.Connection.WorldOutput.Started
+                    && member.Area.Delta.ViewerOf(device.Id, member) is null;
+                if (framedShared && sharedHatchSent) continue;
+                try
+                {
+                    await PlayHatch(member, device, open: false);
+                    if (framedShared) sharedHatchSent = true;
+                }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
-            });
+            }
             await CommitMembersAndEnd(module, run, committed, success);
             var rider = player;
             var instance = player.Instance;

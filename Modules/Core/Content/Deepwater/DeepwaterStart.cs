@@ -419,8 +419,12 @@ public sealed partial class DeepwaterModule
                 module.Log($"{CharacterName(player)}: the active chart {it.Id}'s run was left unfinished; the chart is lost (G)");
                 bool live = !player.Closed && (forceSend || !player.LeavingArea);
                 if (!HasLeagueFlag(player, DeepwaterConstants.FirstChartLeagueFlag))
-                    await SetTutorialFlags(module, player, live, DeepwaterConstants.FailedFirstChartLeagueFlag);
-                if (live) await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id} (the chart is lost)");
+                    live = await SetTutorialFlags(module, player, live, DeepwaterConstants.FailedFirstChartLeagueFlag);
+                if (live)
+                {
+                    try { await SendRow(player, DeepwaterLocker.ActiveRow, [it.Id], [], $"remove item {it.Id} (the chart is lost)"); }
+                    catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+                }
                 continue;
             }
             InventoryItem? placed = null;

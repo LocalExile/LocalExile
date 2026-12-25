@@ -137,11 +137,13 @@ public static class AreaEnvironments
         else if (fadeOutRows is { Count: > 0 })
         {
             List<(ushort Row, double Seconds)>? stale = null;
+            HashSet<ushort>? seen = null;
             for (int i = 0; i < fadeOutRows.Count; i++)
             {
                 ushort row = fadeOutRows[i];
-                if (row == 0 || Array.IndexOf(entryRows!, row) < 0) continue;
+                if (row == 0 || Array.IndexOf(entryRows!, row) < 0 || !(seen ??= []).Add(row)) continue;
                 (stale ??= []).Add((row, fadeOutSeconds));
+                if (stale.Count == byte.MaxValue) break;
             }
             if (stale is { Count: > 0 })
                 packet = InstanceEnvironments.Data([.. stale]);
