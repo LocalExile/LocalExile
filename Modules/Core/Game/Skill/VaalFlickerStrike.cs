@@ -60,6 +60,8 @@ public static partial class Game
             public bool Critical;
             /// <summary>The release is one hit: its cuts inflict one Hallowing Flame between them.</summary>
             public bool Hallowed;
+            /// <summary>The Hallowing Flame the latest cut to gain from one used, removed by the released hit.</summary>
+            public HallowingFlameEntry? Flame;
             public Cull Cull;
             /// <summary>The cuts' physical damage before reduction: what the released hit's one impale stores a share of.</summary>
             public double ImpalePhysical;
@@ -68,12 +70,14 @@ public static partial class Game
         }
 
         public void Add(uint id, SpawnedMonster target, int damage, int chaos, bool critical, byte hitCode,
-            Cull cull, double impalePhysical, ImpaleRules impale, Action<double, CutPart, ulong> effects)
+            Cull cull, double impalePhysical, ImpaleRules impale, HallowingFlameEntry? flame,
+            Action<double, CutPart, ulong> effects)
         {
             if (!Targets.TryGetValue(target, out var wound)) Targets.Add(target, wound = new(id));
             wound.Damage = ActorScale.Saturate((long)wound.Damage + damage);
             wound.Chaos = ActorScale.Saturate((long)wound.Chaos + chaos);
             wound.HitCode = hitCode;
+            wound.Flame = flame ?? wound.Flame;
             wound.ImpalePhysical += impalePhysical;
             // The release is critical when any cut was, so it impales as a critical cut would.
             if (critical || !wound.Critical) wound.Impale = impale;
@@ -237,7 +241,8 @@ public static partial class Game
                     RampageOnMeleeHitLocked(player, target, true, stats), stats, allyAt: null,
                     cull: wound.Cull, cullPlayer: stats, chaosDamage: wound.Chaos,
                     ignoresProximityShield: true, critical: wound.Critical, hitAvoidanceResolved: true,
-                    impaleBonus: impaled.Damage - wound.Damage);
+                    impaleBonus: impaled.Damage - wound.Damage,
+                    onAccepted: wound.Flame is null ? null : HallowConsumeAction(player, target, wound.Flame, now));
                 if (hit is not { } applied) continue;
                 if (applied.StageStarts)
                 {

@@ -1118,7 +1118,7 @@ public static partial class Game
                     var handChill = profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
                         mitigated, fireBeforeHallow, hallowFire);
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules,
+                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules, hallowingFlame,
                         (when, part, impaleToken) =>
                         {
                             if (part != CutPart.KillDamaging)
