@@ -125,7 +125,7 @@ public static partial class MapStrongboxes
         or "ChestVaalSpark";
 
     /// <summary>The opener's character back on a new connection. It does not take over the casts it left, so a player alone
-    /// who leaves gets nothing more; the other members do, and it is a target like any of them.</summary>
+    /// who disconnects gets nothing more from them; the other members do, and it is a target like any of them.</summary>
     static bool Returned(Player opener, Player member) => member != opener && !string.IsNullOrEmpty(opener.Character.Name)
         && string.Equals(opener.Character.Name, member.Character.Name, StringComparison.OrdinalIgnoreCase);
 
