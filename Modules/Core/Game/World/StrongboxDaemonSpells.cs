@@ -219,7 +219,8 @@ public static partial class MapStrongboxes
             // The full Elder nova (GE 9066) is estimated at 22 cells (ElderFight.cs); this skill's -50% final radius gives 11.
             int radius = (int)Math.Round(ElderNovaFullRadius * Math.Max(0, 1 + Get("active_skill_area_of_effect_radius_+%_final") / 100.0));
             double cast = Math.Max(0.1, catalog.CastMs(row) / 1000.0);
-            shown = await Show(player, ElderNovaDaemon, row, at, current: Runner);
+            // The area's daemon: as the player's minion it left with them, and the nova with it.
+            shown = await Show(player, ElderNovaDaemon, row, at, shared: true, current: Runner);
             if (shown == 0) return;
             daemon = area.Monsters.GetValueOrDefault(shown);
             if (daemon is null) return;
@@ -243,11 +244,8 @@ public static partial class MapStrongboxes
         {
             try
             {
-                if (Current())
-                {
-                    if (Runner() is { } cleanup) RemoveDaemon(cleanup, shown);
-                    else DropDaemon(area, instance, shown, daemon!, "elder nova daemon, no player left");
-                }
+                // Through the area: the body is the area's, and it goes also when nobody is left to send for.
+                if (shown != 0 && daemon is not null) DropDaemon(area, instance, shown, daemon, "elder nova daemon ends");
             }
             catch (Exception ex) { Console.WriteLine($"[map-content] elder nova cleanup failed: {ex.GetType().Name}: {ex.Message}"); }
         }
@@ -853,7 +851,7 @@ public static partial class MapStrongboxes
     }
 
     /// <summary>The daemon at the box, sending its skill's action so the client plays it; 0 when it cannot be created. A
-    /// shared one (<see cref="SharedDaemon"/>) is the instance's, not the opener's: it stays when the opener leaves, and
+    /// shared one (<see cref="SharedDaemon"/>, or the elder nova's) is the instance's, not the opener's: it stays when the opener leaves, and
     /// its cast takes it away (<see cref="DropDaemon"/>). <paramref name="current"/> gives the player the cast goes
     /// through at this moment: the one given can leave during the spawn. When it gives nobody, no daemon is spawned, or
     /// after the spawn no action is sent.
