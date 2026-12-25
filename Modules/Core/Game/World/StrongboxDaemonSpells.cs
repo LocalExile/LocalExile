@@ -855,7 +855,8 @@ public static partial class MapStrongboxes
     /// <summary>The daemon at the box, sending its skill's action so the client plays it; 0 when it cannot be created. A
     /// shared one (<see cref="SharedDaemon"/>) is the instance's, not the opener's: it stays when the opener leaves, and
     /// its cast takes it away (<see cref="DropDaemon"/>). <paramref name="current"/> gives the player the cast goes
-    /// through at this moment: the one given can leave during the spawn. No action is sent when it gives nobody.
+    /// through at this moment: the one given can leave during the spawn. When it gives nobody, no daemon is spawned, or
+    /// after the spawn no action is sent.
     /// <paramref name="started"/> is told who the action went to, and is not called when it was not sent.</summary>
     static async Task<uint> Show(Player player, string daemon, int effect, (int X, int Y) at, bool shared = false,
         Func<Player?>? current = null, (int X, int Y)? aim = null, Action<Player[], double>? started = null)
@@ -943,7 +944,7 @@ public static partial class MapStrongboxes
     static bool CanCarry(Player player) => !player.LeavingArea && !Program.OutputEnded(player);
 
     /// <summary>Who the daemon's action sent through <paramref name="sender"/> at this moment reaches: in the area's frame,
-    /// every member there who is written the frame that takes it (AreaFrames.Writes); otherwise the sender alone.</summary>
+    /// every member there who can read it in the frame that takes it (AreaFrames.Writes); otherwise the sender alone.</summary>
     static Player[] ReachedThrough(Player sender, uint id) => sender.Area.Owned && sender.Connection.WorldOutput.Started
         ? [.. Members(sender).Where(p => ReferenceEquals(p.Area, sender.Area) && p.Connection.PlayerSent
             && sender.Frames.Writes(p, id))]
