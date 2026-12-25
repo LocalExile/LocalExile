@@ -104,7 +104,8 @@ public static class VoidbornReliquary
     {
         var obj = new QuestObject(chest.X, chest.Y, info.Components, Opened: chest.Opened)
         {
-            Model = info.AnimatedModel,
+            // The vault's .ot names no model: its Chests row's AOFiles is it (docs/protocol/03).
+            Model = info.AnimatedModel ?? QuestChestModel(ChestPath),
             Rarity = (byte)ItemRarity.Unique,
             NameWords = _nameWord is uint word ? [word] : [],
         };
