@@ -23,9 +23,11 @@ public sealed record MonsterModSet(IReadOnlyList<ItemMod> Mods, IReadOnlyList<ui
     /// <summary>Rule sources already evaluated for this retained roll, including evaluations that added no modifiers.</summary>
     public IReadOnlyList<string> AppliedSources { get; init; } = [];
 
-    /// <summary>True when <see cref="Effects"/> already hold the handed-over mods' stats
-    /// (MonsterModCatalog.CreateWithHeld), so their module grants nothing more.</summary>
-    public bool HeldGranted { get; init; }
+    /// <summary>True when <see cref="Effects"/> left out a handed-over mod's stats, so its module grants them during the
+    /// fight. False for a set that already holds them: MonsterModCatalog.CreateWithHeld, or a set built while the module
+    /// was being replaced.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HeldBack => Effects[MonsterModEffects.FightGrowthStat] != 0;
 
     /// <summary>Area stat overrides at this spawn site, including explicit zero values.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -547,7 +549,8 @@ public sealed class MonsterModEffects : IHasComponents
             var share = new GameServer.Core.World.DamageRange(range.Min - own.Min, range.Max - own.Max).Normalized.NonNegative;
             marked = marked.Add(type, new GameServer.Core.World.DamageRange(range.Min - share.Min, range.Max - share.Max))
                 .Add(type, share, physicalOrigin: true);
-            fromPhysical = fromPhysical.Add(share);
+            // The caller takes this part of the non-chaos damage it gains as chaos, so the chaos share stays out.
+            if (type != DamageType.Chaos) fromPhysical = fromPhysical.Add(share);
         }
         return marked;
     }
@@ -1591,7 +1594,7 @@ public sealed class MonsterModCatalog
     /// <summary><see cref="Create"/> with the handed-over mods' stats in full, for an actor that keeps a slain monster's
     /// mods (a Dominating Blow sentinel): its damage and action times are read from these effects alone.</summary>
     public MonsterModSet CreateWithHeld(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity,
-        int level) => Build(list, nameWords, rarity, level, grantHeld: true) with { HeldGranted = true };
+        int level) => Build(list, nameWords, rarity, level, grantHeld: true);
 
     MonsterModSet Build(IReadOnlyList<ItemMod> list, IReadOnlyList<uint> nameWords, MonsterRarity rarity, int level,
         bool grantHeld)

@@ -16,7 +16,7 @@ public static partial class Game
         {
             var (id, m) = living[i];
             // A charge holds the walk speed it started with and puts it back at its end, so the growth waits for that.
-            if (m.Dead || m.Life == 0 || m.MaxLife == 0 || m.Walk.ChargesThrough || m.Mods.HeldGranted) continue;
+            if (m.Dead || m.Life == 0 || m.MaxLife == 0 || m.Walk.ChargesThrough || !m.Mods.HeldBack) continue;
             var mods = m.Mods.Mods;
             for (int j = 0; j < mods.Count; j++)
             {
