@@ -991,8 +991,7 @@ public static partial class MapStrongboxes
 
     /// <summary>Takes back the origin that a daemon which is not shared left with the player who spawned it
     /// (<see cref="SpawnedMonster.OriginOwner"/>): kept, that player's <c>LeaveArea</c> would go on sending its removal.
-    /// Only an entry of the daemon's own variety: ids start again in another instance, where the same one can name a
-    /// minion of that player.</summary>
+    /// Only an entry of the daemon's own variety is taken.</summary>
     static void ForgetDaemonOrigin(uint id, SpawnedMonster body)
     {
         if (body.OriginOwner is { } owner && owner.MinionOrigins.TryGetValue(id, out var origin) && origin.Row == body.Variety?.Row)
