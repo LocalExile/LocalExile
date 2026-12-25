@@ -63,7 +63,7 @@ public static partial class Game
         if (furniture is not null && !isGuildHideout)
         {
             var owner = HideoutOwnerIdentity(player);
-            bool virtualEmptyOwner = owner is null && string.IsNullOrWhiteSpace(player.InstanceOwner);
+            bool virtualEmptyOwner = owner is null && string.IsNullOrEmpty(player.InstanceOwner);
             if (Saves.IsOpen
                 && owner is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague,
                     CharacterName: var ownerChar })

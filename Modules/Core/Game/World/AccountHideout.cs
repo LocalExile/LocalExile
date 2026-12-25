@@ -165,7 +165,7 @@ public static partial class Game
                         ItemsForLeague(ownerLeague))
                         .LeagueQuestFlags.Contains(Quests.League.VillageFaustusMet);
             }
-            else if (owner is null && string.IsNullOrWhiteSpace(player.InstanceOwner))
+            else if (owner is null && string.IsNullOrEmpty(player.InstanceOwner))
             {
                 // Virtual/local non-guild hideout with no owning character: project Faustus from the
                 // visitor's league without granting ownership flags, while failing closed for unresolved
