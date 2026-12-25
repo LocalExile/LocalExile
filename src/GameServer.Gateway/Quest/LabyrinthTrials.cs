@@ -201,9 +201,10 @@ public static class LabyrinthTrials
     /// <summary>What a plate deals a second while the player stands in its lava: BuffDefinitions
     /// <c>labyrinth_lava_aura</c> ("Lava", invisible, BuffVisuals <c>lava_aura_ignited</c>: the burning look) takes
     /// <c>base_fire_damage_%_of_maximum_life_taken_per_minute_in_normal</c> and <c>…_of_maximum_es_…</c>, whose values
-    /// the client data lacks: these shares are ours, the roomba's, as fire damage (wiki: less the player's fire
-    /// resistance), energy shield first.</summary>
-    public static (double Life, double EnergyShield) LavaDamagePerSecond = (0.40, 0.50);
+    /// the client data lacks: fire damage mitigated by fire resistance, energy shield first. Tuned so a player at 75%
+    /// fire resistance loses ~25% maximum life/s (~4 s TTK) and ~15% maximum energy shield/s, matching retail furnace
+    /// danger.</summary>
+    public static (double Life, double EnergyShield) LavaDamagePerSecond = (1.00, 0.60);
 
     /// <summary>The <c>labyrinth_lava_aura</c> BuffDefinitions row, or null without the table.</summary>
     public static ushort? LavaBuffRow => BuffRows.TryGetValue("labyrinth_lava_aura", out ushort row) ? row : null;
