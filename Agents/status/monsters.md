@@ -258,8 +258,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
-- Colossal Leap brings Unstable Aberrations where it lands, without their Caustic Ground
-  (headless, and in the client for The Blacksmith).
+- Colossal Leap brings Unstable Aberrations where it lands, without their Caustic Ground.
 - Spectral Sawblade bounces off terrain at random.
   Docs: [terrain bounces](../docs/re/projectiles/continuation-and-memory.md) §9.
 - Plated Spider and Vaal lightning champion spark novas fire and take monster modifiers.

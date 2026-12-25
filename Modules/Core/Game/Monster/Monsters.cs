@@ -138,6 +138,9 @@ public static partial class Game
             if (AtlasBosses.IsBoss(m.Variety)) Atlas[id] = m;
             if (MonsterSummonParents.TryGetValue(m, out _)) Summons[id] = m;
             if (!m.Dead) NextExpiry = Math.Min(NextExpiry, m.ExpiresAt);
+            if (m.LifeShare is not null && !LifeShareMinions.Contains(m)) LifeShareMinions.Add(m);
+            if (m.LifeShareKillPending && !LifeShareKills.Exists(k => ReferenceEquals(k.Body, m)))
+                LifeShareKills.Add(new(id, m));
             IndexMods(id, m);
         }
 
@@ -4333,7 +4336,10 @@ public static partial class Game
             // A delayed spark's cast hits as it always did and also leaves its daemon's nova where it was aimed.
             if (a.Effect is int sparkCast && SparkSummonOf(m.Variety, sparkCast) is int sparkSummon)
                 _ = DelayedSparkNova(player, id, m, a, sparkSummon, action, seq,
-                    startedAt + MonsterLaunchDelay(a, contact, seconds), areaAim);
+                    startedAt + MonsterLaunchDelay(a, contact, seconds), areaAim).ContinueWith(
+                    t => Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} delayed spark nova failed: {t.Exception?.GetBaseException()}"),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
             if (a.Projectile is { } mercenaryBarrage && a.Effect is int barrageSkill && IsMercenaryBarrage(barrageSkill))
             {
                 var stats = GolemData.Skill(SkillsFor(player), barrageSkill, m.Level).Stats;

@@ -4,9 +4,6 @@ public static partial class Game
 {
     sealed record MonsterSummonParent(uint Id, SpawnedMonster Monster, bool DiesWithParent, bool DiesWhenDeleted, double? ActivationRange);
     static readonly RuleTable<SpawnedMonster, MonsterSummonParent> MonsterSummonParents = new();
-    // Minions whose death costs their summoner life (remove_parent_life_on_death_permyriad), until charged.
-    sealed record MonsterLifeShare(uint ParentId, SpawnedMonster Parent, int Permyriad);
-    static readonly RuleTable<SpawnedMonster, MonsterLifeShare> MonsterLifeShares = new();
     // A summoner those shares killed, until Owner's frame runs the kill.
     internal sealed class LifeShareKill(uint id, SpawnedMonster body)
     {
@@ -55,10 +52,12 @@ public static partial class Game
                     ? summon.ParentActivationRange * Math.Max(0, 1 + parent.Effects[Stat.AncestorTotemParentActivationRangePlusPct] / 100d)
                     : null));
         else MonsterSummonParents.Remove(child);
-        if (summon.RemoveParentLifeOnDeathPermyriad > 0 && child.Binding is { } bound)
+        // Minions whose death costs their summoner life (remove_parent_life_on_death_permyriad). The child is not
+        // bound yet at admission, so its summoner names the area.
+        if (summon.RemoveParentLifeOnDeathPermyriad > 0)
         {
-            MonsterLifeShares.AddOrUpdate(child, new(id, parent, summon.RemoveParentLifeOnDeathPermyriad));
-            Rosters.GetOrCreateValue(bound.Area).LifeShareMinions.Add(child);
+            child.LifeShare = (id, parent, summon.RemoveParentLifeOnDeathPermyriad);
+            if (parent.Binding is { } bound) Rosters.GetOrCreateValue(bound.Area).LifeShareMinions.Add(child);
         }
         if (child.Binding is { } binding && Rosters.TryGetValue(binding.Area, out var roster))
         {
@@ -187,7 +186,7 @@ public static partial class Game
         var at = child.Walk.Position(now);
         child.Walk.Teleport(at.X, at.Y, now);
         MonsterSummonParents.Remove(child);
-        MonsterLifeShares.Remove(child);
+        child.LifeShare = null;
         // A buried body has no death to show (clients are written life changes of risen monsters only): it goes.
         var world = player?.Instance.World ?? unwatched;
         var area = player?.Area ?? world?.Area;
@@ -219,12 +218,12 @@ public static partial class Game
             {
                 var minion = minions[i];
                 if (!minion.Dead && minion.Life > 0) continue;
-                if (!MonsterLifeShares.TryGetValue(minion, out var share)) { minions.RemoveAt(i); continue; }
+                if (minion.LifeShare is not { } share) { minions.RemoveAt(i); continue; }
                 uint id = share.ParentId;
                 // A buried summoner pays when it is back in the area.
                 if (ReferenceEquals(player.Area.DormantRoster.GetValueOrDefault(id), share.Parent)) continue;
                 minions.RemoveAt(i);
-                MonsterLifeShares.Remove(minion);
+                minion.LifeShare = null;
                 // The same actor, not only the same id.
                 if (!player.Area.Monsters.TryGetValue(id, out var body) || !ReferenceEquals(body, share.Parent)
                     || body.Dead || body.Life == 0) continue;
@@ -240,6 +239,7 @@ public static partial class Game
                 body.Dead = true;
                 BeginPortTransition(player, id, body);
                 CleanupDeadMonsterLocked(player.Area, id, body);
+                body.LifeShareKillPending = true;
                 roster.LifeShareKills.Add(new(id, body));
             }
             QueueLifeShareKillsLocked(player, roster);
@@ -266,7 +266,9 @@ public static partial class Game
                 if (!Here(p) || HardcoreProgressBlocked(p) && LifeShareKillOwner(p, kill.Body) != p) { kill.Owner = null; return; }
                 using (ProjectileMutation(p, advance: false))
                 {
-                    if (!roster.LifeShareKills.Remove(kill)) return;
+                    // The body's flag, too: after a reload the new module's roster lists the kill again.
+                    if (!roster.LifeShareKills.Remove(kill) || !kill.Body.LifeShareKillPending) return;
+                    kill.Body.LifeShareKillPending = false;
                     CollectVaalSoulAtDeathLocked(p, kill.Body);
                 }
                 await MonsterKilled(p, kill.Id, kill.Body, byMinion: true, byHit: false);

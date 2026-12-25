@@ -1034,6 +1034,10 @@ public static partial class Game
         || BestiaryFireSpray.Handles(monster.Variety, attack.Effect)
         || SanctusShatterShield.Handles(monster, attack.Effect);
 
+    // The spiral shots are StagedShot only to be mirrored: once fired they fly and hit even if the caster has died.
+    static bool SpiralShot(MonsterAttack attack) =>
+        attack.Effect is IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
+
     static bool StagedSourcePresent(Player player, HostileProjectileOffense shot) =>
         shot.Monster.Variety?.Row == 10658 && shot.Attack.Effect == PitWalkerDeathImpact
             ? PitWalkerCorpsePresent(player, shot.MonsterId, shot.Monster)
@@ -1055,7 +1059,8 @@ public static partial class Game
                 continue;
             InArea(peer, _area => _ = AsPlayer(peer, updates, () =>
             {
-                bool Current() => StagedAttack.Eligible(peer, instance) && StagedSourcePresent(peer, shot);
+                bool Current() => StagedAttack.Eligible(peer, instance)
+                    && (SpiralShot(shot.Attack) || StagedSourcePresent(peer, shot));
                 if (!Current()) return Task.CompletedTask;
                 var other = ProjectilesFor(peer);
                 other.ScheduleContact(at, Current, () =>
@@ -1401,10 +1406,8 @@ public static partial class Game
             return ProjectileHitResult.Blocked; // Contact detonates the single area hit.
         if (UsesBreachBatSpines(shot.Monster.Variety, shot.Attack.Effect))
             return ProjectileHitResult.Blocked; // Stops the flight; only its geometry payload can hit.
-        // The spiral shots are StagedShot only to be mirrored: once fired they hit even if the caster has died.
-        bool spiral = shot.Attack.Effect is IncaMinionProjectileSpiral or IncaMinionProjectileSpiral2;
         if ((shot.Monster.Variety?.Row == 7723 || shot.Attack.Effect is 1949 or 1950 || StagedMortar(shot.Monster, shot.Attack)
-                || !spiral && StagedShot(shot.Monster, shot.Attack))
+                || !SpiralShot(shot.Attack) && StagedShot(shot.Monster, shot.Attack))
             && (!StagedSourcePresent(player, shot) || player.Paused || player.Immune)) return ProjectileHitResult.Miss;
         if (contact.Target.Id == shot.ExcludedTargetId || !shot.Monster.CanFight(player)) return ProjectileHitResult.Miss;
         if (OwnedFighter(player, contact.Target.Id) is { } golem)
