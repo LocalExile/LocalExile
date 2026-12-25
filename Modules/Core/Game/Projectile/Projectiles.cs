@@ -697,9 +697,18 @@ public static partial class Game
         {
             if (unremoved.TryGetValue(id, out var visual))
                 lock (visual.MoveGate) visual.Creating = true;
+            bool built = false, refused = false;
+            byte[]? Build()
+            {
+                var bytes = create();
+                built |= bytes is not null;
+                return bytes;
+            }
             try
             {
-                await SendWorldCreate(Player, id, create, log, wake: wake, awaitBirth: false, afterCreation: afterCreation);
+                bool admitted = await SendWorldCreate(Player, id, Build, log, wake: wake, awaitBirth: false,
+                    afterCreation: afterCreation);
+                refused = built && !admitted;
             }
             finally
             {
@@ -710,6 +719,8 @@ public static partial class Game
                     {
                         visual.Creating = false;
                         (remove, visual.RemoveAfterCreate) = (visual.RemoveAfterCreate, false);
+                        // A create built and then refused (the output closed) went nowhere: nothing is left to remove.
+                        if (refused) (remove, visual.RemovalClaimed) = (false, true);
                     }
                     if (remove) RemoveFromArea(visual);
                 }
