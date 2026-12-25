@@ -700,7 +700,7 @@ public sealed class AreaFrames
                             if (double.IsNaN(m.LastEnded))
                             {
                                 if (Program.Joining is { } joining) OnFrame(() => joining(m.Player));
-                                m.Joined = true;
+                                lock (gate) m.Joined = true;
                                 double firstStart = m.Player.Connection.LockstepFrame?.Start ?? (boundary - frame);
                                 OnFrame(() => m.Player.ApplyMovementSpeedAt(firstStart));
                             }
