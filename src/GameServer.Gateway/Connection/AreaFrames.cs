@@ -1032,7 +1032,7 @@ public sealed class AreaFrames
     public bool Writes(Player player, uint entity)
     {
         double frame = Program.FrameMs / 1000d;
-        int ends = Area?.Delta.Holds(entity) == true ? 2 : 1;
+        int ends = Area?.Delta.Holds(entity, player) == true ? 2 : 1;
         lock (gate)
         {
             var member = members.Find(m => ReferenceEquals(m.Player, player));
