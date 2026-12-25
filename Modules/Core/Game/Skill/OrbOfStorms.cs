@@ -536,10 +536,15 @@ public static partial class Game
                         {
                             lock (stormOrbObjects)
                             {
-                                entry.CreatedViewers.Remove(viewer);
-                                if (entry.ViewerOps.TryGetValue(viewer, out var cur)
-                                    && cur.CreateStamp == createStamp)
+                                if (!entry.ViewerOps.TryGetValue(viewer, out var cur))
+                                {
+                                    entry.CreatedViewers.Remove(viewer);
+                                }
+                                else if (cur.CreateStamp == createStamp)
+                                {
+                                    entry.CreatedViewers.Remove(viewer);
                                     entry.ViewerOps.Remove(viewer);
+                                }
                             }
                         }
                     }
