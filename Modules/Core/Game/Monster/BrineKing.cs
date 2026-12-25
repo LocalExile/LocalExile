@@ -511,7 +511,9 @@ public static class BrineKing
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            if (stopped || !CurrentGameWork) return;
+            // The king's end does not wait for a paused runner (in a party only the runner stands while the area runs on):
+            // otherwise the others would stay held behind the locked pad until it resumes. Only the fight below waits.
             if (boss.Dead || boss.Life == 0)
             {
                 if (!cleaned)
@@ -529,6 +531,7 @@ public static class BrineKing
                 await Expire(now);
                 return;
             }
+            if (runner.Paused) return;
             await Expire(now);
             await Tide(now);
             var pos = boss.Walk.Position(now);
