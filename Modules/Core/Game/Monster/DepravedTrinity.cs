@@ -49,8 +49,8 @@ public static class DepravedTrinity
     }
     public static bool Died(Player c, string variety) => c.Instance.HasState(DeathStates[variety]);
     static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
-    // A held body can be off the area's table, which is all SharedMonsters.ReleaseMonsterRunnerLocked walks: drop here
-    // what would keep a departing player's session with the instance.
+    // A held body can be off the area's table, which is all SharedMonsters.ReleaseMonsterRunnerLocked walks: drop on it
+    // the targets that release drops on the area's monsters, and on a dead one its LastHitBy and walk.
     internal static void ReleaseHeldBodies(InstanceState instance, Player left, double now)
     {
         if (!Seen.TryGetValue(instance, out var seen)) return;
