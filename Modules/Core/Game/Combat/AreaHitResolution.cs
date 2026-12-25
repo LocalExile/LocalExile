@@ -426,7 +426,7 @@ public static partial class Game
         bool hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
         // The helmet enchant's stat names these gems (Stats.BelongsActiveSkillsKey), not Heavy Strike alone.
         int heavyStrikeDoubleDamage = state.EffectId is "HeavyStrike" or "HeavyStrikeAltX" or "HeavyStrikeAltY" or "VaalHeavyStrike"
-            ?playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
+            ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
         Func<uint, int> playerGet = key => playerStats.GetValueOrDefault(key);
         Func<uint, int> skillGet = key => skillStats.GetValueOrDefault(key);
         var sweepBlind = WithWeaponHandBlind(
