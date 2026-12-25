@@ -105,6 +105,9 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
 - **Start:** the systems the 13 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5), live
   calibration and passivity retest of Act 1–10 boss controllers,
+- **Start:** the systems the 15 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5),
+  live calibration and passivity retest of
+  Act 1–10 boss controllers,
   ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
