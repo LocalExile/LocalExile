@@ -39,7 +39,7 @@ public static partial class Game
     }
 
     static async Task ImpactBreachBatSpine(Player player, GameArea area, HostileProjectileOffense shot,
-        (int X, int Y) at, ProjectileEndReason reason)
+        (int X, int Y) at, (int X, int Y) from, ProjectileEndReason reason)
     {
         var monster = shot.Monster;
         if (monster.Variety is not { } variety || !ReferenceEquals(player.Area, area)) return;
@@ -55,7 +55,8 @@ public static partial class Game
             bool Current() => StagedAttack.Eligible(target, instance) && ReferenceEquals(target.Area, area)
                 && StagedSourcePresent(target, shot);
             if (!Current()) continue;
-            await MonsterDetachedAreaHit(target, shot.MonsterId, monster, hit, at, radius, shot.Sequence, Current);
+            await MonsterDetachedAreaHit(target, shot.MonsterId, monster, hit, at, radius, shot.Sequence, Current,
+                pathFrom: null, reaveFrom: null, hitOnce: null, coverage: to => LobbedBurstReaches(target, from, to));
         }
     }
 }
