@@ -256,8 +256,11 @@ public static class ReliquaryVaults
         var items = data.BossItems.Values.Where(r => r.ItemKind == "unique" && bosses.Contains(r.BossId)
             && ((r.OverrideChance ?? r.Chance) is { } chance ? chance is > 0 and <= 1
                 : !pooled.Contains(r.BossId) && !Listed(r.BossId, r.ItemId)));
+        // Uber Sirus's row of Thread of Hope is the Massive ring, which the plain name never rolls.
+        static bool RingJewel(string name) => name.Equals("Thread of Hope", StringComparison.OrdinalIgnoreCase);
         var names = pools.Where(r => r.ItemKind == "unique")
-            .Select(r => ForbiddenJewels.Is(r.ItemId) && r.PoolGroup == "uber_independent" ? r.ItemId + " (Uber)" : r.ItemId)
+            .Select(r => ForbiddenJewels.Is(r.ItemId) && r.PoolGroup == "uber_independent" ? r.ItemId + " (Uber)"
+                : RingJewel(r.ItemId) && r.PoolGroup == "uber_unique" ? r.ItemId + " (Massive)" : r.ItemId)
             .Concat(items.Select(r => r.ItemId))
             .Where(name => !name.StartsWith("Curio of ", StringComparison.Ordinal))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
@@ -268,8 +271,9 @@ public static class ReliquaryVaults
         {
             if (!enabled.Contains(UniqueCatalog.NameKey(unique.Key))) continue;
             string[] rewards = [.. unique];
-            // A plain row beside named variants adds no variant of its own, except the Forbidden jewels' class roll.
-            if (!ForbiddenJewels.Is(unique.Key) && rewards.Any(r => r != unique.Key))
+            // A plain row beside named variants adds no variant of its own, except the Forbidden jewels' class roll and
+            // Thread of Hope's smaller rings.
+            if (!ForbiddenJewels.Is(unique.Key) && !RingJewel(unique.Key) && rewards.Any(r => r != unique.Key))
                 rewards = [.. rewards.Where(r => r != unique.Key)];
             double weight = drops.UniqueRarityWeight(unique.Key) / rewards.Length;
             outcomes.AddRange(rewards.Select(reward => new Outcome(reward, 0, weight)));
