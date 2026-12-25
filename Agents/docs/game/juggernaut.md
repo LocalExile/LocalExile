@@ -31,11 +31,14 @@ A blocked hit counts as hit for when-hit gains and "hit recently" (wiki Blocking
 
 Chance: 200 x stunning damage / (maximum life x (1 - reduction)); 20% or less is ignored.
 A reduction R above 75 becomes `75 + 25 x (R - 75) / (R - 50)`.
-Duration: 350 ms (a Ruthless Blow has its own base) x (100 + attacker's increases) / (100 + defender's recovery),
-x 1.5 for a player's melee hit or 1.2 for a minion's or monster's, x any "final" duration modifier.
+A monster's maximum life here is the one without the party bonus, raised by its own stun threshold increases.
+Duration: 350 ms (a Ruthless Blow has its own base) x (100 + attacker's increases + an Intimidate's on the target)
+/ (100 + defender's recovery), x 1.5 for a player's melee hit or 1.2 for a minion's or monster's (the inherent final
+melee modifier below), x any other "final" duration modifier; a double-duration roll then doubles it.
 A unique cannot be stunned while stunned or for 4 s after; a monster whose row sets its own immunity (act bosses, 2 s)
 uses that instead.
-A critical strike that deals cold damage cannot stun.
+A critical strike that deals cold damage cannot stun. The player's stuns skip this rule when that strike cannot
+inherently freeze or the target cannot be frozen; hits that stun by plain damage (below) do not have it.
 
 The wiki leaves the non-melee factor unknown; `Metadata/Characters/Character.ot` gives all of it:
 
@@ -73,9 +76,10 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 
 - A stun during a running recovery grants on-stun gains, and restarts the recovery only if the new one would end later.
 - Minions do not use the owner's stun rules. Their attack hits stun with their own stats, the damage multipliers
-  above and the 0.35 s base (a Ruthless Blow keeps its own). Explosion hits, and projectile hits that
-  `MinionProjectileHit` lands for anything but the beast companion (converted monsters, ally NPCs, Akoya spirits),
-  use plain damage and the 0.35 s base.
+  above and the 0.35 s base (a Ruthless Blow keeps its own); a secondary part of an attack does not stun, except a
+  golem's that is not blocked. The exceptions use plain damage and the 0.35 s base: hits dealt outside an attack
+  (minion kill explosions, Relic explosions, minion fire bursts), and projectile hits that `MinionProjectileHit`
+  lands for anything but the beast companion (converted monsters, ally NPCs, Akoya spirits).
   Shaper Memory's clone is separate: its slams use the owner's rules, its Despair projectiles plain damage, and its
   Ire beam is damage over time, which does not stun.
 - A stun counts as "you stun" only when it names the player as its owner (`StunHit.Owner`). Minion, totem,
