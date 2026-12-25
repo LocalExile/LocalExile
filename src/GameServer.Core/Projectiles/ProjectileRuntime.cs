@@ -276,6 +276,13 @@ public sealed partial class ProjectileRuntime(IProjectileWorld world, IReadOnlyL
             p.Fork = previous.Fork; p.Chain = previous.Chain; p.Split = 0;
             p.ContactedForceWall = previous.ContactedForceWall;
             p.Augmentation = previous.Augmentation;
+            // A random bounce's clone keeps the executed bounces (continuation-and-memory.md §9): the count left, and
+            // whether the first is past (then its next one consumes the whole travel).
+            if (p.BounceRandomly)
+            {
+                p.TerrainBounces = previous.TerrainBounces;
+                p.SawFirstBounce = previous.SawFirstBounce;
+            }
             p.Contacts.UnionWith(previous.Contacts); p.Interactions.UnionWith(previous.Interactions);
         }
         if (splitForm is not null)
