@@ -741,6 +741,7 @@ public static partial class Game
             uint excludeMonster = overlay.ExcludeMonster;
             uint? singleTarget = overlay.SingleStrikeTarget;
             bool crushFist = state.CrushingFist;
+            bool cyclone = !state.Spell && SkillArea.IsCyclone(state.EffectId);
             var lacerateShape = state.Lacerate;
             var cleaveShape = state.Cleave;
             var reaveShape = state.ReaveArc;
@@ -767,6 +768,7 @@ public static partial class Game
                     int size = crushFist || lacerateShape is not null || cleaveShape is not null || reaveShape is not null
                         ? LivingCollision.Size(value) : 0;
                     if (!(distance <= reachLimit + (crushFist ? size : 0) || skipReach)) return;
+                    if (cyclone && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
                     if (crushFist && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
                     if (lacerateShape is not null
                         && (value.WorldHidden || !lacerateShape.Waves.Covers(lacerateShape.Phase, at, size)
