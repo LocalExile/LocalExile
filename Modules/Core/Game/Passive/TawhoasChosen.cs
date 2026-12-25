@@ -617,6 +617,7 @@ public static partial class Game
                 bool elementalRadiusBonus = SkillStat(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0;
                 var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false,
                     area: SkillsFor(player).IsArea(gem.Effect)).ForWeapon(local);
+                damageRoll = WithAddedDoubleDamage(damageRoll, HeavyStrikeDoubleDamageChance(effect, playerStats));
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 int contactCount = victims.Count;

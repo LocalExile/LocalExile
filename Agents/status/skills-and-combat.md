@@ -791,7 +791,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Heavy Strike and Trarthus confirmed-hit particles/audio, with typed and critical melee feedback. Single-clip Heavy Strike stances use their ACT contact.
   Docs: [11](../docs/protocol/11-skills.md), "Hit effects".
 - The Heavy Strike helmet enchant's Double Damage chance also applies to Vaal Heavy Strike and Heavy Strike of Trarthus.
-  The hits of a Mirage Warrior and of Tawhoa's Chosen do not get that chance.
+  It also applies to the Heavy Strike hits of a Mirage Warrior and of Tawhoa's Chosen.
   Not checked live.
 - Seismic, Ancestral, Infernal and Battlemage's Cry grant their timed buffs to the caster and nearby allies.
 - Infernal Cry exerts six melee attacks and triggers Combust on the first melee hit of each attack.

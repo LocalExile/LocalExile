@@ -1328,6 +1328,7 @@ public static partial class Game
                 var damageRoll = WithExertedAttackRollModifiers(hitRolls.WithoutDamageScaling().ForSkill(SkillStat, spell: false,
                     intelligence: player.Pools.Intelligence, elementalSkill: IsElementalSkill(player, gem.Effect),
                     area: SkillsFor(player).IsArea(gem.Effect)), intimidating: false, exertingWarcries, playerStats, skillStats).ForWeapon(local);
+                damageRoll = WithAddedDoubleDamage(damageRoll, HeavyStrikeDoubleDamageChance(effectId, playerStats));
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 bool pestilentStrike = IsPestilentStrike(effectId);
