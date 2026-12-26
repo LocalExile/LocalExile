@@ -66,6 +66,15 @@ public static partial class Game
         var ailment = SkitterAilment(fighter);
         bool cold = ailment == MonsterElementalAilments.Kind.Chill;
         var hex = ailment is null ? null : SkitterHexFor(player, cold);
+        int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
+        var scorch = AlternateAilmentOf(AlternateKind.Scorch);
+        if (hex is null && (ailment is not null
+                ? MonsterElementalAilments.CannotInflict(cold ? "chill" : "shock", AilmentStat)
+                : CannotInflictAlternate(scorch, AilmentStat)))
+        {
+            ClearSkitterAuraLocked(player, fighter, now);
+            return;
+        }
         var state = SkitterAuras.GetOrCreateValue(fighter);
         if (state.Curse != hex?.Effect)
         {
@@ -78,14 +87,7 @@ public static partial class Game
             ? SkitterAuraRadius(player, fighter, now)
             : SkitterHexRadius(player, hex);
         var at = fighter.Monster.Walk.Position(now);
-        int AilmentStat(uint stat) => SkitterAilmentStat(fighter, stat);
-        if (hex is null && MonsterElementalAilments.CannotInflict(cold ? "chill" : "shock", AilmentStat))
-        {
-            ClearSkitterAuraLocked(player, fighter, now);
-            return;
-        }
         bool coldTaken = cold && AilmentStat(Stat.SupportChillsAlsoGrantColdDamageTakenPlusPctEqualToSlowAmount) != 0;
-        var scorch = AlternateAilmentOf(AlternateKind.Scorch);
         bool freshCurse = false;
         foreach (var (_, monster) in player.Area.MonstersNear(at, radius))
         {

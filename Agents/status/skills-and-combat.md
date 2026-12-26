@@ -998,11 +998,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §13.
 - Animated equipment, including Self Reflection. Docs: [11](../docs/protocol/11-skills.md) Â§10h.
   Animated Guardian keeps its equipment on death and is unavailable in that non-hideout instance.
-- Skitterbots with The Arkhon's Tools (not checked live): the third bot, whose aura Scorches, and the bots' auras on
-  their own player too, Profane Proxy's hex included.
+- Skitterbots with The Arkhon's Tools (item not checked live): the third bot, whose aura Scorches, and the bots' auras
+  on their own player too, Profane Proxy's hex included. Scorching Skitterbot checks Scorch prohibition instead of Shock
+  (checked live with Replica Malachai's Artifice).
 - Summons: quality, source recovery, spell repeats, and enemy-seeking undamageable Skitterbots; mines and traps
   Revenants consume nearby allies, Smiting Guardians use Smite, and Slamming Zombies attack between slams.
   (including Fire Trap proxy stats, detonation aim, burning-enemy bonus, throw clamping, and lockstep timing).
+  Raise Zombie slam reads player AoE and cooldown-speed stats; Vaal Skeletons inherit shield ES-to-chaos damage.
   Locus Mine keeps close mines armed and aims detonated volleys at the player.
   Smoke Mine detonates once per sequence, teleports to the selected mine on a clear sight line, and releases two
   blinding clouds and a timed movement-speed buff. A blocked sight line still allows the clouds and buff.
