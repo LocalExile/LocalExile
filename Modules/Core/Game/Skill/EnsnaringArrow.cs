@@ -125,7 +125,8 @@ public static partial class Game
 
         internal void AttachHostileSnare(ProjectileDamage contact, HostileProjectileOffense shot)
         {
-            if (contact.IsArea || shot.Attack.Effect is not { } effect || !TethersThePlayer(effect) || Player.PlayerLife == 0)
+            if (contact.IsArea || shot.Attack.Effect is not { } effect || !TethersThePlayer(effect)
+                || Player.PlayerLife == 0)
                 return;
             bool web = IsWebSnare(effect);
             ushort row = BuffRows.Find(web ? "spider_web_tether" : "tethered_debuff");

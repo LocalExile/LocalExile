@@ -6,8 +6,8 @@ public static partial class MonsterSkills
     /// <summary>AtlasSpiderWeb (the Hybrid Widow): a web on the floor. "All spiders in these areas will gain phasing,
     /// attack faster and move faster" (wiki, Hybrid Widow, 2.4.1). The tables give the duration, the movement
 /// speed and
-    /// the phasing, no attack speed. Assumed, as no table has them: the web lies where she casts, its radius is its art's,
-    /// and "spiders" are the varieties the client tags spider.</summary>
+    /// the phasing, no attack speed. Assumed, as no table has them: the web lies where she casts, its radius is its
+    /// art's, and "spiders" are the varieties the client tags spider.</summary>
     internal const int AtlasSpiderWebEffect = 6233;
     const string SpiderWebArt = "Metadata/Effects/Spells/ground_effects/spider_web/rig.ao";
     // Assumed: the web mesh the art draws (SpiderBoss/web/web.sm) spans 541 world units from its centre, 50 cells.
@@ -53,8 +53,8 @@ public static partial class MonsterSkills
                     !spider.EntranceGrace
                         && InSpiderWeb(spider.Variety, centre, spider.Walk.Position(now)))
                     {
-                        inside[id] = (spider, ApplyBuff(viewer, id, spider, casterId, use with { Seconds = until - now },
-                            AtlasSpiderWebEffect));
+                        inside[id] = (spider, ApplyBuff(viewer, id, spider, casterId,
+                            use with { Seconds = until - now }, AtlasSpiderWebEffect));
                         SyncSpiderWebPhasing(area, id, spider);
                     }
             foreach (var (id, (spider, tag)) in inside.ToArray())
