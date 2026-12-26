@@ -248,7 +248,8 @@ public sealed record RoomDef(string Path, string Tag, TileKey Key, RoomSlot[,] S
     /// <summary>The room's named points (all its point lists), in file order: spawn points, boss points, and objects a point
     /// line places by type (AreaObjects.RoomObjects).</summary>
     public IReadOnlyList<NamedPoint> Points { get; init; } = [];
-    internal bool PointsLoaded { get; init; }
+    /// <summary>Whether the room's authored point lists have been read from its .arm file.</summary>
+    public bool PointsLoaded { get; init; }
 
     /// <summary>The links between the room's doodad lines (<see cref="RoomFile.Links"/>).</summary>
     public IReadOnlyList<RoomLink> Links { get; init; } = [];
