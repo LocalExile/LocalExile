@@ -293,17 +293,46 @@ public static partial class MapBeyond
         await area.Gate.WaitAsync();
         try
         {
-            if (area.State is not { Active: true } || player.Closed || player.LeavingArea) return;
+            if (area.State is not { Active: true } state || player.Closed || player.LeavingArea) return;
+            int versionBefore = state.PortalsVersion;
             bool changed = false;
-            if (IsMonsterRunner(player))
-                changed = await Step(player, area, Math.Clamp(seconds, 0, 1));
-            if (changed)
+            bool keepAttempted = false;
+            bool failed = false;
+            try
             {
-                Keep(player, area);
-                foreach (var member in Members(player)) await Present(member, area);
+                if (IsMonsterRunner(player))
+                    changed = await Step(player, area, Math.Clamp(seconds, 0, 1));
+                if (changed)
+                {
+                    keepAttempted = true;
+                    Keep(player, area);
+                    foreach (var member in Members(player)) await Present(member, area);
+                }
+                else
+                    await Present(player, area);
             }
-            else
-                await Present(player, area);
+            catch
+            {
+                failed = true;
+                throw;
+            }
+            finally
+            {
+                // Persist partial mutations if Step incremented PortalsVersion before throwing.
+                if (!keepAttempted && state.PortalsVersion != versionBefore)
+                {
+                    if (failed)
+                    {
+                        try { Keep(player, area); }
+                        catch (Exception ex) { Console
+                            .WriteLine($"[beyond] failed to persist partial state after Step error: {ex}"); }
+                    }
+                    else
+                    {
+                        Keep(player, area);
+                    }
+                }
+            }
         }
         finally { area.Gate.Release(); }
     }
@@ -330,8 +359,8 @@ public static partial class MapBeyond
                     double own = chance * Math.Max(0, 100 + kill.ChanceFinal) / 100.0;
                     if (own > 0 && (own >= 100 || rng.NextDouble() * 100.0 < own))
                     {
-                        AddOrbAndMerge(player, state, kill.At, radius, rng);
                         changed = true;
+                        AddOrbAndMerge(player, state, kill.At, radius, rng);
                     }
                     int extra = kill.Rarity switch
                     {
@@ -343,8 +372,8 @@ public static partial class MapBeyond
                     {
                         var scatter = (kill.At.X + rng.Next(-InvasionScatter, InvasionScatter + 1),
                             kill.At.Y + rng.Next(-InvasionScatter, InvasionScatter + 1));
-                        AddOrbAndMerge(player, state, scatter, radius, rng);
                         changed = true;
+                        AddOrbAndMerge(player, state, scatter, radius, rng);
                     }
                 }
                 // Discard any kills left in the queue once a boss has spawned.

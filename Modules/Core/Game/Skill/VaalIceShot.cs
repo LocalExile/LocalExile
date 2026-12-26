@@ -9,15 +9,19 @@ public static partial class Game
     // not apply to this Skill when used by Mirage Sharpshooters".
     const string VaalIceShotEffect = "VaalIceShot";
 
-    // Local choice: the squad stands in an arc behind the player, this many cells away, over this many degrees.
-    const double SharpshooterDistance = 10, SharpshooterArcDegrees = 120;
+    // The squad stands in a half circle in front of the player (poewiki "Vaal Ice Shot"). Local choice: the distance.
+    const double SharpshooterDistance = 10, SharpshooterArcDegrees = 180;
 
-    static (int X, int Y) SharpshooterPosition((int X, int Y) source, (int X, int Y) aim, int index, int count)
+    // A mercenary's squad passes behind: it keeps the arc of 120 degrees behind its owner (local choice).
+    static (int X, int Y) SharpshooterPosition((int X, int Y) source, (int X, int Y) aim, int index, int count,
+        bool behind = false)
     {
-        double behind = source == aim ? Math.PI : Math.Atan2(source.Y - aim.Y, source.X - aim.X);
-        double offset = count == 1 ? 0 : (index / (double)(count - 1) - .5) * SharpshooterArcDegrees * Math.PI / 180;
-        return ((int)Math.Round(source.X + Math.Cos(behind + offset) * SharpshooterDistance),
-            (int)Math.Round(source.Y + Math.Sin(behind + offset) * SharpshooterDistance));
+        double centre = source == aim ? (behind ? Math.PI : 0)
+            : behind ? Math.Atan2(source.Y - aim.Y, source.X - aim.X) : Math.Atan2(aim.Y - source.Y, aim.X - source.X);
+        double arc = behind ? 120 : SharpshooterArcDegrees;
+        double offset = count == 1 ? 0 : (index / (double)(count - 1) - .5) * arc * Math.PI / 180;
+        return ((int)Math.Round(source.X + Math.Cos(centre + offset) * SharpshooterDistance),
+            (int)Math.Round(source.Y + Math.Sin(centre + offset) * SharpshooterDistance));
     }
 
     static bool TriggersSharpshooters(string? effect) =>
@@ -47,7 +51,11 @@ public static partial class Game
             if (count <= 0 || seconds <= 0) return;
             var squad = new SharpshooterSquad(skillId, source, Runtime.Now + ProjectileRuntime.Time(seconds));
             sharpshooters = squad;
-            var player = Player.Walk.Position(Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
+            double now = Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
+            var player = Player.Walk.Position(now);
+            // Aimed at the caster's own cell: in front is where the character faces.
+            if (aim == player && Player.Walk.KnownFacing(now) is { } facing)
+                aim = (player.X + facing.X, player.Y + facing.Y);
             for (int i = 0; i < count; i++)
             {
                 var at = SharpshooterPosition(player, aim, i, count);

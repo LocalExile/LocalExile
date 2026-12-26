@@ -166,6 +166,15 @@ public sealed class AreaDelta(GameArea area)
         area.Life.Removed(entity);
     }
 
+    /// <summary>Whether a record about <paramref name="entity"/>, made for every client and ordered before the creates,
+    /// reaches <paramref name="viewer"/> only in the frame after next: the next one has the entity's create for that
+    /// client (see <see cref="Add(Record)"/>).</summary>
+    public bool Holds(uint entity, Player viewer)
+    {
+        area.AssertOwner();
+        return created.Contains(entity) || createdFor.GetValueOrDefault(entity)?.Contains(viewer) == true;
+    }
+
     public void Add(Record record)
     {
         area.AssertOwner();

@@ -100,6 +100,7 @@ public static partial class Game
         if (!ability.Attack.Spell && !ability.Attack.Secondary) chance += Current(Stat.AttacksChanceToTauntOnHitPct, Stat.MinionAttacksChanceToTauntOnHitPct);
         if (fighter.Definition.Kind == "Zombie") chance += GolemStat(fighter.Player, Stat.RaisedZombiePctChanceToTaunt);
         if (chance <= 0 || target.Effects[Stat.CannotBeTaunted] != 0
+            || MinionTauntImmunity.TryGetValue(target, out var immunity) && now < immunity.Until
             || MinionCannotTauntEnemies(fighter, own)
             || player.Summons.Definitions.GetValueOrDefault(fighter.Id) is { Targetable: false }
             || player.Minions.Random.Next(100) >= chance) return;
@@ -108,12 +109,18 @@ public static partial class Game
         if (fighter.Taunts.Count >= 32)
             foreach (var expired in fighter.Taunts.Where(t => t.Value <= now || !player.Area.Monsters.ContainsKey(t.Key)).ToArray())
                 fighter.Taunts.Remove(expired.Key);
-        fighter.Taunts[id] = now + FlaskGrounds.TauntSeconds / target.RecipientDebuffRate;
+        double tauntDuration = FlaskGrounds.TauntSeconds / target.RecipientDebuffRate;
+        fighter.Taunts[id] = now + tauntDuration;
         MinionTauntSources.AddOrUpdate(target, new(player.Area, id, fighter));
+        int immuneMs = target.Effects[Stat.CannotBeTauntedWhenTauntedMs];
+        if (immuneMs > 0)
+            MinionTauntImmunity.AddOrUpdate(target, new(Math.Max(now + tauntDuration, now + immuneMs / 1000d)));
     }
 
     sealed record MinionTaunt(GameArea Area, uint TargetId, GolemState.Golem Fighter);
+    sealed record TauntImmunityWindow(double Until);
     static readonly RuleTable<SpawnedMonster, MinionTaunt> MinionTauntSources = new();
+    static readonly RuleTable<SpawnedMonster, TauntImmunityWindow> MinionTauntImmunity = new();
 
     internal static bool IsTauntedForHit(SpawnedMonster monster, double now) =>
         monster.TauntedUntil > now || DecoyTarget(monster, now) is not null

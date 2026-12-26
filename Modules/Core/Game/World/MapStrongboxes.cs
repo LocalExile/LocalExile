@@ -1060,6 +1060,7 @@ public static partial class MapStrongboxes
         }
         bool first = area.Boxes!.All(b => StrongboxCatalog.IsFixedUniqueMapChest(b.Unique) || b.Phase == 0 && b.Cycle == 0);
         var now = DateTime.UtcNow;
+        var instance = player.Instance;
         double pauseNow = AreaTime(player);
         var waves = StrongboxCatalog.Find(box.Type) is { } type
             ? SummonWaves(player, type, box, now, new Random(unchecked((int)player.Seed ^ box.Index * 7349 ^ box.Cycle * 13)))
@@ -1110,12 +1111,23 @@ public static partial class MapStrongboxes
         {
             // Traps without chest_play_warning_sound (Arctic freeze, Incandescent ignite, Whispering curse, Reaper's
             // revive, sandstorms) fire immediately on activation; warning-telegraphed traps wait for the warning cue.
-            CastDaemons(player, area, opened, box, new Random(unchecked((int)player.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warningOnly: false);
-            SendAfter(player, OpenClipSeconds, () =>
+            // The spawns above and the opening clip can outlast the opener's stay: the daemons are cast in the box's
+            // instance, by the opener while still in it, else by a member.
+            Player? Caster() => instance.PlayersExcept(player.Id).Prepend(player).FirstOrDefault(p => CanCarry(p)
+                && ReferenceEquals(p.Instance, instance) && p.Connection.PlayerSent && !Returned(player, p));
+            void Cast(Player by, bool warning) => CastDaemons(by, area, opened, box,
+                new Random(unchecked((int)by.Seed ^ box.Index * 9973 ^ box.Cycle * 31)), warning,
+                leftOpener: by != player ? player : null);
+            // Nobody may be able to cast at this instant (the opener gone, a member still loading): the warned daemons
+            // ask again after the clip, on the clock of anyone still in the box's instance.
+            var caster = Caster();
+            if (caster is not null) Cast(caster, false);
+            var timer = caster ?? instance.PlayersExcept(player.Id).Prepend(player)
+                .FirstOrDefault(p => CanCarry(p) && ReferenceEquals(p.Instance, instance));
+            if (timer is null) return;
+            SendAfter(timer, OpenClipSeconds, () =>
             {
-                if (Survivor(player) is { } viewer)
-                    CastDaemons(viewer, area, opened, box, new Random(unchecked((int)viewer.Seed ^ box.Index * 9973 ^ box.Cycle * 31)),
-                        warningOnly: true, openerLeft: viewer != player);
+                if (Caster() is { } viewer) Cast(viewer, true);
                 return Task.CompletedTask;
             });
         }

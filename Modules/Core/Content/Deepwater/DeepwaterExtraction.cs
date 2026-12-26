@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Modding;
 
 namespace GameServer.Modules.Deepwater;
@@ -89,10 +90,43 @@ internal static class DeepwaterExtraction
 
     // ---- the plan ----
 
+    /// <summary>Finds a walkable, reachable spot near <paramref name="start"/> with at least <see cref="BackupBeside"/>
+    /// cells of clearance so the capsule never overlaps the Bathysphere.</summary>
+    static (int X, int Y) FindCapsuleSpot(AreaLayout layout, (int X, int Y) start)
+    {
+        (int X, int Y)? best = null;
+        double bestDist = 0;
+        const int Angles = 16;
+        int[] radii = [BackupBeside, BackupBeside + 4, BackupBeside + 8, BackupBeside + 12, BackupBeside + 16];
+        bool Open(int x, int y) => layout.Walkable is null || layout.WalkableFor(x, y, 0);
+        foreach (int r in radii)
+        {
+            for (int i = 0; i < Angles; i++)
+            {
+                double a = i * (Math.Tau / Angles);
+                var raw = (start.X + (int)Math.Round(Math.Cos(a) * r), start.Y + (int)Math.Round(Math.Sin(a) * r));
+                var candidate = layout.Near(raw);
+                if (!Open(candidate.X, candidate.Y)) continue;
+                double dist = double.Hypot(candidate.X - start.X, candidate.Y - start.Y);
+                if (dist <= bestDist) continue;
+                if (layout.Walkable is not null)
+                {
+                    ClientPathfinder.FindPath(start, candidate, Open, layout.GridW, layout.GridH,
+                        blockers: null, moverSize: 1, minRange: 0, maxRange: 2, tolerance: -1,
+                        limit: ClientPathfinder.SearchLimit.Player, out bool reached);
+                    if (!reached) continue;
+                }
+                (best, bestDist) = (candidate, dist);
+                if (dist >= BackupBeside) return candidate;
+            }
+        }
+        return best ?? layout.Near((start.X + BackupBeside, start.Y));
+    }
+
     /// <summary>Places the Bathysphere and a capsule at the start, plus a capsule in each other Voyage cell.</summary>
     public static void Plan(Player player, DeepwaterRun run, (int X, int Y) start, Action<string> log)
     {
-        var at = player.Layout.Near((start.X + BackupBeside, start.Y));
+        var at = FindCapsuleSpot(player.Layout, start);
         uint bathysphereId = player.TakeObjectId();
         var entry = new Device
         {
@@ -181,6 +215,34 @@ internal static class DeepwaterExtraction
         global::Game.SendWorldRecord(PlayerOf(player), device.Id, InstanceProtocol.AnimationUpdate(device.Id, 0, open ? HatchOpenClip : HatchCloseClip, 1),
             $"0x01b2 Allflame Bathysphere 0x{device.Id:x} hatch {(open ? "opens" : "closes")}");
 
+    internal static bool IsDisconnected(Player player) =>
+        player.Closed
+        || player.LeavingArea
+        || player.Connection.WorldOutput.Closed
+        || player.Connection.Ended.Task.IsCompleted;
+
+    internal static bool IsDisconnect(Exception ex, Player player) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (ex is OperationCanceledException or InvalidOperationException
+            && IsDisconnected(player));
+
+    /// <summary>Sends a per-viewer device update to each live member with isolated transport-error handling.</summary>
+    static async Task BroadcastDeviceUpdate(IEnumerable<Player> members, Func<Player, Task> send)
+    {
+        var previousView = Program.ViewOf.Value;
+        try
+        {
+            foreach (var member in members)
+            {
+                if (member.Closed || member.LeavingArea) continue;
+                Program.ViewOf.Value = member;
+                try { await send(member); }
+                catch (Exception ex) when (IsDisconnect(ex, member)) { }
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     /// <summary>The Bathysphere that can be used now (a Chart's start one, a Voyage's called one once landed) opens its
     /// hatch on every member's connection; once per Bathysphere.</summary>
     public static async Task OpenHatch(Player player, DeepwaterRun run)
@@ -192,7 +254,7 @@ internal static class DeepwaterExtraction
             if (device is null || device.HatchOpen || run.Phase == DeepwaterRun.RunPhase.Ended) return;
             device.HatchOpen = true;
         }
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => PlayHatch(member, device, open: true));
+        await BroadcastDeviceUpdate(DeepwaterLoot.Members(player), member => PlayHatch(member, device, open: true));
     }
 
     static async Task Transition(Player player, Device device)
@@ -294,7 +356,7 @@ internal static class DeepwaterExtraction
                     device.Called = true;
                 }
                 module.Log($"{modPlayer.Character} <= 0x0024 Allflame backup capsule 0x{device.Id:x}: an early exit, a failure");
-                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, device));
+                await BroadcastDeviceUpdate(DeepwaterLoot.Members(player), member => Transition(member, device));
                 await global::Game.AreaDelay(player, BackupTakeoffSeconds);
                 await End(module, player, run, backup: true);
                 break;
@@ -868,9 +930,16 @@ internal static class DeepwaterExtraction
             {
                 member.Area.SetStatBuff(new EntityId(member.Id), ExtractionProtectionOwner, ExtractionProtectionStats);
                 if (!member.Closed && !member.LeavingArea)
-                    await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true), "0x00bb freeze actions for Bathysphere hatch close");
-                await PlayHatch(member, device, open: false);
+                {
+                    try
+                    {
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true),
+                            "0x00bb freeze actions for Bathysphere hatch close");
+                    }
+                    catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                }
             }
+            await BroadcastDeviceUpdate(committed, member => PlayHatch(member, device, open: false));
             await CommitMembersAndEnd(module, run, committed, success);
             var rider = player;
             var instance = player.Instance;
@@ -902,7 +971,11 @@ internal static class DeepwaterExtraction
         }
         catch
         {
-            lock (run.Gate) run.ExtractionRiders.Clear();
+            lock (run.Gate)
+            {
+                run.Extracting = false;
+                run.ExtractionRiders.Clear();
+            }
             foreach (var member in committed)
             {
                 member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
@@ -910,9 +983,10 @@ internal static class DeepwaterExtraction
                 {
                     try
                     {
-                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction abort");
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                            "0x00bb unfreeze actions after Bathysphere extraction abort");
                     }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    catch (Exception ex) when (IsDisconnect(ex, member)) { }
                 }
             }
             throw;
@@ -924,6 +998,7 @@ internal static class DeepwaterExtraction
         Player[] riders;
         lock (run.Gate)
         {
+            run.Extracting = false;
             if (run.ExtractionRiders.Count == 0) return;
             riders = [.. run.ExtractionRiders];
             run.ExtractionRiders.Clear();
@@ -959,6 +1034,7 @@ internal static class DeepwaterExtraction
             bool done = run.Voyage ? run.Phase == DeepwaterRun.RunPhase.Extractable : run.Phase == DeepwaterRun.RunPhase.Collapsing;
             success = !backup && done && (cap == 0 || sulphur * 4 >= cap);
             run.Phase = DeepwaterRun.RunPhase.Ended;
+            run.Extracting = true;
             run.LandAt = 0;
             run.CollapseEndAt = 0;
             run.Outcome = success ? "success" : backup ? "failure: the backup capsule" : !done ? "failure: not finished" : $"failure: {sulphur}/{cap} Sulphur";
@@ -971,18 +1047,33 @@ internal static class DeepwaterExtraction
     {
         await Leftovers(module, member);
         await DeepwaterDredge.Clear(module, member);
-        await SetQuestFlags(member,
-            [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController, DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
-                .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
+        try
+        {
+            await SetQuestFlags(member,
+                [DeepwaterConstants.CanExtract, DeepwaterConstants.LanternController,
+                    DeepwaterConstants.MapOwner, DeepwaterConstants.VoyageDefend,
+                    .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)],
+                on: false);
+        }
+        catch (Exception ex) when (IsDisconnect(ex, member)) { }
     }
 
-    static async Task CommitMembersAndEnd(IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
+    static async Task CommitMembersAndEnd(
+        IModuleContext module, DeepwaterRun run, IReadOnlyList<Player> members, bool success)
     {
-        await DeepwaterLanterns.ClearTransfer(run, members);
+        try { await DeepwaterLanterns.ClearTransfer(run, members); }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException
+            or ObjectDisposedException)
+        { }
         foreach (var member in members)
-            await CommitMember(module, member);
-        // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns Valerie and props in the new quest stage.
-        if (run.OnEnd is { } ended) await ended(members, success);
+        {
+            try { await CommitMember(module, member); }
+            catch (Exception ex) when (IsDisconnect(ex, member)) { }
+        }
+        // Update post-run quest/league flags before deck arrival so the PseudoHub deck spawns
+        // Valerie and props in the new quest stage.
+        if (run.OnEnd is { } ended)
+            await ended(members, success);
     }
 
     /// <summary>The ride up: everyone in the run goes to the deck's <c>default</c> point with the run's flags off and 3625
@@ -996,8 +1087,15 @@ internal static class DeepwaterExtraction
         if (!TryCommitExtraction(run, backup, bathysphere: null, out int sulphur, out bool success)) return [];
         var members = DeepwaterLoot.Members(player).ToList();
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} ends by the {(backup ? "backup capsule" : "Bathysphere")}: {run.Outcome}, {sulphur} Sulphur, {members.Count} players ride up");
-        await CommitMembersAndEnd(module, run, members, success);
-        return await CompleteRideUp(module, player, run, sulphur, success, members);
+        try
+        {
+            await CommitMembersAndEnd(module, run, members, success);
+            return await CompleteRideUp(module, player, run, sulphur, success, members);
+        }
+        finally
+        {
+            lock (run.Gate) run.Extracting = false;
+        }
     }
 
     static async Task<IReadOnlyList<Player>> CompleteRideUp(IModuleContext module, Player player, DeepwaterRun run,
@@ -1023,55 +1121,172 @@ internal static class DeepwaterExtraction
             var deck = run.Board.DeckDefault;
             if (deck is not null && run.DeckChest == 0 && DeckChestAt(player) is not null) run.DeckChest = player.TakeObjectId();
             var recipient = members.Contains(player) ? player : members.FirstOrDefault(m => !m.Closed && !m.LeavingArea);
-            for (int i = 0; i < members.Count; i++)
+            var instance = player.Instance;
+            var deckRiders = new List<(Player Member, (int X, int Y) To)>();
+            try
             {
-                if (module.Lifetime.Stopping.IsCancellationRequested) return [];
-                var member = members[i];
-                if (member.Closed || member.LeavingArea)
+                for (int i = 0; i < members.Count; i++)
                 {
-                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
-                    continue;
-                }
-                await DeepwaterLoot.RemovePointer(member, run);
-                if (deck is not { } at)
-                {
-                    module.Log($"{CharacterName(member)}: the deck has no default point; travelling to The Sovereign");
-                    if (member == recipient) await Receive(member, sulphur);
-                    if (AreaTransitionCatalog.HashOf(DeepwaterModule.HubId) is { } hubHash)
-                        await ChangeArea(member, new PendingTransfer(hubHash, 0, false, AtSpawn: true)
+                    if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+                    var member = members[i];
+                    if (member.Closed || member.LeavingArea || !ReferenceEquals(member.Instance, instance))
+                    {
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        continue;
+                    }
+                    try { await DeepwaterLoot.RemovePointer(member, run); }
+                    catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                    if (deck is not { } at)
+                    {
+                        module.Log($"{CharacterName(member)}: the deck has no default point; "
+                            + "travelling to The Sovereign");
+                        if (member == recipient)
                         {
-                            TransitionType = InstanceTransfer.TransitionWaypoint,
-                        }, "Allflame extraction (no deck)");
-                    member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
-                    lock (run.Gate) run.ExtractionRiders.Remove(member);
-                    continue;
+                            try { await Receive(member, sulphur); }
+                            catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                        }
+                        if (AreaTransitionCatalog.HashOf(DeepwaterModule.HubId) is { } hubHash)
+                        {
+                            try
+                            {
+                                await ChangeArea(member, new PendingTransfer(hubHash, 0, false, AtSpawn: true)
+                                {
+                                    TransitionType = InstanceTransfer.TransitionWaypoint,
+                                }, "Allflame extraction (no deck)");
+                            }
+                            catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                        }
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        continue;
+                    }
+                    try { await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]); }
+                    catch (Exception ex) when (IsDisconnect(ex, member))
+                    {
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        continue;
+                    }
+                    if (member.Closed || member.LeavingArea || !ReferenceEquals(member.Instance, instance))
+                    {
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        continue;
+                    }
+                    var to = member.Layout.Near((at.X + 4 * i, at.Y));
+                    Interlocked.Increment(ref member.ActionCount);
+                    // Avoid double-freezing when BeginBathysphereExtraction already froze riders.
+                    if (!actionsFrozen && !member.Closed && !member.LeavingArea)
+                    {
+                        try
+                        {
+                            await PlayerOf(member).Send(InstanceProtocol.FreezeActions(true),
+                                "0x00bb freeze actions for Deepwater bathysphere extraction");
+                        }
+                        catch (Exception ex) when (IsDisconnect(ex, member))
+                        {
+                            member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                            lock (run.Gate) run.ExtractionRiders.Remove(member);
+                            continue;
+                        }
+                    }
+                    if (member.Closed || member.LeavingArea || !ReferenceEquals(member.Instance, instance))
+                    {
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        continue;
+                    }
+                    deckRiders.Add((member, to));
                 }
-                await SetQuestFlags(member, [DeepwaterConstants.InPseudoHub]);
-                var to = member.Layout.Near((at.X + 4 * i, at.Y));
-                Interlocked.Increment(ref member.ActionCount);
-                bool teleported = await global::Game.FadeTeleportPlayer(member, to, "Deepwater bathysphere extraction",
-                    still: () => !module.Lifetime.Stopping.IsCancellationRequested && member.PlayerLife > 0);
-                member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
-                unfrozen.Add(member);
-                lock (run.Gate) run.ExtractionRiders.Remove(member);
-                if (module.Lifetime.Stopping.IsCancellationRequested) return [];
-                if (member.Closed || member.LeavingArea) continue;
-                if (teleported) await GameEvents.RunLocalGateUsed(member);
-                await SendEnd(member, success);
-                await SendCount(member);
+                if (deckRiders.Count > 0)
+                {
+                    await Task.WhenAll(deckRiders.Select(async r =>
+                    {
+                        try
+                        {
+                            await global::Game.SendTransitionFade(
+                                r.Member, r.To, "Deepwater bathysphere extraction");
+                        }
+                        catch (Exception ex) when (IsDisconnect(ex, r.Member)) { }
+                    }));
+                    if (!module.Lifetime.Stopping.IsCancellationRequested)
+                        await ClearDeepwaterEnvironment(
+                            player, run, "0x00df clear Deepwater environment on deck return");
+                    foreach (var (member, to) in deckRiders)
+                    {
+                        if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+                        bool teleported = false;
+                        bool Still() => !module.Lifetime.Stopping.IsCancellationRequested
+                            && !member.Closed
+                            && !member.LeavingArea
+                            && member.PlayerLife > 0
+                            && ReferenceEquals(member.Instance, instance);
+                        try
+                        {
+                            if (!member.Closed && !member.LeavingArea && Still())
+                            {
+                                using (ProjectileMutation(member))
+                                    member.Walk.Teleport(to.X, to.Y, ProjectileWorldTime(member));
+                                teleported = await global::Game.SendWorldRecord(member, member.Id,
+                                    () => InstanceProtocol.Teleport(
+                                        member.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ),
+                                    $"0x01b7 player through Deepwater bathysphere extraction to ({to.X}, {to.Y})",
+                                    still: Still);
+                            }
+                        }
+                        catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                        member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
+                        lock (run.Gate) run.ExtractionRiders.Remove(member);
+                        if (!actionsFrozen && !member.Closed && !member.LeavingArea)
+                        {
+                            try
+                            {
+                                await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                                    "0x00bb unfreeze actions after Deepwater bathysphere extraction");
+                            }
+                            catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                            unfrozen.Add(member);
+                        }
+                        if (module.Lifetime.Stopping.IsCancellationRequested) return [];
+                        if (member.Closed || member.LeavingArea || !ReferenceEquals(member.Instance, instance))
+                            continue;
+                        if (teleported) await GameEvents.RunLocalGateUsed(member);
+                        try
+                        {
+                            await SendEnd(member, success);
+                            await SendCount(member);
+                        }
+                        catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                    }
+                }
+                else if (!module.Lifetime.Stopping.IsCancellationRequested)
+                {
+                    await ClearDeepwaterEnvironment(
+                        player, run, "0x00df clear Deepwater environment on extraction end");
+                }
             }
-            List<Player> LiveMembers() => DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
-            Player? SelectRecipient(List<Player> current) => recipient is not null && !recipient.Closed && !recipient.LeavingArea
-                ? recipient : current.FirstOrDefault();
+            finally
+            {
+                if (!actionsFrozen)
+                    foreach (var (member, _) in deckRiders)
+                    {
+                        if (unfrozen.Contains(member) || member.Closed || member.LeavingArea) continue;
+                        try
+                        {
+                            await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                                "0x00bb unfreeze actions after Deepwater bathysphere extraction");
+                            unfrozen.Add(member);
+                        }
+                        catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                    }
+            }
+            List<Player> LiveMembers() =>
+                DeepwaterLoot.Members(player).Where(m => !m.Closed && !m.LeavingArea).ToList();
+            Player? SelectRecipient(List<Player> current) =>
+                recipient is not null && !recipient.Closed && !recipient.LeavingArea
+                    ? recipient : current.FirstOrDefault();
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             var live = LiveMembers();
-            if (deck is not null && SelectRecipient(live) is { } envTarget)
-                await AreaEnvironments.Clear(envTarget, DeepwaterConstants.EnvKey, -DeepwaterConstants.EnvTransitionSeconds,
-                    "0x00df clear Deepwater environment on deck return",
-                    fallbackRows: [DeepwaterConstants.EnvChartEncounter, DeepwaterConstants.EnvVoyageEncounter,
-                        DeepwaterConstants.EnvBossEncounter, DeepwaterConstants.EnvChartEscape, DeepwaterConstants.EnvVoyageEscape]);
-            if (module.Lifetime.Stopping.IsCancellationRequested) return [];
-            live = LiveMembers();
             if (deck is not null && run.DeckChest != 0 && live.Count > 0)
                 await global::Game.SendToAreaMembers(live, member => ShowDeckChest(member, run));
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
@@ -1083,14 +1298,23 @@ internal static class DeepwaterExtraction
             if (deck is not null && run.OnDeckArrival is { } arrive)
             {
                 foreach (var member in live)
-                    if (!member.Closed && !member.LeavingArea && !module.Lifetime.Stopping.IsCancellationRequested)
-                        await arrive(member);
+                {
+                    if (member.Closed || member.LeavingArea
+                        || module.Lifetime.Stopping.IsCancellationRequested)
+                        continue;
+                    try { await arrive(member); }
+                    catch (Exception ex) when (IsDisconnect(ex, member)) { }
+                }
             }
             return live;
         }
         finally
         {
-            lock (run.Gate) run.ExtractionRiders.Clear();
+            lock (run.Gate)
+            {
+                run.Extracting = false;
+                run.ExtractionRiders.Clear();
+            }
             foreach (var member in committedMembers)
                 member.Area.RemoveStatBuff(new EntityId(member.Id), ExtractionProtectionOwner);
             foreach (var member in members)
@@ -1102,9 +1326,10 @@ internal static class DeepwaterExtraction
                     if (unfrozen.Contains(member) || member.Closed || member.LeavingArea) continue;
                     try
                     {
-                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false), "0x00bb unfreeze actions after Bathysphere extraction");
+                        await PlayerOf(member).Send(InstanceProtocol.FreezeActions(false),
+                            "0x00bb unfreeze actions after Bathysphere extraction");
                     }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
+                    catch (Exception ex) when (IsDisconnect(ex, member)) { }
                 }
             }
         }
@@ -1144,14 +1369,26 @@ internal static class DeepwaterExtraction
             if (placed is null) continue;
             moved.Add(it.Id);
             if (player.Closed || player.LeavingArea) continue;
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), [it.Id], []),
-                $"0x00bf inventory 113: remove item {it.Id} (ride up)");
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
-                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: add item {placed.Id} from the capsule (ride up)");
+            try
+            {
+                await PlayerOf(player).Send(
+                    InstanceItems.InventoryChange(
+                        PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), [it.Id], []),
+                    $"0x00bf inventory 113: remove item {it.Id} (ride up)");
+                await PlayerOf(player).Send(
+                    InstanceItems.InventoryChange(
+                        PlayerInventories.InventoryId(row), items.NextRevision(row), [], [placed]),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: "
+                    + $"add item {placed.Id} from the capsule (ride up)");
+            }
+            catch (Exception ex) when (IsDisconnect(ex, player)) { }
         }
         DeepwaterDredge.Untrack(player, moved);
         if (collected > 0)
-            await SetQuestFlags(player, [DeepwaterConstants.StoredItems]);
+        {
+            try { await SetQuestFlags(player, [DeepwaterConstants.StoredItems]); }
+            catch (Exception ex) when (IsDisconnect(ex, player)) { }
+        }
         module.Log($"{CharacterName(player)}: ride up with {left.Count} items in the capsule: {collected} to the collection, {carried} to the inventory (G)");
     }
 
@@ -1176,14 +1413,22 @@ internal static class DeepwaterExtraction
         var removed = left.Where(it => items.Remove(CapsuleRow, it.Id) is not null).Select(it => it.Id).ToList();
         if (removed.Count > 0) module.Log($"{CharacterName(member)}: {removed.Count} items left in the capsule are lost");
         await DeepwaterDredge.Remove(module, member, live, reason);
-        if (!live) return;
-        if (removed.Count > 0)
-            await PlayerOf(member).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
-                $"0x00bf inventory 113: {removed.Count} items lost");
         if (member.ModuleWindow == CapsuleWindow)
         {
             member.ModuleWindow = null;
             member.ModuleWindowAnchor = null;
+        }
+        if (!live) return;
+        if (removed.Count > 0)
+        {
+            try
+            {
+                await PlayerOf(member).Send(
+                    InstanceItems.InventoryChange(
+                        PlayerInventories.InventoryId(CapsuleRow), items.NextRevision(CapsuleRow), removed, []),
+                    $"0x00bf inventory 113: {removed.Count} items lost");
+            }
+            catch (Exception ex) when (IsDisconnect(ex, member)) { }
         }
     }
 
@@ -1204,19 +1449,50 @@ internal static class DeepwaterExtraction
             run.OpenCapsule.Clear();
         }
         var members = DeepwaterLoot.Members(player).Append(player).Distinct().ToList();
-        await DeepwaterLanterns.ClearTransfer(run, members);
+        try { await DeepwaterLanterns.ClearTransfer(run, members); }
+        catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException
+            or ObjectDisposedException)
+        { }
         module.Log($"{CharacterName(player)}: Allflame {(run.Voyage ? "Voyage" : "Chart")} {run.Outcome}");
         foreach (var member in members)
         {
-            await LoseUnextractedItems(module, member, run, reason);
+            try { await LoseUnextractedItems(module, member, run, reason); }
+            catch (Exception ex) when (IsDisconnect(ex, member)) { }
             if (member.Closed || member.LeavingArea) continue;
-            await SetQuestFlags(member,
-                [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend, .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)], on: false);
-            await SendEnd(member, success: false);
-            await DeepwaterLoot.RemovePointer(member, run);
+            try
+            {
+                await SetQuestFlags(member,
+                    [DeepwaterConstants.CanExtract, DeepwaterConstants.VoyageDefend,
+                        .. DeepwaterConstants.TutorialRunFlags.Where(member.Character.HasQuestFlag)],
+                    on: false);
+                await SendEnd(member, success: false);
+                await DeepwaterLoot.RemovePointer(member, run);
+            }
+            catch (Exception ex) when (IsDisconnect(ex, member)) { }
         }
+        await ClearDeepwaterEnvironment(player, run, "0x00df clear Deepwater environment on run failure");
         if (run.OnEnd is { } ended) await ended(members, false);
         return members;
+    }
+
+    internal static readonly ushort[] DeepwaterEnvFallbackRows =
+    [
+        DeepwaterConstants.EnvChartEncounter,
+        DeepwaterConstants.EnvVoyageEncounter,
+        DeepwaterConstants.EnvBossEncounter,
+        DeepwaterConstants.EnvChartEscape,
+        DeepwaterConstants.EnvVoyageEscape,
+    ];
+
+    internal static async Task ClearDeepwaterEnvironment(Player target, DeepwaterRun run, string log)
+    {
+        try
+        {
+            await AreaEnvironments.Clear(target, DeepwaterConstants.EnvKey, -1e-7f, log,
+                fallbackRows: DeepwaterEnvFallbackRows);
+            Volatile.Write(ref run.EnvCleared, true);
+        }
+        catch (Exception ex) when (IsDisconnect(ex, target)) { }
     }
 
     // ---- the haul ----

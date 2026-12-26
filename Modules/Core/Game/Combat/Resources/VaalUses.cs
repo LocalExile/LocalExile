@@ -103,7 +103,8 @@ public static partial class Game
             + (name == SkillDurationModifiers.IncreasedDuration ? preventionIncrease : 0));
         double preventionBase = buffScaled || skillScaled
             ? SkillDurationModifiers.Seconds(preventionMs, PreventionPlayer, n => GolemStat(gem.Stats, n),
-                buffScaled ? SkillDurationModifiers.Kinds.Buff : SkillDurationModifiers.Kinds.None)
+                (buffScaled ? SkillDurationModifiers.Kinds.Buff : SkillDurationModifiers.Kinds.None)
+                    | (skillScaled ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None))
             : preventionMs / 1000d * Math.Max(0, 1 + preventionIncrease / 100d);
         double prevention = Get(Stat.VaalSkillDoesNotApplySoulGainPrevention) != 0
             || Get(Stat.MapPlayerDisableSoulGainPrevention) != 0 ? 0

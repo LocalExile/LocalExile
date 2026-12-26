@@ -3201,8 +3201,9 @@ public static class BossKits
         return null;
     }
 
-    internal static MonsterAttack? WalkUp(SpawnedMonster monster, double now, double distance) =>
-        WalkUpFor(monster, now, distance);
+    internal static MonsterAttack? WalkUp(SpawnedMonster monster, double now, double distance,
+        Func<MonsterAttack, bool>? usable = null) =>
+        WalkUpFor(monster, now, distance, usable);
 
     internal static MonsterAttack? SelectFallback(in MonsterAbilityContext context) =>
         FallbackCore(context.Monster, context.Now, context.Distance, context.Player, context.MonsterId,
@@ -3225,7 +3226,7 @@ public static class BossKits
         // A boss whose other skills all reach across the room (Merveil's Ice Spear: her whole aggro range) would never
         // walk again: its melee swing is only a candidate in reach, and the spell always is. When the swing has waited
         // its turn, the boss walks up for it (the ordinary chase does, with the swing as its attack).
-        if (WalkUpFor(monster, now, distance) is { } walk
+        if (WalkUpFor(monster, now, distance, usable) is { } walk
             && IsSkillUsable(player, monsterId, monster, walk, now, usable, cachedAreaLists)) return walk;
         // Specials take a ready turn, but not every one: with several cooldowns between them (Merveil, the Twisted, has
         // five) they would take every turn and the skills without one would never come. So after a special, a skill
@@ -3288,15 +3289,16 @@ public static class BossKits
     static bool IsSkillUsable(Player? player, uint monsterId, SpawnedMonster monster, MonsterAttack attack, double now,
         Func<MonsterAttack, bool>? usable, bool cachedAreaLists) =>
         MercenaryRetaliationReady(monster, attack.Effect, now)
-        && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect) && (player is not null
+        && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, attack.Effect)
+        && (usable is null || usable(attack)) && (player is not null
             ? (!UsesPitStriderBlades(monster.Variety, attack.Effect)
                     || (attack.Effect == PitStriderDetonate) == PitStriderHasBlades(player, monster, now))
                     && (!UsesPitSerpentCrystals(monster.Variety, attack.Effect)
                         || PitSerpentCanUse(player, monster, attack.Effect, now))
                 && MonsterSkills.Usable(player, monsterId, monster, attack, now, cachedAreaLists)
             : MonsterSkills.BramblebackSkillReady(monster, attack.Effect, now)
-                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect) || LioneyeRetractArrows.HasArrows(monster, now))
-                && (usable is null || usable(attack)));
+                && (!LioneyeRetractArrows.Handles(monster.Variety, attack.Effect)
+                    || LioneyeRetractArrows.HasArrows(monster, now)));
 
     // Per-monster kit state: walk-up/fight timers (NaN when unset), default-attack burst count, and pending teleport opener.
     sealed class KitState
@@ -3325,7 +3327,8 @@ public static class BossKits
     /// it walks to (seconds, seconds, cells; ours).</summary>
     public static double MeleeTurnSeconds = 10, WalkUpSeconds = 5, WalkUpFarthest = 60;
 
-    static MonsterAttack? WalkUpFor(SpawnedMonster monster, double now, double distance)
+    static MonsterAttack? WalkUpFor(SpawnedMonster monster, double now, double distance, Func<MonsterAttack,
+        bool>? usable)
     {
         // Only bosses/uniques periodically walk into melee between ranged casts; ordinary casters stay at spell range.
         if (monster.Variety is { } v && monster.Rarity != MonsterRarity.Unique && !v.BossHealthBar && !IsCampaignBoss(v))
@@ -3337,7 +3340,9 @@ public static class BossKits
         {
             var k = monster.Kit[i];
             if (!k.ContinuationOnly && !k.Attack.Ranged && !k.Attack.Spell && k.CooldownSeconds == 0 && !k.Attack.Damage.IsZero
-                && k.Attack.Use is null && k.Attack.Summon is null && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect))
+                && k.Attack.Use is null && k.Attack.Summon is null
+                    && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect)
+                && (usable is null || usable(k.Attack)))
             {
                 melee = k;
                 meleeIndex = i;
@@ -3352,7 +3357,8 @@ public static class BossKits
         {
             var k = monster.Kit[i];
             if (!k.ContinuationOnly && !ReferenceEquals(k, melee) && k.Attack.Range >= distance && k.Attack.Use is null
-                && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect))
+                && !MonsterCandidateCues.IsPayloadOnly(monster.Variety, k.Effect)
+                && (usable is null || usable(k.Attack)))
             {
                 hasOtherInReach = true;
                 break;

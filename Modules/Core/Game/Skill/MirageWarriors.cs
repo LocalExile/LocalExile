@@ -980,7 +980,7 @@ public static partial class Game
                     landing = warriorPos;
                 }
                 using (ProjectileMutation(player, advance: false))
-                    CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, now);
+                    CreateConsecratedPathGroundLocked(player, holyPath.Value.Impact, skillStats, admittedGem.Effect, now);
             }
             var slash = w.Lacerate;
             var shieldCrush = w.ShieldCrush;

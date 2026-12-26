@@ -211,8 +211,8 @@ public static partial class Game
         return true;
     }
 
-    // A Vaal aura's buff: buff_duration_+% and the Vaal skills' increased duration add to its increased duration
-    // (kinds); its soul gain prevention takes the buff duration modifiers only (VaalUses).
+    // A temporary buff from an aura, blessing or Smite: buff_duration_+% and, for a Vaal skill, the Vaal skills'
+    // increased duration add to its increased duration (kinds).
     static double TemporaryAuraSeconds(int baseMilliseconds, IReadOnlyDictionary<uint, int> player, IReadOnlyDictionary<uint, int> own,
         bool vaal) =>
         SkillDurationModifiers.Seconds(baseMilliseconds, n => GolemStat(player, n), n => GolemStat(own, n),
