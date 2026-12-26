@@ -521,8 +521,10 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Strongboxes: the Vaalsmithed Volcanic Fissure daemon does not act ([roadmap](../roadmap/world.md), "Vaal Vessels").
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
-  Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
-  created open.
+  Exits the game opens later are mostly not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back)
+  are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens
+  them, for example in the Desert Spring map (`MapWorldsDesertSpring`, `MapAtlasOasis`), where they stay closed
+  until both Shakari bosses are dead.
   An "entranceN" with no object of its own (the portal to Highgate after Malachai, Weylam's boat) is an exit without a
   model at its point, there from the start.
   Quest objects with extra components are sent as plain AreaTransition, so The Twilight Strand's gate appears without

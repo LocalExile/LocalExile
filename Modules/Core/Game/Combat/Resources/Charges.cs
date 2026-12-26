@@ -385,19 +385,13 @@ public static partial class Game
         var session = ChargesOf(player);
         // The session's limits, periodic stats and conversion flags follow every change of the character's stats
         // from here, so the ticker never polls them.
-        session.Observe(stats);
-        var lim0 = session.Limits(ChargeType.Endurance);
-        var lim1 = session.Limits(ChargeType.Frenzy);
-        var lim2 = session.Limits(ChargeType.Power);
-        int held0 = session.Effective(ChargeType.Endurance);
-        int held1 = session.Effective(ChargeType.Frenzy);
-        int held2 = session.Effective(ChargeType.Power);
-        int convertedMask = (session.Converted(ChargeType.Endurance) ? 1 : 0)
-            | (session.Converted(ChargeType.Frenzy) ? 2 : 0)
-            | (session.Converted(ChargeType.Power) ? 4 : 0);
-        int minConvertedMask = (session.MinimumConverted(ChargeType.Endurance) ? 1 : 0)
-            | (session.MinimumConverted(ChargeType.Frenzy) ? 2 : 0)
-            | (session.MinimumConverted(ChargeType.Power) ? 4 : 0);
+        var (lim0, lim1, lim2, held0, held1, held2, brine) = session.ObserveProjection(Get);
+        int convertedMask = 0, minConvertedMask = 0;
+        foreach (var type in Charges.Types)
+        {
+            if (Get(Charges.ConversionFlag(type)) != 0) convertedMask |= 1 << (int)type;
+            if (Get(Charges.MinimumConversionFlag(type)) != 0) minConvertedMask |= 1 << (int)type;
+        }
         Charges.Limits LimitOf(ChargeType t) => t == ChargeType.Endurance ? lim0 : t == ChargeType.Frenzy ? lim1 : lim2;
         int HeldOf(ChargeType t) => t == ChargeType.Endurance ? held0 : t == ChargeType.Frenzy ? held1 : held2;
         bool ConvertedOf(ChargeType t) => (convertedMask & (1 << (int)t)) != 0;
@@ -417,11 +411,13 @@ public static partial class Game
         // Expand is a pure function of the coefficients (the stats), the counts and the conversions: the last
         // expansion is reused while they are the same (every stat snapshot expands twice, idle or not).
         var slot = ChargeExpansions.GetValue(player, _ => new());
+        var maxima = (lim0.Maximum, lim1.Maximum, lim2.Maximum);
         long chargeRev = ChargeEffects.TableRevision;
         var league = ChargeEffects.HasOverlays ? LeagueFor(player) : null;
         Dictionary<uint, int> added;
         if (slot.Last is { } last && last.ChargeTableRevision == chargeRev
             && (!ChargeEffects.HasOverlays || ReferenceEquals(last.League, league))
+            && last.Maxima == maxima
             && last.Held0 == held0 && last.Held1 == held1 && last.Held2 == held2
             && last.ConvertedMask == convertedMask && last.CountsAsMaxMask == countsAsMaxMask
             && SameInOrder(last.Stats, stats))
@@ -429,7 +425,8 @@ public static partial class Game
         else
         {
             added = Expand();
-            slot.Last = new(chargeRev, league, new(stats), held0, held1, held2, convertedMask, countsAsMaxMask, added);
+            slot.Last = new(chargeRev, league, new(stats), maxima, held0, held1, held2,
+                convertedMask, countsAsMaxMask, added);
         }
         Dictionary<uint, int> Expand()
         {
@@ -457,7 +454,6 @@ public static partial class Game
         bool maxEndStun = atMaxEnd && Get(Stat.CannotBeStunnedWhileAtMaxEnduranceCharges) != 0;
         bool maxEndVaalPact = atMaxEnd && Get(Stat.GainVaalPactWhileAtMaximumEnduranceCharges) != 0;
         bool maxPowMom = atMaxPow && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0;
-        int brine = session.Brine;
         List<(uint Stat, int Value)>? extra = null;
         if (brine > 0)
         {
@@ -505,8 +501,8 @@ public static partial class Game
 
     // One per connection: the last charge expansion and what it was expanded from. Never changed after it is published.
     sealed record ChargeExpansion(long ChargeTableRevision, LeagueRuntime? League,
-        Dictionary<uint, int> Stats, int Held0, int Held1, int Held2, int ConvertedMask,
-        int CountsAsMaxMask, Dictionary<uint, int> Added);
+        Dictionary<uint, int> Stats, (int, int, int) Maxima, int Held0, int Held1, int Held2,
+        int ConvertedMask, int CountsAsMaxMask, Dictionary<uint, int> Added);
     sealed class ChargeExpansionSlot { public volatile ChargeExpansion? Last; }
     static readonly Store<Player, ChargeExpansionSlot> ChargeExpansions = new();
     static long ChargeReuseMismatches;

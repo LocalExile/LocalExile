@@ -69,6 +69,7 @@ sealed class Act1 : Act
 
 - One file per act, `Acts/Act<n>.cs` (the Epilogue is `Number => 11`); the class needs a parameterless constructor.
   Nothing else lists the acts, so acts added side by side do not touch the same lines.
+- Rules for map areas go in the same folder as a `Quests.Act` whose `Number` is past the acts (`Acts/MapGates.cs`).
 - The act's Ids go in its own static classes (`Act<n>Areas`, `Act<n>Monsters`, `Act<n>Items`, `Act<n>Objects`) with
   their table rows in comments; a later act uses an earlier one's with `using static Act1Areas;`.
 - Quests in the game's order (Quest.dat rows); each rule's comment says where it comes from (a QuestStates row, an

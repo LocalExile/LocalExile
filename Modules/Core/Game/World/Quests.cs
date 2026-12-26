@@ -505,29 +505,63 @@ public static partial class Game
 
     // SpawnQuestRoomObjects creates private BlockerObjects. Transitionable dissolves the wall, but the
     // client's TriggerableBlockage keeps its footprint until explicitly opened alongside the animation.
-    public static Task ReleaseQuestRoomObject(Player player, uint id, string? flag) => Private(player, async () =>
+    public static Task ReleaseQuestRoomObject(Player player, uint id, string? flag) =>
+        ReleaseQuestRoomObject(player, id, flag, null);
+
+    static Task ReleaseQuestRoomObject(Player player, uint id, string? flag, Func<bool>? tryConsume,
+        WorldObject? incarnation = null) => Private(player, async () =>
     {
-        bool Gone() => !player.Closed && !player.LeavingArea && !player.QuestRoomObjects.ContainsKey(id);
+        var output = player.Connection.WorldOutput;
+        var target = incarnation ?? output.ActiveObject(id, allowUntracked: !player.Connection.LockstepClient);
+        // Recheck the original without creating a placeholder on retry. A pending real birth is still valid.
+        bool Obsolete() => target is null || (target.Placeholder
+            ? !target.IsReady : !ReferenceEquals(output.ActiveObject(id), target));
+        bool projected = false;
+        bool Release()
+        {
+            projected = true;
+            return (tryConsume is null || tryConsume()) && !player.Closed && !player.LeavingArea
+                && !player.QuestRoomObjects.ContainsKey(id) && !Obsolete()
+                && target is not null && QuestKillCommitOutput?.Removing(target) != true;
+        }
+
+        // A sibling removal can invalidate the birth before the projection runs. Claim only this stale
+        // receipt, under the same ownership and send-gate checks, so the rest of the queue can drain now.
+        Task DiscardStale() => tryConsume is null || projected || !Obsolete() ? Task.CompletedTask
+            : SendWorldBatch(player, [], _ => { tryConsume(); return null; });
+        if (Obsolete())
+        {
+            await DiscardStale();
+            return;
+        }
         string? type = flag is null ? null : QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag);
+        // Admit the icon and the release together. Two publishers can both pass a separate peek before either consumes.
+        byte[]? hide = null;
         if (type is not null && QuestObjectTypes.Find(type) is { } info)
         {
             if (info.Components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
-                await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx), null, still: Gone);
+                hide = InstanceEntities.HideMinimapIcon(id, (byte)miIdx);
             if (QuestObject.TransitionableIndex(info.Components) is int tr and >= 0)
             {
                 bool blockage = info.Components.Contains("TriggerableBlockage");
                 string opcodes = blockage ? "0x02bc/0x01c6" : "0x02bc";
-                await SendWorldRecords(player, id, () =>
+                await SendWorldRecordsResult(player, id, () =>
                 {
-                    if (!Gone()) return null;
+                    if (!Release()) return null;
                     var dissolve = InstanceEntities.TransitionableUpdate(id, (byte)tr, 2);
-                    return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
-                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}");
+                    if (hide is null)
+                        return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
+                    return blockage ? [hide, dissolve, InstanceEntities.BlockageUpdate(id, false)] : [hide, dissolve];
+                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}",
+                    incarnation: target, still: null, sync: null);
+                await DiscardStale();
                 return;
             }
         }
-        await SendWorldRemoval(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)",
-            atGate: () => Gone() ? InstanceProtocol.RemoveObject(id) : null);
+        await RemoveWorldObject(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)",
+            still: null, atGate: () => Release() ? InstanceProtocol.RemoveObject(id) : null, finalUpdate: hide,
+            incarnation: target);
+        await DiscardStale();
     });
 
     // Whole flag sets are projections, not snapshots: combat can commit while a normal setter awaits the cipher gate.
