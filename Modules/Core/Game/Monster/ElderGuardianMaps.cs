@@ -25,6 +25,8 @@ public static partial class Game
     const string ElderMapSceneDone = "ElderGuardianMap.Scene";
     const string ElderMapSavedKey = "ElderGuardianMap.Run";
     internal const string ElderArenaContentKey = "ElderGuardianArena";
+    // The extra Watcher's Eye chance the opening player's atlas map held, carried into the arena run's ContentData.
+    internal const string ElderArenaWatchersEyeKey = "ElderGuardianArenaWatchersEyeChance";
     const string ElderAbsorbType = "Metadata/Monsters/ElderBosses/ElderAbsorb";
     const string ElderPortalType = "Metadata/MiscellaneousObjects/ElderPortal";
     const string ElderPortalModel = "Metadata/Effects/Environment/AoW/Elder/Elder_portal/Elder_portal.ao";
@@ -401,7 +403,14 @@ public static partial class Game
                 DirectEntry = true,
                 // The guardian dies in here, so the Maven watches here when Kirac's option asked her to (1).
                 BossOption = parentRun?.BossOption == 1 ? (byte)1 : (byte)0,
-                ContentData = new Dictionary<string, string> { [ElderArenaContentKey] = "1" },
+                ContentData = new Dictionary<string, string>
+                {
+                    [ElderArenaContentKey] = "1",
+                    // The arena is not an atlas run, so its own stats hold no atlas chance; carry the opening player's
+                    // map's extra Watcher's Eye chance so KillRewards can roll it in the real fight.
+                    [ElderArenaWatchersEyeKey] = (instance.KeptAreaStats?.GetValueOrDefault(
+                        Stat.MapElderBossWatchersEyeDropAdditionalChancePct) ?? 0).ToString(),
+                },
             };
             var portalOptions = new PortalOptions(NewInstance: true, SpawnReturnPortal: true, Owner: arenaRun.Owner);
             RegisterSharedCustomPortal(instance, portal, elderAt.X, elderAt.Y, arena.Hash, portalOptions, arenaRun);
