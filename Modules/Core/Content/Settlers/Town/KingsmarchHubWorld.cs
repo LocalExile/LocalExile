@@ -274,7 +274,7 @@ public static class KingsmarchHubWorld
 
     // ---- ObjectUse: clicking Kingsmarch interactables opens exact 0x007b windows ------------------------------------
 
-    sealed record RecombinatorWindowState(string Window, uint BenchId, int X, int Y);
+    internal sealed record RecombinatorWindowState(string Window, uint BenchId, int X, int Y);
     sealed class WindowSlot
     {
         public readonly Lock Gate = new();
@@ -317,16 +317,33 @@ public static class KingsmarchHubWorld
         ClearModuleWindowToken(player);
     }
 
-    internal static void SetRecombinatorWindow(Player player, uint entityId, (int X, int Y) anchor)
+    internal static void ClearRecombinatorWindowIfCurrent(Player player, RecombinatorWindowState expected)
+    {
+        if (OpenRecombinatorWindows.TryGetValue(player, out var slot))
+        {
+            lock (slot.Gate)
+            {
+                if (!ReferenceEquals(Volatile.Read(ref slot.Active), expected)) return;
+                Volatile.Write(ref slot.Active, null);
+                Interlocked.CompareExchange(ref player.ModuleWindow, null, expected.Window);
+            }
+            return;
+        }
+        Interlocked.CompareExchange(ref player.ModuleWindow, null, expected.Window);
+    }
+
+    internal static RecombinatorWindowState SetRecombinatorWindow(Player player, uint entityId, (int X, int Y) anchor)
     {
         string window = RecombinatorWindow(entityId);
+        var state = new RecombinatorWindowState(window, entityId, anchor.X, anchor.Y);
         var slot = OpenRecombinatorWindows.GetOrCreateValue(player);
         lock (slot.Gate)
         {
-            Volatile.Write(ref slot.Active, new RecombinatorWindowState(window, entityId, anchor.X, anchor.Y));
+            Volatile.Write(ref slot.Active, state);
             player.ModuleWindowAnchor = (window, anchor.X, anchor.Y);
             Volatile.Write(ref player.ModuleWindow, window);
         }
+        return state;
     }
 
     internal static bool HasCompetingNpcPanel(Player player)
@@ -630,19 +647,24 @@ public static class KingsmarchHubWorld
         if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
         bool admitted = false;
+        RecombinatorWindowState? openedState = null;
         try
         {
             await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
                 $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
                 still: () =>
                 {
-                    if (!Current(checkOwnership: false, out var liveAnchor) || HasCompetingNpcPanel(player)) return false;
-                    SetRecombinatorWindow(player, use.TargetId, liveAnchor);
-                    // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow).
+                    if (!Current(checkOwnership: checkHideoutOwnership, out var liveAnchor) || HasCompetingNpcPanel(player))
+                        return false;
+                    openedState = SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                    // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow)
+                    // and GuildFeature.SetMemberRank/LeaveOrKick (persist rank/membership -> barrier -> clear ModuleWindow).
                     Interlocked.MemoryBarrier();
-                    if (Volatile.Read(ref player.Trade) is not null)
+                    if (Volatile.Read(ref player.Trade) is not null
+                        || (checkHideoutOwnership && !G.OwnHideout(player)))
                     {
-                        ClearRecombinatorWindow(player);
+                        ClearRecombinatorWindowIfCurrent(player, openedState);
+                        openedState = null;
                         return false;
                     }
                     player.StashOpen = false;
@@ -655,13 +677,13 @@ public static class KingsmarchHubWorld
         }
         catch
         {
-            if (admitted) ClearRecombinatorWindow(player);
+            if (openedState is not null) ClearRecombinatorWindowIfCurrent(player, openedState);
             throw;
         }
-        // Re-check ownership outside SendGate so a guild demotion/kick racing SendGate cannot leave the window open.
-        if (admitted && checkHideoutOwnership && !G.OwnHideout(player))
+        if (admitted && openedState is not null && checkHideoutOwnership
+            && (!ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance) || !G.OwnHideout(player)))
         {
-            ClearRecombinatorWindow(player);
+            ClearRecombinatorWindowIfCurrent(player, openedState);
             admitted = false;
         }
         if (admitted)
