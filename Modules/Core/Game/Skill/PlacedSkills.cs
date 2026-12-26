@@ -571,6 +571,7 @@ public static partial class Game
                 local: inputs.Attack ? MainHandLocalSources(player) : null, bow: false, offHand: false,
                 forMarkedTarget: true),
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
+            WeaponClass = inputs.Attack ? inputs.WeaponClass : null,
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
             RecomputeProfile = (blinded, paid, extra) => Profile((blinded ? additionalIncreased : 0) + extra, paid),
@@ -2302,6 +2303,9 @@ public static partial class Game
         // A trapped or mined bow or wand attack keeps its weapon's on-hit debuffs.
         var hitStats = attack && offenseSnapshot?.WeaponLocal is { } placedWeapon
             ? WithWeaponHandDebuffStats(placed.Own, playerStats, placedWeapon) ?? placed.Own : placed.Own;
+        bool weaponChills = attack && !secondary && offenseSnapshot?.WeaponLocal is not null
+            && MasteryMechanics.WeaponAllDamageCanChill(playerStats, placed.Own, spell: false,
+                offenseSnapshot.WeaponClass, offenseSnapshot.WeaponLocal);
         foreach (var (id, m) in victims)
         {
             if (m is not { Hostile: true, Dead: false, Life: > 0, Invulnerable: false, Asleep: false }
@@ -2472,12 +2476,14 @@ public static partial class Game
                 sourceEffect: placed.Effect, poison: poison, sourceSkill: placed.Skill,
                 blind: secondary ? BlindHitInput.CaptureSecondary(playerStats, placed.Own)
                     : BlindHitInput.Capture(playerStats, placed.Own, offenseSnapshot?.WeaponLocal),
-                playerHit: false, weaponWitherChance: weaponWither,
+                playerHit: false, weaponWitherChance: weaponWither, weaponAllDamageChills: weaponChills,
                 hitOrigin: cascade?.Pulse.HitOrigin(m.Walk.Position(now), placed.At),
                 attackerSize: cascade is null ? LivingCollision.PlayerSize : 0, attackerHasReversedStat: cascade is null,
                 extraShockChance: shockNova?.Pulse.ExtraShockChance ?? 0, cascadeBurst: cascade?.Pulse.Burst ?? CascadeBurst.None,
                 decay: new(placed.Mine ? DecayActor.Mine : DecayActor.Trap),
                 who: placed.Mine ? CombatActors.Mine : CombatActors.Trap, secondaryHit: secondary);
+            if (attack && !secondary && offenseSnapshot?.WeaponLocal is not null)
+                HallowOnWeaponHitLocked(player, m, hitStats, now, playerStats);
             if (removeChillOnHit && m.Ailments.RemoveActive(MonsterElementalAilments.Kind.Chill, now))
                 EndGlacialCageChills(m, now);
             if (shockConduit) m.Ailments.RemoveActive(ConduitShock, now);

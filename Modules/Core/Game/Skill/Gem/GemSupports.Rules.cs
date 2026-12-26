@@ -1773,6 +1773,7 @@ public static partial class Game
         public int BurningWeaponMeleeBonus { get; init; }
         public HitIncreases WeaponTypedIncreases { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public string? WeaponClass { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
         public bool Dead { get; init; }
@@ -2323,6 +2324,7 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            WeaponClass = secondary ? null : attackWeapon?.ItemClass,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = BurningWeaponMeleeBonusAt(player, burningWeaponModifier),
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
