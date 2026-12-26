@@ -499,7 +499,9 @@ public static partial class Game
         // Native room placements are kept separate from the area's random pack and WorldAreas boss selection.
         if ((campaignRoom || specialMapRoom) && mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0)
         {
-            bool banditCampHeld = BanditChoices.In(player) is { } bandit && BanditChoices.Held(player, bandit);
+            // Broken Bridge guards wait in the room under entrance grace, including on a return visit.
+            bool omitBanditGuards = BanditChoices.In(player) is { } bandit && bandit != BanditChoices.Kraityn
+                && BanditChoices.Held(player, bandit);
             var preplacedCandidates = placedRooms.Where(r => !trialRooms.Contains(r))
                 .SelectMany(r => r.Points.Where(p => p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal)).Select(p => (Room: r.Path, Point: p)))
                 .Concat(layoutDirectMonsters.Where(d => !trialSet.Contains(d.Room) && !capturedSet.Contains(d.Room)));
@@ -521,7 +523,7 @@ public static partial class Game
                 }
                 else
                 {
-                    if (!IsAllowedCampaignPreplacedMonster(p.Name, banditCampHeld)) continue;
+                    if (!IsAllowedCampaignPreplacedMonster(p.Name, omitBanditGuards)) continue;
                     rarity = MonsterRarity.Normal;
                 }
                 if (Monsters.Find(p.Name) is not { } v || !v.Id.Equals(p.Name, StringComparison.OrdinalIgnoreCase) || !Spawnable(v.Row)) continue;
@@ -605,9 +607,9 @@ public static partial class Game
         },
     };
 
-    static bool IsAllowedCampaignPreplacedMonster(string id, bool banditCampHeld) =>
+    static bool IsAllowedCampaignPreplacedMonster(string id, bool omitBanditGuards) =>
         AllowedCampaignRoomGuards.Contains(id)
-        || (!banditCampHeld && AllowedBanditCampGuards.Contains(id));
+        || (!omitBanditGuards && AllowedBanditCampGuards.Contains(id));
 
     // Multi-room recipe dungeons without same-area TeleportTo transitions: keep unassigned bosses deep, never at arrival.
     static readonly HashSet<string> MultiRoomRecipeAreas = new(StringComparer.OrdinalIgnoreCase)

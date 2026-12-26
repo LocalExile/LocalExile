@@ -128,6 +128,20 @@ public static class EarlyActBossPolish
         }
     }
 
+    // The killing blow can remove the corpse before the next area tick. Never wait on the encounter
+    // from a kill callback. A busy encounter or rejected world record is reconciled by StepBanditCamp.
+    internal static async Task OpenKraitynGate(Player player)
+    {
+        if (player.Layout.Id != BrokenBridge || !Encounters.TryGetValue(player.Instance, out var enc)
+            || !enc.Gate.Wait(0)) return;
+        try
+        {
+            foreach (var gate in enc.Gates)
+                await SetGateLocked(player, gate, false);
+        }
+        finally { enc.Gate.Release(); }
+    }
+
     public static Task Leaving(Player player)
     {
         if (Encounters.TryGetValue(player.Instance, out var enc))
@@ -178,7 +192,8 @@ public static class EarlyActBossPolish
         double nextMerveilP1AddAt;
         int merveilP2Waves;
 
-        bool banditGatesInit, banditGatesLocked;
+        bool banditGatesInit, banditEngaged;
+        HashSet<(int X, int Y)>? kraitynDoorCells;
         int banditWaves;
         double nextBanditWaveAt;
 
@@ -516,54 +531,82 @@ public static class EarlyActBossPolish
 
         // ---- Act 2 Bandit Camps (1_2_4 Kraityn, 1_2_9 Alira, 1_2_12 Oak) ----
 
+        bool CanCloseKraitynGate(Player runner, (int X, int Y) anchor, double now)
+        {
+            // A pursuing Kraityn can stand at the door. Only living players on the original camp side
+            // can keep it shut, and it must never close across a party member walking through.
+            if (Gates.Count == 0) return NearestLivingTarget(runner, anchor, now, BanditChoices.CampHoldRadius) is not null;
+            var door = Gates[0];
+            int dx = anchor.X - door.X, dy = anchor.Y - door.Y;
+            bool inside = false;
+            foreach (var player in runner.Frames.Players())
+            {
+                if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                    || !ReferenceEquals(player.Instance, runner.Instance) || player.PlayerLife == 0) continue;
+                var at = player.Walk.Position(now);
+                if (Dist(at, anchor) > BanditChoices.CampHoldRadius) continue;
+                if (!door.Locked)
+                {
+                    kraitynDoorCells ??= GateBarrierCells(runner, door);
+                    int size = player.Walk.Size;
+                    for (int x = at.X - size; x <= at.X + size; x++)
+                        for (int y = at.Y - size; y <= at.Y + size; y++)
+                            if (kraitynDoorCells.Contains((x, y))) return false;
+                }
+                if (!player.Paused && !InGracePeriod(player) && (at.X - door.X) * dx + (at.Y - door.Y) * dy > 0)
+                    inside = true;
+            }
+            return inside;
+        }
+
         async Task StepBanditCamp(Player runner, double now)
         {
             if (BanditChoices.In(runner) is not { } bandit) return;
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == bandit.Variety);
-            if (entry.Value is not { } boss) return;
+            var boss = entry.Value;
+            if (boss is null && !banditGatesInit && !BanditChoices.FightStarted(runner.Instance)) return;
             uint bossId = entry.Key;
 
             if (!banditGatesInit)
             {
                 banditGatesInit = true;
                 foreach (var p in banditDoorPlacements)
-                    if (await CreateGate(runner, BanditDoorType, p, startLocked: false, BanditDoorLockedState, BanditDoorUnlockedState, fallbackModel: ArenaGateModel) is { } g)
+                    if (await CreateOrAdoptGate(runner, BanditDoorType, p, startLocked: false, BanditDoorLockedState, BanditDoorUnlockedState, fallbackModel: ArenaGateModel) is { } g)
                         Gates.Add(g);
             }
 
-            if (!Alive(boss))
+            if (boss is null || !Alive(boss))
             {
+                foreach (var g in Gates)
+                    if (g.Locked) await SetGateLocked(runner, g, false);
                 if (!cleaned)
                 {
                     cleaned = true;
-                    banditGatesLocked = false;
-                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
                     await RetireMonsters(runner, adds);
                     adds.Clear();
                 }
                 return;
             }
 
-            if (BanditChoices.Held(runner, bandit) || boss.EntranceGrace || !boss.Hostile) return;
+            if (boss.EntranceGrace || !boss.Hostile) return;
 
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 90, awakeId: bossId);
-            if (target is null)
+            bool engaged;
+            if (bandit == BanditChoices.Kraityn)
             {
-                if (banditGatesLocked)
-                {
-                    banditGatesLocked = false;
-                    foreach (var g in Gates) await SetGateLocked(runner, g, false);
-                }
-                return;
+                if (!BanditChoices.FightStarted(runner.Instance)) return;
+                engaged = CanCloseKraitynGate(runner, boss.SpawnAnchor, now);
             }
-
-            if (!banditGatesLocked)
+            else
             {
-                banditGatesLocked = true;
-                foreach (var g in Gates) await SetGateLocked(runner, g, true);
-                nextBanditWaveAt = now + 4;
+                if (BanditChoices.Held(runner, bandit)) return;
+                engaged = NearestLivingTarget(runner, pos, now, maxRange: 90, awakeId: bossId) is not null;
             }
+            foreach (var g in Gates)
+                if (g.Locked != engaged) await SetGateLocked(runner, g, engaged);
+            if (engaged && !banditEngaged) nextBanditWaveAt = now + 4;
+            banditEngaged = engaged;
+            if (!engaged) return;
 
             if (banditWaves < 2 && now >= nextBanditWaveAt)
             {
