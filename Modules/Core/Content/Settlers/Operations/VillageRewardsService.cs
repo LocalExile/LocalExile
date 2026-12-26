@@ -107,9 +107,24 @@ public sealed class VillageRewardsService(IOperationsHost host)
             lock (open.Gate) hasLeft = open.ByItemId.Count > 0;
             if (hasLeft) notice = (byte)(open.SlotIndex + 1);
         }
-        await Send(player, InstanceVillage.ActiveRewardNotice(notice), $"0x02c9 village ActiveRewardNotice({notice})");
-        await Send(player, InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
-            "0x001e village check_reward_icon_visibility");
+        // The client re-reads its village state on check_reward_icon_visibility (0x14176ad90: a map device's icon shows while
+        // its completed-map count is not 0, the harbour's while a ship's timer is done). The state goes out through the world
+        // output (VillageTownService.PublishStateAsync), so these go the same way, after it: sent directly they overtook the
+        // state that emptied the slot, and the icon stayed on until the next check.
+        if (!player.Connection.Connected) return;
+        await global::Game.SendWorldBatch(player, [], _ => new OutputBatch(
+            OutputRecord.Immediate(InstanceVillage.ActiveRewardNotice(notice), $"0x02c9 village ActiveRewardNotice({notice})"),
+            OutputRecord.Immediate(InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility),
+                "0x001e village check_reward_icon_visibility")));
+    }
+
+    /// <summary>Sends <c>check_reward_icon_visibility</c> alone, through the world output like <see cref="SyncRewardVisibilityAsync"/>,
+    /// so it follows any state published before it.</summary>
+    public static async Task SendRewardIconCheckAsync(Player player)
+    {
+        if (!player.Connection.Connected) return;
+        await global::Game.SendWorldBatch(player, [], _ => new OutputBatch(OutputRecord.Immediate(
+            InstanceVillage.RulesetEvent(InstanceVillage.EventCheckRewardIconVisibility), "0x001e village check_reward_icon_visibility")));
     }
 
     /// <summary>C→S <c>0x02ca</c> subtag <c>0x12</c>: OpenRewardInventory(sourceKind, slotIdx).</summary>

@@ -115,16 +115,20 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             var (next, result) = mutate(current);
             if (next is not null)
             {
-                if (persistNow && (_dbOverride ?? Saves.Db).InAtomic)
-                    RestoreOnRollback(state, () => state.ApplyFromStoreSnapshot(current));
-                state.ApplyFromStoreSnapshot(next);
                 if (persistNow)
                 {
-                    VillageTownService.SaveLocked(state, _dbOverride);
+                    // In a transaction of its own when not in one already: a failed save puts memory back as well.
+                    (_dbOverride ?? Saves.Db).Atomically(() =>
+                    {
+                        RestoreOnRollback(state, () => state.ApplyFromStoreSnapshot(current));
+                        state.ApplyFromStoreSnapshot(next);
+                        VillageTownService.SaveLocked(state, _dbOverride);
+                    });
                     _dirty.TryRemove(state.Scope, out _);
                 }
                 else
                 {
+                    state.ApplyFromStoreSnapshot(next);
                     state.Dirty = true;
                     _dirty[state.Scope] = 1;
                 }
@@ -398,33 +402,42 @@ public sealed class TownOperationsBridge : IOperationsHost, IVillageOreSink
             var beforeSaved = savedList.ToArray();
             uint beforeNextId = state.NextSharedItemId;
             var items = VillageSharedInventories.DeserializeList(savedList, catalog);
+            // Writing back only what was read would drop an entry the game data cannot read: leave the row as it is.
+            if (items.Count < savedList.Count)
+            {
+                VillageSharedInventories.LogUnreadRow(row, savedList.Count - items.Count);
+                return default!;
+            }
             uint nextId = Math.Max(VillageSharedInventories.FirstSharedItemId, state.NextSharedItemId);
             foreach (var it in items) if (it.Id >= nextId) nextId = it.Id + 1;
 
             var (changed, result) = mutate(items, () => nextId++);
             if (!changed) return result;
 
-            if (persistNow && db.InAtomic)
-            {
-                RestoreOnRollback(state, () =>
-                {
-                    savedList.Clear();
-                    savedList.AddRange(beforeSaved);
-                    state.NextSharedItemId = beforeNextId;
-                });
-            }
-
-            savedList.Clear();
-            savedList.AddRange(VillageSharedInventories.SerializeList(items, catalog.Mods));
-            state.NextSharedItemId = nextId;
-
+            var serialized = VillageSharedInventories.SerializeList(items, catalog.Mods);
             if (persistNow)
             {
-                VillageTownService.SaveLocked(state, _dbOverride);
+                // In a transaction of its own when not in one already: a failed save puts the row and next id back too.
+                db.Atomically(() =>
+                {
+                    RestoreOnRollback(state, () =>
+                    {
+                        savedList.Clear();
+                        savedList.AddRange(beforeSaved);
+                        state.NextSharedItemId = beforeNextId;
+                    });
+                    savedList.Clear();
+                    savedList.AddRange(serialized);
+                    state.NextSharedItemId = nextId;
+                    VillageTownService.SaveLocked(state, _dbOverride);
+                });
                 _dirty.TryRemove(state.Scope, out _);
             }
             else
             {
+                savedList.Clear();
+                savedList.AddRange(serialized);
+                state.NextSharedItemId = nextId;
                 state.Dirty = true;
                 _dirty[state.Scope] = 1;
             }
