@@ -13,9 +13,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   file of tables ([campaign quests](../docs/game/campaign-quests.md) "Adding an act").
   Eligible ordinary NPC introductions, quest continuations and rewards share that engine and its saved flags;
   native checks cover Nessa, Bestel and Tarkleigh. The Act 2 bandit run should also cover a party vote
-  while a nearby player attacks. Check Kraityn's rematch with a first-time voter and after a party wipe.
-  Check a party member joining a Broken Bridge ambush between tent exits.
-  Check the Act 3 cage dialogue on a fresh account playing a Scion.
+  while a nearby player is attacking. Check the Act 3 cage dialogue on a fresh account playing a Scion.
   Check the Resonator on a party member joining The Ascent during the lever animation.
   In a party on the Harbour Bridge, check Sin's arrival for a player who joins between the two kills.
 - **Start:** a run of the whole campaign on the modules with the client: Acts 2 to 10, the Epilogue, Act 11 endgame
@@ -24,5 +22,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Power": [pantheon](../docs/game/campaign/pantheon.md) §1). Wire campaign league introductions and
   encounters (Vaal Side Areas, Bestiary/Einhar, Blight/Cassia, Delirium Mirrors) once their league modules land.
   Check the Strand gate when a party member who already killed Hillock joins one who has yet to kill him.
+  Check Kraityn's rematch with a first-time voter and after a party wipe.
+  Check a party member joining a Broken Bridge ambush between tent exits.
   The a1q4 waterfall animation (§4) is low priority.
 - **Done when:** the campaign's quests can be played through, with their world changes, logs and rewards.
