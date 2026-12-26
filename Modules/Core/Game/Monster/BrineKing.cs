@@ -506,9 +506,10 @@ public static class BrineKing
             {
                 if (!Awake(p))
                 {
-                    // Its client keeps the bar off: no record goes to a king asleep or not shown there, waking sends
-                    // no create, and a later create carries the bar hidden (OriginStates). Bind skips the state sync
-                    // for a viewer already bound; the SyncBar at its end shows the bar once the player is near again.
+                    // ShowBar sends nothing to a client where the king is asleep or not shown, so its bar stays off:
+                    // waking sends no create, and a later create carries the bar hidden (OriginStates). The mark keeps
+                    // it off in State's later records to a bound viewer (ViewStates). Bind skips the state sync for a
+                    // viewer already bound; the SyncBar at its end shows the bar once the player is near again.
                     lock (viewers) if (!p.Closed && !p.LeavingArea) ViewerOf(p).BarHidden = true;
                     continue;
                 }
@@ -989,8 +990,8 @@ public static class BrineKing
             if (stopped) return;
             // Only a client Bind has bound gets the change, each with its own view (ViewStates): one broadcast
             // would show the bar for a moment to whoever is outside the arena, and so would the full states to a
-            // viewer whose bar Bind has not marked yet (the king slept since it joined, or is a new object).
-            // That viewer reads MonsterOrigins and Bind's sync.
+            // viewer whose bar Bind has not marked yet (the king has slept ever since that viewer joined, or the
+            // king is a new object). That viewer gets the states with its create (MonsterOrigins) and Bind's sync.
             var current = boss.States;
             Player[] bound;
             lock (viewers) bound = [.. players.Where(p => viewers.TryGetValue(p, out var viewer) && viewer.Bound)];
