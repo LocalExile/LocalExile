@@ -219,6 +219,7 @@ public static class EarlyActBossPolish
         int merveilP2Waves;
 
         bool banditGatesInit, banditEngaged;
+        BrokenBridgeTents? tents;
         HashSet<(int X, int Y)>? kraitynDoorCells;
         int banditWaves;
         double nextBanditWaveAt;
@@ -593,6 +594,9 @@ public static class EarlyActBossPolish
         async Task StepBanditCamp(Player runner, double now)
         {
             if (BanditChoices.In(runner) is not { } bandit) return;
+            // Roadside ambushes remain available after the leader is dead or his corpse has gone.
+            if (area == BrokenBridge)
+                await (tents ??= new BrokenBridgeTents(runner)).Step(runner, now);
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == bandit.Variety);
             var boss = entry.Value;
             if (boss is null && !banditGatesInit && !BanditChoices.FightStarted(runner.Instance)) return;
@@ -643,6 +647,13 @@ public static class EarlyActBossPolish
             {
                 banditWaves++;
                 nextBanditWaveAt = now + 12;
+                int living = adds.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
+                if (tents is { HasCamp: true })
+                {
+                    await tents.Reinforce(runner, bossId, boss.Level, Math.Min(3, 6 - living), adds,
+                        () => !stopped && !cleaned && Alive(boss) && runner.Area == gameArea);
+                    return;
+                }
                 // Use each camp's living guard varieties from its .arm room (broken_bridge.arm, intbanditfight.arm,
                 // bandit_boss_dune_1a.arm) — never post-death/martyr types like BanditMeleeAlira ("Alira's Martyr")
                 // or rival-camp varieties.
@@ -666,7 +677,6 @@ public static class EarlyActBossPolish
                 };
 
                 var rng = AreaRng(runner);
-                int living = adds.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
                 for (int i = 0; i < 3 && living + i < 6; i++)
                 {
                     var spot = banditAddSpawners.Count > 0

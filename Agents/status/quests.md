@@ -240,7 +240,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - In Act 2, solo and party players talk to a bandit leader to open the native Help or Kill vote (S→C 0xbe / C→S 0xbd),
   tracking in-area voters and out-of-area party members (`WaitingToEnterArea`) until all eligible voters answer.
   Direct and area hits leave the dialogue leader available until the instance starts a fight.
-  Kraityn and his normal guards face the gate and wait for his rematch dialogue. Random packs stay outside his camp.
+  Kraityn and his normal guards face the gate and wait for dialogue. Bandits emerge from camp and roadside tents.
   An allied leader accepts both rivals' amulets for the reward, then offers the Apex; killing all three leads to Eramir.
   Bandit respec uses the Book of Reform recipe (20 Regrets + amulet) and right-click flag, stat and passive swap.
   `/passives` names the current bandit choice.
