@@ -125,6 +125,9 @@ public sealed class PlayerMinions
     }
     public readonly List<Output> OutputQueue = [];
     public readonly List<FlaskReward> FlaskRewards = [];
+    /// <summary>The quest flags committed kills changed whose world changes are still to be shown. They wait here,
+    /// not in the module that committed them, so a module reload before they are shown does not lose them.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<List<string>> PendingKillQuestFlags = new();
     // Late kill notices must not pay twice, but the credit record need not keep a removed victim alive.
     public sealed class KillCredits
     {

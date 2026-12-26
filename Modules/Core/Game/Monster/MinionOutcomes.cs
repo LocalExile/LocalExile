@@ -422,22 +422,10 @@ public static partial class Game
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
             foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
             state.StatRevision++;
+            // PublishMinionOutcomesFor shows their world changes. Until then the list waits on the player's minion
+            // state, not in this module, so a module reload in between does not lose it.
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
-            {
-                List<string> effectiveFlags = [.. quest.Effective];
-                // Under QuestGate, as SetQuestFlags publishes (PublishMinionOutcomesFor's QuestKill output takes the
-                // gate too, so no caller of it can hold it), and with an open row 534 talk's flags held back.
-                MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
-                {
-                    await player.Character.QuestGate.WaitAsync();
-                    try
-                    {
-                        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-                        await ApplyOrDeferEffectiveQuestFlags(player, effectiveFlags);
-                    }
-                    finally { player.Character.QuestGate.Release(); }
-                });
-            }
+                state.PendingKillQuestFlags.Enqueue([.. quest.Effective]);
         }
         var kill = new KillContext(player, monster, variety.Id, at)
         {
@@ -912,6 +900,22 @@ public static partial class Game
         Program.ProjectileOutputGuard.Value = null;
         try
         {
+            // The flags first, under QuestGate as SetQuestFlags publishes (the QuestKill output above takes the gate
+            // too, so no caller of this method can hold it), and with an open row 534 talk's flags held back. A list
+            // leaves the queue only under the gate and only for these rules, as an output leaves OutputQueue: after
+            // a module reload it waits for the first publish of the new rules.
+            while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
+                && !state.PendingKillQuestFlags.IsEmpty)
+            {
+                await player.Character.QuestGate.WaitAsync();
+                try
+                {
+                    if (!CurrentGameRules || !ReferenceEquals(CombatLifetime, rules) || player.Closed
+                        || player.LeavingArea || !state.PendingKillQuestFlags.TryDequeue(out var flags)) break;
+                    if (player.Connection.PlayerSent) await ApplyOrDeferEffectiveQuestFlags(player, flags);
+                }
+                finally { player.Character.QuestGate.Release(); }
+            }
             while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
                 && MinionKillAfterwards.TryGetValue(player, out var afterwards)
                 && afterwards.TryDequeue(out var send))
