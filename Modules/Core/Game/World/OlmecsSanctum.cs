@@ -107,6 +107,93 @@ internal static class OlmecsSanctum
         .Select(wing => Quests.InstanceFlag("olmec:wing-defeated:" + wing)).ToArray();
     static string Defeated(int wing) => Wings[wing - 1];
 
+    static readonly Dictionary<string, int> WingRooms = Enumerable.Range(1, 4).ToDictionary(
+        wing => $"Metadata/Terrain/Dungeon/Rooms/Unique/map_legends_miniboss_{wing}.arm",
+        wing => wing, StringComparer.OrdinalIgnoreCase);
+
+    internal static void ConfigureRoutes(Player player)
+    {
+        if (player.Layout.Id != Area || player.Layout.Level is not { } level) return;
+        foreach (var room in level.Records.SelectMany(record => record.Rooms))
+        {
+            if (!WingRooms.TryGetValue(room.Room.Path, out int wing)) continue;
+            void Skip(string reason) =>
+                Console.WriteLine($"[gateway] [Olmec's Sanctum] wing {wing}: door routes unchanged ({reason})");
+            if (!room.Room.PointsLoaded || room.Orientation is < 0 or > 7 || room.Width <= 0 || room.Height <= 0)
+            {
+                Skip("incomplete room or invalid orientation");
+                continue;
+            }
+            long x0 = (long)room.X * 23, y0 = (long)room.Y * 23;
+            long x1 = ((long)room.X + room.Width) * 23, y1 = ((long)room.Y + room.Height) * 23;
+            bool Inside(int x, int y) => x >= x0 && x < x1 && y >= y0 && y < y1;
+            if (x0 < 0 || y0 < 0 || x1 > player.Layout.GridW || y1 > player.Layout.GridH)
+            {
+                Skip("room outside the layout");
+                continue;
+            }
+            // These rooms author the exterior telepad first, then the arena telepad. The layout's generic
+            // same-room pairing puts the return gate outside and the arena gate inside, targeting the exterior.
+            var points = room.Room.Points.Where(point => point.Name == "telepad").ToArray();
+            if (points.Length != 2 || points.Any(point => !float.IsFinite(point.X) || !float.IsFinite(point.Y)
+                || point.X < 0 || point.Y < 0 || point.X >= room.Room.Width * 23 || point.Y >= room.Room.Height * 23))
+            {
+                Skip("missing or invalid telepads");
+                continue;
+            }
+            var pads = points.Select(point =>
+            {
+                var (x, y) = Orientation.Map(room.Orientation, (int)point.X, (int)point.Y,
+                    room.Room.Width * 23, room.Room.Height * 23);
+                return (X: room.X * 23 + x, Y: room.Y * 23 + y);
+            }).ToArray();
+            if (pads[0] == pads[1] || pads.Any(pad => !Inside(pad.X, pad.Y)))
+            {
+                Skip("coincident or misplaced telepads");
+                continue;
+            }
+            var gates = player.Layout.AreaTransitions.Where(g => g.Transition.TeleportTo.HasValue
+                && g.Transition.Feature is null && g.Transition.DestinationHash16 == player.Layout.Hash
+                && Inside(g.Transition.GridX, g.Transition.GridY)
+                && (g.Transition.TeleportNumber == wing || g.Transition.TeleportNumber == wing + 4)).ToArray();
+            if (gates.Length != 2 || gates[0].Transition.TeleportNumber == gates[1].Transition.TeleportNumber)
+            {
+                Skip("incomplete or ambiguous door pair");
+                continue;
+            }
+            static long Distance((int X, int Y) pad, AreaTransitionObject gate)
+            {
+                long dx = (long)pad.X - gate.GridX, dy = (long)pad.Y - gate.GridY;
+                return dx * dx + dy * dy;
+            }
+            var outside = gates.MinBy(g => Distance(pads[0], g.Transition));
+            var inside = gates.MinBy(g => Distance(pads[1], g.Transition));
+            if (outside.Id == inside.Id || pads.Any(pad =>
+                Distance(pad, gates[0].Transition) == Distance(pad, gates[1].Transition)))
+            {
+                Skip("ambiguous door placement");
+                continue;
+            }
+            var back = gates.Single(g => g.Transition.TeleportNumber == wing).Transition;
+            var entry = gates.Single(g => g.Transition.TeleportNumber == wing + 4).Transition;
+            if (back.TeleportTo is not { } target || Inside(target.X, target.Y)
+                || target.X < 0 || target.Y < 0 || target.X >= player.Layout.GridW || target.Y >= player.Layout.GridH
+                || (entry.TeleportTo != pads[0] && entry.TeleportTo != pads[1]))
+            {
+                Skip("invalid return or arena target");
+                continue;
+            }
+            player.ReplaceAreaTransition(outside.Id, outside.Transition with
+            {
+                TeleportTo = pads[1], TeleportNumber = wing + 4, LayoutDisabled = false, Label = entry.Label,
+            });
+            player.ReplaceAreaTransition(inside.Id, inside.Transition with
+            {
+                TeleportTo = back.TeleportTo, TeleportNumber = wing, LayoutDisabled = true, Label = back.Label,
+            });
+        }
+    }
+
     internal static bool? GateShown(Player player, AreaTransitionObject transition)
     {
         if (player.Layout.Id != Area || !transition.LayoutDisabled || transition.TeleportTo is null
