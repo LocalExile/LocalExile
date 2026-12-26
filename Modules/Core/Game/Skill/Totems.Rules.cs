@@ -1566,8 +1566,8 @@ public static partial class Game
                 hitChance = AttackHitChanceAt(player, id, m, now, effectiveAccuracy, caster, ownerAttack: false);
                 if (!m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) return;
             }
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster, playerId: player.Id,
-                weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: !attack, now, skill.Stats, caster,
+                playerId: player.Id, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             var addedPhysical = PoachersAddedPhysical(m, now);
             var hitInputs = ResolveRandomElementInputs(inputs, AreaRng(player));
@@ -1678,7 +1678,7 @@ public static partial class Game
                     sourceEffect: skill.Effect, blind: blind, hitOrigin: cascade?.HitOrigin(targetAt, totem.At) ?? totem.At,
                     playerHit: false, attackerSize: totem.BodySize, attackerHasReversedStat: false,
                     poison: RepeatAilment(poison, ailmentMore),
-                    weaponWitherChance: weapon?.ItemClass is not null
+                    weaponWitherChance: !inputs.Secondary && weapon?.ItemClass is not null
                         ? weaponLocal?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
                     weaponAllDamageChills: !inputs.Secondary
                         && MasteryMechanics.WeaponAllDamageCanChill(caster, skill.Stats, spell: !attack, weapon),

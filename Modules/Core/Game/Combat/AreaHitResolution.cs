@@ -695,6 +695,7 @@ public static partial class Game
             var immolateFire = snap.SweepSpider is not null
                 ? ImmolateAddedFire(player, snap.SweepSpider.Stats, m, hitAt) : default;
             var flame = !state.Spell && !coldSplash && m.HallowingFlameUntil > hitAt && snap.SweepSpider is { Secondary: false } sourceAttack
+                && overlay.FlickerCuts?.Targets.GetValueOrDefault(m)?.Flame is null
                 && (sourceAttack.Raw[DamageType.Physical].Max > 0 || snap.SweepOffSpider?.Raw[DamageType.Physical].Max > 0 || addedPhysical.Max > 0)
                 ? SelectHallowingFlameLocked(m, player, false, hitAt, state.MirageProxy ? state.ProxyActor?.Id : null) : null;
             int flameGain = (int)Math.Round((double)(flame?.Pct ?? 0));

@@ -289,7 +289,7 @@ public static partial class Game
                         weaponAllDamageChills: !inputs.Secondary
                             && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats,
                                 spell: false, resolvedWeapon),
-                        hallowHandledByMelee: melee);
+                        hallowHandledByMelee: melee, secondaryHit: inputs.Secondary);
                     if (melee && !monster.Invulnerable)
                         HallowOnMeleeHit(player, monster, ailmentStats, now, playerStats);
                 }

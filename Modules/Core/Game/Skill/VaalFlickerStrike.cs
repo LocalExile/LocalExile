@@ -60,7 +60,7 @@ public static partial class Game
             public bool Critical;
             /// <summary>The release is one hit: its cuts inflict one Hallowing Flame between them.</summary>
             public bool Hallowed;
-            /// <summary>The Hallowing Flame the latest cut to gain from one used:
+            /// <summary>The Hallowing Flame the one cut that gained from one used:
             /// the released hit removes one.</summary>
             public HallowingFlameEntry? Flame;
             public Cull Cull;
