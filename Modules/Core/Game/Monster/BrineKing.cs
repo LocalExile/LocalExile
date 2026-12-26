@@ -294,8 +294,12 @@ public static class BrineKing
             public bool? Stance;
         }
         readonly Dictionary<Player, Viewer> viewers = [];
+        // The record to write a field to. A closed or leaving player's is not kept: Leaving (DropViewer) runs outside
+        // the fight's Gate, so it can fall between a caller's check and its write. From then on sends to that player
+        // are dropped, and a kept record would stand for what the client never got if the area change then fails.
         Viewer ViewerOf(Player player) =>
-            viewers.TryGetValue(player, out var viewer) ? viewer : viewers[player] = new();
+            viewers.TryGetValue(player, out var viewer) ? viewer
+            : player.Closed || player.LeavingArea ? new() : viewers[player] = new();
         bool stance2;
         readonly List<(uint Id, double Ends)> effects = [];
         readonly record struct Hit(double At, (int X, int Y) Position, double Radius, MonsterAttack Attack, int? Generation,
@@ -487,12 +491,7 @@ public static class BrineKing
         void MarkBar(Player player)
         {
             bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= radius * 2;
-            lock (viewers)
-            {
-                // A leave that ran DropViewer since the caller's snapshot must not be added back.
-                if (player.Closed || player.LeavingArea) return;
-                SetBarHidden(player, !near);
-            }
+            lock (viewers) SetBarHidden(player, !near);
         }
 
         // The fight's first bar, per viewer: ShowBossLifeBar's record goes to the whole area, so a client outside the
@@ -510,7 +509,7 @@ public static class BrineKing
                     // waking sends no create, and a later create carries the bar hidden (OriginStates). The mark keeps
                     // it off in State's later records to a bound viewer (ViewStates). Bind skips the state sync for a
                     // viewer already bound; the SyncBar at its end shows the bar once the player is near again.
-                    lock (viewers) if (!p.Closed && !p.LeavingArea) ViewerOf(p).BarHidden = true;
+                    lock (viewers) ViewerOf(p).BarHidden = true;
                     continue;
                 }
                 MarkBar(p);
@@ -1020,9 +1019,7 @@ public static class BrineKing
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
                     RegisterWaveObject(peer);
-                    // Leaving (DropViewer) runs on the leaving player's own task, outside the fight's Gate: ask again
-                    // under the lock.
-                    lock (viewers) if (!peer.Closed && !peer.LeavingArea) ViewerOf(peer).WaveShown = true;
+                    lock (viewers) ViewerOf(peer).WaveShown = true;
                 }
             }
             else await All(waveId, InstanceEntities.TransitionableUpdate(waveId, 3, state));
