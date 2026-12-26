@@ -50,7 +50,7 @@ public sealed class BreachBosses
         public List<WildBossRecord> Bosses { get; set; } = [];
         [JsonIgnore] internal SemaphoreSlim Gate { get; } = new(1, 1);
         [JsonIgnore] internal SemaphoreSlim VoiceGate { get; } = new(1, 1);
-        // 0 = active, 1 = killed.
+        // 0 = active, 1 = killed, 2 = retiring.
         [JsonIgnore] internal ConcurrentDictionary<uint, int> BossStates { get; } = new();
         [JsonIgnore] internal BreachAtlas? Atlas;
         [JsonIgnore] internal volatile bool Retired;
@@ -102,7 +102,8 @@ public sealed class BreachBosses
         }
     }
 
-    internal static void RetireWildBossIfLoaded(InstanceState instance, uint bossId)
+    internal static async Task RetireWildBossIfLoaded(
+        InstanceState instance, GameArea area, IReadOnlyList<Player> members, uint bossId)
     {
         WildBossState? state;
         lock (WildStatesLock)
@@ -112,11 +113,18 @@ public sealed class BreachBosses
         try
         {
             if (state.Retired) return;
-            state.BossStates.TryRemove(bossId, out _);
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
-            if (rec is null) return;
-            rec.Dead = true;
-            TrySaveWild(instance, state, "dismiss-fallback");
+            if (rec is not null)
+            {
+                try { await RemoveWildBossAdds(instance, area, rec, members); }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"[breach] Vruun 0x{bossId:x}: fallback add cleanup failed: {e.Message}");
+                }
+                rec.Dead = true;
+                TrySaveWild(instance, state, "dismiss-fallback");
+            }
+            state.BossStates.TryRemove(bossId, out _);
         }
         finally { state.Gate.Release(); }
     }
@@ -201,7 +209,7 @@ public sealed class BreachBosses
         var extra = atlas.BuildMonsterMods(level, isBoss: true);
         var state = GetOrCreateWild(instance, atlas);
         var area = runner.Area;
-        double spawnAt = area.Driven ? area.Time : AreaTime(runner);
+        double spawnAt = area.Driven && area.Frame > 0 ? area.Time : AreaTime(runner);
         uint presetId = instance.World.NewMonsterId();
         state.BossStates.TryAdd(presetId, 0);
         bool admitted = false;
@@ -264,7 +272,7 @@ public sealed class BreachBosses
             }
             else
             {
-                double now = area.Driven ? area.Time : spawnAt;
+                double now = area.Driven && area.Frame > 0 ? area.Time : spawnAt;
                 state.Bosses.Add(new WildBossRecord
                 {
                     BossId = id,
@@ -439,7 +447,7 @@ public sealed class BreachBosses
     }
 
     static async Task RemoveWildBossAdds(
-        InstanceState instance, GameArea area, WildBossRecord rec, List<Player> members)
+        InstanceState instance, GameArea area, WildBossRecord rec, IReadOnlyList<Player> members)
     {
         try
         {

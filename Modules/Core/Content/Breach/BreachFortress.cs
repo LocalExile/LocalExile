@@ -1198,6 +1198,8 @@ public sealed class BreachFortress
             {
                 Console.WriteLine($"[breach] Hive Fortress failed to dismiss Vruun 0x{bossId:x}: {e.Message}");
             }
+            if (!dismissed)
+                await BreachBosses.RetireWildBossIfLoaded(instance, area, members, bossId);
             bool removed = area.Monsters.Remove(bossId, out var boss)
                 || area.DormantRoster.Remove(bossId, out boss);
             if (removed && boss is not null)
@@ -1209,7 +1211,6 @@ public sealed class BreachFortress
             }
             if (removed || !dismissed)
             {
-                if (!dismissed) BreachBosses.RetireWildBossIfLoaded(instance, bossId);
                 instance.World.MonsterOrigins.TryRemove(bossId, out _);
                 area.Buffs.Removed(bossId);
                 await BreachBosses.SendRemovalToMembers(instance, members, bossId, bossId);
