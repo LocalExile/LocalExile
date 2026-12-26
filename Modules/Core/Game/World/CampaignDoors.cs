@@ -87,12 +87,13 @@ public static class CampaignDoors
 
     public static void Leave(Player player) => Presented.Remove(player);
 
-    const string PlanKey = "Promenade/Doors";
+    static string PlanKey(Player p) => p.Layout.Id == PromenadeGarden.Area ? "Promenade/Doors" : "Campaign/Doors";
 
-    internal static void RestorePromenade(Player player)
+    internal static void RestorePlan(Player player)
     {
+        if (player.Instance is null || !player.Instance.ContentState.ContainsKey(PlanKey(player))) return;
         var area = Areas.GetOrCreateValue(player.Instance);
-        PromenadeGarden.RestorePlan(player, PlanKey, area.Gate, ref area.Doors, area.Shown,
+        PromenadeGarden.RestorePlan(player, PlanKey(player), area.Gate, ref area.Doors, area.Shown,
             static obj => obj.Id, plan => Bind(player.Instance, area, plan));
     }
 
@@ -115,7 +116,7 @@ public static class CampaignDoors
             || player.Layout.Level is not { } level
             || LabyrinthTrials.InLabyrinth(player.Layout.Id))
             return;
-        if (player.Layout.Id == PromenadeGarden.Area) RestorePromenade(player);
+        RestorePlan(player);
         var area = Areas.GetOrCreateValue(player.Instance);
         await area.Gate.WaitAsync();
         try
@@ -123,8 +124,7 @@ public static class CampaignDoors
             if (area.Doors is null)
             {
                 var plan = Plan(player, level);
-                if (player.Layout.Id == PromenadeGarden.Area)
-                    player.Instance.ContentState[PlanKey] = System.Text.Json.JsonSerializer.Serialize(plan);
+                player.Instance.ContentState[PlanKey(player)] = System.Text.Json.JsonSerializer.Serialize(plan);
                 Bind(player.Instance, area, plan);
             }
             bool barrierChanged = false;

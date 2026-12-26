@@ -224,7 +224,27 @@ static class BenchFeature
 
     static readonly ConditionalWeakTable<Player, Dictionary<uint, SpawnedPlaque>> PlayerPlaques = new();
 
-    internal static void ClearPlaques(Player player) => PlayerPlaques.Remove(player);
+    // Plaques are private creates, so the shared area replay cannot restore them.
+    // Keep only primitive placement data in this instance, scoped to this visit.
+    static string PlaqueKey(Player player) => $"Bench/Plaques/{player.VitalsSessionId:N}";
+    static readonly System.Text.Json.JsonSerializerOptions PlaqueJson = new() { IncludeFields = true };
+
+    internal static void ClearPlaques(Player player)
+    {
+        PlayerPlaques.Remove(player);
+        player.Instance?.ContentState.TryRemove(PlaqueKey(player), out _);
+    }
+
+    static Dictionary<uint, SpawnedPlaque> RestorePlaques(Player player)
+    {
+        if (player.Instance is null || !LeagueFor(player).Rules.CraftingBench
+            || !player.Instance.ContentState.TryGetValue(PlaqueKey(player), out var json)) return [];
+        var map = System.Text.Json.JsonSerializer.Deserialize<Dictionary<uint, SpawnedPlaque>>(json, PlaqueJson) ?? [];
+        lock (player.Character.LeagueQuestFlags)
+            foreach (var plaque in map.Values)
+                plaque.Unlocked = player.Character.LeagueQuestFlags.Contains(plaque.RecipeId);
+        return map;
+    }
 
     const string CraftingUnlockPrefix = "Metadata/Terrain/Missions/CraftingUnlocks/";
     const string CraftRecipeUnlockMarker = "Metadata/MiscellaneousObjects/CraftRecipeUnlockMarker";
@@ -337,6 +357,8 @@ static class BenchFeature
                     MinimapIconIndex = minimapIconIndex,
                     Unlocked = unlocked,
                 };
+                if (player.Instance is { } instance)
+                    instance.ContentState[PlaqueKey(player)] = System.Text.Json.JsonSerializer.Serialize(map, PlaqueJson);
             }
         }
         finally
@@ -386,7 +408,8 @@ static class BenchFeature
 
     internal static async Task<bool> UseRecipePlaque(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!PlayerPlaques.TryGetValue(player, out var map) || !map.TryGetValue(use.TargetId, out var plaque))
+        var map = PlayerPlaques.GetValue(player, RestorePlaques);
+        if (!map.TryGetValue(use.TargetId, out var plaque))
             return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (plaque.Unlocked)
