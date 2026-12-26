@@ -840,7 +840,7 @@ public static partial class Game
             additional: targetEffects.CombineIncreases(WeaponTypeDamage.Of(weapon, Get, melee)));
         if (melee) hit = WithVaalWarchiefBuff(hit, Get);
         hit = GameEvents.WithAttackHit(RageStats.ApplyAttack(hit, Get), Get);
-        return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).DamageFactor * targetEffects.GeneralMoreFactor);
+        return ApplyRoilingTempest(hit, Get).Scale(HitRollsFor(stats).ResolvedHitDamageFactor * targetEffects.GeneralMoreFactor);
     }
 
     public static double AddedEffectiveness(Player player, int effect, int level) => SkillsFor(player).DamageEffectiveness(effect, level) is int value and > 0 ? value / 10000.0 : 1;

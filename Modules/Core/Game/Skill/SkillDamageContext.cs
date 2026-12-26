@@ -58,7 +58,12 @@ public readonly record struct SkillDamageContext(SkillHitKind Kind, IReadOnlyDic
 
     int Get(uint key) => ActualCaster.GetValueOrDefault(key);
 
-    public DamagePacket Hit(DamagePacket packet) => Suppressed ? DamagePacket.Empty : DamageFactor == 1 ? packet : packet.Scale(DamageFactor);
+    public DamagePacket Hit(DamagePacket packet)
+    {
+        if (Suppressed) return DamagePacket.Empty;
+        double factor = Game.HitRollsFor(ActualCaster).ResolvedHitDamageFactor;
+        return factor == 1 ? packet : packet.Scale(factor);
+    }
 
     // Outgoing skill damage only. RF's independent self-burn must not pass through this context.
     // The caster's damage-type prohibitions (DamageStats.ProhibitedOverTime) also stop a DoT of that type (PoB canDeal).
