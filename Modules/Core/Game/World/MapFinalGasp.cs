@@ -218,6 +218,8 @@ public static class MapFinalGasp
         using (ProjectileMutation(killer))
         {
             if (!CurrentGameWork || m.Dead || area.Monsters.GetValueOrDefault(s.Id) != m) { Release(m, s); return; }
+            // Protected from dying since the window began (a mod's CannotDie): the ghost ends without its death.
+            if (m.CannotDie) { Release(m, s); return; }
             Release(m, s, log: false);
             if (s.ByMinion) OwnedKillLocked(m, 0);
             CaptureLethalStateLocked(killer, m);

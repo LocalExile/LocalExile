@@ -83,9 +83,11 @@ public static partial class Game
                 && !LifeRecovery.NonLeechBlocked(playerStats.GetValueOrDefault))
             {
                 double carry = 0;
+                // RecoverLife commits the gain itself when a mod observes recovery: compare with life before the call.
+                uint lifeBefore = player.PlayerLife;
                 uint nextLife = Math.Min(LifeCap(player), PetrifiedBlood.RecoverLife(player, player.PlayerLife, lifeGain, ref carry,
                     ceilingPct: PetrifiedBlood.RecoveryCeilingPct(playerStats)));
-                if (nextLife > player.PlayerLife)
+                if (nextLife > lifeBefore)
                 {
                     player.PlayerLife = nextLife;
                     lifeChanged = true;

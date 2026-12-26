@@ -219,7 +219,8 @@ public static partial class Game
                 TriggerElementalRelicLocked(player, target, hit: false, killed: true, fieldAt);
             }
             else if (target.Life == 1) OwnedKillLocked(target, 1);
-            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
+            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now,
+                new DamageSource("dot"));
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
                 "Infernal Legion", playerKill: false, damageOverTime: true, killerId: fieldMinion.Id);

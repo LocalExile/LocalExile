@@ -251,6 +251,7 @@ public static partial class Game
             : hitRolls).WithSkillLuck(ArcExtraRolls(player, effect, caster));
         void Land(uint id, int remaining, (int X, int Y) from)
         {
+            using var _source = DamageSourceScope.Enter(SkillDamageSource(player, skillId, "totem"));
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
             if (m.Invulnerable) return;
             int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats) ? MonsterBlockedDamagePct(m) : -1;

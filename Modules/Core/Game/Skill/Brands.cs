@@ -1061,6 +1061,7 @@ public static partial class Game
         // Branded enemy chaos explosion on death (branded_enemy_explode_for_25%_life_as_chaos_on_death_chance_%)
         if (BrandMonsterMarks.TryGetValue(kill.Monster, out var mark) && mark.AttachedCount > 0)
         {
+            using var _source = DamageSourceScope.Enter(SkillDamageSource(player, mark.AttachedBrands![0].SkillId));
             var playerStats = PlayerStatValues(player);
             int chance = BrandStat(playerStats, "branded_enemy_explode_for_25%_life_as_chaos_on_death_chance_%");
             if (state.Brands.Any(b => ReferenceEquals(b.AttachedMonster, kill.Monster) && b.Family is BrandFamily.Immolation or BrandFamily.Trigger))

@@ -868,7 +868,7 @@ public static partial class Game
             foreach (var aura in summons) await SummonReservationFighter(player, aura, "Purity");
         await ReservationFightersTick(player, now);
         await TickStrongestDots(player, player.Area.ActiveHeraldBurnMonsters, m => m.HeraldBurns,
-            (m, t) => MonsterDotTaken(m, DamageType.Fire, t), "burnt to death by Herald of Ash", DamageType.Fire);
+            (m, t) => MonsterDotTaken(m, DamageType.Fire, t), "burnt to death by Herald of Ash", DamageType.Fire, skill: "Herald of Ash");
         await PublishMinionOutcomes(player);
     }
 

@@ -652,6 +652,40 @@ public static partial class Game
         return (value, speed, defenceMore, suppression, minionDouble);
     }
 
+    /// <summary>Per-type hit damage (indexed by <see cref="DamageType"/>) after Fortification: the total is reduced as
+    /// <see cref="FortificationDamageTakenLocked"/> reduces a hit, and shared back out by type, largest remainders first, so
+    /// the parts sum to it exactly.</summary>
+    internal static DamagePacket FortifiedPerType(Player player, int[] byType, double now, IReadOnlyDictionary<uint, int>? stats)
+    {
+        long total = 0;
+        foreach (int v in byType) total += Math.Max(0, v);
+        if (total <= 0) return DamagePacket.Empty;
+        int fortified = FortificationDamageTakenLocked(player, (int)Math.Min(int.MaxValue, total), now, stats);
+        Span<int> shares = stackalloc int[byType.Length];
+        int given = 0;
+        for (int i = 0; i < byType.Length; i++)
+        {
+            shares[i] = (int)((long)Math.Max(0, byType[i]) * fortified / total);
+            given += shares[i];
+        }
+        for (; given < fortified; given++)
+        {
+            int best = -1;
+            double bestLeft = -1;
+            for (int i = 0; i < byType.Length; i++)
+            {
+                double left = (double)Math.Max(0, byType[i]) * fortified / total - shares[i];
+                if (byType[i] > 0 && left > bestLeft) (best, bestLeft) = (i, left);
+            }
+            if (best < 0) break;
+            shares[best]++;
+        }
+        var packet = DamagePacket.Empty;
+        for (int i = 0; i < byType.Length; i++)
+            if (shares[i] > 0) packet = packet.Add((DamageType)i, new(shares[i], shares[i]));
+        return packet;
+    }
+
     public static int FortificationDamageTakenLocked(Player player, int damage, double now, IReadOnlyDictionary<uint, int>? stats = null)
     {
         if (damage <= 0) return damage;

@@ -1,3 +1,4 @@
+using GameServer.Modding;
 using GameServer.Core.World;
 
 /// <summary>
@@ -9,6 +10,34 @@ using GameServer.Core.World;
 /// </summary>
 public sealed class MonsterIgnites
 {
+    /// <summary>Whether ticks record which skills' ignites dealt them (<see cref="TakeShares"/>); set by a caller with a
+    /// damage-over-time subscriber, so an unobserved set pays nothing.</summary>
+    public bool TrackSkills
+    {
+        get => trackSkills;
+        // Turning it off forgets what was recorded, so a later observed tick never reports a stale share.
+        set { if (!value) shares?.Clear(); trackSkills = value; }
+    }
+    bool trackSkills;
+    // Allocated the first time an observed tick records a share: a monster nobody watches never pays for it.
+    DamageShares? shares;
+
+    /// <summary>Splits <paramref name="total"/>, the damage the advances since the last take returned, among the skills
+    /// whose ignites dealt it.</summary>
+    public void TakeShares(int total, List<(string? Skill, int Damage)> parts)
+    {
+        if (shares is null) { parts.Clear(); if (total > 0) parts.Add((null, total)); return; }
+        shares.Take(total, parts);
+    }
+
+    /// <summary>The same split, each part keeping the owner of the ignite that dealt it (its spread owner; null for the
+    /// set's own, credited to the set's owner).</summary>
+    public void TakeShares(int total, List<(Player? Owner, string? Skill, int Damage)> parts)
+    {
+        if (shares is null) { parts.Clear(); if (total > 0) parts.Add((null, null, total)); return; }
+        shares.Take(total, parts);
+    }
+
     public sealed record ControlledBlazeProfile(ushort SkillId, int Effect,
         int IgnitePer, int IgniteCap, int DamagePer, int DamageFloor);
 
@@ -215,6 +244,8 @@ public sealed class MonsterIgnites
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        /// <summary>The skill that applied it (the ambient damage source's), for damage reports.</summary>
+        public string? Skill { get; init; }
         // Whose ignite a proliferated copy comes from, over every monster it passed.
         public MonsterIgnites? Holder { get; init; }
         public uint ActorSource { get; init; }
@@ -226,6 +257,7 @@ public sealed class MonsterIgnites
         public bool TakenAsChaos { get; init; }
         public bool KillCreditOnly { get; init; }
         public bool PreventsWitherExpiry { get; init; }
+        public string? Skill { get; init; }
         /// <summary>The ignites it is one of, for the copies of it that spread on.</summary>
         public MonsterIgnites? Holder { get; init; }
     }
@@ -417,6 +449,21 @@ public sealed class MonsterIgnites
         }
     }
 
+    // Records who dealt a cut: the same Stacks strongest by mitigated rate that Dealing and DealingSplit pick, each skill's
+    // share of the seconds. Unsplit, one factor serves every ignite (as in Dealing).
+    void AddShares(List<Ignite> live, double aggravatedExtra, double factor, double chaosFactor, bool split, double seconds)
+    {
+        double extra = Math.Max(0, aggravatedExtra);
+        double Rate(Ignite i)
+        {
+            double dps = i.Aggravated && extra > 0 ? i.DamagePerSecond * (1 + extra) : i.DamagePerSecond;
+            return dps * (split && i.TakenAsChaos ? chaosFactor : factor);
+        }
+        int limit = DealingLimit(live);
+        foreach (var ignite in live.OrderByDescending(Rate).Take(limit))
+            (shares ??= new()).Add(ignite.SpreadOwner, ignite.Skill, Rate(ignite) * seconds);
+    }
+
     int DealingLimit(List<Ignite> live)
     {
         int limit = Math.Max(1, Stacks);
@@ -532,6 +579,7 @@ public sealed class MonsterIgnites
         carry = chaosCarry = 0;
         accrued = accruedChaos = 0;
         accruedSources = null;
+        shares?.Clear();
         DamageSpreadOwner = null;
     }
 
@@ -590,6 +638,7 @@ public sealed class MonsterIgnites
         target.DiedBurning = DiedBurning;
         target.BuffSource = BuffSource;
         target.Buff = null;
+        if (shares is not null) shares.MoveTo(target.shares ??= new());
         target.BuffAura = 0;
         target.BuffUntil = 0;
         target.BuffVisual = null;
@@ -879,12 +928,12 @@ public sealed class MonsterIgnites
         KillLootSupport loot = default, Player? spreadOwner = null, bool malediction = false, bool killCreditOnly = false)
     {
         if (!(perSecond > 0) || !(seconds > 0)) return false;
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
+        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; shares?.DiscardFraction(); }
         int radius = Math.Max(0, spread);
         if (radius > 0) Interlocked.Increment(ref spreadsAdded);
         active.Add(new(now, now + seconds / expiryRate, perSecond, aggravated, radius,
             DamageTakenPct: Math.Max(0, damageTakenPct), ConcurrentLimit: concurrentLimit, Id: ++nextId, Loot: loot,
-            SpreadOwner: spreadOwner) { Malediction = malediction, BaseSeconds = seconds, KillCreditOnly = killCreditOnly });
+            SpreadOwner: spreadOwner) { Malediction = malediction, BaseSeconds = seconds, KillCreditOnly = killCreditOnly, Skill = DamageSourceScope.Current?.Skill });
         hasConcurrentIgnites |= concurrentLimit > 1;
         LastApplied = now;
         return true;
@@ -909,8 +958,8 @@ public sealed class MonsterIgnites
             }
             active[index] = current with { Until = now };
         }
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
-        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot));
+        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; shares?.DiscardFraction(); }
+        active.Add(new(now, end, perSecond, Source: source, Id: ++nextId, Loot: loot) { Skill = DamageSourceScope.Current?.Skill });
     }
 
     /// <summary>The whole damage the strongest ignites deal (<see cref="Dealing"/>) from the last advance to
@@ -947,6 +996,7 @@ public sealed class MonsterIgnites
             if (mitigated > 0 && seconds > 0)
             {
                 lastDamageAt = cuts[k];
+                if (TrackSkills) AddShares(live, aggravatedExtra, Math.Max(0, factor), 0, split: false, seconds);
                 if (pending + damage < damageToKill)
                 {
                     DamageLoot = EarliestLootAt(mid);
@@ -963,7 +1013,13 @@ public sealed class MonsterIgnites
         int whole = (int)Math.Min(int.MaxValue, Math.Floor(Math.Max(0, damage)));
         if (active.Count == 0 && pending == 0 && whole == 0) DiscardDamageCarry();
         carry = active.Count == 0 ? 0 : damage - whole;
-        return (int)Math.Min(int.MaxValue, (long)pending + whole);
+        int dealt = (int)Math.Min(int.MaxValue, (long)pending + whole);
+        if (shares is not null)
+        {
+            shares.Owe(dealt);
+            if (active.Count == 0) shares.DiscardFraction();
+        }
+        return dealt;
     }
 
     /// <summary>Advances active ignites when some may be taken as chaos damage (Blackflame) and others as their base type:
@@ -1027,6 +1083,7 @@ public sealed class MonsterIgnites
             if (totalRate > 0 && seconds > 0)
             {
                 lastDamageAt = cuts[k];
+                if (TrackSkills) AddShares(live, aggravatedExtra, nonChaosF, chaosF, split: true, seconds);
                 // Credit the interval that reaches lethal whole damage. Fire and chaos carry
                 // separate fractions from the previous tick, unlike the continuous loot clock.
                 double fire = pending - pendingChaos + Math.Floor(nonChaosAcc);
@@ -1089,7 +1146,13 @@ public sealed class MonsterIgnites
         carry = anyNonChaos ? nonChaosAcc - fireWhole : 0;
         chaosCarry = anyChaos ? chaosAcc - chaosWhole : 0;
         chaosDamage = (int)Math.Min(int.MaxValue, (long)pendingChaos + chaosWhole);
-        return (int)Math.Min(int.MaxValue, (long)pending + fireWhole + chaosWhole);
+        int dealtTotal = (int)Math.Min(int.MaxValue, (long)pending + fireWhole + chaosWhole);
+        if (shares is not null)
+        {
+            shares.Owe(dealtTotal);
+            if (active.Count == 0) shares.DiscardFraction();
+        }
+        return dealtTotal;
     }
 
     /// <summary>Ends a dead monster's ignites. <paramref name="burnt"/>: its ignite killed it, so it died ignited even if
@@ -1190,7 +1253,7 @@ public sealed class MonsterIgnites
             if (CanSpread(i, now))
                 yield return new(i.DamagePerSecond, i.Until, i.Spread, i.Loot, i.DamageTakenPct, i.SpreadOwner)
                 { Malediction = i.Malediction, TakenAsChaos = i.TakenAsChaos, PreventsWitherExpiry = i.PreventsWitherExpiry,
-                    Holder = this, KillCreditOnly = i.KillCreditOnly };
+                    Holder = this, KillCreditOnly = i.KillCreditOnly, Skill = i.Skill };
     }
 
     /// <summary>Ignite proliferation (wiki Elemental proliferation): the strongest spreading ignite that reaches this
@@ -1217,17 +1280,18 @@ public sealed class MonsterIgnites
                 && same.KillCreditOnly == current.KillCreditOnly
                 && same.Malediction == current.Malediction && physicalConversion == current.PhysicalConversion
                 && same.TakenAsChaos == current.TakenAsChaos && same.PreventsWitherExpiry == current.PreventsWitherExpiry
+                && same.Skill == current.Skill
                 && (radius <= 0 || ReferenceEquals(same.Holder, current.Holder)))
                 return false;
             active[at] = current with { Until = now };
         }
         carried = null;
         if (source is not { } s || !(s.DamagePerSecond > 0) || !(s.Until > now)) return false;
-        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; }
+        if (active.Count == 0) { last = now; carry = 0; chaosCarry = 0; shares?.DiscardFraction(); }
         active.Add(new(now, s.Until, s.DamagePerSecond, Spread: radius, Proliferated: true,
             Id: ++nextId, Loot: s.Loot, DamageTakenPct: s.DamageTakenPct, SpreadOwner: s.Owner)
             { Holder = s.Holder, Malediction = s.Malediction, PhysicalConversion = physicalConversion, TakenAsChaos = s.TakenAsChaos,
-                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly });
+                PreventsWitherExpiry = s.PreventsWitherExpiry, KillCreditOnly = s.KillCreditOnly, Skill = s.Skill });
         if (radius > 0) carried = active[^1];
         hasTakenAsChaos |= s.TakenAsChaos;
         return true;

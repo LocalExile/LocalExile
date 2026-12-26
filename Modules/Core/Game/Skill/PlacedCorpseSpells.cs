@@ -170,6 +170,7 @@ public static partial class Game
         internal void ApplyCorpseExplosion(ushort skill, uint life, (int X, int Y) at, int radius, double now,
             PlacedAreaHit? placement = null, double more = 1, bool minionExplosion = false, bool totem = false)
         {
+            using var _source = DamageSourceScope.Enter(SkillDamageSource(Player, skill, totem ? "totem" : "hit"));
             var owner = CharacterPlayerStats(Player);
             var supported = SupportedSkill(Player, skill);
             var device = placement?.Device;

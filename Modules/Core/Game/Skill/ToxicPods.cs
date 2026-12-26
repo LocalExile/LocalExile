@@ -165,7 +165,8 @@ public static partial class Game
                     }
                     else if (!Player.Connection.LockstepClient)
                         World(id, InstanceProtocol.LifeUpdate(id, life));
-                    ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at);
+                    ReportMonsterDotLocked(Player, id, monster, DamageType.Chaos, damage, lifeBefore, shieldBefore, at,
+                        new DamageSource("dot", "Toxic Pods"));
                 }
                 if (now < end) Runtime.Schedule(Math.Min(end, now + ProjectileRuntime.QuantaPerSecond / 10), Tick);
                 else

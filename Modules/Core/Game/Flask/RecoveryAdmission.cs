@@ -102,12 +102,16 @@ public static partial class Game
         // time: the flask raises Life to the ceiling at most, and never lowers Life already above it.
         if (life > lifeBefore && PetrifiedBlood.LifeCeiling(player, PetrifiedBlood.RecoveryCeilingPct(character)) is uint lifeCeiling)
             life = Math.Min(life, Math.Max(lifeBefore, lifeCeiling));
+        // Recovery is measured before the flask's own life removal below: that removal is a separate loss, not wasted recovery.
+        uint lifeRecovered = life;
         if (local.GetValueOrDefault(Stat.LocalUniqueFlaskInstantlyRemovesPctMaximumLife) is > 0 and var removeLife)
         {
             uint removed = (uint)Math.Min(life, ((long)player.PlayerMaxLife * removeLife + 99) / 100);
             life = VaalImmortalCallLife(player, life - removed, now);
         }
         (player.PlayerLife, player.PlayerMana) = (life, mana);
+        RecoveryReport.Pool(player, "life", "flask", lifeBefore, lifeRecovered, effectiveRecovery.InstantLife);
+        RecoveryReport.Pool(player, "mana", "flask", manaBefore, mana, effectiveRecovery.InstantMana);
         if (life > 0) ApplyRecoverMaxLifeOnManaFlaskUseLocked(player, use.ManaPerUse > 0, character, 1 - toAllies);
         if (life == 0)
         {
@@ -116,8 +120,11 @@ public static partial class Game
             RecordHardcoreDeath(player);
         }
         else if (recovery.InstantLife > 0 && RecoveryFlasksRestoreEnergyShield(character))
+        {
+            using var flaskSource = RecoverySourceScope.Enter("flask");
             player.EnergyShield.Gain(recovery.InstantLife * (1 - toAllies), Math.Min(EnergyShieldRecoveryCeiling(player, character),
                 EnergyShieldGainCeiling(player)));
+        }
         // Paid recovery flask modifiers can remove a pool, deal a separate hit, or grant charges.
         if (local.GetValueOrDefault(Stat.LocalFlaskRemovesPctMaximumEnergyShieldOnUse) is > 0 and var shieldPct)
         {

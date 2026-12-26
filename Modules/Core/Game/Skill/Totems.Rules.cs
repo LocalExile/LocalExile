@@ -1542,6 +1542,7 @@ public static partial class Game
         var totemLeech = HitLeechSources(caster, attack, skill.Stats, weaponLocal, melee: inputs.Melee);
         void Contact(uint id, SpawnedMonster m)
         {
+            using var _source = DamageSourceScope.Enter(SkillDamageSource(player, totem.SkillId, "totem"));
             double now = session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond;
             var targetAt = m.Walk.Position(now);
             if (!TotemTargetable(m) || inputs.Melee && !MonsterFlight.IsMeleeReachable(m)

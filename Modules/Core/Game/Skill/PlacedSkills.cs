@@ -2182,6 +2182,8 @@ public static partial class Game
         int extraCriticalIncrease = 0, bool spellImpale = false, bool includeTargetSize = false, long baseChaos = 0,
         int extraCriticalMultiplier = 0, long extraDamageIncreased = 0)
     {
+        // Mines and traps deal their damage long after the throw: name the device's skill in damage reports.
+        using var sourceScope = DamageSourceScope.Enter(SkillDamageSource(player, placed.Skill, placed.Mine ? "mine" : "trap"));
         using var statScope = new PlayerStatScope(player, fresh: selected is null);
         using var distillerScope = PlacedDistillers.TryGetValue(placed, out var distiller) ? new MasterDistillerScope(distiller) : null;
         var owner = CharacterPlayerStats(player);

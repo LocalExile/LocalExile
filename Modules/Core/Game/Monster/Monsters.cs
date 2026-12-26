@@ -6332,9 +6332,16 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} missed: the player is {Dist(here, from):0.0} away");
             return null;
         }
-        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player) || attackHit && StatOf(Stat.AttacksNeverHitYou) != 0)
+        if (spellHit && !a.CannotBeBlockedDodgedOrSuppressed && DodgesSpellHit(player))
         {
             hitRolled = true;
+            GameEvents.RunPlayerHitAvoided(player, id, m, "dodged", DamagePacket.Empty, now);
+            return null;
+        }
+        if (attackHit && StatOf(Stat.AttacksNeverHitYou) != 0)
+        {
+            hitRolled = true;
+            GameEvents.RunPlayerHitAvoided(player, id, m, "evaded", DamagePacket.Empty, now);
             return null;
         }
         if (StatOf(Stat.CannotBeDamagedByThingsOutsideRadius) is > 0 and var shieldRadius
@@ -6351,6 +6358,7 @@ public static partial class Game
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) evaded: accuracy {monsterAccuracy} " +
                     $"vs evasion {evasion}, {hitChance}% chance to hit, entropy {player.EvasionEntropy:0}");
+            GameEvents.RunPlayerHitAvoided(player, id, m, "evaded", DamagePacket.Empty, now);
             return null;
         }
         // Retail PoE: avoiding a projectile prevents the hit entirely (before Ghost Shrouds, culling, resource/flask
@@ -6360,6 +6368,7 @@ public static partial class Game
         {
             if (ServerTrace.Combat)
                 Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} ({m.Label}) projectile avoided");
+            GameEvents.RunPlayerHitAvoided(player, id, m, "evaded", DamagePacket.Empty, now);
             return null;
         }
         const int mercenaryDualStrike = 314;
@@ -6539,6 +6548,13 @@ public static partial class Game
         int rawDamage = (int)Math.Round(taken[DamageType.Physical].Min);
         int damage = 0, chaosDamage = 0, physicalDamage = 0;
         int unblockedDamage = 0, unblockedPhysical = 0;
+        var suppressedAway = DamagePacket.Empty;
+        bool reportSuppressed = GameEvents.PlayerHitAvoided.Any;   // built only for a subscriber
+        // Per type, what a blocked hit would have dealt after mitigation (and suppression), and after Fortification below;
+        // built only for a PlayerHitAvoided subscriber (the only event that carries it).
+        var unblockedLanded = DamagePacket.Empty;
+        bool reportUnblocked = blocked && GameEvents.PlayerHitAvoided.Any;
+        int[]? unblockedByType = reportUnblocked ? new int[5] : null;
         bool elementalHeals = StatOf(Stat.BaseElementalDamageHeals) != 0;
         var ailmentTaken = DamagePacket.Empty;
         int sourceTakenPct = ActorScale.Saturate((long)DamageTakenFromBlindedPct(player, id, stats)
@@ -6614,9 +6630,12 @@ public static partial class Game
             // belongs to that hit too (as in the synthetic spell-hit path).
             if (suppressed)
             {
+                int beforeSuppression = value;
                 value = DamageModel.Suppress(value, suppression.Effect);
+                if (reportSuppressed) suppressedAway = suppressedAway.Add(type, new(beforeSuppression - value, beforeSuppression - value));
                 if (blocked) unblockedValue = DamageModel.Suppress(unblockedValue, suppression.Effect);
             }
+            if (unblockedByType is not null && unblockedValue > 0) unblockedByType[(int)type] += unblockedValue;
             ailmentTaken = ailmentTaken.Add(type, new(value, value));
             if (type == DamageType.Chaos) chaosDamage += value;
             if (type == DamageType.Physical)
@@ -6636,6 +6655,9 @@ public static partial class Game
             unblockedDamage = FortificationDamageTakenLocked(player, unblockedDamage, now, stats);
             unblockedPhysical = Math.Min(FortificationDamageTakenLocked(player, unblockedPhysical, now, stats), unblockedDamage);
         }
+        // The per-type values the blocked report carries take Fortification as the hit's total does: their sum is the
+        // equivalent unblocked hit after it, shared out by type (largest remainders), so the two always agree.
+        if (unblockedByType is not null) unblockedLanded = FortifiedPerType(player, unblockedByType, now, stats);
         if (meleeHit && damage > 0 && !player.Immune && StatOf(Stat.BaseCannotBeDamaged) == 0)
         {
             int before = damage; damage = GolemSafeguardLocked(player, damage, now);
@@ -6824,6 +6846,8 @@ public static partial class Game
             GainEnemyTraumaLocked(player, id, m, a, now);
             GainMercenaryChainRage(player, id, m, a, player.Id, here, now);
         }
+        if (suppressed) GameEvents.RunPlayerHitAvoided(player, id, m, "suppressed", suppressedAway, now);
+        if (blocked) GameEvents.RunPlayerHitAvoided(player, id, m, "blocked", unblockedLanded, now);
         if (report.Taken is { } hitTaken)
             GameEvents.RunMonsterHitTaken(new(player, id, m, shifted, hitTaken, report.Damage, blocked, now));
         int debilitateMs = StatOf(Stat.DebilitateWhenHitMs);

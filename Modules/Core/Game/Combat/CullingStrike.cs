@@ -94,6 +94,8 @@ public static partial class Game
         m.LastHitBy = player;
         if ((cull.CannotKill || cull.OnlyKillsFrozen) && cull.PreventsKill(m, ProjectileWorldTime(player)))
             cull = cull with { CannotKill = true };
+        // A CannotDie monster is never culled: the hit keeps it at 1 Life (the Pacifism path).
+        if (m.CannotDie) cull = cull with { CannotKill = true };
         // The culling context is the attack's cached offensive snapshot and is passed for every victim of an area
         // skill. `player` is Rampage's freshness-scoped source: only the first target gets a rebuilt snapshot, so it
         // must stay separate from the stats the cull reads.

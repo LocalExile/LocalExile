@@ -70,10 +70,14 @@ public static partial class Game
     public static async Task UseTincture(Player player,
         uint slot, InventoryItem flask, ItemCatalog.BaseType type, Tinctures.Definition definition)
     {
+        using var recoverySource = RecoverySourceScope.Enter("flask");
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired || player.Paused || player.PlayerLife == 0) return;
         string remote = player.Connection.Remote;
         await player.FlaskBarGate.WaitAsync();
         bool changed = false;
+        // The activation's recovery is reported once the gate is released: a listener may change the flask bar. The body
+        // below runs without an await, so the scope stays on this thread.
+        var reports = RecoveryReport.Defer();
         try
         {
             if (!CurrentGameWork || HardcoreProgressBlocked(player) || player.Closed || player.LeavingArea || player.RageRetired
@@ -156,6 +160,7 @@ public static partial class Game
                 double manaCarry = 0;
                 player.PlayerMana = RecoveryPool.Advance(manaBefore, (uint)UnreservedMana(player),
                     Math.Floor(player.Pools.Mana * recoverManaPct / 100.0), ref manaCarry);
+                RecoveryReport.Pool(player, "mana", "flask", manaBefore, player.PlayerMana, Math.Floor(player.Pools.Mana * recoverManaPct / 100.0));
                 if (player.PlayerMana != manaBefore)
                     state.Packets.Add(new([], $"0x01b1 player mana {player.PlayerMana} (tincture activation recovery)",
                         Pool: FlaskOutputPool.Mana));
@@ -192,7 +197,9 @@ public static partial class Game
         }
         finally
         {
+            var recovered = reports.Detach();
             player.FlaskBarGate.Release();
+            recovered.Publish();
             if (changed) await PublishFlaskChanges(player);
         }
     }

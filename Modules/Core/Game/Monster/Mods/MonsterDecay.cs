@@ -109,7 +109,7 @@ public static partial class Game
 
     internal static Task TickMonsterDecays(Player player) =>
         TickStrongestDots(player, player.Area.ActiveDecayMonsters, m => m.Decay,
-            (m, now) => MonsterDotTaken(m, DamageType.Chaos, now), "dies from Decay", DamageType.Chaos);
+            (m, now) => MonsterDotTaken(m, DamageType.Chaos, now), "dies from Decay", DamageType.Chaos, skill: "Decay");
 
     public static void ApplyMonsterDecayLocked(Player player, uint source, SpawnedMonster monster, bool blocked,
         double now, IReadOnlyDictionary<uint, int> playerStats)

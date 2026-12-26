@@ -908,6 +908,8 @@ public static partial class Game
             spell, rating, chance, criticalMultiplier, gem.Name)
         {
             DistanceCritical = distanceCritical,
+            // A totem's, trap's or mine's shot keeps its device as the source of its hits (the damage report's kind).
+            Source = SkillDamageSource(player, skillId, totem is not null ? "totem" : placedMine == true ? "mine" : placedMine == false ? "trap" : "hit"),
             WeaponAttack = weaponAttack,
             CloseArrowHitMorePct = projectileAttack && firesArrows
                 && hitInputs is { WieldingBow: true, Secondary: false }
