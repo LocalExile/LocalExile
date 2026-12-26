@@ -237,6 +237,16 @@ public static class MavenWitnessing
         return _arenaIdByKey.GetValueOrDefault(key + "standalone", bossId);
     }
 
+    /// <summary>Estimated (client text <c>ClientStrings</c> 5665: the Maven replicates the witnessed boss encounter in
+    /// her realm): every boss of a map's own fight that has an arena copy. A boss whose map fight ends in another form
+    /// (Shakari, Abberath, Malachai, the Port's shells) has no arena copy and stays out; a map none of whose bosses has
+    /// one brings its last boss.</summary>
+    static IEnumerable<string> MapFightArenaBosses(IReadOnlyList<string> finalBosses)
+    {
+        var copies = finalBosses.Select(ArenaCopyOf).Where((copy, i) => copy != finalBosses[i]).Distinct(StringComparer.Ordinal).ToList();
+        return copies.Count > 0 ? copies : [finalBosses[^1]];
+    }
+
     static string ArenaKey(string varietyId) => varietyId.Replace("_", "", StringComparison.Ordinal).ToLowerInvariant();
 
     public static bool IsVoidWitnessArea(ushort areaHash16) =>
@@ -248,17 +258,10 @@ public static class MavenWitnessing
 
     // ---- Witness persistence -----------------------------------------------------------------------------------------
 
-    public static HashSet<ushort> WitnessedAreas(ISavedData data)
-    {
-        var set = new HashSet<ushort>();
-        string? raw = data.Get(WitnessedDataKey);
-        if (string.IsNullOrWhiteSpace(raw)) return set;
-        foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
-            if (ushort.TryParse(part, System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture, out ushort h) && h != 0)
-                set.Add(h);
-        return set;
-    }
+    public static HashSet<ushort> WitnessedAreas(ISavedData data) => [.. ParseHashes(data.Get(WitnessedDataKey))];
+
+    /// <summary>The witnessed areas in the order the Maven witnessed them.</summary>
+    static List<ushort> WitnessOrder(ISavedData data) => ParseHashes(data.Get(WitnessedDataKey));
 
     public static IReadOnlyList<ushort> WitnessedAreaHashes(ISavedData data) =>
         [.. WitnessedAreas(data).Order()];
@@ -268,9 +271,10 @@ public static class MavenWitnessing
         if (areaHash16 == 0) return false;
         return data.Change(WitnessedDataKey, old =>
         {
-            var set = ParseHashes(old);
-            if (!set.Add(areaHash16)) return null;
-            return FormatHashes(set);
+            var list = ParseHashes(old);
+            if (list.Contains(areaHash16)) return null;
+            list.Add(areaHash16);
+            return FormatHashes(list);
         });
     }
 
@@ -280,29 +284,27 @@ public static class MavenWitnessing
         if (toRemove.Count == 0) return false;
         return data.Change(WitnessedDataKey, old =>
         {
-            var set = ParseHashes(old);
-            int before = set.Count;
-            set.ExceptWith(toRemove);
-            return set.Count == before ? null : FormatHashes(set);
+            var list = ParseHashes(old);
+            return list.RemoveAll(toRemove.Contains) == 0 ? null : FormatHashes(list);
         });
     }
 
     public static bool ClearWitnessedAreas(ISavedData data) =>
         data.Change(WitnessedDataKey, old => string.IsNullOrEmpty(old) ? null : "");
 
-    static HashSet<ushort> ParseHashes(string? raw)
+    static List<ushort> ParseHashes(string? raw)
     {
-        var set = new HashSet<ushort>();
-        if (string.IsNullOrWhiteSpace(raw)) return set;
+        var list = new List<ushort>();
+        if (string.IsNullOrWhiteSpace(raw)) return list;
         foreach (string part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries))
             if (ushort.TryParse(part, System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture, out ushort h) && h != 0)
-                set.Add(h);
-        return set;
+                System.Globalization.CultureInfo.InvariantCulture, out ushort h) && h != 0 && !list.Contains(h))
+                list.Add(h);
+        return list;
     }
 
-    static string FormatHashes(HashSet<ushort> set) =>
-        string.Join(',', set.Order().Select(h => h.ToString("x4", System.Globalization.CultureInfo.InvariantCulture)));
+    static string FormatHashes(List<ushort> list) =>
+        string.Join(',', list.Select(h => h.ToString("x4", System.Globalization.CultureInfo.InvariantCulture)));
 
     // ---- MavenFights progression helpers -----------------------------------------------------------------------------
 
@@ -755,8 +757,11 @@ public static class MavenWitnessing
             if (rolls > 0)
             {
                 var witnessed = WitnessedAreas(data);
+                int minTier = ActiveAtlasFight(peer.Character.LeagueQuestFlags)?.MinMapTier ?? 0;
+                var atlas = global::Game.MapDevices?.Atlas;
                 var candidates = AtlasProgress.Maps
-                    .Where(n => n.IsWitnessable && n.AreaHashes.FirstOrDefault() is ushort ah && ah != 0 && !witnessed.Contains(ah))
+                    .Where(n => n.IsWitnessable && n.AreaHashes.FirstOrDefault() is ushort ah && ah != 0 && !witnessed.Contains(ah)
+                        && (minTier == 0 || atlas?.ByHash16(ah) is { } layout && MapTierGate.TierOf(peer, layout) >= minTier))
                     .ToList();
                 for (int i = 0; i < rolls && candidates.Count > 0; i++)
                 {
@@ -1045,30 +1050,18 @@ public static class MavenWitnessing
             return (bosses, usedHashes);
         }
 
-        foreach (ushort areaHash in witnessed.Order())
+        foreach (ushort areaHash in WitnessOrder(data))
         {
-            if (bosses.Count >= need) break;
+            if (usedHashes.Count >= need) break;
             if (AtlasProgress.FindByAreaHash16(areaHash) is not { IsWitnessable: true }) continue;
-            if (_worldAreasByHash.TryGetValue(areaHash, out var areaInfo) && areaInfo.FinalBosses.Count > 0)
-            {
-                string finalBoss = areaInfo.FinalBosses[^1];
-                if (!bosses.Contains(finalBoss, StringComparer.Ordinal))
-                {
-                    bosses.Add(finalBoss);
-                    usedHashes.Add(areaHash);
-                }
-            }
+            if (!_worldAreasByHash.TryGetValue(areaHash, out var areaInfo) || areaInfo.FinalBosses.Count == 0) continue;
+            usedHashes.Add(areaHash);
+            foreach (string boss in MapFightArenaBosses(areaInfo.FinalBosses))
+                if (!bosses.Contains(boss, StringComparer.Ordinal))
+                    bosses.Add(boss);
         }
-
-        if (bosses.Count < need && fight is not null)
-        {
-            foreach (string fallback in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
-            {
-                if (bosses.Count >= need) break;
-                if (!bosses.Contains(fallback, StringComparer.Ordinal))
-                    bosses.Add(fallback);
-            }
-        }
+        if (usedHashes.Count < need)
+            Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: {usedHashes.Count} witnessed map(s) for {need} needed; the arena holds only those");
         return (bosses, usedHashes);
     }
 
