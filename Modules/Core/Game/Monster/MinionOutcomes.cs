@@ -416,7 +416,7 @@ public static partial class Game
             && PlayerStatValues(player).GetValueOrDefault(Stat.ExplodeEnemiesFor500PctLifeAsFireOnKillPctChance) > 0)
             ProjectilesFor(player).EnqueueLater(async () => await ExplodeOnKill(player, victimId, monster, at, totemOnly: true));
         var packets = new List<(byte[] Packet, string? Log)>();
-        bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
+        bool firstBossKill = AnyFirstKill(player, variety.Id);
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
@@ -428,8 +428,7 @@ public static partial class Game
                 MinionKillAfterwards.GetOrCreateValue(player).Enqueue(async () =>
                 {
                     if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-                    await SyncCampaignTransitionsForFlags(player, effectiveFlags);
-                    await UpdateShownTransitions(player, $"quest flags {string.Join(", ", effectiveFlags)}");
+                    await ApplyEffectiveQuestFlags(player, effectiveFlags);
                 });
             }
         }

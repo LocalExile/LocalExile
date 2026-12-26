@@ -71,11 +71,14 @@ public static partial class Quests
     /// or not.</summary>
     public sealed record NearExitRule(string Area, string To, string[] Flags) : Rule;
     /// <summary>Flags set when the player enters the area. (WorldAreas StartQuestFlags, the Visited- flags, come with the
-    /// World panel's visits already, 16-waypoints.md §4.)</summary>
+    /// World panel's visits already, 16-waypoints.md §4.) With an <see cref="Until"/>, an instance flag is not set on
+    /// entry: it is set only when the character first sets <see cref="Until"/> while in the rule's area, as the mark of
+    /// that instance (MarkedWhenSet).</summary>
     public sealed record EnteredRule(string Area, string[] Flags) : Rule
     {
-        /// <summary>Optional completion flag that retires <see cref="Flags"/> once set (never re-set on re-entry, and
-        /// cleared when <see cref="Until"/> is set).</summary>
+        /// <summary>Optional completion flag. Once the character has it, the character flags of <see cref="Flags"/> are
+        /// no longer set on entry and are cleared when it is first set; the instance flags are set then, if the
+        /// character is in the rule's area, as that instance's mark, and never cleared.</summary>
         public string? Until { get; init; }
     }
     /// <summary>Flags set when the player uses (C→S 0x24) a quest object of this type the engine created, when the
@@ -440,6 +443,7 @@ public static partial class Quests
         readonly IReadOnlyDictionary<Rule, string> sourceOf;
         readonly HashSet<string> sources = new(StringComparer.Ordinal);
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlySet<string>> watched = new(StringComparer.Ordinal);
+        readonly HashSet<string> marks = new(StringComparer.Ordinal);
 
         public RuleSet(IReadOnlyList<Quest> quests, IReadOnlyDictionary<Rule, string> sourceOf)
         {
@@ -451,6 +455,7 @@ public static partial class Quests
             foreach (var g in rules.GroupBy(r => (r.GetType(), AreaOf(r))).Where(g => g.Key.Item2 is not null))
                 byArea[(g.Key.Item1, g.Key.Item2!)] = Typed(g.Key.Item1, [.. g]);
             foreach (var r in rules) if (sourceOf.GetValueOrDefault(r) is { } source) sources.Add(source);
+            foreach (var r in Of<EnteredRule>()) foreach (string f in r.Flags) if (!SetOnEntry(r, f)) marks.Add(f);
         }
 
         static Array Typed(Type type, List<Rule> rules)
@@ -510,15 +515,33 @@ public static partial class Quests
         public IReadOnlyList<NearExitRule> NearExits(string areaId) => In<NearExitRule>(areaId);
 
         public IReadOnlyList<string> OnEntered(string areaId) =>
-            [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags).Distinct()];
+            [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
 
         public IReadOnlyList<string> OnEntered(string areaId, Func<string, bool> has) =>
-            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags).Distinct()];
+            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
+
+        /// <summary>The instance flags of the area's <see cref="EnteredRule"/>s with an <see cref="EnteredRule.Until"/> among
+        /// <paramref name="setFlags"/> (the flags the character has just set for the first time): such a flag is not set on
+        /// entry but marks the instance of the area where the character first set its Until.</summary>
+        public IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags)
+        {
+            var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
+            return [.. In<EnteredRule>(areaId).Where(r => r.Until is { } until && set.Contains(until))
+                .SelectMany(r => r.Flags.Where(f => !SetOnEntry(r, f))).Distinct()];
+        }
+
+        /// <summary>Whether <paramref name="flag"/> is an instance flag some area's rule sets as a character's own mark
+        /// (<see cref="MarkedWhenSet"/>).</summary>
+        public bool IsMark(string flag) => marks.Contains(flag);
+
+        static bool SetOnEntry(EnteredRule rule, string flag) => rule.Until is null || !IsInstanceFlag(flag);
 
         public IReadOnlyList<string> ClearedWhenSet(IEnumerable<string> setFlags)
         {
             var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
-            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until)).SelectMany(r => r.Flags).Distinct()];
+            // Only character flags: an instance flag of such a rule is a mark, never cleared (MarkedWhenSet).
+            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until))
+                .SelectMany(r => r.Flags.Where(f => !IsInstanceFlag(f))).Distinct()];
         }
 
         /// <summary>The flags using the object sets: its rules without needs, and those whose needs the character has
@@ -712,6 +735,8 @@ public static partial class Quests
     public static IReadOnlyList<NearRule> NearObjects(string areaId) => Everything.NearObjects(areaId);
     public static IReadOnlyList<NearExitRule> NearExits(string areaId) => Everything.NearExits(areaId);
     public static IReadOnlyList<string> OnEntered(string areaId) => Everything.OnEntered(areaId);
+    public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) => Everything.MarkedWhenSet(areaId, setFlags);
+    public static bool IsMark(string flag) => Everything.IsMark(flag);
     public static IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) => Everything.OnUsed(areaId, objectType, has);
     public static IReadOnlyList<string> UseMissing(string areaId, string objectType, Func<string, bool> has) => Everything.UseMissing(areaId, objectType, has);
     public static IReadOnlyList<NearSpawnRule> NearSpawns(string areaId) => Everything.NearSpawns(areaId);

@@ -356,6 +356,11 @@ public static class InstanceEntities
     public static byte[] HideMinimapIcon(uint entityId, byte componentIndex) =>
         ComponentUpdate(entityId, componentIndex, [0x06]);
 
+    /// <summary>S→C 0x02bc AreaTransition update (slot 20 0x141e60010): flags bit 0 + u8 disabled, applied by the
+    /// component's SetEnabled (0x141e60280) as the create's flags bit 4 (+0xb5) is; see <see cref="AreaTransitionObject.Blob(ReadOnlySpan{byte}, bool, bool)"/>.</summary>
+    public static byte[] AreaTransitionDisabled(uint entityId, byte componentIndex, bool disabled) =>
+        ComponentUpdate(entityId, componentIndex, [0x01, disabled ? (byte)1 : (byte)0]);
+
     /// <summary>
     /// S→C 0x2c1 (world group, factory 0x1421cda1c, class 0x1435e81c8, read 0x141fe6dd0; world handler
     /// 0x14218f011 → 0x141dedf80): live base-data KV update. 10-byte object header (u32 entity id, u32 order key,
@@ -1226,7 +1231,12 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     public byte[] Blob() => Blob(default);
 
     /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
-    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false)
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false) => Blob(magicProperties, allowCurrency, false);
+
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present. <paramref name="disabled"/>
+    /// sets the AreaTransition flags' bit 4 (+0xb5): the client keeps the model but drops the label and the click
+    /// (0x14166eaa0 turns the Targetable component off) and draws no map icon for it (0x142191200).</summary>
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency, bool disabled)
     {
         var w = new BlobWriter();
         w.U8(Wake ? (byte)0x02 : (byte)0); // object flags (0x02 wakes on create)
@@ -1260,7 +1270,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // component's debug dump reads (Agents/docs/protocol/08-area-transitions.md §2, §8).
                 case "AreaTransition":
                     // 3.29.3d: bit 5 becomes +0xb6 (0x141e5fe23). The 0x74/0x79 cursor checks it at 0x14011c5a6.
-                    w.U8((byte)((Kind & 0xf) | (allowCurrency ? 0x20 : 0)));
+                    w.U8((byte)((Kind & 0xf) | (disabled ? 0x10 : 0) | (allowCurrency ? 0x20 : 0)));
                     if (Label is uint label) w.U8(1).U32(label); else w.U8(2).U16(DestinationHash16);
                     if (InTown && Kind == 0) w.CompactI(Index);
                     break;

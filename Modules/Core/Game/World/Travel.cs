@@ -204,12 +204,14 @@ public static partial class Game
         transition = KitavaActTen.PortalFor(player, transition);
         ushort dest = transition.DestinationHash16;
         // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
+        bool arenaLocked = BrineKing.ArenaGateLocked(player, transition);
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
-            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition)
+            || arenaLocked)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0024 area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)}: closed " +
-                $"(quest flag {TransitionFlag(player, transition)})");
+                (arenaLocked ? "(the Brine King's arena is locked until he dies)" : $"(quest flag {TransitionFlag(player, transition)})"));
             return;
         }
         // The client walks to the area transition first; follow it and act once the player is there (a move meanwhile cancels).
@@ -229,11 +231,14 @@ public static partial class Game
         }
         transition = KitavaActTen.PortalFor(player, currentTransition.Transition);
         dest = transition.DestinationHash16;
+        arenaLocked = BrineKing.ArenaGateLocked(player, transition);
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
-            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition))
+            || MalachaiEncounter.IsGateLocked(player, transition) || DaressoKaomEncounters.PitGateLocked(player, transition)
+            || arenaLocked)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)} closed while walking");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} area transition 0x{use.TargetId:x} to {AreaTransitionCatalog.IdOf(dest)} closed while walking" +
+                (arenaLocked ? " (the Brine King's arena is locked until he dies)" : ""));
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
                 still: () => PlayerActionCurrent(player, action));
             return;

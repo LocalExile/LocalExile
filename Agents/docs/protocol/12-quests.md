@@ -140,7 +140,7 @@ porting checklist: [campaign quests](../game/campaign-quests.md).
 | `On.Seen(area, variety, flags…)` | the player within 60 cells (`SightRange`) of a living one | Merveil → `a1q3-SeenMerveil` |
 | `On.Near(area, objectType, flags…)` | the player within 60 cells of a room object (from its room, below) | `PietyBlockage` → `a1q9-SeenBlockage`, `RoadBlocked` |
 | `On.NearExit(area, to, flags…)` | the player within 60 cells of an exit, shown or not | (none in Act 1) |
-| `On.Entered(area, flags…)` | entering the area | (Act 1's are the `Visited-` flags) |
+| `On.Entered(area, flags…)` | entering the area; as `new EnteredRule(area, flags) { Until = … }`, an instance flag is not set on entry but only when the character first sets `Until` while in the rule's area, in that instance | (Act 1's are the `Visited-` flags; Act 6's `BrineKingFirstKill`) |
 | `On.Used(area, objectType, flags…)` | a click (0x24) on a quest object the engine created | the Ancient Seal → `a2q8-UnleashedDarkness` |
 | `On.UsedWith(area, objectType, [needs], flags…)` | the same, only with the needs; the carried quest items whose remove_flag is among the flags are taken in the same save (`QuestItems.Consume`) | the tree with the spike and the gem → `a2q9-PoisonedTree` |
 | `On.Cleared(area, after, flags…)` | the instance's last hostile monster dying, once `after` is set | The Fetid Pool → `a1q8-Cleared` |
@@ -617,8 +617,11 @@ Details in [act 6](../game/campaign/act6.md):
 - **a6q1**: Nessa is seen three times (coming near sets `a6q1-SeenNessa1`–`3` and she transitions away); the Black
   Flag chest is a point line of her room in Merveil's cavern; at the Beacon the ignition lever → `a6q1-RefueledBeacon`
   (the fuel carts, a Movement object, are left out) and the statue takes the flag → `a6q1-DeliveredFlag`, which shows
-  WeylamBeacon; his 1006 sails to the Reef. The Brine King's death sets `a6q1-KilledBoss`, WeylamReef2 takes his throne
-  (`transitionedBy`) and SinBrineKing appears; WeylamReef2's 1010 sails to The Bridge Encampment.
+  WeylamBeacon; his 1006 sails to the Reef. The Brine King's death sets `a6q1-KilledBoss` and the instance flag
+  `BrineKingSlain`: WeylamReef2 takes his throne (`transitionedBy`) and BlackCrest_Reef transitions, on every kill.
+  SinBrineKing appears only for a first killer (`BrineKingFirstKill`, set where `a6q1-KilledBoss` is first set).
+  WeylamReef2's 1010 sails to The Bridge Encampment; the Reef's own exit there never stands. NessaBrineKing's marker
+  stands at `mapboss` from the start.
 - **a6q2**: Shavronne's death sets `a6q2-KilledBoss` (the data does not say whose). **a6q3**: the Dishonoured Queen
   drops the Eye of Conquest for the Mud Flats' totem door; Tukohama's death opens The Ridge and Lilly's ship leaves
   town (`serialisation_stop_flag`). **a6q4**: The Twilight Strand cleared after Lilly's task (`On.Cleared`). **a6q5**:

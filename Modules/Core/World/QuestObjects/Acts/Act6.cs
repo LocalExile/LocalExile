@@ -45,6 +45,15 @@ static class Act6Objects
     public const string BeaconPayload = "Metadata/QuestObjects/Act6/BeaconPayload",
         BeaconShip = "Metadata/QuestObjects/Act6/BlackCrest_Beacon";
     public static readonly string BeaconIgnited = Quests.InstanceFlag("BeaconIgnited");
+    // The Reef's fight replays on every entry: Weylam's throne and the Black Crest wait for the king's death in this
+    // instance, whatever the character's flags.
+    public static readonly string BrineKingSlain = Quests.InstanceFlag("BrineKingSlain");
+    // The character's own mark of the Reef instance where they first killed the king: Sin comes only to that first kill
+    // (the Pantheon power is granted once; a later kill in a new instance has no Sin, as in the real game).
+    public static readonly string BrineKingFirstKill = Quests.InstanceFlag("BrineKingFirstKill");
+    // Nothing sets it: the arena's layout exit to the Bridge Encampment (entrance 2) never stands, as in the real game,
+    // where only Weylam's 1010 sails there. An exit with no rule would stand from the start.
+    public static readonly string ReefExitNeverOpens = Quests.InstanceFlag("ReefExitNeverOpens");
     public const string LillyShip = "Metadata/QuestObjects/Act6/LillyShip";
 }
 
@@ -83,8 +92,9 @@ sealed class Act6 : Act
             // player escorts both fuel carts (Rules.Beacon), pulls the ignition lever, then burns the flag. That
             // brings Weylam ashore (WeylamBeacon is hidden until a6q1-DeliveredFlag) and his 1006 sails to the Reef (its
             // EndQuestFlags a6q1-DeliveredFlag). Tsoagoth's death sets KilledBoss (the Brine King's Pantheon unlock); Weylam
-            // takes his throne (WeylamReef2 state 2) and Sin appears where the king fell (1003: the Pantheon). WeylamReef2's
-            // 1010 sails to the Bridge Encampment (EndQuestFlags a6q1-KilledBoss).
+            // takes his throne (WeylamReef2 state 2) and, on the character's first kill only (BrineKingFirstKill), Sin
+            // appears where the king fell (1003: the Pantheon). WeylamReef2's 1010 sails to the Bridge Encampment
+            // (EndQuestFlags a6q1-KilledBoss), the only way there: the arena's layout exit (entrance 2) stays hidden.
             new Quest("a6q1")
             {
                 On.Npc(MudFlatsAct6, Act6Npcs.NessaMudFlats, null, transitionedBy: "a6q1-SeenNessa1"),
@@ -104,12 +114,23 @@ sealed class Act6 : Act
                 On.Object(Beacon, Act6Objects.BeaconShip, "a6q1-DeliveredFlag"),
                 On.Npc(Beacon, Act6Npcs.WeylamBeacon, null, transitionedBy: "a6q1-DeliveredFlag"),
                 On.Npc(BrineKingsReef, Act6Npcs.WeylamReef1, null),
-                On.Npc(BrineKingsReef, Act6Npcs.WeylamReef2, null, transitionedBy: "a6q1-KilledBoss"),
-                On.Object(BrineKingsReef, Act6Objects.ReefCrest, "a6q1-KilledBoss"),
+                On.Npc(BrineKingsReef, Act6Npcs.WeylamReef2, null, transitionedBy: Act6Objects.BrineKingSlain),
+                On.Object(BrineKingsReef, Act6Objects.ReefCrest, Act6Objects.BrineKingSlain),
                 On.Seen(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-SeenBoss"),
-                On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss"),
+                On.Killed(BrineKingsReef, Act6Monsters.BrineKing, "a6q1-KilledBoss", Act6Objects.BrineKingSlain),
+                On.Exit(BrineKingsReef, BridgeEncampment, Act6Objects.ReefExitNeverOpens, entrance: 2),
+                // Sin stands for whoever made their first kill in this instance (the mark is set with a6q1-KilledBoss, in
+                // the instance where it is first set, OwnInstanceFlag): not a repeat killer, nor someone joining after the
+                // king fell, nor a first kill made in another instance. The first killer still finds Sin on re-entry.
+                new EnteredRule(BrineKingsReef, [Act6Objects.BrineKingFirstKill]) { Until = "a6q1-KilledBoss" },
+                On.Exists(Act6Npcs.SinBrineKing, from: Act6Objects.BrineKingFirstKill, until: null, to: null, area: BrineKingsReef),
+                // The mark is only set with a6q1-KilledBoss, but an instance never clears it: this rule hides Sin again if
+                // the character's flag is taken back (a ClearQuestFlag row or a quest reset) while the instance lives.
+                On.Exists(Act6Npcs.SinBrineKing, from: "a6q1-KilledBoss", until: null, to: null, area: BrineKingsReef),
                 On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.SinBrineKing, "SinBrineKingReward", stayAfterReward: true),
-                On.Appears(BrineKingsReef, Act6Monsters.BrineKing, Act6Npcs.NessaBrineKing, "a6q1-Congratulated", stayAfterReward: true),
+                // Nessa's marker (no model, no dialogue: the mermaid is drawn on the king's own model) stands at the king's
+                // room point from the start and stays there after the kill.
+                On.Npc(BrineKingsReef, Act6Npcs.NessaBrineKing, goneWith: null, atObject: "mapboss"),
             },
             // a6q2 "Essence of Umbra": Shavronne the Returned and Reassembled Brutus in her tower (boss1.arm
             // mapboss1/mapboss2); both must fall for KilledBoss (the gate of Prisoner's Gate and the forests). Sin harvests

@@ -453,26 +453,16 @@ public static partial class Game
                 }
             }
         }
-        // A room NPC this death frees (Quests.NpcRule.FreedBy) or transitions via committed kill flags (minion/merc
-        // kills commit quest flags directly via CommitQuestFlags without going through SetQuestFlags): update both
-        // quest objects/chests and quest NPCs so TransitionedBy NPCs (e.g. Helena climbing out of the vines) and
-        // OpensWith chests update immediately.
+        // A room NPC this death frees (Quests.NpcRule.FreedBy). What the kill's quest flags change (TransitionedBy NPCs,
+        // OpensWith chests, transitions) follows from ApplyEffectiveQuestFlags on every kill path, not from here.
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
         if (frees)
         {
             // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
             CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
-        }
-        IReadOnlyList<string> committedKillFlags = dropsCommitted ? QuestsOf(player).OnMonsterKilled(area, variety.Id) : [];
-        if (committedKillFlags.Count > 0)
-        {
-            await UpdateShownTransitions(player, $"quest flags {string.Join(", ", committedKillFlags)}");
-            await SyncCampaignTransitionsForFlags(player, committedKillFlags);
-            await UpdateQuestObjectStates(player, committedKillFlags);
-        }
-        if (frees || committedKillFlags.Count > 0)
             await UpdateQuestNpcs(player, $"{m.Label} died");
+        }
         if (QuestsOf(player).WatchesClear(area))
         {
             bool alive;
@@ -630,6 +620,9 @@ public static partial class Game
             UpdateQuestBlockers(player);
             await UpdateQuestObjectStates(player, flags);
             await UpdateShownTransitions(player, "instance door opened");
+            // A peer's own commit of the same instance flag changes nothing (InstanceState.SetState is already true), so
+            // an NPC the flag shows or transitions (WeylamReef2 on BrineKingSlain) follows it here.
+            await UpdateQuestNpcs(player, $"instance flags {string.Join(", ", flags)}");
         });
     }
 

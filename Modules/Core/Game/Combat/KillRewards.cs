@@ -176,22 +176,40 @@ public static partial class Game
             ? (0u, experience.Gems) : experience;
     }
 
+    /// <summary>Call BEFORE committing kill quest flags: whether this kill is a first-time campaign kill for the killer
+    /// or for a peer in the instance who takes its quest credit (SharedKills), so its first-kill loot rolls once.
+    /// Every kill path (direct hit, minion, projectile) asks this.</summary>
+    public static bool AnyFirstKill(Player killer, string varietyId)
+    {
+        if (HasUnsetKillQuestFlag(killer, varietyId)) return true;
+        if (killer.Instance is not { } instance) return false;
+        foreach (var peer in instance.Presence.PlayersExcept(killer.Id))
+        {
+            if (peer is not { Closed: false, LeavingArea: false } other || !other.Connection.PlayerSent
+                || HardcoreProgressBlocked(other)) continue;
+            if (HasUnsetKillQuestFlag(other, varietyId)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Call BEFORE committing kill quest flags or quest item drops: returns true if this kill advances a
     /// first-time campaign kill objective for <paramref name="player"/> (<c>On.Killed</c>, <c>On.KilledAll</c> when
     /// the last boss in the group falls, Act 10 Kitava's Heart before <see cref="Quests.EndGameAvailable"/> is earned,
     /// or <c>On.Drops</c> for a needed quest item like Hailrake's Medicine Chest / Weaver's Maligaro's Spike).</summary>
     public static bool HasUnsetKillQuestFlag(Player player, string varietyId)
     {
+        // An instance flag (Quests.InstanceFlag: the Brine King's per-instance ending, Avarius's shortcut) is never saved on the
+        // character, so it says nothing about a first kill.
         var flags = QuestFlagsOnKill(player, varietyId);
         for (int i = 0; i < flags.Count; i++)
-            if (!player.Character.HasQuestFlag(flags[i])) return true;
+            if (!Quests.IsInstanceFlag(flags[i]) && !player.Character.HasQuestFlag(flags[i])) return true;
 
         // Multi-boss fights (Solaris & Lunaris, Gemling Legion, Vastiri Desert, etc.): grant on the final boss kill.
         foreach (var rule in QuestsOf(player).KilledAllOf(player.Layout.Id, varietyId))
         {
             bool anyUnset = false;
             foreach (string flag in rule.Flags)
-                if (!player.Character.HasQuestFlag(flag)) { anyUnset = true; break; }
+                if (!Quests.IsInstanceFlag(flag) && !player.Character.HasQuestFlag(flag)) { anyUnset = true; break; }
             if (!anyUnset) continue;
             bool anyOtherAlive = false;
             foreach (var other in player.Area.Monsters.Values)
