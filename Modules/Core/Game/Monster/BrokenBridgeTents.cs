@@ -15,15 +15,17 @@ internal sealed class BrokenBridgeTents
     const string Archer = "Metadata/Monsters/Bandits/BanditGuardBowBurningArrowSpawner";
 
     const double ExitPause = 1.5;
-    const double RetryDelay = .5;
+    const double FirstRetry = .5;
+    const double MaxRetry = 8;
 
-    sealed record SavedAmbush(string TentKey, int Remaining, double NextExit);
+    sealed record SavedAmbush(string TentKey, int Remaining, double NextExit, double RetryDelay = 0);
 
     sealed record Ambush((int X, int Y) At, int Range, string Key, List<ArenaMarker> Tents)
     {
         public ArenaMarker? Tent;
         public int Remaining;
         public double NextExit;
+        public double RetryDelay;
 
         // The trigger stays consumed. Only unfinished rolls survive a Game module reload.
         public bool Restore(InstanceState instance)
@@ -37,6 +39,7 @@ internal sealed class BrokenBridgeTents
                 Tent = Tents.Find(t => t.Key == saved.TentKey);
                 Remaining = saved.Remaining;
                 NextExit = saved.NextExit;
+                RetryDelay = saved.RetryDelay;
                 return Tent is not null;
             }
             catch (JsonException) { return false; }
@@ -45,7 +48,8 @@ internal sealed class BrokenBridgeTents
         public void Save(InstanceState instance)
         {
             if (Remaining == 0) instance.ContentState.TryRemove(Key, out _);
-            else instance.ContentState[Key] = JsonSerializer.Serialize(new SavedAmbush(Tent!.Key, Remaining, NextExit));
+            else instance.ContentState[Key] = JsonSerializer.Serialize(
+                new SavedAmbush(Tent!.Key, Remaining, NextExit, RetryDelay));
         }
     }
 
@@ -138,11 +142,14 @@ internal sealed class BrokenBridgeTents
         byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(runner.Layout.Id), 1, 100);
         // Keep the roll on rejected admission. Advance it with the actual spawn, before any
         // presentation awaits, even if the actor dies or the runner leaves immediately afterwards.
-        ambush.NextExit = now + RetryDelay;
+        // Back off repeated placement searches while the entrance is blocked, without losing the ambush.
+        ambush.RetryDelay = Math.Clamp(ambush.RetryDelay * 2, FirstRetry, MaxRetry);
+        ambush.NextExit = now + ambush.RetryDelay;
         ambush.Save(instance);
         void Admitted(double flapEnd)
         {
             --ambush.Remaining;
+            ambush.RetryDelay = 0;
             ambush.NextExit = flapEnd + ExitPause;
             ambush.Save(instance);
         }
