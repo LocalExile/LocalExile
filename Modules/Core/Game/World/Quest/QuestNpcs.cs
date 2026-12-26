@@ -79,13 +79,6 @@ public static partial class Game
     public static QuestNpc AppearingNpc(string area, Quests.AppearsRule rule, NpcCatalog.Npc npc, int x, int y) =>
         new(npc, x, y, 0, area, rule.NpcType, rule, roomState: false);
 
-    // The candidates being created right now. Several runs of UpdateQuestNpcs can be under way at once (a kill's own
-    // publish, a peer's kill share, a minion kill), with no lock held across their awaits, so two may both see a
-    // candidate missing: the first claims it, the second skips it instead of creating it twice. A run that finds it no
-    // longer wanted while it is created leaves it: the claiming run looks again once its id is set (both under the
-    // QuestNpcs lock).
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<QuestNpc, object> SpawningNpcs = new();
-
     // The quest NPCs as the flags have them: created when they stand there now, removed when they no longer do, moved to
     // their configured Transitionable state (the last state by default) when a flag transitions them.
     public static async Task UpdateQuestNpcs(Player player, string why)
@@ -114,8 +107,6 @@ public static partial class Game
             bool transitionable = c.Npc.Components?.Contains("Transitionable") == true;
             if (want && c.Id == 0)
             {
-                if (!SpawningNpcs.TryAdd(c, c)) continue;
-                if (c.Id != 0) { SpawningNpcs.Remove(c); continue; }
                 bool replayEntrance = transitioned && why != "entering the area"
                     && quests.Npcs(area).Any(r => r.NpcType == c.Npc.Id
                         && r.ShownBy is not null && r.ShownBy == r.TransitionedBy);
@@ -123,13 +114,23 @@ public static partial class Game
                     : replayEntrance ? c.Npc with { TransitionState = 1 }
                     : transitioned ? c.Npc with { TransitionState = transitionState }
                     : c.RoomState ? c.Npc with { TransitionState = 1 } : c.Npc;
+                // Several runs of UpdateQuestNpcs can be under way at once (a kill's own publish, a peer's kill share,
+                // a minion kill), with no lock held across their awaits, so two may both see a candidate missing: the
+                // first claims it and the second skips it instead of creating it twice. The claim is on the candidate,
+                // which a module reload keeps, and is taken in one step with the id check. A run that finds it no
+                // longer wanted while it is created leaves it: the claiming run looks again once its id is set.
+                lock (player.QuestNpcs)
+                {
+                    if (c.Id != 0 || c.Creating) continue;
+                    c.Creating = true;
+                }
                 uint id;
                 try
                 {
                     id = await SpawnNpc(player, npc, c.X, c.Y, c.Angle);
                     lock (player.QuestNpcs) c.Id = id;
                 }
-                finally { SpawningNpcs.Remove(c); }
+                finally { lock (player.QuestNpcs) c.Creating = false; }
                 if (player.Closed || player.LeavingArea) return;
                 // Flags that took it away while it was created: their own refresh saw no id yet, or it removed it
                 // already.
