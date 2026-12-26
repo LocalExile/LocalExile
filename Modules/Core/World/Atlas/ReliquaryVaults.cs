@@ -37,13 +37,15 @@ public static class ReliquaryVaults
         ["UberVenariusVault"] = new("Venarius", "Forgotten Guilt", Venarius, Venarius + "Standalone"),
         ["UberEaterOfWorldsVault"] = new("EaterOfWorlds", "Visceral Remnant", Invaders + "ConsumeMonsters/ConsumeBoss"),
         ["UberMavenVault"] = new("Maven", "Shiny Toy Box", Monsters + "MavenBoss/MavenBrainBoss"),
-        ["UberSearingExarchVault"] = new("SearingExarch", "Archive Cache", Invaders + "CleansingMonsters/CleansingBoss"),
+        ["UberSearingExarchVault"] = new("SearingExarch", "Archive Cache",
+            Invaders + "CleansingMonsters/CleansingBoss"),
         ["UberSirusVault"] = new("Sirus", "What Little Remains", Monsters + "AtlasExiles/AtlasExile5"),
         ["UberShaperVault"] = new("Shaper", "A Father's Love", Monsters + "AtlasBosses/TheShaperBoss"),
         ["UberUberElderVault"] = new("UberElder", "Silent Legacy", Monsters + "AtlasBosses/TheElder/TheElderUber"),
         ["UberNeglectVault"] = new("Neglect", "Moment of Peace",
             Memory + "IgnoranceBoss/IgnoranceBoss", Memory + "IgnoranceBoss/IgnoranceBossUBER"),
-        ["UberIgnoranceVault"] = new("Ignorance", "Moment of Forgiveness", Memory + "AngerBoss", Memory + "AngerBossUBER"),
+        ["UberIgnoranceVault"] = new("Ignorance", "Moment of Forgiveness",
+            Memory + "AngerBoss", Memory + "AngerBossUBER"),
         ["UberBenevolenceVault_"] = new("Benevolence", "Moment of Truth",
             Memory + "BenevolenceBoss", Memory + "BenevolenceBossUBER"),
     };
@@ -96,7 +98,8 @@ public static class ReliquaryVaults
         string chestPath = vault.ChestPath;
         if (QuestObjectTypes.Find(chestPath) is not { } info || !QuestObject.CanSerialize(info.Components))
         {
-            Console.WriteLine($"[reliquary] {player.Connection.Remote} no {chestPath} object type: the reliquary stays empty");
+            Console.WriteLine($"[reliquary] {player.Connection.Remote} no {chestPath} object type: "
+                + "the reliquary stays empty");
             return;
         }
         if (ChestOf(instance) is not { } chest)
@@ -106,16 +109,18 @@ public static class ReliquaryVaults
             var placed = ServerLevels.For(player.Layout.Id, player.Seed)?.RoomObjects
                 .FirstOrDefault(o => o.Type.StartsWith(ChestFolder, StringComparison.Ordinal));
             var (x, y) = placed is { } o ? player.Layout.Near((o.X, o.Y))
-                : FarthestOpenCell(player.Layout) ?? player.Layout.Near((player.Layout.SpawnX + 20, player.Layout.SpawnY));
+                : FarthestOpenCell(player.Layout) ?? player.Layout.Near(
+                    (player.Layout.SpawnX + 20, player.Layout.SpawnY));
             chest = new(player.TakeObjectId(), x, y, false);
             if (!instance.ContentState.TryAdd(SavedKey, chest.Saved)) return;
-            Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault 0x{chest.Id:x} at ({x}, {y})"
+            Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: "
+                + $"Relic Vault 0x{chest.Id:x} at ({x}, {y})"
                 + (placed is null ? " (the far end from the arrival)" : " (room placement)"));
         }
         else return;
         var create = ChestCreate(vault, info, chest);
         string log = $"0x02bb Relic Vault 0x{chest.Id:x} placed at ({chest.X}, {chest.Y})";
-        try { await SendWorldCreate(player, chest.Id, () => create, log, wake: true); }
+        try { await SendWorldCreate(player, chest.Id, () => create, log); }
         finally
         {
             // The generating player can leave during the load, and the send then reaches no one: a vault not on the
@@ -128,8 +133,8 @@ public static class ReliquaryVaults
         }
     }
 
-    /// <summary>The walkable cell with room around it (clearance 3) the longest walk from the arrival: a flood fill over
-    /// the area's walkable cells. Null when the layout has no walk data.</summary>
+    /// <summary>The walkable cell with room around it (clearance 3) the longest walk from the arrival:
+    /// a flood fill over the area's walkable cells. Null when the layout has no walk data.</summary>
     static (int X, int Y)? FarthestOpenCell(AreaLayout layout)
     {
         int w = layout.GridW, h = layout.GridH;
@@ -147,7 +152,8 @@ public static class ReliquaryVaults
             int d = distance[cy * w + cx];
             if (d > bestDistance && layout.WalkableFor(cx, cy, 3)) (best, bestDistance) = ((cx, cy), d);
             foreach (var (nx, ny) in new[] { (cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1) })
-                if (nx >= 0 && ny >= 0 && nx < w && ny < h && distance[ny * w + nx] < 0 && layout.WalkableFor(nx, ny, 0))
+                if (nx >= 0 && ny >= 0 && nx < w && ny < h && distance[ny * w + nx] < 0
+                    && layout.WalkableFor(nx, ny, 0))
                 {
                     distance[ny * w + nx] = d + 1;
                     queue.Enqueue((nx, ny));
@@ -165,7 +171,8 @@ public static class ReliquaryVaults
             Rarity = (byte)ItemRarity.Unique,
             NameWords = _nameWords.TryGetValue(vault.Name, out uint word) ? [word] : [],
         };
-        var create = InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(vault.ChestPath), obj.Blob());
+        var create = InstanceEntities.CreateObject(chest.Id, InstanceEntities.ObjectTypeHash(vault.ChestPath),
+            obj.Blob());
         create[18] |= 0x02; // awake
         return create;
     }
@@ -181,7 +188,8 @@ public static class ReliquaryVaults
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await AreaDelay(player, arrive - now);
         if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
-            || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (chest.X, chest.Y), ChestReach))
+            || !GameServer.Core.World.PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)),
+                (chest.X, chest.Y), ChestReach))
             return true;
         // The opened chest goes out as a new object: the old id is removed and a fresh one created. Only the click that
         // swaps the saved state goes on.
@@ -213,17 +221,20 @@ public static class ReliquaryVaults
             var outcomes = voidborn ? _voidborn : BossOutcomes(player, vault);
             byte level = voidborn ? VoidbornItemLevel : PinnacleItemLevel;
             outcome = Roll(outcomes, random);
-            if (outcome is not null && Create(player, outcome, level, naturalDropSockets: !voidborn, random) is { } item)
+            if (outcome is not null && Create(player, outcome, level, naturalDropSockets: !voidborn, random)
+                is { } item)
             {
                 var at = player.Layout.Near((chest.X + 1, chest.Y + 1));
                 var ground = new WorldItemObject(at.X, at.Y, item);
                 drops.Add((targetInstance.Ground.Add(ground, player), ground,
                     $"Reliquary reward {outcome.Reward} (foil {outcome.Foil})"));
-                Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: {outcome.Reward} (foil {outcome.Foil}) at ({at.X}, {at.Y})");
+                Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: "
+                    + $"{outcome.Reward} (foil {outcome.Foil}) at ({at.X}, {at.Y})");
             }
             else
                 Console.WriteLine($"[reliquary] {player.Connection.Remote} {player.Layout.Id}: Relic Vault opened: "
-                    + (outcome is null ? $"no reward ({outcomes.Count} outcomes)" : $"{outcome.Reward} could not be created"));
+                    + (outcome is null ? $"no reward ({outcomes.Count} outcomes)"
+                        : $"{outcome.Reward} could not be created"));
         }
         // The opening is PresentDrops' send, as for other chests: the reward is published even when it fails.
         var presented = PresentDrops(player, drops, ChestAnimations.ChestDropDelaySeconds,
@@ -231,7 +242,8 @@ public static class ReliquaryVaults
                 $"0x02bc Relic Vault 0x{oldId:x} opens"));
         bool stillHere = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, targetInstance);
         if (loot && stillHere && drops.Count == 0)
-            await PlayerOf(player).Tell(outcome is null ? "The Relic Vault is empty: world.db has no enabled outcome for it."
+            await PlayerOf(player).Tell(outcome is null
+                ? "The Relic Vault is empty: world.db has no enabled outcome for it."
                 : $"The Relic Vault is empty: its reward ({outcome.Reward}) is not available.");
         await presented;
         return true;
@@ -249,7 +261,8 @@ public static class ReliquaryVaults
             .Where(r => r.Enabled && r.WeightOrChance > 0).ToArray();
         // A boss with a unique pool drops its plain drop_boss_items uniques only through that pool; a row with its own
         // chance drops by itself, and chance 0 switches it off.
-        var pooled = pools.Where(r => r.PoolGroup is "guaranteed_unique" or "uber_unique").Select(r => r.BossId).ToHashSet();
+        var pooled = pools.Where(r => r.PoolGroup is "guaranteed_unique" or "uber_unique")
+            .Select(r => r.BossId).ToHashSet();
         // As there, an enabled pool row owns its item whatever its weight: at weight 0 the boss drops it from neither.
         bool Listed(string boss, string item) => data.BossPoolsOrEmpty.TryGetValue(boss, out var rows)
             && rows.Any(r => r.Enabled && r.ItemId.Equals(item, StringComparison.OrdinalIgnoreCase));
@@ -265,7 +278,8 @@ public static class ReliquaryVaults
             .Where(name => !name.StartsWith("Curio of ", StringComparison.Ordinal))
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal);
         var drops = DropsFor(player);
-        var enabled = UniquesFor(player).All.Select(d => UniqueCatalog.NameKey(d.Name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var enabled = UniquesFor(player).All.Select(d => UniqueCatalog.NameKey(d.Name))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         List<Outcome> outcomes = [];
         foreach (var unique in names.GroupBy(name => name.Split(" (")[0], StringComparer.OrdinalIgnoreCase))
         {

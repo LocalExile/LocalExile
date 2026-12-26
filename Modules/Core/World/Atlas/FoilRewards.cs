@@ -9,10 +9,11 @@ namespace GameServer.Modules.Atlas;
 /// </summary>
 internal static class FoilRewards
 {
-    public static Item? Create(Player player, string name, Random random) => Create(player, name, random, itemLevel: null);
+    public static Item? Create(Player player, string name, Random random) =>
+        Create(player, name, random, itemLevel: null);
 
-    /// <summary>With <paramref name="itemLevel"/> the unique is rolled at that level (its level-dependent mods, implicits
-    /// and counts) instead of its definition's. A map from the named-map catalogue keeps its own.</summary>
+    /// <summary>With <paramref name="itemLevel"/> the unique is rolled at that level (its level-dependent mods,
+    /// implicits and counts) instead of its definition's. A map from the named-map catalogue keeps its own.</summary>
     public static Item? Create(Player player, string name, Random random, byte? itemLevel)
     {
         var uniques = UniquesFor(player);

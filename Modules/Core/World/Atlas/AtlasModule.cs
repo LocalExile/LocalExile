@@ -188,8 +188,8 @@ public sealed class AtlasModule : IModule
         ReliquaryVaults.LoadData();
     }
 
-    /// <summary>Empties the per-instance tables of the Valdo Maps when this module unloads, so a hot reload of the Atlas
-    /// module does not keep the old load's state (and assembly) alive.</summary>
+    /// <summary>Empties the per-instance tables of the Valdo Maps when this module unloads, so a hot reload of
+    /// the Atlas module does not keep the old load's state (and assembly) alive.</summary>
     sealed class FoilRewardTables : IDisposable
     {
         public void Dispose()
