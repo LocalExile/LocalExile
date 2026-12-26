@@ -154,6 +154,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Breaches
 
+- Verify retail Flesh of Xesht mutation counts when the alternate form has fewer Foulborn slots; these are refused.
 - Verify the full ground Hive defence and payout on Summit and Forbidden Woods after the stabiliser appears.
 - Compare the Unstable Breach ring speed, enraged duration and loot spacing against 3.29 captures. The available 3.30
   captures cover payouts of 42–133 items, leaving smaller drops unverified.

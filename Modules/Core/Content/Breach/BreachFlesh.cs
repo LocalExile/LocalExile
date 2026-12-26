@@ -108,6 +108,25 @@ public static class BreachFlesh
             context.Refusal = $"{other} cannot take this item's size or sockets";
             return Task.CompletedTask;
         }
+        if (target.Foulborn)
+        {
+            var mods = items.Mods;
+            var sourceMods = MutatedUniqueCatalog.MutatedModsFor(definition.Name, mods).Select(m => m.Hash).ToHashSet();
+            int mutations = target.Mods.Count(m => m.Section == ModSection.Explicit && sourceMods.Contains(m.Hash));
+            // A new form rolls its own replacements, not the old form's modifier IDs. Refuse an unsupported
+            // mapping rather than consuming the currency and silently losing a mutation.
+            if (mutations == 0 || MutatedUniqueCatalog.FoulbornSlots(created, other, mods).Count < mutations)
+            {
+                context.Refusal = $"{other} cannot preserve this item's Foulborn mutations";
+                return Task.CompletedTask;
+            }
+            if (MutatedUniqueCatalog.Mutate(created, other, mutations, mods, context.Random) is not { } mutated)
+            {
+                context.Refusal = $"{other} has no available Foulborn mutation";
+                return Task.CompletedTask;
+            }
+            created = mutated;
+        }
         context.Result = created with
         {
             ItemLevel = target.ItemLevel, Quality = target.Quality, AlternateQualityType = target.AlternateQualityType,

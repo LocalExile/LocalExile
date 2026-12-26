@@ -503,7 +503,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
-  Flesh of Xesht makes a Breach unique its alternate form, keeping sockets, links and enchants (robot-checked).
+  Flesh of Xesht keeps sockets, links and enchants (robot-checked), and rerolls Foulborn mods for the alternate form.
+  A Foulborn axe transformation was user-confirmed on `cb65496051` with source fix `3317e8213`.
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
