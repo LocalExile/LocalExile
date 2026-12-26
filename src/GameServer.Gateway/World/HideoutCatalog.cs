@@ -116,7 +116,13 @@ public static class HideoutCatalog
         [.. hideouts.Select(h => h.Row).Where(row => row is >= 0 and <= 255).Distinct().Order().Select(row => (byte)row)];
 
     /// <summary>The hideout whose area this is, or null.</summary>
-    public static Hideout? ByArea(ushort areaHash16) => Hideouts.FirstOrDefault(h => h.AreaHash16 == areaHash16);
+    public static Hideout? ByArea(ushort areaHash16)
+    {
+        var hideouts = Hideouts;
+        for (int i = 0; i < hideouts.Count; i++)
+            if (hideouts[i].AreaHash16 == areaHash16) return hideouts[i];
+        return null;
+    }
 
     /// <summary>The hideout whose area Id this is, or null (no fallback to <see cref="Default"/>).</summary>
     public static Hideout? ByAreaId(string? areaId) =>

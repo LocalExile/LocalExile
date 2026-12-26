@@ -364,7 +364,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Only permanent Mercenaries wait in town or a hideout (`hired_state` 2, with nameplates and no `Is Minion` bit so
   they stay selectable for dialogue and loadout): a Luminary's at the town's
   three `MercenaryMarker` standards with the banner art behind them, and the owner's at the hideout's MercenaryBanner
-  decorations, which the editor moves and turns with their Mercenary in front.
+  decorations, which the editor moves and turns with their Mercenary in front. In a hideout, the alive invited
+  follower walks with its owner instead of waiting at its banner; dead, withdrawn, or reserved permanent Mercenaries
+  wait at their banners, while active followers are suppressed in town.
   Generated gear uses general-drop bases only (no Heist, Breach, Kalandra or Atlas), armour of its own attributes, its
   build's weapon types and items within 70% of their level. A hired Mercenary on screen gets its owner's buff shrines
   (not spell or lesser shrines) and every player aura reaching it (Defence panel included).

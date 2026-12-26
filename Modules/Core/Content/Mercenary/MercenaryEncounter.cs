@@ -1168,9 +1168,15 @@ public sealed partial class MercenaryModule
 
         // Despawn active companion on player death (stays alive in roster, just leaves area); its PlayerDies line
         // (merc_playerdies_dialogue) comes from no object, since it leaves at once.
-        if (companions.TryGetValue(player, out var follower) && !follower.Closed && !follower.Monster.Dead)
-            await SayVoice(player, follower.Kind, follower.Build, "PlayerDies", "its owner died");
-        await DespawnCompanion(player);
+        var gate = TransitionGate(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (companions.TryGetValue(player, out var follower) && !follower.Closed && !follower.Monster.Dead)
+                await SayVoice(player, follower.Kind, follower.Build, "PlayerDies", "its owner died");
+            await DespawnCompanion(player);
+        }
+        finally { gate.Release(); }
 
         // If player died during a mercenary duel, wager is forfeited and encounter fails
         if (Peek(player) is { Stage: Stage.Duel or Stage.Countdown } run && IsDuelInitiator(player, run))
@@ -1456,7 +1462,7 @@ public sealed partial class MercenaryModule
         }
 
         // Otherwise still spawn the allied body at the duel spot (for non-recruit completions / legacy test expectations)
-        await SpawnLegacyAlliedBody(player, run, kind, build, at);
+        await SpawnLegacyAlliedBody(player, run, kind, build, at, player.Area, CurrentAreaEpoch(player));
         // Mercenary.ot says these at encounter_state 5 (TakeItemRare for an Infamous one) and 6 (Banish) on the beaten body;
         // here that body died, so the line comes from the one standing in its place. A Warrant rematch or Banish parts ways.
         string evt = run.ChosenOffer == DuelOfferKind.Custom
@@ -1498,158 +1504,234 @@ public sealed partial class MercenaryModule
 
     async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
     {
-        var inv = ItemsOf(player);
-        byte? assignedKey = null;
-        HiredMercenary? hiredRecord = null;
-        // One more than 20 levels above the player is hired to the reserve: it cannot follow yet.
-        bool joins = run.HireJoinImmediately && MercenaryTables.UsableBy(run.Level, player.Pools.Level);
-        IReadOnlyList<InventoryItem> placedItems = [];
-        IReadOnlyList<uint> oldIds = [];
-
-        Saves.Atomically(() =>
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
+        var gate = TransitionGate(player);
+        await gate.WaitAsync();
+        try
         {
-            MutateRoster(player, roster =>
+            if (!SameOpenArea(player, area, epoch)) return;
+            bool canHavePermanent = CanHavePermanentFollower(player);
+            var inv = ItemsOf(player);
+            byte? assignedKey = null;
+            HiredMercenary? hiredRecord = null;
+            // One more than 20 levels above the player is hired to the reserve: it cannot follow yet.
+            bool joins = false;
+            IReadOnlyList<InventoryItem> placedItems = [];
+            IReadOnlyList<uint> oldIds = [];
+
+            Saves.Atomically(() =>
             {
-                assignedKey = FirstFreePermanentKey(roster);
-                if (assignedKey is not byte key) return;
-                hiredRecord = new HiredMercenary
+                MutateRoster(player, roster =>
                 {
-                    Key = key,
-                    ClassRow = run.Class,
-                    BuildRow = run.Build,
-                    Level = run.Level,
-                    Seed = run.Seed,
-                    FirstNameHash32 = run.FirstNameHash32,
-                    SecondNameHash32 = run.SecondNameHash32,
-                    FlavourHash16 = run.FlavourHash16,
-                    Skills = run.Skills,
-                    Dead = false,
-                    ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
-                };
-                roster.Slots[key] = hiredRecord;
-                if (joins)
+                    assignedKey = FirstFreePermanentKey(roster);
+                    if (assignedKey is not byte key) return;
+                    joins = run.HireJoinImmediately
+                        && MercenaryTables.UsableBy(run.Level, player.Pools.Level)
+                        && canHavePermanent;
+                    hiredRecord = new HiredMercenary
+                    {
+                        Key = key,
+                        ClassRow = run.Class,
+                        BuildRow = run.Build,
+                        Level = run.Level,
+                        Seed = run.Seed,
+                        FirstNameHash32 = run.FirstNameHash32,
+                        SecondNameHash32 = run.SecondNameHash32,
+                        FlavourHash16 = run.FlavourHash16,
+                        Skills = run.Skills,
+                        Dead = false,
+                        ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
+                    };
+                    roster.Slots[key] = hiredRecord;
+                    if (joins)
+                    {
+                        roster.InvitedKey = key;
+                        roster.InvitedBeforeTemporary = null;
+                    }
+                });
+
+                if (assignedKey is byte k && PlayerInventories.MercenaryRowForKey(k) is byte row)
                 {
-                    roster.InvitedKey = key;
-                    roster.InvitedBeforeTemporary = null;
+                    var toPlace = run.GearItems.Count > 0
+                        ? run.GearItems
+                        : MercenaryEquipment.ToInventoryItems(run.Equipment);
+                    // Initial rolled equipment is locked (header bit 0x0040): replaceable, not removable.
+                    (oldIds, placedItems) = inv.ReplaceRow(
+                        row, [.. toPlace.Select(i => (i.X, i.Y, i.Item with { MercenaryLocked = true }))]);
                 }
             });
 
-            if (assignedKey is byte k && PlayerInventories.MercenaryRowForKey(k) is byte row)
+            if (assignedKey is not byte slotKey || hiredRecord is null) return;
+            if (!SameOpenArea(player, area, epoch)) return;
+
+            if (PlayerInventories.MercenaryRowForKey(slotKey) is byte mercRow)
             {
-                var toPlace = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment);
-                // Mark initial rolled equipment locked in place (header bit 0x0040): cannot be removed, only replaced.
-                (oldIds, placedItems) = inv.ReplaceRow(row, [.. toPlace.Select(i => (i.X, i.Y, i.Item with { MercenaryLocked = true }))]);
+                await Send(player, InstanceItems.InventoryChange(
+                    PlayerInventories.InventoryId(mercRow), inv.NextRevision(mercRow), oldIds, placedItems),
+                    $"0x0041 populate hired mercenary inventory row {mercRow} ({placedItems.Count} items)",
+                    still: () => SameOpenArea(player, area, epoch));
+                if (!SameOpenArea(player, area, epoch)) return;
             }
-        });
 
-        if (assignedKey is not byte slotKey || hiredRecord is null) return;
+            await Send(player, InstanceMercenaries.AreaInsert(hiredRecord.ToWireRecord()),
+                $"0x02c9 ruleset 0xa2 sub 3 insert permanent mercenary key {slotKey}",
+                still: () => SameOpenArea(player, area, epoch));
+            if (!SameOpenArea(player, area, epoch)) return;
 
-        if (PlayerInventories.MercenaryRowForKey(slotKey) is byte mercRow)
-        {
-            await Send(player, InstanceItems.InventoryChange(
-                PlayerInventories.InventoryId(mercRow), inv.NextRevision(mercRow), oldIds, placedItems),
-                $"0x0041 populate hired mercenary inventory row {mercRow} ({placedItems.Count} items)");
-        }
-
-        await Send(player, InstanceMercenaries.AreaInsert(hiredRecord.ToWireRecord()),
-            $"0x02c9 ruleset 0xa2 sub 3 insert permanent mercenary key {slotKey}");
-
-        if (joins)
-        {
-            await Send(player, InstanceMercenaries.AreaSetInvited(slotKey),
-                $"0x02c9 ruleset 0xa2 sub 6 invited key {slotKey}");
-            await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
-            if (companions.TryGetValue(player, out var comp))
+            if (joins)
             {
-                lock (run) run.Hired = comp.EntityId;
-                Save(player, run);
-                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "hired");
-                return;
+                byte? effectiveInvited = EffectiveInvitedKey(player, LoadRoster(player));
+                try
+                {
+                    await Send(player, InstanceMercenaries.AreaSetInvited(effectiveInvited),
+                        $"0x02c9 ruleset 0xa2 sub 6 invited key {effectiveInvited?.ToString() ?? "none"}",
+                        still: () => SameOpenArea(player, area, epoch));
+                }
+                catch (Exception ex) when (IsOutputFailure(player, ex))
+                {
+                    return;
+                }
+                if (!SameOpenArea(player, area, epoch)) return;
+                bool spawned = await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
+                if (!SameOpenArea(player, area, epoch)) return;
+                if (spawned && companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == slotKey)
+                {
+                    lock (run) run.Hired = comp.EntityId;
+                    Save(player, run);
+                    await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "hired");
+                    return;
+                }
             }
+            await SayVoice(player, kind, build, "JoinParty", "hired to the reserve");
         }
-        await SayVoice(player, kind, build, "JoinParty", "hired to the reserve");
+        finally { gate.Release(); }
     }
 
     async Task CompleteTemporaryRecruit(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
     {
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
         bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
-        var inv = ItemsOf(player);
-        HiredMercenary tempRecord = null!;
-        bool hadOldTemp = false;
-        IReadOnlyList<uint> oldIds = [];
-        IReadOnlyList<InventoryItem> placedItems = [];
-
-        Saves.Atomically(() =>
+        var areaId = player.Layout.Id;
+        var areaSeed = player.Seed;
+        var gate = TransitionGate(player);
+        await gate.WaitAsync();
+        try
         {
-            MutateRoster(player, roster =>
+            if (!SameOpenArea(player, area, epoch)) return;
+            var inv = ItemsOf(player);
+            HiredMercenary tempRecord = null!;
+            bool hadOldTemp = false;
+            bool recruited = false;
+            IReadOnlyList<uint> oldIds = [];
+            IReadOnlyList<InventoryItem> placedItems = [];
+
+            Saves.Atomically(() =>
             {
-                hadOldTemp = roster.Slots.ContainsKey(3);
-                tempRecord = new HiredMercenary
+                MutateRoster(player, roster =>
                 {
-                    Key = 3,
-                    ClassRow = run.Class,
-                    BuildRow = run.Build,
-                    Level = run.Level,
-                    Seed = run.Seed,
-                    FirstNameHash32 = run.FirstNameHash32,
-                    SecondNameHash32 = run.SecondNameHash32,
-                    FlavourHash16 = run.FlavourHash16,
-                    Skills = run.Skills,
-                    Dead = false,
-                    ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
-                    // 3.29 (wiki, Mercenary: "the current area (and the next two areas during the campaign)"): the map
-                    // only, or this campaign area plus two more; each new combat area spends one, at 0 the next expires it.
-                    RemainingAreas = isMap ? 0 : 2,
-                    TemporaryMapOnly = isMap,
-                    LastAreaId = player.Layout.Id,
-                    LastAreaSeed = player.Seed,
-                };
-                roster.Slots[3] = tempRecord;
-                // Replacing one recruit with another keeps the same permanent follower in reserve.
-                if (roster.InvitedKey != 3)
-                    roster.InvitedBeforeTemporary = roster.InvitedKey;
-                roster.InvitedKey = 3;
+                    if (!MercenaryTables.UsableBy(run.Level, player.Pools.Level))
+                        return;
+                    recruited = true;
+                    hadOldTemp = roster.Slots.ContainsKey(3);
+                    tempRecord = new HiredMercenary
+                    {
+                        Key = 3,
+                        ClassRow = run.Class,
+                        BuildRow = run.Build,
+                        Level = run.Level,
+                        Seed = run.Seed,
+                        FirstNameHash32 = run.FirstNameHash32,
+                        SecondNameHash32 = run.SecondNameHash32,
+                        FlavourHash16 = run.FlavourHash16,
+                        Skills = run.Skills,
+                        Dead = false,
+                        ReviveCost = MercenaryTables.ReviveGoldCost(run.Level, build.Infamous),
+                        // 3.29 (wiki, Mercenary: current area + next two in campaign): map only, or this
+                        // campaign area plus two more; each new combat area spends one, at 0 the next expires it.
+                        RemainingAreas = isMap ? 0 : 2,
+                        TemporaryMapOnly = isMap,
+                        LastAreaId = areaId,
+                        LastAreaSeed = areaSeed,
+                    };
+                    roster.Slots[3] = tempRecord;
+                    // Replacing one recruit with another keeps the same permanent follower in reserve.
+                    if (roster.InvitedKey != 3)
+                        roster.InvitedBeforeTemporary = roster.InvitedKey;
+                    roster.InvitedKey = 3;
+                });
+
+                if (!recruited) return;
+                var toPlace = run.GearItems.Count > 0
+                    ? run.GearItems
+                    : MercenaryEquipment.ToInventoryItems(run.Equipment);
+                (oldIds, placedItems) = inv.ReplaceRow(PlayerInventories.MercenaryTemporary,
+                    [.. toPlace.Select(i => (i.X, i.Y, i.Item with { MercenaryLocked = true }))]);
             });
 
-            var toPlace = run.GearItems.Count > 0 ? run.GearItems : MercenaryEquipment.ToInventoryItems(run.Equipment);
-            (oldIds, placedItems) = inv.ReplaceRow(PlayerInventories.MercenaryTemporary,
-                [.. toPlace.Select(i => (i.X, i.Y, i.Item with { MercenaryLocked = true }))]);
-        });
+            if (!recruited) return;
+            if (!SameOpenArea(player, area, epoch)) return;
+            await Send(player, InstanceItems.InventoryChange(
+                PlayerInventories.InventoryId(PlayerInventories.MercenaryTemporary),
+                inv.NextRevision(PlayerInventories.MercenaryTemporary), oldIds, placedItems),
+                $"0x0041 populate MercenaryTemporary ({placedItems.Count} items)",
+                still: () => SameOpenArea(player, area, epoch));
+            if (!SameOpenArea(player, area, epoch)) return;
 
-        await Send(player, InstanceItems.InventoryChange(
-            PlayerInventories.InventoryId(PlayerInventories.MercenaryTemporary),
-            inv.NextRevision(PlayerInventories.MercenaryTemporary), oldIds, placedItems),
-            $"0x0041 populate MercenaryTemporary ({placedItems.Count} items)");
-
-        if (hadOldTemp)
-            foreach (var pkt in InstanceMercenaries.AreaReplacePackets(tempRecord.ToWireRecord()))
-                await Send(player, pkt, "0x02c9 ruleset 0xa2 replace temporary mercenary key 3 (sub 1+3)");
-        else
-            await Send(player, InstanceMercenaries.AreaInsert(tempRecord.ToWireRecord()),
-                "0x02c9 ruleset 0xa2 sub 3 insert temporary mercenary key 3");
-
-        var latest = LoadRoster(player);
-        if (EffectiveInvitedKey(player, latest) == 3)
-        {
-            await Send(player, InstanceMercenaries.AreaSetInvited(3), "0x02c9 ruleset 0xa2 sub 6 invited temporary key 3");
-            await SpawnActiveCompanionIfEligible(player, latest, at);
-            if (companions.TryGetValue(player, out var comp))
+            if (hadOldTemp)
             {
-                lock (run) run.Hired = comp.EntityId;
-                Save(player, run);
-                await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "recruited");
-                return;
+                foreach (var pkt in InstanceMercenaries.AreaReplacePackets(tempRecord.ToWireRecord()))
+                {
+                    if (!SameOpenArea(player, area, epoch)) return;
+                    await Send(player, pkt, "0x02c9 ruleset 0xa2 replace temporary mercenary key 3 (sub 1+3)",
+                        still: () => SameOpenArea(player, area, epoch));
+                }
             }
-        }
+            else
+                await Send(player, InstanceMercenaries.AreaInsert(tempRecord.ToWireRecord()),
+                    "0x02c9 ruleset 0xa2 sub 3 insert temporary mercenary key 3",
+                    still: () => SameOpenArea(player, area, epoch));
+            if (!SameOpenArea(player, area, epoch)) return;
 
-        await SpawnLegacyAlliedBody(player, run, kind, build, at);
-        await CallVoice(player, run.Hired, MercenaryWire.WinHireFunction, "recruited");
+            var latest = LoadRoster(player);
+            if (EffectiveInvitedKey(player, latest) == 3)
+            {
+                try
+                {
+                    await Send(player, InstanceMercenaries.AreaSetInvited(3),
+                        "0x02c9 ruleset 0xa2 sub 6 invited temporary key 3",
+                        still: () => SameOpenArea(player, area, epoch));
+                }
+                catch (Exception ex) when (IsOutputFailure(player, ex))
+                {
+                    return;
+                }
+                if (!SameOpenArea(player, area, epoch)) return;
+                bool spawned = await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
+                if (!SameOpenArea(player, area, epoch)) return;
+                if (spawned && companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == 3)
+                {
+                    lock (run) run.Hired = comp.EntityId;
+                    Save(player, run);
+                    await CallVoice(player, comp.EntityId, MercenaryWire.WinHireFunction, "recruited");
+                    return;
+                }
+            }
+
+            await SpawnLegacyAlliedBody(player, run, kind, build, at, area, epoch);
+            if (!SameOpenArea(player, area, epoch)) return;
+            await CallVoice(player, run.Hired, MercenaryWire.WinHireFunction, "recruited");
+        }
+        finally { gate.Release(); }
     }
 
-    async Task SpawnLegacyAlliedBody(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
+    async Task SpawnLegacyAlliedBody(Player player, Run run, MercenaryTables.Class kind,
+        MercenaryTables.Build build, (int X, int Y) at, GameArea area, long epoch)
     {
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied
             || States(allied, MercenaryWire.HiredStates) is not { } hired) return;
+        var expectedInstance = player.Instance;
         string displayName = MercenaryTables.FormatName(run.FirstNameHash32, run.SecondNameHash32) ?? build.Name;
         var actorSkills = WithPortalOut(player, allied, run.Level,
             MercenaryActorSkills.Build(player, allied, run.Level, run.Skills, encounter: false));
@@ -1669,8 +1751,13 @@ public sealed partial class MercenaryModule
                 NpcFlags = 0, InteractionFlags = 1, HideMinimapIcon = true, Stats = computed.ClientStats,
             });
         if (id == 0) return;
-        player.Area.Stats.Created(id, computed.ClientStats);
-        if (player.Area.Monsters.TryGetValue(id, out var body)) body.States = hired;
+        if (!SameOpenArea(player, area, epoch))
+        {
+            await CleanupAbortedCompanionSpawn(player, area, expectedInstance, id);
+            return;
+        }
+        area.Stats.Created(id, computed.ClientStats);
+        if (area.Monsters.TryGetValue(id, out var body)) body.States = hired;
         lock (run) run.Hired = id;
         Save(player, run);
     }
