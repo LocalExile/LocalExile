@@ -944,7 +944,10 @@ public static class MavenWitnessing
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
-        bool releaseAll = global::Game.MapModsOf(player)?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0;
+        // All at once: the Atlas keystone (maven_release_all_bosses_at_once) or an invitation mod "Maven releases all
+        // Bosses at once" (MapMonsterAllBossesAtOnceMaven/...Void/...Feared/...Hidden: maven_fight_layout_override).
+        var mods = global::Game.MapModsOf(player);
+        bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0 || mods?.Get(Stat.MavenFightLayoutOverride) > 0;
         int initial = releaseAll ? count : count >= 6 ? 2 : 1;
         state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
         await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);

@@ -346,13 +346,28 @@ public sealed class MapRunCatalog
     }
 
     /// <summary>A recipe's own Mods (uber keys: monsters take 70% less damage).</summary>
-    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog)
+    /// <summary>A recipe opening's mods: the recipe's own mod rows, plus the explicit mods rolled on its key items (an
+    /// invitation's "Maven releases all Bosses at once" and the like) as a map's explicits are.</summary>
+    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog, IReadOnlyList<MapDevice.Slot>? keys = null)
     {
-        if (recipe.ModRows.Count == 0) return MapMods.None;
-        var sum = new Dictionary<uint, int>();
-        AddModRows(sum, recipe.ModRows, catalog);
+        var implicitStats = new Dictionary<uint, int>();
+        AddModRows(implicitStats, recipe.ModRows, catalog);
+        var explicitMods = new List<IReadOnlyDictionary<uint, int>>();
+        var explicitModKinds = new List<int>();
+        foreach (var key in keys ?? [])
+            foreach (var mod in key.Mods.Where(m => m.Section == ModSection.Explicit))
+            {
+                var own = new Dictionary<uint, int>();
+                AddItemMods(own, [mod], catalog);
+                explicitMods.Add(own);
+                explicitModKinds.Add(catalog.ByHash(mod.Hash)?.GenerationType ?? 0);
+            }
+        var sum = new Dictionary<uint, int>(implicitStats);
+        foreach (var part in explicitMods)
+            foreach (var (id, value) in part) sum[id] = sum.GetValueOrDefault(id) + value;
         // The recipe's mods go into the area stats unscaled, as an item's implicits do.
-        return sum.Count == 0 ? MapMods.None : new MapMods(sum) { Implicit = sum };
+        return sum.Count == 0 ? MapMods.None
+            : new MapMods(sum) { Implicit = implicitStats, ExplicitMods = explicitMods, ExplicitModKinds = explicitModKinds };
     }
 
     public bool FragmentsAllowed(IReadOnlyList<MapDevice.Slot> fragments, int areaLevel, out string why)
