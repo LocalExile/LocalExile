@@ -385,13 +385,7 @@ public static partial class Game
         var session = ChargesOf(player);
         // The session's limits, periodic stats and conversion flags follow every change of the character's stats
         // from here, so the ticker never polls them.
-        // Woken can re-enter observation. Expand with the limits returned by this scan, not the last publication.
-        var (lim0, lim1, lim2) = session.ObserveLimits(Get);
-        var state = session.State;
-        int held0 = state.Effective(ChargeType.Endurance, lim0);
-        int held1 = state.Effective(ChargeType.Frenzy, lim1);
-        int held2 = state.Effective(ChargeType.Power, lim2);
-        int brine = Math.Min(state.Brine.Held, Math.Max(0, lim0.Maximum));
+        var (lim0, lim1, lim2, held0, held1, held2, brine) = session.ObserveProjection(Get);
         int convertedMask = 0, minConvertedMask = 0;
         foreach (var type in Charges.Types)
         {

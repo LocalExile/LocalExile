@@ -148,17 +148,27 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             qVer, ownerLife, ticket);
     }
 
-    public void Observe(Func<uint, int> get) => ObserveLimits(get);
+    public void Observe(Func<uint, int> get) => ObserveProjection(get);
 
-    // Return this scan's limits even if a nested or concurrent publication wins the session.
-    internal (Charges.Limits, Charges.Limits, Charges.Limits) ObserveLimits(Func<uint, int> get)
+    internal readonly record struct Projection(Charges.Limits Endurance, Charges.Limits Frenzy, Charges.Limits Power,
+        int HeldEndurance, int HeldFrenzy, int HeldPower, int Brine);
+
+    // Capture the counts under observationGate before Woken can change them, even for a superseded scan.
+    Projection CaptureProjectionLocked(ReadOnlySpan<Charges.Limits> scanned) =>
+        new(scanned[0], scanned[1], scanned[2],
+            State.Effective(ChargeType.Endurance, scanned[0]),
+            State.Effective(ChargeType.Frenzy, scanned[1]),
+            State.Effective(ChargeType.Power, scanned[2]),
+            Math.Min(State.Brine.Held, Math.Max(0, scanned[0].Maximum)));
+
+    internal Projection ObserveProjection(Func<uint, int> get)
     {
         long ticket;
         lock (observationGate) ticket = ++nextObservation;
         return ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0, ticket);
     }
 
-    (Charges.Limits, Charges.Limits, Charges.Limits) ObserveCore(Func<uint, int> get,
+    Projection ObserveCore(Func<uint, int> get,
         IReadOnlyList<ChargeGains.Periodic> periodics,
         IReadOnlyDictionary<uint, int>? source, long version, long qVer, uint ownerLife, long ticket)
     {
@@ -193,6 +203,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         Record(Stat.EnduranceOnlyConduit);
 
         bool wake = false;
+        Projection projection;
         lock (observationGate)
         {
             // A nested scan or event may have published while a getter ran. Never restore an older
@@ -200,7 +211,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             if (ticket < publishedObservation)
             {
                 spare ??= seen;
-                return (scanned[0], scanned[1], scanned[2]);
+                return CaptureProjectionLocked(scanned);
             }
             publishedObservation = ticket;
             foreach (var type in Charges.Types)
@@ -250,9 +261,10 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 BowArrows = 0;
                 wake = true;
             }
+            projection = CaptureProjectionLocked(scanned);
         }
         if (wake) Woken?.Invoke();
-        return (scanned[0], scanned[1], scanned[2]);
+        return projection;
     }
 
     int Observed(uint name)
