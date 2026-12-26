@@ -2658,11 +2658,14 @@ public static partial class MonsterSkills
         ClearMonsterArcticArmourLocked(area, id, monster);
         LanternHeals.Remove(monster);
         if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
+        bool webbed = buffs.Active.Exists(b => b.Effect == AtlasSpiderWebEffect);
         foreach (var buff in buffs.Active)
             if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
         buffs.Active.Clear();
         monster.BuffStats = null;
         MonsterBuffs.Remove(monster);
+        if (webbed && id != 0)
+            SyncSpiderWebPhasing(area, id, monster);
     }
 
     /// <summary>Unload cleanup for self-buffs held in <see cref="MonsterBuffs"/>: removes the rows already sent to

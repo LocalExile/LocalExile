@@ -31,6 +31,9 @@ public static partial class MonsterSkills
     {
         var area = player.Area;
         var instance = player.Instance;
+        // Return early if player changed area or instance during the await
+        if (player.Area != area || player.Instance != instance)
+            return;
         var centre = caster.Walk.Position(AreaTime(player));
         double until = AreaTime(player) + use.Seconds;
         await SpawnMonsterEffectObject(player, instance, area, centre, SpiderWebArt, use.Seconds);

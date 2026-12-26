@@ -167,7 +167,11 @@ public static partial class Game
                     await HoldPlayerDebuff(Player, rope, row, shot.MonsterId, stats);
                 // Timed like any debuff on the player, so a faster expiry shortens it; the rope goes with it (Check).
                 else if (await ApplyPlayerDebuff(Player, row, shot.MonsterId, stats, seconds, rope))
+                {
                     rope.Timed = true;
+                    if (rope.Ended)
+                        await ReleasePlayerDebuff(Player, rope);
+                }
                 else if (!rope.Ended)
                     RemoveHostileSnare(rope);
             });
