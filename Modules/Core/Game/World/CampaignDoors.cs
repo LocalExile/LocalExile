@@ -107,11 +107,14 @@ public static class CampaignDoors
         area.Doors = plan;
     }
 
+    internal static bool AllowsArea(string areaId, ushort areaHash) =>
+        (IsCampaignCombatArea(areaId) && !MapDevices.IsMapArea(areaHash))
+        || areaId is "MapWorldsDungeon" or "MapAtlasDungeon";
+
     static async Task EnsureAndPresent(Player player)
     {
         if (!Enabled() || player.Instance is null || IsNonCombatHub(player)
-            || !IsCampaignCombatArea(player.Layout.Id)
-            || MapDevices.IsMapArea(player.Layout.Hash)
+            || !AllowsArea(player.Layout.Id, player.Layout.Hash)
             || player.Layout.Level is not { } level
             || LabyrinthTrials.InLabyrinth(player.Layout.Id))
             return;
