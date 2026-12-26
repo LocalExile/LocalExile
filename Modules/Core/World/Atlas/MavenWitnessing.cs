@@ -254,12 +254,14 @@ public static class MavenWitnessing
 
     /// <summary>The arena copy the Maven stands in her Crucible: the boss's own <c>...Standalone</c> row, spelled with
     /// any case and underscores (<c>TheElderStandalone_</c>, <c>FragmentOfAngerSTANDALONE</c>); for a Conqueror's
-    /// <c>...ApparitionUber</c> the <c>...ApparitionStandalone</c> row. A boss with no such row stays itself.</summary>
+    /// <c>...ApparitionUber</c> the <c>...ApparitionStandalone</c> row. A boss with no such row, or one the server cannot
+    /// build yet, stays itself.</summary>
     public static string ArenaCopyOf(string bossId)
     {
         string key = ArenaKey(bossId);
         if (key.EndsWith("uber", StringComparison.Ordinal)) key = key[..^"uber".Length];
-        return _arenaIdByKey.GetValueOrDefault(key + "standalone", bossId);
+        return _arenaIdByKey.TryGetValue(key + "standalone", out string? copy)
+            && global::Game.Monsters.Find(copy) is { Supported: true } ? copy : bossId;
     }
 
     /// <summary>Estimated (client text <c>ClientStrings</c> 5665: the Maven replicates the witnessed boss encounter in
@@ -797,14 +799,18 @@ public static class MavenWitnessing
         }
         bool heal = skill == MavenHealStats;
         double seconds = heal ? MavenHealSeconds : MavenGuardSeconds;
-        boss.SetTemporaryStats(skill, heal
-            ? new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = MavenHealRegenPerMinutePct }
-            : new Dictionary<uint, int>
-            {
-                [Stat.BaseAdditionalPhysicalDamageReductionPct] = MavenGuardReductionPct, [Stat.ResistAllPct] = MavenGuardReductionPct,
-            });
         ushort buffInst = p.NextBuff++;
-        lock (state) state.HelpEffects.Add((now + seconds, targetKey, boss, buffInst, skill));
+        // Listed and set under one lock, so an unload (ClearTables) sees every stat it has to take off.
+        lock (state)
+        {
+            state.HelpEffects.Add((now + seconds, targetKey, boss, buffInst, skill));
+            boss.SetTemporaryStats(skill, heal
+                ? new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = MavenHealRegenPerMinutePct }
+                : new Dictionary<uint, int>
+                {
+                    [Stat.BaseAdditionalPhysicalDamageReductionPct] = MavenGuardReductionPct, [Stat.ResistAllPct] = MavenGuardReductionPct,
+                });
+        }
         await global::Game.SendWorldRecord(p, targetKey,
             InstanceEntities.AddBuff(targetKey, buffInst, heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
                 u68: BitConverter.SingleToUInt32Bits((float)seconds)),
@@ -822,9 +828,10 @@ public static class MavenWitnessing
                 if (now >= state.HelpEffects[i].Until) { (due ??= []).Add(state.HelpEffects[i]); state.HelpEffects.RemoveAt(i); }
         }
         if (due is null) return;
+        // Every stat comes off before any send, so a send that fails cannot leave one behind.
+        foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
         foreach (var effect in due)
         {
-            effect.Monster.RemoveTemporaryStats(effect.StatsKey);
             await global::Game.SendWorldRecord(p, effect.Target, InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
                 $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
         }
@@ -1258,6 +1265,8 @@ public static class MavenWitnessing
         var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight).Bosses);
         PlannedFights[map.Run] = (fight, bosses);
         Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: arena bosses {string.Join(", ", bosses)}");
+        // An arena that will not start (no boss it can build) does not use the invitation up: Kirac can open it again.
+        if (bosses.Count == 0) return;
         var data = WorldOf(PlayerOf(player)).AccountData;
         if (fight is { IsVoid: true })
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
@@ -1345,9 +1354,9 @@ public static class MavenWitnessing
                 await FlushQuestFlags(peer, "Maven Crucible complete");
                 await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
-                // "We've won! The Atlas is ours." only ends The Atlas (Atlas5); every other arena ends on her outro and
-                // her prompt to bring more ("Go get more." .. "Now go retrieve more challengers for the next round!").
-                // Estimated moment (MavenDialog names no trigger): right after the outro.
+                // Estimated from the lines' words (MavenDialog names no trigger): "We've won! The Atlas is ours." only
+                // ends The Atlas (Atlas5); every other arena ends on her outro, then her prompt to bring more
+                // ("Go get more." .. "Now go retrieve more challengers for the next round!").
                 if (fight?.Id == "Atlas5") await PlayMavenDialog(peer, "MavenAllBossesDead");
                 else
                 {
