@@ -119,7 +119,7 @@ public sealed partial class MercenaryModule
 
     // ---- Area Ruleset (0xa2) Synchronization ----------------------------------------------------------------------------------
 
-    async Task EnsureAreaRulesSent(Player player)
+    async Task EnsureAreaRulesSent(Player player, Func<bool>? still = null)
     {
         if (MercenaryTables.AreaRulesRow is not { } areaRow) return;
         bool sendAdd;
@@ -129,20 +129,23 @@ public sealed partial class MercenaryModule
             if (sendAdd) toldAreaRules.Add(player, new object());
         }
         if (sendAdd)
-            await Send(player, InstanceProtocol.AddRuleset(areaRow), $"0x001f ruleset MercenaryAreaRules (row {areaRow})");
+            await Send(player, InstanceProtocol.AddRuleset(areaRow), $"0x001f ruleset MercenaryAreaRules (row {areaRow})",
+                still: still);
     }
 
-    async Task SendAreaRosterSnapshot(Player player, RosterState roster)
+    async Task SendAreaRosterSnapshot(Player player, RosterState roster, Func<bool>? still = null)
     {
         if (MercenaryTables.AreaRulesRow is null) return;
-        await EnsureAreaRulesSent(player);
+        await EnsureAreaRulesSent(player, still);
+        if (still is not null && !still()) return;
         var records = roster.Slots.Values.OrderBy(r => r.Key).Select(r => r.ToWireRecord()).ToArray();
         var pairs = roster.ExiledPairs.Where(p => p.Length >= 2).Select(p => (p[0], p[1])).ToArray();
         byte? invited = EffectiveInvitedKey(player, roster);
         await Send(player, InstanceMercenaries.AreaRosterSnapshot(records, pairs),
-            $"0x02c9 ruleset 0xa2 sub 0 ({records.Length} mercenaries)");
+            $"0x02c9 ruleset 0xa2 sub 0 ({records.Length} mercenaries)", still: still);
+        if (still is not null && !still()) return;
         await Send(player, InstanceMercenaries.AreaSetInvited(invited),
-            $"0x02c9 ruleset 0xa2 sub 6 (invited={invited?.ToString() ?? "none"})");
+            $"0x02c9 ruleset 0xa2 sub 6 (invited={invited?.ToString() ?? "none"})", still: still);
     }
 
     IReadOnlyList<MercenaryExiledAttribute>? ReadExiledAttributes(Player player)
@@ -227,7 +230,7 @@ public sealed partial class MercenaryModule
 
             if (!SameOpenArea(player, area, epoch)) return;
             roster = LoadRoster(player);
-            await SendAreaRosterSnapshot(player, roster);
+            await SendAreaRosterSnapshot(player, roster, still: () => SameOpenArea(player, area, epoch));
             if (!SameOpenArea(player, area, epoch)) return;
 
             if (IsHideout(player))
@@ -241,7 +244,13 @@ public sealed partial class MercenaryModule
                 {
                     if (companions.TryGetValue(player, out var active)
                         && (skipNpcKey is null || active.Mercenary.Key != skipNpcKey.Value))
+                    {
                         await DespawnLoadoutNpcForKey(player, area, expectedInstance, active.Mercenary.Key);
+                        if (skipNpcKey is byte skippedKey && SameOpenArea(player, area, epoch)
+                            && IsHideout(player) && IsOwnPersonalHideout(player)
+                            && roster.Slots.TryGetValue(skippedKey, out var skippedMerc) && skippedMerc.IsPermanent)
+                            await SpawnHideoutWaitingNpcForKey(player, roster, skippedKey, area, epoch);
+                    }
                 }
                 else if (skipNpcKey is byte k && SameOpenArea(player, area, epoch)
                     && IsHideout(player) && IsOwnPersonalHideout(player)
@@ -273,11 +282,13 @@ public sealed partial class MercenaryModule
             {
                 void ClearStale(GameArea a)
                 {
+                    bool removedAny = false;
                     foreach (uint oldId in oldIds)
                     {
-                        a.Monsters.Remove(oldId);
+                        if (a.Monsters.Remove(oldId)) removedAny = true;
                         a.Stats.Removed(oldId);
                     }
+                    if (removedAny) a.MonstersVersion++;
                 }
                 if (!area.Driven || area.Owned) ClearStale(area);
                 else area.Defer(ClearStale);
@@ -688,6 +699,8 @@ public sealed partial class MercenaryModule
             rotation: rotation, friendly: true, instanceOwned: false, scripted: true, ownedLooks: looks,
             extraStats: computed.ClientStats, ownedSkills: WithPortalOut(player, allied, merc.Level, actorSkills),
             owned: (_, _) => { },
+            ownedCurrent: () => SameOpenArea(player, expectedArea, expectedEpoch),
+            ownedAdmission: () => SameOpenArea(player, expectedArea, expectedEpoch),
             ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
             ownedMaximumLife: computed.MaxLife,
             ownedMaximumEnergyShield: computed.MaxEnergyShield, ownedEnergyShield: computed.MaxEnergyShield,
@@ -764,7 +777,7 @@ public sealed partial class MercenaryModule
             miIdx = IndexOf(origin.Object.Components, "MinimapIcon");
         void ClearArea(GameArea a)
         {
-            a.Monsters.Remove(entityId);
+            if (a.Monsters.Remove(entityId)) a.MonstersVersion++;
             a.Stats.Removed(entityId);
         }
         if (!area.Driven || area.Owned) ClearArea(area);
@@ -1040,7 +1053,7 @@ public sealed partial class MercenaryModule
                         catch (Exception ex) when (hasUnhandled || IsOutputFailure(player, ex))
                         {
                         }
-                        if (!sendFailed && previousKey is byte prev && prev != key
+                        if (previousKey is byte prev && prev != key
                             && IsOwnPersonalHideout(player) && SameOpenArea(player, area, epoch))
                         {
                             try
@@ -1175,13 +1188,20 @@ public sealed partial class MercenaryModule
                 });
             });
             if (!revived) return true;
-            if (remainingGold is uint gold)
-                await Send(player, InstanceEntities.Gold(gold),
-                    $"0x026e gold {gold} after reviving mercenary key {key}",
+            try
+            {
+                if (remainingGold is uint gold)
+                    await Send(player, InstanceEntities.Gold(gold),
+                        $"0x026e gold {gold} after reviving mercenary key {key}",
+                        still: () => SameOpenArea(player, area, epoch));
+                await Send(player, InstanceMercenaries.AreaSetAlive(key),
+                    $"0x02c9 ruleset 0xa2 sub 2 revive key {key}",
                     still: () => SameOpenArea(player, area, epoch));
-            await Send(player, InstanceMercenaries.AreaSetAlive(key),
-                $"0x02c9 ruleset 0xa2 sub 2 revive key {key}",
-                still: () => SameOpenArea(player, area, epoch));
+            }
+            catch (Exception ex) when (IsOutputFailure(player, ex))
+            {
+                return true;
+            }
             if (SameOpenArea(player, area, epoch) && CanHaveCompanionInArea(player))
             {
                 var roster = LoadRoster(player);
@@ -1452,7 +1472,14 @@ public sealed partial class MercenaryModule
     {
         if (!PlayerInventories.IsPermanentMercenaryRow(row)) return;
         if (PlayerInventories.MercenaryKeyForRow(row) is not byte key) return;
-        await RefreshMercenaryAppearanceAndStats(player, key, equipmentChanged: true);
+        var gate = TransitionGate(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea) return;
+            await RefreshMercenaryAppearanceAndStats(player, key, equipmentChanged: true);
+        }
+        finally { gate.Release(); }
         await GearChangedVoice(player, key);
     }
 

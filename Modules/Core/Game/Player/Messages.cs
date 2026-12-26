@@ -293,9 +293,9 @@ public static partial class Game
     {
         if (HoldGraceStates.TryGetValue(player, out var slot))
         {
-            slot.Generation++;
             lock (slot.Sync)
             {
+                slot.Generation++;
                 if (preserveChannelEnd && !player.Closed && !player.LeavingArea && player.PlayerLife > 0
                     && !player.Connection.LockstepClient
                     && slot.Epoch == player.ProjectileEpoch
@@ -303,32 +303,44 @@ public static partial class Game
                     slot.Pending.RemoveAll(static item => item.Id != InstanceProtocol.ChannelEndId);
                 else
                     slot.Pending.Clear();
+                slot.Scheduled = false;
+                slot.InFlight = false;
+                slot.Retries = 0;
             }
-            slot.Scheduled = false;
-            slot.InFlight = false;
-            slot.Retries = 0;
         }
-    }
-
-    static bool HasPendingHoldGrace(HoldGraceState slot)
-    {
-        lock (slot.Sync) return slot.Pending.Count > 0;
     }
 
     static void ResumeHoldGraceChannelEnds(Player player)
     {
-        if (!HoldGraceStates.TryGetValue(player, out var slot) || slot.Scheduled || slot.InFlight
-            || !HasPendingHoldGrace(slot))
+        if (!HoldGraceStates.TryGetValue(player, out var slot))
             return;
-        if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
-            || player.Connection.LockstepClient
-            || slot.Epoch != player.ProjectileEpoch
-            || slot.InterruptionGeneration != player.ActionInterruptionGeneration)
+        int epoch, interruption;
+        bool shouldClear = false;
+        lock (slot.Sync)
+        {
+            if (slot.Scheduled || slot.InFlight || slot.Pending.Count == 0)
+                return;
+            if (player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
+                || player.Connection.LockstepClient
+                || slot.Epoch != player.ProjectileEpoch
+                || slot.InterruptionGeneration != player.ActionInterruptionGeneration)
+            {
+                shouldClear = true;
+                epoch = 0;
+                interruption = 0;
+            }
+            else
+            {
+                epoch = slot.Epoch;
+                interruption = slot.InterruptionGeneration;
+            }
+        }
+        if (shouldClear)
         {
             ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
             return;
         }
-        ScheduleHoldGraceReplay(player, slot, slot.Epoch, slot.InterruptionGeneration, 0, 0);
+        ScheduleHoldGraceReplay(player, slot, epoch, interruption, 0, 0);
     }
 
     static bool IsHoldGraceFollowUp(ushort id) =>
@@ -345,14 +357,23 @@ public static partial class Game
     static void ScheduleHoldGraceReplay(Player player, HoldGraceState slot, int epoch, int interruption, double left,
         int nextRetry)
     {
-        if (slot.Scheduled) return;
-        slot.InFlight = false;
-        int gen = ++slot.Generation;
-        slot.Scheduled = true;
-        slot.Retries = nextRetry;
+        int gen;
+        lock (slot.Sync)
+        {
+            if (slot.Scheduled) return;
+            slot.InFlight = false;
+            gen = ++slot.Generation;
+            slot.Scheduled = true;
+            slot.Retries = nextRetry;
+        }
         AfterAsPlayer(player, left + .001, async p =>
         {
-            if (!HoldGraceStates.TryGetValue(p, out var cur) || cur != slot || cur.Generation != gen)
+            if (!HoldGraceStates.TryGetValue(p, out var cur) || cur != slot)
+                return;
+            bool valid;
+            lock (cur.Sync)
+                valid = cur.Generation == gen;
+            if (!valid)
                 return;
             if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                 || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
@@ -361,8 +382,12 @@ public static partial class Game
                 ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
                 return;
             }
-            cur.Scheduled = false;
-            cur.InFlight = true;
+            lock (cur.Sync)
+            {
+                if (cur.Generation != gen) return;
+                cur.Scheduled = false;
+                cur.InFlight = true;
+            }
             await DrainHoldGraceAsync(p, cur, gen, epoch, interruption);
         });
     }
@@ -374,10 +399,14 @@ public static partial class Game
         {
             if (p.Closed || p.LeavingArea || p.PlayerLife == 0
                 || p.Connection.LockstepClient
-                || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption
-                || cur.Epoch != epoch || cur.InterruptionGeneration != interruption)
+                || p.ProjectileEpoch != epoch || p.ActionInterruptionGeneration != interruption)
                 return;
-            if (!p.Paused && cur.Generation == gen) return;
+            lock (cur.Sync)
+            {
+                if (cur.Epoch != epoch || cur.InterruptionGeneration != interruption)
+                    return;
+                if (!p.Paused && cur.Generation == gen) return;
+            }
             bool preserved = false;
             for (int i = start; i < items.Length; i++)
             {
@@ -392,13 +421,14 @@ public static partial class Game
         {
             while (true)
             {
-                if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                if (p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                     || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                     || p.ActionInterruptionGeneration != interruption)
                     return;
                 HeldInput[] batch;
                 lock (cur.Sync)
                 {
+                    if (cur.Generation != gen) return;
                     batch = cur.Pending.ToArray();
                     cur.Pending.Clear();
                 }
@@ -407,14 +437,25 @@ public static partial class Game
                 if (PlayerActionBlocked(p, p.ClockAt(0), AreaTime(p)))
                 {
                     double again = HoldEndsWithin(p, HoldEndGraceSeconds);
-                    if (again > 0 && cur.Retries < MaxHoldGraceDefers)
+                    if (again > 0)
                     {
-                        cur.Epoch = epoch;
-                        cur.InterruptionGeneration = interruption;
-                        for (int ri = 0; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri]);
-                        ScheduleHoldGraceReplay(p, cur, epoch, interruption, again, cur.Retries + 1);
-                        return;
+                        int nextRetry = -1;
+                        lock (cur.Sync)
+                        {
+                            if (cur.Retries < MaxHoldGraceDefers)
+                            {
+                                cur.Epoch = epoch;
+                                cur.InterruptionGeneration = interruption;
+                                nextRetry = cur.Retries + 1;
+                            }
+                        }
+                        if (nextRetry >= 0)
+                        {
+                            for (int ri = 0; ri < batch.Length; ri++)
+                                EnqueueHoldGrace(p, cur, batch[ri]);
+                            ScheduleHoldGraceReplay(p, cur, epoch, interruption, again, nextRetry);
+                            return;
+                        }
                     }
                     // Scan backward to the last non-follow-up so a trailing aim/release/retarget doesn't drop a Move.
                     for (int k = batch.Length - 1; k >= 0; k--)
@@ -433,7 +474,9 @@ public static partial class Game
                         if (batch[k].Id != InstanceProtocol.ChannelEndId) continue;
                         await OnClientMessagesCore([(batch[k].Id, batch[k].Bytes)], [], p, batch[k].ReadAt, batch[k].WalkedUp,
                             MaxHoldGraceDefers, replayed: true);
-                        if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                        bool genValid;
+                        lock (cur.Sync) genValid = cur.Generation == gen;
+                        if (!genValid || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                             || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                             || p.ActionInterruptionGeneration != interruption)
                         {
@@ -448,7 +491,9 @@ public static partial class Game
                 }
                 for (int qi = 0; qi < batch.Length; qi++)
                 {
-                    if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                    bool genValid;
+                    lock (cur.Sync) genValid = cur.Generation == gen;
+                    if (!genValid || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                         || p.ActionInterruptionGeneration != interruption)
                     {
@@ -456,31 +501,40 @@ public static partial class Game
                         return;
                     }
                     double reLeft = HoldEndsWithin(p, HoldEndGraceSeconds);
-                    if (reLeft > 0 && cur.Retries < MaxHoldGraceDefers)
+                    if (reLeft > 0)
                     {
-                        HeldInput[] newer;
+                        HeldInput[] newer = [];
+                        int nextRetry = -1;
                         lock (cur.Sync)
                         {
-                            newer = cur.Pending.Count > 0 && cur.Epoch == epoch
-                                && cur.InterruptionGeneration == interruption
-                                ? cur.Pending.ToArray() : [];
-                            cur.Pending.Clear();
+                            if (cur.Retries < MaxHoldGraceDefers)
+                            {
+                                newer = cur.Pending.Count > 0 && cur.Epoch == epoch
+                                    && cur.InterruptionGeneration == interruption
+                                    ? cur.Pending.ToArray() : [];
+                                cur.Pending.Clear();
+                                cur.Epoch = epoch;
+                                cur.InterruptionGeneration = interruption;
+                                nextRetry = cur.Retries + 1;
+                            }
                         }
-                        cur.Epoch = epoch;
-                        cur.InterruptionGeneration = interruption;
-                        for (int ri = qi; ri < batch.Length; ri++)
-                            EnqueueHoldGrace(p, cur, batch[ri]);
-                        for (int ni = 0; ni < newer.Length; ni++)
-                            EnqueueHoldGrace(p, cur, newer[ni]);
-                        if (HasNonChannelAction(batch.AsSpan(qi)) || HasNonChannelAction(newer))
-                            p.HeldMove = null;
-                        ScheduleHoldGraceReplay(p, cur, epoch, interruption, reLeft, cur.Retries + 1);
-                        return;
+                        if (nextRetry >= 0)
+                        {
+                            for (int ri = qi; ri < batch.Length; ri++)
+                                EnqueueHoldGrace(p, cur, batch[ri]);
+                            for (int ni = 0; ni < newer.Length; ni++)
+                                EnqueueHoldGrace(p, cur, newer[ni]);
+                            if (HasNonChannelAction(batch.AsSpan(qi)) || HasNonChannelAction(newer))
+                                p.HeldMove = null;
+                            ScheduleHoldGraceReplay(p, cur, epoch, interruption, reLeft, nextRetry);
+                            return;
+                        }
                     }
                     var item = batch[qi];
-                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp, MaxHoldGraceDefers,
-                        replayed: true, bufferedWhirl: item.Whirl);
-                    if (cur.Generation != gen || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
+                    await OnClientMessagesCore([(item.Id, item.Bytes)], [], p, item.ReadAt, item.WalkedUp,
+                        MaxHoldGraceDefers, replayed: true, bufferedWhirl: item.Whirl);
+                    lock (cur.Sync) genValid = cur.Generation == gen;
+                    if (!genValid || p.Closed || p.LeavingArea || p.Paused || p.PlayerLife == 0
                         || p.Connection.LockstepClient || p.ProjectileEpoch != epoch
                         || p.ActionInterruptionGeneration != interruption)
                     {
@@ -493,12 +547,17 @@ public static partial class Game
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { }
         finally
         {
-            if (cur.Generation == gen)
+            bool shouldClear = false;
+            lock (cur.Sync)
             {
-                cur.InFlight = false;
-                if (!cur.Scheduled)
-                    ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
+                if (cur.Generation == gen)
+                {
+                    cur.InFlight = false;
+                    shouldClear = !cur.Scheduled;
+                }
             }
+            if (shouldClear)
+                ClearHoldGraceDeferral(p, preserveChannelEnd: p.Paused);
         }
     }
 
@@ -586,25 +645,41 @@ public static partial class Game
                 await WalkOffNpcList(player);
             if (!replayed && !player.Connection.LockstepClient
                 && id is InstanceProtocol.ChannelEndId or InstanceProtocol.RetargetActionId
-                && HoldGraceStates.TryGetValue(player, out var channelSlot)
-                && (channelSlot.InFlight || HasPendingHoldGrace(channelSlot)))
+                && HoldGraceStates.TryGetValue(player, out var channelSlot))
             {
-                int epoch = channelSlot.Epoch;
-                int interruption = channelSlot.InterruptionGeneration;
-                if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
-                    && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                bool active;
+                int epoch, interruption;
+                lock (channelSlot.Sync)
                 {
-                    EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp, aimReadAt);
-                    if (!channelSlot.InFlight && HoldEndsWithin(player, HoldEndGraceSeconds) <= 0)
-                    {
-                        channelSlot.Scheduled = false;
-                        int gen = ++channelSlot.Generation;
-                        channelSlot.InFlight = true;
-                        await DrainHoldGraceAsync(player, channelSlot, gen, epoch, interruption);
-                    }
-                    continue;
+                    active = channelSlot.InFlight || channelSlot.Pending.Count > 0;
+                    epoch = channelSlot.Epoch;
+                    interruption = channelSlot.InterruptionGeneration;
                 }
-                ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+                if (active)
+                {
+                    if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
+                        && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                    {
+                        EnqueueHoldGrace(player, channelSlot, id, bytes, walkedUp, aimReadAt);
+                        int? drainGen = null;
+                        if (HoldEndsWithin(player, HoldEndGraceSeconds) <= 0)
+                        {
+                            lock (channelSlot.Sync)
+                            {
+                                if (!channelSlot.InFlight)
+                                {
+                                    channelSlot.Scheduled = false;
+                                    drainGen = ++channelSlot.Generation;
+                                    channelSlot.InFlight = true;
+                                }
+                            }
+                        }
+                        if (drainGen is int gen)
+                            await DrainHoldGraceAsync(player, channelSlot, gen, epoch, interruption);
+                        continue;
+                    }
+                    ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+                }
             }
             // Native TakeHit blocks predicted action starts too. Buffered normal actions must not restart the server's
             // movement/cast timeline during that same recovery. Flasks and instant skills retain their own paths.
@@ -623,46 +698,64 @@ public static partial class Game
                         var slot = HoldGraceStates.GetOrCreateValue(player);
                         int epoch = player.ProjectileEpoch;
                         int interruption = player.ActionInterruptionGeneration;
-                        if (slot.Epoch != epoch || slot.InterruptionGeneration != interruption)
+                        int? scheduleRetry = null;
+                        lock (slot.Sync)
                         {
-                            slot.Generation++;
-                            lock (slot.Sync) slot.Pending.Clear();
-                            slot.Scheduled = false;
-                            slot.InFlight = false;
-                            slot.Retries = 0;
-                            slot.Epoch = epoch;
-                            slot.InterruptionGeneration = interruption;
+                            if (slot.Epoch != epoch || slot.InterruptionGeneration != interruption)
+                            {
+                                slot.Generation++;
+                                slot.Pending.Clear();
+                                slot.Scheduled = false;
+                                slot.InFlight = false;
+                                slot.Retries = 0;
+                                slot.Epoch = epoch;
+                                slot.InterruptionGeneration = interruption;
+                            }
+                            if (!slot.Scheduled && !slot.InFlight)
+                                scheduleRetry = Math.Max(slot.Retries, holdGraceRetries) + 1;
                         }
                         // Defer only hold-grace-subject action/channel messages so flasks, pause, exit, and chat run
                         // immediately.
                         EnqueueHoldGrace(player, slot, id, bytes, walkedUp, aimReadAt);
                         if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
-                        if (!slot.Scheduled && !slot.InFlight)
-                            ScheduleHoldGraceReplay(player, slot, epoch, interruption, left,
-                                Math.Max(slot.Retries, holdGraceRetries) + 1);
+                        if (scheduleRetry is int nextRetry)
+                            ScheduleHoldGraceReplay(player, slot, epoch, interruption, left, nextRetry);
                         continue;
                     }
                     // Drain any previously deferred action messages in FIFO order before running the new live action.
-                    if (holdGraceRetries == 0 && HoldGraceStates.TryGetValue(player, out var slotToDrain)
-                        && (slotToDrain.InFlight || HasPendingHoldGrace(slotToDrain)))
+                    if (holdGraceRetries == 0 && HoldGraceStates.TryGetValue(player, out var slotToDrain))
                     {
-                        int epoch = slotToDrain.Epoch;
-                        int interruption = slotToDrain.InterruptionGeneration;
-                        if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
-                            && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                        bool active;
+                        int epoch, interruption;
+                        lock (slotToDrain.Sync)
                         {
-                            EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp, aimReadAt);
-                            if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
-                            if (!slotToDrain.InFlight)
-                            {
-                                slotToDrain.Scheduled = false;
-                                int gen = ++slotToDrain.Generation;
-                                slotToDrain.InFlight = true;
-                                await DrainHoldGraceAsync(player, slotToDrain, gen, epoch, interruption);
-                            }
-                            continue;
+                            active = slotToDrain.InFlight || slotToDrain.Pending.Count > 0;
+                            epoch = slotToDrain.Epoch;
+                            interruption = slotToDrain.InterruptionGeneration;
                         }
-                        ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+                        if (active)
+                        {
+                            if (player.ProjectileEpoch == epoch && player.ActionInterruptionGeneration == interruption
+                                && !player.Paused && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+                            {
+                                EnqueueHoldGrace(player, slotToDrain, id, bytes, walkedUp, aimReadAt);
+                                if (!IsHoldGraceFollowUp(id)) player.HeldMove = null;
+                                int? drainGen = null;
+                                lock (slotToDrain.Sync)
+                                {
+                                    if (!slotToDrain.InFlight)
+                                    {
+                                        slotToDrain.Scheduled = false;
+                                        drainGen = ++slotToDrain.Generation;
+                                        slotToDrain.InFlight = true;
+                                    }
+                                }
+                                if (drainGen is int gen)
+                                    await DrainHoldGraceAsync(player, slotToDrain, gen, epoch, interruption);
+                                continue;
+                            }
+                            ClearHoldGraceDeferral(player, preserveChannelEnd: player.Paused);
+                        }
                     }
                     else if (holdGraceRetries == 0)
                         ClearHoldGraceDeferral(player);

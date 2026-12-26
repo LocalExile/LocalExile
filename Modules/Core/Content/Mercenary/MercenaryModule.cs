@@ -108,6 +108,7 @@ public sealed partial class MercenaryModule : IModule
     readonly ConditionalWeakTable<Player, PlayerMercenarySnapshot> lastPlayerSnapshot = new();
     readonly ConditionalWeakTable<Player, Dictionary<uint, EntitySyncSnapshot>> lastEntitySync = new();
     readonly ConditionalWeakTable<Player, object> refreshingPlayer = new();
+    volatile bool unloaded;
     IModuleContext context = null!;
 
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
@@ -123,6 +124,7 @@ public sealed partial class MercenaryModule : IModule
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(() =>
         {
+            unloaded = true;
             foreach (var (p, comp) in companions)
             {
                 void Clear(GameArea area)
@@ -329,7 +331,7 @@ public sealed partial class MercenaryModule : IModule
         => hideoutTransitionLocks.GetValue(player, static _ => new SemaphoreSlim(1, 1));
 
     long CurrentAreaEpoch(Player player)
-        => areaVisitEpochs.TryGetValue(player, out var state) ? Interlocked.Read(ref state.Epoch) : -1;
+        => unloaded ? -1 : Interlocked.Read(ref areaVisitEpochs.GetValue(player, static _ => new AreaVisitState()).Epoch);
 
     long BumpAreaEpoch(Player player)
         => Interlocked.Increment(ref areaVisitEpochs.GetValue(player, static _ => new AreaVisitState()).Epoch);

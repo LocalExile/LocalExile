@@ -1415,6 +1415,8 @@ public sealed partial class MercenaryModule
         });
 
         if (!IsDuelInitiator(player, run) || player.Closed || player.LeavingArea) return;
+        var area = player.Area;
+        long epoch = CurrentAreaEpoch(player);
         var rng = AreaRng(player);
 
         // 2. Grant offer reward
@@ -1462,7 +1464,7 @@ public sealed partial class MercenaryModule
         }
 
         // Otherwise still spawn the allied body at the duel spot (for non-recruit completions / legacy test expectations)
-        await SpawnLegacyAlliedBody(player, run, kind, build, at, player.Area, CurrentAreaEpoch(player));
+        await SpawnLegacyAlliedBody(player, run, kind, build, at, area, epoch);
         // Mercenary.ot says these at encounter_state 5 (TakeItemRare for an Infamous one) and 6 (Banish) on the beaten body;
         // here that body died, so the line comes from the one standing in its place. A Warrant rematch or Banish parts ways.
         string evt = run.ChosenOffer == DuelOfferKind.Custom
@@ -1729,6 +1731,7 @@ public sealed partial class MercenaryModule
     async Task SpawnLegacyAlliedBody(Player player, Run run, MercenaryTables.Class kind,
         MercenaryTables.Build build, (int X, int Y) at, GameArea area, long epoch)
     {
+        if (!SameOpenArea(player, area, epoch)) return;
         if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied
             || States(allied, MercenaryWire.HiredStates) is not { } hired) return;
         var expectedInstance = player.Instance;
@@ -1742,6 +1745,8 @@ public sealed partial class MercenaryModule
             scripted: true, ownedLooks: GearOf(kind, build, run.Level, run.Seed, run),
             mods: computed.Mods, extraStats: computed.ClientStats,
             ownedSkills: actorSkills, owned: (_, _) => { },
+            ownedCurrent: () => SameOpenArea(player, area, epoch),
+            ownedAdmission: () => SameOpenArea(player, area, epoch),
             ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
             ownedMaximumLife: computed.MaxLife,
             ownedMaximumEnergyShield: computed.MaxEnergyShield, ownedEnergyShield: computed.MaxEnergyShield,

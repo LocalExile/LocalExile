@@ -478,6 +478,8 @@ public sealed partial class MercenaryModule
                     m.IsAlliedCompanion = true;
                     m.IsPermanentCompanion = merc.IsPermanent;
                 },
+                ownedCurrent: () => CanKeepCompanion(player, area, epoch) && CanHaveCompanionInArea(player),
+                ownedAdmission: () => CanKeepCompanion(player, area, epoch) && CanHaveCompanionInArea(player),
                 ownedSkills: actorSkills,
                 ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
@@ -663,7 +665,7 @@ public sealed partial class MercenaryModule
             double aegisNow = AreaTime(player);
             activeHandle.PhysicalAegis.Changed = () =>
                 PresentCompanionAegis(player, activeHandle,
-                    area.Driven ? area.Time : player.Clock.Elapsed.TotalSeconds, area);
+                    area.Driven && area.Frame > 0 ? area.Time : player.Clock.Elapsed.TotalSeconds, area);
             PresentCompanionAegis(player, activeHandle, aegisNow, area);
         }
         SyncCompanionResistanceAuras(player, id, computed.TyrantResistance, computed.EyeResistance);
@@ -696,7 +698,7 @@ public sealed partial class MercenaryModule
     {
         void ClearArea(GameArea a)
         {
-            a.Monsters.Remove(entityId);
+            if (a.Monsters.Remove(entityId)) a.MonstersVersion++;
             a.Stats.Removed(entityId);
             a.Buffs.Clear(entityId, PhysicalAegisBuffRow, entityId);
             a.Buffs.Clear(entityId, PhysicalAegisDepletedBuffRow, entityId);
@@ -766,8 +768,9 @@ public sealed partial class MercenaryModule
             }
             if (hadAllyAura) NotifyCompanionAllyAurasChanged(player, hadKingmaker);
             RemoveEntitySync(player, entityId);
-            player.Area.Monsters.Remove(entityId);
-            player.Instance?.World.Area.Monsters.Remove(entityId);
+            if (player.Area.Monsters.Remove(entityId)) player.Area.MonstersVersion++;
+            if (player.Instance?.World.Area is { } worldArea && worldArea.Monsters.Remove(entityId))
+                worldArea.MonstersVersion++;
             player.MinionOrigins.TryRemove(entityId, out _);
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
