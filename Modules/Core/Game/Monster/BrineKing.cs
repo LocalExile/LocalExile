@@ -531,6 +531,22 @@ public static class BrineKing
             SyncOriginStates(player);
         }
 
+        // The fight's start, at the end of Emerge or from the watchdog: the instance's started flag, the arena pad's
+        // lock, Phase 1's skill timers and the first life bar.
+        async Task StartCombat(Player runner, Player player, double now)
+        {
+            graceAt = 0;
+            CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
+            await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
+            // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
+            // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
+            nextSlam = now + 1.2;
+            nextCleave = now + 4.5;
+            nextCharge = now + 6.5;
+            nextRush = now + 12.0;
+            await FirstBar(player);
+        }
+
         // BossLifeBar.ot keeps the bar on boss_life_bar 0; only disable_life_bar 1 takes it down (Kitava, Sirus).
         static StateMachineData Hidden(StateMachineData states) =>
             states.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
@@ -608,11 +624,7 @@ public static class BrineKing
                         else boss.States = boss.States?.Set("rock_mode", 1);
                         boss.EntranceGrace = false;
                         CampaignBossHelpers.ClearInvulnerableOnUnload(area, id, boss, 350);
-                        CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
-                        await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
-                        nextSlam = now + 1.2; nextCleave = now + 4.5; nextCharge = now + 6.5; nextRush = now + 12.0;
-                        graceAt = 0;
-                        await FirstBar(player);
+                        await StartCombat(runner, player, now);
                         Console.WriteLine("[gateway] Brine King: stale EntranceGrace cleared by watchdog");
                         return;
                     }
@@ -645,16 +657,7 @@ public static class BrineKing
                 if (now < emergeUntil) return;
                 await State(player, "rock_mode", 1);
                 boss.EntranceGrace = false;
-                graceAt = 0;
-                CampaignBossHelpers.MarkStarted(runner.Instance, PhaseKey);
-                await ArenaGateChanged(runner, "Brine King fight started: arena pad locked");
-                // Anchor Phase 1 skill timers to combat start rather than zone entry so TidalRush does not
-                // fire immediately on the emerge completion tick and lock out slams/upheaval/charge.
-                nextSlam = now + 1.2;
-                nextCleave = now + 4.5;
-                nextCharge = now + 6.5;
-                nextRush = now + 12.0;
-                await FirstBar(player);
+                await StartCombat(runner, player, now);
                 return;
             }
             await FirstBar(player);
