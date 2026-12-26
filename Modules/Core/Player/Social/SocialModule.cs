@@ -425,7 +425,10 @@ static class SocialFeature
             || !PlayerTradeAllowed(player, other))
             return;
         var trade = new PlayerTrade(other, player);
-        other.Trade = player.Trade = trade;
+        Volatile.Write(ref other.Trade, trade);
+        Volatile.Write(ref player.Trade, trade);
+        // Full barrier pairs with KingsmarchHubWorld.TryUseRecombinatorCoreAsync (write ModuleWindow -> barrier -> read Trade).
+        Interlocked.MemoryBarrier();
         Volatile.Write(ref other.ModuleWindow, null);
         Volatile.Write(ref player.ModuleWindow, null);
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00b0 trade accepted: {CharacterName(other)} <-> {CharacterName(player)}");

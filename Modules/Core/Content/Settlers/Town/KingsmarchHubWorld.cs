@@ -294,6 +294,8 @@ public static class KingsmarchHubWorld
     {
         string? current = Volatile.Read(ref player.ModuleWindow);
         if (!IsRecombinatorWindow(current)) return;
+        // Leave ModuleWindowAnchor untouched: clearing the 24-byte tuple after CAS risks clobbering a concurrent writer;
+        // InteractionClose and HideoutEditingFeature ignore the anchor whenever ModuleWindow is null or another token.
         Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
     }
 
@@ -424,7 +426,9 @@ public static class KingsmarchHubWorld
         {
             if (checkOwnership && !G.OwnHideout(player))
             {
-                refusal = "you must be in Kingsmarch or your own hideout to use the Recombinator";
+                refusal = G.IsGuildHideoutInstance(player)
+                    ? "you must be a guild officer or leader to use the Recombinator in a guild hideout"
+                    : "you must be in Kingsmarch or your own hideout to use the Recombinator";
                 return false;
             }
 
@@ -617,14 +621,27 @@ public static class KingsmarchHubWorld
             still: () =>
             {
                 if (!Current(checkOwnership: false, out var liveAnchor) || HasCompetingNpcPanel(player)) return false;
-                admitted = true;
+                SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow).
+                Interlocked.MemoryBarrier();
+                if (Volatile.Read(ref player.Trade) is not null)
+                {
+                    ClearRecombinatorWindow(player);
+                    return false;
+                }
                 player.StashOpen = false;
                 player.GuildStashOpen = false;
                 player.TradeStashOpen = false;
                 player.BenchOpen = false;
-                SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                admitted = true;
                 return true;
             });
+        // Re-check ownership outside SendGate so a guild demotion/kick racing SendGate cannot leave the window open.
+        if (admitted && checkHideoutOwnership && !G.OwnHideout(player))
+        {
+            ClearRecombinatorWindow(player);
+            admitted = false;
+        }
         if (admitted)
             await G.RefreshBenchBalance(player, clear: true,
                 still: () => !player.Closed && !player.LeavingArea && !player.RageRetired
