@@ -35,7 +35,7 @@ public static class BrineKing
     static readonly IReadOnlyDictionary<uint, int> MaimStats = new Dictionary<uint, int> { [Stat.MovementVelocityPlusPct] = -30 };
     sealed class Tide
     {
-        public bool Active;
+        public volatile bool Active;
         public double Degen;
     }
     public static Dictionary<uint, int> PlayerStats(Player player, Dictionary<uint, int> sources)
@@ -68,9 +68,19 @@ public static class BrineKing
             fight.DropViewer(player);
         return TideAt(player, false, 0);
     }
-    internal static bool InArena(Player player) =>
-        player.Layout.Id == Area && player.Instance is { } instance && Fights.TryGetValue(instance, out var fight)
-        && fight.Contains(player.Walk.Position(AreaTime(player)));
+    internal static bool InArena(Player player, int gateX, int gateY)
+    {
+        if (player.Layout.Id != Area || player.Instance is not { } instance) return false;
+        var at = player.Walk.Position(AreaTime(player));
+        if (Fights.TryGetValue(instance, out var fight)) return fight.Contains(at);
+        var placed = CampaignBossHelpers.AreaPlacements(player);
+        if (placed.Of(ArenaMiddle).FirstOrDefault() is not { } middle)
+            return Math.Abs(at.X - gateX) < 150 && Math.Abs(at.Y - gateY) < 150;
+        double FromCenter(int x, int y) => Math.Sqrt(Math.Pow(x - middle.X, 2) + Math.Pow(y - middle.Y, 2));
+        var ring = placed.Of("Metadata/Monsters/BrineKing/Minion/BrineKingMinionSpawner");
+        double radius = ring.Count == 0 ? 67 : ring.Average(p => FromCenter(p.X, p.Y));
+        return FromCenter(at.X, at.Y) <= radius * 1.5;
+    }
 
     internal static Task ClearTideOnResurrect(Player player) =>
         Tides.TryGetValue(player, out var tide) && tide.Active ? TideAt(player, false, 0) : Task.CompletedTask;
@@ -78,19 +88,21 @@ public static class BrineKing
     static async Task TideAt(Player player, bool active, double rawDps)
     {
         var tide = Tides.GetValue(player, _ => new());
-        bool changed;
         double dps = active ? rawDps * (1 - Math.Min(MaxResistance(player, DamageType.Cold), Resistance(player, DamageType.Cold)) / 100.0) : 0;
-        player.Degens.Set(tide, DamageType.Cold, dps);
-        tide.Degen = dps;
-        changed = tide.Active != active;
-        tide.Active = active;
-        if (!changed) return;
-        player.Pools = PoolsFor(player, player.Pools.Level);
-        player.ApplyMovementSpeed();
-        // Row 856 is not IsRecovery: its GrantedStats do not travel in 0x1c1 (11-skills.md §12).
-        if (active) player.Area.Buffs.Set(player.Id, new(TideRow)); else RemoveTideBuff(player, TideRow);
-        // The tide's action speed reaches stats through PlayerStatSources: without the mark a frame-built graph keeps the old values.
-        MarkPlayerStats(player, PlayerStatStep.Sources);
+        lock (tide)
+        {
+            if (active && (player.Closed || player.LeavingArea || player.PlayerLife <= 0 || InGracePeriod(player)))
+                return;
+            player.Degens.Set(tide, DamageType.Cold, dps);
+            tide.Degen = dps;
+            if (tide.Active == active) return;
+            tide.Active = active;
+            player.Pools = PoolsFor(player, player.Pools.Level);
+            player.ApplyMovementSpeed();
+            if (active) player.Area.Buffs.Set(player.Id, new(TideRow));
+            else RemoveTideBuff(player, TideRow);
+            MarkPlayerStats(player, PlayerStatStep.Sources);
+        }
         await SendPlayerStatSnapshot(player, () => PlayerStatsOffFrames(player), null);
     }
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
@@ -390,7 +402,7 @@ public static class BrineKing
             // The runner owns the update loop, not the fight's target. A party can keep fighting while its
             // first entrant waits at the entrance or lies dead; only a client with the boss awake gets actions.
             var targetPlayer = players.Where(p => !p.Closed && !p.LeavingArea && p.Connection.PlayerSent && p.PlayerLife > 0
-                    && !p.Paused && !InGracePeriod(p) && Awake(p))
+                    && !p.Paused && !InGracePeriod(p) && Awake(p) && Contains(p.Walk.Position(now)))
                 .MinBy(p => Distance(pos, p.Walk.Position(now)));
             bool hasTarget = targetPlayer is not null;
             var player = targetPlayer ?? runner;
@@ -878,6 +890,7 @@ public static class BrineKing
                 nextWaveHit = now + 0.5;
                 foreach (var peer in players.Where(p => !p.Closed && !p.LeavingArea))
                 {
+                    if (peer.Paused) continue;
                     double distance = Distance(peer.Walk.Position(now), center);
                     bool submerged = distance > opening && Exposed(peer, distance);
                     if (submerged || Tides.TryGetValue(peer, out var tide) && tide.Active)

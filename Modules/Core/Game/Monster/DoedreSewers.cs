@@ -106,7 +106,8 @@ public static class DoedreSewers
     internal static (int X, int Y) GateLanding(Player p, AreaTransitionObject gate, (int X, int Y) fallback)
     {
         if (p.Layout.Id != Area || gate.TeleportTo is not { } pair
-            || gate.Model?.EndsWith("/cesspool_waypoint_v01_01_area_transition.ao", StringComparison.OrdinalIgnoreCase) != true
+            || gate.Model?.EndsWith("/cesspool_waypoint_v01_01_area_transition.ao",
+                StringComparison.OrdinalIgnoreCase) != true
             || !Fights.TryGetValue(p.Instance, out var fight)) return fallback;
         return fight.Landing(p, pair, fallback);
     }
@@ -402,9 +403,11 @@ public static class DoedreSewers
 
         async Task ReturnToFloor(Player c, double now)
         {
-            var at = OpenFloor(c, 0, 22, 4) ?? OpenFloor(c, 0, 26, 3) ?? OpenFloor(c, 0, 18, 2) ?? c.Layout.Near(centre);
+            var at = OpenFloor(c, 0, 22, 4) ?? OpenFloor(c, 0, 26, 3)
+                ?? OpenFloor(c, 0, 18, 2) ?? c.Layout.Near(centre);
             boss.Walk.Teleport(at.X, at.Y, now);
-            await AllRecord(id, InstanceProtocol.Teleport(id, at.X, at.Y, worldZ: InstanceProtocol.FollowTerrainZ));
+            await AllRecord(id, InstanceProtocol.Teleport(id, at.X, at.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ), actor: true);
         }
 
         bool waitingForReturn;
@@ -496,7 +499,8 @@ public static class DoedreSewers
             await Contacts(c, now);
             if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var pos = boss.Walk.Position(now);
-            var target = Present.Where(p => InRoom(p, now) && !p.Paused && !InGracePeriod(p) && Awake(p)).MinBy(p => Distance(pos, p.Walk.Position(now)));
+            var target = Present.Where(p => InRoom(p, now) && !p.Paused && !InGracePeriod(p) && Awake(p))
+                .MinBy(p => Distance(pos, p.Walk.Position(now)));
             if (target is null) return;
             boss.Target = target; boss.Aggro = true;
             if (!boss.BossBarShown)
@@ -643,7 +647,8 @@ public static class DoedreSewers
             if (now >= nextHazard)
             {
                 nextHazard = now + (phase == 2 ? 3 : 2);
-                var target = Present.Where(p => InRoom(p, now) && !p.Paused && !InGracePeriod(p)).MinBy(p => Distance(p.Walk.Position(now), centre));
+                var target = Present.Where(p => InRoom(p, now) && !p.Paused && !InGracePeriod(p))
+                    .MinBy(p => Distance(p.Walk.Position(now), centre));
                 if (target is not null)
                 {
                     var aim = target.Walk.Position(now);
@@ -670,7 +675,8 @@ public static class DoedreSewers
                 foreach (var cloud in hazards.Where(h => h.Kind == 1).ToArray())
                 {
                     var from = cloud.Position(now);
-                    var target = Present.Where(p => InRoom(p, now) && !InGracePeriod(p)).MinBy(p => Distance(from, p.Walk.Position(now)));
+                    var target = Present.Where(p => InRoom(p, now) && !InGracePeriod(p))
+                        .MinBy(p => Distance(from, p.Walk.Position(now)));
                     if (target is null) continue;
                     var at = target.Walk.Position(now); double d = Math.Max(1, Distance(from, at));
                     var to = Floor(c, (from.X + (int)((at.X - from.X) / d * Math.Min(3, d)), from.Y + (int)((at.Y - from.Y) / d * Math.Min(3, d))));

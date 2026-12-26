@@ -794,11 +794,13 @@ public static partial class Game
             activated = WaypointCatalog.Areas.Find(player.Layout.Hash) is { } entry && player.Character.Waypoints.Contains(entry.Id);
         // The Reef uses a generic entrance. Recover its exterior from the paired
         // return gate even if the in-memory checkpoint was lost on a Game reload.
-        if (!inTown && global::BrineKing.InArena(player))
+        if (!inTown && player.Layout.Id == global::BrineKing.Area)
         {
             foreach (var (_, gate) in player.Layout.AreaTransitions)
             {
-                if (gate.Model?.EndsWith("/BrineKingArena_area_transition.ao", StringComparison.OrdinalIgnoreCase) != true
+                if (gate.Model?.EndsWith("/BrineKingArena_area_transition.ao",
+                        StringComparison.OrdinalIgnoreCase) != true
+                    || !global::BrineKing.InArena(player, gate.GridX, gate.GridY)
                     || gate.TeleportTo is not { } outside) continue;
                 var near = player.Layout.Near(outside);
                 if (VerifiedWalkableCheckpointCell(player.Layout, near, outside, player.Barrier) is { } door)
@@ -811,9 +813,12 @@ public static partial class Game
         {
             var at = player.Walk.Position(AreaTime(player));
             foreach (var (_, gate) in player.Layout.AreaTransitions)
-                if (gate.Model?.EndsWith("/doedre_sewer_grate_v01_01_area_transition2.ao", StringComparison.OrdinalIgnoreCase) == true
-                    && gate.TeleportTo is { } outside && Math.Abs(gate.GridX - at.X) < 150 && Math.Abs(gate.GridY - at.Y) < 150)
-                    gateCheckpoint = VerifiedWalkableCheckpointCell(player.Layout, player.Layout.Near(outside), outside, player.Barrier);
+                if (gate.Model?.EndsWith("/doedre_sewer_grate_v01_01_area_transition2.ao",
+                        StringComparison.OrdinalIgnoreCase) == true
+                    && gate.TeleportTo is { } outside
+                    && Math.Abs(gate.GridX - at.X) < 150 && Math.Abs(gate.GridY - at.Y) < 150)
+                    gateCheckpoint = VerifiedWalkableCheckpointCell(player.Layout, player.Layout.Near(outside),
+                        outside, player.Barrier);
         }
         if (gateCheckpoint is { } checkpoint)
             return (checkpoint.X, checkpoint.Y, "the last local gate");
