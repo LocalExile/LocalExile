@@ -577,7 +577,8 @@ public static partial class Game
 
     // The road runs through the hold radius at the Broken Bridge. Only the room's guards
     // should wait for Kraityn, even when an ordinary pack stands right outside the gate.
-    internal static bool IsBanditCampGuard(BanditChoices.Bandit bandit, SpawnedMonster monster, (int X, int Y) anchor) =>
+    internal static bool IsBanditCampGuard(BanditChoices.Bandit bandit, SpawnedMonster monster,
+        (int X, int Y) anchor) =>
         bandit == BanditChoices.Kraityn
             ? monster.Variety is { } variety && AllowedBanditCampGuards.Contains(variety.Id)
             : Dist(monster.SpawnAnchor, anchor) <= BanditChoices.CampHoldRadius;

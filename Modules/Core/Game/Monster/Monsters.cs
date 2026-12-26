@@ -1536,7 +1536,8 @@ public static partial class Game
         bool waitingForBanditChoice = !friendly && BanditChoices.In(player) is { } bandit
             && bandit.Variety == variety.Id && variety.ComponentsOrBase.Contains("NPC") && BanditChoices.Held(player, bandit);
         bool waitingKraityn = waitingForBanditChoice && player.Layout.Id == EarlyActBossPolish.BrokenBridge;
-        bool kraitynGuard = !friendly && player.Layout.Id == EarlyActBossPolish.BrokenBridge && AllowedBanditCampGuards.Contains(variety.Id);
+        bool kraitynGuard = !friendly && player.Layout.Id == EarlyActBossPolish.BrokenBridge
+            && AllowedBanditCampGuards.Contains(variety.Id);
         if (waitingKraityn || kraitynGuard && BanditChoices.Held(player, BanditChoices.Kraityn))
             rotation = EarlyActBossPolish.FaceKraitynGate(player, x, y, rotation);
         var bespokeStates = (player.Layout.Id == Sirus.Area ? Sirus.StartStates(variety) : null)
@@ -1724,6 +1725,7 @@ public static partial class Game
                     || player.Layout.Id == DominusEncounter.Area && variety.Id == DominusEncounter.DominusP1 && !DominusEncounter.IsP1Started(player)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
+            // Combat may start while the spawn is being sent. Recheck before holding a newly admitted guard.
             if (kraitynGuard && BanditChoices.Held(player, BanditChoices.Kraityn))
                 made.EntranceGrace = true;
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);

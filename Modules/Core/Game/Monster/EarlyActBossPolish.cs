@@ -566,7 +566,8 @@ public static class EarlyActBossPolish
         bool CanCloseKraitynGate(Player runner, SpawnedMonster boss, double now)
         {
             var anchor = boss.SpawnAnchor;
-            if (Gates.Count == 0) return NearestLivingTarget(runner, anchor, now, BanditChoices.CampHoldRadius) is not null;
+            if (Gates.Count == 0)
+                return NearestLivingTarget(runner, anchor, now, BanditChoices.CampHoldRadius) is not null;
             var door = Gates[0];
             int dx = anchor.X - door.X, dy = anchor.Y - door.Y;
             bool Inside((int X, int Y) at) => (at.X - door.X) * dx + (at.Y - door.Y) * dy > 0;
@@ -612,7 +613,8 @@ public static class EarlyActBossPolish
             {
                 banditGatesInit = true;
                 foreach (var p in banditDoorPlacements)
-                    if (await CreateOrAdoptGate(runner, BanditDoorType, p, startLocked: false, BanditDoorLockedState, BanditDoorUnlockedState, fallbackModel: ArenaGateModel) is { } g)
+                    if (await CreateOrAdoptGate(runner, BanditDoorType, p, startLocked: false,
+                        BanditDoorLockedState, BanditDoorUnlockedState, fallbackModel: ArenaGateModel) is { } g)
                         Gates.Add(g);
             }
 
@@ -640,7 +642,8 @@ public static class EarlyActBossPolish
             else
             {
                 if (BanditChoices.Held(runner, bandit)) return;
-                engaged = NearestLivingTarget(runner, boss.Walk.Position(now), now, maxRange: 90, awakeId: bossId) is not null;
+                engaged = NearestLivingTarget(runner, boss.Walk.Position(now), now,
+                    maxRange: 90, awakeId: bossId) is not null;
             }
             foreach (var g in Gates)
                 if (g.Locked != engaged) await SetGateLocked(runner, g, engaged);
