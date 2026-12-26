@@ -250,13 +250,13 @@ public static partial class Game
         int Own(uint key) => GolemStat(own, key);
         var set = SelfBuffs.GetValue(player, _ => new());
         var charges = ChargesOf(player);
-        int removable = charges.Converted(ChargeType.Frenzy) ? 0 : Math.Max(0,
-            charges.Effective(ChargeType.Frenzy) - charges.Limits(ChargeType.Frenzy).Minimum);
+        int removable = charges.SkillCharges(ChargeType.Frenzy, consume: false);
         // Phase Run's duration uses removable charges even when the enchantment preserves them.
         int preserve = PlayerStat(Stat.PhaseRunPctChanceToNotConsumeFrenzyCharges)
             + Own(Stat.PhaseRunPctChanceToNotConsumeFrenzyCharges);
-        int consumed = removable > 0 && preserve > 0 && RandomRolls.Chance(preserve, 100, AreaRng(player)) ? 0 : removable;
-        if (consumed > 0) charges.State.Lose(ChargeType.Frenzy, consumed, charges.Limits(ChargeType.Frenzy));
+        int consumed = 0;
+        if (removable > 0 && !(preserve > 0 && RandomRolls.Chance(preserve, 100, AreaRng(player))))
+            consumed = removable = charges.SkillCharges(ChargeType.Frenzy, consume: true);
         int perCharge = Own(Stat.SkillEffectDurationPlusPctPerRemovableFrenzyCharge);
         int WithFrenzy(uint key) => Own(key) + (key == SkillDurationModifiers.IncreasedDuration ? perCharge * removable : 0);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), PlayerStat, WithFrenzy);

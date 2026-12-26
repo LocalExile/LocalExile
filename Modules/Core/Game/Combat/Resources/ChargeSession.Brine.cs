@@ -3,7 +3,14 @@ public sealed partial class ChargeSession
     int appliedBrine;
 
     /// <summary>The Brine Charges the character has now.</summary>
-    public int Brine => Math.Min(State.Brine.Held, Math.Max(0, Limits(ChargeType.Endurance).Maximum));
+    public int Brine
+    {
+        get
+        {
+            lock (observationGate)
+                return Math.Min(State.Brine.Held, Math.Max(0, limits[(int)ChargeType.Endurance].Maximum));
+        }
+    }
 
     internal bool BrineChanged => Brine != appliedBrine || State.Brine.Held != appliedBrine;
 
@@ -38,10 +45,14 @@ public sealed partial class ChargeSession
         if (limit.Maximum <= 0 || durationMs <= 0 || !ChargeGains.Rolls(inputs.BrineChance, rng)) return false;
         int count = toMaximum ? Math.Max(1, limit.Maximum - inputs.Held) : gain.Count;
         log ??= [];
-        if (State.Brine.Expire(now)) log.Add("brine charges expired");
-        int before = State.Brine.Held;
-        State.Brine.Gain(count, now + durationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
-        log.Add($"{gain.Source}: brine charges {before} -> {State.Brine.Held}/{limit.Maximum}, {durationMs / 1000.0:0.###} s");
+        lock (observationGate)
+        {
+            if (State.Brine.Expire(now)) log.Add("brine charges expired");
+            int before = State.Brine.Held;
+            State.Brine.Gain(count, now + durationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
+            log.Add($"{gain.Source}: brine charges {before} -> {State.Brine.Held}/{limit.Maximum}, " +
+                $"{durationMs / 1000.0:0.###} s");
+        }
         return true;
     }
 
@@ -54,7 +65,6 @@ public sealed partial class ChargeSession
         if (State.Brine.Clamp(maximum)) log.Add($"brine charges down to the maximum {maximum}");
         if (State.Brine.Held == appliedBrine) return false;
         appliedBrine = State.Brine.Held;
-        if (Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
         return true;
     }
 }
