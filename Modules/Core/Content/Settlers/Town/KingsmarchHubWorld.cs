@@ -646,6 +646,8 @@ public static class KingsmarchHubWorld
         await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
         if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
+        // Only guild hideouts can lose ownership mid-flight (via rank demotion/kick); keep personal alt-hideout SQLite lookups outside SendGate.
+        bool checkGuildOwnership = checkHideoutOwnership && G.IsGuildHideoutInstance(player);
         bool admitted = false;
         RecombinatorWindowState? openedState = null;
         try
@@ -654,14 +656,14 @@ public static class KingsmarchHubWorld
                 $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
                 still: () =>
                 {
-                    if (!Current(checkOwnership: checkHideoutOwnership, out var liveAnchor) || HasCompetingNpcPanel(player))
+                    if (!Current(checkOwnership: checkGuildOwnership, out var liveAnchor) || HasCompetingNpcPanel(player))
                         return false;
                     openedState = SetRecombinatorWindow(player, use.TargetId, liveAnchor);
                     // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow)
                     // and GuildFeature.SetMemberRank/LeaveOrKick (persist rank/membership -> barrier -> clear ModuleWindow).
                     Interlocked.MemoryBarrier();
                     if (Volatile.Read(ref player.Trade) is not null
-                        || (checkHideoutOwnership && !G.OwnHideout(player)))
+                        || (checkGuildOwnership && !G.OwnHideout(player)))
                     {
                         ClearRecombinatorWindowIfCurrent(player, openedState);
                         openedState = null;
@@ -680,8 +682,9 @@ public static class KingsmarchHubWorld
             if (openedState is not null) ClearRecombinatorWindowIfCurrent(player, openedState);
             throw;
         }
-        if (admitted && openedState is not null && checkHideoutOwnership
-            && (!ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance) || !G.OwnHideout(player)))
+        if (admitted && openedState is not null
+            && (!ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)
+                || (checkGuildOwnership && !G.OwnHideout(player))))
         {
             ClearRecombinatorWindowIfCurrent(player, openedState);
             admitted = false;
