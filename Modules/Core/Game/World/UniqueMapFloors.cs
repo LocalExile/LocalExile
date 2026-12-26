@@ -377,11 +377,13 @@ public static class UniqueMapFloors
             run.TimerStage = stage;
             run.Countdown = countdown;
         }
+        if (parts.Length >= 5 && double.TryParse(parts[4], System.Globalization.CultureInfo.InvariantCulture, out double next))
+            run.NextCountdownAt = next;
     }
 
     static void SaveObaTimer(Player player, Run run) =>
         player.Instance.ContentState[ObaTimerKey] = string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"{run.TimerStart:R},{run.TimerLength:R},{run.TimerStage},{run.Countdown}");
+            $"{run.TimerStart:R},{run.TimerLength:R},{run.TimerStage},{run.Countdown},{run.NextCountdownAt:R}");
 
     // Oba's "Area becomes fatal after some time": 9 minutes alone, 6 in a party, his lines at each quarter, then his count.
     static async Task ObaTimer(Player player, Run run, double now)
