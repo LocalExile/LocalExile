@@ -760,14 +760,19 @@ public static class DaressoKaomEncounters
                 if (pit.Wave == 0)
                 {
                     // A gate can stand 70 cells or more from the centre, so a player outside it may not get within 70.
-                    if (pit.IsFinal && pit.Gates.Any(g => g.Locked)
-                        && livingPlayers.Any(p =>
+                    // With a player already inside, the wave starts now and the gates stay shut.
+                    if (pit.IsFinal && !playerInside && pit.Gates.Any(g => g.Locked))
+                    {
+                        foreach (var p in livingPlayers)
                         {
                             var at = p.Walk.Position(now);
-                            return Distance(at, pit.Center) <= 70
-                                || pit.Gates.Any(g => Distance(at, (g.X, g.Y)) <= PitGateReach);
-                        }))
-                        await SetPitGates(runner, pit, false);
+                            bool near = Distance(at, pit.Center) <= 70;
+                            foreach (var g in pit.Gates) near |= Distance(at, (g.X, g.Y)) <= PitGateReach;
+                            if (!near) continue;
+                            await SetPitGates(runner, pit, false);
+                            break;
+                        }
+                    }
                     if (!playerInside) continue;
                     if (!pitIntroStarted && introId != 0)
                     {

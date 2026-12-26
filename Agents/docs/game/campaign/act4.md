@@ -394,7 +394,6 @@ STEPS = [
 - The Grand Arena's `ColosseumDoubleDoors` and `ColosseumDoubleDoorsDaresso` encounter gates can still lock the way to
   Daresso even with `/tp`; the four `AreaTransitionToggleableReverse` exits are not gated. The `/tp` must land inside
   his arena section.
-- The Daresso's Dream pit gates' role is unverified.
 
 ## a4q5 "Corpus Malachus" (Quest row 38, main)
 **Start:** `PietyBelly` NPCTalk 621 idx 1 "Malachai". **Finish:** `PietyHarvest` NPCTalk 627 idx 4 "Malachai's Organs".
