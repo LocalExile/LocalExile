@@ -33,6 +33,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     readonly int[] applied = new int[3];
     Charges.Shown[] shown => State.Presented;
     readonly Lock observationGate = new();
+    long nextObservation, publishedObservation;
     Dictionary<uint, int> observed = [];
     Dictionary<uint, int>? spare;
     bool observedOnce;
@@ -126,25 +127,36 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         long qVer = Quantities.Version;
         uint ownerLife = Owner?.PlayerLife ?? 0;
         var periodics = ChargeGains.PeriodicsFor(Owner);
-        if (statsVersion >= 0)
+        long ticket;
+        lock (observationGate)
         {
-            lock (observationGate)
-                if (observedOnce && !Degeneration.Active && ReferenceEquals(lastObservedRef, stats)
-                    && statsVersion == lastObservedVersion && lastQuantitiesVersion == qVer
-                    && lastOwnerLife == ownerLife && ReferenceEquals(lastObservedPeriodics, periodics)
-                    && State.Held(ChargeType.Endurance) == lastObservedHeld0
-                    && State.Held(ChargeType.Frenzy) == lastObservedHeld1
-                    && State.Held(ChargeType.Power) == lastObservedHeld2)
-                    return;
+            ticket = ++nextObservation;
+            if (statsVersion >= 0 && observedOnce && !Degeneration.Active
+                && ReferenceEquals(lastObservedRef, stats)
+                && statsVersion == lastObservedVersion && lastQuantitiesVersion == qVer
+                && lastOwnerLife == ownerLife && ReferenceEquals(lastObservedPeriodics, periodics)
+                && State.Held(ChargeType.Endurance) == lastObservedHeld0
+                && State.Held(ChargeType.Frenzy) == lastObservedHeld1
+                && State.Held(ChargeType.Power) == lastObservedHeld2)
+            {
+                // Even a cache hit confirms the current snapshot over an older, unfinished scan.
+                publishedObservation = ticket;
+                return;
+            }
         }
-        ObserveCore(stats.GetValueOrDefault, periodics, statsVersion < 0 ? null : stats, statsVersion, qVer, ownerLife);
+        ObserveCore(stats.GetValueOrDefault, periodics, statsVersion < 0 ? null : stats, statsVersion,
+            qVer, ownerLife, ticket);
     }
 
-    public void Observe(Func<uint, int> get) =>
-        ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0);
+    public void Observe(Func<uint, int> get)
+    {
+        long ticket;
+        lock (observationGate) ticket = ++nextObservation;
+        ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0, ticket);
+    }
 
     void ObserveCore(Func<uint, int> get, IReadOnlyList<ChargeGains.Periodic> periodics,
-        IReadOnlyDictionary<uint, int>? source, long version, long qVer, uint ownerLife)
+        IReadOnlyDictionary<uint, int>? source, long version, long qVer, uint ownerLife, long ticket)
     {
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
         SettleDegeneration(now);
@@ -162,7 +174,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         foreach (var type in Charges.Types)
         {
             Record(Charges.ConversionFlag(type));
-            scanned[(int)type] = ChargeMaxima.LimitsOf(type, Record, type == ChargeType.Frenzy ? frenzy : State.Held(type));
+            scanned[(int)type] = ChargeMaxima.LimitsOf(type, Record,
+                type == ChargeType.Frenzy ? frenzy : State.Held(type));
             Record(ChargeGains.ToMaximumStat(type));
             Record(Charges.MinimumConversionFlag(type));
         }
@@ -178,7 +191,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         bool wake = false;
         lock (observationGate)
         {
-            // Compare against the last completed scan, even if another observer finished while we read stats.
+            // A nested scan or event may have published while a getter ran. Never restore an older
+            // snapshot or its cache key. A later scan still in progress can publish when it finishes.
+            if (ticket < publishedObservation)
+            {
+                spare ??= seen;
+                return;
+            }
+            publishedObservation = ticket;
             foreach (var type in Charges.Types)
             {
                 int i = (int)type;
@@ -192,7 +212,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                     && (observed.GetValueOrDefault(conversion) != 0) == (seen[conversion] != 0))
                 {
                     int liveHeld = held > 0 && now < State.ExpiresAt(type) ? held : 0;
-                    int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)), 0, Math.Max(0, next.Maximum));
+                    int droppedMinimum = Math.Clamp(Math.Min(previous.Minimum, Math.Max(0, previous.Maximum)),
+                        0, Math.Max(0, next.Maximum));
                     if (droppedMinimum > next.Minimum && liveHeld <= droppedMinimum)
                     {
                         if (type == ChargeType.Frenzy && droppedMinimum > held)
@@ -392,11 +413,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     /// <summary>Whether a charge of the type is held above the minimum (<c>current_removable_*_charges</c>) and not converted.</summary>
     public bool CanSpend(ChargeType type)
     {
-        lock (observationGate)
-        {
-            var current = limits[(int)type];
-            return observed.GetValueOrDefault(Charges.ConversionFlag(type)) == 0 && State.Effective(type, current) > current.Minimum;
-        }
+        lock (observationGate) return CanSpendLocked(type);
+    }
+
+    bool CanSpendLocked(ChargeType type)
+    {
+        var current = limits[(int)type];
+        return observed.GetValueOrDefault(Charges.ConversionFlag(type)) == 0
+            && State.Effective(type, current) > current.Minimum;
     }
 
     /// <summary>Defers buff/stat presentation for <paramref name="type"/> until <paramref name="until"/> (or
@@ -447,12 +471,16 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     internal int Spend(ChargeType type, int count, double now)
     {
         SettleDegeneration(now);
-        if (State.Held(type) > 0 && now >= State.ExpiresAt(type)) State.Expire(now);
-        if (count <= 0 || !CanSpend(type)) return 0;
-        var (before, left) = State.Lose(type, count, Limits(type));
-        RefreshLimits(type, left);
+        int spent;
+        lock (observationGate)
+        {
+            if (State.Held(type) > 0 && now >= State.ExpiresAt(type)) State.Expire(now);
+            if (count <= 0 || !CanSpendLocked(type)) return 0;
+            var (before, left) = State.Lose(type, count, limits[(int)type]);
+            RefreshLimits(type, left);
+            spent = before - left;
+        }
         // The loss triggers run at the next step, which finds the count lower than it left it (Settle).
-        int spent = before - left;
         if (spent > 0)
         {
             forcePresent[(int)type] = true;
@@ -476,7 +504,9 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         int converted = stats(conversion);
         lock (observationGate)
         {
+            publishedObservation = ++nextObservation;
             lastObservedRef = null;
+            lastObservedVersion = -1;
             observed[Stat.KeystoneQuietMight] = quiet;
             foreach (var type in Charges.Types) observed[ChargeGains.ToMaximumStat(type)] = maxima[(int)type];
             observed[Stat.KeystoneConduit] = conduit;
@@ -578,7 +608,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         foreach (var type in Charges.Types)
         {
             var limit = Limits(type);
-            if (State.Clamp(type, limit)) (log ??= []).Add($"{Charges.Name(type)} charges down to the maximum {limit.Maximum}");
+            if (State.Clamp(type, limit))
+                (log ??= []).Add($"{Charges.Name(type)} charges down to the maximum {limit.Maximum}");
         }
         Settle(now, rng ?? Random.Shared, ref log);
         bool changed = (log is not null ? SettleBrine(now, log) : SettleBrineIfAny(now, ref log)) | BowArrowsChanged;
@@ -732,13 +763,14 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             if (!resend && PresentationHeld(type, now)) continue;
             int count;
             bool timed, converted;
+            double expires;
             lock (observationGate)
             {
                 count = State.Effective(type, limits[i]);
                 timed = State.Held(type) > limits[i].Minimum;
                 converted = observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0;
+                expires = timed ? State.ExpiresAt(type) : double.PositiveInfinity;
             }
-            double expires = timed ? State.ExpiresAt(type) : double.PositiveInfinity;
             var old = shown[i];
             bool forced = forcePresent[i];
             if (!resend && !forced && old.Count == count && (count == 0 || old.ExpiresAt == expires && old.Converted == converted)) continue;

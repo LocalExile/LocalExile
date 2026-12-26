@@ -14,14 +14,21 @@ public sealed partial class ChargeSession
     // Charge it replaces. Brutal Charges are not Endurance Charges (Arn's Anguish), so nothing converts under them.
     bool TakeBrine(ChargeGains.Gain gain, bool toMaximum, double now, Random rng, List<string> log)
     {
-        if (gain is not { Type: ChargeType.Endurance, Count: > 0 } || Converted(ChargeType.Endurance)) return false;
-        int chance = Observed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
-        if (chance <= 0) return false;
-        var limit = Limits(ChargeType.Endurance);
+        if (gain is not { Type: ChargeType.Endurance, Count: > 0 }) return false;
+        int chance, count;
+        Charges.Limits limit;
+        lock (observationGate)
+        {
+            const ChargeType type = ChargeType.Endurance;
+            if (observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return false;
+            chance = observed.GetValueOrDefault(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
+            if (chance <= 0) return false;
+            limit = limits[(int)type];
+            count = toMaximum ? Math.Max(1, limit.Maximum - State.Effective(type, limit)) : gain.Count;
+        }
         // A named duration replaces the character's duration for the Endurance Charge this Brine Charge replaces.
         int durationMs = gain.DurationMs ?? limit.DurationMs;
         if (limit.Maximum <= 0 || durationMs <= 0 || !ChargeGains.Rolls(chance, rng)) return false;
-        int count = toMaximum ? Math.Max(1, limit.Maximum - State.Effective(ChargeType.Endurance, limit)) : gain.Count;
         if (State.Brine.Expire(now)) log.Add("brine charges expired");
         int before = State.Brine.Held;
         State.Brine.Gain(count, now + durationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
