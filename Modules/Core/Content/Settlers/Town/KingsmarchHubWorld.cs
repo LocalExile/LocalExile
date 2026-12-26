@@ -292,11 +292,15 @@ public static class KingsmarchHubWorld
 
     static void ClearModuleWindowToken(Player player)
     {
-        string? current = Volatile.Read(ref player.ModuleWindow);
-        if (!IsRecombinatorWindow(current)) return;
         // Leave ModuleWindowAnchor untouched: clearing the 24-byte tuple after CAS risks clobbering a concurrent writer;
         // InteractionClose and HideoutEditingFeature ignore the anchor whenever ModuleWindow is null or another token.
-        Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
+        string? current = Volatile.Read(ref player.ModuleWindow);
+        while (IsRecombinatorWindow(current))
+        {
+            string? observed = Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
+            if (ReferenceEquals(observed, current)) return;
+            current = observed;
+        }
     }
 
     internal static void ClearRecombinatorWindow(Player player)
@@ -475,9 +479,13 @@ public static class KingsmarchHubWorld
         if (!G.TryBeginObjectWalk(player, requestedAt, entry.X, entry.Y, 4, out var walk))
             return true;
 
+        var area = player.Area;
+        var instance = player.Instance;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await G.AreaDelay(player, arrive - now);
-        if (!G.PlayerActionCurrent(player, action)) return true;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+            || !ReferenceEquals(player.Instance, instance) || !G.PlayerActionCurrent(player, action))
+            return true;
 
         // Sync fresh town state right before opening the window so timers & balances are exact.
         await VillageTownService.TickPlayerAsync(player);
@@ -487,7 +495,9 @@ public static class KingsmarchHubWorld
             $"0x007b kingsmarch open {entry.Label} (kind=0x{entry.ScreenKind:x2}, p1={entry.Param1})",
             still: () =>
             {
-                if (!G.PlayerActionCurrent(player, action)) return false;
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                    || !ReferenceEquals(player.Instance, instance) || !G.PlayerActionCurrent(player, action))
+                    return false;
                 ClearRecombinatorWindow(player);
                 return true;
             });
@@ -570,10 +580,13 @@ public static class KingsmarchHubWorld
         if (!G.TryBeginObjectWalk(player, requestedAt, initialPos.X, initialPos.Y, reach, out var walk))
             return true;
 
+        var area = player.Area;
+        var instance = player.Instance;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await G.AreaDelay(player, arrive - now);
         // Movement speed changes (e.g. a flask expiring mid-walk) or frame rounding can extend ArrivesAt without cancelling action.
         while (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
             && player.PlayerLife > 0 && player.Trade is null && G.PlayerActionCurrent(player, action))
         {
             double t = G.AreaTime(player);
@@ -587,6 +600,7 @@ public static class KingsmarchHubWorld
         {
             anchor = default;
             if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+                || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)
                 || player.PlayerLife == 0
                 || player.Trade is not null
                 || (checkOwnership && !G.OwnHideout(player))
@@ -616,26 +630,34 @@ public static class KingsmarchHubWorld
         if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
         bool admitted = false;
-        await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
-            $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
-            still: () =>
-            {
-                if (!Current(checkOwnership: false, out var liveAnchor) || HasCompetingNpcPanel(player)) return false;
-                SetRecombinatorWindow(player, use.TargetId, liveAnchor);
-                // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow).
-                Interlocked.MemoryBarrier();
-                if (Volatile.Read(ref player.Trade) is not null)
+        try
+        {
+            await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
+                $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
+                still: () =>
                 {
-                    ClearRecombinatorWindow(player);
-                    return false;
-                }
-                player.StashOpen = false;
-                player.GuildStashOpen = false;
-                player.TradeStashOpen = false;
-                player.BenchOpen = false;
-                admitted = true;
-                return true;
-            });
+                    if (!Current(checkOwnership: false, out var liveAnchor) || HasCompetingNpcPanel(player)) return false;
+                    SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                    // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow).
+                    Interlocked.MemoryBarrier();
+                    if (Volatile.Read(ref player.Trade) is not null)
+                    {
+                        ClearRecombinatorWindow(player);
+                        return false;
+                    }
+                    player.StashOpen = false;
+                    player.GuildStashOpen = false;
+                    player.TradeStashOpen = false;
+                    player.BenchOpen = false;
+                    admitted = true;
+                    return true;
+                });
+        }
+        catch
+        {
+            if (admitted) ClearRecombinatorWindow(player);
+            throw;
+        }
         // Re-check ownership outside SendGate so a guild demotion/kick racing SendGate cannot leave the window open.
         if (admitted && checkHideoutOwnership && !G.OwnHideout(player))
         {
@@ -645,7 +667,9 @@ public static class KingsmarchHubWorld
         if (admitted)
             await G.RefreshBenchBalance(player, clear: true,
                 still: () => !player.Closed && !player.LeavingArea && !player.RageRetired
-                    && player.PendingTransfer is null && !player.BenchOpen);
+                    && player.PendingTransfer is null
+                    && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+                    && !player.BenchOpen);
         return true;
     }
 

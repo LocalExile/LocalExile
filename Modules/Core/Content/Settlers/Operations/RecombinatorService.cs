@@ -352,7 +352,13 @@ public sealed class RecombinatorService(IOperationsHost host)
         try { req = InstanceVillage.ReadRecombinate(message); }
         catch (InvalidDataException) { return false; }
 
-        if (!CanAct(player)) return true;
+        if (!CanAct(player))
+        {
+            if (req.Execute && !player.Closed && !player.LeavingArea)
+                await Send(player, InstanceVillage.RecombinationResult(false, errorOrStatusCode: 1),
+                    "0x0291 recombinator refused (access check)");
+            return true;
+        }
 
         OperationsData.EnsureLoaded();
         var catalog = ItemsFor(player);
@@ -475,7 +481,13 @@ public sealed class RecombinatorService(IOperationsHost host)
             }
         }
 
-        if (accessRefused) return true;
+        if (accessRefused)
+        {
+            if (!player.Closed && !player.LeavingArea)
+                await Send(player, InstanceVillage.RecombinationResult(false, errorOrStatusCode: 1),
+                    "0x0291 recombinator refused (access check)");
+            return true;
+        }
 
         if (errorCode != 0 || removed0 is null || removed1 is null)
         {

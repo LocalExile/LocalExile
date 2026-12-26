@@ -21,6 +21,18 @@ public static class GuildFeature
     const int MaxMembers = 250;
     const int MaxInvitesPerTarget = 20;
     const int MaxInvitesPerGuild = 50;
+    const string RecombinatorWindowPrefix = "settlers.recombinator:";
+
+    internal static void ClearRecombinatorModuleWindow(Player player)
+    {
+        string? current = Volatile.Read(ref player.ModuleWindow);
+        while (current is not null && current.StartsWith(RecombinatorWindowPrefix, StringComparison.Ordinal))
+        {
+            string? observed = Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
+            if (ReferenceEquals(observed, current)) return;
+            current = observed;
+        }
+    }
 
     sealed record SavedMember(string Account, ulong JoinedAt, byte Rank);
     sealed record SavedGuild(ulong Id, string Name, string Tag, string Status, ulong CreatedAt, string? HideoutArea, List<SavedMember> Members);
@@ -586,20 +598,21 @@ public static class GuildFeature
                 else
                     error = "You must be a guild officer or leader to perform this action.";
             }
+            if (error is null && guildId != 0 && newRank is not (InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer))
+            {
+                string owner = GuildHideoutOwner(guildId);
+                Interlocked.MemoryBarrier();
+                foreach (var peer in guildPeers)
+                {
+                    if (string.Equals(AccountOf(peer), targetAccount, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(peer.InstanceOwner, owner, StringComparison.OrdinalIgnoreCase))
+                        ClearRecombinatorModuleWindow(peer);
+                }
+            }
         }
         if (error is not null) { await Reply(player, error); return; }
 
         Console.WriteLine($"[gateway] <= 0x0144 guild rank: {actor} set {targetAccount} -> {newRank}");
-        if (guildId != 0 && newRank is not (InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer))
-        {
-            string owner = GuildHideoutOwner(guildId);
-            foreach (var peer in guildPeers)
-            {
-                if (string.Equals(AccountOf(peer), targetAccount, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(peer.InstanceOwner, owner, StringComparison.OrdinalIgnoreCase))
-                    Volatile.Write(ref peer.ModuleWindow, null);
-            }
-        }
         foreach (var peer in guildPeers)
         {
             foreach (var (acc, joined, rank) in updates)
@@ -709,6 +722,12 @@ public static class GuildFeature
                     error = "Account is not a member of this guild.";
                 }
             }
+            if (error is null && wasMember && kickedOnline is not null && guildId != 0
+                && string.Equals(kickedOnline.InstanceOwner, GuildHideoutOwner(guildId), StringComparison.OrdinalIgnoreCase))
+            {
+                Interlocked.MemoryBarrier();
+                ClearRecombinatorModuleWindow(kickedOnline);
+            }
         }
         if (error is not null) { await Reply(player, error); return; }
 
@@ -717,8 +736,6 @@ public static class GuildFeature
             await SendSafely(invPeer, InstanceGuilds.InviteExpired(idx), $"0x0147 guild invite #{idx} cancelled");
         if (wasMember && kickedOnline is not null)
         {
-            if (guildId != 0 && string.Equals(kickedOnline.InstanceOwner, GuildHideoutOwner(guildId), StringComparison.OrdinalIgnoreCase))
-                Volatile.Write(ref kickedOnline.ModuleWindow, null);
             await SendSafely(kickedOnline, InstanceGuilds.GuildLeft(), $"0x0149 guild left ({removedAccount})");
             await PushGuildLeagueFlags(kickedOnline);
         }
