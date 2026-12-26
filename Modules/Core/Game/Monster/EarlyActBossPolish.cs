@@ -595,7 +595,7 @@ public static class EarlyActBossPolish
         {
             if (BanditChoices.In(runner) is not { } bandit) return;
             // Roadside ambushes remain available after the leader is dead or his corpse has gone.
-            if (area == BrokenBridge)
+            if (area == BrokenBridge && runner.Instance.World.Populated)
                 await (tents ??= new BrokenBridgeTents(runner)).Step(runner, now);
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == bandit.Variety);
             var boss = entry.Value;
