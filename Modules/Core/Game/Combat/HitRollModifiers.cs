@@ -151,8 +151,13 @@ public readonly record struct HitRollModifiers(int DamageExtraRolls = 0, int Ene
 
     public int EnfeebleDamageMorePct { get; init; }
 
-    public double DamageFactor => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
-        * Math.Max(0, 1 + EnfeebleDamageMorePct / 100d)
+    public double DamageFactor => DamageFactorWithEnfeeble(EnfeebleDamageMorePct);
+
+    // PlayerHitDamage.Resolve already applied Enfeeble to these hits.
+    internal double ResolvedHitDamageFactor => DamageFactorWithEnfeeble(0);
+
+    double DamageFactorWithEnfeeble(int enfeeblePct) => Math.Max(0, (100.0 + DamageMorePct) / 100.0)
+        * Math.Max(0, 1 + enfeeblePct / 100d)
         * Math.Max(0, 1 + DebilitateDamagePct / 100d)
         * Math.Max(0, 1 + SappedDamagePct / 100d)
         * Math.Max(0, (100.0 + NecromancerAuraMorePct) / 100.0);

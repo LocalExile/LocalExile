@@ -28,6 +28,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 3. Gameplay
 
+- Compare Ground Slam's tooltip and outgoing damage before, during and after a Diabolist's Enfeeble.
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
   Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
