@@ -236,7 +236,8 @@ public static partial class Game
         var impale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon);
         var criticalImpale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon, critical: true);
         bool offHand = hand == AttackHand.Off;
-        var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, gem.Stats, local), playerStats, gem.Stats, offHand);
+        var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, gem.Stats, local),
+            playerStats, gem.Stats, offHand);
         var ailmentStats = resolvedWeapon.ItemClass is null ? gem.Stats
             : WithWeaponHandDebuffStats(gem.Stats, playerStats, local, offHand, weaponClass: resolvedWeapon.ItemClass)
                 ?? gem.Stats;
@@ -281,13 +282,16 @@ public static partial class Game
                 if (damage > 0 && !accepted.StageStarts)
                 {
                     AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
-                        ailmentStats, now, rng, attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
+                        ailmentStats, now, rng, attackGains: default,
+                        projectileDamage: false, projectileFreezeChance: 0,
                         sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind, hitOrigin: centre,
                         weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                         weaponAllDamageChills: !inputs.Secondary
-                            && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats, spell: false, resolvedWeapon),
+                            && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats,
+                                spell: false, resolvedWeapon),
                         hallowHandledByMelee: melee);
-                    if (melee && !monster.Invulnerable) HallowOnMeleeHit(player, monster, ailmentStats, now, playerStats);
+                    if (melee && !monster.Invulnerable)
+                        HallowOnMeleeHit(player, monster, ailmentStats, now, playerStats);
                 }
                 if (accepted.StageStarts)
                 {

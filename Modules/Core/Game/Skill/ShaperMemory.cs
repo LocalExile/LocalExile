@@ -235,11 +235,14 @@ public static partial class Game
                     // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
                     var ailments = added.IsZero ? defaultAilments : Ailments(basis);
                     AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                        playerStats, ailmentStats, now, random, attackGains: default, projectileDamage: false, projectileFreezeChance: 0,
+                        playerStats, ailmentStats, now, random, attackGains: default,
+                        projectileDamage: false, projectileFreezeChance: 0,
                         sourceEffect: effect, poison: ailments.Poison,
                         weaponWitherChance: weapon.ItemClass is not null
-                            ? weapon.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
-                        weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, own, spell: false, weapon),
+                            ? weapon.LocalSources?.GetValueOrDefault(
+                                Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
+                        weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats,
+                            own, spell: false, weapon),
                         blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
                         attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
                     if (!enemy.Invulnerable) HallowOnMeleeHit(player, enemy, ailmentStats, now, playerStats, actor: id);

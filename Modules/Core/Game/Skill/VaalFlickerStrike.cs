@@ -60,7 +60,8 @@ public static partial class Game
             public bool Critical;
             /// <summary>The release is one hit: its cuts inflict one Hallowing Flame between them.</summary>
             public bool Hallowed;
-            /// <summary>The Hallowing Flame the latest cut to gain from one used: the released hit removes one.</summary>
+            /// <summary>The Hallowing Flame the latest cut to gain from one used:
+            /// the released hit removes one.</summary>
             public HallowingFlameEntry? Flame;
             public Cull Cull;
             /// <summary>The cuts' physical damage before reduction: what the released hit's one impale stores a share of.</summary>
@@ -218,7 +219,8 @@ public static partial class Game
     }
 
     // The flame the cuts used or, once it has been replaced or has run out, the one an ordinary hit would remove now.
-    static void ConsumeVaalFlickerFlameLocked(Player player, SpawnedMonster target, HallowingFlameEntry used, double now)
+    static void ConsumeVaalFlickerFlameLocked(Player player, SpawnedMonster target,
+        HallowingFlameEntry used, double now)
     {
         var chosen = used.Until > now && HallowingFlameStacks.TryGetValue(target, out var list) && list.Contains(used)
             ? used : SelectHallowingFlameLocked(target, player, false, now);

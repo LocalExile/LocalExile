@@ -1134,9 +1134,11 @@ public static partial class Game
                                     maceChillDamage: handChill, blind: snap.SweepBlind, hallowHandledByMelee: true);
                                 // Once a release, from its first cut with a source of Hallowing Flame.
                                 if (!m.Invulnerable && flickerCuts.Targets[m] is { Hallowed: false } wound
-                                    && (ailmentStats?.GetValueOrDefault(global::Stat.SupportHallowInflictHallowingFlameOnMeleeHit) > 0
+                                    && (ailmentStats?.GetValueOrDefault(
+                                            global::Stat.SupportHallowInflictHallowingFlameOnMeleeHit) > 0
                                         || ailmentStats?.GetValueOrDefault(global::Stat.LocalInflictHallowingFlameOnHit) > 0
-                                        || playerStats.GetValueOrDefault(global::Stat.InflictHallowingFlameOnMeleeHitChancePct) > 0))
+                                        || playerStats.GetValueOrDefault(
+                                            global::Stat.InflictHallowingFlameOnMeleeHitChancePct) > 0))
                                 {
                                     wound.Hallowed = true;
                                     HallowOnMeleeHit(player, m, ailmentStats, when, playerStats);

@@ -540,7 +540,8 @@ public static partial class Game
                 var accuracy = SupportedAccuracy(player, skillId, AttackHand.Main);
                 var pen = Penetration.Of(playerStats, Stats, attack: true, skillStats, local);
                 var ailmentStats = weapon.ItemClass is not null
-                    ? WithWeaponHandDebuffStats(skillStats, playerStats, local, weaponClass: weapon.ItemClass) ?? skillStats
+                    ? WithWeaponHandDebuffStats(skillStats, playerStats, local,
+                        weaponClass: weapon.ItemClass) ?? skillStats
                     : WithWeaponAilmentStats(skillStats, local);
                 var resMods = HitResistMods(playerStats, skillStats, local);
                 int critMult = SupportedCriticalMultiplier(player, skillId);
@@ -626,8 +627,8 @@ public static partial class Game
                     if (m.Dead || m.Life == 0 || !MonsterFlight.IsMeleeReachable(m)) continue;
                     int hitChance = AttackHitChanceAt(player, id, m, now, accuracy, playerStats);
                     if (!accuracy.CannotBeEvaded && !m.AttackEvasion.Hits(hitChance, now, player.AttackAccuracyRandom)) continue;
-                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats, playerStats, playerId: 0,
-                        weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
+                    int blockedPct = MonsterBlocks(m, AreaRng(player), spell: false, now, skillStats,
+                        playerStats, playerId: 0, weapon: weapon) ? MonsterBlockedDamagePct(m) : -1;
                     if (blockedPct == 0) continue;
                     var fullLifeStrike = dualStrikeBonuses.Against(m);
                     var priorAilments = elementalHit ? ElementalHitAilmentsOn(m, now) : ElementalHitAilments.None;
@@ -707,7 +708,8 @@ public static partial class Game
                             ownHit: false, playerAilmentOwned: false,
                             weaponWitherChance: local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
                             weaponAllDamageChills: !capturedInputs.Secondary
-                                && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon),
+                                && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats,
+                                    spell: false, weapon),
                             witherAttacker: chieftain.Id);
                         HallowOnMeleeHit(player, m, ailmentStats, now, playerStats, actor: chieftain.Id);
                         var hitIgnite = ReferenceEquals(hitInputs, capturedInputs) ? ignite

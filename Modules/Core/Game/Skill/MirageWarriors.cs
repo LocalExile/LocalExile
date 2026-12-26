@@ -1541,8 +1541,10 @@ public static partial class Game
                             weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, weapon)
                                 || offInputs is not null && MasteryMechanics.WeaponAllDamageCanChill(playerStats, skillStats, spell: false, off),
                             hitOrigin: warriorPos, attackerSize: LivingCollision.Size(w.Monster),
-                            weaponWitherChance: Math.Max(local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
-                                off?.LocalSources?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0),
+                            weaponWitherChance: Math.Max(local?.GetValueOrDefault(
+                                Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                                off?.LocalSources?.GetValueOrDefault(
+                                    Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0),
                             decay: new(DecayActor.Player, More: factor), witherAttacker: w.Id);
                     knockback = TakeNativeKnockbackLocked(m);
                         var hitIgnite = splitDualStrike ? hitIgniteSettings
