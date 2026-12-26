@@ -83,9 +83,9 @@ internal static class PromenadeGarden
 
     public static Func<Player, double, Task>? ForArea(Player player)
     {
+        CampaignDoors.RestorePlan(player);
         if (player.Layout.Id == Area)
         {
-            CampaignDoors.RestorePromenade(player);
             CampaignChests.RestorePromenade(player);
             return null;
         }

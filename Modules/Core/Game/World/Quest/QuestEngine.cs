@@ -818,7 +818,7 @@ public static partial class Game
         List<(uint Id, Quests.ObjectRule Rule, GlyphQuest.Placement At, QuestObjectTypes.Info Info)> snapshot;
         lock (player.QuestObjects)
         {
-            if (player.QuestObjects.Count == 0) return;
+            // A chest-only area still needs its OpensWith updates below.
             snapshot = new(player.QuestObjects.Count);
             foreach (var o in player.QuestObjects)
                 snapshot.Add((o.Key, o.Value.Rule, o.Value.At, o.Value.Info));
@@ -903,10 +903,36 @@ public static partial class Game
                             $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} Transitionable → {info.States}");
                 }
             });
+        await UpdateQuestChestStates(player, effective);
+    }
+
+    // Existing clients keep their chest entities across a rules reload. Replay
+    // only unlocked, unopened chests on the area frame, never the item reward.
+    internal static Func<Player, double, Task>? BindQuestChestRefresh(Player player)
+    {
+        if (!player.Connection.PlayerSent) return null;
+        lock (player.QuestChests)
+            if (!player.QuestChests.Values.Any(c => c.Rule.OpensWith is not null)) return null;
+        bool sent = false;
+        return (p, _) =>
+        {
+            if (sent || p.Closed || p.LeavingArea) return Task.CompletedTask;
+            sent = true;
+            return UpdateQuestChestStates(p, null);
+        };
+    }
+
+    static async Task UpdateQuestChestStates(Player player, IReadOnlyCollection<string>? effective)
+    {
         List<(uint Id, Quests.ChestRule Rule, GlyphQuest.Placement At)> chests;
-        lock (player.QuestChests) chests = [.. player.QuestChests.Where(c => c.Value.Rule.OpensWith is { } f && effective.Contains(f)).Select(c => (c.Key, c.Value.Rule, c.Value.At))];
+        lock (player.QuestChests)
+            chests = [.. player.QuestChests
+                .Where(c => c.Value.Rule.OpensWith is { } f && (effective is null || effective.Contains(f)))
+                .Select(c => (c.Key, c.Value.Rule, c.Value.At))];
         foreach (var (id, rule, at) in chests)
-            if (QuestObjectTypes.Find(rule.ChestType) is { } info && QuestObject.TransitionableIndex(info.Components) is int index and >= 0
+            if ((effective is not null || QuestChestReady(player, rule))
+                && QuestObjectTypes.Find(rule.ChestType) is { } info
+                && QuestObject.TransitionableIndex(info.Components) is int index and >= 0
                 && !player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player)) && !PersonalChestComplete(player, rule))
                 await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, QuestChestState(player, rule, info, false)),
                     $"0x02bc quest chest 0x{id:x} {rule.ChestType.Split('/')[^1]} Transitionable → {QuestChestState(player, rule, info, false)}"));
