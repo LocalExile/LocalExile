@@ -875,9 +875,11 @@ public static class MavenWitnessing
                     [Stat.BaseAdditionalPhysicalDamageReductionPct] = MavenGuardReductionPct, [Stat.ResistAllPct] = MavenGuardReductionPct,
                 });
         }
+        // Buff.Add fills the fields the row's client behaviour reads: maven_quick_guard (QuickGuardBuff) reads one list
+        // word, its remaining absorb, and the client crashes without it.
         await global::Game.SendWorldRecord(p, targetKey,
-            InstanceEntities.AddBuff(targetKey, buffInst, heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
-                u68: BitConverter.SingleToUInt32Bits((float)seconds)),
+            new Buff(heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId, U68: Buff.Seconds(seconds))
+                .Add(targetKey, buffInst),
             $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
         Console.WriteLine($"[maven] {p.Character.Name}: Maven casts {(heal ? "her heal" : "her guard")} on boss 0x{targetKey:x} ({boss.Life}/{boss.MaxLife} life)");
         await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
