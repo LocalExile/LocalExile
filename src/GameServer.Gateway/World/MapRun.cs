@@ -348,8 +348,8 @@ public sealed class MapRunCatalog
     /// <summary>A recipe opening's mods without its key items'.</summary>
     public MapMods OfRecipe(Recipe recipe, ModCatalog catalog) => OfRecipe(recipe, catalog, []);
 
-    /// <summary>A recipe opening's mods: the recipe's own mod rows, plus the explicit mods rolled on its key items, taken
-    /// as a map's explicits are.</summary>
+    /// <summary>A recipe opening's mods: the recipe's own mod rows, plus the explicit mods rolled on its key items,
+    /// taken as a map's explicits are.</summary>
     public MapMods OfRecipe(Recipe recipe, ModCatalog catalog, IReadOnlyList<MapDevice.Slot> keys)
     {
         var implicitStats = new Dictionary<uint, int>();
