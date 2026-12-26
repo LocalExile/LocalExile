@@ -122,15 +122,35 @@ public sealed partial class MercenaryModule
     async Task EnsureAreaRulesSent(Player player, Func<bool>? still = null)
     {
         if (MercenaryTables.AreaRulesRow is not { } areaRow) return;
-        bool sendAdd;
+        object? token = null;
         lock (toldAreaRules)
         {
-            sendAdd = !toldAreaRules.TryGetValue(player, out _);
-            if (sendAdd) toldAreaRules.Add(player, new object());
+            if (!toldAreaRules.TryGetValue(player, out _))
+            {
+                token = new object();
+                toldAreaRules.Add(player, token);
+            }
         }
-        if (sendAdd)
-            await Send(player, InstanceProtocol.AddRuleset(areaRow), $"0x001f ruleset MercenaryAreaRules (row {areaRow})",
+        if (token is null) return;
+        bool completed = false;
+        try
+        {
+            await Send(player, InstanceProtocol.AddRuleset(areaRow),
+                $"0x001f ruleset MercenaryAreaRules (row {areaRow})",
                 still: still);
+            completed = still is null || still();
+        }
+        finally
+        {
+            if (!completed)
+            {
+                lock (toldAreaRules)
+                {
+                    if (toldAreaRules.TryGetValue(player, out var current) && ReferenceEquals(current, token))
+                        toldAreaRules.Remove(player);
+                }
+            }
+        }
     }
 
     async Task SendAreaRosterSnapshot(Player player, RosterState roster, Func<bool>? still = null)
@@ -239,7 +259,8 @@ public sealed partial class MercenaryModule
                 byte? skipNpcKey = ActiveCompanionKey(player, roster);
                 await SpawnTownMercenaries(player, roster, skipNpcKey, area, epoch);
                 if (!SameOpenArea(player, area, epoch) || !IsHideout(player)) return;
-                bool spawned = await SpawnActiveCompanionIfEligible(player, roster);
+                bool spawned = await SpawnActiveCompanionIfEligible(
+                    player, roster, expectedArea: area, expectedEpoch: epoch);
                 if (spawned)
                 {
                     if (companions.TryGetValue(player, out var active)
@@ -260,7 +281,7 @@ public sealed partial class MercenaryModule
             else if (townOrHideout)
                 await SpawnTownMercenaries(player, roster, expectedArea: area, expectedEpoch: epoch);
             else
-                await SpawnActiveCompanionIfEligible(player, roster);
+                await SpawnActiveCompanionIfEligible(player, roster, expectedArea: area, expectedEpoch: epoch);
         }
         finally { gate.Release(); }
     }
@@ -974,7 +995,8 @@ public sealed partial class MercenaryModule
                         InvitedBeforeTemporary = null,
                         ExiledPairs = roster.ExiledPairs,
                     };
-                    bool spawned = await SpawnActiveCompanionIfEligible(player, candidate);
+                    bool spawned = await SpawnActiveCompanionIfEligible(
+                        player, candidate, expectedArea: area, expectedEpoch: epoch);
                     if (!SameOpenArea(player, area, epoch)) return true;
                     if (!spawned)
                     {
@@ -1082,7 +1104,8 @@ public sealed partial class MercenaryModule
         var fresh = LoadRoster(player);
         bool restored = false;
         if (!skipCompanionRetry && CanHaveCompanionInArea(player) && EffectiveInvitedKey(player, fresh) == key)
-            restored = await SpawnActiveCompanionIfEligible(player, fresh);
+            restored = await SpawnActiveCompanionIfEligible(
+                player, fresh, expectedArea: area, expectedEpoch: epoch);
         if (restored)
         {
             await DespawnLoadoutNpcForKey(player, area, expectedInstance, key);
@@ -1207,7 +1230,8 @@ public sealed partial class MercenaryModule
                 var roster = LoadRoster(player);
                 if (EffectiveInvitedKey(player, roster) == key)
                 {
-                    bool spawned = await SpawnActiveCompanionIfEligible(player, roster);
+                    bool spawned = await SpawnActiveCompanionIfEligible(
+                        player, roster, expectedArea: area, expectedEpoch: epoch);
                     if (!SameOpenArea(player, area, epoch)) return true;
                     if (spawned && IsHideout(player))
                         await DespawnLoadoutNpcForKey(player, area, expectedInstance, key);
@@ -1312,7 +1336,8 @@ public sealed partial class MercenaryModule
                 if (invited is byte nextInvited && SameOpenArea(player, area, epoch)
                     && CanHaveCompanionInArea(player))
                 {
-                    bool spawned = await SpawnActiveCompanionIfEligible(player, roster);
+                    bool spawned = await SpawnActiveCompanionIfEligible(
+                        player, roster, expectedArea: area, expectedEpoch: epoch);
                     if (!SameOpenArea(player, area, epoch)) return true;
                     if (spawned && IsHideout(player))
                         await DespawnLoadoutNpcForKey(player, area, expectedInstance, nextInvited);

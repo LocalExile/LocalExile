@@ -1449,7 +1449,7 @@ public sealed partial class MercenaryModule
                 break;
 
             case DuelOfferKind.Hire:
-                await CompletePermanentHire(player, run, kind, build, at);
+                await CompletePermanentHire(player, run, kind, build, at, area, epoch);
                 return;
 
             case DuelOfferKind.Custom:
@@ -1459,7 +1459,7 @@ public sealed partial class MercenaryModule
         // An over-level recruit cannot follow. Leave the current follower and its inventory intact.
         if (run.ShouldRecruit && MercenaryTables.UsableBy(run.Level, player.Pools.Level))
         {
-            await CompleteTemporaryRecruit(player, run, kind, build, at);
+            await CompleteTemporaryRecruit(player, run, kind, build, at, area, epoch);
             return;
         }
 
@@ -1504,10 +1504,10 @@ public sealed partial class MercenaryModule
             run.CustomOfferId);
     }
 
-    async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
+    async Task CompletePermanentHire(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build,
+        (int X, int Y) at, GameArea area, long epoch)
     {
-        var area = player.Area;
-        long epoch = CurrentAreaEpoch(player);
+        if (!SameOpenArea(player, area, epoch)) return;
         var gate = TransitionGate(player);
         await gate.WaitAsync();
         try
@@ -1595,7 +1595,8 @@ public sealed partial class MercenaryModule
                     return;
                 }
                 if (!SameOpenArea(player, area, epoch)) return;
-                bool spawned = await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
+                bool spawned = await SpawnActiveCompanionIfEligible(
+                    player, LoadRoster(player), at, expectedArea: area, expectedEpoch: epoch);
                 if (!SameOpenArea(player, area, epoch)) return;
                 if (spawned && companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == slotKey)
                 {
@@ -1610,10 +1611,10 @@ public sealed partial class MercenaryModule
         finally { gate.Release(); }
     }
 
-    async Task CompleteTemporaryRecruit(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build, (int X, int Y) at)
+    async Task CompleteTemporaryRecruit(Player player, Run run, MercenaryTables.Class kind, MercenaryTables.Build build,
+        (int X, int Y) at, GameArea area, long epoch)
     {
-        var area = player.Area;
-        long epoch = CurrentAreaEpoch(player);
+        if (!SameOpenArea(player, area, epoch)) return;
         bool isMap = MapDevices.IsMapArea(player.Layout.Hash);
         var areaId = player.Layout.Id;
         var areaSeed = player.Seed;
@@ -1710,7 +1711,8 @@ public sealed partial class MercenaryModule
                     return;
                 }
                 if (!SameOpenArea(player, area, epoch)) return;
-                bool spawned = await SpawnActiveCompanionIfEligible(player, LoadRoster(player), at);
+                bool spawned = await SpawnActiveCompanionIfEligible(
+                    player, LoadRoster(player), at, expectedArea: area, expectedEpoch: epoch);
                 if (!SameOpenArea(player, area, epoch)) return;
                 if (spawned && companions.TryGetValue(player, out var comp) && comp.Mercenary.Key == 3)
                 {

@@ -376,7 +376,8 @@ public sealed partial class MercenaryModule
             long epoch = CurrentAreaEpoch(player);
             var roster = LoadRoster(player);
             var key = ActiveCompanionKey(player, roster);
-            bool spawned = await SpawnActiveCompanionIfEligible(player, roster);
+            bool spawned = await SpawnActiveCompanionIfEligible(
+                player, roster, expectedArea: area, expectedEpoch: epoch);
             if (spawned && key is byte k && SameOpenArea(player, area, epoch) && IsHideout(player))
                 await DespawnLoadoutNpcForKey(player, area, expectedInstance, k);
         }
@@ -409,11 +410,11 @@ public sealed partial class MercenaryModule
     }
 
     async Task<bool> SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null,
-        KeptCompanion? resume = null)
+        KeptCompanion? resume = null, GameArea? expectedArea = null, long? expectedEpoch = null)
     {
-        var area = player.Area;
+        var area = expectedArea ?? player.Area;
         var expectedInstance = player.Instance;
-        long epoch = CurrentAreaEpoch(player);
+        long epoch = expectedEpoch ?? CurrentAreaEpoch(player);
         if (!CanKeepCompanion(player, area, epoch) || !CanHaveCompanionInArea(player)) return false;
         if (EffectiveInvitedKey(player, roster) is not byte key) return false;
         if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return false;
