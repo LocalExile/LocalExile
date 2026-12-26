@@ -3,7 +3,7 @@ public sealed partial class ChargeSession
     int appliedBrine;
 
     /// <summary>The Brine Charges the character has now.</summary>
-    public int Brine => Math.Min(State.Brine.Held, Math.Max(0, limits[(int)ChargeType.Endurance].Maximum));
+    public int Brine => Math.Min(State.Brine.Held, Math.Max(0, Limits(ChargeType.Endurance).Maximum));
 
     internal bool BrineChanged => Brine != appliedBrine || State.Brine.Held != appliedBrine;
 
@@ -14,14 +14,21 @@ public sealed partial class ChargeSession
     // Charge it replaces. Brutal Charges are not Endurance Charges (Arn's Anguish), so nothing converts under them.
     bool TakeBrine(ChargeGains.Gain gain, bool toMaximum, double now, Random rng, List<string> log)
     {
-        if (gain is not { Type: ChargeType.Endurance, Count: > 0 } || Converted(ChargeType.Endurance)) return false;
-        int chance = Observed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
-        if (chance <= 0) return false;
-        var limit = limits[(int)ChargeType.Endurance];
+        if (gain is not { Type: ChargeType.Endurance, Count: > 0 }) return false;
+        int chance, count;
+        Charges.Limits limit;
+        lock (observationGate)
+        {
+            const ChargeType type = ChargeType.Endurance;
+            if (observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return false;
+            chance = observed.GetValueOrDefault(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
+            if (chance <= 0) return false;
+            limit = limits[(int)type];
+            count = toMaximum ? Math.Max(1, limit.Maximum - State.Effective(type, limit)) : gain.Count;
+        }
         // A named duration replaces the character's duration for the Endurance Charge this Brine Charge replaces.
         int durationMs = gain.DurationMs ?? limit.DurationMs;
         if (limit.Maximum <= 0 || durationMs <= 0 || !ChargeGains.Rolls(chance, rng)) return false;
-        int count = toMaximum ? Math.Max(1, limit.Maximum - State.Effective(ChargeType.Endurance, limit)) : gain.Count;
         if (State.Brine.Expire(now)) log.Add("brine charges expired");
         int before = State.Brine.Held;
         State.Brine.Gain(count, now + durationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
@@ -34,7 +41,7 @@ public sealed partial class ChargeSession
     bool SettleBrine(double now, List<string> log)
     {
         if (State.Brine.Expire(now)) log.Add("brine charges expired");
-        int maximum = Math.Max(0, limits[(int)ChargeType.Endurance].Maximum);
+        int maximum = Math.Max(0, Limits(ChargeType.Endurance).Maximum);
         if (State.Brine.Clamp(maximum)) log.Add($"brine charges down to the maximum {maximum}");
         if (State.Brine.Held == appliedBrine) return false;
         appliedBrine = State.Brine.Held;
