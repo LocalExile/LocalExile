@@ -312,6 +312,9 @@ public static class BrineKing
         readonly (int X, int Y) center;
         readonly List<GlyphQuest.Placement> spawners;
         readonly double radius;
+        // Where the arena ends for the life bar and the tide: twice the minion spawners' mean distance from its
+        // middle (ours, not client data), which leaves a player at the checkpoint outside.
+        double ArenaBound => radius * 2;
         double speed;
         double floodAt = double.NaN, nextSlam, nextCharge, nextUpheaval, nextRush, rushUntil, nextChase, nextStorm, nextOrb, nextWaveHit, expandUntil;
         double dialogueUntil, emergeUntil = double.NaN;
@@ -490,7 +493,7 @@ public static class BrineKing
         // Where SyncBar would leave the bar for this player, without a send: the caller's own send carries ViewStates.
         void MarkBar(Player player)
         {
-            bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= radius * 2;
+            bool near = Distance(player.Walk.Position(AreaTime(player)), center) <= ArenaBound;
             lock (viewers) SetBarHidden(player, !near);
         }
 
@@ -552,14 +555,14 @@ public static class BrineKing
         static StateMachineData Hidden(StateMachineData states) =>
             states.Set("boss_life_bar", 0).Set("disable_life_bar", 1);
 
-        // The bar shows only while the player is within the arena bound (twice its radius, as the flood): a player
-        // resurrected at the checkpoint or walking away loses it, and gets it back with the current life on return.
+        // The bar shows only while the player is within ArenaBound, where the tide ends too: a player resurrected
+        // at the checkpoint or walking away loses it, and gets it back with the current life on return.
         async Task SyncBar(Player player)
         {
             if (!boss.BossBarShown || boss.Dead || boss.Life == 0 || boss.States is not { } states
                 || boss.Variety is not { StateMachineComponentIndex: >= 0 and int smIdx } || !Awake(player)) return;
             double reach = Distance(player.Walk.Position(AreaTime(player)), center);
-            bool near = reach <= radius * 2;
+            bool near = reach <= ArenaBound;
             lock (viewers)
             {
                 if (near != (viewers.TryGetValue(player, out var viewer) && viewer.BarHidden)) return;
@@ -569,7 +572,7 @@ public static class BrineKing
                 InstanceEntities.StateMachineUpdate(id, (byte)smIdx,
                     near ? states.Set("disable_life_bar", 0) : Hidden(states)),
                 $"[Brine King] boss bar {(near ? "shown" : "hidden")} for {player.Character.Name}, {reach:0} from the"
-                + $" arena (bound {radius * 2:0}), disable_life_bar at {states.IndexOf("disable_life_bar")}"));
+                + $" arena (bound {ArenaBound:0}), disable_life_bar at {states.IndexOf("disable_life_bar")}"));
         }
 
         public async Task Step(Player runner, double now)
@@ -1120,7 +1123,7 @@ public static class BrineKing
                 // The water fills the arena only, so a checkpoint elsewhere on the map stays dry, and a dead
                 // player's tide ends at once instead of ticking on after the resurrection.
                 double reach = Distance(peer.Walk.Position(now), center);
-                await TideAt(peer, stage > 0 && peer.PlayerLife > 0 && reach > opening && reach <= radius * 2, wallDps);
+                await TideAt(peer, stage > 0 && peer.PlayerLife > 0 && reach > opening && reach <= ArenaBound, wallDps);
             }
         }
 
