@@ -131,7 +131,7 @@ public static partial class MapEssences
         // A forced release must break the corrupted crystal, even if its first create was declined.
         if (area.Dirty.Contains(monolith.Index)) return false;
         if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
-        byte level = (byte)AreaLevel(player);
+        byte level = UniqueMapFloors.LevelAt(player, (byte)AreaLevel(player), monolith.X);
         var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences, monolith.ForcedMod);
         if (monolith.ForcedRelease && ItemsFor(player).Mods.ById("RemnantOfCorruptionMonsterStats") is { } empowered)
             mods = MonsterModRolls.Create([.. mods.Mods, empowered.Roll(ModSection.Implicit, AreaRng(player))], mods.NameWords, MonsterRarity.Rare, level);

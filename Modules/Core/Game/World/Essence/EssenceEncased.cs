@@ -16,7 +16,7 @@ public static partial class MapEssences
     /// from these objects; the monolith crystal renders around them. Instance-owned so every client sees them.</summary>
     public static async Task<Monolith> SpawnEncasedPreviews(Player conn, Monolith monolith)
     {
-        byte level = (byte)AreaLevel(conn);
+        byte level = UniqueMapFloors.LevelAt(conn, (byte)AreaLevel(conn), monolith.X);
         uint main = 0;
         ushort mainBuff = 0;
         // The imprisoned preview carries only its own rare affixes (null mods → the ordinary rare roll), NOT the essence
