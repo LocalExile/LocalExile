@@ -37,7 +37,7 @@ public static class MavenWitnessing
     /// <summary>S→C 0x001e ruleset string event opcode (<c>0x1421a44a0</c>).</summary>
     public const ushort RulesetEventId = 0x001e;
 
-    /// <summary>BuffDefinitions rows for Maven map boss witnessing (<c>maven_boss_buff</c>, <c>maven_boss_heal</c>).</summary>
+    /// <summary>BuffDefinitions rows for Maven map boss witnessing (<c>maven_boss_heal</c>, <c>maven_quick_guard</c>).</summary>
     public const ushort MavenBossHealBuffRow = 1772, MavenQuickGuardBuffRow = 1789;
 
     public const int LqfAtlasReady = 1019;
@@ -91,7 +91,7 @@ public static class MavenWitnessing
         public uint SpectatorId;
         public uint BossId;
         public int BossSearchVersion = -1;
-        // Her help to the watched boss (MV-8): when she may act next, each skill's next ready time, her heals so far
+        // Her help to the watched boss: when she may act next, each skill's next ready time, her heals so far
         // and the effects still running (until, boss, buff instance, temporary-stats key).
         public double NextHelpAt = double.NegativeInfinity;
         public readonly Dictionary<string, double> HelpReadyAt = new(StringComparer.Ordinal);
@@ -765,7 +765,7 @@ public static class MavenWitnessing
     // ---- Her help to the boss she watches -------------------------------------------------------------------------
 
     // The help skills of TheMavenMap (MonsterVarieties 9026) the server can carry out, with their cooldowns from
-    // GrantedEffectsPerLevel (10617 MavenMapQuickGuardAlly 10 s). The tendrils, the decay on hit, the clone and the four
+    // GrantedEffectsPerLevel (GrantedEffects 10617 MavenMapQuickGuardAlly, per-level Cooldown 10000). The tendrils, the decay on hit, the clone and the four
     // orb skills need monsters, ground effects or on-hit damage the server does not build yet; they are left out.
     // Estimated (no source, the user's call 2026-12-26): she casts one random help skill that is ready, one at a time,
     // once the boss has lost life; her cast time is 2.5 s (GrantedEffects), so she picks again 2.5 s after a cast.
@@ -966,8 +966,7 @@ public static class MavenWitnessing
                 state.Planned = true;
             }
             else
-                state.Fight = (run is { ItemRow: > 0 } ? MapBossFights.Current.InvitationOf(run.ItemRow) : null)
-                    ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+                state.Fight = InvitationFor(player, run?.ItemRow ?? 0);
             state.AreaLevel = (byte)Math.Clamp(state.Fight?.AreaLevel ?? 73, 68, 85);
             state.Center = FindCrucibleCenter(player);
         }
@@ -1108,7 +1107,7 @@ public static class MavenWitnessing
             if (!Current() || state.Started) return;
             if (!state.Planned)
             {
-                state.PendingBosses = BuildableBosses(state.Fight, ResolveCrucibleBosses(player, state.Fight).Bosses);
+                state.PendingBosses = BuildableBosses(state.Fight, ResolveCrucibleBosses(player, state.Fight));
                 state.Planned = true;
             }
             int total = state.PendingBosses.Count;
@@ -1178,26 +1177,28 @@ public static class MavenWitnessing
         return spawnedCount;
     }
 
-    /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: uses the player's actual witnessed
-    /// Atlas areas for <c>Atlas1..5</c> (falling back to <see cref="MapBossFights.CrucibleWitnesses"/> if fewer than
-    /// required), or the fight's <c>WitnessAreas</c> bosses for <c>Void1..6</c>.</summary>
-    public static (List<string> Bosses, List<ushort> UsedWitnessHashes) ResolveCrucibleBosses(
-        Player player, MapBossFights.Invitation? fight)
+    /// <summary>The invitation a <c>MavenHub</c> run stands: the map item's own, else the Atlas fight the quest flags
+    /// have made ready.</summary>
+    static MapBossFights.Invitation? InvitationFor(Player player, int itemRow) =>
+        (itemRow > 0 ? MapBossFights.Current.InvitationOf(itemRow) : null)
+        ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+
+    /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: the bosses of the player's witnessed
+    /// Atlas maps for <c>Atlas1..5</c> (only those witnessed, even if fewer than required), or the fight's
+    /// <c>WitnessAreas</c> bosses for <c>Void1..6</c>.</summary>
+    public static List<string> ResolveCrucibleBosses(Player player, MapBossFights.Invitation? fight)
     {
         var bosses = new List<string>();
-        var usedHashes = new List<ushort>();
-        var data = WorldOf(PlayerOf(player)).AccountData;
-        var witnessed = WitnessedAreas(data);
-        int need = Math.Max(1, fight?.Count ?? 3);
-
         if (fight is { IsVoid: true })
         {
-            usedHashes.AddRange(fight.WitnessAreaHashes);
             foreach (string boss in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
                 bosses.Add(ArenaCopyOf(boss));
-            return (bosses, usedHashes);
+            return bosses;
         }
 
+        var usedHashes = new List<ushort>();
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        int need = Math.Max(1, fight?.Count ?? 3);
         foreach (ushort areaHash in WitnessOrder(data))
         {
             if (usedHashes.Count >= need) break;
@@ -1210,7 +1211,7 @@ public static class MavenWitnessing
         }
         if (usedHashes.Count < need)
             Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: {usedHashes.Count} witnessed map(s) for {need} needed; the arena holds only those");
-        return (bosses, usedHashes);
+        return bosses;
     }
 
     static async Task CheckCrucibleCompletion(Player player, MonsterInfo monster)
@@ -1257,24 +1258,39 @@ public static class MavenWitnessing
     /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The Feared's
     /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed), and fixes the bosses the
     /// arena stands.</summary>
+    /// <summary>MapOpening: an invitation opens only while its ready mark (and the step before it) is set, so a copy
+    /// lifted out of the receptacle cannot open a second arena after the first used the witnesses up.</summary>
+    internal static void CheckInvitationReady(MapOpening request)
+    {
+        if (request.Opening is not { } opening || opening.Area.Id != MavenHubAreaId) return;
+        var fight = InvitationFor(request.Player, opening.ItemRow);
+        var flags = request.Player.Character.LeagueQuestFlags;
+        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
+        int prereq = fight?.PrereqLeagueFlag ?? 0;
+        if ((ready <= 0 || flags.Contains(ready)) && (prereq <= 0 || flags.Contains(prereq))) return;
+        Console.WriteLine($"[maven] {request.Player.Connection.Remote} opening {fight?.Id ?? "Atlas"}: refused, the invitation is not ready");
+        request.Opening = null;
+        request.Reason = "This Maven invitation is not ready.";
+    }
+
     internal static async Task ConsumeInvitationWitnesses(Player player, MapDevice.OpenMap map)
     {
         if (map.Area.Id != MavenHubAreaId) return;
-        var fight = (map.ItemRow > 0 ? MapBossFights.Current.InvitationOf(map.ItemRow) : null)
-            ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
-        var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight).Bosses);
+        var fight = InvitationFor(player, map.ItemRow);
+        var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight));
         PlannedFights[map.Run] = (fight, bosses);
         Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: arena bosses {string.Join(", ", bosses)}");
         // An arena that will not start (no boss it can build) does not use the invitation up: Kirac can open it again.
         if (bosses.Count == 0) return;
+        // The ready mark goes first: if its send fails, the witnesses stay and nothing was given away.
+        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
+        if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
+            await SetLeagueQuestFlags(player, [ready], on: false);
         var data = WorldOf(PlayerOf(player)).AccountData;
         if (fight is { IsVoid: true })
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
         else
             RemoveWitnessedAreas(data, [.. WitnessedAreas(data).Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })]);
-        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
-        if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
-            await SetLeagueQuestFlags(player, [ready], on: false);
     }
 
     internal static Task ForgetPlannedFight(Player player, MapDevice.OpenMap map)
