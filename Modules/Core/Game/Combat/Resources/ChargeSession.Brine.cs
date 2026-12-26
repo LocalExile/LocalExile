@@ -12,23 +12,32 @@ public sealed partial class ChargeSession
     // Endurance Charges, never a mix (poewiki, Tidebreaker / Brine Charge). A gain "up to maximum" grants the Endurance
     // Charges missing to maximum, at least one when already at maximum. A Brine Charge lasts as long as the Endurance
     // Charge it replaces. Brutal Charges are not Endurance Charges (Arn's Anguish), so nothing converts under them.
-    bool TakeBrine(ChargeGains.Gain gain, bool toMaximum, double now, Random rng, List<string> log)
+    readonly record struct EnduranceGain(Charges.Limits Limit, int Held, int MaximumChance, int BrineChance,
+        bool Converted, bool Blocked);
+
+    EnduranceGain ReadEnduranceGain()
     {
-        if (gain is not { Type: ChargeType.Endurance, Count: > 0 }) return false;
-        int chance, count;
-        Charges.Limits limit;
+        const ChargeType type = ChargeType.Endurance;
         lock (observationGate)
         {
-            const ChargeType type = ChargeType.Endurance;
-            if (observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return false;
-            chance = observed.GetValueOrDefault(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge);
-            if (chance <= 0) return false;
-            limit = limits[(int)type];
-            count = toMaximum ? Math.Max(1, limit.Maximum - State.Effective(type, limit)) : gain.Count;
+            var limit = limits[(int)type];
+            return new(limit, State.Effective(type, limit),
+                observed.GetValueOrDefault(ChargeGains.ToMaximumStat(type)),
+                observed.GetValueOrDefault(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge),
+                observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0,
+                ChargeTriggers.CannotGain(type, observed.GetValueOrDefault));
         }
-        // A named duration replaces the character's duration for the Endurance Charge this Brine Charge replaces.
+    }
+
+    bool TakeBrine(ChargeGains.Gain gain, EnduranceGain inputs, bool toMaximum, double now, Random rng,
+        ref List<string>? log)
+    {
+        if (gain.Count <= 0 || inputs.Converted || inputs.BrineChance <= 0) return false;
+        var limit = inputs.Limit;
         int durationMs = gain.DurationMs ?? limit.DurationMs;
-        if (limit.Maximum <= 0 || durationMs <= 0 || !ChargeGains.Rolls(chance, rng)) return false;
+        if (limit.Maximum <= 0 || durationMs <= 0 || !ChargeGains.Rolls(inputs.BrineChance, rng)) return false;
+        int count = toMaximum ? Math.Max(1, limit.Maximum - inputs.Held) : gain.Count;
+        log ??= [];
         if (State.Brine.Expire(now)) log.Add("brine charges expired");
         int before = State.Brine.Held;
         State.Brine.Gain(count, now + durationMs / 1000.0 / State.ExpiryRate, limit.Maximum);
