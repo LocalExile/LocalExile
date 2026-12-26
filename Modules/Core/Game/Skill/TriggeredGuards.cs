@@ -341,10 +341,9 @@ public static partial class Game
         else if (guard.Effect == "ImmortalCall")
         {
             var charges = ChargesOf(player);
-            int removable = charges.Converted(ChargeType.Endurance) ? 0 : Math.Min(5,
-                Math.Max(0, charges.Effective(ChargeType.Endurance) - charges.Limits(ChargeType.Endurance).Minimum));
-            if (!RandomRolls.Chance(Get(Stat.ImmortalCallPctChanceToNotConsumeEnduranceCharges), 100, AreaRng(player)))
-                charges.State.Lose(ChargeType.Endurance, removable, charges.Limits(ChargeType.Endurance));
+            bool preserve = RandomRolls.Chance(Get(Stat.ImmortalCallPctChanceToNotConsumeEnduranceCharges),
+                100, AreaRng(player));
+            int removable = charges.SkillCharges(ChargeType.Endurance, consume: !preserve, maximum: 5);
             guard.Remaining = removable;
             // The gem's 20% and the helmet enchantment's "increased Immortal Call duration per Endurance Charge
             // removed" are increased duration, added to the other increases (PoB SkillStatMap: Duration INC).

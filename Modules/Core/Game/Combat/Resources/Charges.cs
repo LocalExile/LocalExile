@@ -756,7 +756,8 @@ public static partial class Game
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label}")));
             else
             {
-                session.State.Restore(carried, updates.Schedule.Now(player));
+                double now = updates.Schedule.Now(player);
+                lock (session.StateGate) session.State.Restore(carried, now);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
@@ -799,8 +800,8 @@ public static partial class Game
     static int TakeBarrageArrows(Player player, int counted, int gains, int minionArrows)
     {
         TakeMinionArrows(player, minionArrows);
-        if (counted == minionArrows || ChargesOf(player).BowArrowsGains != gains) return counted;
-        return ChargesOf(player).TakeBowArrows() + minionArrows;
+        if (counted == minionArrows) return counted;
+        return ChargesOf(player).TakeCurrentArrows(gains, counted - minionArrows) + minionArrows;
     }
 
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();
@@ -847,8 +848,8 @@ public static partial class Game
                 if (session.TimesCharges)
                 {
                     var recipient = CharacterPlayerStats(player);
-                    session.State.SetExpiryRate(now, RecipientEffectTime.Rate(3,
-                        name => name is var k ? recipient.GetValueOrDefault(k) : 0));
+                    var rate = RecipientEffectTime.Rate(3, recipient.GetValueOrDefault);
+                    lock (session.StateGate) session.State.SetExpiryRate(now, rate);
                 }
                 step = session.StepWithActiveRules(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),

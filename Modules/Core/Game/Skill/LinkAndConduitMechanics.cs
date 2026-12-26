@@ -163,13 +163,17 @@ public static partial class Game
         using (ProjectileMutation(recipient))
         {
             var session = ChargesOf(recipient);
-            if (session.Converted(type)) return;
-            var limits = session.Limits(type);
-            int targetCount = Math.Min(limits.Maximum, donorHeld);
-            if (session.Effective(type) >= targetCount) return;
-            double syncedRemaining = Math.Max(session.State.Remaining(type, recipientNow),
-                Math.Min(remaining, limits.DurationMs / 1000.0));
-            session.State.Restore([new(type, targetCount, syncedRemaining * session.State.ExpiryRate)], recipientNow);
+            lock (session.StateGate)
+            {
+                if (session.Converted(type)) return;
+                var limits = session.Limits(type);
+                int targetCount = Math.Min(limits.Maximum, donorHeld);
+                if (session.Effective(type) >= targetCount) return;
+                double syncedRemaining = Math.Max(session.State.Remaining(type, recipientNow),
+                    Math.Min(remaining, limits.DurationMs / 1000.0));
+                session.State.Restore([new(type, targetCount, syncedRemaining * session.State.ExpiryRate)],
+                    recipientNow);
+            }
             if (session.Refresh(recipientNow).CountsChanged)
             {
                 ChargePoolRefreshes.GetOrCreateValue(recipient).Pending = true;

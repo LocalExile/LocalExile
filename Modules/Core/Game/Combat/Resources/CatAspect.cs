@@ -379,7 +379,7 @@ public static partial class Game
                 ? live with { Held = Math.Max(live.Held, oldBrine.Held), Remaining = Math.Max(live.Remaining, oldBrine.Remaining) }
                 : oldBrine);
         }
-        session.State.Restore(restore, now);
+        lock (session.StateGate) session.State.Restore(restore, now);
         var restored = session.Refresh(now);
         foreach (string line in admitted.Log.Concat(aged.Log).Concat(restored.Log))
             Console.WriteLine($"[gateway] {player.Connection.Remote} {line} ({entryName} entry {entryAt:0.###})");
