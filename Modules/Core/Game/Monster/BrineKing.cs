@@ -573,10 +573,7 @@ public static class BrineKing
 
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork) return;
-            // The king's end does not wait for a paused runner (in a party only the runner stands while the area runs
-            // on): otherwise the others would stay held behind the locked pad until it resumes. Only the fight below
-            // waits.
+            if (stopped || !CurrentGameWork || runner.Paused) return;
             if (boss.Dead || boss.Life == 0)
             {
                 if (!cleaned)
@@ -596,7 +593,6 @@ public static class BrineKing
                 await Expire(now);
                 return;
             }
-            if (runner.Paused) return;
             await Expire(now);
             await Tide(now);
             var pos = boss.Walk.Position(now);
@@ -1107,8 +1103,8 @@ public static class BrineKing
             }
         }
 
-        // The tide, per player, on every tick the fight lives: Step returns early while the king walks back to the
-        // middle or waits out a swing, and the water and a resurrection at the checkpoint must not wait for that.
+        // The tide, per player, before the king's own steps: Step returns early while he walks back to the middle or
+        // waits out a swing, and the water and a resurrection at the checkpoint must not wait for that.
         async Task Tide(double now)
         {
             if (now < nextWaveHit) return;
