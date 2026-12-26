@@ -243,7 +243,21 @@ static partial class LegionMonolith
                         instance.ContentState[SaveKey] = JsonSerializer.Serialize(all.Select(x => x.Snapshot).ToArray(), Json);
                 }
             }
-            foreach (var (m, _) in Holds) { m.OnNonLethalZero = null; m.EntranceGrace = true; }
+            Dictionary<GameArea, List<(uint Id, SpawnedMonster Monster)>>? poisonsByArea = null;
+            foreach (var (m, hold) in Holds)
+            {
+                m.OnNonLethalZero = null;
+                m.EntranceGrace = true;
+                bool broken;
+                lock (hold) broken = hold.Broken;
+                if (!broken) continue;
+                poisonsByArea ??= [];
+                if (!poisonsByArea.TryGetValue(hold.Area, out var list)) poisonsByArea[hold.Area] = list = [];
+                list.Add((hold.Member.Id, m));
+            }
+            if (poisonsByArea is not null)
+                foreach (var (area, list) in poisonsByArea)
+                    global::Game.ClearMonstersPoisonOnBreakout(area, list);
             Encounters.Clear(); Holds.Clear(); LegionStasis.ClearFighters();
         }));
         module.Lifetime.Own(RegisterDeliriumPauseSource(PausesDelirium));

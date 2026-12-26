@@ -497,7 +497,9 @@ public static partial class Game
         if (damage <= 0 || ActiveMarkTarget(player, now) is not { Invulnerable: false } marked
             || marked.Effects[Stat.BaseCannotBeDamaged] > 0) return 0;
         uint before = marked.Life;
-        (marked.Life, bool stageStarts) = TakeOwnerDamageLocked(player, marked, damage);
+        bool stageStarts;
+        using (new FloorDamageScope(FloorDamageSource.Direct(player)))
+            (marked.Life, stageStarts) = TakeOwnerDamageLocked(player, marked, damage);
         if (marked.Kit.Count > 0) BossKits.TakeDamage(marked, (long)before - marked.Life);
         if (stageStarts) CommitBossStage(player, marked.ObjectId, marked, now);
         if (marked.Life == 0)

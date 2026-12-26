@@ -76,7 +76,9 @@ public static partial class Game
     static void TakePackMinionShareLocked(Player player, uint id, SpawnedMonster minion, int lifeDamage, double now, bool byMinion, bool byTotem)
     {
         uint before = minion.Life;
-        (minion.Life, bool stageStarts) = TakeOwnerDamageLocked(player, minion, lifeDamage);
+        bool stageStarts;
+        using (new FloorDamageScope(byMinion || byTotem ? FloorDamageSource.Proxy(player) : FloorDamageSource.Direct(player)))
+            (minion.Life, stageStarts) = TakeOwnerDamageLocked(player, minion, lifeDamage);
         if (minion.Kit.Count > 0) BossKits.TakeDamage(minion, (long)before - minion.Life);
         if (stageStarts) CommitBossStage(player, id, minion, now);
         if (minion.Life != 0) return;

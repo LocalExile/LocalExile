@@ -1164,7 +1164,9 @@ public static partial class Game
         uint before = monster.Life;
         uint id = monster.ObjectId;
         monster.LastHitBy = player;
-        (monster.Life, bool stageStarts) = TakeOwnerDamageLocked(player, monster, lifeDamage);
+        bool stageStarts;
+        using (new FloorDamageScope(byMinion || byTotem ? FloorDamageSource.Proxy(player) : FloorDamageSource.Direct(player)))
+            (monster.Life, stageStarts) = TakeOwnerDamageLocked(player, monster, lifeDamage);
         if (monster.Kit.Count > 0) BossKits.TakeDamage(monster, (long)before - monster.Life);
         if (byTotem) TotemKillLocked(monster, monster.Life);
         else if (byMinion) OwnedKillLocked(monster, monster.Life);

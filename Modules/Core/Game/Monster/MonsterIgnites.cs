@@ -727,9 +727,12 @@ public static partial class Game
                 bool stageStarts = false;
                 var owner = spreadOwner is null ? player : DotOwner(player, spreadOwner);
                 if (lifeDamage > 0)
+                {
+                    using var _ = new FloorDamageScope(owner is null ? FloorDamageSource.Unowned : FloorDamageSource.Direct(owner));
                     (m.Life, stageStarts) = owner is null ? TakeAreaDamageLocked(player.Area, m, lifeDamage, now)
                         : TakeOwnerDamageLocked(owner, m, lifeDamage);
-                if (!m.EntranceGrace) m.Aggro = m.Life > 0;
+                }
+                if (!m.EntranceGrace && !m.NonTargetable) m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
                     if (owner is null) CaptureLootAilmentsAtDeath(m, now);
