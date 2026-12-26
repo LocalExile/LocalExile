@@ -314,15 +314,17 @@ public sealed class CurrencyExchangeModule : IModule
 
     static readonly string[] CurrencyExchangeFeeInputs = ["base_fee", "gold_fee", "items_per_gold"];
 
-    /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee makes fewer; at least 1.
-    /// A <see cref="ExchangeOptions.GoldFee"/> of exactly 0 makes it 0 (free), a negative or non-finite one counts as 1, and a
-    /// <c>currency_exchange_gold_fee</c> quantity still overrides the result either way.</summary>
+    /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee
+    /// makes fewer; at least 1. A <see cref="ExchangeOptions.GoldFee"/> of exactly 0 makes it 0 (free), a negative or
+    /// non-finite one counts as 1, and a <c>currency_exchange_gold_fee</c> quantity still overrides the result either
+    /// way.</summary>
     static uint FeeOf(IPlayer player, ExchangeItems.Row row)
     {
         double multiplier = Options.GoldFee;
         if (!double.IsFinite(multiplier) || multiplier < 0) multiplier = 1;
         bool free = multiplier == 0;
-        double fee = free ? 0 : Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(multiplier, .01) : row.Fee * multiplier));
+        double fee = free ? 0 :
+            Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(multiplier, .01) : row.Fee * multiplier));
         if (Quantities.HasOverrides)
             fee = Quantities.OfDouble("currency_exchange_gold_fee", fee, CurrencyExchangeFeeInputs,
                 [row.Fee, multiplier, row.ItemsPerGold ? 1 : 0], LeagueFor(PlayerOf(player)));
@@ -333,8 +335,9 @@ public sealed class CurrencyExchangeModule : IModule
     {
         if (!ItemsOf(player).ByHash.TryGetValue(item, out var row)) return Task.CompletedTask;
         uint fee = FeeOf(player, row);
-        // The client takes a fee of 0 for one it has not heard yet, and works out items per gold as (amount + fee - 1) / fee
-        // in 32 bits: a free order goes out as a billion items per gold, which shows as 1 gold for any amount an order takes.
+        // The client takes a fee of 0 for one it has not heard yet, and works out items per gold as (amount + fee - 1)
+        // / fee in 32 bits: a free order goes out as a billion items per gold, which shows as 1 gold for any amount an
+        // order takes.
         return fee == 0
             ? player.Send(Wire.Fee(item, 1_000_000_000, true), $"0x02f7 gold fee of {row.Id}: free")
             : player.Send(Wire.Fee(item, fee, row.ItemsPerGold), $"0x02f7 gold fee of {row.Id}: {fee}");
