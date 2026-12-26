@@ -927,7 +927,9 @@ public static partial class Game
             // The flags first, under QuestGate as SetQuestFlags publishes (the QuestKill output above takes the gate
             // too, so no caller of this method can hold it), and with an open row 534 talk's flags held back. A kill's
             // flags leave the queue only under the gate and only for these rules, as an output leaves OutputQueue:
-            // after a module reload they wait for the first publish of the new rules.
+            // after a module reload they wait for the first publish of the new rules. They also wait while a kill's
+            // flag record is still in OutputQueue (a kill committed during this drain, or a worker that stopped
+            // sending), so no kill's follow-up reaches the client before its record.
             while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
                 && !state.PendingKillQuestFlags.IsEmpty)
             {
@@ -935,7 +937,9 @@ public static partial class Game
                 try
                 {
                     if (!CurrentGameRules || !ReferenceEquals(CombatLifetime, rules) || player.Closed
-                        || player.LeavingArea || !state.PendingKillQuestFlags.TryDequeue(out var flags)) break;
+                        || player.LeavingArea
+                        || state.OutputQueue.Exists(output => output.Kind == PlayerMinions.OutputKind.QuestFlags)
+                        || !state.PendingKillQuestFlags.TryDequeue(out var flags)) break;
                     if (player.Connection.PlayerSent)
                         await PublishQuestFlagsAfterRecord(player, flags.Changed, flags.Effective);
                 }
