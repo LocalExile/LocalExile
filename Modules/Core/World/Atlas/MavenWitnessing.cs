@@ -974,6 +974,21 @@ public static class MavenWitnessing
         await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
     }
 
+    /// <summary>The bosses of the list the server can build. A boss it cannot is left out of the fight with a log line:
+    /// the fight goes on with the rest and is won when they die; with none left it does not start.</summary>
+    static List<string> BuildableBosses(MapBossFights.Invitation? fight, List<string> bosses)
+    {
+        var buildable = new List<string>(bosses.Count);
+        foreach (string id in bosses)
+        {
+            if (global::Game.Monsters.Find(id) is { Supported: true } variety && variety.Id == id) buildable.Add(id);
+            else Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: boss {id} left out, the server cannot build it");
+        }
+        if (bosses.Count > 0 && buildable.Count == 0)
+            Console.WriteLine($"[maven] {fight?.Id ?? "Atlas"}: no boss can be built; the fight will not start");
+        return buildable;
+    }
+
     static async Task PrepareCrucibleBosses(Player player, CrucibleState state)
     {
         var instance = player.Instance;
@@ -984,7 +999,7 @@ public static class MavenWitnessing
             if (!Current() || state.Started) return;
             if (!state.Planned)
             {
-                state.PendingBosses = ResolveCrucibleBosses(player, state.Fight).Bosses;
+                state.PendingBosses = BuildableBosses(state.Fight, ResolveCrucibleBosses(player, state.Fight).Bosses);
                 state.Planned = true;
             }
             int total = state.PendingBosses.Count;
@@ -1138,7 +1153,7 @@ public static class MavenWitnessing
         if (map.Area.Id != MavenHubAreaId) return;
         var fight = (map.ItemRow > 0 ? MapBossFights.Current.InvitationOf(map.ItemRow) : null)
             ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
-        var (bosses, _) = ResolveCrucibleBosses(player, fight);
+        var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight).Bosses);
         PlannedFights[map.Run] = (fight, bosses);
         Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: arena bosses {string.Join(", ", bosses)}");
         var data = WorldOf(PlayerOf(player)).AccountData;
