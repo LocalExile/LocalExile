@@ -80,6 +80,7 @@ public static class MavenWitnessing
     static Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)> _worldAreasByHash = [];
     static HashSet<ushort> _voidWitnessAreaHashes = [];
     static Dictionary<ushort, ushort> _standInWitnessByArea = [];
+    static Dictionary<string, string> _arenaIdByKey = new(StringComparer.Ordinal);
 
     sealed class MapWitnessState
     {
@@ -159,6 +160,10 @@ public static class MavenWitnessing
             foreach (var v in ClientTables.Table("MonsterVarieties"))
                 varieties[idx++] = v.Text("Id") ?? "";
         }
+        var arenaIds = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (string id in varieties.Values)
+            arenaIds.TryAdd(ArenaKey(id), id);
+        _arenaIdByKey = arenaIds;
 
         var areasByHash = new Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)>();
         var areaLevels = new Dictionary<ushort, int>();
@@ -221,6 +226,18 @@ public static class MavenWitnessing
         }
         return byArea;
     }
+
+    /// <summary>The arena copy the Maven stands in her Crucible: the boss's own <c>...Standalone</c> row, spelled with
+    /// any case and underscores (<c>TheElderStandalone_</c>, <c>FragmentOfAngerSTANDALONE</c>); for a Conqueror's
+    /// <c>...ApparitionUber</c> the <c>...ApparitionStandalone</c> row. A boss with no such row stays itself.</summary>
+    public static string ArenaCopyOf(string bossId)
+    {
+        string key = ArenaKey(bossId);
+        if (key.EndsWith("uber", StringComparison.Ordinal)) key = key[..^"uber".Length];
+        return _arenaIdByKey.GetValueOrDefault(key + "standalone", bossId);
+    }
+
+    static string ArenaKey(string varietyId) => varietyId.Replace("_", "", StringComparison.Ordinal).ToLowerInvariant();
 
     public static bool IsVoidWitnessArea(ushort areaHash16) =>
         _voidWitnessAreaHashes.Contains(areaHash16) || _standInWitnessByArea.ContainsKey(areaHash16);
@@ -1024,8 +1041,7 @@ public static class MavenWitnessing
         {
             usedHashes.AddRange(fight.WitnessAreaHashes);
             foreach (string boss in MapBossFights.Current.CrucibleWitnesses(fight.ItemRow))
-                bosses.Add(fight.Id == "Void5" && boss == "Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss"
-                    ? "Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerBoss2Standalone" : boss);
+                bosses.Add(ArenaCopyOf(boss));
             return (bosses, usedHashes);
         }
 
