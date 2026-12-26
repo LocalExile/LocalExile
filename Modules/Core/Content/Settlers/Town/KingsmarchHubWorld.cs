@@ -274,33 +274,53 @@ public static class KingsmarchHubWorld
 
     // ---- ObjectUse: clicking Kingsmarch interactables opens exact 0x007b windows ------------------------------------
 
+    sealed record RecombinatorWindowState(string Window, uint BenchId, int X, int Y);
+    sealed class WindowSlot
+    {
+        public readonly Lock Gate = new();
+        public RecombinatorWindowState? Active;
+    }
+
+    static readonly ConditionalWeakTable<Player, WindowSlot> OpenRecombinatorWindows = new();
+
+    delegate bool TryResolveRecombinatorBench(out (int X, int Y) anchor);
+
     internal static string RecombinatorWindow(uint entityId) => $"{RecombinatorWindowPrefix}{entityId}";
 
     internal static bool IsRecombinatorWindow(string? window) =>
         window is not null && window.StartsWith(RecombinatorWindowPrefix, StringComparison.Ordinal);
 
-    internal static bool TryParseRecombinatorWindow(string? window, out uint entityId)
+    static void ClearModuleWindowToken(Player player)
     {
-        entityId = 0;
-        return window is not null
-            && window.StartsWith(RecombinatorWindowPrefix, StringComparison.Ordinal)
-            && uint.TryParse(window.AsSpan(RecombinatorWindowPrefix.Length), NumberStyles.None,
-                CultureInfo.InvariantCulture, out entityId)
-            && entityId != 0;
+        string? current = Volatile.Read(ref player.ModuleWindow);
+        if (!IsRecombinatorWindow(current)) return;
+        Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
     }
 
     internal static void ClearRecombinatorWindow(Player player)
     {
-        if (!IsRecombinatorWindow(player.ModuleWindow)) return;
-        player.ModuleWindow = null;
-        player.ModuleWindowAnchor = null;
+        if (OpenRecombinatorWindows.TryGetValue(player, out var slot))
+        {
+            lock (slot.Gate)
+            {
+                Volatile.Write(ref slot.Active, null);
+                ClearModuleWindowToken(player);
+            }
+            return;
+        }
+        ClearModuleWindowToken(player);
     }
 
     internal static void SetRecombinatorWindow(Player player, uint entityId, (int X, int Y) anchor)
     {
         string window = RecombinatorWindow(entityId);
-        player.ModuleWindowAnchor = (window, anchor.X, anchor.Y);
-        player.ModuleWindow = window;
+        var slot = OpenRecombinatorWindows.GetOrCreateValue(player);
+        lock (slot.Gate)
+        {
+            Volatile.Write(ref slot.Active, new RecombinatorWindowState(window, entityId, anchor.X, anchor.Y));
+            player.ModuleWindowAnchor = (window, anchor.X, anchor.Y);
+            Volatile.Write(ref player.ModuleWindow, window);
+        }
     }
 
     internal static bool HasCompetingNpcPanel(Player player)
@@ -317,63 +337,119 @@ public static class KingsmarchHubWorld
         player.StashOpen || player.GuildStashOpen || player.TradeStashOpen || player.BenchOpen
         || HasCompetingNpcPanel(player);
 
-    internal static bool HasOpenRecombinator(Player player, bool checkOwnership, bool allowRebuildVisuals)
-    {
-        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
-            || player.PlayerLife == 0 || player.Trade is not null)
-            return false;
-        if (!player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
-            return false;
-        if (HasCompetingPanel(player))
-            return false;
+    internal static bool HasOpenRecombinator(Player player, bool checkOwnership, bool allowRebuildVisuals) =>
+        TryValidateOpenRecombinator(player, checkOwnership, allowRebuildVisuals, out _);
 
-        string? window = player.ModuleWindow;
-        var anchorOpt = player.ModuleWindowAnchor;
-        if (!TryParseRecombinatorWindow(window, out uint benchId)
-            || anchorOpt is not { } anchor
-            || !string.Equals(anchor.Owner, window, StringComparison.Ordinal))
+    internal static bool TryValidateOpenRecombinator(
+        Player player,
+        bool checkOwnership,
+        bool allowRebuildVisuals,
+        out string? refusal)
+    {
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null)
+        {
+            refusal = "cannot use the Recombinator right now";
             return false;
+        }
+        if (player.PlayerLife == 0)
+        {
+            refusal = "cannot use the Recombinator while dead";
+            return false;
+        }
+        if (player.Trade is not null)
+        {
+            refusal = "cannot use the Recombinator while trading";
+            return false;
+        }
+        if (!player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+        {
+            refusal = "the Recombinator is not unlocked";
+            return false;
+        }
+        if (HasCompetingPanel(player))
+        {
+            refusal = "close other panels before using the Recombinator";
+            return false;
+        }
+
+        string? window = Volatile.Read(ref player.ModuleWindow);
+        RecombinatorWindowState? state = OpenRecombinatorWindows.TryGetValue(player, out var slot)
+            ? Volatile.Read(ref slot.Active)
+            : null;
+        if (state is null || !string.Equals(state.Window, window, StringComparison.Ordinal))
+        {
+            refusal = "the Recombinator is not open";
+            return false;
+        }
 
         if (IsKingsmarch(player))
         {
             InstanceVisuals visuals;
             if (allowRebuildVisuals)
             {
-                if (!TryGetOrRebuildVisuals(player, out visuals)) return false;
+                if (!TryGetOrRebuildVisuals(player, out visuals))
+                {
+                    refusal = "the Recombinator is no longer there";
+                    return false;
+                }
             }
             else if (!AreaVisuals.TryGetValue(player.Area, out visuals!) || !visuals.Built)
             {
+                refusal = "the Recombinator is no longer there";
                 return false;
             }
 
             InteractableEntry? entry;
             lock (visuals.Gate)
-                visuals.Interactables.TryGetValue(benchId, out entry);
+                visuals.Interactables.TryGetValue(state.BenchId, out entry);
             if (entry is null || entry.ScreenKind != InstanceVillage.RecombinatorWindowUi
-                || (entry.X, entry.Y) != (anchor.X, anchor.Y))
+                || (entry.X, entry.Y) != (state.X, state.Y))
+            {
+                refusal = "the Recombinator is no longer there";
                 return false;
+            }
 
             var here = player.Walk.Position(G.AreaTime(player));
-            int liveReach = Math.Max(4, player.StationaryInteractionSize(benchId));
-            return GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (entry.X, entry.Y), liveReach);
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(state.BenchId));
+            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (entry.X, entry.Y), liveReach))
+            {
+                refusal = "you are too far from the Recombinator";
+                return false;
+            }
+            refusal = null;
+            return true;
         }
 
         if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
         {
-            if (checkOwnership && !G.OwnHideout(player)) return false;
+            if (checkOwnership && !G.OwnHideout(player))
+            {
+                refusal = "you must be in Kingsmarch or your own hideout to use the Recombinator";
+                return false;
+            }
 
             HideoutCatalog.Doodad? live;
             lock (player.HideoutDoodads)
-                live = player.HideoutDoodads.GetValueOrDefault(benchId);
+                live = player.HideoutDoodads.GetValueOrDefault(state.BenchId);
             if (live is null || live.Type != TypeRecombinatingBench
-                || (live.X, live.Y) != (anchor.X, anchor.Y))
+                || (live.X, live.Y) != (state.X, state.Y))
+            {
+                refusal = "the Recombinator is no longer there";
                 return false;
+            }
 
             var here = player.Walk.Position(G.AreaTime(player));
-            int liveReach = Math.Max(4, player.StationaryInteractionSize(benchId));
-            return GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach);
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(state.BenchId));
+            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach))
+            {
+                refusal = "you are too far from the Recombinator";
+                return false;
+            }
+            refusal = null;
+            return true;
         }
 
+        refusal = "you must be in Kingsmarch or your own hideout to use the Recombinator";
         return false;
     }
 
@@ -414,111 +490,80 @@ public static class KingsmarchHubWorld
         return true;
     }
 
-    static async Task<bool> TryUseKingsmarchRecombinatorAsync(
+    static Task<bool> TryUseKingsmarchRecombinatorAsync(
         Player player,
         InstanceTransfer.UseSkillOnObject use,
         double requestedAt,
         InstanceVisuals visuals,
         InteractableEntry entry)
     {
-        if (use.SkillId != 0x266) return false;
-
-        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
-            || player.PlayerLife == 0
-            || player.Trade is not null
-            || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
-            return true;
-
-        int reach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
-        if (!G.TryBeginObjectWalk(player, requestedAt, entry.X, entry.Y, reach, out var walk))
-            return true;
-
-        var (action, now, _, _, arrive) = walk;
-        if (arrive > now) await G.AreaDelay(player, arrive - now);
-        while (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null
-            && player.PlayerLife > 0 && player.Trade is null && G.PlayerActionCurrent(player, action))
-        {
-            double t = G.AreaTime(player);
-            double remaining = player.Walk.ArrivesAt - t;
-            if (remaining <= 1e-6) break;
-            await G.AreaDelay(player, remaining);
-            if (G.AreaTime(player) <= t) break;
-        }
-
-        bool Current(out (int X, int Y) anchor)
-        {
-            anchor = default;
-            if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
-                || player.PlayerLife == 0
-                || player.Trade is not null
-                || !IsKingsmarch(player)
-                || !G.PlayerActionCurrent(player, action)
-                || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
-                return false;
-
-            InteractableEntry? live;
-            lock (visuals.Gate)
-                visuals.Interactables.TryGetValue(use.TargetId, out live);
-            if (live is null || live.ScreenKind != InstanceVillage.RecombinatorWindowUi) return false;
-
-            var here = player.Walk.Position(G.AreaTime(player));
-            int liveReach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
-            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach))
-                return false;
-
-            anchor = (live.X, live.Y);
-            return true;
-        }
-
-        if (!Current(out _)) return true;
-
-        await VillageTownService.TickPlayerAsync(player);
-        await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
-        await VillageTownService.SyncStateAsync(player);
-        if (!Current(out _)) return true;
-
-        await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
-        if (!Current(out _)) return true;
-
-        bool admitted = false;
-        await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
-            $"0x007b kingsmarch open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
-            still: () =>
+        if (use.SkillId != 0x266) return Task.FromResult(false);
+        return TryUseRecombinatorCoreAsync(
+            player,
+            use,
+            requestedAt,
+            (entry.X, entry.Y),
+            checkHideoutOwnership: false,
+            "kingsmarch",
+            (out (int X, int Y) anchor) =>
             {
-                if (!Current(out var liveAnchor) || HasCompetingNpcPanel(player)) return false;
-                admitted = true;
-                player.StashOpen = false;
-                player.GuildStashOpen = false;
-                player.TradeStashOpen = false;
-                player.BenchOpen = false;
-                SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                anchor = default;
+                if (!IsKingsmarch(player)) return false;
+                InteractableEntry? live;
+                lock (visuals.Gate)
+                    visuals.Interactables.TryGetValue(use.TargetId, out live);
+                if (live is null || live.ScreenKind != InstanceVillage.RecombinatorWindowUi) return false;
+                anchor = (live.X, live.Y);
                 return true;
             });
-        if (admitted)
-            await G.RefreshBenchBalance(player, clear: true,
-                still: () => !player.Closed && !player.LeavingArea && !player.RageRetired
-                    && player.PendingTransfer is null && !player.BenchOpen);
-        return true;
     }
 
-    static async Task<bool> TryUseHideoutRecombinatorAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    static Task<bool> TryUseHideoutRecombinatorAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (use.SkillId != 0x266 || HideoutCatalog.ByArea(player.Layout.Hash) is null) return false;
+        if (use.SkillId != 0x266 || HideoutCatalog.ByArea(player.Layout.Hash) is null) return Task.FromResult(false);
 
         HideoutCatalog.Doodad? doodad;
         lock (player.HideoutDoodads)
             doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
-        if (doodad?.Type != TypeRecombinatingBench) return false;
+        if (doodad?.Type != TypeRecombinatingBench) return Task.FromResult(false);
 
+        return TryUseRecombinatorCoreAsync(
+            player,
+            use,
+            requestedAt,
+            (doodad.X, doodad.Y),
+            checkHideoutOwnership: true,
+            "hideout",
+            (out (int X, int Y) anchor) =>
+            {
+                anchor = default;
+                HideoutCatalog.Doodad? live;
+                lock (player.HideoutDoodads)
+                    live = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+                if (live is null || live.Type != TypeRecombinatingBench) return false;
+                anchor = (live.X, live.Y);
+                return true;
+            });
+    }
+
+    static async Task<bool> TryUseRecombinatorCoreAsync(
+        Player player,
+        InstanceTransfer.UseSkillOnObject use,
+        double requestedAt,
+        (int X, int Y) initialPos,
+        bool checkHideoutOwnership,
+        string logAreaLabel,
+        TryResolveRecombinatorBench tryResolveLive)
+    {
         if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
             || player.PlayerLife == 0
             || player.Trade is not null
-            || !G.OwnHideout(player)
+            || (checkHideoutOwnership && !G.OwnHideout(player))
             || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
             return true;
 
         int reach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
-        if (!G.TryBeginObjectWalk(player, requestedAt, doodad.X, doodad.Y, reach, out var walk))
+        if (!G.TryBeginObjectWalk(player, requestedAt, initialPos.X, initialPos.Y, reach, out var walk))
             return true;
 
         var (action, now, _, _, arrive) = walk;
@@ -545,33 +590,30 @@ public static class KingsmarchHubWorld
                 || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
                 return false;
 
-            HideoutCatalog.Doodad? live;
-            lock (player.HideoutDoodads)
-                live = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
-            if (live is null || live.Type != TypeRecombinatingBench) return false;
+            if (!tryResolveLive(out var livePos)) return false;
 
             var here = player.Walk.Position(G.AreaTime(player));
             int liveReach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
-            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach))
+            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, livePos, liveReach))
                 return false;
 
-            anchor = (live.X, live.Y);
+            anchor = livePos;
             return true;
         }
 
-        if (!Current(checkOwnership: true, out _)) return true;
+        if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
         await VillageTownService.TickPlayerAsync(player);
         await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
         await VillageTownService.SyncStateAsync(player);
-        if (!Current(checkOwnership: true, out _)) return true;
+        if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
         await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator");
-        if (!Current(checkOwnership: true, out _)) return true;
+        if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
 
         bool admitted = false;
         await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
-            $"0x007b hideout open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
+            $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
             still: () =>
             {
                 if (!Current(checkOwnership: false, out var liveAnchor) || HasCompetingNpcPanel(player)) return false;

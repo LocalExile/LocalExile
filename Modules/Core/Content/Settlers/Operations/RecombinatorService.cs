@@ -50,7 +50,10 @@ public sealed class RecombinatorService(IOperationsHost host)
         Town.KingsmarchHubWorld.HasOpenRecombinator(player, checkOwnership: false, allowRebuildVisuals: false);
 
     internal static string? RefusalForOpenWindow(Player player) =>
-        CanActLockSafe(player) ? null : "the Recombinator is not open";
+        Town.KingsmarchHubWorld.TryValidateOpenRecombinator(
+            player, checkOwnership: false, allowRebuildVisuals: false, out var refusal)
+            ? null
+            : refusal;
 
     public string? ValidateInputPlacement(Player player, Item item)
     {
@@ -94,7 +97,7 @@ public sealed class RecombinatorService(IOperationsHost host)
 
     public async Task OnInputInventoryChangedAsync(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null)
+        if (!CanActLockSafe(player))
             return;
         if (GetInputPair(player) is null)
             await Send(player, InstanceVillage.RecombinationChance(0, mode: 0), "0x0293 recombinator chance 0 (incomplete inputs)");

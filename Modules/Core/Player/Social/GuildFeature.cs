@@ -585,6 +585,15 @@ public static class GuildFeature
         if (error is not null) { await Reply(player, error); return; }
 
         Console.WriteLine($"[gateway] <= 0x0144 guild rank: {actor} set {targetAccount} -> {newRank}");
+        if (newRank is not (InstanceGuilds.RankLeader or InstanceGuilds.RankOfficer))
+        {
+            foreach (var peer in guildPeers)
+            {
+                if (string.Equals(AccountOf(peer), targetAccount, StringComparison.OrdinalIgnoreCase)
+                    && global::Game.IsGuildHideoutInstance(peer))
+                    Volatile.Write(ref peer.ModuleWindow, null);
+            }
+        }
         foreach (var peer in guildPeers)
         {
             foreach (var (acc, joined, rank) in updates)
@@ -699,6 +708,8 @@ public static class GuildFeature
             await SendSafely(invPeer, InstanceGuilds.InviteExpired(idx), $"0x0147 guild invite #{idx} cancelled");
         if (wasMember && kickedOnline is not null)
         {
+            if (global::Game.IsGuildHideoutInstance(kickedOnline))
+                Volatile.Write(ref kickedOnline.ModuleWindow, null);
             await SendSafely(kickedOnline, InstanceGuilds.GuildLeft(), $"0x0149 guild left ({removedAccount})");
             await PushGuildLeagueFlags(kickedOnline);
         }
