@@ -47,6 +47,7 @@ public sealed partial class UltimatumModule : IModule
         public int RingTimerHidePending;
         public bool RingTimerUnloadQueued;
         public string? RingTimerToken;
+        public InstanceState? RingTimerInstance;
         public long RingTimerRetryAfterTick;
         public volatile bool RingTimerShown;
         public bool RewardsInitialized, PreviewInventoryCreated, BankInventoryCreated;
@@ -169,13 +170,14 @@ public sealed partial class UltimatumModule : IModule
             {
                 ClearPlayerEffects(entry.Key);
                 var peer = entry.Key;
-                var instance = peer.Instance;
+                InstanceState instance;
                 string? key = null;
                 bool queueHide;
                 bool clearToken = false;
                 string? unloadToken;
                 lock (entry.Value.RingTimerGate)
                 {
+                    instance = entry.Value.RingTimerInstance ?? peer.Instance;
                     entry.Value.RingTimerEpoch++;
                     bool wasShown = entry.Value.RingTimerShown;
                     entry.Value.RingTimerShown = false;
@@ -191,6 +193,7 @@ public sealed partial class UltimatumModule : IModule
                             key = RingTimerKey(peer);
                             unloadToken = NewRingTimerToken();
                             entry.Value.RingTimerToken = unloadToken;
+                            entry.Value.RingTimerInstance = instance;
                             instance.ContentState[key] = unloadToken;
                         }
                     }
@@ -200,6 +203,7 @@ public sealed partial class UltimatumModule : IModule
                         && unloadToken is not null)
                     {
                         entry.Value.RingTimerToken = null;
+                        entry.Value.RingTimerInstance = null;
                         clearToken = true;
                     }
                 }
@@ -464,11 +468,7 @@ public sealed partial class UltimatumModule : IModule
     // Round 1 selection (Completed == 0) leaves the world unpaused; Rounds 2+ hard-freeze the world.
     static Task Pause(Player p, Live live) => SetModulePause(p, PauseOwner,
         live.Run.Current == UltimatumRun.Stage.Choosing && live.Run.Completed > 0 && live.Party.Any);
-    static async Task ReleasePause(Player p)
-    {
-        try { await SetModulePause(p, PauseOwner, false); }
-        catch (Exception e) when (IsOutputFailure(p, e)) { }
-    }
+    static Task ReleasePause(Player p) => SetModulePause(p, PauseOwner, false);
 
     const double OutsideRingSeconds = 5;
 
@@ -488,10 +488,12 @@ public sealed partial class UltimatumModule : IModule
     {
         if (!views.TryGetValue(peer, out var view)) return null;
         int epoch;
+        InstanceState instance;
         string? clearToken = null;
         string? hideToken = null;
         lock (view.RingTimerGate)
         {
+            instance = view.RingTimerInstance ?? peer.Instance;
             epoch = ++view.RingTimerEpoch;
             view.RingTimerShown = false;
             Volatile.Write(ref view.RingTimerRetryAfterTick, 0);
@@ -507,9 +509,9 @@ public sealed partial class UltimatumModule : IModule
             {
                 clearToken = token;
                 view.RingTimerToken = null;
+                view.RingTimerInstance = null;
             }
         }
-        var instance = peer.Instance;
         string? hideKey = hideToken is not null ? RingTimerKey(peer) : null;
         if (clearToken is not null) RemoveRingTimerToken(instance, RingTimerKey(peer), clearToken);
         return (view, epoch, instance, hideKey, hideToken);
@@ -528,6 +530,7 @@ public sealed partial class UltimatumModule : IModule
                 && string.Equals(view.RingTimerToken, token, StringComparison.Ordinal))
             {
                 view.RingTimerToken = null;
+                view.RingTimerInstance = null;
                 clearToken = true;
             }
         }
@@ -579,6 +582,7 @@ public sealed partial class UltimatumModule : IModule
             epoch = ++view.RingTimerEpoch;
             view.RingTimerShowPending++;
             view.RingTimerToken = token;
+            view.RingTimerInstance = instance;
             instance.ContentState[key] = token;
         }
         bool pending = true;
@@ -632,6 +636,7 @@ public sealed partial class UltimatumModule : IModule
                             && string.Equals(view.RingTimerToken, token, StringComparison.Ordinal))
                         {
                             view.RingTimerToken = null;
+                            view.RingTimerInstance = null;
                             clearToken = true;
                         }
                     }
@@ -665,6 +670,7 @@ public sealed partial class UltimatumModule : IModule
                     && string.Equals(view.RingTimerToken, token, StringComparison.Ordinal))
                 {
                     view.RingTimerToken = null;
+                    view.RingTimerInstance = null;
                     clearToken = true;
                 }
             }
@@ -684,6 +690,7 @@ public sealed partial class UltimatumModule : IModule
                         && string.Equals(view.RingTimerToken, token, StringComparison.Ordinal))
                     {
                         view.RingTimerToken = null;
+                        view.RingTimerInstance = null;
                         clearToken = true;
                     }
                 }
@@ -697,10 +704,12 @@ public sealed partial class UltimatumModule : IModule
         if (!views.TryGetValue(peer, out var view)) return;
         bool wasShown;
         int clearEpoch;
+        InstanceState instance;
         string? clearToken = null;
         string? hideToken = null;
         lock (view.RingTimerGate)
         {
+            instance = view.RingTimerInstance ?? peer.Instance;
             wasShown = view.RingTimerShown;
             clearEpoch = ++view.RingTimerEpoch;
             view.RingTimerShown = false;
@@ -716,9 +725,9 @@ public sealed partial class UltimatumModule : IModule
             {
                 clearToken = token;
                 view.RingTimerToken = null;
+                view.RingTimerInstance = null;
             }
         }
-        var instance = peer.Instance;
         if (clearToken is not null) RemoveRingTimerToken(instance, RingTimerKey(peer), clearToken);
         if (!wasShown) return;
         string? hideKey = hideToken is not null ? RingTimerKey(peer) : null;
@@ -948,9 +957,10 @@ public sealed partial class UltimatumModule : IModule
         Keep(p, live);
         await Pause(p, live);
         bool disconnected = false;
-        // WriteCore/FinishWriteAsync do not set Closed/LeavingArea before TryBeginAreaChange.
+        // ChangeArea runs PlayerLeaving hooks after setting LeavingArea = true; catch only socket/disposed failures.
         try { await ChangeArea(p, transfer, "Trialmaster final round"); }
-        catch (Exception e) when (IsOutputFailure(p, e)) { disconnected = true; }
+        catch (Exception e) when (e is IOException or System.Net.Sockets.SocketException or ObjectDisposedException)
+        { disconnected = true; }
         if (!begun.Value)
         {
             if (ReferenceEquals(live.BossTransferPlayer, p)) live.BossTransferPlayer = null;
@@ -1068,8 +1078,12 @@ public sealed partial class UltimatumModule : IModule
         {
             string? marker = CampaignTrial(p) ? UltimatumTables.Trialmaster + "Forced" : live.Inscription is null ? null : npc.Id;
             var at = marker is null ? null : p.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == marker);
-            view.Npc = await SpawnNpc(p, npc with { StateMachine = NpcStates(npc, live) },
-                at?.X ?? live.X, at?.Y ?? live.Y, at?.Rotation ?? 0);
+            try
+            {
+                view.Npc = await SpawnNpc(p, npc with { StateMachine = NpcStates(npc, live) },
+                    at?.X ?? live.X, at?.Y ?? live.Y, at?.Rotation ?? 0);
+            }
+            catch (Exception e) when (IsOutputFailure(p, e)) { return; }
         }
         view.NpcState = -1;
         await live.Gate.WaitAsync();
@@ -1277,8 +1291,7 @@ public sealed partial class UltimatumModule : IModule
             if (choice.Index == 255 && choice.Confirmed)
             {
                 if (live.Run.Current is not (UltimatumRun.Stage.Choosing or UltimatumRun.Stage.Complete)) return true;
-                try { await PayRewards(p, live); }
-                catch (OutputWriteFailedException) { }
+                await PayRewards(p, live);
                 await StartVotedRound(p, live);
                 await Publish(p, live);
                 return true;
@@ -1362,11 +1375,7 @@ public sealed partial class UltimatumModule : IModule
                 break;
             }
         }
-        if (early)
-        {
-            try { await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken"); }
-            catch (Exception e) when (IsOutputFailure(p, e)) { }
-        }
+        if (early) await SayTrialmaster(p, UltimatumTables.WithdrawalAudio, "reward taken");
     }
 
     sealed class OutputWriteFailedException(Exception inner) : Exception(inner.Message, inner);
@@ -1409,8 +1418,13 @@ public sealed partial class UltimatumModule : IModule
         {
             if (present.Any(peer => ReferenceEquals(peer.Instance, p.Instance) && !peer.Closed && !peer.LeavingArea
                 && CharacterName(peer) == member.Name && (!peer.Connection.PlayerSent || peer.PlayerLife > 0))) continue;
-            if (!live.Party.Fail(member.Name)) continue;
-            lock (live.Checkpoint) live.Outside.Remove(member.Name);
+            bool failed;
+            lock (live.Checkpoint)
+            {
+                failed = live.Party.Fail(member.Name);
+                if (failed) live.Outside.Remove(member.Name);
+            }
+            if (!failed) continue;
             if (Clients(p).FirstOrDefault(peer => CharacterName(peer) == member.Name) is { } dead)
                 await ClearRingTimer(dead);
             changed = true;
@@ -1871,14 +1885,19 @@ public sealed partial class UltimatumModule : IModule
                     }
                     double since;
                     bool enteredOutside;
+                    bool timedOut = false;
                     lock (live.Checkpoint)
                     {
                         enteredOutside = !live.Outside.TryGetValue(name, out since);
                         if (enteredOutside) live.Outside[name] = since = now;
+                        if (now - since >= OutsideRingSeconds && live.Party.Fail(name))
+                        {
+                            live.Outside.Remove(name);
+                            timedOut = true;
+                        }
                     }
-                    if (now - since >= OutsideRingSeconds && live.Party.Fail(name))
+                    if (timedOut)
                     {
-                        lock (live.Checkpoint) live.Outside.Remove(name);
                         await ClearRingTimer(peer);
                         changed = true;
                         Keep(p, live);
@@ -2302,7 +2321,7 @@ public sealed partial class UltimatumModule : IModule
         {
             if (!views.TryGetValue(peer, out var view)) continue;
             try { await SendTerminalCleanup(peer, view); }
-            catch (Exception e) when (e is OutputWriteFailedException || IsOutputFailure(peer, e)) { }
+            catch (OutputWriteFailedException) { }
         }
         await ShowAllObjectives(p, live);
     }
@@ -2385,56 +2404,64 @@ public sealed partial class UltimatumModule : IModule
     async Task SendTerminalCleanup(Player p, View view)
     {
         var channel = PlayerOf(p);
-        if (view.RuleMode3EntrySent || view.RuneArrows.Length > 0)
-            await ClearRuneArrows(p, view);
-        if (view.RuleMode3EntrySent && !view.RuleMode3ExitSent)
+        try
         {
-            await SendChecked(p, () => channel.Send(InstanceUltimatum.RuleMode3(0),
-                "0x02c9 UltimatumRules mode 3 (end)"));
-            view.RuleMode3ExitSent = true;
+            if (view.RuleMode3EntrySent || view.RuneArrows.Length > 0)
+                await ClearRuneArrows(p, view);
+            if (view.RuleMode3EntrySent && !view.RuleMode3ExitSent)
+            {
+                await SendChecked(p, () => channel.Send(InstanceUltimatum.RuleMode3(0),
+                    "0x02c9 UltimatumRules mode 3 (end)"));
+                view.RuleMode3ExitSent = true;
+            }
+            if (view.RuleRewardInventory != uint.MaxValue)
+            {
+                await SendChecked(p, () => channel.Send(InstanceUltimatum.RewardInventory(uint.MaxValue),
+                    "0x02c9 UltimatumRules reward inventory cleared"));
+                view.RuleRewardInventory = uint.MaxValue;
+            }
         }
-        bool timerShown;
-        int clearEpoch;
-        string? clearToken = null;
-        string? hideToken = null;
-        lock (view.RingTimerGate)
+        finally
         {
-            timerShown = view.RingTimerShown;
-            clearEpoch = ++view.RingTimerEpoch;
-            view.RingTimerShown = false;
-            Volatile.Write(ref view.RingTimerRetryAfterTick, 0);
+            bool timerShown;
+            int clearEpoch;
+            InstanceState instance;
+            string? clearToken = null;
+            string? hideToken = null;
+            lock (view.RingTimerGate)
+            {
+                instance = view.RingTimerInstance ?? p.Instance;
+                timerShown = view.RingTimerShown;
+                clearEpoch = ++view.RingTimerEpoch;
+                view.RingTimerShown = false;
+                Volatile.Write(ref view.RingTimerRetryAfterTick, 0);
+                if (timerShown)
+                {
+                    view.RingTimerHidePending++;
+                    hideToken = view.RingTimerToken;
+                }
+                if (view.RingTimerShowPending == 0
+                    && view.RingTimerHidePending == 0
+                    && !view.RingTimerUnloadQueued
+                    && view.RingTimerToken is { } token)
+                {
+                    clearToken = token;
+                    view.RingTimerToken = null;
+                    view.RingTimerInstance = null;
+                }
+            }
+            if (clearToken is not null) RemoveRingTimerToken(instance, RingTimerKey(p), clearToken);
             if (timerShown)
             {
-                view.RingTimerHidePending++;
-                hideToken = view.RingTimerToken;
+                string? hideKey = hideToken is not null ? RingTimerKey(p) : null;
+                try
+                {
+                    await SendHideRingTimer(p, "0x0163 mission timer Ultimatum: hidden (end)",
+                        () => !stopped && RingTimerEpochMatches(view, clearEpoch)
+                            && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
+                }
+                finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
             }
-            if (view.RingTimerShowPending == 0
-                && view.RingTimerHidePending == 0
-                && !view.RingTimerUnloadQueued
-                && view.RingTimerToken is { } token)
-            {
-                clearToken = token;
-                view.RingTimerToken = null;
-            }
-        }
-        var instance = p.Instance;
-        if (clearToken is not null) RemoveRingTimerToken(instance, RingTimerKey(p), clearToken);
-        if (timerShown)
-        {
-            string? hideKey = hideToken is not null ? RingTimerKey(p) : null;
-            try
-            {
-                await SendHideRingTimer(p, "0x0163 mission timer Ultimatum: hidden (end)",
-                    () => !stopped && RingTimerEpochMatches(view, clearEpoch)
-                        && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
-            }
-            finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
-        }
-        if (view.RuleRewardInventory != uint.MaxValue)
-        {
-            await SendChecked(p, () => channel.Send(InstanceUltimatum.RewardInventory(uint.MaxValue),
-                "0x02c9 UltimatumRules reward inventory cleared"));
-            view.RuleRewardInventory = uint.MaxValue;
         }
     }
 
@@ -2450,8 +2477,11 @@ public sealed partial class UltimatumModule : IModule
             {
                 await SendChecked(p, () => channel.Send(InstanceUltimatum.Progress(uint.MaxValue, uint.MaxValue)));
                 if (previous != "bank")
+                {
                     await SendChecked(p, () => channel.Send(
                         InstanceInventories.RemoveInventory(PreviewInventory, manager: 1)));
+                    if (previous == "both") p.Instance.ContentState[PreviewKey(p)] = "bank";
+                }
                 if (previous is "both" or "bank")
                     await SendChecked(p, () => channel.Send(
                         InstanceInventories.RemoveInventory(BankInventory, manager: 1)));

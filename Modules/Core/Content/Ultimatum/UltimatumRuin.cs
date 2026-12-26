@@ -30,8 +30,13 @@ public sealed partial class UltimatumModule
         bool changed = false;
         foreach (var member in live.Party.Active.Where(member => member.Ruin >= 7).ToArray())
         {
-            if (!live.Party.Fail(member.Name)) continue;
-            lock (live.Checkpoint) live.Outside.Remove(member.Name);
+            bool failed;
+            lock (live.Checkpoint)
+            {
+                failed = live.Party.Fail(member.Name);
+                if (failed) live.Outside.Remove(member.Name);
+            }
+            if (!failed) continue;
             if (Clients(p).FirstOrDefault(peer => CharacterName(peer) == member.Name) is { } ruined)
                 await ClearRingTimer(ruined);
             changed = true;
