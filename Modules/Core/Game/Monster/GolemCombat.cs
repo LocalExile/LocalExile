@@ -1931,7 +1931,20 @@ public static partial class Game
             return;
         }
         if (a.Projectile is not null)
-        { GolemLaunch(player, g, a, action.Aim, now, nova: a.Effect == 5026); return; }
+        {
+            // Skeleton Mages' bolts leave for where the victim stands at release, not where it stood at booking. A victim
+            // that has gone beyond the cast range (a far teleport) keeps the booked aim, so the bolt's range is not
+            // stretched after it.
+            var aim = action.Aim;
+            if (a.Effect is 886 or 893 or 899 && action.Victim is { } victim
+                && ReferenceEquals(victim, player.Area.Monsters.GetValueOrDefault(action.Target))
+                && ValidMinionCombatTarget(player, victim)
+                && victim.Walk.Position(now) is var stands
+                && Dist(g.Monster.Walk.Position(now), stands) <= a.Attack.Range + LivingCollision.Size(victim))
+                aim = stands;
+            GolemLaunch(player, g, a, aim, now, nova: a.Effect == 5026);
+            return;
+        }
         if (a.Effect is 3347 or 10799 or 10800
             || g.Definition.Kind == "Spectre" && SkillCatalog.ActionTypeId(a.Effect) == "Upheaval"
                 && GolemStat(a.Stats, Stat.UpheavalNumberOfSpikes) > 0)

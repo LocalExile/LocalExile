@@ -266,12 +266,10 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         async Task StepDoedre(Player runner, double now)
         {
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == DoedreSoul);
-            if (entry.Value is not { } boss) return;
-            uint bossId = entry.Key;
-
-            if (!Alive(boss))
+            if (entry.Value is not { } boss || !Alive(boss))
             {
-                if (!doedreCleaned)
+                // The body may have left the area already: the instance says whether the soul died.
+                if (!doedreCleaned && (entry.Value is not null || DepravedTrinity.Died(runner, DoedreSoul)))
                 {
                     doedreCleaned = true;
                     activePillar = -1;
@@ -281,6 +279,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 }
                 return;
             }
+            uint bossId = entry.Key;
 
             if (pillarId != 0 && (now >= pillarUntil || !Alive(runner.Area.Monsters.GetValueOrDefault(pillarId))))
                 await EndDoedrePillar(runner, now >= pillarUntil);
@@ -416,12 +415,10 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         async Task StepMaligaro(Player runner, double now)
         {
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == MaligaroSoul);
-            if (entry.Value is not { } boss) return;
-            uint bossId = entry.Key;
-
-            if (!Alive(boss))
+            if (entry.Value is not { } boss || !Alive(boss))
             {
-                if (!maligaroCleaned)
+                // The body may have left the area already: the instance says whether the soul died.
+                if (!maligaroCleaned && (entry.Value is not null || DepravedTrinity.Died(runner, MaligaroSoul)))
                 {
                     maligaroCleaned = true;
                     vortexUntil = 0;
@@ -430,6 +427,7 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
                 }
                 return;
             }
+            uint bossId = entry.Key;
 
             await EnsureNativeSkills(runner, bossId, boss, MaligaroEffects, boundBosses);
             SyncSavedPhases(runner.Instance, boss, "MaligaroSoul", [66, 33]);
@@ -579,18 +577,17 @@ internal sealed class RottingCoreSoulsEncounter : IEncounter
         async Task StepShavronne(Player runner, double now)
         {
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Variety?.Id == ShavronneSoul);
-            if (entry.Value is not { } boss) return;
-            uint bossId = entry.Key;
-
-            if (!Alive(boss))
+            if (entry.Value is not { } boss || !Alive(boss))
             {
-                if (!shavCleaned)
+                // The body may have left the area already: the instance says whether the soul died.
+                if (!shavCleaned && (entry.Value is not null || DepravedTrinity.Died(runner, ShavronneSoul)))
                 {
                     shavCleaned = true;
                     tornadoActive = false;
                 }
                 return;
             }
+            uint bossId = entry.Key;
 
             await EnsureNativeSkills(runner, bossId, boss, ShavronneEffects, boundBosses);
             await EnsureBossBar(runner, bossId, boss);
