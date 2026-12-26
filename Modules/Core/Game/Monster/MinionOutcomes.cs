@@ -431,10 +431,9 @@ public static partial class Game
                     Incarnation = target,
                 });
             }
-            state.StatRevision++;
-            // PublishMinionOutcomesFor publishes the rest of the change (PublishQuestFlagsAfterRecord). Until then the
-            // lists wait on the player's minion state, not in this module, so a module reload in between does not
-            // lose them.
+            // PublishMinionOutcomesFor publishes the rest of the change (PublishQuestFlagsAfterRecord, which also
+            // sends the stats a quest flag changes). Until then the lists wait on the player's minion state, not in
+            // this module, so a module reload in between does not lose them.
             if (player.Connection.PlayerSent)
                 state.PendingKillQuestFlags.Enqueue(([.. quest.Changed], [.. quest.Effective]));
         }
