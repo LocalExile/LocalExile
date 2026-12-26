@@ -829,13 +829,22 @@ public static class DeliriumVolatiles
             (MonsterAttack Attack, double Radius)? blast = cm.Variety is { } variety
                 ? BuildVolatileAttack(player, variety, cm.Level) : null;
 
-            await SendWorldRecords(player, core.Id,
-                () => [
-                    InstanceProtocol.ActionEnded(core.Id),
-                    InstanceEntities.StatsUpdate(core.Id, [(Stat.HideMiniLifeBar, 1)]),
-                    InstanceProtocol.LifeUpdate(core.Id, 0),
-                ],
-                $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
+            // The announcement is its own: a failure here must not skip the blast on every member.
+            try
+            {
+                await SendWorldRecords(player, core.Id,
+                    () => [
+                        InstanceProtocol.ActionEnded(core.Id),
+                        InstanceEntities.StatsUpdate(core.Id, [(Stat.HideMiniLifeBar, 1)]),
+                        InstanceProtocol.LifeUpdate(core.Id, 0),
+                    ],
+                    $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"[delirium] volatile 0x{core.Id:x} detonation announcement failed: "
+                    + ServerLog.Describe(ex));
+            }
 
             // Only the fuse and movement clocks cross a reload. The blast stays with the area the core stood in.
             if (blast is { } b)
@@ -867,19 +876,33 @@ public static class DeliriumVolatiles
                 // The server's records go whether or not the runner stayed; the clients need one player who did.
                 bool Here(Player c) => Current(c) && ReferenceEquals(c.Area, area)
                     && ReferenceEquals(c.Instance, instance);
-                var viewer = Here(player) ? player : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c));
                 if (area.Monsters.TryGetValue(core.Id, out var held) && ReferenceEquals(held, cm))
                 {
-                    if (viewer is not null) RemoveEntity(viewer, core.Id);
+                    if (Here(player)) RemoveEntity(player, core.Id);
                     else
                     {
                         area.Monsters.Remove(core.Id, out _);
                         instance.World.MonsterOrigins.TryRemove(core.Id, out _);
                     }
                 }
-                if (viewer is not null)
-                    RemoveAfterDelay(viewer, core.Id, 0.75,
-                        $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation");
+                // The removal is sent when the delay is due, through a player still in the area then; the wait runs
+                // on the area's clock and does not end because the player it was booked with left.
+                StagedAttack.After(player, 0.75, async () =>
+                {
+                    var viewer = Here(player) ? player : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c));
+                    if (viewer is null) return;
+                    try
+                    {
+                        await SendWorldRemoval(viewer, core.Id,
+                            $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation",
+                            still: () => CurrentGameWork && Here(viewer));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine($"[delirium] volatile 0x{core.Id:x} removal send failed: "
+                            + ServerLog.Describe(ex));
+                    }
+                });
             }
             finally
             {

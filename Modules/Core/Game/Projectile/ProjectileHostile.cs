@@ -1429,8 +1429,7 @@ public static partial class Game
 
     // Who takes a release the area's clock held, of those in the area for whom `holds` is true: the player it was aimed
     // at, else another. With others in the instance the taker must also be able to be hit (StagedAttack.Eligible).
-    // Alone,
-    // `holds` decides by itself: one that asks for a current action drops the release of the dead.
+    // Alone, `holds` decides by itself: one that asks for a current action drops the release of the dead.
     static Player? HeldReleaseViewer(Player target, InstanceState? instance, GameArea area, Func<Player, bool> holds)
     {
         bool Here(Player peer) => ReferenceEquals(peer.Area, area) && holds(peer);

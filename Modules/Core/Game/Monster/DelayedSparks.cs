@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -34,7 +35,8 @@ public static partial class Game
     }
 
     static void LogSparkNovaFailure(Player player, uint id, Exception? error) =>
-        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} delayed spark nova failed: {error}");
+        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{id:x} delayed spark nova failed: "
+            + (error is null ? "none" : ServerLog.Describe(error)));
 
     // The daemon is placed by a marker on the aimed cell, timed to the spark's duration; no visible actor.
     internal static void DelayedSparkNova(Player player, uint id, SpawnedMonster monster, MonsterAttack cast,
