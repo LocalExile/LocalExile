@@ -86,21 +86,22 @@ public static class MavenWitnessing
 
     sealed class MapWitnessState
     {
-        public bool Active;
         public bool FirstWitness;
         public bool SpectatorSpawned;
         public uint SpectatorId;
         // Whose death earns a witness: the map's own boss, and its citadel's Conqueror (his stand-in area, 0 for none).
         public bool WitnessesMap;
         public ushort ConquerorWitness;
+        public bool Active => WitnessesMap || ConquerorWitness != 0;
         public uint BossId;
         public int BossSearchVersion = -1;
         public int BossPhase;
-        // Her help to the watched boss: when she may act next, each skill's next ready time, her heals so far
-        // and the effects still running (until, boss, buff instance, temporary-stats key).
+        // Her help to the watched boss: when she may act next, each skill's next ready time, her heals on that boss
+        // so far and the effects still running (until, boss, buff instance, temporary-stats key).
         public double NextHelpAt = double.NegativeInfinity;
         public readonly Dictionary<string, double> HelpReadyAt = new(StringComparer.Ordinal);
         public int HealCasts;
+        public uint HealTarget;
         public readonly List<(double Until, uint Target, SpawnedMonster Monster, ushort BuffInstance, string StatsKey)> HelpEffects = [];
         public bool ExtraBossesSpawned;
         public bool Completed;
@@ -152,7 +153,9 @@ public static class MavenWitnessing
     internal static CrucibleState? CrucibleStateOf(Player player) =>
         player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
 
-    /// <summary>Loads <c>MavenDialog</c>, <c>WorldAreas</c> boss mappings, and <c>Void1..6</c> witness hashes.</summary>
+    /// <summary>Loads <c>MavenDialog</c>, the arena copies of bosses, <c>WorldAreas</c> boss mappings (a boss with several
+    /// forms once), the <c>MavenFights</c> achievements, and the <c>Void1..6</c> witness hashes with the real areas that
+    /// stand in for them.</summary>
     public static void LoadData()
     {
         var environment = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.Text("Id") == "MavenBossFight");
@@ -486,13 +489,9 @@ public static class MavenWitnessing
         var fight = MapBossFights.Current?.InvitationById(fightId);
         if (fight is null || ItemsFor(player).Row(fight.ItemRow) is not { } type)
             return false;
-        // The client offers the option only when the invitation is ready and the step before it is won (NPCTalk
-        // 2313-2323); refuse a stale or forged request.
-        var flags = player.Character.LeagueQuestFlags;
-        if (fight.ReadyLeagueFlag > 0 && !flags.Contains(fight.ReadyLeagueFlag)
-            || fight.PrereqLeagueFlag > 0 && !flags.Contains(fight.PrereqLeagueFlag))
+        if (!InvitationOpenable(fight, player.Character.LeagueQuestFlags))
         {
-            Console.WriteLine($"[maven] {player.Connection.Remote} open_maven_invitation {fight.Id}: refused, not ready or the step before is not won");
+            Console.WriteLine($"[maven] {player.Connection.Remote} open_maven_invitation {fight.Id}: refused, not ready or not the current step");
             return true;
         }
 
@@ -538,9 +537,9 @@ public static class MavenWitnessing
     static async Task ActivateFirstWitnessInCurrentMap(Player player)
     {
         var state = MapStates.GetOrCreateValue(player.Instance);
-        state.Active = true;
         state.FirstWitness = !player.Character.LeagueQuestFlags.Contains(EnvoyEncounters.LqfMavenBeacon)
             && !ClientHasQuestFlag(player, "HaveMavenMapDeviceAlteration");
+        state.WitnessesMap |= state.FirstWitness;
         await EnsureMavenSpectatorSpawned(player, state);
         await PlayMavenDialog(player, "MavenBossFightEncounter", state.SpectatorId);
     }
@@ -602,7 +601,6 @@ public static class MavenWitnessing
         bool witnessesMap = firstWitness || regularWitness;
         if (!witnessesMap && conquerorWitness == 0) return;
         var state = MapStates.GetOrCreateValue(player.Instance);
-        state.Active = true;
         state.FirstWitness |= firstWitness;
         state.WitnessesMap |= witnessesMap;
         if (conquerorWitness != 0) state.ConquerorWitness = conquerorWitness;
@@ -617,7 +615,8 @@ public static class MavenWitnessing
 
     /// <summary>Her comment on the map's boss in place of the plain encounter line. Estimated (only the line names say
     /// where they belong): Sirus, The Elder, The Shaper and Kitava by their varieties, "Three." for three different
-    /// bosses, "Many!" for any other number above one; none for anything else.</summary>
+    /// bosses, "Many!" for any other number above one; none for anything else. Her Merveil comment has no moment: no
+    /// area with Merveil can be witnessed.</summary>
     static string? BossComment(ushort areaHash)
     {
         if (!_worldAreasByHash.TryGetValue(areaHash, out var info)) return null;
@@ -805,15 +804,14 @@ public static class MavenWitnessing
         };
     }
 
-    /// <summary>Whether a unique is a boss she watches: the citadel's Conqueror, or a final boss of the map or area. An
-    /// area off the Atlas that lists no boss takes any unique.</summary>
+    /// <summary>Whether a unique is a boss she watches: the citadel's Conqueror, or a final boss of the map or area
+    /// (only a listed boss's death is witnessed).</summary>
     static bool IsWatchedBoss(Player player, MapWitnessState state, AtlasProgress.Node? node, string varietyId)
     {
         if (IsConqueror(state, varietyId)) return true;
         if (!state.WitnessesMap) return false;
         if (node is not null) return node.FinalBosses.Contains(varietyId);
-        return !_worldAreasByHash.TryGetValue(player.Layout.Hash, out var area) || area.FinalBosses.Count == 0
-            || area.FinalBosses.Contains(varietyId);
+        return _worldAreasByHash.TryGetValue(player.Layout.Hash, out var area) && area.FinalBosses.Contains(varietyId);
     }
 
     // ---- Her help to the boss she watches -------------------------------------------------------------------------
@@ -828,7 +826,7 @@ public static class MavenWitnessing
     // Estimated: the heal is about 20% of the boss's life over 2 s (the user, 2026-12-26): 600% per minute, given to its
     // energy shield too, which buff 1772 maven_boss_heal also regenerates. The client
     // lists no cooldown; poewiki says it grows after every cast, so 10 s after the first heal and 5 s more per heal
-    // (Estimated, no number anywhere).
+    // on the same boss (Estimated, no number anywhere).
     const int MavenHealRegenPerMinutePct = 600;
     const double MavenHealFirstCooldown = 10.0, MavenHealCooldownStep = 5.0;
     // Estimated: the guard's buff 1789 maven_quick_guard holds additional physical damage reduction and all resistances;
@@ -843,6 +841,11 @@ public static class MavenWitnessing
         lock (state)
         {
             if (now < state.NextHelpAt) return;
+            if (state.HealTarget != targetKey)
+            {
+                state.HealTarget = targetKey;
+                state.HealCasts = 0;
+            }
             bool healReady = now >= state.HelpReadyAt.GetValueOrDefault(MavenHealStats, double.NegativeInfinity);
             bool guardReady = now >= state.HelpReadyAt.GetValueOrDefault(MavenGuardStats, double.NegativeInfinity);
             if (!healReady && !guardReady) return;
@@ -1109,6 +1112,8 @@ public static class MavenWitnessing
     // start, then more in intervals of a few seconds, kills or not"): the first group is 2 bosses in a fight of 3 or 4
     // and 3 in a fight of 5 or more, then one more every 7 seconds; with no boss alive the next comes at once.
     const double CrucibleReleaseSeconds = 7.0;
+    // maven_fight_layout_override: the client shows "releases all Bosses at once" from 10 up (the mods roll 19, 26-28).
+    const int MavenFightLayoutReleaseAll = 10;
 
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
@@ -1140,7 +1145,8 @@ public static class MavenWitnessing
         // All at once: the Atlas keystone (maven_release_all_bosses_at_once) or an invitation mod "Maven releases all
         // Bosses at once" (MapMonsterAllBossesAtOnceMaven/...Void/...Feared/...Hidden: maven_fight_layout_override).
         var mods = global::Game.MapModsOf(player);
-        bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0 || mods?.Get(Stat.MavenFightLayoutOverride) > 0;
+        bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0
+            || mods?.Get(Stat.MavenFightLayoutOverride) >= MavenFightLayoutReleaseAll;
         int initial = releaseAll ? count : count >= 5 ? 3 : 2;
         state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
         await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: !releaseAll);
@@ -1322,20 +1328,28 @@ public static class MavenWitnessing
     /// (<see cref="ForgetPlannedFight"/>); an invitation whose 6 portals are used is lost with its witnesses.</summary>
     static readonly ConcurrentDictionary<Guid, (MapBossFights.Invitation? Fight, List<string> Bosses)> PlannedFights = new();
 
-    /// <summary>MapOpening: an invitation opens only while its ready mark (and the step before it) is set, so a copy
-    /// lifted out of the receptacle cannot open a second arena after the first used the witnesses up.</summary>
+    /// <summary>MapOpening: an invitation opens only while it is ready and its step is the current one, so a copy
+    /// lifted out of the receptacle cannot open a second arena after the first used the witnesses up, nor an Atlas
+    /// step already won.</summary>
     internal static void CheckInvitationReady(MapOpening request)
     {
         if (request.Opening is not { } opening || opening.Area.Id != MavenHubAreaId) return;
         var fight = InvitationFor(request.Player, opening.ItemRow);
         var flags = request.Player.Character.LeagueQuestFlags;
-        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
-        int prereq = fight?.PrereqLeagueFlag ?? 0;
-        if ((ready <= 0 || flags.Contains(ready)) && (prereq <= 0 || flags.Contains(prereq))) return;
+        if (fight is null ? flags.Contains(LqfAtlasReady) : InvitationOpenable(fight, flags)) return;
         Console.WriteLine($"[maven] {request.Player.Connection.Remote} opening {fight?.Id ?? "Atlas"}: refused, the invitation is not ready");
         request.Opening = null;
+        // Server text: the client's MapDeviceWarningNotEnoughCollectedMapsForMaven only covers too few witnesses.
         request.Reason = "This Maven invitation is not ready.";
     }
+
+    /// <summary>What Kirac's options ask (NPCTalk 2313-2323): the invitation's ready mark and the step before it. The
+    /// five Atlas steps share one ready mark, and each hides once won, so an Atlas invitation must also be the current
+    /// step (<see cref="ActiveAtlasFight"/>).</summary>
+    static bool InvitationOpenable(MapBossFights.Invitation fight, IReadOnlySet<int> flags) =>
+        (fight.ReadyLeagueFlag <= 0 || flags.Contains(fight.ReadyLeagueFlag))
+        && (fight.PrereqLeagueFlag <= 0 || flags.Contains(fight.PrereqLeagueFlag))
+        && (fight.IsVoid || ActiveAtlasFight(flags) == fight);
 
     /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The Feared's
     /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed), and fixes the bosses the

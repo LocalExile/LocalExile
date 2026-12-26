@@ -367,7 +367,7 @@ public sealed class MapRunCatalog
         var sum = new Dictionary<uint, int>(implicitStats);
         foreach (var part in explicitMods)
             foreach (var (id, value) in part) sum[id] = sum.GetValueOrDefault(id) + value;
-        // The recipe's mods go into the area stats unscaled, as an item's implicits do.
+        // Unscaled: the recipe's mods as an item's implicits, the keys' explicits at their rolled values.
         return sum.Count == 0 ? MapMods.None
             : new MapMods(sum) { Implicit = implicitStats, ExplicitMods = explicitMods, ExplicitModKinds = explicitModKinds };
     }
