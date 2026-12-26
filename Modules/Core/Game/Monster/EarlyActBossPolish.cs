@@ -1,5 +1,6 @@
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
+using GameServer.Data.Terrain.Generation;
 using static CampaignBossHelpers;
 using static Game;
 using static Program;
@@ -75,6 +76,25 @@ public static class EarlyActBossPolish
 
     internal static float FaceKraitynGate(Player player, int x, int y, float fallback) =>
         EncounterFor(player).FaceGate(x, y, fallback);
+
+    // Both bridge rooms extend well down the approach road. Only the stretch between the gate
+    // and the rear blocker belongs to Kraityn and the guards placed by the room itself.
+    internal static void ReserveKraitynCamp(AreaLayout layout, List<AreaPopulation.Spawn> spawns)
+    {
+        var room = layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == BanditDoorType)?.SourceRoom;
+        if (room is null || Monsters.Find(BanditChoices.Kraityn.Variety) is not { } leader) return;
+        var door = room.Room.Doodads.FirstOrDefault(d => d.Type == BanditDoorType);
+        if (door is null) return;
+        var rear = room.Room.Doodads.FirstOrDefault(d => d.X == door.X && d.Y < door.Y
+            && d.Model.Equals(ArenaBarriers.PieceModel, StringComparison.OrdinalIgnoreCase));
+        if (rear is null) return;
+
+        var a = AreaObjects.Place(room, 0, rear.Y, 0);
+        var b = AreaObjects.Place(room, room.Room.Width * 23 - 1, door.Y, 0);
+        int x0 = Math.Min(a.X, b.X), x1 = Math.Max(a.X, b.X);
+        int y0 = Math.Min(a.Y, b.Y), y1 = Math.Max(a.Y, b.Y);
+        spawns.RemoveAll(s => s.Variety != leader.Row && s.X >= x0 && s.X <= x1 && s.Y >= y0 && s.Y <= y1);
+    }
 
     public static async Task Tick(Player player)
     {

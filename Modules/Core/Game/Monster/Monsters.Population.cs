@@ -379,6 +379,10 @@ public static partial class Game
             // "Area contains no monsters" (Monstrous Treasure; Vaults of Atziri's display_map_no_monsters).
             ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0 && mapMods?.Get(Stat.DisplayMapNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
+        // Scatterable only tests pack centres. Filter individual placements before the room adds its
+        // normal guards, preserving the population rolls and positions everywhere outside the camp.
+        if (layout.Id == EarlyActBossPolish.BrokenBridge)
+            EarlyActBossPolish.ReserveKraitynCamp(layout, spawns);
         if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
         {
             var worldAreas = ClientTables.Table("WorldAreas");
