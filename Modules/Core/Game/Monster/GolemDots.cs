@@ -566,15 +566,10 @@ public static partial class Game
     {
         var m = golem.Monster;
         if (m.Ignites.Until > now)
-        {
-            uint source = m.Ignites.BuffSource != 0 ? m.Ignites.BuffSource : player.Id;
-            ShowGolemIgniteLocked(player, golem, source, now);
-        }
+            ShowGolemIgniteLocked(player, golem, m.Ignites.BuffSource, now);
         if (m.Bleeds.Until > now && LabyrinthTrials.BleedingBuffRow is ushort bleedRow)
-        {
-            uint source = m.Bleeds.BuffSource != 0 ? m.Bleeds.BuffSource : player.Id;
-            ShowGolemDotBuffLocked(player, golem, ref m.Bleeds.Buff, ref m.Bleeds.BuffSource, bleedRow, source, m.Bleeds.Until - now);
-        }
+            ShowGolemDotBuffLocked(player, golem, ref m.Bleeds.Buff, ref m.Bleeds.BuffSource, bleedRow,
+                m.Bleeds.BuffSource, m.Bleeds.Until - now);
         int stacks = m.Poisons.Stacks(now);
         if (stacks > 0)
         {
