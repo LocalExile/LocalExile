@@ -590,6 +590,14 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MonsterKilled.Add(id, global::EarlyActBossPolish.OnMonsterKilled);
         GameEvents.Kill.Add(id, kill =>
         {
+            if (kill.Player.Layout.Id == global::EarlyActBossPolish.BrokenBridge
+                && kill.VarietyId == BanditChoices.Kraityn.Variety && kill.CommittedOutput is null)
+            {
+                var instance = kill.Player.Instance;
+                kill.Later(() => ReferenceEquals(kill.Player.Instance, instance)
+                    ? global::EarlyActBossPolish.OpenKraitynGate(kill.Player) : Task.CompletedTask);
+                return;
+            }
             if (kill.PlayerKill || kill.Player.Layout.Id != global::EarlyActBossPolish.Strand
                 || kill.VarietyId is not (global::EarlyActBossPolish.HillockNormal or global::EarlyActBossPolish.HillockUber))
                 return;
