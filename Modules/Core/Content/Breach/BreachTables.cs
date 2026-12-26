@@ -775,15 +775,20 @@ public static class BreachTables
     }
 
     public static Task SetObjectStates(Player runner, uint id, string type, params (string Name, int Value)[] states) =>
-        SetObjectStates(Members(runner), id, type, states);
+        SetObjectStates(runner.Instance, runner.Area, Members(runner), id, type, states);
 
-    internal static async Task SetObjectStates(IReadOnlyList<Player> members, uint id, string type, params (string Name, int Value)[] states)
+    internal static async Task SetObjectStates(
+        InstanceState instance, GameArea area, IReadOnlyList<Player> members,
+        uint id, string type, params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { StateMachineIndex: >= 0, States: { } sm } spec) return;
         foreach (var (name, value) in states)
             if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
         var bytes = InstanceEntities.StateMachineUpdate(id, (byte)spec.StateMachineIndex, sm);
-        await global::Game.SendToAreaMembers(members, member => SendWorldRecord(member, id, bytes.ToArray(), null));
+        var live = members
+            .Where(m => Current(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area))
+            .ToList();
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes.ToArray(), null));
     }
 
     public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked, (int X, int Y)? at = null)

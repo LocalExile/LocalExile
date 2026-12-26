@@ -107,11 +107,12 @@ public sealed class BreachBosses
         WildBossState? state;
         lock (WildStatesLock)
             if (!WildStates.TryGetValue(instance, out state) || state.Retired) return;
-        state.BossStates.TryRemove(bossId, out _);
+        state.BossStates.AddOrUpdate(bossId, 2, (_, _) => 2);
         if (!state.Gate.Wait(0)) return;
         try
         {
             if (state.Retired) return;
+            state.BossStates.TryRemove(bossId, out _);
             var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
             if (rec is null) return;
             rec.Dead = true;
@@ -331,6 +332,20 @@ public sealed class BreachBosses
             {
                 if (state.Retired) break;
                 if (rec.Dead) continue;
+                if (state.BossStates.TryGetValue(rec.BossId, out var curState) && curState == 2)
+                {
+                    var members = Members(runner);
+                    rec.Dead = true;
+                    state.BossStates.TryRemove(rec.BossId, out _);
+                    dirty = true;
+                    try { await RemoveWildBossAdds(instance, area, rec, members); }
+                    catch (Exception e)
+                    {
+                        Console.WriteLine($"[breach] Vruun 0x{rec.BossId:x}: retired cleanup failed: {e.Message}");
+                    }
+                    if (state.Retired || !Current(runner) || !ReferenceEquals(runner.Instance, instance)) break;
+                    continue;
+                }
                 // A runner who walks out of range can leave Vruun dormant. He still owns his adds,
                 // and a sleeping boss has neither been defeated nor earned his party payout.
                 if (!area.Monsters.TryGetValue(rec.BossId, out var boss)
@@ -423,11 +438,9 @@ public sealed class BreachBosses
         }
     }
 
-    static async Task CleanupWildBoss(
-        Player runner, InstanceState instance, GameArea area,
-        WildBossRecord rec, List<Player> members, BreachAtlas atlas)
+    static async Task RemoveWildBossAdds(
+        InstanceState instance, GameArea area, WildBossRecord rec, List<Player> members)
     {
-        var rng = AreaRng(runner);
         try
         {
             foreach (uint addId in rec.Adds)
@@ -444,6 +457,14 @@ public sealed class BreachBosses
             }
         }
         finally { rec.Adds.Clear(); }
+    }
+
+    static async Task CleanupWildBoss(
+        Player runner, InstanceState instance, GameArea area,
+        WildBossRecord rec, List<Player> members, BreachAtlas atlas)
+    {
+        var rng = AreaRng(runner);
+        await RemoveWildBossAdds(instance, area, rec, members);
 
         int baseBlood = atlas.BossHivebloodInsteadOfGold ? 240 : 140;
         foreach (var member in members)

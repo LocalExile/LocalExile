@@ -426,6 +426,7 @@ public static partial class Game
         }
         else
         {
+            bool usedFramed = QuestKillCommitOutput is null && InAreaFrame(player);
             var target = incarnation ?? player.Connection.WorldOutput.PublishedObject(id);
             admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             {
@@ -439,7 +440,7 @@ public static partial class Game
             }, still);
             if (admitted)
             {
-                onAdmitted?.Invoke(true);
+                onAdmitted?.Invoke(usedFramed);
                 if (QuestKillCommitOutput is null && !InAreaFrame(player)) await target.Removed;
             }
         }

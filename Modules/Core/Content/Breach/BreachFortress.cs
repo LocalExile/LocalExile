@@ -1215,7 +1215,7 @@ public sealed class BreachFortress
                 await BreachBosses.SendRemovalToMembers(instance, members, bossId, bossId);
             }
         }
-        await SetObjectStates(members, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
+        await SetObjectStates(instance, area, members, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
         if (state.AilithId != 0) await SetMonsterStates(instance, area, state.AilithId, ("bomb_defence", 3));
         foreach (var m in members)
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: true);
@@ -1223,7 +1223,7 @@ public sealed class BreachFortress
         foreach (var pad in state.Skills)
         {
             pad.Ready = false;
-            await SetObjectStates(members, pad.Id, SkillObjectType, ("ready", 0));
+            await SetObjectStates(instance, area, members, pad.Id, SkillObjectType, ("ready", 0));
         }
         if (state.EnvironmentOn)
         {

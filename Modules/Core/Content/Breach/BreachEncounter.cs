@@ -1343,8 +1343,9 @@ public sealed class BreachEncounter
 
         // Spawn enraged rare monsters (4 base + map_unstable_breach_enrage_x_additional_rare_monsters
         // + AdditionalRareMonsters), additive and bounded to [4, 32].
-        // Retail 3.30 (no Clawed Open 45606): 7/7 lvl-83 map Breaches (S6 p2/p3, S7 p5) spawned 4; lvl-65 S2 p2 spawned 3.
-        // Base floor is intentionally fixed at 4 across all area levels for now; scaling below lvl 83 is deferred pending more samples.
+        // Retail 3.30 (no Clawed Open 45606): 7/7 lvl-83 map Breaches (S6 p2/p3, S7 p5) spawned 4;
+        // lvl-65 S2 p2 spawned 3. Base floor is fixed at 4 across all area levels for now;
+        // scaling below lvl 83 is deferred pending more samples.
         int rares = (int)Math.Clamp(
             4L + Math.Max(0, atlas.EnrageAdditionalRareMonsters) + Math.Max(0, atlas.AdditionalRareMonsters), 4, 32);
         var pools = BreachTables.Packs
