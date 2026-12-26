@@ -422,10 +422,11 @@ public static partial class Game
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
             foreach (uint id in quest.Removed) state.OutputQueue.Add(new([], "quest room object removed", TargetId: id, Kind: PlayerMinions.OutputKind.QuestRoomRemove));
             state.StatRevision++;
-            // PublishMinionOutcomesFor shows their world changes. Until then the list waits on the player's minion
-            // state, not in this module, so a module reload in between does not lose it.
-            if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
-                state.PendingKillQuestFlags.Enqueue([.. quest.Effective]);
+            // PublishMinionOutcomesFor publishes the rest of the change (PublishQuestFlagsAfterRecord). Until then the
+            // lists wait on the player's minion state, not in this module, so a module reload in between does not
+            // lose them.
+            if (player.Connection.PlayerSent)
+                state.PendingKillQuestFlags.Enqueue(([.. quest.Changed], [.. quest.Effective]));
         }
         var kill = new KillContext(player, monster, variety.Id, at)
         {
@@ -892,18 +893,19 @@ public static partial class Game
             else await Send(player, [], output.Log, atGate: Project);
 
         }
-        // What committed kills left to do (their quest flags' world changes, Game.Kill afterwards, animated drops)
-        // belongs to the kills, not to the worker that published them. A superseded worker's ProjectileOutputGuard
-        // would drop every send of an item it already took off the queue, so each item runs without that guard (as
-        // StagedAttack.After does); only other rules, or the player closing or leaving the area, stop the queue.
+        // What committed kills left to do (the rest of their quest flags' publication, Game.Kill afterwards, animated
+        // drops) belongs to the kills, not to the worker that published them. A superseded worker's
+        // ProjectileOutputGuard would drop every send of an item it already took off the queue, so each item runs
+        // without that guard (as StagedAttack.After does); only other rules, or the player closing or leaving the
+        // area, stop the queue.
         var outputGuard = Program.ProjectileOutputGuard.Value;
         Program.ProjectileOutputGuard.Value = null;
         try
         {
             // The flags first, under QuestGate as SetQuestFlags publishes (the QuestKill output above takes the gate
-            // too, so no caller of this method can hold it), and with an open row 534 talk's flags held back. A list
-            // leaves the queue only under the gate and only for these rules, as an output leaves OutputQueue: after
-            // a module reload it waits for the first publish of the new rules.
+            // too, so no caller of this method can hold it), and with an open row 534 talk's flags held back. A kill's
+            // flags leave the queue only under the gate and only for these rules, as an output leaves OutputQueue:
+            // after a module reload they wait for the first publish of the new rules.
             while (CurrentGameRules && ReferenceEquals(CombatLifetime, rules) && !player.Closed && !player.LeavingArea
                 && !state.PendingKillQuestFlags.IsEmpty)
             {
@@ -912,7 +914,8 @@ public static partial class Game
                 {
                     if (!CurrentGameRules || !ReferenceEquals(CombatLifetime, rules) || player.Closed
                         || player.LeavingArea || !state.PendingKillQuestFlags.TryDequeue(out var flags)) break;
-                    if (player.Connection.PlayerSent) await ApplyOrDeferEffectiveQuestFlags(player, flags);
+                    if (player.Connection.PlayerSent)
+                        await PublishQuestFlagsAfterRecord(player, flags.Changed, flags.Effective);
                 }
                 finally { player.Character.QuestGate.Release(); }
             }

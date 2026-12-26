@@ -462,64 +462,61 @@ public static partial class Game
             output.Add(new([], "current quest flags", Kind: PlayerMinions.OutputKind.QuestFlags));
         else
             await SendWorldRecord(player, player.Id, [], "0x02bc player quest flags (current)", atGate: () => QuestFlagPresentation(player));
-        if (ChangesResistancePenalty(change.Changed) || ChangesQuestStats(change.Changed))
+        await PublishQuestFlagsAfterRecord(player, change.Changed, change.Effective, on, change.Removed, change.RemovedFlags);
+    }
+
+    // What a quest flag change publishes after the player's flag record: stats, messages, passives, the newly
+    // effective flags' world changes, voice lines, achievements, awards and hideout unlocks. PublishQuestFlags runs it,
+    // and so does a minion's kill (MinionOutcomes, under QuestGate), whose own outputs carry the record and remove the
+    // room objects.
+    internal static async Task PublishQuestFlagsAfterRecord(Player player, List<string> changed, List<string> effective,
+        bool on = true, IReadOnlyList<uint>? removed = null, IReadOnlyDictionary<uint, string>? removedFlags = null)
+    {
+        if (ChangesResistancePenalty(changed) || ChangesQuestStats(changed))
             await SendCharacterStats(player, PlayerStatChange.Build);
         // A flag's QuestStaticRewards message (Kitava's "permanently weakened"): the client does not show it from the flag.
         if (on)
-            foreach (string flag in change.Changed)
+            foreach (string flag in changed)
                 if (QuestStaticRewards.Default.Find(flag)?.Message is ushort text)
                     await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.ClientString, (ushort)(text + 1)),
                         $"0x0018 {flag} message (ClientStrings {text})");
         // Quest passive and refund points (QuestStaticRewards) are in the tree's numbers.
-        if (ChangesStaticRewards(change.Changed))
+        if (ChangesStaticRewards(changed))
             await SendPassives(player);
-        await ApplyOrDeferEffectiveQuestFlags(player, change.Effective);
-        foreach (uint id in change.Removed)
-            await ReleaseQuestRoomObject(player, id, change.RemovedFlags?.GetValueOrDefault(id));
-        var changedRows = Quests.Rows(change.Changed);
+        List<string> immediateEffective = effective;
+        if (TryDeferTalk534Flags(player, effective, out var remainingEffective, out var staleDeferredFlags))
+            immediateEffective = remainingEffective;
+        else if (staleDeferredFlags is { Length: > 0 })
+            immediateEffective = [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
+        if (immediateEffective.Count > 0)
+        {
+            await SyncCampaignTransitionsForFlags(player, immediateEffective);
+            await UpdateShownTransitions(player, $"quest flags {string.Join(", ", immediateEffective)}");
+            // An instance flag changes every peer's view too (the peer's own commit of it changes nothing).
+            if (immediateEffective.Any(Quests.IsInstanceFlag))
+            {
+                var instanceFlags = immediateEffective.Where(Quests.IsInstanceFlag).ToArray();
+                foreach (var other in player.Instance.Presence.PlayersExcept(player.Id))
+                    QueueDoorRefresh(other, instanceFlags);
+            }
+            await UpdateQuestNpcs(player, $"quest flags {string.Join(", ", immediateEffective)}");
+            if (immediateEffective.Contains(GlyphQuest.PlacedGlyphs))
+                await ChangeSubmergedPassage(player, ClientHasQuestFlag(player, GlyphQuest.PlacedGlyphs));
+            // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
+            await UpdateQuestObjectStates(player, immediateEffective);
+        }
+        foreach (uint id in removed ?? [])
+            await ReleaseQuestRoomObject(player, id, removedFlags?.GetValueOrDefault(id));
+        var changedRows = Quests.Rows(changed);
         if (on)
         {
-            await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, change.Effective);
-            await CheckQuestFlagAchievements(player, change.Changed);
+            await CharacterVoiceLines.OnQuestFlagsPublishedHeld(player, effective);
+            await CheckQuestFlagAchievements(player, changed);
             await EmitQuestAwards(player, changedRows);
         }
         // Refresh Player +0x1e8 whenever a HideoutNPCs.QuestFlag (e.g. Helena QF 242) is set or cleared.
         if (changedRows.Any(HideoutUnlockCatalog.AffectsHideoutUnlockByQuestFlag))
             await SendHideoutUnlocks(player, "0x02bc hideout unlocks after quest flag");
-    }
-
-    // The newly effective flags' world changes, minus those an open row 534 talk holds back until it closes
-    // (TryDeferTalk534Flags). Called by PublishQuestFlags and by a minion's queued kill flags (MinionOutcomes, under
-    // QuestGate).
-    internal static async Task ApplyOrDeferEffectiveQuestFlags(Player player, List<string> effective)
-    {
-        List<string> immediateEffective = effective;
-        if (TryDeferTalk534Flags(player, effective, out var remainingEffective, out var staleDeferredFlags))
-            immediateEffective = remainingEffective;
-        else if (staleDeferredFlags is { Length: > 0 })
-            immediateEffective =
-                [.. immediateEffective, .. staleDeferredFlags.Where(f => !immediateEffective.Contains(f))];
-        if (immediateEffective.Count > 0)
-            await ApplyEffectiveQuestFlags(player, immediateEffective);
-    }
-
-    // What newly effective flags change in the world: the player's exits, NPCs and quest objects, and every peer's view
-    // of an instance flag (the peer's own commit of it changes nothing). Run through ApplyOrDeferEffectiveQuestFlags.
-    internal static async Task ApplyEffectiveQuestFlags(Player player, IReadOnlyList<string> effective)
-    {
-        await SyncCampaignTransitionsForFlags(player, effective);
-        await UpdateShownTransitions(player, $"quest flags {string.Join(", ", effective)}");
-        if (effective.Any(Quests.IsInstanceFlag))
-        {
-            var instanceFlags = effective.Where(Quests.IsInstanceFlag).ToArray();
-            foreach (var other in player.Instance.Presence.PlayersExcept(player.Id))
-                QueueDoorRefresh(other, instanceFlags);
-        }
-        await UpdateQuestNpcs(player, $"quest flags {string.Join(", ", effective)}");
-        if (effective.Contains(GlyphQuest.PlacedGlyphs))
-            await ChangeSubmergedPassage(player, ClientHasQuestFlag(player, GlyphQuest.PlacedGlyphs));
-        // The quest engine's objects and chests whose state follows a flag (World/Quest/QuestEngine.cs).
-        await UpdateQuestObjectStates(player, effective);
     }
 
     // SpawnQuestRoomObjects creates private BlockerObjects. Transitionable dissolves the wall, but the
