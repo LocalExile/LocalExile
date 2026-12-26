@@ -55,10 +55,10 @@ public static partial class Game
             if (now < cast.Next || Monsters.Find(ThornedVinesDaemon) is not { } daemon) continue;
             var catalog = SkillsFor(player);
             int effect = catalog.EffectRow(ThornedVinesEffect);
-            if (effect < 0) return;
+            if (effect < 0) continue;
             var stats = GolemData.Skill(catalog, effect, monster.Level).Stats;
             int vines = stats.GetValueOrDefault(Stat.GraspingVinesInitialStackCount);
-            if (vines <= 0) return;
+            if (vines <= 0) continue;
             int slow = stats.GetValueOrDefault(Stat.GraspingVinesMovementSpeedPlusPctFinal);
             int chaos = stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute);
             var at = monster.Walk.Position(now);

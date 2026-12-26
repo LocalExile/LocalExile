@@ -1045,6 +1045,8 @@ public static class MonsterKits
         // Burning and Caustic Ground on death: the mod's damage is a share of the monster's maximum hit.
         async Task LeaveDeathGround(uint rateStat, uint radiusStat, string type, uint takenStat)
         {
+            // A no-reward type leaves no death ground; its death spell is still cast.
+            if (BossMods.NoRewards(variety)) return;
             if (!Still() || m.Effects[rateStat] is not (> 0 and var rate) || m.Effects[radiusStat] is not (> 0 and var radius)
                 || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
                 || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
