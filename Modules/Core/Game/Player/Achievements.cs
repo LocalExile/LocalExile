@@ -565,7 +565,8 @@ public static partial class Game
             : Task.FromResult(false);
     }
 
-    internal static Task AdvanceAchievementCounter(Player player, string itemId)
+    /// <summary>One more completion of a counted <c>AchievementItems</c> entry (<c>CompletionsRequired</c> above 1).</summary>
+    public static Task AdvanceAchievementCounter(Player player, string itemId)
     {
         var catalog = AchievementsCatalog();
         return catalog.ItemsById.TryGetValue(itemId, out var item) && item.CompletionsRequired > 1

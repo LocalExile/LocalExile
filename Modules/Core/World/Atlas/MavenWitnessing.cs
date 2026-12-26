@@ -79,6 +79,7 @@ public static class MavenWitnessing
 
     static Dictionary<string, int?[]> _mavenDialogs = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)> _worldAreasByHash = [];
+    static Dictionary<string, (string[] Counted, string[] Won)> _invitationAchievements = [];
     static HashSet<ushort> _voidWitnessAreaHashes = [];
     static Dictionary<ushort, ushort> _standInWitnessByArea = [];
     static Dictionary<string, string> _arenaIdByKey = new(StringComparer.Ordinal);
@@ -184,6 +185,16 @@ public static class MavenWitnessing
             }
         }
         _worldAreasByHash = areasByHash;
+
+        // MavenFights.Achievements1 (every fight: 30 invitations completed) and Achievements2 (one per named fight).
+        var achievementIds = ClientTables.TableOrEmpty("AchievementItems").Select(r => r.Text("Id") ?? "").ToList();
+        var invitationAchievements = new Dictionary<string, (string[] Counted, string[] Won)>(StringComparer.Ordinal);
+        string[] AchievementIds(IEnumerable<int> rows) =>
+            [.. rows.Where(r => r >= 0 && r < achievementIds.Count).Select(r => achievementIds[r]).Where(id => id.Length > 0)];
+        foreach (var row in ClientTables.TableOrEmpty("MavenFights"))
+            if (row.Text("Id") is { Length: > 0 } fightId)
+                invitationAchievements[fightId] = (AchievementIds(row.Ints("Achievements1")), AchievementIds(row.Ints("Achievements2")));
+        _invitationAchievements = invitationAchievements;
 
         var voidHashes = new HashSet<ushort>();
         if (MapBossFights.Current is { } fights)
@@ -1243,6 +1254,11 @@ public static class MavenWitnessing
 
                 await ApplyCrucibleBaseCompletion(peer, fight);
                 if (!string.IsNullOrEmpty(peerName)) state.CompletedPeers.Add(peerName);
+                if (fight is not null && _invitationAchievements.TryGetValue(fight.Id, out var achievements))
+                {
+                    foreach (string id in achievements.Won) await global::Game.AwardAchievementItem(peer, id);
+                    foreach (string id in achievements.Counted) await global::Game.AdvanceAchievementCounter(peer, id);
+                }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
