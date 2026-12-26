@@ -213,6 +213,7 @@ public sealed partial class UltimatumModule : IModule
                     string tokenKey = key ?? RingTimerKey(peer);
                     const string label = "0x0163 mission timer Ultimatum: hidden (unload)";
                     Func<bool> unloadStill = () => !OutputEnded(peer)
+                        && ReferenceEquals(peer.Instance, instance)
                         && IsCurrentRingTimerToken(instance, tokenKey, token);
                     // Task.Run moves off FrameContext so SendAsync's await gate.WaitAsync() cannot post back here;
                     // SuppressFlow stops AsyncLocal flow.
@@ -576,15 +577,23 @@ public sealed partial class UltimatumModule : IModule
         string key = RingTimerKey(peer);
         string token = NewRingTimerToken();
         int epoch;
+        InstanceState? prevInstance = null;
+        string? prevToken = null;
         lock (view.RingTimerGate)
         {
             if (stopped) return;
+            if (view.RingTimerToken is not null && !ReferenceEquals(view.RingTimerInstance, instance))
+            {
+                prevInstance = view.RingTimerInstance;
+                prevToken = view.RingTimerToken;
+            }
             epoch = ++view.RingTimerEpoch;
             view.RingTimerShowPending++;
             view.RingTimerToken = token;
             view.RingTimerInstance = instance;
             instance.ContentState[key] = token;
         }
+        if (prevInstance is not null) RemoveRingTimerToken(prevInstance, key, prevToken);
         bool pending = true;
         Func<bool> still = () => !stopped && !OutputEnded(peer) && Active(peer, live) && peer.PlayerLife > 0
             && live.Run.Current == UltimatumRun.Stage.Fighting && RingTimerEpochMatches(view, epoch);
@@ -619,6 +628,7 @@ public sealed partial class UltimatumModule : IModule
             if (sendCompensatingHide)
             {
                 Func<bool> hideStill = () => !OutputEnded(peer) && (useUnloadGuard || !stopped)
+                    && ReferenceEquals(peer.Instance, instance)
                     && IsCurrentRingTimerToken(instance, key, token);
                 try
                 {
@@ -735,6 +745,7 @@ public sealed partial class UltimatumModule : IModule
         {
             await SendHideRingTimer(peer, "0x0163 mission timer Ultimatum: hidden",
                 () => !stopped && RingTimerEpochMatches(view, clearEpoch)
+                    && ReferenceEquals(peer.Instance, instance)
                     && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
         }
         finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
@@ -2215,6 +2226,7 @@ public sealed partial class UltimatumModule : IModule
             {
                 Func<bool> still = cleared is { } c
                     ? () => !stopped && RingTimerEpochMatches(c.View, c.Epoch)
+                        && ReferenceEquals(peer.Instance, c.Instance)
                         && (c.Token is null || IsCurrentRingTimerToken(c.Instance, c.Key!, c.Token))
                     : () => !stopped;
                 await SendHideRingTimer(peer, "0x0163 mission timer Ultimatum: hidden at wave end", still);
@@ -2404,6 +2416,7 @@ public sealed partial class UltimatumModule : IModule
     async Task SendTerminalCleanup(Player p, View view)
     {
         var channel = PlayerOf(p);
+        Exception? primary = null;
         try
         {
             if (view.RuleMode3EntrySent || view.RuneArrows.Length > 0)
@@ -2420,6 +2433,11 @@ public sealed partial class UltimatumModule : IModule
                     "0x02c9 UltimatumRules reward inventory cleared"));
                 view.RuleRewardInventory = uint.MaxValue;
             }
+        }
+        catch (Exception e)
+        {
+            primary = e;
+            throw;
         }
         finally
         {
@@ -2458,8 +2476,10 @@ public sealed partial class UltimatumModule : IModule
                 {
                     await SendHideRingTimer(p, "0x0163 mission timer Ultimatum: hidden (end)",
                         () => !stopped && RingTimerEpochMatches(view, clearEpoch)
+                            && ReferenceEquals(p.Instance, instance)
                             && (hideToken is null || IsCurrentRingTimerToken(instance, hideKey!, hideToken)));
                 }
+                catch when (primary is not null) { }
                 finally { EndRingTimerHide(view, instance, hideKey, hideToken); }
             }
         }
