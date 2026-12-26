@@ -185,10 +185,10 @@ public static partial class Game
                 if (rope.Ended) return;
                 double time = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                 var playerAt = Player.Walk.Position(time);
-                if (!Active || Player.PlayerLife == 0 || 
+                if (!Active || Player.PlayerLife == 0 ||
                     (Vector(playerAt) - Vector(rope.At)).Length > radius
                     || rope.Timed && !(DebuffsOf.TryGetValue(Player, out var set)
-                        && set.Active.Exists(held => ReferenceEquals(held.Holder, rope) && 
+                        && set.Active.Exists(held => ReferenceEquals(held.Holder, rope) &&
                             held.Until > time)))
                 {
                     RemoveHostileSnare(rope);

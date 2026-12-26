@@ -4,7 +4,8 @@ using static Program;
 public static partial class MonsterSkills
 {
     /// <summary>AtlasSpiderWeb (the Hybrid Widow): a web on the floor. "All spiders in these areas will gain phasing,
-    /// attack faster and move faster" (wiki, Hybrid Widow, 2.4.1). The tables give the duration, the movement speed and
+    /// attack faster and move faster" (wiki, Hybrid Widow, 2.4.1). The tables give the duration, the movement
+/// speed and
     /// the phasing, no attack speed. Assumed, as no table has them: the web lies where she casts, its radius is its art's,
     /// and "spiders" are the varieties the client tags spider.</summary>
     internal const int AtlasSpiderWebEffect = 6233;
@@ -37,7 +38,8 @@ public static partial class MonsterSkills
         var centre = caster.Walk.Position(AreaTime(player));
         double until = AreaTime(player) + use.Seconds;
         await SpawnMonsterEffectObject(player, instance, area, centre, SpiderWebArt, use.Seconds);
-        // Each spider in this web, with the tag of this web's buff on it: another web's buff stays when it leaves this one.
+        // Each spider in this web, with the tag of this web's buff on it: another web's buff stays when it
+// leaves this one.
         var inside = new Dictionary<uint, (SpawnedMonster Spider, ushort Tag)>();
         await Check();
 
@@ -47,7 +49,8 @@ public static partial class MonsterSkills
             double now = viewer is null ? until : AreaTime(viewer);
             if (viewer is not null && now < until)
                 foreach (var (id, spider) in area.MonstersNear(centre, SpiderWebRadius + 4))
-                    if (!inside.ContainsKey(id) && spider.Hostile && !spider.Dead && spider.Life > 0 && !spider.EntranceGrace
+                    if (!inside.ContainsKey(id) && spider.Hostile && !spider.Dead && spider.Life > 0 &&
+                    !spider.EntranceGrace
                         && InSpiderWeb(spider.Variety, centre, spider.Walk.Position(now)))
                     {
                         inside[id] = (spider, ApplyBuff(viewer, id, spider, casterId, use with { Seconds = until - now },
@@ -77,7 +80,8 @@ public static partial class MonsterSkills
         if (spider.Dead) return;
         if (MonsterBuffs.TryGetValue(spider, out var buffs))
         {
-            foreach (var entry in buffs.Active.FindAll(b => b.Effect == AtlasSpiderWebEffect && b.Caster == casterId && b.Buff == tag))
+            foreach (var entry in buffs.Active.FindAll(b => b.Effect == AtlasSpiderWebEffect &&
+                    b.Caster == casterId && b.Buff == tag))
             {
                 buffs.Active.Remove(entry);
                 if (entry.Row > 0) area.Buffs.Clear(id, entry.Row, entry.Caster, tag: entry.Buff);

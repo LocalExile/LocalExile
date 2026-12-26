@@ -13,8 +13,10 @@ using static Program;
 /// (Player.Degens).</para>
 /// <para>A row that stacks (BuffRows.Row.Stacks: withered, tethered_debuff) adds an instance up to its limit, the one
 /// that ends first giving way past it; any other row has one instance, which a new application replaces. A held debuff
-/// (a ground's, while the player stands in it) has no time and ends when its holder lets go; one whose holder also gives it
-/// a time (a spider's web) runs out like a timed one, following the recipient's expiry rate. None outlives the area.</para>
+/// (a ground's, while the player stands in it) has no time and ends when its holder lets go; one whose
+/// holder also gives it
+/// a time (a spider's web) runs out like a timed one, following the recipient's expiry rate. None outlives
+/// the area.</para>
 /// </summary>
 public static partial class Game
 {
@@ -675,7 +677,9 @@ public static partial class Game
             }
         }
         if (row != 0)
-            Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}{info?.Id ?? row.ToString()} from 0x{caster:x}" + (double.IsFinite(seconds) ? $" for {seconds:0.#} s" : " while in it"));
+            Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}" +
+    $"{info?.Id ?? row.ToString()} from 0x{caster:x}" +
+    (double.IsFinite(seconds) ? $" for {seconds:0.#} s" : " while in it"));
         await RefreshDebuffedPlayer(player);
         return true;
     }

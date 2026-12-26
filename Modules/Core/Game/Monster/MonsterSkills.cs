@@ -2785,7 +2785,8 @@ public static partial class MonsterSkills
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        var held = effect == MinerLanternHeal ? StartLanternHeal(m, use.Stats, AreaTime(player), use.Seconds) : use.Stats;
+        var held = effect == MinerLanternHeal ? StartLanternHeal(m, use.Stats, AreaTime(player),
+    use.Seconds) : use.Stats;
         buffs.Active.Add((buff, use.BuffRow, caster, held, until, effect));
         if (LeavesArcticTrail(effect))
         {
