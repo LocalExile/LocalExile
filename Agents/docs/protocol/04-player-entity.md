@@ -89,8 +89,9 @@ Type 8 is an i32 and type 9 an f32, in the same 11-byte shape: the number reader
 and truncates a type 9 one (`cvttss2si`), and `0x1402bd900` (an int list, as `check_reward_icon_visibility` reads
 `map_device_index`) takes type 8 only. 7 is a pair of u32 integers, 10 a bool (1 byte), 0xb (11) a string (u32 char
 count, UTF-16LE); others are ignored. These are wire tags: the C# `EntityVariableType` keeps its own stable values
-(`Float` = 8, `Int` = 9) and `EntityVariableTypes.WireTag` converts. GEAL reads them as `this.<name>` (an object script's
-`this.RandomNumber` is `0xe70679eb`); an unset one gives GEAL "Expression passed to function gave an empty result".
+(`Float` = 8, `Int` = 9) and `EntityVariableTypes.WireTag` converts. GEAL reads them as `this.<name>` (an object
+script's `this.RandomNumber` is `0xe70679eb`); an unset one gives GEAL "Expression passed to function gave an empty
+result".
 The variable-name hash is `0x1406db8f0`, Murmur2 of UTF-16LE with seed 0; `next` is `0x61f4555e`.
 This is distinct from the narrowed-byte metadata type hash.
 

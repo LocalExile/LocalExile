@@ -54,7 +54,8 @@ public sealed record QuestObject(int GridX, int GridY, IReadOnlyList<string> Com
     public IReadOnlyList<(uint Key, int Value)> Stats { get; init => field = Owned.List(value); } = [];
     /// <summary>Base-data script variables containing one entity reference (141dedf80 / 141dfe5a0, type 1).</summary>
     public IReadOnlyDictionary<uint, uint> EntityVariables { get; init; } = new Dictionary<uint, uint>();
-    /// <summary>Base-data script variables containing one i32 (wire tag 8, <see cref="EntityVariableTypes.WireTag"/>), written after the entity ones.</summary>
+    /// <summary>Base-data script variables containing one i32 (wire tag 8, <see cref="EntityVariableTypes.WireTag"/>),
+    /// written after the entity ones.</summary>
     public IReadOnlyDictionary<uint, int> IntVariables { get; init; } = new Dictionary<uint, int>();
     /// <summary>Base-data script variables containing one f32 (wire tag 9), written after the int ones.</summary>
     public IReadOnlyDictionary<uint, float> FloatVariables { get; init; } = new Dictionary<uint, float>();
@@ -221,7 +222,8 @@ public enum EntityVariableType : byte
     String = 11,
 }
 
-/// <summary>Converts <see cref="EntityVariableType"/> to the type byte the client reads; the only place that does.</summary>
+/// <summary>Converts <see cref="EntityVariableType"/> to the type byte the client reads; the only place that
+/// does.</summary>
 public static class EntityVariableTypes
 {
     /// <summary>
