@@ -677,6 +677,12 @@ public static class ItemCrafter
                 FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
                 NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
             };
+            // "Has # Abyssal Sockets" is a layout the item must carry: without an explicit layout, the sockets follow the mod
+            // (as the Hollow Fossil and the unique catalogue do), the ordinary ones filling what the abyssal ones leave.
+            if (spec.Sockets is null && ItemModStats.Local(item, items.Mods) is var local
+                && local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) > 0 && !local.ContainsKey(Stat.LocalHasNoSockets))
+                item = type.Id == AbyssJewels.StygianVise ? AbyssJewels.StygianSockets(item, local)
+                    : AbyssJewels.EquipmentSockets(item, type, items, local, random);
         }
         if (!string.IsNullOrWhiteSpace(spec.QualityType))
         {
