@@ -1641,8 +1641,14 @@ public static class LabyrinthTrials
                 case "MinimapIcon": w.U8(0); break;
                 case "Stats": w.Stats(null).U32(0).U32(0).U8(0); break;
                 case "Buffs": w.U16(0); break;
+                // Life (0x141e72890): life, mana and energy shield pools (18 B each, 0x141e72410) + flags u8 (0x141e72810).
+                // Types like OrionBlockingWall1/2 include Life before Animated; omitting it shifts Animated 55 bytes into
+                // the .ao path and crashes the client in 0x141e5afd0 on a garbage MiscAnimated row lookup.
+                case "Life": Pool(w, 1); Pool(w, 0); Pool(w, 0); w.U8(0); break;
             }
         return w.U8(0).ToArray();   // tasks
+
+        static void Pool(BlobWriter w, uint current) => w.U32(current).U32(0).U16(0).U32(0).F32(0);
     }
 
     /// <summary>The blob of an object with these components and an optional <paramref name="states"/> block for its
