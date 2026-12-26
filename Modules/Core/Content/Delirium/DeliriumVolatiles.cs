@@ -885,24 +885,25 @@ public static class DeliriumVolatiles
                         instance.World.MonsterOrigins.TryRemove(core.Id, out _);
                     }
                 }
-                // The removal is sent when the delay is due, through a player still in the area then; the wait runs
-                // on the area's clock and does not end because the player it was booked with left.
-                StagedAttack.After(player, 0.75, async () =>
-                {
-                    var viewer = Here(player) ? player : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c));
-                    if (viewer is null) return;
-                    try
+                // Booked on a player still in the area: the delay runs on the clock of the area that player is in.
+                var booker = Here(player) ? player : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c));
+                if (booker is not null)
+                    StagedAttack.After(booker, 0.75, async () =>
                     {
-                        await SendWorldRemoval(viewer, core.Id,
-                            $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation",
-                            still: () => CurrentGameWork && Here(viewer));
-                    }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
-                    {
-                        Console.WriteLine($"[delirium] volatile 0x{core.Id:x} removal send failed: "
-                            + ServerLog.Describe(ex));
-                    }
-                });
+                        var viewer = Here(booker) ? booker : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c));
+                        if (viewer is null) return;
+                        try
+                        {
+                            await SendWorldRemoval(viewer, core.Id,
+                                $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation",
+                                still: () => CurrentGameWork && Here(viewer));
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            Console.WriteLine($"[delirium] volatile 0x{core.Id:x} removal send failed: "
+                                + ServerLog.Describe(ex));
+                        }
+                    });
             }
             finally
             {
