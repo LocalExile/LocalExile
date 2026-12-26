@@ -911,8 +911,13 @@ public static class MavenWitnessing
         foreach (var effect in due) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
         foreach (var effect in due)
         {
-            await global::Game.SendWorldRecord(p, effect.Target, InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
-                $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
+            try
+            {
+                await global::Game.SendWorldRecord(p, effect.Target,
+                    InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
+                    $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
     }
 
