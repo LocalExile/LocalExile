@@ -718,7 +718,7 @@ public static partial class BanditChoices
         var campCenter = leader.SpawnAnchor;
         foreach (var campMob in instance.World.Area.Monsters.Values)
             if (!ReferenceEquals(campMob, leader) && campMob.Hostile && !campMob.Dead && campMob.Life > 0
-                && campMob.EntranceGrace && Dist(campMob.SpawnAnchor, campCenter) <= CampHoldRadius)
+                && campMob.EntranceGrace && IsBanditCampGuard(bandit, campMob, campCenter))
                 campMob.EntranceGrace = false;
 
         int dialogueComponent = -1;
