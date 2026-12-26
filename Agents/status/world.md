@@ -523,8 +523,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
   Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
   created open.
-  An "entranceN" with no object of its own (the portal to Highgate after Malachai, Weylam's boat at The Beacon) is an
-  exit without a model at its point, there from the start; the boat exit of The Brine King's Reef is not created.
+  An "entranceN" with no object of its own (Weylam's boat at The Beacon) is an exit without a model at its point,
+  there from the start; the boat exit of The Brine King's Reef is not created.
   Quest objects with extra components are sent as plain AreaTransition, so The Twilight Strand's gate appears without
   its animation ([12](../docs/protocol/12-quests.md) §6); the Doorman and opening tutorial force walls 1/2 are now created.
   Only quests a1q1 and a1q4 are scripted; the client builds the quest tracker from the flags.
