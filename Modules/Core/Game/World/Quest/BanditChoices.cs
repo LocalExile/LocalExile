@@ -1,3 +1,5 @@
+using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using static Game;
 using static Program;
@@ -655,6 +657,7 @@ public static partial class BanditChoices
 
         FightUpdate? fight = null;
         int acquired = 0;
+        bool published = false;
         try
         {
             foreach (var gate in gates)
@@ -719,6 +722,7 @@ public static partial class BanditChoices
                 if (clear is not null) await PublishQuestFlags(voter, clear, on: false);
                 if (set is not null) await PublishQuestFlags(voter, set);
             }
+            published = true;
         }
         finally
         {
@@ -728,10 +732,18 @@ public static partial class BanditChoices
             // Notify observers after releasing all quest gates, even if publishing a voter's flags failed.
             if (instance.World.Area.Owned)
             {
-                if (fight is not null)
-                    await PublishFight(instance, bandit, leaderId, recipients, fight, closeVote: true);
-                else
-                    await CloseVoteForAll(recipients, bandit);
+                try
+                {
+                    if (fight is not null)
+                        await PublishFight(instance, bandit, leaderId, recipients, fight, closeVote: true);
+                    else
+                        await CloseVoteForAll(recipients, bandit);
+                }
+                catch (Exception ex) when (!published)
+                {
+                    // Preserve the original vote failure if its cleanup also fails.
+                    Console.WriteLine($"[gateway] {bandit.Name} vote cleanup failed: {ServerLog.Describe(ex)}");
+                }
             }
         }
     }
@@ -785,12 +797,21 @@ public static partial class BanditChoices
         if (closeVote) await CloseVoteForAll(recipients, bandit);
 
         // One area record reaches every observer in the frame. Outside it, send a fresh record per connection.
-        var areaSender = recipients.FirstOrDefault(r => !r.Closed && !r.LeavingArea
-            && ReferenceEquals(r.Instance, instance) && r.Area.Owned && r.Connection.WorldOutput.Started);
+        bool Present(Player r) => !r.Closed && !r.LeavingArea && ReferenceEquals(r.Instance, instance)
+            && !r.Connection.WorldOutput.Closed;
+        var areaSender = recipients.FirstOrDefault(r => Present(r) && r.Area.Owned && r.Connection.WorldOutput.Started);
         async Task ShowFight(Player recipient)
         {
-            Task Publish(byte[] bytes, string log) => areaSender is not null || recipient.Connection.Connected
-                ? SendWorldRecord(recipient, leaderId, bytes, log) : SendTo(recipient, bytes, log);
+            async Task Publish(byte[] bytes, string log)
+            {
+                if (areaSender is null && !recipient.Connection.Connected)
+                {
+                    await SendTo(recipient, bytes, log);
+                    return;
+                }
+                try { await SendWorldRecord(recipient, leaderId, bytes, log); }
+                catch (Exception ex) when (ConnectionEnded(ex)) { }
+            }
 
             if (fight.DrawWeapons)
                 await Publish(InstanceProtocol.SetStance(leaderId, 0, InstanceProtocol.WorldOrderKey(leaderId), 0xa001),
@@ -804,8 +825,7 @@ public static partial class BanditChoices
             await ShowFight(areaSender);
         else
             foreach (var recipient in recipients)
-                if (!recipient.Closed && !recipient.LeavingArea && ReferenceEquals(recipient.Instance, instance))
-                    await ShowFight(recipient);
+                if (Present(recipient)) await ShowFight(recipient);
     }
 
     static async Task BroadcastVote(VoteBroadcast broadcast)
@@ -943,6 +963,9 @@ public static partial class BanditChoices
         return waiting;
     }
 
+    static bool ConnectionEnded(Exception ex) =>
+        ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException;
+
     static async Task SendTo(Player player, byte[] bytes, string? log)
     {
         if (player.Closed) return;
@@ -951,7 +974,7 @@ public static partial class BanditChoices
             if (player.Connection.Outbox is { } outbox) { await outbox(bytes, log); return; }
             if (player.Connection.Connected) await Send(player, bytes, log);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+        catch (Exception ex) when (ConnectionEnded(ex) || ex is InvalidOperationException) { }
     }
 
     static async Task HandIn(Player player, uint id, Bandit bandit, NpcCatalog.Talk talk)
