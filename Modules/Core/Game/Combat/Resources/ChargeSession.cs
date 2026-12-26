@@ -148,14 +148,28 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             qVer, ownerLife, ticket);
     }
 
-    public void Observe(Func<uint, int> get)
+    public void Observe(Func<uint, int> get) => ObserveProjection(get);
+
+    internal readonly record struct Projection(Charges.Limits Endurance, Charges.Limits Frenzy, Charges.Limits Power,
+        int HeldEndurance, int HeldFrenzy, int HeldPower, int Brine);
+
+    // Capture the counts under observationGate before Woken can change them, even for a superseded scan.
+    Projection CaptureProjectionLocked(ReadOnlySpan<Charges.Limits> scanned) =>
+        new(scanned[0], scanned[1], scanned[2],
+            State.Effective(ChargeType.Endurance, scanned[0]),
+            State.Effective(ChargeType.Frenzy, scanned[1]),
+            State.Effective(ChargeType.Power, scanned[2]),
+            Math.Min(State.Brine.Held, Math.Max(0, scanned[0].Maximum)));
+
+    internal Projection ObserveProjection(Func<uint, int> get)
     {
         long ticket;
         lock (observationGate) ticket = ++nextObservation;
-        ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0, ticket);
+        return ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0, ticket);
     }
 
-    void ObserveCore(Func<uint, int> get, IReadOnlyList<ChargeGains.Periodic> periodics,
+    Projection ObserveCore(Func<uint, int> get,
+        IReadOnlyList<ChargeGains.Periodic> periodics,
         IReadOnlyDictionary<uint, int>? source, long version, long qVer, uint ownerLife, long ticket)
     {
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
@@ -189,6 +203,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         Record(Stat.EnduranceOnlyConduit);
 
         bool wake = false;
+        Projection projection;
         lock (observationGate)
         {
             // A nested scan or event may have published while a getter ran. Never restore an older
@@ -196,7 +211,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             if (ticket < publishedObservation)
             {
                 spare ??= seen;
-                return;
+                return CaptureProjectionLocked(scanned);
             }
             publishedObservation = ticket;
             foreach (var type in Charges.Types)
@@ -225,7 +240,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                         }
                     }
                 }
-                limits[i] = next;
+                scanned[i] = limits[i] = next;
             }
             observedOnce = true;
             spare = observed;
@@ -246,8 +261,10 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                 BowArrows = 0;
                 wake = true;
             }
+            projection = CaptureProjectionLocked(scanned);
         }
         if (wake) Woken?.Invoke();
+        return projection;
     }
 
     int Observed(uint name)
@@ -674,7 +691,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             ExpireCharges(now, ref log);
             Settle(now, rng, ref log);
         }
-        var current = Limits(gain.Type);
+        bool endurance = gain.Type == ChargeType.Endurance;
+        var current = endurance && gain.Count >= 0 ? default : Limits(gain.Type);
         if (gain.Count < 0)
         {
             // A per-second loss (Replica Fragility, Replica Pacifism, Replica Powerlessness), a consumption (Discharge) or
@@ -688,41 +706,47 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         // A loss made outside the session since it last settled counts before this gain hides it.
         if (State.Held(gain.Type) < expected[(int)gain.Type])
             Lost(gain.Type, expected[(int)gain.Type] - State.Held(gain.Type), now, rng, ref log);
-        if (ChargeTriggers.CannotGain(gain.Type, Observed))
+        // Both rolls belong to one gain. A party rebuild can publish new stats during either RNG call.
+        var inputs = endurance ? ReadEnduranceGain() : default;
+        if (endurance ? inputs.Blocked : ChargeTriggers.CannotGain(gain.Type, Observed))
         {
             (log ??= []).Add($"{gain.Source}: cannot gain {Charges.Name(gain.Type)} charges");
             return;
         }
-        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
-        if (Observed(Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge) != 0 || State.Brine.Held > 0)
+        bool toMaximum = gain.ToMaximum || ChargeGains.Rolls(
+            endurance ? inputs.MaximumChance : Observed(ChargeGains.ToMaximumStat(gain.Type)), rng);
+        if (endurance && TakeBrine(gain, inputs, toMaximum, now, rng, ref log)) return;
+        // Only Frenzy duration depends on the post-gain count. Do not republish an older Endurance limit.
+        var l = inputs.Limit;
+        if (!endurance)
         {
-            var brineLog = log ??= [];
-            if (TakeBrine(gain, toMaximum, now, rng, brineLog)) return;
+            int after = toMaximum ? current.Maximum
+                : Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
+            l = RefreshLimits(gain.Type, after);
         }
-        int after = toMaximum ? current.Maximum : Math.Min(current.Maximum, State.Effective(gain.Type, current) + gain.Count);
-        // Per-charge duration uses the number this gain actually leaves.
-        var l = RefreshLimits(gain.Type, after);
+        bool IsConverted() => endurance ? inputs.Converted : Converted(gain.Type);
         // A named duration times only this gain; the cached limits keep the character's own duration.
         var timed = gain.DurationMs is int ms ? l with { DurationMs = Math.Max(0, ms) } : l;
         if (timed.DurationMs <= 0)
         {
-            (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges last 0 s");
+            (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, IsConverted())} charges last 0 s");
             return;
         }
         var (before, now2) = State.Gain(gain.Type, gain.Count, now, timed, toMaximum);
         expected[(int)gain.Type] = State.Held(gain.Type);
         // A successful gain refreshes the type even at its cap. Minimums, direct sets and converted charges
         // cannot manufacture a standard-charge gain history.
-        if (gain.Count > 0 && l.Maximum > 0 && !Converted(gain.Type))
+        if (gain.Count > 0 && l.Maximum > 0 && !IsConverted())
         {
             gained?.Invoke(gain.Type, now);
             if (!gain.Shared && now2 > l.Minimum)
                 ShareCharges?.Invoke(gain.Type, Math.Max(1, now2 - before), now);
         }
-        (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, Converted(gain.Type))} charges {before} -> {now2}/{l.Maximum}" +
+        (log ??= []).Add($"{gain.Source}: {Charges.Label(gain.Type, IsConverted())} charges " +
+            $"{before} -> {now2}/{l.Maximum}" +
             (toMaximum ? " (to maximum)" : "") + $", {timed.DurationMs / 1000.0:0.###} s");
         // "On reaching maximum" (Tulfall, Malachai's Loop, The Eternal Apple, The Gluttonous Tide): only the gain that reaches it.
-        if (before < l.Maximum && now2 >= l.Maximum && !Converted(gain.Type))
+        if (before < l.Maximum && now2 >= l.Maximum && !IsConverted())
         {
             if (gain.Type == ChargeType.Power && Observed(ChargeTriggers.ColdDamageOnMaximumPower) is int selfCold and > 0)
             {

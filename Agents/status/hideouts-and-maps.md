@@ -430,10 +430,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   animated weapon drops, Corrupting Tempest and Lethality are active. Other apparitions, Maven,
   the fatal timer, portal decay, solo mode, Void on
   death and league-completion requirements do not.
-- Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
-  Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
-  (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
-  vaults stay empty.
+- Reliquary vaults (Atlas module, `ReliquaryVaults`): the Voidborn and ten pinnacle boss keys open a Relic Vault
+  that drops one foil unique (the Ancient, Timeworn and Vaal vaults stay empty).
 - Divination Scarab of Pilfering: default bosses steal cards, gain per card, heal, and return them stacked and doubled.
 - Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
   Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.

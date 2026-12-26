@@ -185,11 +185,11 @@ public sealed class AtlasModule : IModule
         AstrolabesAndVaults.LoadData();
         AtlasAnomalies.LoadData();
         ValdoMaps.LoadData();
-        VoidbornReliquary.LoadData();
+        ReliquaryVaults.LoadData();
     }
 
-    /// <summary>Empties the per-instance tables of the Valdo Maps and the Voidborn Reliquary when this module unloads, so
-    /// a hot reload of the Atlas module does not keep the old load's state (and assembly) alive.</summary>
+    /// <summary>Empties the per-instance tables of the Valdo Maps when this module unloads, so a hot reload of
+    /// the Atlas module does not keep the old load's state (and assembly) alive.</summary>
     sealed class FoilRewardTables : IDisposable
     {
         public void Dispose()
@@ -197,7 +197,6 @@ public sealed class AtlasModule : IModule
             EldritchInfluence.PersistAllActive();
             MavenWitnessing.ClearTables();
             ValdoMaps.ClearTables();
-            VoidbornReliquary.ClearTables();
         }
     }
 
@@ -228,7 +227,7 @@ public sealed class AtlasModule : IModule
         ValdoMaps.Register(module.Manifest.Id);
         NightmareMaps.Register(module.Manifest.Id);
         module.Lifetime.Own(new FoilRewardTables());
-        VoidbornReliquary.Register(module.Manifest.Id);
+        ReliquaryVaults.Register(module.Manifest.Id);
         ExtraPlayerMessages = player => AtlasFeature.Restore(player);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);

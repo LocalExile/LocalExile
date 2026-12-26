@@ -300,12 +300,12 @@ public partial class Program
             if (ProjectileOutputGuard.Value is { } guard && !guard()) return false;
             if (still is not null && !still()) return false;
             if (atGate(admission) is not { } batch) return false;
-            if (!output.TryShared(batch, admission)) return false;
+            if (!output.TryShared(batch, admission, out var records)) return false;
             var delta = player.Area.Delta;
             // A message that is not about an object (a death screen, a window) is the sender's own; what a player's view
             // makes (ViewOf) is that player's alone.
             var view = ViewOf.Value;
-            foreach (var record in batch.Records)
+            foreach (var record in records)
                 delta.Add(new(record.Object?.Id ?? 0, record.Bytes, record.Log,
                     record.Kind == OutputRecord.RecordKind.Immediate ? WorldOrder.First : record.Order, record.Kind switch
                     {

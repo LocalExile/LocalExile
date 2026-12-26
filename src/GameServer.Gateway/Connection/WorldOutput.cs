@@ -50,6 +50,7 @@ public sealed class OutputRecord
     public WorldOrder Order { get; }
     public string? Log { get; }
     public bool SharedView { get; }
+    internal bool HasFinalUpdate { get; private init; }
     readonly byte[] bytes;
     OutputRecord(RecordKind kind, byte[] bytes, string? log, WorldObject? target = null, WorldOrder order = default, bool sharedView = false)
     {
@@ -82,7 +83,8 @@ public sealed class OutputRecord
     public uint? LifeWritten => Kind is RecordKind.World or RecordKind.AfterBirth && bytes.Length >= 21
         && BinaryPrimitives.ReadUInt16BigEndian(bytes) == 0x1b1 && bytes[20] == 0
         ? BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(12)) : null;
-    public OutputRecord AsSharedView() => new(Kind, bytes, Log, Object, Order, sharedView: true);
+    public OutputRecord AsSharedView() =>
+        new(Kind, bytes, Log, Object, Order, sharedView: true) { HasFinalUpdate = HasFinalUpdate };
     public static OutputRecord Immediate(byte[] bytes, string? log = null) => new(RecordKind.Immediate, bytes, log);
     public static OutputRecord World(WorldObject target, WorldOrder order, byte[] bytes, string? log = null) =>
         new(RecordKind.World, bytes, log, target, order);
@@ -97,6 +99,10 @@ public sealed class OutputRecord
     /// <summary>Invalidate future action factories now; preserve admitted output and publish removal after birth.</summary>
     public static OutputRecord Remove(WorldObject target, WorldOrder order, byte[] bytes, string? log = null) =>
         new(RecordKind.Remove, bytes, log, target, order);
+
+    /// <summary>The immediately preceding presentation belongs only to this removal, even after batching.</summary>
+    public static OutputRecord RemoveAfterUpdate(WorldObject target, WorldOrder order, byte[] bytes, string? log) =>
+        new(RecordKind.Remove, bytes, log, target, order) { HasFinalUpdate = true };
 }
 
 public sealed class OutputBatch(params OutputRecord[] records)
@@ -195,6 +201,21 @@ public sealed class WorldOutput
     public bool Has(uint id)
     {
         lock (sync) return objects.ContainsKey(id);
+    }
+
+    /// <summary>Look up a live or pending create without inventing a placeholder for a retired object.</summary>
+    public WorldObject? ActiveObject(uint id) => ActiveObject(id, allowUntracked: false);
+
+    /// <summary>For an unframed predictive create, pin a placeholder that a later create will retire.</summary>
+    public WorldObject? ActiveObject(uint id, bool allowUntracked)
+    {
+        lock (sync)
+        {
+            if (closed) return null;
+            var target = allowUntracked ? PublishedObject(id) : objects.GetValueOrDefault(id);
+            if (target is null || (!allowUntracked && target.Placeholder)) return null;
+            return target.State != WorldObject.BirthState.Retired && !target.RemovalRequested ? target : null;
+        }
     }
 
     /// <summary>Whether <paramref name="id"/> has a real (non-placeholder) ready incarnation that has not been queued for removal.</summary>
@@ -334,29 +355,55 @@ public sealed class WorldOutput
     /// done here at once (the area writes them to every connection in order), so nothing waits on them.</summary>
     public void Shared(OutputBatch batch, WorldAdmission admission)
     {
-        if (!TryShared(batch, admission)) throw new ObjectDisposedException(nameof(WorldOutput));
+        if (!TryShared(batch, admission, out _)) throw new ObjectDisposedException(nameof(WorldOutput));
     }
 
-    internal bool TryShared(OutputBatch batch, WorldAdmission admission)
+    // Called under sync. Only explicit pairs can lose a presentation when the removal is redundant.
+    static void SkipRemoval(IReadOnlyList<OutputRecord> source, int index, ref List<OutputRecord>? filtered)
     {
+        if (filtered is null)
+        {
+            filtered = new(source.Count);
+            for (int i = 0; i < index; i++) filtered.Add(source[i]);
+        }
+        if (!source[index].HasFinalUpdate) return;
+        if (index == 0 || filtered.Count == 0 || !ReferenceEquals(filtered[^1], source[index - 1])) return;
+        if (filtered[^1].Kind is not (OutputRecord.RecordKind.World
+            or OutputRecord.RecordKind.AfterBirth) || !ReferenceEquals(filtered[^1].Object, source[index].Object))
+            return;
+        filtered.RemoveAt(filtered.Count - 1);
+    }
+
+    internal bool TryShared(OutputBatch batch, WorldAdmission admission, out IReadOnlyList<OutputRecord> records)
+    {
+        records = batch.Records;
         lock (sync)
         {
             if (closed) return false;
             foreach (var birth in admission.Births) birth.State = WorldObject.BirthState.Ready;
+            List<OutputRecord>? filtered = null;
             for (int i = 0; i < batch.Records.Count; i++)
             {
                 var record = batch.Records[i];
                 if (record.Kind == OutputRecord.RecordKind.Remove && record.Object is { } target && ReferenceEquals(target.Owner, this))
                 {
+                    if (record.HasFinalUpdate && (target.State == WorldObject.BirthState.Retired
+                        || target.RemovalRequested))
+                    {
+                        SkipRemoval(records, i, ref filtered);
+                        continue;
+                    }
                     target.State = WorldObject.BirthState.Retired;
                     if (objects.GetValueOrDefault(target.Id) == target) objects.Remove(target.Id);
                 }
+                filtered?.Add(record);
             }
+            if (filtered is not null) records = filtered;
         }
         foreach (var birth in admission.Births) birth.Birth.TrySetResult(true);
-        for (int i = 0; i < batch.Records.Count; i++)
+        for (int i = 0; i < records.Count; i++)
         {
-            var record = batch.Records[i];
+            var record = records[i];
             if (record.Kind == OutputRecord.RecordKind.Remove && record.Object is { } target && ReferenceEquals(target.Owner, this))
             {
                 target.Invalidated.TrySetResult(false);
@@ -413,11 +460,7 @@ public sealed class WorldOutput
                 }
                 if (skip)
                 {
-                    if (filtered is null)
-                    {
-                        filtered = new(sourceRecords.Count);
-                        for (int j = 0; j < i; j++) filtered.Add(sourceRecords[j]);
-                    }
+                    SkipRemoval(sourceRecords, i, ref filtered);
                     continue;
                 }
                 filtered?.Add(record);
