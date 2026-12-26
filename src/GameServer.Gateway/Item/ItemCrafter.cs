@@ -677,12 +677,6 @@ public static class ItemCrafter
                 FracturedCount = (byte)Math.Clamp(spec.Fractured, 0, mods.Count(m => m.Section == ModSection.Explicit)),
                 NameWords = rarity != ItemRarity.Rare ? [] : spec.Name is [_, _] name ? name : rolls.RareName(type, random),
             };
-            // "Has # Abyssal Sockets" is a layout the item must carry: without an explicit layout, the sockets follow the mod
-            // (as the Hollow Fossil and the unique catalogue do), the ordinary ones filling what the abyssal ones leave.
-            if (spec.Sockets is null && ItemModStats.Local(item, items.Mods) is var local
-                && local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) > 0 && !local.ContainsKey(Stat.LocalHasNoSockets))
-                item = type.Id == AbyssJewels.StygianVise ? AbyssJewels.StygianSockets(item, local)
-                    : AbyssJewels.EquipmentSockets(item, type, items, local, random);
         }
         if (!string.IsNullOrWhiteSpace(spec.QualityType))
         {
@@ -701,8 +695,39 @@ public static class ItemCrafter
                 || SocketLayout.Apply(item, type, colours, links, out error, SocketLayout.CapacityOverride) is not { } socketed) return null;
             else item = socketed;
         }
+        // A normal item's "Has # Abyssal Sockets" mod puts those sockets on it, beside the layout it has (given or default).
+        if (string.IsNullOrWhiteSpace(spec.Unique)) item = WithAbyssSockets(item, type, items);
         error = null;
         return item;
+    }
+
+    /// <summary>The item with the abyssal sockets its "Has # Abyssal Sockets" mod gives, as the Hollow Fossil gives them: the
+    /// ordinary sockets and links it has stay (the last ones go when they would not fit beside the abyssal ones), the abyssal
+    /// ones follow, unlinked. An item without the mod, or with "Has No Sockets", is returned as it is.</summary>
+    static Item WithAbyssSockets(Item item, ItemCatalog.BaseType type, ItemCatalog items)
+    {
+        var local = ItemModStats.Local(item, items.Mods);
+        if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) <= 0 || local.ContainsKey(Stat.LocalHasNoSockets)) return item;
+        if (type.Id == AbyssJewels.StygianVise) return AbyssJewels.StygianSockets(item, local);
+        int capacity = CurrencyEffects.SocketCapacity(item, type);
+        int wanted = Math.Clamp(local[Stat.LocalHasXAbyssSockets], 0, capacity);
+        var ordinary = item.Sockets.Where(s => s.Colour != SocketColour.Abyss).Take(Math.Max(0, capacity - wanted)).ToList();
+        // The link groups of the ordinary sockets, cut where the sockets end (a layout without links is one socket per group).
+        var groups = new List<byte>();
+        int left = ordinary.Count;
+        foreach (byte group in item.Links ?? [])
+        {
+            if (left <= 0) break;
+            groups.Add((byte)Math.Min(group, left));
+            left -= group;
+        }
+        if (item.Links is null) groups.AddRange(Enumerable.Repeat((byte)1, ordinary.Count));
+        groups.AddRange(Enumerable.Repeat((byte)1, wanted));
+        return item with
+        {
+            Sockets = [.. ordinary, .. Enumerable.Repeat(new ItemSocket(SocketColour.Abyss), wanted)],
+            Links = groups,
+        };
     }
 
     /// <summary>Maps the template item's mod indexes to the index of the random pool that drew them. Fixed modifiers
