@@ -229,30 +229,45 @@ static class DelveTerrain
         return values[n - 1];
     }
 
-    public static (int X, int Y)? Anchor(byte[] terrain, bool destination)
+    public static (int X, int Y)? Anchor(byte[] terrain, bool destination) => Anchor(terrain, destination, out _);
+
+    public static (int X, int Y)? Anchor(byte[] terrain, bool destination, out byte biome)
     {
+        biome = byte.MaxValue;
         if (!DelveGeneration.TryParseHeader(terrain, out _, out _, out int w, out int h, out int cellsOffset)) return null;
         byte packed = terrain[cellsOffset - (destination ? 3 : 4)];
         if (packed != 0xff)
         {
             int lx = packed & 0x0f, ly = packed >> 4;
-            if (lx < w && ly < h && (terrain[cellsOffset + (ly * w + lx) * 5 + 1] & 0xf0) != 0)
-                return ((4 + lx * 25) * 23, (4 + (h - ly - 1) * 25) * 23);
+            if (lx < w && ly < h)
+            {
+                int at = cellsOffset + (ly * w + lx) * 5;
+                if ((terrain[at + 1] & 0xf0) != 0)
+                {
+                    biome = (byte)(terrain[at + 1] & 0x0f);
+                    return ((4 + lx * 25) * 23, (4 + (h - ly - 1) * 25) * 23);
+                }
+            }
         }
-        (int X, int Y)? entrance = null, first = null, last = null, other = null;
+        (int X, int Y, byte Biome)? entrance = null, first = null, last = null, other = null;
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
                 int at = cellsOffset + (y * w + x) * 5;
                 if (System.Numerics.BitOperations.PopCount((uint)(terrain[at + 1] >> 4)) != 1) continue;
-                var origin = ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23);
+                var origin = ((4 + x * 25) * 23, (4 + (h - y - 1) * 25) * 23, (byte)(terrain[at + 1] & 0x0f));
                 first ??= origin;
                 last = origin;
                 if (terrain[at] == 1) entrance ??= origin;
                 else other ??= origin;
             }
-        if (entrance is { } start) return destination ? other : start;
-        return destination ? last : first;
+        (int X, int Y, byte Biome)? chosen = entrance is not null ? (destination ? other : entrance) : (destination ? last : first);
+        if (chosen is { } c)
+        {
+            biome = c.Biome;
+            return (c.X, c.Y);
+        }
+        return null;
     }
 
     /// <summary>Grid cell origin of a chart <paramref name="point"/> inside an already-loaded <paramref name="terrain"/>
