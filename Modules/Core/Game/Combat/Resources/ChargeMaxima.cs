@@ -50,7 +50,7 @@ public static class ChargeMaxima
     public static int Of(ChargeType type, Func<uint, int> get) => Find(Compute(get), type);
 
     // A loop, not First with a lambda: the condition flags ask on every stat lookup (performance.md, "Hot paths").
-    static int Find(List<(uint Stat, int Value)> rows, ChargeType type)
+    internal static int Find(List<(uint Stat, int Value)> rows, ChargeType type)
     {
         foreach (var (stat, value) in rows)
             if (stat == Names[(int)type]) return value;

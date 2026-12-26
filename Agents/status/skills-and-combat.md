@@ -20,6 +20,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Projectile contacts, trap and mine releases, totem defences and summon bonuses follow their source and timing.
 
+- Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
+
 - Dense projectile bursts reuse one player-stat snapshot per contact, coalesce charge presentation per output drain
   and queue one ordered output item per projectile step; critical-hit Profane Ground rolls enqueue only with
   Rational Doctrine's chance. Kinetic Blast crit storms no longer fill the output queue and disconnect the client.
