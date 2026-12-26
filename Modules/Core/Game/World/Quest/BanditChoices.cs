@@ -158,10 +158,14 @@ public static partial class BanditChoices
     static bool Available(Player player, Bandit bandit) =>
         QuestsOf(player).OnMonsterKilled(bandit.Area, bandit.Variety).Contains(bandit.Killed);
 
-    static bool CanHoldFor(Player player, Bandit bandit) =>
-        Available(player, bandit) && (player.Character.HasQuestFlag(bandit.Killed)
-            ? bandit == Kraityn
-            : player.Character.HasQuestFlag(bandit.Reward) || !Finished(player.Character.HasQuestFlag));
+    static bool CanHoldFor(Player player, Bandit bandit)
+    {
+        if (!Available(player, bandit)) return false;
+        if (player.Character.HasQuestFlag(bandit.Killed)) return bandit == Kraityn;
+        // A Book of Reform changes the reward without changing who survived the quest.
+        return bandit == Kraityn && player.Character.HasQuestFlag(bandit.Ally)
+            || player.Character.HasQuestFlag(bandit.Reward) || !Finished(player.Character.HasQuestFlag);
+    }
 
     internal static bool FightStarted(InstanceState instance) => instance.HasState(Fight);
 
