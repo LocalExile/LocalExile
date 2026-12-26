@@ -506,11 +506,18 @@ public static partial class Game
     }
 
     static bool TotemTakeHitLocked(Player player, TotemState.Totem totem, uint attackerId, SpawnedMonster attacker,
-        MonsterAttack attack, double now, double multiplier, ushort sequence = MonsterActionSequence)
+        MonsterAttack attack, double now, double multiplier, ushort sequence = MonsterActionSequence) =>
+        TotemTakeHitLocked(player, totem, attackerId, attacker, attack, now, multiplier, sequence, out _);
+
+    // hitRolled: the totem passed every refusal that comes before the hit's rolls.
+    static bool TotemTakeHitLocked(Player player, TotemState.Totem totem, uint attackerId, SpawnedMonster attacker,
+        MonsterAttack attack, double now, double multiplier, ushort sequence, out bool hitRolled)
     {
+        hitRolled = false;
         double clock = AreaTime(player);
         if (!totem.Alive(clock) || FriendlyCastShieldBlocksLocked(player, attacker, totem.At, now)) return false;
         if (MercenaryChainHookContact(player, attackerId, attacker, attack, totem.At, now)) return false;
+        hitRolled = true;
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
         var snapshot = player.Instance?.PlayersSnapshot;

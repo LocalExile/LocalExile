@@ -29,6 +29,11 @@ using static Program;
 /// </summary>
 public static class MalachaiEncounter
 {
+    // The map's mapmalachai2.ot extends Monster, not the campaign's eight-state malachai2.ot.
+    // Transitionable defaults to two states; sending 3+ indexes beyond the native event table.
+    internal static byte Phase2VisualState(byte declaredStates, int phaseState) =>
+        (byte)Math.Clamp(phaseState, 1, Math.Clamp((int)declaredStates, 2, 127));
+
     public const string Area = "1_4_6_3";
     public const string MapWorldsCore = "MapWorldsCore";
     public const string MapAtlasCore = "MapAtlasCore";
@@ -1429,9 +1434,18 @@ public static class MalachaiEncounter
         {
             if (state > p2PendingTransitionState)
                 p2PendingTransitionState = state;
+            if (boss.Variety is not { } variety) return;
             int target = p2PendingTransitionState;
             if (target <= p2TransitionState) return;
-            if (await SetMonsterTransition(runner, bossId, boss, (byte)Math.Min(8, target), $"[Malachai] P2 Transitionable → {Math.Min(8, target)} ({what})"))
+            byte declaredStates = variety.TransitionStates;
+            byte visual = Phase2VisualState(declaredStates, Math.Min(8, target));
+            // Hearts still advance the encounter's logical state when this variant has no corresponding visual.
+            if (p2TransitionState > 0 && Phase2VisualState(declaredStates, Math.Min(8, p2TransitionState)) == visual)
+            {
+                p2TransitionState = target;
+                return;
+            }
+            if (await SetMonsterTransition(runner, bossId, boss, visual, $"[Malachai] P2 Transitionable → {visual} ({what})"))
                 p2TransitionState = target;
         }
 
@@ -1777,7 +1791,8 @@ public static class MalachaiEncounter
                 var spot = RingSpot(runner, aim, baseAngle + i * (Math.Tau / 3.0), 10);
                 await SpawnTimedEffect(runner, effects, spot, TriBombChargeArt, now + 2.0, scale: 1.1f);
                 uint daemonId = await SpawnAdd(runner, MalachaiTriBombDaemonType, boss.Level, spot, bossId, triBombDaemons,
-                    ownedCurrent: () => !stopped && !p2Cleaned);
+                    friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                    ownedCurrent: () => !stopped && !p2Cleaned, unrisen: null, scripted: true, onAdmitted: null);
                 bursts.Add(new(now + 1.9, spot, 13, TriBombExplosionArt, DamageType.Fire, 1.45, bossId, boss, daemonId));
             }
         }

@@ -256,10 +256,11 @@ public static partial class Game
     }
 
     // "Guard Skills have X% increased Duration" is the same increased-duration sum as skill_effect_duration_+%.
-    internal static double GuardDuration(int baseMilliseconds, Func<uint, int> player, Func<uint, int> own) =>
+    internal static double GuardDuration(int baseMilliseconds, Func<uint, int> player, Func<uint, int> own,
+        SkillDurationModifiers.Kinds kinds = SkillDurationModifiers.Kinds.None) =>
         SkillDurationModifiers.Seconds(baseMilliseconds,
             name => player(name) + (name == SkillDurationModifiers.IncreasedDuration ? player(Stat.GuardSkillEffectDurationPlusPct) : 0),
-            own);
+            own, kinds);
 
     // Called immediately after the use's successful payment, under the connection lock: a guard skill cast from the
     // skill bar arrives here as well as a triggered one (Cast When Damage Taken).
@@ -304,7 +305,8 @@ public static partial class Game
         guard.Percent = guard.Remaining = guard.InitialRemaining = guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
             = guard.LightningDamage = guard.LifeRegenPerMinute = 0;
         guard.CooldownVersion = cooldown?.UseVersion ?? -1;
-        double duration = GuardDuration(Own(Stat.BaseSkillEffectDuration), name => GolemStat(playerStats, name), Own);
+        double duration = GuardDuration(Own(Stat.BaseSkillEffectDuration), name => GolemStat(playerStats, name), Own,
+            vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
         uint arcaneCloakManaSpent = 0;
         if (guard.Effect == "QuickGuard")
         {

@@ -251,6 +251,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Placed Recombinators in your own hideout open the Recombinator window after walk-up once unlocked (live in 3.29.3d).
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
@@ -264,7 +265,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
   A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
-  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
+  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
+  Varhesh and The Hollow Lady in a scripted client run; other bosses and claiming the reward not checked live),
+  Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
   Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement; the Zealot's Vault offers
   Greater Multistrike, Invention Support, Facetor's Lenses, uniques, and level 21/20% corrupted non-support gems
@@ -333,7 +336,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and can be re-entered; a Rogue's Marker portal closes once used.
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
   A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
-  Chests open in place and drop their loot at their model's drop_loot event.
+  Chests open in place and drop their loot at their model's drop_loot event, else like ordinary chests.
   Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples
   (not checked live).
   Rogues sit at their max job levels (3.27+); contracts grant no rogue job XP and send no 0x0277 line.
@@ -552,6 +555,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
+  Leader and Mastermind uniques use the shared veiled slot helper; veiled rares drop in Acts 9–10 and maps.
+  Waiting divisions activate on player arrival; field Jun wakes in range and resolved Jun moves between divisions.
+  Board portraits reveal per division without repeating prison turns, and Research spawns an exit portal beside Jun.
   Riker's rank three Transportation chest can add Cloak of Tawm'r Isley (not checked live).
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.

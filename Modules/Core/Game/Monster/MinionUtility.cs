@@ -55,7 +55,7 @@ static partial class Game
                     else if (!recall) completed = StartOfferingLocked(player, source, gem, effect!, aim, target, release, selfCast: true);
                     else
                     {
-                        RecallMinionsLocked(player, gem, release);
+                        RecallMinionsLocked(player, gem, AreaTime(player));
                         completed = true;
                     }
                 }
@@ -96,6 +96,8 @@ static partial class Game
             n => GolemStat(playerStats, n), n => GolemStat(gem.Stats, n));
         double rate = GolemStat(gem.Stats, Stat.LifeRegenerationRatePerMinutePct)
             * Math.Max(0, 1 + GolemStat(playerStats, Stat.ConvocationBuffEffectPlusPct) / 100d);
+        bool lockstepPresent = player.Connection.LockstepClient
+            || player.Frames.Players().Any(p => p.Connection.LockstepClient);
         foreach (var minion in player.Minions.All)
         {
             var m = minion.Monster;
@@ -109,11 +111,54 @@ static partial class Game
             }
             int bodySize = LivingCollision.Size(m);
             if (FindNextToPlayer(player, bodySize, minion.Id, requireClear: true) is not { } at) continue;
+            if (fighter is not null)
+            {
+                if (GolemActionClocks.TryGetValue(fighter, out var active))
+                {
+                    bool clientActionLive = !active.ActionEndedSent
+                        && PublishedFlinchGeneration(m) <= active.Generation;
+                    if (active.Charge is not null)
+                        EndSpectreShieldCharge(player, fighter, active, now, rate: 1, forceEnd: clientActionLive);
+                    if (clientActionLive && active.IsEldritchEyeChannel)
+                    {
+                        active.ChannelAim = null;
+                        active.ActionEndedSent = true;
+                        player.Minions.OutputQueue.Add(new([.. InstanceProtocol.ChannelFinished(fighter.Id,
+                            active.ChannelSequence),
+                            .. InstanceProtocol.ActionEnded(fighter.Id)], null, fighter.Id, m, WorldId: fighter.Id));
+                    }
+                    else if (active.ChannelAim is not null)
+                    {
+                        active.ChannelAim = null;
+                    }
+                    if (clientActionLive && active.IsBlight)
+                    {
+                        active.ActionEndedSent = true;
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id), null, fighter.Id,
+                            m, WorldId: fighter.Id));
+                    }
+                    if (clientActionLive && active.Charge is null && !active.IsEldritchEyeChannel && !active.IsBlight
+                        && fighter.Definition.Id == "AnimateGuardianAltX" && lockstepPresent)
+                    {
+                        active.ActionEndedSent = true;
+                        player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionEnded(fighter.Id),
+                            GuardianSmiteEndedLog, fighter.Id, m, WorldId: fighter.Id));
+                    }
+                    GolemActionClocks.Remove(fighter);
+                    PendingFlinchTeardowns.Remove(fighter);
+                }
+                else
+                {
+                    FlushPendingFlinchTeardownLocked(player, fighter, lockstepPresent);
+                }
+            }
+            if (PublishedFlinchGeneration(m) < m.ActionGeneration)
+                m.FlinchUntil = Math.Min(m.FlinchUntil, PublishedFlinchUntil(m));
             m.Walk = player.NewMonsterWalk(minion.Id, at.X, at.Y, Math.Max(m.Walk.Speed, 1), bodySize, false);
             m.ActionGeneration++; m.LastTarget = null; m.BusyUntil = now;
             if (fighter is not null)
             {
-                fighter.Pending = null; fighter.Target = 0; fighter.LastStep = now;
+                fighter.Pending = null; fighter.Repeat = null; fighter.Target = 0; fighter.LastStep = now;
                 fighter.Pulses.RemoveAll(p => p.Follows);
             }
             player.Minions.OutputQueue.Add(PlayerMinions.Output.Teleport(minion.Id, m, at, "Convocation recall"));
