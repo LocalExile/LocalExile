@@ -314,8 +314,12 @@ public static partial class Game
     /// <remarks>Do not call inside <see cref="Program.SendBatched"/> when not Lockstep or InAreaFrame: deferred batch
     /// callbacks execute after <c>Send</c> returns, so the returned bool reflects only synchronous gate
     /// execution.</remarks>
-    internal static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
-        string? log = null, Func<bool>? still = null, string? sync = null)
+    internal static Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
+        string? log = null, Func<bool>? still = null, string? sync = null) =>
+        SendWorldRecordsResult(player, id, records, log, null, still, sync);
+
+    static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
+        string? log, WorldObject? incarnation, Func<bool>? still, string? sync)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
@@ -333,7 +337,7 @@ public static partial class Game
             return admitted;
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return false;
-        var target = player.Connection.WorldOutput.PublishedObject(id);
+        var target = incarnation ?? player.Connection.WorldOutput.PublishedObject(id);
         return await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             records() is { } batch
             ? new(batch.Where(p => p.Length > 0).Select(p => PresentedRecord(target, p, log)).ToArray()) : null,
@@ -430,7 +434,12 @@ public static partial class Game
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
         TrySendWorldRemoval(player, id, log, still, atGate);
 
-    public static async Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null)
+    public static Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null,
+        Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
+        RemoveWorldObject(player, id, log, still, atGate, finalUpdate: null);
+
+    static async Task<bool> RemoveWorldObject(Player player, uint id, string? log, Func<bool>? still,
+        Func<byte[]?>? atGate, byte[]? finalUpdate, WorldObject? incarnation = null)
     {
         bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
@@ -445,6 +454,7 @@ public static partial class Game
                     sent = true;
                     if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
                         player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.Remove, player, log);
+                    if (finalUpdate is not null) return [.. finalUpdate, .. current];
                 }
                 return current;
             });
@@ -452,14 +462,16 @@ public static partial class Game
         }
         else
         {
-            var target = player.Connection.WorldOutput.PublishedObject(id);
+            var target = incarnation ?? player.Connection.WorldOutput.PublishedObject(id);
             admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             {
                 var bytes = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
                 if (bytes is null) return null;
                 bytes = bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-                return new(OutputRecord.Remove(target, WorldOrder.Last, bytes, log));
+                if (finalUpdate is null) return new(OutputRecord.Remove(target, WorldOrder.Last, bytes, log));
+                return new(PresentedRecord(target, finalUpdate),
+                    OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, bytes, log));
             }, still);
             if (admitted && QuestKillCommitOutput is null) await target.Removed;
         }
