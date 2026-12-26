@@ -549,9 +549,11 @@ public static partial class Game
                 {
                     if (!Release()) return null;
                     var dissolve = InstanceEntities.TransitionableUpdate(id, (byte)tr, 2);
-                    if (hide is null) return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
+                    if (hide is null)
+                        return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
                     return blockage ? [hide, dissolve, InstanceEntities.BlockageUpdate(id, false)] : [hide, dissolve];
-                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}", incarnation: target, still: null, sync: null);
+                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}",
+                    incarnation: target, still: null, sync: null);
                 await DiscardStale();
                 return;
             }

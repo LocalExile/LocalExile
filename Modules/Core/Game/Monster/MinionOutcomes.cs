@@ -854,7 +854,8 @@ public static partial class Game
             if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
             {
                 var release = output as PlayerMinions.QuestRoomRelease;
-                await ReleaseQuestRoomObject(player, output.TargetId!.Value, release?.Flag, TryConsume, release?.Incarnation);
+                await ReleaseQuestRoomObject(player, output.TargetId!.Value, release?.Flag,
+                    TryConsume, release?.Incarnation);
                 continue;
             }
             byte[][]? actionRecords = null;

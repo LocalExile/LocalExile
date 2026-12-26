@@ -434,7 +434,8 @@ public static partial class Game
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
         TrySendWorldRemoval(player, id, log, still, atGate);
 
-    public static Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
+    public static Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null,
+        Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
         RemoveWorldObject(player, id, log, still, atGate, finalUpdate: null);
 
     static async Task<bool> RemoveWorldObject(Player player, uint id, string? log, Func<bool>? still,
@@ -466,13 +467,11 @@ public static partial class Game
             {
                 var bytes = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
                 if (bytes is null) return null;
-                // TryAdmit filters duplicate removals, but cannot infer that an icon belongs to one.
-                if (finalUpdate is not null && (target.RemovalRequested || target.State == WorldObject.BirthState.Retired
-                    || (incarnation is null && QuestKillCommitOutput?.Removing(target) == true))) return null;
                 bytes = bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-                var removal = OutputRecord.Remove(target, WorldOrder.Last, bytes, log);
-                return finalUpdate is null ? new(removal) : new(PresentedRecord(target, finalUpdate, null), removal);
+                if (finalUpdate is null) return new(OutputRecord.Remove(target, WorldOrder.Last, bytes, log));
+                return new(PresentedRecord(target, finalUpdate),
+                    OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, bytes, log));
             }, still);
             if (admitted && QuestKillCommitOutput is null) await target.Removed;
         }
