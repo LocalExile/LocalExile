@@ -481,7 +481,7 @@ public static partial class Game
                     {
                         double pNow = AreaTime(p);
                         int mag = val > 0 ? (int)Math.Round(val) : 15;
-                        var pStats = StatSourceValues(p);
+                        var pStats = WithShieldAilmentAvoidanceLocked(p, StatSourceValues(p));
                         int PGet(uint key) => pStats.GetValueOrDefault(key);
                         var pRng = AreaRng(p);
                         switch (act.Word1)

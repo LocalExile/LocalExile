@@ -210,7 +210,8 @@ public static partial class Game
                         PlayerElementalAilments.Kind.Freeze => 100,
                         _ => 1,
                     };
-                    Func<uint, int> get = stats.GetValueOrDefault;
+                    var own = hit?.PlayerStats ?? taken?.PlayerStats ?? WithShieldAilmentAvoidanceLocked(fire.Conn, StatSourceValues(fire.Conn));
+                    Func<uint, int> get = own.GetValueOrDefault;
                     if (k == PlayerElementalAilments.Kind.Ignite)
                         get = DamagingAilmentDefencesAt(fire.Conn, now, get);
                     long shocks = fire.Conn.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock);

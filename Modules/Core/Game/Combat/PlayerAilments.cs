@@ -80,6 +80,19 @@ public static partial class Game
         AddTo(stats, Stat.AvoidShockPct, vision + shield);
     }
 
+    // The shield transfer alone, for ailment rolls that read the raw stat sources (no hit path ran). Returns a copy:
+    // the sources dictionary is cached.
+    static IReadOnlyDictionary<uint, int> WithShieldAilmentAvoidanceLocked(Player player, IReadOnlyDictionary<uint, int> sources)
+    {
+        int shield = sources.GetValueOrDefault(Stat.AvoidAilmentsPctWhileHoldingShield);
+        if (shield == 0 || !WeaponProfileFor(player, activeSet: true).Shield) return sources;
+        var stats = new Dictionary<uint, int>(sources);
+        foreach (uint key in new[] { Stat.AvoidAllElementalStatusPct, Stat.AvoidIgnitePct, Stat.AvoidChillPct,
+            Stat.AvoidFreezePct, Stat.AvoidShockPct })
+            stats[key] = stats.GetValueOrDefault(key) + shield;
+        return stats;
+    }
+
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
         PlayerElementalAilments.HitSettings settings, uint? source = null) =>
