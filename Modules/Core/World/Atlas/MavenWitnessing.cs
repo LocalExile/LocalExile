@@ -1255,9 +1255,6 @@ public static class MavenWitnessing
     /// so an invitation whose 6 portals are used is lost with its witnesses.</summary>
     static readonly ConcurrentDictionary<Guid, (MapBossFights.Invitation? Fight, List<string> Bosses)> PlannedFights = new();
 
-    /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The Feared's
-    /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed), and fixes the bosses the
-    /// arena stands.</summary>
     /// <summary>MapOpening: an invitation opens only while its ready mark (and the step before it) is set, so a copy
     /// lifted out of the receptacle cannot open a second arena after the first used the witnesses up.</summary>
     internal static void CheckInvitationReady(MapOpening request)
@@ -1273,6 +1270,9 @@ public static class MavenWitnessing
         request.Reason = "This Maven invitation is not ready.";
     }
 
+    /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The Feared's
+    /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed), and fixes the bosses the
+    /// arena stands.</summary>
     internal static async Task ConsumeInvitationWitnesses(Player player, MapDevice.OpenMap map)
     {
         if (map.Area.Id != MavenHubAreaId) return;
@@ -1282,15 +1282,14 @@ public static class MavenWitnessing
         Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: arena bosses {string.Join(", ", bosses)}");
         // An arena that will not start (no boss it can build) does not use the invitation up: Kirac can open it again.
         if (bosses.Count == 0) return;
-        // The ready mark goes first: if its send fails, the witnesses stay and nothing was given away.
-        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
-        if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
-            await SetLeagueQuestFlags(player, [ready], on: false);
         var data = WorldOf(PlayerOf(player)).AccountData;
         if (fight is { IsVoid: true })
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
         else
             RemoveWitnessedAreas(data, [.. WitnessedAreas(data).Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })]);
+        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
+        if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
+            await SetLeagueQuestFlags(player, [ready], on: false);
     }
 
     internal static Task ForgetPlannedFight(Player player, MapDevice.OpenMap map)
