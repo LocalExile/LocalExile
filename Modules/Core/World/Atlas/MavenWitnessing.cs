@@ -79,6 +79,7 @@ public static class MavenWitnessing
     static Dictionary<string, int?[]> _mavenDialogs = new(StringComparer.OrdinalIgnoreCase);
     static Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)> _worldAreasByHash = [];
     static HashSet<ushort> _voidWitnessAreaHashes = [];
+    static Dictionary<ushort, ushort> _standInWitnessByArea = [];
 
     sealed class MapWitnessState
     {
@@ -160,6 +161,7 @@ public static class MavenWitnessing
         }
 
         var areasByHash = new Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)>();
+        var areaLevels = new Dictionary<ushort, int>();
         if (ClientTables.Has("WorldAreas"))
         {
             foreach (var a in ClientTables.Table("WorldAreas"))
@@ -172,7 +174,8 @@ public static class MavenWitnessing
                     .Select(b => varieties.GetValueOrDefault(b, ""))
                     .Where(id => id.Length > 0)
                     .ToList();
-                areasByHash.TryAdd(hash, (areaId, name, bosses));
+                if (areasByHash.TryAdd(hash, (areaId, name, bosses)))
+                    areaLevels[hash] = a.IntOrNull("AreaLevel") ?? 0;
             }
         }
         _worldAreasByHash = areasByHash;
@@ -185,10 +188,46 @@ public static class MavenWitnessing
                     voidHashes.UnionWith(inv.WitnessAreaHashes);
         }
         _voidWitnessAreaHashes = voidHashes;
+        _standInWitnessByArea = StandInWitnessAreas(voidHashes, areasByHash, areaLevels);
         global::Game.IsMavenWitnessableSpecialArea = IsVoidWitnessArea;
     }
 
-    public static bool IsVoidWitnessArea(ushort areaHash16) => _voidWitnessAreaHashes.Contains(areaHash16);
+    /// <summary>The Twisted and The Elderslayers list stand-in areas nobody stands in (<c>MavenElderGuardian1..4</c>,
+    /// <c>MavenAtlasExile1..4</c>, area level 0), each holding one boss. The areas where that boss is really fought
+    /// (the Elder guardian maps, the Conqueror arenas of level 68 and 83) witness for the stand-in: their last boss is
+    /// the stand-in's boss, or that boss without its <c>Uber</c> suffix.</summary>
+    static Dictionary<ushort, ushort> StandInWitnessAreas(HashSet<ushort> witnessHashes,
+        Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)> areas,
+        Dictionary<ushort, int> areaLevels)
+    {
+        var standIns = new Dictionary<string, ushort>(StringComparer.Ordinal);
+        foreach (ushort hash in witnessHashes)
+        {
+            if (areaLevels.GetValueOrDefault(hash) != 0 || !areas.TryGetValue(hash, out var standIn)
+                || standIn.FinalBosses.Count == 0) continue;
+            string boss = standIn.FinalBosses[^1];
+            standIns.TryAdd(boss, hash);
+            if (boss.EndsWith("Uber", StringComparison.Ordinal))
+                standIns.TryAdd(boss[..^"Uber".Length], hash);
+        }
+        var byArea = new Dictionary<ushort, ushort>();
+        if (standIns.Count == 0) return byArea;
+        foreach (var (hash, area) in areas)
+        {
+            if (areaLevels.GetValueOrDefault(hash) == 0 || witnessHashes.Contains(hash) || area.FinalBosses.Count == 0)
+                continue;
+            if (standIns.TryGetValue(area.FinalBosses[^1], out ushort key))
+                byArea[hash] = key;
+        }
+        return byArea;
+    }
+
+    public static bool IsVoidWitnessArea(ushort areaHash16) =>
+        _voidWitnessAreaHashes.Contains(areaHash16) || _standInWitnessByArea.ContainsKey(areaHash16);
+
+    /// <summary>The witness this area saves: its stand-in area for an Elder guardian map or Conqueror arena, else itself.</summary>
+    public static ushort WitnessKeyOf(ushort areaHash16) =>
+        _standInWitnessByArea.GetValueOrDefault(areaHash16, areaHash16);
 
     // ---- Witness persistence -----------------------------------------------------------------------------------------
 
@@ -465,7 +504,7 @@ public static class MavenWitnessing
         {
             var data = WorldOf(PlayerOf(player)).AccountData;
             var witnessed = WitnessedAreas(data);
-            if (!witnessed.Contains(player.Layout.Hash))
+            if (!witnessed.Contains(WitnessKeyOf(player.Layout.Hash)))
             {
                 if (IsVoidWitnessArea(player.Layout.Hash))
                     regularWitness = true;
@@ -686,7 +725,7 @@ public static class MavenWitnessing
             return false;
 
         var data = WorldOf(PlayerOf(peer)).AccountData;
-        ushort areaHash = killer.Layout.Hash;
+        ushort areaHash = WitnessKeyOf(killer.Layout.Hash);
         bool added = AddWitnessedArea(data, areaHash);
         state.Completed = true;
         if (!added) return false;
