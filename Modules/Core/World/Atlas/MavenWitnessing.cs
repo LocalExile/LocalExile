@@ -917,6 +917,11 @@ public static class MavenWitnessing
         return true;
     }
 
+    // Estimated (no client value; the user's number, 2026-12-26, and 2021 forum threads 3047862/3041952: "2 at the
+    // start, then more in intervals of a few seconds, kills or not"): the first group is 2 bosses in a fight of 3 or 4
+    // and 3 in a fight of 5 or more, then one more every 7 seconds; with no boss alive the next comes at once.
+    const double CrucibleReleaseSeconds = 7.0;
+
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
         await PrepareCrucibleBosses(player, state);
@@ -948,8 +953,8 @@ public static class MavenWitnessing
         // Bosses at once" (MapMonsterAllBossesAtOnceMaven/...Void/...Feared/...Hidden: maven_fight_layout_override).
         var mods = global::Game.MapModsOf(player);
         bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0 || mods?.Get(Stat.MavenFightLayoutOverride) > 0;
-        int initial = releaseAll ? count : count >= 6 ? 2 : 1;
-        state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
+        int initial = releaseAll ? count : count >= 5 ? 3 : 2;
+        state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
         await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: true);
     }
 
@@ -1022,7 +1027,7 @@ public static class MavenWitnessing
                     CrucibleReleaseArt, now + 1.5);
             }
             if (spawnedCount > 0 || state.NextBossIndex < state.PendingBosses.Count)
-                state.NextReleaseAt = global::Game.AreaTime(player) + 12.0;
+                state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
         }
         finally
         {
@@ -1088,7 +1093,7 @@ public static class MavenWitnessing
         if (pending)
         {
             int released = 0;
-            if (livingBosses < 2)
+            if (livingBosses == 0)
                 released = await ReleaseNextCrucibleBosses(player, state, 1, announceDialog: true);
             if (released > 0 || livingBosses > 0) return;
             await state.Gate.WaitAsync();
