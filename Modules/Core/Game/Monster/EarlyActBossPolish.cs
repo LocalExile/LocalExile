@@ -563,13 +563,27 @@ public static class EarlyActBossPolish
             banditDoorPlacements is [var door, ..] && (door.X != x || door.Y != y)
                 ? MathF.Atan2(door.X - x, y - door.Y) : fallback;
 
-        bool CanCloseKraitynGate(Player runner, (int X, int Y) anchor, double now)
+        bool CanCloseKraitynGate(Player runner, SpawnedMonster boss, double now)
         {
-            // A pursuing Kraityn can stand at the door. Only living players on the original camp side
-            // can keep it shut, and it must never close across a party member walking through.
+            var anchor = boss.SpawnAnchor;
             if (Gates.Count == 0) return NearestLivingTarget(runner, anchor, now, BanditChoices.CampHoldRadius) is not null;
             var door = Gates[0];
             int dx = anchor.X - door.X, dy = anchor.Y - door.Y;
+            bool Inside((int X, int Y) at) => (at.X - door.X) * dx + (at.Y - door.Y) * dy > 0;
+            bool Crossing((int X, int Y) at, int size)
+            {
+                if (door.Locked) return false;
+                kraitynDoorCells ??= GateBarrierCells(runner, door);
+                for (int x = at.X - size; x <= at.X + size; x++)
+                    for (int y = at.Y - size; y <= at.Y + size; y++)
+                        if (kraitynDoorCells.Contains((x, y))) return true;
+                return false;
+            }
+
+            // A pursuing Kraityn can follow someone out. Never shut him outside or close the
+            // barrier across him or a party member while they are passing through.
+            var leader = boss.Walk.Position(now);
+            if (!Inside(leader) || Crossing(leader, boss.Walk.Size)) return false;
             bool inside = false;
             foreach (var player in runner.Frames.Players())
             {
@@ -577,16 +591,8 @@ public static class EarlyActBossPolish
                     || !ReferenceEquals(player.Instance, runner.Instance) || player.PlayerLife == 0) continue;
                 var at = player.Walk.Position(now);
                 if (Dist(at, anchor) > BanditChoices.CampHoldRadius) continue;
-                if (!door.Locked)
-                {
-                    kraitynDoorCells ??= GateBarrierCells(runner, door);
-                    int size = player.Walk.Size;
-                    for (int x = at.X - size; x <= at.X + size; x++)
-                        for (int y = at.Y - size; y <= at.Y + size; y++)
-                            if (kraitynDoorCells.Contains((x, y))) return false;
-                }
-                if (!player.Paused && !InGracePeriod(player) && (at.X - door.X) * dx + (at.Y - door.Y) * dy > 0)
-                    inside = true;
+                if (Crossing(at, player.Walk.Size)) return false;
+                if (!player.Paused && !InGracePeriod(player) && Inside(at)) inside = true;
             }
             return inside;
         }
@@ -625,17 +631,16 @@ public static class EarlyActBossPolish
 
             if (boss.EntranceGrace || !boss.Hostile) return;
 
-            var pos = boss.Walk.Position(now);
             bool engaged;
             if (bandit == BanditChoices.Kraityn)
             {
                 if (!BanditChoices.FightStarted(runner.Instance)) return;
-                engaged = CanCloseKraitynGate(runner, boss.SpawnAnchor, now);
+                engaged = CanCloseKraitynGate(runner, boss, now);
             }
             else
             {
                 if (BanditChoices.Held(runner, bandit)) return;
-                engaged = NearestLivingTarget(runner, pos, now, maxRange: 90, awakeId: bossId) is not null;
+                engaged = NearestLivingTarget(runner, boss.Walk.Position(now), now, maxRange: 90, awakeId: bossId) is not null;
             }
             foreach (var g in Gates)
                 if (g.Locked != engaged) await SetGateLocked(runner, g, engaged);
@@ -681,7 +686,7 @@ public static class EarlyActBossPolish
                 {
                     var spot = banditAddSpawners.Count > 0
                         ? banditAddSpawners[rng.Next(banditAddSpawners.Count)]
-                        : RingSpot(runner, pos, rng.NextDouble() * Math.Tau, 18);
+                        : RingSpot(runner, boss.Walk.Position(now), rng.NextDouble() * Math.Tau, 18);
                     await SpawnAdd(runner, mobTypes[i % mobTypes.Length], boss.Level, spot, bossId, adds,
                         ownedCurrent: () => !stopped && !cleaned);
                 }
