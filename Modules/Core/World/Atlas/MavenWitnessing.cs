@@ -38,8 +38,7 @@ public static class MavenWitnessing
     public const ushort RulesetEventId = 0x001e;
 
     /// <summary>BuffDefinitions rows for Maven map boss witnessing (<c>maven_boss_buff</c>, <c>maven_boss_heal</c>).</summary>
-    public const ushort MavenBossBuffRow = 1753;
-    public const ushort MavenBossHealBuffRow = 1772;
+    public const ushort MavenBossHealBuffRow = 1772, MavenQuickGuardBuffRow = 1789;
 
     public const int LqfAtlasReady = 1019;
     public const int LqfCompletedAnyMavenFight = 374;
@@ -92,8 +91,12 @@ public static class MavenWitnessing
         public uint SpectatorId;
         public uint BossId;
         public int BossSearchVersion = -1;
-        public bool BossBuffed;
-        public bool BossHealed;
+        // Her help to the watched boss (MV-8): when she may act next, each skill's next ready time, her heals so far
+        // and the effects still running (until, buff instance, temporary-stats key).
+        public double NextHelpAt = double.NegativeInfinity;
+        public readonly Dictionary<string, double> HelpReadyAt = new(StringComparer.Ordinal);
+        public int HealCasts;
+        public readonly List<(double Until, uint Target, ushort BuffInstance, string StatsKey)> HelpEffects = [];
         public bool ExtraBossesSpawned;
         public bool Completed;
     }
@@ -661,16 +664,14 @@ public static class MavenWitnessing
             if (p.Closed || p.LeavingArea) return;
             if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
             await EnsureMavenSpectatorSpawned(p, state);
-            bool done;
+            await ExpireHelpEffects(p, state, AreaTime(p));
             uint cachedBossId;
             int cachedSearchVer;
             lock (state)
             {
-                done = state.BossBuffed && state.BossHealed;
                 cachedBossId = state.BossId;
                 cachedSearchVer = state.BossSearchVersion;
             }
-            if (done) return;
 
             uint targetKey = 0;
             SpawnedMonster? boss = null;
@@ -742,30 +743,78 @@ public static class MavenWitnessing
                 }
             }
 
-            if (!state.BossBuffed && boss.Life < boss.MaxLife * 85L / 100L)
-            {
-                state.BossBuffed = true;
-                ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, targetKey,
-                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven's Grace buff on boss 0x{targetKey:x}");
-                await PlayMavenDialog(p, "MavenGuardSkill", state.SpectatorId);
-            }
-            else if (!state.BossHealed && boss.Life < boss.MaxLife * 60L / 100L)
-            {
-                state.BossHealed = true;
-                uint heal = Math.Max(1u, boss.MaxLife * 15u / 100u);
-                boss.Life = Math.Min(boss.MaxLife, boss.Life + heal);
-                ushort buffInst = p.NextBuff++;
-                await global::Game.SendWorldRecord(p, targetKey,
-                    InstanceEntities.AddBuff(targetKey, buffInst, MavenBossHealBuffRow, state.SpectatorId),
-                    $"0x01c1 Maven boss heal buff on boss 0x{targetKey:x}");
-                await global::Game.SendWorldRecord(p, targetKey,
-                    InstanceProtocol.LifeUpdate(targetKey, boss.Life),
-                    $"0x01b1 Maven heals witnessed boss 0x{targetKey:x} to {boss.Life}/{boss.MaxLife}");
-                await PlayMavenDialog(p, "MavenHealSkill", state.SpectatorId);
-            }
+            if (boss.Life < boss.MaxLife) await HelpWatchedBoss(p, state, targetKey, boss);
         };
+    }
+
+    // ---- Her help to the boss she watches -------------------------------------------------------------------------
+
+    // The help skills of TheMavenMap (MonsterVarieties 9026) the server can carry out, with their cooldowns from
+    // GrantedEffectsPerLevel (10617 MavenMapQuickGuardAlly 10 s). The tendrils, the decay on hit, the clone and the four
+    // orb skills need monsters, ground effects or on-hit damage the server does not build yet; they are left out.
+    // Estimated (no source, the user's call 2026-12-26): she casts one random help skill that is ready, one at a time,
+    // once the boss has lost life; her cast time is 2.5 s (GrantedEffects), so she picks again 2.5 s after a cast.
+    const double MavenHelpCastSeconds = 2.5, MavenGuardCooldown = 10.0, MavenGuardSeconds = 3.0, MavenHealSeconds = 2.0;
+    // Estimated: the heal is about 20% of the boss's life over 2 s (the user, 2026-12-26): 600% per minute. The client
+    // lists no cooldown; poewiki says it grows after every cast, so 10 s after the first heal and 5 s more per heal
+    // (Estimated, no number anywhere).
+    const int MavenHealRegenPerMinutePct = 600;
+    const double MavenHealFirstCooldown = 10.0, MavenHealCooldownStep = 5.0;
+    // Estimated: the guard's buff 1789 maven_quick_guard holds additional physical damage reduction and all resistances;
+    // the client's "absorbs 75% of damage for 3 s" is given as 75 to both, without the absorb cap.
+    const int MavenGuardReductionPct = 75;
+    const string MavenHealStats = "maven_boss_heal", MavenGuardStats = "maven_quick_guard";
+
+    static async Task HelpWatchedBoss(Player p, MapWitnessState state, uint targetKey, SpawnedMonster boss)
+    {
+        double now = AreaTime(p);
+        string? skill;
+        lock (state)
+        {
+            if (now < state.NextHelpAt) return;
+            var ready = new List<string>(2);
+            foreach (string s in (string[])[MavenHealStats, MavenGuardStats])
+                if (now >= state.HelpReadyAt.GetValueOrDefault(s, double.NegativeInfinity)) ready.Add(s);
+            if (ready.Count == 0) return;
+            skill = ready[global::Game.AreaRng(p).Next(ready.Count)];
+            state.NextHelpAt = now + MavenHelpCastSeconds;
+            state.HelpReadyAt[skill] = now + (skill == MavenHealStats
+                ? MavenHealFirstCooldown + MavenHealCooldownStep * state.HealCasts++
+                : MavenGuardCooldown);
+        }
+        bool heal = skill == MavenHealStats;
+        double seconds = heal ? MavenHealSeconds : MavenGuardSeconds;
+        boss.SetTemporaryStats(skill, heal
+            ? new Dictionary<uint, int> { [Stat.LifeRegenerationRatePerMinutePct] = MavenHealRegenPerMinutePct }
+            : new Dictionary<uint, int>
+            {
+                [Stat.BaseAdditionalPhysicalDamageReductionPct] = MavenGuardReductionPct, [Stat.ResistAllPct] = MavenGuardReductionPct,
+            });
+        ushort buffInst = p.NextBuff++;
+        lock (state) state.HelpEffects.Add((now + seconds, targetKey, buffInst, skill));
+        await global::Game.SendWorldRecord(p, targetKey,
+            InstanceEntities.AddBuff(targetKey, buffInst, heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
+                u68: BitConverter.SingleToUInt32Bits((float)seconds)),
+            $"0x01c1 Maven {(heal ? "heal" : "guard")} on boss 0x{targetKey:x} for {seconds} s");
+        Console.WriteLine($"[maven] {p.Character.Name}: Maven casts {(heal ? "her heal" : "her guard")} on boss 0x{targetKey:x} ({boss.Life}/{boss.MaxLife} life)");
+        await PlayMavenDialog(p, heal ? "MavenHealSkill" : "MavenGuardSkill", state.SpectatorId);
+    }
+
+    static async Task ExpireHelpEffects(Player p, MapWitnessState state, double now)
+    {
+        List<(double Until, uint Target, ushort BuffInstance, string StatsKey)>? due = null;
+        lock (state)
+        {
+            for (int i = state.HelpEffects.Count - 1; i >= 0; i--)
+                if (now >= state.HelpEffects[i].Until) { (due ??= []).Add(state.HelpEffects[i]); state.HelpEffects.RemoveAt(i); }
+        }
+        if (due is null) return;
+        foreach (var effect in due)
+        {
+            if (p.Area.Monsters.TryGetValue(effect.Target, out var monster)) monster.RemoveTemporaryStats(effect.StatsKey);
+            await global::Game.SendWorldRecord(p, effect.Target, InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
+                $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
+        }
     }
 
     // ---- Map boss kill: first witness Beacon drop OR regular witness recording ---------------------------------------
