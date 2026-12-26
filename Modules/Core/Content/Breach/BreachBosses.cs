@@ -57,23 +57,67 @@ public sealed class BreachBosses
     }
 
     static readonly ConditionalWeakTable<InstanceState, WildBossState> WildStates = new();
+    static readonly object WildStatesLock = new();
     static readonly JsonSerializerOptions Json = new() { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
 
     static WildBossState? WildOf(InstanceState instance)
     {
-        if (WildStates.TryGetValue(instance, out var known))
+        lock (WildStatesLock)
         {
-            if (!known.Retired) return known;
-            WildStates.Remove(instance);
+            if (WildStates.TryGetValue(instance, out var known))
+            {
+                if (!known.Retired) return known;
+                WildStates.Remove(instance);
+            }
         }
         if (!instance.ContentState.TryGetValue(WildStateKey, out var text)) return null;
-        return WildStates.GetValue(instance, _ =>
+        var parsed = JsonSerializer.Deserialize<WildBossState>(text, Json) ?? new();
+        foreach (var rec in parsed.Bosses)
+            if (!rec.Dead) parsed.BossStates.TryAdd(rec.BossId, 0);
+        lock (WildStatesLock)
         {
-            var state = JsonSerializer.Deserialize<WildBossState>(text, Json) ?? new();
-            foreach (var rec in state.Bosses)
-                if (!rec.Dead) state.BossStates.TryAdd(rec.BossId, 0);
-            return state;
-        });
+            if (WildStates.TryGetValue(instance, out var known))
+            {
+                if (!known.Retired) return known;
+                WildStates.Remove(instance);
+            }
+            WildStates.Add(instance, parsed);
+            return parsed;
+        }
+    }
+
+    static WildBossState GetOrCreateWild(InstanceState instance, BreachAtlas atlas)
+    {
+        if (WildOf(instance) is { } existing) return existing;
+        lock (WildStatesLock)
+        {
+            if (WildStates.TryGetValue(instance, out var known))
+            {
+                if (!known.Retired) return known;
+                WildStates.Remove(instance);
+            }
+            var created = new WildBossState { Atlas = atlas };
+            WildStates.Add(instance, created);
+            return created;
+        }
+    }
+
+    internal static void RetireWildBossIfLoaded(InstanceState instance, uint bossId)
+    {
+        WildBossState? state;
+        lock (WildStatesLock)
+            if (!WildStates.TryGetValue(instance, out state) || state.Retired) return;
+        state.BossStates.TryRemove(bossId, out _);
+        if (!state.Gate.Wait(0)) return;
+        try
+        {
+            if (state.Retired) return;
+            var rec = state.Bosses.FirstOrDefault(b => b.BossId == bossId && !b.Dead);
+            if (rec is null) return;
+            rec.Dead = true;
+            TrySaveWild(instance, state, "dismiss-fallback");
+        }
+        finally { state.Gate.Release(); }
     }
 
     static void SaveWild(InstanceState instance, WildBossState state)
@@ -108,17 +152,13 @@ public sealed class BreachBosses
             {
                 bool sent = await TrySendWorldRemoval(
                     member, entityId, null, null, null,
-                    onAdmitted: () =>
+                    onAdmitted: usedFramed =>
                     {
                         memberAdmitted = true;
-                        if (framed) framedSent = true;
+                        if (usedFramed) framedSent = true;
                     },
                     sendRemaining: false);
-                if (sent)
-                {
-                    memberAdmitted = true;
-                    if (framed) framedSent = true;
-                }
+                if (sent) memberAdmitted = true;
             }
             catch (Exception e)
             {
@@ -158,7 +198,7 @@ public sealed class BreachBosses
             return 0;
         }
         var extra = atlas.BuildMonsterMods(level, isBoss: true);
-        var state = WildOf(instance) ?? WildStates.GetValue(instance, _ => new WildBossState { Atlas = atlas });
+        var state = GetOrCreateWild(instance, atlas);
         var area = runner.Area;
         double spawnAt = area.Driven ? area.Time : AreaTime(runner);
         uint presetId = instance.World.NewMonsterId();
@@ -203,7 +243,7 @@ public sealed class BreachBosses
         }
         if (id == 0) return 0;
         // map_breach_faridun_empowered_monsters (3.30 Mirage): Vruun is Astral-touched.
-        if (atlas.FaridunEmpoweredMonsters) MakeAstralTouched(runner, id);
+        if (atlas.FaridunEmpoweredMonsters && ReferenceEquals(runner.Area, area)) MakeAstralTouched(runner, id);
 
         // Once he is up his id is returned whatever a send below does, so the Breach waits for him.
         try
@@ -212,26 +252,41 @@ public sealed class BreachBosses
                 ("minimap_icon", 1), ("boss_life_bar", 1), ("spawned_in_breach", 1), ("breachenraged", 1));
         }
         catch (Exception e) { Console.WriteLine($"[breach] Vruun 0x{id:x}: his states failed to send: {e.Message}"); }
-        bool dead;
+        bool dead = false;
+        bool retired = false;
         await state.Gate.WaitAsync();
         try
         {
-            if (state.Retired) return id;
-            double now = area.Driven ? area.Time : spawnAt;
-            state.Bosses.Add(new WildBossRecord
+            if (state.Retired)
             {
-                BossId = id,
-                SpawnX = at.X,
-                SpawnY = at.Y,
-                Level = level,
-                NextMechanicAt = now + 6.0,
-                BellsAt = bells ? [.. BellDelays.Select(d => now + d)] : [],
-            });
-            TrySaveWild(instance, state, "spawn");
-            dead = (state.BossStates.TryGetValue(id, out var bossState) && bossState == 1)
-                || !IsAliveInArea(area, id);
+                retired = true;
+            }
+            else
+            {
+                double now = area.Driven ? area.Time : spawnAt;
+                state.Bosses.Add(new WildBossRecord
+                {
+                    BossId = id,
+                    SpawnX = at.X,
+                    SpawnY = at.Y,
+                    Level = level,
+                    NextMechanicAt = now + 6.0,
+                    BellsAt = bells ? [.. BellDelays.Select(d => now + d)] : [],
+                });
+                TrySaveWild(instance, state, "spawn");
+                dead = (state.BossStates.TryGetValue(id, out var bossState) && bossState == 1)
+                    || !IsAliveInArea(area, id);
+            }
         }
         finally { state.Gate.Release(); }
+        if (retired)
+        {
+            CleanOrphan();
+            var liveMembers = instance.PlayersExcept(0)
+                .Where(p => Current(p) && ReferenceEquals(p.Instance, instance)).ToList();
+            await SendRemovalToMembers(instance, liveMembers, id, id);
+            return 0;
+        }
         if (!dead && !state.Retired)
         {
             await state.VoiceGate.WaitAsync();
@@ -527,9 +582,12 @@ public sealed class BreachBosses
 
     internal static void ClearWildStates()
     {
-        foreach (var (_, state) in WildStates)
-            state.Retired = true;
-        WildStates.Clear();
+        lock (WildStatesLock)
+        {
+            foreach (var (_, state) in WildStates)
+                state.Retired = true;
+            WildStates.Clear();
+        }
     }
 
     public void Clear()

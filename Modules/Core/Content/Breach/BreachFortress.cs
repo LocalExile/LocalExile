@@ -1209,20 +1209,21 @@ public sealed class BreachFortress
             }
             if (removed || !dismissed)
             {
+                if (!dismissed) BreachBosses.RetireWildBossIfLoaded(instance, bossId);
                 instance.World.MonsterOrigins.TryRemove(bossId, out _);
                 area.Buffs.Removed(bossId);
                 await BreachBosses.SendRemovalToMembers(instance, members, bossId, bossId);
             }
         }
-        await SetObjectStates(runner, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
-        if (state.AilithId != 0) await SetMonsterStates(runner, state.AilithId, ("bomb_defence", 3));
+        await SetObjectStates(members, state.StabiliserId, StabiliserFortressType, ("bomb_defence", 3));
+        if (state.AilithId != 0) await SetMonsterStates(instance, area, state.AilithId, ("bomb_defence", 3));
         foreach (var m in members)
             await BreachHub.SetTutorialFlagAsync(m, BreachHub.QfTutorialFortFailed, on: true);
         // As BreachHive.FailDefense: Step stops at PhaseFailed, so nothing would clear these later.
         foreach (var pad in state.Skills)
         {
             pad.Ready = false;
-            await SetObjectStates(runner, pad.Id, SkillObjectType, ("ready", 0));
+            await SetObjectStates(members, pad.Id, SkillObjectType, ("ready", 0));
         }
         if (state.EnvironmentOn)
         {

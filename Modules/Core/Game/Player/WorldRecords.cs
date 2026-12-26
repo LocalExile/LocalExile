@@ -405,13 +405,13 @@ public static partial class Game
 
     public static Task<bool> TrySendWorldRemoval(
         Player player, uint id, string? log, Func<bool>? still, Func<byte[]?>? atGate,
-        Action? onAdmitted, bool sendRemaining) =>
+        Action<bool>? onAdmitted, bool sendRemaining) =>
         RemoveWorldObject(player, id, log, still, atGate, finalUpdate: null,
             onAdmitted: onAdmitted, sendRemaining: sendRemaining);
 
     static async Task<bool> RemoveWorldObject(Player player, uint id, string? log, Func<bool>? still,
         Func<byte[]?>? atGate, byte[]? finalUpdate, WorldObject? incarnation = null,
-        Action? onAdmitted = null, bool sendRemaining = true)
+        Action<bool>? onAdmitted = null, bool sendRemaining = true)
     {
         bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
@@ -422,7 +422,7 @@ public static partial class Game
                 if (current is not { Length: > 0 }) return null;
                 return finalUpdate is null ? [current] : [finalUpdate, current];
             }, log, still);
-            if (admitted) onAdmitted?.Invoke();
+            if (admitted) onAdmitted?.Invoke(false);
         }
         else
         {
@@ -439,7 +439,7 @@ public static partial class Game
             }, still);
             if (admitted)
             {
-                onAdmitted?.Invoke();
+                onAdmitted?.Invoke(true);
                 if (QuestKillCommitOutput is null && !InAreaFrame(player)) await target.Removed;
             }
         }
