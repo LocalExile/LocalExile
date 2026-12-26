@@ -232,7 +232,8 @@ public sealed class AtlasModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
-        GameEvents.MapOpening.Add(module.Manifest.Id, request => request.OnActivated.Add(MavenWitnessing.ConsumeFearedWitnesses));
+        GameEvents.MapOpening.Add(module.Manifest.Id, request => request.OnActivated.Add(MavenWitnessing.ConsumeInvitationWitnesses));
+        GameEvents.MapClosed.Add(module.Manifest.Id, MavenWitnessing.ForgetPlannedFight);
         GameEvents.AreaPopulated.Add(module.Manifest.Id, VoidstoneRewards.TempleCreated);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -112,7 +113,6 @@ public static class MavenWitnessing
         public bool Planned;
         public int NextBossIndex;
         public double NextReleaseAt = double.PositiveInfinity;
-        public List<ushort> UsedWitnessHashes = [];
         public HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
         public byte AreaLevel = 73;
         public bool SpectatorSpawned;
@@ -437,6 +437,15 @@ public static class MavenWitnessing
         var fight = MapBossFights.Current?.InvitationById(fightId);
         if (fight is null || ItemsFor(player).Row(fight.ItemRow) is not { } type)
             return false;
+        // The client offers the option only when the invitation is ready and the step before it is won (NPCTalk
+        // 2313-2323); refuse a stale or forged request.
+        var flags = player.Character.LeagueQuestFlags;
+        if (fight.ReadyLeagueFlag > 0 && !flags.Contains(fight.ReadyLeagueFlag)
+            || fight.PrereqLeagueFlag > 0 && !flags.Contains(fight.PrereqLeagueFlag))
+        {
+            Console.WriteLine($"[maven] {player.Connection.Remote} open_maven_invitation {fight.Id}: refused, not ready or the step before is not won");
+            return true;
+        }
 
         byte slot = (byte)Math.Clamp(fight.Slot, 0, 10);
         var items = ItemsOf(player);
@@ -842,8 +851,15 @@ public static class MavenWitnessing
         var run = global::Game.MapRunOf(player);
         if (state.Fight is null)
         {
-            state.Fight = (run is { ItemRow: > 0 } ? MapBossFights.Current.InvitationOf(run.ItemRow) : null)
-                ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+            if (run is not null && PlannedFights.TryGetValue(run.ActivationId, out var planned))
+            {
+                state.Fight = planned.Fight;
+                state.PendingBosses = [.. planned.Bosses];
+                state.Planned = true;
+            }
+            else
+                state.Fight = (run is { ItemRow: > 0 } ? MapBossFights.Current.InvitationOf(run.ItemRow) : null)
+                    ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
             state.AreaLevel = (byte)Math.Clamp(state.Fight?.AreaLevel ?? 73, 68, 85);
             state.Center = FindCrucibleCenter(player);
         }
@@ -968,7 +984,7 @@ public static class MavenWitnessing
             if (!Current() || state.Started) return;
             if (!state.Planned)
             {
-                (state.PendingBosses, state.UsedWitnessHashes) = ResolveCrucibleBosses(player, state.Fight);
+                state.PendingBosses = ResolveCrucibleBosses(player, state.Fight).Bosses;
                 state.Planned = true;
             }
             int total = state.PendingBosses.Count;
@@ -1109,37 +1125,42 @@ public static class MavenWitnessing
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
     }
 
-    internal static async Task ConsumeFearedWitnesses(Player player, MapDevice.OpenMap map)
+    /// <summary>The boss lists fixed when Kirac opens an invitation's portals, by map run: the arena stands these
+    /// bosses however the witnesses change afterwards. Gone with the run's last portal (<see cref="ForgetPlannedFight"/>),
+    /// so an invitation whose 6 portals are used is lost with its witnesses.</summary>
+    static readonly ConcurrentDictionary<Guid, (MapBossFights.Invitation? Fight, List<string> Bosses)> PlannedFights = new();
+
+    /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The Feared's
+    /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed), and fixes the bosses the
+    /// arena stands.</summary>
+    internal static async Task ConsumeInvitationWitnesses(Player player, MapDevice.OpenMap map)
     {
-        if (map.Area.Id != MavenHubAreaId || MapBossFights.Current.InvitationOf(map.ItemRow) is not { Id: "Void5" } fight)
-            return;
-        RemoveWitnessedAreas(WorldOf(PlayerOf(player)).AccountData, fight.WitnessAreaHashes);
-        if (fight.ReadyLeagueFlag > 0 && player.Character.LeagueQuestFlags.Contains(fight.ReadyLeagueFlag))
-            await SetLeagueQuestFlags(player, [fight.ReadyLeagueFlag], on: false);
+        if (map.Area.Id != MavenHubAreaId) return;
+        var fight = (map.ItemRow > 0 ? MapBossFights.Current.InvitationOf(map.ItemRow) : null)
+            ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+        var (bosses, _) = ResolveCrucibleBosses(player, fight);
+        PlannedFights[map.Run] = (fight, bosses);
+        Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: arena bosses {string.Join(", ", bosses)}");
+        var data = WorldOf(PlayerOf(player)).AccountData;
+        if (fight is { IsVoid: true })
+            RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
+        else
+            RemoveWitnessedAreas(data, [.. WitnessedAreas(data).Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })]);
+        int ready = fight?.ReadyLeagueFlag ?? LqfAtlasReady;
+        if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
+            await SetLeagueQuestFlags(player, [ready], on: false);
+    }
+
+    internal static Task ForgetPlannedFight(Player player, MapDevice.OpenMap map)
+    {
+        PlannedFights.TryRemove(map.Run, out _);
+        return Task.CompletedTask;
     }
 
     static async Task ApplyCrucibleBaseCompletion(Player peer, MapBossFights.Invitation? fight)
     {
-        var data = WorldOf(PlayerOf(peer)).AccountData;
+        // The witnesses and the ready mark went when the portals opened (ConsumeInvitationWitnesses).
         var lqfs = peer.Character.LeagueQuestFlags;
-
-        // Clear witnessed areas consumed by this fight.
-        if (fight is { IsVoid: true, Id: not "Void5" })
-        {
-            RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
-            if (fight.ReadyLeagueFlag > 0 && lqfs.Contains(fight.ReadyLeagueFlag))
-                await SetLeagueQuestFlags(peer, [fight.ReadyLeagueFlag], on: false);
-        }
-        else if (fight?.IsVoid != true)
-        {
-            var atlasWitnessed = WitnessedAreas(data)
-                .Where(h => AtlasProgress.FindByAreaHash16(h) is { IsWitnessable: true })
-                .ToList();
-            RemoveWitnessedAreas(data, atlasWitnessed);
-            if (lqfs.Contains(LqfAtlasReady))
-                await SetLeagueQuestFlags(peer, [LqfAtlasReady], on: false);
-        }
-
         // Advance base progression LQFs immediately; first-clear passive reward waits until beacon interaction (state 2 -> 3).
         var toSet = new List<int>();
         if (!lqfs.Contains(LqfCompletedAnyMavenFight)) toSet.Add(LqfCompletedAnyMavenFight);
