@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -1034,7 +1033,7 @@ public static class MavenWitnessing
         var run = global::Game.MapRunOf(player);
         if (state.Fight is null)
         {
-            if (run is not null && PlannedFights.TryGetValue(run.ActivationId, out var planned))
+            if (PlannedFightOf(run?.ContentData) is { } planned)
             {
                 state.Fight = planned.Fight;
                 state.PendingBosses = [.. planned.Bosses];
@@ -1330,24 +1329,52 @@ public static class MavenWitnessing
         await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
     }
 
-    /// <summary>The boss lists fixed when Kirac opens an invitation's portals, by map run: the arena stands these
-    /// bosses however the witnesses change afterwards. Kept until another run replaces this one or it ends
-    /// (<see cref="ForgetPlannedFight"/>); an invitation whose 6 portals are used is lost with its witnesses.</summary>
-    static readonly ConcurrentDictionary<Guid, (MapBossFights.Invitation? Fight, List<string> Bosses)> PlannedFights = new();
+    // The fight an invitation's portals open, fixed when Kirac opens them: the arena stands these bosses however the
+    // witnesses change afterwards. Kept in the map run (MapDevice.Run.ContentData), which outlives a reload of this
+    // module; an invitation whose 6 portals are used is lost with its witnesses.
+    const string PlannedFightKey = "maven.fight", PlannedBossesKey = "maven.bosses";
+
+    /// <summary>The fight and bosses <see cref="PlanInvitation"/> fixed for a run, or null for a run it did not plan.</summary>
+    static (MapBossFights.Invitation? Fight, List<string> Bosses)? PlannedFightOf(
+        IReadOnlyDictionary<string, string>? data)
+    {
+        if (data is null || !data.TryGetValue(PlannedBossesKey, out string? bosses)) return null;
+        var fight = data.GetValueOrDefault(PlannedFightKey) is { Length: > 0 } id
+            ? MapBossFights.Current?.InvitationById(id) : null;
+        return (fight, [.. bosses.Split(',', StringSplitOptions.RemoveEmptyEntries)]);
+    }
 
     /// <summary>MapOpening: an invitation opens only while it is ready and its step is the current one, so a copy
     /// lifted out of the receptacle cannot open a second arena after the first used the witnesses up, nor an Atlas
-    /// step already won.</summary>
-    internal static void CheckInvitationReady(MapOpening request)
+    /// step already won; and only with a boss the server can build, so an arena that would not start keeps the
+    /// invitation in the device. An opening let through carries its fight and bosses into the run.</summary>
+    internal static void PlanInvitation(MapOpening request)
     {
         if (request.Opening is not { } opening || opening.Area.Id != MavenHubAreaId) return;
-        var fight = InvitationFor(request.Player, opening.ItemRow);
-        var flags = request.Player.Character.LeagueQuestFlags;
-        if (fight is null ? flags.Contains(LqfAtlasReady) : InvitationOpenable(fight, flags)) return;
-        Console.WriteLine($"[maven] {request.Player.Connection.Remote} opening {fight?.Id ?? "Atlas"}: refused, the invitation is not ready");
-        request.Opening = null;
-        // Server text: the client's MapDeviceWarningNotEnoughCollectedMapsForMaven only covers too few witnesses.
-        request.Reason = "This Maven invitation is not ready.";
+        var player = request.Player;
+        var fight = InvitationFor(player, opening.ItemRow);
+        var flags = player.Character.LeagueQuestFlags;
+        if (!(fight is null ? flags.Contains(LqfAtlasReady) : InvitationOpenable(fight, flags)))
+        {
+            Console.WriteLine($"[maven] {player.Connection.Remote} opening {fight?.Id ?? "Atlas"}: refused, the invitation is not ready");
+            request.Opening = null;
+            // Server text: the client's MapDeviceWarningNotEnoughCollectedMapsForMaven only covers too few witnesses.
+            request.Reason = "This Maven invitation is not ready.";
+            return;
+        }
+        var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight));
+        if (bosses.Count == 0)
+        {
+            request.Opening = null;
+            // Server text: no client string covers an arena the server cannot fill.
+            request.Reason = "The Maven cannot stand any boss of this invitation yet.";
+            return;
+        }
+        var data = opening.ContentData is null ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : new Dictionary<string, string>(opening.ContentData, StringComparer.Ordinal);
+        data[PlannedFightKey] = fight?.Id ?? "";
+        data[PlannedBossesKey] = string.Join(',', bosses);
+        request.Opening = opening with { ContentData = data };
     }
 
     /// <summary>What Kirac's options ask (NPCTalk 2313-2323): the invitation's ready mark and the step before it. The
@@ -1359,17 +1386,12 @@ public static class MavenWitnessing
         && (fight.IsVoid || ActiveAtlasFight(flags) == fight);
 
     /// <summary>Opening an invitation uses up its witnesses and its ready mark at once, in every invitation (The Feared's
-    /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed), and fixes the bosses the
-    /// arena stands.</summary>
+    /// witnesses are its five fights; an Atlas invitation's are all the Atlas maps witnessed).</summary>
     internal static async Task ConsumeInvitationWitnesses(Player player, MapDevice.OpenMap map)
     {
-        if (map.Area.Id != MavenHubAreaId) return;
-        var fight = InvitationFor(player, map.ItemRow);
-        var bosses = BuildableBosses(fight, ResolveCrucibleBosses(player, fight));
-        PlannedFights[map.Run] = (fight, bosses);
+        if (map.Area.Id != MavenHubAreaId || PlannedFightOf(map.ContentData) is not { } plan) return;
+        var (fight, bosses) = plan;
         Console.WriteLine($"[maven] {player.Connection.Remote} opened {fight?.Id ?? "Atlas"}: arena bosses {string.Join(", ", bosses)}");
-        // An arena that will not start (no boss it can build) does not use the invitation up: Kirac can open it again.
-        if (bosses.Count == 0) return;
         var data = WorldOf(PlayerOf(player)).AccountData;
         if (fight is { IsVoid: true })
             RemoveWitnessedAreas(data, fight.WitnessAreaHashes);
@@ -1379,12 +1401,6 @@ public static class MavenWitnessing
         if (ready > 0 && player.Character.LeagueQuestFlags.Contains(ready))
             await SetLeagueQuestFlags(player, [ready], on: false);
         await AtlasFeature.Refresh(player);
-    }
-
-    internal static Task ForgetPlannedFight(Player player, MapDevice.OpenMap map)
-    {
-        PlannedFights.TryRemove(map.Run, out _);
-        return Task.CompletedTask;
     }
 
     static async Task ApplyCrucibleBaseCompletion(Player peer)
