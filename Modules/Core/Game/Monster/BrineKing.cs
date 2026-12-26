@@ -987,10 +987,14 @@ public static class BrineKing
             // A stopped fight (module unload) still keeps the shared monster's state and origin right for the next
             // Fight; it only stops sending.
             if (stopped) return;
-            // Each client holding the boss gets its own view (ViewStates): one broadcast would show the bar for a
-            // moment to whoever is outside the arena. A later entrant reads MonsterOrigins and Bind's sync.
+            // Only a client Bind has bound gets the change, each with its own view (ViewStates): one broadcast
+            // would show the bar for a moment to whoever is outside the arena, and so would the full states to a
+            // viewer whose bar Bind has not marked yet (the king slept since it joined, or is a new object).
+            // That viewer reads MonsterOrigins and Bind's sync.
             var current = boss.States;
-            foreach (var p in players.Where(p => !p.Closed && !p.LeavingArea && MonsterShown(p, id)).ToArray())
+            Player[] bound;
+            lock (viewers) bound = [.. players.Where(p => viewers.TryGetValue(p, out var viewer) && viewer.Bound)];
+            foreach (var p in bound.Where(p => !p.Closed && !p.LeavingArea && MonsterShown(p, id)))
                 await Private(p, () => SendWorldRecord(p, id,
                     InstanceEntities.StateMachineUpdate(id, (byte)component, ViewStates(p, current)), null));
         }
