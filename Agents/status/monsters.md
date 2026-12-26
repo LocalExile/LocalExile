@@ -545,6 +545,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Act 5 Kitava uses hand contacts for slams, swipes and debris, shows a gold bar during immunity, exposes the heart
   twice and destroys the Sign before [Sin's rescue](../docs/game/campaign/act5.md).
 - In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
+- Doedre returns to open ground when the arena empties. The Brine King tide stops outside his arena.
 - Doedre: cauldron and effluent modes; Harvest curse zones centre on `DoedreArenaMiddle`; AI tuning provisional
   ([Act 8](../docs/game/campaign/act8.md)).
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones

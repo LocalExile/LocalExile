@@ -103,6 +103,15 @@ public static class DoedreSewers
             foreach (var pair in Exposures) _ = Clear(pair.Key);
         }
     }
+    internal static (int X, int Y) GateLanding(Player p, AreaTransitionObject gate, (int X, int Y) fallback)
+    {
+        if (p.Layout.Id != Area || gate.TeleportTo is not { } pair
+            || gate.Model?.EndsWith("/cesspool_waypoint_v01_01_area_transition.ao",
+                StringComparison.OrdinalIgnoreCase) != true
+            || !Fights.TryGetValue(p.Instance, out var fight)) return fallback;
+        return fight.Landing(p, pair, fallback);
+    }
+
     public static async Task Tick(Player c)
     {
         if (c.Layout.Id != Area || !c.Connection.PlayerSent || c.Closed || c.LeavingArea) return;
@@ -365,6 +374,80 @@ public static class DoedreSewers
             await States(c);
             Console.WriteLine($"[gateway] Doedre: valve turned, cauldron drains until {ready:0.000}");
         }
+        // A walkable cell beside the grate can be on the sealed side of the
+        // face door. Search inside the arena and require space to walk away.
+        (int X, int Y)? OpenFloor(Player p, double angle, int radius, int size)
+        {
+            for (int i = 0; i < 32; i++)
+            {
+                double a = angle + (i % 2 == 0 ? -1 : 1) * ((i + 1) / 2) * Math.Tau / 32;
+                int x = centre.X + (int)Math.Round(radius * Math.Cos(a));
+                int y = centre.Y + (int)Math.Round(radius * Math.Sin(a));
+                if (!p.Layout.WalkableFor(x, y, size)
+                    || ClientPathfinder.ObjectBlocks(p.Blockers, x, y, size + 1, size + 4)) continue;
+                bool clear = true;
+                for (int dx = -size; dx <= size && clear; dx++)
+                    for (int dy = -size; dy <= size; dy++)
+                        if (!p.Walk.Floor(x + dx, y + dy)) { clear = false; break; }
+                if (clear) return (x, y);
+            }
+            return null;
+        }
+
+        public (int X, int Y) Landing(Player p, (int X, int Y) pair, (int X, int Y) fallback)
+        {
+            if (Distance(pair, centre) > 110) return fallback;
+            double angle = Math.Atan2(pair.Y - centre.Y, pair.X - centre.X);
+            return OpenFloor(p, angle, 34, 3) ?? OpenFloor(p, angle, 28, 2) ?? fallback;
+        }
+
+        async Task ReturnToFloor(Player c, double now)
+        {
+            var at = OpenFloor(c, 0, 22, 4) ?? OpenFloor(c, 0, 26, 3)
+                ?? OpenFloor(c, 0, 18, 2) ?? c.Layout.Near(centre);
+            boss.Walk.Teleport(at.X, at.Y, now);
+            await AllRecord(id, InstanceProtocol.Teleport(id, at.X, at.Y,
+                worldZ: InstanceProtocol.FollowTerrainZ), actor: true);
+        }
+
+        bool waitingForReturn;
+        double resumeAt;
+
+        // The outer checkpoint shares this instance. Stop the fight only when
+        // nobody is left in the arena, including players still under grace.
+        bool InRoom(Player p, double now) =>
+            p.PlayerLife > 0 && Distance(p.Walk.Position(now), centre) <= 110;
+
+        async Task<bool> AwaitReturn(Player c, double now)
+        {
+            if (!Present.Any(p => InRoom(p, now)))
+            {
+                if (waitingForReturn) return true;
+                waitingForReturn = true;
+                boss.ActionGeneration++;
+                boss.SwingGeneration = null;
+                contacts.Clear();
+                await ReturnToFloor(c, now);
+                foreach (var h in hazards.Where(h => h.Kind is 0 or 1).ToArray())
+                {
+                    hazards.Remove(h);
+                    await AllRemove(h.Id);
+                }
+                foreach (var p in Present) await Clear(p);
+                return true;
+            }
+            if (waitingForReturn)
+            {
+                waitingForReturn = false;
+                // Cover the gate fade and allow a move before the first cast.
+                resumeAt = now + 2;
+                nextHazard = resumeAt + 1;
+                nextBurst = resumeAt + 3;
+                nextWarp = resumeAt + 6;
+            }
+            return now < resumeAt;
+        }
+
         public async Task Step(Player c, double now)
         {
             if (stopped) return;
@@ -393,6 +476,7 @@ public static class DoedreSewers
             {
                 if (now < ready) return;
                 draining = false; phase = (phase + 1) % 3;
+                await ReturnToFloor(c, now);
                 PersistPhase(c.Instance, phase);
                 boss.EntranceGrace = false;
                 CampaignBossHelpers.SetInvulnerable(c, id, boss, false);
@@ -410,11 +494,13 @@ public static class DoedreSewers
                 await States(c); nextHazard = now; nextWarp = now + 6; nextBurst = now + 3;
                 Console.WriteLine($"[gateway] Doedre: {Colours[phase]} effluent active");
             }
+            if (await AwaitReturn(c, now)) return;
             await Hazards(c, now);
             await Contacts(c, now);
             if (now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var pos = boss.Walk.Position(now);
-            var target = Present.Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p) && Awake(p)).MinBy(p => Distance(pos, p.Walk.Position(now)));
+            var target = Present.Where(p => InRoom(p, now) && !p.Paused && !InGracePeriod(p) && Awake(p))
+                .MinBy(p => Distance(pos, p.Walk.Position(now)));
             if (target is null) return;
             boss.Target = target; boss.Aggro = true;
             if (!boss.BossBarShown)
@@ -561,7 +647,8 @@ public static class DoedreSewers
             if (now >= nextHazard)
             {
                 nextHazard = now + (phase == 2 ? 3 : 2);
-                var target = Present.Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).MinBy(p => Distance(p.Walk.Position(now), centre));
+                var target = Present.Where(p => InRoom(p, now) && !p.Paused && !InGracePeriod(p))
+                    .MinBy(p => Distance(p.Walk.Position(now), centre));
                 if (target is not null)
                 {
                     var aim = target.Walk.Position(now);
@@ -588,7 +675,8 @@ public static class DoedreSewers
                 foreach (var cloud in hazards.Where(h => h.Kind == 1).ToArray())
                 {
                     var from = cloud.Position(now);
-                    var target = Present.Where(p => p.PlayerLife > 0).MinBy(p => Distance(from, p.Walk.Position(now)));
+                    var target = Present.Where(p => InRoom(p, now) && !InGracePeriod(p))
+                        .MinBy(p => Distance(from, p.Walk.Position(now)));
                     if (target is null) continue;
                     var at = target.Walk.Position(now); double d = Math.Max(1, Distance(from, at));
                     var to = Floor(c, (from.X + (int)((at.X - from.X) / d * Math.Min(3, d)), from.Y + (int)((at.Y - from.Y) / d * Math.Min(3, d))));
