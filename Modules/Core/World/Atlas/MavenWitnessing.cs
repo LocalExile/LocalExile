@@ -135,10 +135,15 @@ public static class MavenWitnessing
     // Set when the module unloads: an area tick may still run until its handlers are gone, and must not help a boss then.
     static volatile bool _unloaded;
 
-    /// <summary>When the Atlas module unloads: empties per-player spectator state and ends her help to every boss.</summary>
+    /// <summary>When the Atlas module unloads: drops its witness hook, empties per-player spectator state and ends
+    /// her help to every boss.</summary>
     public static void ClearTables()
     {
         _unloaded = true;
+        // The Game module outlives this one: its hook would keep this load's assembly alive. Only this load's own hook
+        // goes, in case the next load already set its own.
+        Func<ushort, bool> own = IsVoidWitnessArea;
+        if (global::Game.IsMavenWitnessableSpecialArea == own) global::Game.IsMavenWitnessableSpecialArea = null;
         SpawnedSpectators.Clear();
         // Her heal and guard live on Gateway monsters, which outlast this module: take them off before the tables go.
         foreach (var (_, state) in MapStates)
@@ -157,6 +162,7 @@ public static class MavenWitnessing
     /// stand in for them.</summary>
     public static void LoadData()
     {
+        _unloaded = false;
         var environment = ClientTables.TableOrEmpty("Environments").FirstOrDefault(r => r.Text("Id") == "MavenBossFight");
         fightEnvironment = environment.Table is not null ? checked((ushort)environment.Index) : null;
         var dialogs = new Dictionary<string, int?[]>(StringComparer.OrdinalIgnoreCase);
