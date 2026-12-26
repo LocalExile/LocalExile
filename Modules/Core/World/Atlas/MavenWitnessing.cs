@@ -92,11 +92,12 @@ public static class MavenWitnessing
         public uint BossId;
         public int BossSearchVersion = -1;
         // Her help to the watched boss (MV-8): when she may act next, each skill's next ready time, her heals so far
-        // and the effects still running (until, buff instance, temporary-stats key).
+        // and the effects still running (until, boss, buff instance, temporary-stats key).
         public double NextHelpAt = double.NegativeInfinity;
         public readonly Dictionary<string, double> HelpReadyAt = new(StringComparer.Ordinal);
         public int HealCasts;
-        public readonly List<(double Until, uint Target, ushort BuffInstance, string StatsKey)> HelpEffects = [];
+        public readonly List<(double Until, uint Target, SpawnedMonster Monster, ushort BuffInstance, string StatsKey)> HelpEffects = [];
+        public bool PhaseLinePlayed;
         public bool ExtraBossesSpawned;
         public bool Completed;
     }
@@ -128,7 +129,17 @@ public static class MavenWitnessing
     static readonly ConditionalWeakTable<Player, SpawnedSpectator> SpawnedSpectators = new();
 
     /// <summary>Empties per-player spectator state when the Atlas module unloads.</summary>
-    public static void ClearTables() => SpawnedSpectators.Clear();
+    public static void ClearTables()
+    {
+        SpawnedSpectators.Clear();
+        // Her heal and guard live on Gateway monsters, which outlast this module: take them off before the tables go.
+        foreach (var (_, state) in MapStates)
+            lock (state)
+            {
+                foreach (var effect in state.HelpEffects) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
+                state.HelpEffects.Clear();
+            }
+    }
 
     internal static CrucibleState? CrucibleStateOf(Player player) =>
         player.Instance is { } instance && CrucibleStates.TryGetValue(instance, out var state) ? state : null;
@@ -662,9 +673,11 @@ public static class MavenWitnessing
         return async (p, _) =>
         {
             if (p.Closed || p.LeavingArea) return;
-            if (!MapStates.TryGetValue(p.Instance, out var state) || !state.Active || state.Completed) return;
-            await EnsureMavenSpectatorSpawned(p, state);
+            if (!MapStates.TryGetValue(p.Instance, out var state)) return;
+            // Before the early return: a help still running when the map's boss dies must still end.
             await ExpireHelpEffects(p, state, AreaTime(p));
+            if (!state.Active || state.Completed) return;
+            await EnsureMavenSpectatorSpawned(p, state);
             uint cachedBossId;
             int cachedSearchVer;
             lock (state)
@@ -772,11 +785,11 @@ public static class MavenWitnessing
         lock (state)
         {
             if (now < state.NextHelpAt) return;
-            var ready = new List<string>(2);
-            foreach (string s in (string[])[MavenHealStats, MavenGuardStats])
-                if (now >= state.HelpReadyAt.GetValueOrDefault(s, double.NegativeInfinity)) ready.Add(s);
-            if (ready.Count == 0) return;
-            skill = ready[global::Game.AreaRng(p).Next(ready.Count)];
+            bool healReady = now >= state.HelpReadyAt.GetValueOrDefault(MavenHealStats, double.NegativeInfinity);
+            bool guardReady = now >= state.HelpReadyAt.GetValueOrDefault(MavenGuardStats, double.NegativeInfinity);
+            if (!healReady && !guardReady) return;
+            skill = healReady && guardReady ? (global::Game.AreaRng(p).Next(2) == 0 ? MavenHealStats : MavenGuardStats)
+                : healReady ? MavenHealStats : MavenGuardStats;
             state.NextHelpAt = now + MavenHelpCastSeconds;
             state.HelpReadyAt[skill] = now + (skill == MavenHealStats
                 ? MavenHealFirstCooldown + MavenHealCooldownStep * state.HealCasts++
@@ -791,7 +804,7 @@ public static class MavenWitnessing
                 [Stat.BaseAdditionalPhysicalDamageReductionPct] = MavenGuardReductionPct, [Stat.ResistAllPct] = MavenGuardReductionPct,
             });
         ushort buffInst = p.NextBuff++;
-        lock (state) state.HelpEffects.Add((now + seconds, targetKey, buffInst, skill));
+        lock (state) state.HelpEffects.Add((now + seconds, targetKey, boss, buffInst, skill));
         await global::Game.SendWorldRecord(p, targetKey,
             InstanceEntities.AddBuff(targetKey, buffInst, heal ? MavenBossHealBuffRow : MavenQuickGuardBuffRow, state.SpectatorId,
                 u68: BitConverter.SingleToUInt32Bits((float)seconds)),
@@ -802,7 +815,7 @@ public static class MavenWitnessing
 
     static async Task ExpireHelpEffects(Player p, MapWitnessState state, double now)
     {
-        List<(double Until, uint Target, ushort BuffInstance, string StatsKey)>? due = null;
+        List<(double Until, uint Target, SpawnedMonster Monster, ushort BuffInstance, string StatsKey)>? due = null;
         lock (state)
         {
             for (int i = state.HelpEffects.Count - 1; i >= 0; i--)
@@ -811,7 +824,7 @@ public static class MavenWitnessing
         if (due is null) return;
         foreach (var effect in due)
         {
-            if (p.Area.Monsters.TryGetValue(effect.Target, out var monster)) monster.RemoveTemporaryStats(effect.StatsKey);
+            effect.Monster.RemoveTemporaryStats(effect.StatsKey);
             await global::Game.SendWorldRecord(p, effect.Target, InstanceEntities.RemoveBuff(effect.Target, effect.BuffInstance),
                 $"0x01c2 Maven help buff ended on 0x{effect.Target:x}");
         }
@@ -1332,8 +1345,15 @@ public static class MavenWitnessing
                 await FlushQuestFlags(peer, "Maven Crucible complete");
                 await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
-                // "We've won! The Atlas is ours." only ends The Atlas (Atlas5); every other arena ends on her outro.
-                await PlayMavenDialog(peer, fight?.Id == "Atlas5" ? "MavenAllBossesDead" : "MavenOutroMultiBossArena");
+                // "We've won! The Atlas is ours." only ends The Atlas (Atlas5); every other arena ends on her outro and
+                // her prompt to bring more ("Go get more." .. "Now go retrieve more challengers for the next round!").
+                // Estimated moment (MavenDialog names no trigger): right after the outro.
+                if (fight?.Id == "Atlas5") await PlayMavenDialog(peer, "MavenAllBossesDead");
+                else
+                {
+                    await PlayMavenDialog(peer, "MavenOutroMultiBossArena");
+                    await PlayMavenDialog(peer, "MavenPostfightPrompt");
+                }
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
@@ -1553,6 +1573,12 @@ public static class MavenWitnessing
             return;
         if (player.Area.Monsters.Values.Any(m => m.Variety?.Id is { } id && phase.First.Contains(id) && global::Game.MonsterLiving(m)))
             return;
+        // Two of the first wave dying in one frame both see none left: she says it once.
+        lock (state)
+        {
+            if (state.PhaseLinePlayed) return;
+            state.PhaseLinePlayed = true;
+        }
         foreach (var peer in InstancePeers(player))
             await PlayMavenDialog(peer, "MavenWitnessPhaseTransition", state.SpectatorId);
     }
