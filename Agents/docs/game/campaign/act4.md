@@ -358,7 +358,7 @@ STEPS = [
 |---|---|---|---|---|
 | Daresso | `DaressoBoss` (4334) | `boss_1.arm` `mapboss1` | `DaressoKaomEncounters` fight | live check |
 | Arena machinery | `ColosseumDoubleDoors*`, props | tile/room | `DaressoKaomEncounters` gates | live check |
-| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves; gates close and clickable Arena portals (`PitGateTransition`, state 2) show while the waves run, clicking one walks to it and fade-teleports inside (co-op join); clearing or a wipe hides them and unlocks the gates; the final pit's gates start shut and open when a living player comes within 40 cells of one, or 70 of the pit centre | live check |
+| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves; gates close and clickable Arena portals (`PitGateTransition`, state 2) show while the waves run, clicking one walks to it and fade-teleports inside (co-op join); clearing or a wipe hides them and unlocks the gates; the final pit's gates start shut and open when a living player outside comes within 40 cells of one, or 70 of the pit centre; with a player already inside, the waves start instead | live check |
 | The Eye of Desire | BaseItemTypes 1563 `.../Act4/DaressoGem` | Daresso's death | no drop | kill → drop |
 
 ### Gates
