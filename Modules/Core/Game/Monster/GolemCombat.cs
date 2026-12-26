@@ -1932,7 +1932,8 @@ public static partial class Game
         }
         if (a.Projectile is not null)
         {
-            // Skeleton Mages' bolts leave for where the victim stands at release, not where it stood at booking. A victim
+            // Skeleton Mages' bolts leave for where the victim stands at release, not where it stood at booking. A
+            // victim
             // that has gone beyond the cast range (a far teleport) keeps the booked aim, so the bolt's range is not
             // stretched after it.
             var aim = action.Aim;
