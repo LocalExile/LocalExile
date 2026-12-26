@@ -70,6 +70,12 @@ public static class EarlyActBossPolish
 
     static readonly RuleTable<InstanceState, AreaEncounter> Encounters = new();
 
+    static AreaEncounter EncounterFor(Player player) =>
+        Encounters.GetValue(player.Instance, _ => new AreaEncounter(player.Area, player.Layout.Id, player.Seed));
+
+    internal static float FaceKraitynGate(Player player, int x, int y, float fallback) =>
+        EncounterFor(player).FaceGate(x, y, fallback);
+
     public static async Task Tick(Player player)
     {
         if (!CurrentGameWork || !player.Connection.PlayerSent || player.Closed || player.LeavingArea || player.Paused)
@@ -78,7 +84,7 @@ public static class EarlyActBossPolish
         if (area is not (Strand or ShipGraveyard or CavernOfAnger
             or BrokenBridge or WesternForest or WeaversChambers or Wetlands))
             return;
-        var enc = Encounters.GetValue(player.Instance, _ => new AreaEncounter(player.Area, area, player.Seed));
+        var enc = EncounterFor(player);
         await enc.Gate.WaitAsync();
         try
         {
@@ -530,6 +536,11 @@ public static class EarlyActBossPolish
         }
 
         // ---- Act 2 Bandit Camps (1_2_4 Kraityn, 1_2_9 Alira, 1_2_12 Oak) ----
+
+        // The room can be mirrored. Positioned measures yaw from negative grid Y.
+        public float FaceGate(int x, int y, float fallback) =>
+            banditDoorPlacements is [var door, ..] && (door.X != x || door.Y != y)
+                ? MathF.Atan2(door.X - x, y - door.Y) : fallback;
 
         bool CanCloseKraitynGate(Player runner, (int X, int Y) anchor, double now)
         {

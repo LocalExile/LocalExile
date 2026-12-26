@@ -1535,6 +1535,10 @@ public static partial class Game
             (stats ??= []).Add((maximumEnergyShield, (int)maximumEnergyShieldValue));
         bool waitingForBanditChoice = !friendly && BanditChoices.In(player) is { } bandit
             && bandit.Variety == variety.Id && variety.ComponentsOrBase.Contains("NPC") && BanditChoices.Held(player, bandit);
+        bool waitingKraityn = waitingForBanditChoice && player.Layout.Id == EarlyActBossPolish.BrokenBridge;
+        bool kraitynGuard = !friendly && player.Layout.Id == EarlyActBossPolish.BrokenBridge && AllowedBanditCampGuards.Contains(variety.Id);
+        if (waitingKraityn || kraitynGuard && BanditChoices.Held(player, BanditChoices.Kraityn))
+            rotation = EarlyActBossPolish.FaceKraitynGate(player, x, y, rotation);
         var bespokeStates = (player.Layout.Id == Sirus.Area ? Sirus.StartStates(variety) : null)
             ?? DoedreSewers.StartStates(variety) ?? DepravedTrinity.StartStates(variety)
             ?? (player.Layout.Id == "2_6_15" ? BrineKing.StartStates(variety) : brine ? variety.StateMachine?.Set("rock_mode", 1) : null)
@@ -1572,7 +1576,8 @@ public static partial class Game
             Mana = wireLife > 0 ? (uint)(200 + level * 15) : 0u,
             StatsTrailingFloat = 3.0f,
             StatsTrailingFlag = 1,
-            ActorStance = carriesBoulder ? MonsterNativeCombatCues.BoulderStance
+            ActorStance = waitingKraityn ? BanditChoices.KraitynRelaxed
+                : carriesBoulder ? MonsterNativeCombatCues.BoulderStance
                 : ShavronneBrutusEncounter.StartsRestrained(player, variety) ? ShavronneBrutusEncounter.CradleStance
                 : MonsterCandidateCues.IsMalice(variety) ? MonsterCandidateCues.MaliceDeathStance : Arakaali.Stance(player, variety),
             AnimationSeed = animationSeed,
@@ -1719,8 +1724,7 @@ public static partial class Game
                     || player.Layout.Id == DominusEncounter.Area && variety.Id == DominusEncounter.DominusP1 && !DominusEncounter.IsP1Started(player)
                     || player.Layout.Id == SolarisLunaris.Area && (SolarisLunaris.IsBody(variety) || SolarisLunaris.IsCelestial(variety))),
             };
-            if (!friendly && player.Layout.Id == EarlyActBossPolish.BrokenBridge && AllowedBanditCampGuards.Contains(variety.Id)
-                && BanditChoices.Held(player, BanditChoices.Kraityn))
+            if (kraitynGuard && BanditChoices.Held(player, BanditChoices.Kraityn))
                 made.EntranceGrace = true;
             if (!friendly && made.LifePhases is null) RestoreChimeraPhases(player, variety, made);
             if (owned is null && (MapFinalGasp.Applies(player, rarity, friendly, scripted) || MapFinalGasp.Carries(mods, friendly))) MapFinalGasp.Arm(player, id, made);

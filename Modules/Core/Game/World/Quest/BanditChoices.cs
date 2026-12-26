@@ -12,6 +12,8 @@ public static partial class BanditChoices
     const string Fight = "QuestObjects.BanditFight";
     const int ChoiceRange = 16;
     const string AfterFight = "AfterBanditFight";
+    // BanditLeaderDexInt.act has a second, relaxed dual-sword idle. The guards' stance2 changes Run only.
+    internal const byte KraitynRelaxed = 1;
     /// <summary>Radius around a held bandit leader's camp anchor within which camp bandits stay non-hostile
     /// until the player chooses to fight (covers <c>broken_bridge.arm</c>, <c>intbanditfight.arm</c>, and
     /// <c>bandit_boss_dune_1a.arm</c>).</summary>
@@ -705,6 +707,8 @@ public static partial class BanditChoices
     static async Task StartFight(InstanceState instance, Bandit bandit, uint leaderId, SpawnedMonster leader,
         Player[] recipients, bool closeVote)
     {
+        bool drawWeapons = bandit == Kraityn && leader.ActorStance == KraitynRelaxed;
+        if (drawWeapons) leader.ActorStance = 0;
         leader.EntranceGrace = false;
         // Release any camp bandits held around the leader so the hideout engages together.
         var campCenter = leader.SpawnAnchor;
@@ -717,7 +721,8 @@ public static partial class BanditChoices
         if (instance.World.MonsterOrigins.TryGetValue(leaderId, out var origin))
         {
             dialogueComponent = origin.Object.Components.ToList().IndexOf("NPC");
-            instance.World.MonsterOrigins[leaderId] = origin with { Object = origin.Object with { HasDialogue = false } };
+            var fighting = origin.Object with { HasDialogue = false, ActorStance = drawWeapons ? (byte)0 : origin.Object.ActorStance };
+            instance.World.MonsterOrigins[leaderId] = origin with { Object = fighting };
         }
 
         foreach (var recipient in recipients)
@@ -730,31 +735,28 @@ public static partial class BanditChoices
         }
         if (closeVote) await CloseVoteForAll(recipients, bandit);
 
-        if (dialogueComponent >= 0)
+        // One area record reaches every observer in the frame. Outside it, send a fresh record per connection.
+        var areaSender = recipients.FirstOrDefault(r => !r.Closed && !r.LeavingArea && ReferenceEquals(r.Instance, instance)
+            && r.Area.Owned && r.Connection.WorldOutput.Started);
+        async Task ShowFight(Player recipient)
         {
-            var areaSender = recipients.FirstOrDefault(r => !r.Closed && !r.LeavingArea && ReferenceEquals(r.Instance, instance)
-                && r.Area.Owned && r.Connection.WorldOutput.Started);
-            if (areaSender is not null)
-            {
-                await SendWorldRecord(areaSender, leaderId,
-                    InstanceNpcs.DialogueAvailability(leaderId, (byte)dialogueComponent, false),
+            Task Publish(byte[] bytes, string log) => areaSender is not null || recipient.Connection.Connected
+                ? SendWorldRecord(recipient, leaderId, bytes, log) : SendTo(recipient, bytes, log);
+
+            if (drawWeapons)
+                await Publish(InstanceProtocol.SetStance(leaderId, 0, InstanceProtocol.WorldOrderKey(leaderId), 0xa001),
+                    "0x01b5 Kraityn leaves his relaxed stance");
+            if (dialogueComponent >= 0)
+                await Publish(InstanceNpcs.DialogueAvailability(leaderId, (byte)dialogueComponent, false),
                     $"0x02bc {bandit.Name} stops talking and fights");
-            }
-            else
-            {
-                foreach (var recipient in recipients)
-                {
-                    if (recipient.Closed || recipient.LeavingArea || !ReferenceEquals(recipient.Instance, instance)) continue;
-                    if (recipient.Connection.Connected)
-                        await SendWorldRecord(recipient, leaderId,
-                            InstanceNpcs.DialogueAvailability(leaderId, (byte)dialogueComponent, false),
-                            $"0x02bc {bandit.Name} stops talking and fights");
-                    else
-                        await SendTo(recipient, InstanceNpcs.DialogueAvailability(leaderId, (byte)dialogueComponent, false),
-                            $"0x02bc {bandit.Name} stops talking and fights");
-                }
-            }
         }
+
+        if (areaSender is not null)
+            await ShowFight(areaSender);
+        else
+            foreach (var recipient in recipients)
+                if (!recipient.Closed && !recipient.LeavingArea && ReferenceEquals(recipient.Instance, instance))
+                    await ShowFight(recipient);
     }
 
     static async Task BroadcastVote(VoteBroadcast broadcast)
