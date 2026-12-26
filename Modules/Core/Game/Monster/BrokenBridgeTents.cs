@@ -161,8 +161,12 @@ internal sealed class BrokenBridgeTents
             runner.Area.Delta.Add(tent.Id, InstanceProtocol.AnimationUpdate(tent.Id, 0, 0, 1), only: viewer);
         var at = actor.SpawnAnchor;
         ushort seq = actor.NextSequence();
+        // The client creates actors in the last phase. A first-phase action for a new actor
+        // waits until the next frame, showing the idle bandit outside the tent for one tick.
+        uint order = runner.Area.Delta.HasCreateFor(id, runner) ? WorldOrder.Last.Key : WorldOrder.First.Key;
         await SendWorldRecords(runner, id, () =>
-            [InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill, seq, 0x0800, id), InstanceProtocol.ActionEnded(id)],
+            [InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill, seq, 0x0800, id, header: 0, orderKey: order),
+                InstanceProtocol.ActionEnded(id, order, 0)],
             $"Broken Bridge {action} from tent {tent.X},{tent.Y}", still: () => current() && Alive(actor));
         return end;
     }
