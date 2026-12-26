@@ -345,15 +345,18 @@ public sealed class MapRunCatalog
         };
     }
 
+    /// <summary>A recipe opening's mods without its key items'.</summary>
+    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog) => OfRecipe(recipe, catalog, []);
+
     /// <summary>A recipe opening's mods: the recipe's own mod rows, plus the explicit mods rolled on its key items (an
     /// invitation's "Maven releases all Bosses at once" and the like) as a map's explicits are.</summary>
-    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog, IReadOnlyList<MapDevice.Slot>? keys = null)
+    public MapMods OfRecipe(Recipe recipe, ModCatalog catalog, IReadOnlyList<MapDevice.Slot> keys)
     {
         var implicitStats = new Dictionary<uint, int>();
         AddModRows(implicitStats, recipe.ModRows, catalog);
         var explicitMods = new List<IReadOnlyDictionary<uint, int>>();
         var explicitModKinds = new List<int>();
-        foreach (var key in keys ?? [])
+        foreach (var key in keys)
             foreach (var mod in key.Mods.Where(m => m.Section == ModSection.Explicit))
             {
                 var own = new Dictionary<uint, int>();

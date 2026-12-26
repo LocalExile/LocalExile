@@ -26,6 +26,9 @@ static class HunterCitadel
 
     static bool Applies(Player player) => MapModsOf(player)?.Get(Stat.MapContainsCitadel) == 3;
 
+    /// <summary>The Conqueror who is fought in this map's citadel, or null (the other three have no fight yet).</summary>
+    internal static string? BossOf(Player player) => Applies(player) ? Apparition : null;
+
     // FUN_14174f490 consumes all nine bytes directly. The first byte is the completion flag.
     internal static byte[] Packet(bool complete) => InstanceRulesets.Data(Ruleset,
         new BlobWriter().U8(complete ? (byte)1 : (byte)0).F32(.001f).F32(.001f).ToArray());

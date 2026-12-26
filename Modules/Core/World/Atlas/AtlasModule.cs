@@ -345,7 +345,7 @@ public sealed class AtlasModule : IModule
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
-                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash))
+                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash) || MavenWitnessing.WatchesConqueror(kill.Player, kill.VarietyId))
                 kill.Later(() => MavenWitnessing.OnMonsterKilled(kill.Player, monster));
         });
         GameEvents.Command(module.Manifest.Id, "atlas_complete", "/atlas_complete <map name or AtlasNode id | all> (dev: mark Atlas maps completed, saved)",
