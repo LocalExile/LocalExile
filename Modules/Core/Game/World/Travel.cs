@@ -203,8 +203,8 @@ public static partial class Game
         }
         transition = KitavaActTen.PortalFor(player, transition);
         ushort dest = transition.DestinationHash16;
-        // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
         bool disabled = TransitionDisabled(player, transition);
+        // A quest can close an exit: The Twilight Strand's way into Lioneye's Watch needs Hillock dead (a1q1).
         if ((!TransitionShown(player, transitionId, transition) && !MalachaiEncounter.AllowCoreGate(player, transition))
             || !CampaignTransitionUsable(player, transition)
             || MalachaiEncounter.IsGateLocked(player, transition)
