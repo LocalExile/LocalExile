@@ -302,7 +302,9 @@ public static partial class Game
     {
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, skillStats, map, now, spell, projectile);
         if (blockChance <= 0) return false;
-        return RollPlayerBlock(player, blockChance, stats, now, spell);
+        if (!RollPlayerBlock(player, blockChance, stats, now, spell)) return false;
+        player.RecentEvents.Record(StatConditions.Blocked, now);
+        return true;
     }
 
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
@@ -336,6 +338,7 @@ public static partial class Game
         if (!cannotEvade && EvadesLocked(player, hitChance, Math.Max(now, player.LastEvasionAt))) return null;
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, null, map, now, spell: false);
         if (!RollPlayerBlock(player, blockChance, stats, now, spell: false)) return 100;
+        player.RecentEvents.Record(StatConditions.Blocked, now);
         return PlayerDamageTaken.BlockedPct(type, stats);
     }
 
