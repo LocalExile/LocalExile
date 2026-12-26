@@ -85,9 +85,12 @@ public static partial class Game
     static bool IsRegularLightningWarp(string? effect) =>
         effect is "LightningWarp" or "LightningWarpHardMode" or "LightningWarpRoyale";
 
+    internal enum WarpTrigger { PoetsPen, Spellslinger }
+
     static bool ScheduleLightningWarp(Player player,
         (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem, (int X, int Y) aim,
-        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false, LightningWarpVolley? volley = null)
+        Func<bool> current, SkillCriticalRoll? critical, double vaalDamageMore = 1, bool triggered = false, LightningWarpVolley? volley = null,
+        WarpTrigger? warpArtSource = null)
     {
         var session = ProjectilesFor(player);
         var source = SupportedSkill(player, gem.Id);
@@ -128,7 +131,10 @@ public static partial class Game
             // Repeats may use the exact destination of the preceding marker.
             if ((origin == landing && (repeat == 0 || aim != landing)) || player.Walk.Speed <= 0) return;
             var playerStats = CharacterPlayerStats(player);
-            int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(origin, landing) / player.Walk.Speed);
+            // The native marker for a short Poet's Pen warp uses at least ten cells.
+            double distance = Dist(origin, landing);
+            if (warpArtSource == WarpTrigger.PoetsPen && !vaal) distance = Math.Max(10, distance);
+            int walkMs = (int)Math.Min(int.MaxValue, 1000 * distance / player.Walk.Speed);
             double delay = .1 + SkillDurationModifiers.Seconds(walkMs, n => GolemStat(playerStats, n), Own,
                 vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
             if (vaal)
@@ -143,6 +149,26 @@ public static partial class Game
             castSacrifice.AddedChaos(() => session.Enqueue(() => SendPlayerMana(player, "Lightning Warp sacrifice")));
             bool firstWarp = volley?.Origin is null;
             long due = firstWarp ? Math.Max(session.Runtime.Now, session.LastWarpTime) + ProjectileRuntime.Time(delay) : volley!.Due;
+            if (warpArtSource is not null && firstWarp)
+            {
+                bool lockstep = player.Connection.LockstepClient;
+                ushort sequence = NextLockstepSequence(player);
+                if (!lockstep) sequence &= 0x7fff;
+                // Warp derives its base duration from distance. Publish increases and
+                // the multiplicative part separately before the native action, since
+                // network stat sets don't evaluate the virtual stat calculators.
+                int increased = ActorScale.Saturate((long)GolemStat(playerStats, Stat.SkillEffectDurationPlusPct)
+                    + Own(Stat.SkillEffectDurationPlusPct));
+                double more = SkillDurationModifiers.Seconds(1000,
+                    n => n == Stat.SkillEffectDurationPlusPct ? 0 : GolemStat(playerStats, n),
+                    n => n == Stat.SkillEffectDurationPlusPct ? 0 : Own(n));
+                int finalPct = (int)Math.Round(100 * (more - 1));
+                session.World(player.Id, InstanceEntities.SkillStatsUpdate(player.Id, gem.Id, 0,
+                    [(Stat.VirtualSkillEffectDurationPlusPct, increased),
+                     (Stat.VirtualSkillEffectDurationPluspercentFinal, finalPct)]));
+                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, gem.Id, landing.X, landing.Y, origin: origin,
+                    sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true));
+            }
             if (firstWarp && volley is not null)
             {
                 volley.Origin = origin;

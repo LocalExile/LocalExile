@@ -108,6 +108,7 @@ public static partial class Game
     public sealed record TriggerPayloadOptions
     {
         public static readonly TriggerPayloadOptions Default = new();
+        internal WarpTrigger? WarpArtSource { get; init; }
         internal LightningWarpVolley? WarpVolley { get; init; }
         public TriggeredActionToken? ActionToken { get; init; }
         public Func<SkillCriticalRoll>? CriticalRollFactory { get; init; }

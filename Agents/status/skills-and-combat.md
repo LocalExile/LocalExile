@@ -868,7 +868,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Windburst triggers after the owner walks the required distance and hits with a supported attack,
   releasing piercing projectiles that burst at expiry.
 - Hiveborn Support summons temporary cold-attacking minions after the player's supported offering succeeds.
-- Kinetic Fusillade and Detonation track player-relative hover offsets, clamp at cap cleanly, and fire in sequence.
+- Kinetic Fusillade bolts follow the player and seek visible enemies in range when the aim point is empty.
   See [projectile skills](../docs/game/projectile-skills.md).
 - Kinetic Instability supports place Kinetic Flux on the linked wand attack's killing hit or, for Greater,
   its critical hit.
@@ -919,6 +919,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Blink Arrow, including the Royale gem in an existing save, moves the player in the same update and leaves its clone
   at departure.
   Clones use arrows, arrow rain or elemental shots.
+  Poet's Pen and Spellslinger send the triggered Lightning Warp action before the landing.
   Lightning Warp queues teleports and hits both endpoints, carrying Sacrifice from spell release.
   Eligible spell triggers skip the cast windup and use the same delayed teleport queue. Moonbender’s Wing grants
   a Warp that uses the weapon’s hit, the spell’s cost and its built-in trigger cooldown. The legacy grant casts manually.

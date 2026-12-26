@@ -291,6 +291,7 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
   Validate the [modular Behemoth candidate](../docs/game/behemoth.md) and the remaining Vaal executors.
   Check passive Soulwick gain across grace periods and transitions between areas.
   Compare official soul distribution and capacity across weapon swaps, area transitions and gem replacement.
+  Compare repeated triggered Lightning Warp markers and moving Kinetic Fusillade volleys in both network modes.
   Check Vaal Sweep push reach, Vaal Lightning Warp timing and Warchief's slam coverage with the client.
   Verify Absolution's emergence radius and the official sentinel AI cadence.
 
