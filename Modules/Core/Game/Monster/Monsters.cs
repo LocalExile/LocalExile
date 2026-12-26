@@ -3374,9 +3374,14 @@ public static partial class Game
         double? begunAt = null) =>
         MonsterSwingCore(player, id, m, action, use, area, areaRadius, sequence, begunAt, cadence: null);
 
-    internal static async Task<bool> MonsterSwingCore(Player player, uint id,
+    internal static Task<bool> MonsterSwingCore(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack? use = null, bool area = false, double areaRadius = 0, ushort? sequence = null,
         double? begunAt = null, MonsterAiCadence? cadence = null)
+        => MonsterSwingCore(player, id, m, action, use, area, areaRadius, sequence, begunAt, cadence, null);
+
+    internal static async Task<bool> MonsterSwingCore(Player player, uint id,
+        SpawnedMonster m, int action, MonsterAttack? use, bool area, double areaRadius, ushort? sequence,
+        double? begunAt, MonsterAiCadence? cadence, Action<double, double, ushort, int>? onActionStarted)
     {
         if ((use ?? m.Attack) is not { } a) return false;
         if (StagedAttack.HeldGeneral(m) || MonsterCandidateCues.IsPayloadOnly(m.Variety, a.Effect)) return false;
@@ -3412,6 +3417,9 @@ public static partial class Game
             ushort begunSeq;
             bool nativeClock;
             if (!MonsterActionCurrent(player, id, m, action)) return false;
+            // A module that owns this contact lands the hit on its own clock: this walk-up path honors the same hook
+            // the ordered-swing path below checks (a clip-only action still completes its cadence).
+            if (MonsterKitHooks.HasContactOwners && MonsterKitHooks.OwnsContact(player, id, m, a)) return false;
             double factor = MonsterActionFactor(m, begun);
             if (factor == 0) return false;
             begunSeconds = MonsterSwingSeconds(player, m, begun) / factor;
@@ -3680,6 +3688,7 @@ public static partial class Game
             : null)) return false;
         if (trace && seconds != requestedSeconds)
             Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) skill 0x{a.SkillId:x4} sequence {seq} accepted at {startedAt:0.000}, duration {seconds:0.000} s");
+        onActionStarted?.Invoke(startedAt, seconds, seq, action);
         if (MonsterKitHooks.HasActionLifecycleObservers && BossKits.EffectOf(m, a) is int observedEffect)
         {
             MonsterKitHooks.NotifyActionLifecycle(player, id, m, observedEffect, MonsterKitHooks.ActionLifecyclePhase.Started, startedAt);

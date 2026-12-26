@@ -230,8 +230,14 @@ internal static class CampaignBossHelpers
                 $"[BossHealOnPlayerDeath] boss 0x{id:x} heals to {life}");
     }
 
+    public static Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
+        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true,
+        Func<bool>? still = null)
+        => SpawnTimedEffect(runner, list, at, aoPath, ends, scale, rotation, fixedRotation, still, null);
+
     public static async Task<uint> SpawnTimedEffect(Player runner, List<TimedEffect> list, (int X, int Y) at,
-        string aoPath, double ends, float scale = 1f, float rotation = 0f, bool fixedRotation = true, Func<bool>? still = null)
+        string aoPath, double ends, float scale, float rotation, bool fixedRotation, Func<bool>? still,
+        uint? animationId)
     {
         uint id = runner.TakeObjectId();
         var obj = new EffectObject(at.X, at.Y, aoPath)
@@ -240,6 +246,9 @@ internal static class CampaignBossHelpers
             Rotation = rotation,
             Flags0 = fixedRotation ? EffectObject.FixedRotation : (byte)0,
         };
+        // An .ao with no default_animation stays invisible until a clip is started (Animated bit 3, same as
+        // AtlasBossFight.Effect): CleansingFireCell.ao's rune needs AnimationId = 1 (its rig.amd idle_on loop).
+        if (animationId is { } anim) obj = obj with { AnimatedFlags = 8, AnimationId = anim };
         var blob = obj.Blob();
         list.Add(new(id, at, ends, aoPath, scale));
         if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),

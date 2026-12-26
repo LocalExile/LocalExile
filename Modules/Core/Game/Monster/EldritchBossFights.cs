@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -93,6 +95,7 @@ internal sealed class InfiniteHungerFight(uint id, SpawnedMonster boss, Player p
 
     protected override async Task Ticks(Player player, double now)
     {
+        if (pending.Count > 0)
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -924,13 +927,156 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     const string Art = "Metadata/Effects/Spells/monsters_effects/atlasofworldsbosses/cleansingfire/ao/";
     const string FlameWallArt = Art + "flame_wall.ao";
     const string LanternExplodeArt = Art + "lantern_explode.ao";
-    internal const string SnakeRuneArt = Art + "snake_rune.ao";
-    const string MeteorBallArt = Art + "bug_proj_01.ao";
+    // Searing Rune (REPAIR.md §2.8). Client: CleansingFireCell.ot/.ao is the rune-cell actor (MonsterVarieties 10308
+    // UberMapExarchDaemon uses this AO with ModelSizeMultiplier 100 = scale 1.0); its rig.amd lists 0 idle_off,
+    // 1 idle_on (loop 1250 ms), 2 off (once 2500 ms), 3 on (once 1250 ms), and an EffectObject only draws once an
+    // AnimationId is sent (same as flame_wall.ao / maven_orb.ao). From the 2023-2025 fight videos (BV1fo4y1F7CD,
+    // BV1VuJbzBEt7, BV1Lw411t7Ua): each rune is a circular sigil whose damaging region is a square (official forum
+    // 3818910) about 1.1-1.7x the player's height. An EffectObject renders AO units 1:1 as world units, so rune_fx.sm
+    // bounds +-266.8 units at Scale 1.0 filled ~49 cells (live 2026-12-23 22:50 "too big"), while Scale 0.1 shrank the
+    // whole thing to a speck ("too small", 23:04). The visible sigil is ~1/4 of the mesh bounds, so Scale 0.42 gives a
+    // ~5-6 cell sigil next to a ~3.2-cell player; the reference videos show isolated disks with wide floor gaps.
+    // The current approximation is a sparse broad rectangle: 4 columns x 6 rows normal / 4 columns x 8 rows Uber.
+    // It is stamped once on the floor and never chases or moves. Normal 84 unlocks it at 50% life; Uber 85 starts
+    // with it.
+    internal const string SnakeRuneArt = "Metadata/Monsters/CleansingFireCell/CleansingFireCell.ao";
+    internal const uint RuneIdleClip = 1;  // rig.amd idle_on
+    internal const uint RuneOnClip = 3;    // rig.amd on
+    internal const float RuneScale = 0.42f;
+    internal const double RuneSquareHalfCells = 2.45; // half of the 4.9-cell tile, the square damage region
+    internal const double ExarchRuneAmbushSeconds = 14; // T17 UberMapExarchDaemon ambush rune (MapSearingRunes.cs)
+    // Buff 2063 (Cauterised Flesh): -5% max Fire Res / Travel cooldown recovery -50%, persists 10 s after leaving.
+    internal const double ExarchCauterisedSeconds = 10;
+    // The live reference is a sparse broad rectangle of independent floor sigils, not a filled carpet or snake.
+    const int ExarchRuneRectangleWidth = 4;
+    const int ExarchRuneRectangleNormalLength = 6;
+    const int ExarchRuneRectangleUberLength = 8; // 4x8 = 32 visible tiles; sparse enough to match video frames
+    const double ExarchRuneTilePitchCells = 10.0; // wide gaps between independent floor sigils
+    const double ExarchRuneSpawnRadius = 45;      // keep the whole rectangle inside the arena
+    const double ExarchRuneUnlockLifeLost = 0.5;  // normal 84 unlocks at 50% life; Uber is active immediately
+    const double ExarchRuneTileLifeSeconds = 3600;
+    const int ExarchRuneMaxStack = 4;             // overlap damage cap (community: "standing between two or even four")
+    // Placeholder LOW: the Fire tick per second has no client table; 0.43 of the flame-wall cast's fire damage per
+    // tile.
+    internal const double ExarchRuneDpsScaleOfFireWall = 0.43;
     const string MeteorImpactArt = Art + "bug_impact.ao";
     const string ArenaGlowArt = Art + "arena_glow.ao";
     const string TeleportArt = Art + "teleport.ao";
 
+    // Incineration! (REPAIR.md §2.4). Cast 6.0 s / contact 5.112 s / CD 22 s are read-in-build.
+    // Hit radius: 7396/7397 `SkillID` 939/949 select GeometryAttack rows 916/926, whose `__col6` is 83. That column is
+    // the circle radius in cells (the same field AukunaLightningLine, ExpeditionEgg and HarvestLanternSporeBlast read
+    // as
+    // the hit radius, and the field live hit/miss distances confirmed for GeometryAttack 425). The earlier 13 came from
+    // the generic `__col9`/`__col10` pair 13,13 that most rows carry, and left everyone past a few cells unharmed.
+    const double ExarchLanternHitRadius = 83;
+    // `voll_slam_damage_+%_final_at_centre` = 300 (x4): the engine's own centre rule is the inner third of the area
+    // radius (Monsters.cs AreaHitLocked), which is what DamageMoreAtAreaCentre is scaled by elsewhere.
+    const double ExarchLanternCentreRadius = ExarchLanternHitRadius / 3;
+    const double ExarchLanternCooldownSeconds = 22;
+    const double ExarchLanternContactSeconds = 5.112;
+    // 7397 `base_skill_effect_duration = 10000` + 2026-11 breakdown ("leaves ten seconds of fire ground").
+    const double ExarchLanternUberFireGroundSeconds = 10;
+    // The 10 s fire ground shares the blast's footprint (V3 2026-11-18 "ten seconds lingering fire" schematic:
+    // red zone covers the central arena); radius inferred from the same geometry row, DPS/frequency still LOW.
+    const double ExarchLanternUberFireGroundRadius = ExarchLanternHitRadius;
+    const double ExarchLanternUberFireGroundDpsScale = 0.10; // placeholder: 10%/s of hit max, not established
+
+    // Annihilation! (8250 EASCleansingBossBugBarrage -> 4563 MMSCleansingBossBugBarrage, REPAIR.md §2.3).
+    // 8250 is a 4.0 s zero-damage stance whose clip fires `contact` 42 times from 1.500 s every 50 ms (last 3.550 s);
+    // each contact launches CleansingBossBugBomb projectiles (4563: 75% phys->fire, 20% ignite, 15% fire pen, speed
+    // 750, flight clip 833 ms). 85/Uber row: number_of_projectiles_override 1 -> 3, spread 30 -> 40.
+    const double ExarchBarrageCastSeconds = 4.0;
+    const double ExarchBarrageFirstContactSeconds = 1.5;
+    const double ExarchBarrageContactIntervalSeconds = 0.05;
+    const int ExarchBarrageContacts = 42;
+    const double ExarchBarrageCooldownSeconds = 10;
+    const double ExarchBugBombFlightSeconds = 0.833;
+    const double ExarchBugBombBlastRadius = 5.5; // placeholder LOW: bomb AoE radius not in the tables
+
+    // Rolling Meteor phase (CleansingFireWall 1-5, REPAIR.md §2.6). A line = 20 orbs across the arena, 6-10 of them
+    // destroyed by the Maven (zap VFX + gap), line spacing/delay/move_delay/repeat from the tier's own stats.
+    // Orb radius, spacing, travel half-span and speed are LOW placeholders for live calibration.
+    const int ExarchMeteorOrbsPerLine = 20;
+    const double ExarchMeteorOrbSpacing = 9;
+    const double ExarchMeteorOrbRadius = 5.5;
+    const double ExarchMeteorTravelHalf = 95;
+    const double ExarchMeteorSpeed = 30; // cells/s (user 2026-12-22: double the old 15)
+    const uint MavenOrbIdleClip = 1; // orb_projectile rig.amd: 0 end, 1 idle (2000 ms loop), 2 impact
+
+    // Flame Wall / Push Flame Wall (REPAIR.md §2.5). Times from the client tables and clips:
+    // SummonMovingFlameWall 12182 = `summon_flame_wall_01` 2500 ms (contact 1.423 s, CD 15 s);
+    // PushMovingFlameWall 12183 = `push_flame_wall_01` 2000 ms (contact 1.161 s, zero damage).
+    // The .ot sets the wall's anchor at end_face: GetLocation() + RotateLocation([0, -25]) = 25 cells ahead of facing.
+    // Speed/lifetime/band size are not in the tables: they stay explicit LOW placeholders for live calibration.
+    const double ExarchFlameWallCooldownSeconds = 15;
+    const double ExarchFlameWallSummonSeconds = 2.5;
+    const double ExarchFlameWallPushContactSeconds = 1.161;
+    const double ExarchFlameWallPlaceDistance = 25;
+    const double ExarchFlameWallSpeed = 24;            // cells/s (user 2026-12-22: double the old 12)
+    const double ExarchFlameWallMoveSeconds = 3;       // placeholder: 3 s at 24 cells/s = 72 cells
+    const double ExarchFlameWallPauseSeconds = 0.5;    // extra stationary beat after push contact before gliding
+    const double ExarchFlameWallHalfThickness = 3;     // along the push direction: 7 cells, placeholder
+    const double ExarchFlameWallHalfLength = 42;       // across: 84 cells (3x the old 28)
+    // The summon clip's only contact (1.423 s) is the wall's first area hit; inferred, switchable if live disagrees.
+    const bool ExarchFlameWallContactHits = true;
+    // Safety TTL for the wall pieces: the push callback can land later than the nominal schedule, and the pieces
+    // must outlive EndAt (the wall is removed explicitly at EndAt; this only stops an early automatic expiry).
+    const double ExarchFlameWallSegmentLifeSeconds = 30;
+
+    // Molten Minotaur (REPAIR.md §2.7): SSMUberExarchMinotaur 3628 -> SummonedSpecificMonsters Id 610 ->
+    // MonsterVarieties 9550 CleansingFodder2Uber, the level-85 Uber Exarch's only summoned minion. One comes at the
+    // start of each Rolling Meteor phase and persists until killed (no rewards, dies with the boss).
+    //
+    // CleansingFodder2.act / .ao / rig.amd (VaalCultistBeast rig) give three combat loops:
+    //  - stance 1: Melee = attack_01 then attack_02 (1666 + 1666 ms) -> two frontal cones (angle 2.3911 rad, length 210
+    //    world units), damage windows 0.4432-0.5243 s and (after attack_01) 0.4420-0.5359 s;
+    //  - ChangeToStance2 = rage_01 (2333 ms): enrage transition with two `slam` events at 1.7005 / 1.7675 s (Slam
+    //    7378, GeometryAttack 922 radius 7); the .ot swaps in the enraged effect pack and only death removes it, so
+    //    the enrage is one-way;
+    //  - stance 2 (movement_speed 800 vs 200, Run chain_run_01 666 ms loop, Melee rage_attack_01 3133 ms): two quick
+    //    cones (Left 0.1892-0.2216 s, Right 0.3904-0.4171 s) then the third hit, the `slam` event at 2.2670 s
+    //    (SlamBigUber 7385, GeometryAttack 927 radius 16 x +100% final radius = 32, always hit, cannot be
+    //    blocked/dodged/suppressed, +120% final damage), then ~0.87 s recovery to the end of the clip.
+    // GrantedEffectsKeys [420,422,7378,7385] -> actor skill slots 0x4000..0x4003. The ordinary AI chases and starts
+    // each melee swing on its own clock (kit slots 420/422, Attack.Seconds = the stance's Melee clip length);
+    // OwnsMinotaurContact claims that swing's contact so the native single hit lands nothing, and StepMinotaurs lands
+    // every cone/slam hit at the .ao times. No .ais ships for the variety, so the enrage trigger below is a
+    // placeholder.
+    const int ExarchMinotaurMeleeEffect = 420, ExarchMinotaurFireMeleeEffect = 422;
+    const int ExarchMinotaurSlamEffect = 7378, ExarchMinotaurSlamBigUberEffect = 7385;
+    const ushort ExarchMinotaurSlamSkill = 0x4002, ExarchMinotaurSlamBigSkill = 0x4003;
+    const string ExarchMinotaurVariety = "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFodder2Uber";
+    const int ExarchMinotaurVarietyRow = 9550;
+    const string ExarchMinotaurRageAction = "ChangeToStance2";
+    // CleansingFodder2.act clips (rig.amd), seconds.
+    const double ExarchMinotaurMeleeClip = 3.332;        // stance 1 Melee: attack_01 + attack_02
+    const double ExarchMinotaurRageClip = 2.333;         // rage_01 (ChangeToStance2)
+    const double ExarchMinotaurRageAttackClip = 3.133;   // stance 2 Melee: rage_attack_01
+    // CleansingFodder2.ao event times, seconds from the start of the clip that plays them.
+    const double ExarchMinotaurAttack1Hit = 0.5243;      // attack_01 cone Left, window 0.4432-0.5243
+    const double ExarchMinotaurAttack2Start = 1.666;     // attack_02 follows attack_01's 1666 ms
+    const double ExarchMinotaurAttack2Hit = 0.5359;      // attack_02 cone Right, window 0.4420-0.5359
+    const double ExarchMinotaurRageSlam1 = 1.70051, ExarchMinotaurRageSlam2 = 1.76746; // rage_01 slam events
+    const double ExarchMinotaurRageSwipe1 = 0.22162, ExarchMinotaurRageSwipe2 = 0.41711; // rage_attack_01 cones
+    const double ExarchMinotaurRageAttackSlam = 2.26701; // rage_attack_01 slam event (third hit)
+    const double ExarchMinotaurConeAngle = 2.3911, ExarchMinotaurConeUnits = 210; // both cones of every melee pattern
+    const double ExarchMinotaurConePad = 2;              // the +2 the native melee contact also allows
+    const double ExarchMinotaurRageSpeedScale = 4;       // stance 2 movement_speed 800 vs root 200
+    const int ExarchMinotaurEnrageCombos = 1;            // placeholder: enrage after the first stance 1 combo
+    const double ExarchMinotaurEnrageTimeout = 8;        // placeholder: or this long after spawning
+    const double ExarchMinotaurEnrageRange = 18;         // its MaximumAttackDistance
+    const int ExarchMinotaurSlamRadius = 7;              // GeometryAttack 922 `__col6`
+    const int ExarchMinotaurSlamBigRadius = 16;          // GeometryAttack 927 `__col6` (x2 from +100% final radius)
+    const string ExarchMinotaurSlamArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/"
+        + "CleansingFodder_Minions/ao/fodder2_rage_slam.ao";
+    const string ExarchMinotaurSlamBigArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/"
+        + "CleansingFodder_Minions/ao/fodder2_rage_slam_large.ao";
+
     protected override string Name => "[SearingExarch]";
+    // Retail: logging out during Rolling Meteor usually restarts the phase; do not consume the life threshold when
+    // the arena empties mid-phase.
+    protected override bool RestartIntermissionWhenAbandoned => true;
     protected override ushort ImmunityRow => AtlasBosses.ShaperImmunityRow;
     protected override string ShieldArt => ArenaGlowArt;
     protected override string ShieldOffArt => TeleportArt;
@@ -938,39 +1084,257 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     (int X, int Y)? stage;
     protected override (int X, int Y) Stage(Player player) => stage ??= ArenaCentre(player, boss);
 
-    double nextMelee, nextIncinerate, nextAnnihilation, nextRunes, nextDashSlash, nextChase;
+    double nextMelee, nextFlameWall, nextAnnihilation, nextBarrage, nextDashSlash, nextChase;
+    double barrageStartAt;
+    int barrageNext;
+    bool barrageActive;
+    sealed class BarrageBomb(uint fx, double at, (int X, int Y) where, MonsterAttack attack)
+    {
+        public uint Fx { get; } = fx;
+        public double At { get; } = at;
+        public (int X, int Y) Where { get; } = where;
+        public MonsterAttack Attack { get; } = attack;
+        public int Shot { get; set; }
+    }
+    readonly List<BarrageBomb> barrageBombs = [];
+    readonly List<(double At, (int X, int Y) Where)> barrageImpacts = [];
     readonly List<(double At, (int X, int Y) Where, double Radius, MonsterAttack Attack, string ImpactArt)> pending = [];
-    readonly List<((int X, int Y) Where, uint Fx, double Until)> runes = [];
-    ((int X, int Y) Where, MonsterAttack Attack, double At)? lantern;
+    sealed class RuneTile((int X, int Y) where, uint fx, double x, double y)
+    {
+        public (int X, int Y) Where { get; set; } = where;
+        public uint Fx { get; } = fx;
+        public double X { get; set; } = x;
+        public double Y { get; set; } = y;
+    }
+    sealed class RuneRectangle(double x, double y, double dx, double dy, int width, int length)
+    {
+        public double X { get; set; } = x;
+        public double Y { get; set; } = y;
+        public double Dx { get; set; } = dx;
+        public double Dy { get; set; } = dy;
+        public int Width { get; } = width;
+        public int Length { get; } = length;
+        public List<RuneTile> Tiles { get; } = [];
+    }
+    readonly List<RuneTile> runes = [];
+    readonly List<RuneRectangle> runeRectangles = [];
+    ((int X, int Y) Where, MonsterAttack Attack, double At, bool Uber)? lantern;
+    sealed class LanternFireGround((int X, int Y) where, double until, DamagePacket dps)
+    {
+        public (int X, int Y) Where { get; } = where;
+        public double Until { get; } = until;
+        public DamagePacket Dps { get; } = dps;
+        public double NextTick { get; set; }
+        public Dictionary<Player, ArenaHazards.Exposure> Exposure { get; } = [];
+    }
+    readonly List<LanternFireGround> lanternFires = [];
     double nextRuneTick;
     readonly Dictionary<Player, ArenaHazards.Exposure> runeExposure = [];
-    MovingFlameWall? flameWall;
-    double nextWallStep;
+    readonly List<FlameWall> flameWalls = [];
+    // Bumped whenever in-flight casts must be discarded (intermission start/abort, cleanup): SwingWith's
+    // actionStarted callback runs asynchronously and must not re-arm walls/barrage/lantern after that.
+    // The SwingWith callback can run on another continuation; it only enqueues onto castCallbacks, and the step loop
+    // drains the queue in Ticks so every mutable field below is touched by one loop only.
+    int castEpoch;
+    readonly ConcurrentQueue<(int Epoch, Action Apply)> castCallbacks = new();
+    // Set when the last living player leaves mid-intermission: no Step runs while the arena is empty, so the abort is
+    // handled on the first Step after someone returns (restart the same life gate).
+    bool abandonedIntermission;
 
-    sealed class MovingFlameWall((int X, int Y) origin, (int X, int Y) direction, double createAt)
+    int CurrentCastEpoch => Volatile.Read(ref castEpoch);
+
+    void QueueCastStarted(int epoch, Action apply)
+    {
+        if (epoch != CurrentCastEpoch) return;
+        castCallbacks.Enqueue((epoch, apply));
+    }
+
+    void DrainCastCallbacks()
+    {
+        while (castCallbacks.TryDequeue(out var callback))
+        {
+            if (callback.Epoch != CurrentCastEpoch || !Running || boss.Dead || boss.Life == 0) continue;
+            callback.Apply();
+        }
+    }
+
+    void InvalidatePendingActions()
+    {
+        Interlocked.Increment(ref castEpoch);
+        while (castCallbacks.TryDequeue(out _)) { }
+        boss.ActionGeneration++;
+        ExecutorFor(area).CancelOwned(boss);
+    }
+
+    protected override void OnUnbound(Player player)
+    {
+        if (!meteorPhase) return;
+        lock (players)
+            if (players.Any(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0)) return;
+        abandonedIntermission = true;
+    }
+
+    protected override void OnStop()
+    {
+        Interlocked.Increment(ref castEpoch);
+        while (castCallbacks.TryDequeue(out _)) { }
+    }
+
+    // The server-owned wall spans 84 cells (half length 42) with 37 flame_wall.ao pieces, keeping the old ~2.33-cell
+    // spacing between pieces (the client's own action spawned 13 pieces for a 28-cell wall; the server uses the
+    // longer band the fight was tuned around).
+    const int ExarchFlameWallSegments = 37;
+
+    sealed class FlameWall((int X, int Y) origin, (int X, int Y) direction, double summonAt)
     {
         public (int X, int Y) Origin { get; } = origin;
         public (int X, int Y) Direction { get; } = direction;
-        public double CreateAt { get; } = createAt;
-        public double PushAt { get; set; }
-        public uint EffectId { get; set; }
-        public bool Created { get; set; }
+        public double SummonAt { get; } = summonAt;
+        // The cast now plays push_flame_wall_01 for the windup too (12182's client action spawns unmanaged static
+        // wall nodes that only its variant-3 wire fields move or delete; see 2026-12-22 memory capture), whose only
+        // event is contact@1.161 s.
+        public double ContactAt { get; } = summonAt + ExarchFlameWallPushContactSeconds;
+        // Scheduled from the summon clip's start, so a dropped push order can never strand the wall on the field.
+        public double MoveAt { get; set; } = summonAt + ExarchFlameWallSummonSeconds +
+            ExarchFlameWallPushContactSeconds + ExarchFlameWallPauseSeconds;
+        public double EndAt { get; set; } = summonAt + ExarchFlameWallSummonSeconds + ExarchFlameWallPushContactSeconds
+            + ExarchFlameWallPauseSeconds + ExarchFlameWallMoveSeconds;
+        public bool Raised { get; set; }
+        public bool PushRequested { get; set; }
+        public bool MoveSent { get; set; }
+        public double NextStep { get; set; }
+        public List<uint> Segments { get; } = [];
+        public List<(int X, int Y)> SegmentAt { get; } = [];
         public HashSet<Player> Contacts { get; } = [];
     }
 
-    // Rolling Meteor (ball) phase with navigable lanes.
+    // Rolling Meteor phase (tier-driven CleansingFireWall lines).
     bool meteorPhase;
-    int meteorWave;
-    double nextWaveAt, nextBallStep;
-    readonly List<RollingBall> balls = [];
-    sealed class RollingBall(uint fx, double x, double y, double vx, double vy, double ends)
+    int meteorTierEffect, meteorLinesLeft, meteorMavenDestroy, meteorLastDir;
+    double nextMeteorLineAt, meteorDelaySeconds, meteorMoveDelaySeconds, nextMeteorStep;
+    sealed class MeteorOrb(uint fx, double x, double y, double vx, double vy, double moveAt, double endAt,
+        MonsterAttack attack)
     {
         public uint Fx = fx;
-        public double X = x, Y = y, Vx = vx, Vy = vy, Ends = ends;
+        public double X = x, Y = y, Vx = vx, Vy = vy;
+        public double MoveAt = moveAt, EndAt = endAt;
+        public MonsterAttack Attack = attack;
+        public bool MoveSent;
+        public HashSet<Player> Hits = [];
     }
+    readonly List<MeteorOrb> meteorOrbs = [];
+    readonly List<(double At, int Count)> meteorZapTicks = [];
+    uint meteorMavenFx, meteorGlowFx;
+    (int X, int Y) meteorMavenAt;
+    const string MavenModelArt = "Metadata/Monsters/TheCollector/TheCollector.ao";
+    const float MavenHeight = -230;       // world units above ground (~21 cells): clearly above the boss, in frame
+    readonly List<(uint Id, double Until)> meteorBeams = [];
+    double mavenCastUntil;
+    // Smooth Maven facing: a slow idle drift plus a capped-rate turn toward the orb she is about to zap
+    // (MavenFight's own rotating beams use the slow 0.196 rad/s pace; never restart/spin per packet).
+    float mavenYaw, mavenYawTarget;
+    double nextMavenYawAt, lastMavenYawStep, mavenHoldYawUntil;
+    const float MavenIdleTurnRate = 0.16f;    // rad/s (~39 s per full turn)
+    const float MavenTurnRate = 1.6f;         // rad/s cap while aiming at a target
+    const float MavenTurnHoldSeconds = 1.2f;
+    // TheCollector rig.amd clip indices (0-based): 11 flying_idle_01 (loop), 13 flying_spellcast_projectile_01 (2500
+    // ms)
+    const uint MavenIdleClip = 11, MavenCastClip = 13;
+    // center_rune rig.amd: 0 end, 1 idle (looping), 2 start (833 ms)
+    const string ArenaRuneType = "Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingFireArenaRune";
+    byte meteorRuneStateIndex;
+    StateMachineData? arenaRuneStates;
+    double meteorRuneActivateAt;
+
+    // Molten Minotaurs alive on the field (Uber only): one is added at each Rolling Meteor phase start and stays
+    // across phases until killed; the list is the script's handle for their hits, stance change and cleanup.
+    enum ExarchMinotaurHitShape { Cone, Slam }
+    sealed class ExarchMinotaurHit
+    {
+        public required double Due { get; init; }
+        public required int Effect { get; init; }
+        public required ushort SkillId { get; init; }
+        public required ExarchMinotaurHitShape Shape { get; init; }
+        // Monster cell and aimed cell when the clip began; a cone's wedge is from -from- toward -aim-.
+        public required (int X, int Y) From { get; init; }
+        public required (int X, int Y) Aim { get; init; }
+        // Action generation the hit belongs to: a flinch or a newer order bumps it and the hit is dropped.
+        public required int Generation { get; init; }
+        public required string Label { get; init; }
+    }
+    sealed class Minotaur(uint id, double spawnedAt)
+    {
+        public uint Id { get; } = id;
+        public double SpawnedAt { get; } = spawnedAt;
+        // SwingOrderedAt of the last AI melee swing this script has read.
+        public double SwingSeenAt { get; set; } = double.NaN;
+        // Melee combos the AI has started (stance 1 combos feed the enrage trigger).
+        public int SwingsDone { get; set; }
+        // Start of the ChangeToStance2 (rage_01) clip; 0 outside the transition.
+        public double EnrageAt { get; set; }
+        // Stance 2 applied (one-way: the .ot keeps the enraged effect pack until death).
+        public bool Enraged { get; set; }
+        public bool EnrageUnavailable { get; set; }
+        public List<ExarchMinotaurHit> Hits { get; } = [];
+    }
+    readonly List<Minotaur> minotaurs = [];
 
     protected override async Task Ticks(Player player, double now)
     {
+        if (abandonedIntermission)
+        {
+            abandonedIntermission = false;
+            if (meteorPhase || Phases is { Active: true })
+            {
+                // Retail: logging out during Rolling Meteor usually restarts the phase. Cancel the gate (do not
+                // finish it), drop the stale phase effects and let the same threshold open the phase again.
+                Phases?.Cancel();
+                await TeardownAttackState(player, clearRunes: false);
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} RollingMeteor phase abandoned on leave; restarting");
+            }
+            return;
+        }
+        DrainCastCallbacks();
+        // The Maven stays fixed in mid-air over the arena centre (user, live 2026-12-22): no orbit/glide; only her
+        // beams move.
+        if (barrageActive)
+        {
+            while (barrageNext < ExarchBarrageContacts
+                && now >= barrageStartAt + ExarchBarrageFirstContactSeconds + ExarchBarrageContactIntervalSeconds *
+                    barrageNext)
+            {
+                await FireBarrageContact(player, now, barrageNext++);
+            }
+            if (barrageNext >= ExarchBarrageContacts) barrageActive = false;
+        }
+        if (barrageBombs.Count > 0)
+        {
+            barrageImpacts.RemoveAll(x => now - x.At > 0.2);
+            foreach (var bomb in barrageBombs.Where(b => now >= b.At).ToArray())
+            {
+                barrageBombs.Remove(bomb);
+                await RemoveEffect(bomb.Fx);
+                // One impact flash per cluster: 42 contacts x 3 Uber bombs landing on the same player stacked dozens
+                // of bug_impact.ao into a screen-filling fireball (live 2026-12-22 21:28). Keep a modest flash,
+                // deduplicated within 5 cells / 0.2 s.
+                if (!barrageImpacts.Any(x => Distance(x.Where, bomb.Where) <= 5))
+                {
+                    barrageImpacts.Add((now, bomb.Where));
+                    await Effect(player, bomb.Where, MeteorImpactArt, 0.45, 0.55f);
+                }
+                foreach (var peer in Watchers())
+                {
+                    var at = peer.Walk.Position(now);
+                    double dist = Distance(at, bomb.Where);
+                    if (dist > ExarchBugBombBlastRadius) continue;
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} Annihilation hit target=0x{peer.Id:x} shot="
+                        + $"{bomb.Shot}"
+                        + $" at={at} bomb={bomb.Where} dist={dist:0.0} damage={bomb.Attack.Damage.MaxTotal:0}");
+                    await Hit(peer, bomb.Attack, bomb.Where);
+                }
+            }
+        }
+        if (pending.Count > 0)
         foreach (var hit in pending.Where(p => p.At <= now).ToArray())
         {
             pending.Remove(hit);
@@ -983,71 +1347,254 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (lantern is { } explosion && now >= explosion.At)
         {
             lantern = null;
-            const double radius = 13;
             await Effect(player, explosion.Where, LanternExplodeArt, 1.8, 1.4f);
-            foreach (var peer in Watchers())
+            var watchers = Watchers();
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Incineration blast at {explosion.Where} r="
+                + $"{ExarchLanternHitRadius:0}"
+                + $" centreR={ExarchLanternCentreRadius:0.0} watchers={watchers.Length}");
+            foreach (var peer in watchers)
             {
                 double distance = Distance(peer.Walk.Position(now), explosion.Where);
-                if (distance > radius) continue;
+                if (distance > ExarchLanternHitRadius) continue;
                 var attack = explosion.Attack;
-                if (distance <= radius / 3)
+                bool centre = distance <= ExarchLanternCentreRadius;
+                if (centre)
                     attack = attack with { Damage = attack.Damage.Scale(1 + attack.DamageMoreAtAreaCentre / 100.0) };
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} Incineration hit target=0x{peer.Id:x} dist={distance:0.0}"
+                    + $" centre={centre} damage={attack.Damage.MaxTotal:0}");
                 await Hit(peer, attack, explosion.Where);
+                if (explosion.Uber && peer.PlayerLife > 0)
+                    await ApplyLanternCauterised(peer, now);
+            }
+            if (explosion.Uber)
+            {
+                double fireDps = explosion.Attack.Damage.MaxTotal * ExarchLanternUberFireGroundDpsScale;
+                if (fireDps > 0)
+                {
+                    var ground = new LanternFireGround(explosion.Where, now + ExarchLanternUberFireGroundSeconds,
+                        DamagePacket.Of(DamageType.Fire, new(fireDps, fireDps))) { NextTick = now + 0.5 };
+                    lanternFires.Add(ground);
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} Uber Incineration fire ground "
+                        + $"{ExarchLanternUberFireGroundSeconds:0} s"
+                        + $" at {ground.Where} ({fireDps:0} fire/s placeholder)");
+                }
             }
         }
 
-        foreach (var rune in runes.Where(r => r.Until <= now).ToArray())
+        // Uber Incineration's lingered fire ground (7397): 10 s, independent of the boss's next action.
+        if (lanternFires.Count > 0)
         {
-            runes.Remove(rune);
-            await RemoveEffect(rune.Fx);
+            foreach (var ground in lanternFires.Where(g => now >= g.Until).ToArray())
+            {
+                lanternFires.Remove(ground);
+                ground.Exposure.Clear();
+            }
+            foreach (var ground in lanternFires)
+            {
+                if (now < ground.NextTick) continue;
+                ground.NextTick = now + 0.5;
+                foreach (var peer in Present())
+                {
+                    if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+                    if (Distance(peer.Walk.Position(now), ground.Where) > ExarchLanternUberFireGroundRadius)
+                    {
+                        ground.Exposure.Remove(peer);
+                        continue;
+                    }
+                    if (!ground.Exposure.TryGetValue(peer, out var exposure)) ground.Exposure[peer] = exposure = new();
+                    await DamageOverTime(peer, exposure, ground.Dps, now,
+                        at => Distance(at, ground.Where) <= ExarchLanternUberFireGroundRadius);
+                }
+            }
         }
+
+        if (runeRectangles.Count > 0 || IsRuneFloorActive(player)) await StepRuneRectangles(player, now);
         bool runeTickDue = now >= nextRuneTick;
         if (runeTickDue) nextRuneTick = now + 0.5;
         foreach (var peer in Present())
         {
-            bool inside = peer.PlayerLife > 0 && !InGracePeriod(peer) && InsideRune(peer.Walk.Position(now));
+            var runeAt = peer.Walk.Position(now);
+            int stack = peer.PlayerLife > 0 && !InGracePeriod(peer) ? RuneTilesAt(runeAt) : 0;
+            bool inside = stack > 0;
+            var runeState = AtlasBosses.EffectsOf(peer);
+            bool wasInside = runeState.OnSearingRune;
             await UpdateRune(peer, id, inside, now, runeTickDue);
+            if (inside != wasInside)
+            {
+                double cauterised = inside ? now + ExarchCauterisedSeconds : runeState.SearingRuneUntil;
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} SearingRune target=0x{peer.Id:x}"
+                    + $" {(inside ? "entered" : "left")} at={runeAt} stack={stack}"
+                    + $" rectangles={runeRectangles.Count} tiles={runes.Count} cauterisedUntil={cauterised:0.###}");
+            }
             if (!inside) runeExposure.Remove(peer);
             if (inside && runeTickDue)
             {
                 if (!runeExposure.TryGetValue(peer, out var exposure)) runeExposure[peer] = exposure = new();
-                double firePerSecond = Attack(player, AtlasBosses.ExarchFireWallEffect).Damage.MaxTotal * 0.43;
+                double firePerSecond = Attack(player, AtlasBosses.ExarchFireWallEffect).Damage.MaxTotal
+                    * ExarchRuneDpsScaleOfFireWall * Math.Min(stack, ExarchRuneMaxStack);
                 await DamageOverTime(peer, exposure, DamagePacket.Of(DamageType.Fire, new(firePerSecond, firePerSecond)), now, InsideRune);
             }
         }
 
-        if (flameWall is { } wall && now >= wall.CreateAt)
-            await StepFlameWall(player, wall, now);
+        if (flameWalls.Count > 0)
+            await StepFlameWalls(player, now);
 
-        // Step active Rolling Meteors across the arena.
-        if (balls.Count > 0 && now >= nextBallStep)
+        if (minotaurs.Count > 0)
+            await StepMinotaurs(player, now);
+
+        if (meteorBeams.Count > 0)
         {
-            nextBallStep = now + 0.35;
-            var meteorAttack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
-            var hitAttack = meteorAttack with { Damage = meteorAttack.Damage.Scale(1.45) };
-            foreach (var ball in balls.ToArray())
+            foreach (var b in meteorBeams.Where(x => now >= x.Until).ToArray())
             {
-                if (now >= ball.Ends)
+                meteorBeams.Remove(b);
+                await RemoveEffect(b.Id);
+            }
+        }
+        if (meteorMavenFx != 0 && meteorPhase)
+        {
+            double dt = Math.Clamp(now - lastMavenYawStep, 0, 0.5);
+            lastMavenYawStep = now;
+            if (now < mavenHoldYawUntil)
+            {
+                float diff = MathF.Atan2(MathF.Sin(mavenYawTarget - mavenYaw), MathF.Cos(mavenYawTarget - mavenYaw));
+                float maxStep = MavenTurnRate * (float)dt;
+                mavenYaw += Math.Clamp(diff, -maxStep, maxStep);
+            }
+            else
+            {
+                mavenYaw += MavenIdleTurnRate * (float)dt;
+            }
+            if (now >= nextMavenYawAt)
+            {
+                nextMavenYawAt = now + 0.15;
+                float yaw = mavenYaw;
+                await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, meteorMavenFx,
+                    InstanceProtocol.Orientation(meteorMavenFx, yaw, locked: false), null));
+            }
+        }
+        if (meteorGlowFx != 0 && arenaRuneStates is { } runeStates && meteorRuneActivateAt > 0
+            && now >= meteorRuneActivateAt)
+        {
+            meteorRuneActivateAt = 0;
+            byte[] update = InstanceEntities.StateMachineUpdate(meteorGlowFx, meteorRuneStateIndex,
+                runeStates.Set("active", 1));
+            await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, meteorGlowFx, update, null));
+            if (Running) Console.WriteLine($"[gateway] {Name} 0x{id:x} arena rune activated id=0x{meteorGlowFx:x}");
+        }
+        if (meteorMavenFx != 0 && mavenCastUntil > 0 && now >= mavenCastUntil)
+        {
+            mavenCastUntil = 0;
+            lastMavenYawStep = now;
+            nextMavenYawAt = now;
+            mavenHoldYawUntil = 0;
+            await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, meteorMavenFx,
+                InstanceProtocol.AnimationUpdate(meteorMavenFx, 0, MavenIdleClip, 1f), null));
+        }
+        // The Maven does not sweep around: at each tick she randomly picks a couple of orbs near the centre and
+        // fires a point-to-point beam from her palm to each, breaking them (user, live 2026-12-22).
+        if (meteorPhase && meteorMavenFx != 0 && meteorZapTicks.Count > 0)
+        {
+            int zapEpoch = CurrentCastEpoch;
+            foreach (var tick in meteorZapTicks.Where(z => now >= z.At).ToArray())
+            {
+                if (zapEpoch != CurrentCastEpoch || !Running) return;
+                meteorZapTicks.Remove(tick);
+                if (meteorOrbs.Count == 0) continue;
+                var candidates = meteorOrbs.Where(o =>
                 {
-                    balls.Remove(ball);
-                    await RemoveEffect(ball.Fx);
+                    var at = now >= o.MoveAt
+                        ? ((int)Math.Round(o.X + o.Vx * (now - o.MoveAt)), (int)Math.Round(o.Y + o.Vy * (now -
+                            o.MoveAt)))
+                        : ((int)Math.Round(o.X), (int)Math.Round(o.Y));
+                    return Distance(at, meteorMavenAt) <= 60;
+                }).ToList();
+                if (candidates.Count == 0) continue;
+                bool zapped = false;
+                for (int k = 0; k < tick.Count && candidates.Count > 0; k++)
+                {
+                    zapped = true;
+                    var orb = candidates[AreaRng(player).Next(candidates.Count)];
+                    candidates.Remove(orb);
+                    meteorOrbs.Remove(orb);
+                    var where = (X: (int)Math.Round(orb.X + orb.Vx * Math.Max(0, now - orb.MoveAt)),
+                        Y: (int)Math.Round(orb.Y + orb.Vy * Math.Max(0, now - orb.MoveAt)));
+                    await RemoveEffect(orb.Fx);
+                    if (zapEpoch != CurrentCastEpoch || !Running) return;
+                    await Effect(player, where, MeteorImpactArt, 0.55, 0.85f);
+                    if (zapEpoch != CurrentCastEpoch || !Running) return;
+                    string palm = (k & 1) == 0 ? "R_palm_tips" : "L_palm_tips";
+                    uint beamId = player.TakeObjectId();
+                    var beam = new BeamEffectObject(meteorMavenAt.X, meteorMavenAt.Y, meteorMavenFx,
+                        where.X * BeamEffectObject.WorldPerCell, where.Y * BeamEffectObject.WorldPerCell, 0,
+                        BeamRow: 505, StartBone: palm);
+                    effects.Add((beamId, AreaTime(player) + 60));
+                    await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, beamId,
+                        () => InstanceEntities.CreateObject(beamId,
+                            InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath), beam.Blob()),
+                        still: () => Running, wake: true, awaitBirth: false));
+                    if (zapEpoch != CurrentCastEpoch || !Running) return;
+                    meteorBeams.Add((beamId, now + 0.14));
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} RollingMeteor maven zap target={where}"
+                        + $" from={meteorMavenAt} palm={palm} remainingOrbs={meteorOrbs.Count}");
+                }
+                if (!zapped) continue;
+                // Turn toward the first orb of this batch (Positioned convention: atan2(dx, -dy)).
+                var first = meteorOrbs.FirstOrDefault();
+                if (first is not null)
+                {
+                    var fpos = now >= first.MoveAt
+                        ? (X: (int)Math.Round(first.X + first.Vx * (now - first.MoveAt)),
+                           Y: (int)Math.Round(first.Y + first.Vy * (now - first.MoveAt)))
+                        : (X: (int)Math.Round(first.X), Y: (int)Math.Round(first.Y));
+                    mavenYawTarget = MathF.Atan2(fpos.X - meteorMavenAt.X, -(fpos.Y - meteorMavenAt.Y));
+                    mavenHoldYawUntil = now + MavenTurnHoldSeconds;
+                }
+                if (meteorMavenFx != 0 && now >= mavenCastUntil)
+                {
+                    // Maven's arm-cast animation (flying_spellcast_projectile_01, 2500 ms). Only start it when she is
+                    // not already casting: restarting it on every 0.2 s batch made the pose jerk in place.
+                    await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, meteorMavenFx,
+                        InstanceProtocol.AnimationUpdate(meteorMavenFx, 0, MavenCastClip, 1f), null));
+                    if (zapEpoch != CurrentCastEpoch || !Running) return;
+                    mavenCastUntil = now + 2.5;
+                }
+            }
+        }
+        if (meteorOrbs.Count > 0 && now >= nextMeteorStep)
+        {
+            nextMeteorStep = now + 0.1;
+            foreach (var orb in meteorOrbs.ToArray())
+            {
+                if (now >= orb.EndAt)
+                {
+                    meteorOrbs.Remove(orb);
+                    await RemoveEffect(orb.Fx);
                     continue;
                 }
-                ball.X += ball.Vx * 0.35;
-                ball.Y += ball.Vy * 0.35;
-                var cell = ((int)Math.Round(ball.X), (int)Math.Round(ball.Y));
-                await RemoveEffect(ball.Fx);
-                ball.Fx = await Effect(player, cell, MeteorBallArt, 0.7, 1.35f);
+                if (now < orb.MoveAt) continue;
+                if (!orb.MoveSent)
+                {
+                    orb.MoveSent = true;
+                    var end = ((int)Math.Round(orb.X + orb.Vx * (orb.EndAt - orb.MoveAt)),
+                        (int)Math.Round(orb.Y + orb.Vy * (orb.EndAt - orb.MoveAt)));
+                    await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, orb.Fx,
+                        InstanceProtocol.MoveTo(orb.Fx, end.Item1, end.Item2,
+                            (float)(orb.EndAt - orb.MoveAt), InstanceProtocol.FollowTerrain), null));
+                }
+                var cell = ((int)Math.Round(orb.X + orb.Vx * (now - orb.MoveAt)),
+                    (int)Math.Round(orb.Y + orb.Vy * (now - orb.MoveAt)));
                 foreach (var peer in Watchers())
                 {
-                    if (Distance(peer.Walk.Position(now), cell) <= 5.5)
-                    {
-                        balls.Remove(ball);
-                        await RemoveEffect(ball.Fx);
-                        await Effect(player, cell, MeteorImpactArt, 1.4, 1.4f);
-                        await Hit(peer, hitAttack, cell);
-                        break;
-                    }
+                    if (orb.Hits.Contains(peer)) continue;
+                    if (Distance(peer.Walk.Position(now), cell) > ExarchMeteorOrbRadius) continue;
+                    orb.Hits.Add(peer);
+                    meteorOrbs.Remove(orb);
+                    await RemoveEffect(orb.Fx);
+                    await Effect(player, cell, MeteorImpactArt, 0.5, 0.7f);
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} RollingMeteor hit target=0x{peer.Id:x} orb={cell}"
+                        + $" damage={orb.Attack.Damage.MaxTotal:0} exploded=true");
+                    await Hit(peer, orb.Attack, cell);
+                    break;
                 }
             }
         }
@@ -1057,6 +1604,13 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
     {
         var watchers = Watchers();
         if (watchers.Length == 0) return;
+        // Root the boss from the windup through the push until the wall actually starts advancing (MoveAt): the
+        // windup clip is 2.0 s but the push is ordered at +2.5 s, so without this the rotation can squeeze a chase or
+        // another cast into the 0.3 s gap and desync the wall (live 2026-12-22). Once the wall moves, the boss is free.
+        if (flameWalls.Any(w => !w.PushRequested || now < w.MoveAt)) return;
+        // The barrage runs on its own contact clock anchored at `barrageStartAt`; never let a drifted `busyUntil`
+        // squeeze another cast into the middle of it.
+        if (barrageActive) return;
         var pos = boss.Walk.Position(now);
         var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
         var playerAt = target.Walk.Position(now);
@@ -1068,45 +1622,90 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
             Swing(player, AtlasBosses.FireUniqueMeleeEffect);
             return;
         }
-        if (now >= nextIncinerate && distance <= 50 && flameWall is null)
+        if (now >= nextFlameWall && distance <= 50)
         {
-            nextIncinerate = now + 10;
-            var summon = Attack(player, AtlasBosses.ExarchSummonFlameWallEffect);
-            SwingWith(target, summon with { NoContact = true }, AtlasBosses.ExarchSummonFlameWallEffect);
-            var origin = player.Layout.Near(ArenaHazards.Toward(pos, playerAt, 25));
+            nextFlameWall = now + ExarchFlameWallCooldownSeconds;
+            // Do NOT cast 12182 SummonMovingFlameWall: its client action (0x1412cfac0) builds its own wall nodes
+            // (Metadata/Effects/SleepableEffect, via 0x141494470) when the clip's end_face fires. Only wire variant 3
+            // moves them (0x141494020 -> 0x141c4f0f0) and only variant 3/4 destroys them (0x141494940/0x1414943d0);
+            // 0x01ab cannot carry the action's fields, so the client stays on variant 0 and every cast leaves a
+            // permanent, motionless wall (Frida capture 2026-12-22: 41 SleepableEffect objects still alive, ids
+            // 0xc0000072..). The damage-less 12183 clip (push_flame_wall_01) has an empty client action class and
+            // leaves no nodes, so the windup uses it too and our own PermanentServerEffect flame_wall.ao (created
+            // and destroyed correctly, verified in the same capture) is the only wall visual.
+            var summon = Attack(player, AtlasBosses.ExarchPushFlameWallEffect);
+            // .ot end_face: GetLocation() + RotateLocation([0, -25]) -> 25 cells ahead along the facing toward the
+            // target.
+            var origin = player.Layout.Near(ArenaHazards.Toward(pos, playerAt, ExarchFlameWallPlaceDistance));
             var direction = (playerAt.X - pos.X, playerAt.Y - pos.Y);
-            flameWall = new(origin, direction == (0, 0) ? (0, -1) : direction, now + summon.Seconds);
+            if (direction == (0, 0)) direction = (0, -1);
+            // Anchor on the real action start so the wall's timeline belongs to its clip, not to rotation time.
+            int windupEpoch = CurrentCastEpoch;
+            SwingWith(target, summon with { NoContact = true }, AtlasBosses.ExarchPushFlameWallEffect, actionStarted:
+                (startedAt, seconds, _, _) => QueueCastStarted(windupEpoch, () =>
+                {
+                    flameWalls.Add(new FlameWall(origin, direction, startedAt));
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall windup started {startedAt:0.###} s"
+                        + $" (clip {seconds:0.###} s) origin={origin} dir={direction}");
+                }));
+            return;
+        }
+        if (now >= nextBarrage && distance <= 55)
+        {
+            nextBarrage = now + ExarchBarrageCastSeconds + ExarchBarrageCooldownSeconds;
+            bool uber = IsUberExarchFight(player);
+            var cast = Attack(player, AtlasBosses.ExarchBugBarrageCastEffect);
+            barrageActive = false;
+            barrageNext = 0;
+            int barrageEpoch = CurrentCastEpoch;
+            SwingWith(target, cast with { NoContact = true }, AtlasBosses.ExarchBugBarrageCastEffect, actionStarted:
+                (startedAt, seconds, _, _) => QueueCastStarted(barrageEpoch, () =>
+                {
+                    barrageStartAt = startedAt;
+                    barrageNext = 0;
+                    barrageActive = true;
+                    double firstContact = startedAt + ExarchBarrageFirstContactSeconds;
+                    double lastContact = firstContact
+                        + ExarchBarrageContactIntervalSeconds * (ExarchBarrageContacts - 1);
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} Annihilation cast {startedAt:0.###} s"
+                        + $" (clip {seconds:0.###} s), {ExarchBarrageContacts} contacts"
+                        + $" {firstContact:0.###}-{lastContact:0.###} s uber={uber}");
+                }));
             return;
         }
         if (now >= nextAnnihilation && distance <= 40)
         {
-            nextAnnihilation = now + 15;
-            int explosion = MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 }
+            nextAnnihilation = now + ExarchLanternCooldownSeconds;
+            bool uber = IsUberExarchFight(player);
+            int explosion = uber
                 ? AtlasBosses.ExarchLanternExplosionUberEffect : AtlasBosses.ExarchLanternExplosionEffect;
             var slam = Attack(player, explosion);
-            var windup = Attack(player, AtlasBosses.ExarchMurderLanternCastEffect);
-            SwingWith(target, windup with { NoContact = true }, AtlasBosses.ExarchMurderLanternCastEffect);
-            await Effect(player, playerAt, ArenaGlowArt, 1.8, 1.6f);
+            // CleansingBoss.act's `lantern_01` already runs on_act_lantern.ao; do not add the unrelated arena rune's
+            // arena_glow.ao under the player (REPORT.md §5.5 / §9.3).
             int centreMore = ArenaHazards.Stat(player, explosion, boss.Level,
                 Stat.VollSlamDamagePlusPctFinalAtCentre);
-            lantern = (playerAt, slam with
-            {
-                DamageMoreAtAreaCentre = centreMore,
-                CannotBeBlockedDodgedOrSuppressed = ArenaHazards.Stat(player, explosion, boss.Level,
-                    Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0,
-            }, now + 1.6);
-            return;
-        }
-        if (now >= nextRunes && runes.Count < 8)
-        {
-            nextRunes = now + 12;
-            for (int i = 0; i < 3; i++)
-            {
-                double a = AreaRng(player).NextDouble() * Math.Tau;
-                var at = player.Layout.Near((playerAt.X + (int)(Math.Cos(a) * 12), playerAt.Y + (int)(Math.Sin(a) * 12)));
-                uint fx = await Effect(player, at, SnakeRuneArt, 14, 1.2f);
-                runes.Add((at, fx, now + 14));
-            }
+            bool unblockable = ArenaHazards.Stat(player, explosion, boss.Level,
+                Stat.CannotBeBlockedOrDodgedOrSuppressed) != 0;
+            // Contact lands at 5.112 s — `lantern_01`'s only event; CastTime 6000 ms == clip 6000 ms (REPORT §0/§20).
+            // Anchor the detonation to the action's real start time on the client (onActionStarted.startedAt), not
+            // to this pre-send `now`: if the action waits in the executor / send gate, a now+5.112 timer fires seconds
+            // after the animation has already finished. LanternExplodeArt + damage then share the same action time.
+            var windup = Attack(player, AtlasBosses.ExarchMurderLanternCastEffect);
+            lantern = null;
+            int lanternEpoch = CurrentCastEpoch;
+            SwingWith(target, windup with { NoContact = true }, AtlasBosses.ExarchMurderLanternCastEffect,
+                actionStarted:
+                (startedAt, seconds, _, _) => QueueCastStarted(lanternEpoch, () =>
+                {
+                    double explosionAt = startedAt + ExarchLanternContactSeconds;
+                    lantern = (playerAt, slam with
+                    {
+                        DamageMoreAtAreaCentre = centreMore,
+                        CannotBeBlockedDodgedOrSuppressed = unblockable,
+                    }, explosionAt, uber);
+                    Console.WriteLine($"[gateway] {Name} 0x{id:x} Incineration action started {startedAt:0.###} s"
+                        + $" (clip {seconds:0.###} s), explosion at {explosionAt:0.###} s");
+                }));
             return;
         }
         if (now >= nextDashSlash && distance is > 14 and < 55)
@@ -1129,6 +1728,94 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         }
     }
 
+    static bool IsUberExarchFight(Player player) =>
+        MapRunOf(player) is { Area.Level: >= 85 } or { ItemRow: 4185 };
+
+    /// <summary>Uber Incineration (7397) applies Cauterised Flesh (Buff 2063): -5% max Fire Res and Travel Skill
+    /// cooldown recovery -50% for 10 s. The server stats come from <see cref="AtlasBosses.PlayerStats"/> reading
+    /// <c>SearingRuneUntil</c>; the buff row carries the client icon. Normal 7396 does not apply it.</summary>
+    async Task ApplyLanternCauterised(Player peer, double now)
+    {
+        var state = AtlasBosses.EffectsOf(peer);
+        double until = now + ExarchCauterisedSeconds;
+        if (state.SearingRuneUntil >= until) return;
+        state.SearingRuneUntil = until;
+        peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id,
+            U68: Buff.Seconds(ExarchCauterisedSeconds)));
+        await RefreshPlayerStats(peer);
+    }
+
+    bool IsRuneFloorActive(Player player)
+    {
+        if (IsUberExarchFight(player)) return true;
+        double lost = 1.0 - (double)boss.Life / Math.Max(1u, boss.MaxLife);
+        return lost >= ExarchRuneUnlockLifeLost;
+    }
+
+    /// <summary>Maintains the single sparse tiled rectangle seen in the live references. It is a rigid 4x6/4x8 set of
+    /// independent sigils, stamped once on the floor; there is no head/tail snake and no movement after
+    /// creation.</summary>
+    async Task StepRuneRectangles(Player player, double now)
+    {
+        if (meteorPhase || IsShielding) return;
+        if (IsRuneFloorActive(player) && runeRectangles.Count == 0)
+            await SpawnRuneRectangle(player, now);
+    }
+
+    async Task SpawnRuneRectangle(Player player, double now)
+    {
+        var centre = Stage(player);
+        bool uber = IsUberExarchFight(player);
+        int length = uber ? ExarchRuneRectangleUberLength : ExarchRuneRectangleNormalLength;
+        double angle = AreaRng(player).NextDouble() * Math.Tau;
+        double radialX = Math.Cos(angle), radialY = Math.Sin(angle);
+        double dx = -radialX, dy = -radialY; // from the rim toward the arena centre
+        double px = -dy, py = dx;
+        double x = centre.X + radialX * ExarchRuneSpawnRadius;
+        double y = centre.Y + radialY * ExarchRuneSpawnRadius;
+        var rectangle = new RuneRectangle(x, y, dx, dy, ExarchRuneRectangleWidth, length);
+        runeRectangles.Add(rectangle);
+        int epoch = CurrentCastEpoch;
+        async Task AbortSpawn(uint pending)
+        {
+            runeRectangles.Remove(rectangle);
+            foreach (var done in rectangle.Tiles.ToArray())
+            {
+                runes.Remove(done);
+                await RemoveEffect(done.Fx);
+            }
+            rectangle.Tiles.Clear();
+            if (pending != 0) await RemoveEffect(pending);
+        }
+        for (int row = 0; row < rectangle.Width; row++)
+        for (int col = 0; col < rectangle.Length; col++)
+        {
+            double across = (row - (rectangle.Width - 1) / 2.0) * ExarchRuneTilePitchCells;
+            double along = (col - (rectangle.Length - 1) / 2.0) * ExarchRuneTilePitchCells;
+            double tx = x + dx * along + px * across;
+            double ty = y + dy * along + py * across;
+            var at = player.Layout.Near(((int)Math.Round(tx), (int)Math.Round(ty)));
+            uint idle = await Effect(player, at, SnakeRuneArt, ExarchRuneTileLifeSeconds, RuneScale, 0, RuneIdleClip);
+            if (epoch != CurrentCastEpoch || !Running)
+            {
+                await AbortSpawn(idle);
+                return;
+            }
+            await Effect(player, at, SnakeRuneArt, 1.3, RuneScale, 0, RuneOnClip);
+            if (epoch != CurrentCastEpoch || !Running)
+            {
+                await AbortSpawn(idle);
+                return;
+            }
+            var tile = new RuneTile(at, idle, tx, ty);
+            rectangle.Tiles.Add(tile);
+            runes.Add(tile);
+        }
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} SearingRune rectangle spawned at=({x:0},{y:0})"
+            + $" grid={rectangle.Width}x{rectangle.Length} tiles={rectangle.Tiles.Count} heading="
+                + $"{Math.Atan2(dy, dx):0.00} uber={uber}");
+    }
+
     internal static async Task UpdateRune(Player peer, uint id, bool inside, double now, bool runeTickDue)
     {
         var state = AtlasBosses.EffectsOf(peer);
@@ -1142,10 +1829,14 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         }
         if (inside)
         {
+            // Never shorten a longer Cauterised Flesh (Uber Incineration's 10 s debuff): only extend it.
+            double until = now + ExarchCauterisedSeconds;
+            bool extended = until > state.SearingRuneUntil;
             statsChanged |= state.SearingRuneUntil <= now;
-            state.SearingRuneUntil = now + 8;
-            if (entered || runeTickDue)
-                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id, U68: Buff.Seconds(8)));
+            if (extended) state.SearingRuneUntil = until;
+            if (extended && (entered || runeTickDue))
+                peer.Area.Buffs.Set(peer.Id, new(AtlasBosses.ExarchCauterisedRow, id,
+                    U68: Buff.Seconds(ExarchCauterisedSeconds)));
         }
         else if (state.SearingRuneUntil > 0 && now >= state.SearingRuneUntil)
         {
@@ -1156,52 +1847,199 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (statsChanged) await RefreshPlayerStats(peer);
     }
 
-    bool InsideRune((int X, int Y) at) => runes.Any(rune => Distance(at, rune.Where) <= 6);
-
-    async Task StepFlameWall(Player player, MovingFlameWall wall, double now)
+    bool InsideRune((int X, int Y) at) => runes.Any(rune => OnRuneTile(at, rune.Where));
+    int RuneTilesAt((int X, int Y) at)
     {
-        if (now < nextWallStep) return;
-        nextWallStep = now + 0.2;
-        if (!wall.Created)
+        int count = 0;
+        foreach (var rune in runes) if (OnRuneTile(at, rune.Where)) count++;
+        return count;
+    }
+    // The rune art is a circle but the damaging region is its square bounding tile (official forum 3818910).
+    internal static bool OnRuneTile((int X, int Y) at, (int X, int Y) tile) =>
+        Math.Abs(at.X - tile.X) <= RuneSquareHalfCells && Math.Abs(at.Y - tile.Y) <= RuneSquareHalfCells;
+
+    async Task FireBarrageContact(Player player, double now, int index)
+    {
+        var pos = boss.Walk.Position(now);
+        var watchers = Watchers();
+        if (watchers.Length == 0) return;
+        var target = watchers.MinBy(p => Distance(pos, p.Walk.Position(now)))!;
+        var aim = target.Walk.Position(now);
+        int count = ArenaHazards.Stat(player, AtlasBosses.ExarchBugMortarEffect, boss.Level,
+            Stat.NumberOfProjectilesOverride);
+        if (count <= 0) count = 1;
+        int spread = Math.Clamp(ArenaHazards.Stat(player, AtlasBosses.ExarchBugMortarEffect, boss.Level,
+            Stat.ProjectileSpreadRadius), 0, 150);
+        var attack = Attack(player, AtlasBosses.ExarchBugMortarEffect);
+        double distance = Distance(pos, aim);
+        double nx = distance > 0.001 ? (aim.X - pos.X) / distance : 0;
+        double ny = distance > 0.001 ? (aim.Y - pos.Y) / distance : -1;
+        int epoch = CurrentCastEpoch;
+        for (int i = 0; i < count; i++)
         {
-            wall.Created = true;
-            wall.EffectId = await Effect(player, wall.Origin, FlameWallArt, 6);
-        }
-        if (wall.PushAt == 0 && (IsShielding || now < wall.CreateAt + 0.8))
-            return;
-        if (wall.PushAt == 0)
-        {
-            var push = Attack(player, AtlasBosses.ExarchPushFlameWallEffect);
-            var target = Watchers().MinBy(peer => Distance(wall.Origin, peer.Walk.Position(now)));
-            if (target is null)
+            if (epoch != CurrentCastEpoch || !Running) return;
+            double lateral = 0;
+            if (count > 1 && spread > 0)
             {
-                await RemoveEffect(wall.EffectId);
-                flameWall = null;
-                return;
+                double angle = (i - (count - 1) / 2.0) / (count - 1) * spread * Math.PI / 180.0;
+                lateral = Math.Tan(angle) * distance;
             }
-            SwingWith(target, push with { NoContact = true }, AtlasBosses.ExarchPushFlameWallEffect);
-            wall.PushAt = now + push.Seconds;
+            var at = player.Layout.Near(((int)Math.Round(aim.X - ny * lateral), (int)Math.Round(aim.Y + nx * lateral)));
+            string art = Art + $"bug_proj_{1 + (index + i) % 10:00}.ao";
+            uint fx = await Effect(player, pos, art, 3, 1.0f);
+            if (epoch != CurrentCastEpoch || !Running) return;
+            // Glide the bomb to its cell in the projectile's flight clip time (833 ms); impact resolves in Ticks.
+            await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, fx,
+                InstanceProtocol.MoveTo(fx, at.X, at.Y, (float)ExarchBugBombFlightSeconds,
+                    InstanceProtocol.FollowTerrain), null));
+            if (epoch != CurrentCastEpoch || !Running) return;
+            barrageBombs.Add(new BarrageBomb(fx, now + ExarchBugBombFlightSeconds, at, attack) { Shot = index });
         }
-        if (now < wall.PushAt) return;
-        double elapsed = now - wall.PushAt;
-        await RemoveEffect(wall.EffectId);
-        if (elapsed >= 3)
+    }
+
+    async Task StepFlameWalls(Player player, double now)
+    {
+        int stepEpoch = CurrentCastEpoch;
+        foreach (var wall in flameWalls.ToArray())
         {
-            flameWall = null;
-            return;
+            if (stepEpoch != CurrentCastEpoch || !Running) return;
+            // 1) The wall appears at the windup clip's contact (push_flame_wall_01 contact 1.161 s), 25 cells ahead.
+            if (!wall.Raised && now >= wall.ContactAt)
+            {
+                wall.Raised = true;
+                double rx = wall.Direction.X, ry = wall.Direction.Y;
+                double rlen = Math.Sqrt(rx * rx + ry * ry);
+                if (rlen <= 0) { rx = 0; ry = 1; rlen = 1; }
+                double ux = rx / rlen, uy = ry / rlen;
+                float rotation = FlameWallRotation(wall);
+                double spacing = 2 * ExarchFlameWallHalfLength / (ExarchFlameWallSegments - 1);
+                for (int i = 0; i < ExarchFlameWallSegments; i++)
+                {
+                    double off = (i - (ExarchFlameWallSegments - 1) / 2.0) * spacing;
+                    var at = ((int)Math.Round(wall.Origin.X - uy * off), (int)Math.Round(wall.Origin.Y + ux * off));
+                    // AnimationId 1 = flame_wall.ao's `loop` clip (0 is the rig preset and draws nothing).
+                    uint fx = await Effect(player, at, FlameWallArt, ExarchFlameWallSegmentLifeSeconds, 1, rotation, 1);
+                    if (stepEpoch != CurrentCastEpoch || !Running || !flameWalls.Contains(wall)) return;
+                    wall.Segments.Add(fx);
+                    wall.SegmentAt.Add(at);
+                }
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall raised at {wall.Origin} segments="
+                    + $"{wall.Segments.Count}"
+                    + $" r={ExarchFlameWallHalfLength:0} (contact {wall.ContactAt:0.###} s)");
+                if (ExarchFlameWallContactHits)
+                {
+                    await FlameWallHit(player, wall, wall.Origin, now, "contact");
+                    if (stepEpoch != CurrentCastEpoch || !Running || !flameWalls.Contains(wall)) return;
+                }
+            }
+
+            // 2) At +2.5 s (0.5 s after the 2.0 s push_flame_wall_01 windup clip), play the push clip again.
+            if (!wall.PushRequested && now >= wall.SummonAt + ExarchFlameWallSummonSeconds + 0.02)
+            {
+                wall.PushRequested = true;
+                var target = Watchers().MinBy(p => Distance(wall.Origin, p.Walk.Position(now))) ?? player;
+                var push = Attack(player, AtlasBosses.ExarchPushFlameWallEffect);
+                int pushEpoch = CurrentCastEpoch;
+                SwingWith(target, push with { NoContact = true }, AtlasBosses.ExarchPushFlameWallEffect, actionStarted:
+                    (startedAt, seconds, _, _) => QueueCastStarted(pushEpoch, () =>
+                    {
+                        if (!flameWalls.Contains(wall)) return;
+                        // The push clip's only event is contact@1.161 s: the wall starts moving then.
+                        wall.MoveAt = startedAt + ExarchFlameWallPushContactSeconds + ExarchFlameWallPauseSeconds;
+                        wall.EndAt = wall.MoveAt + ExarchFlameWallMoveSeconds;
+                        Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall push started {startedAt:0.###} s"
+                            + $" (clip {seconds:0.###} s), wall moves {wall.MoveAt:0.###}-{wall.EndAt:0.###} s");
+                    }));
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall push ordered at {now:0.###} s");
+            }
+
+            if (!wall.PushRequested || now < wall.MoveAt) continue;
+
+            // 3) Sweep from the push contact until EndAt; always remove every segment and the wall at EndAt.
+            if (now >= wall.EndAt)
+            {
+                foreach (var seg in wall.Segments)
+                {
+                    await RemoveEffect(seg);
+                    if (stepEpoch != CurrentCastEpoch || !Running) return;
+                }
+                wall.Segments.Clear();
+                flameWalls.Remove(wall);
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall expired at "
+                    + $"{FlameWallCentre(wall, ExarchFlameWallMoveSeconds)}");
+                continue;
+            }
+            if (!wall.MoveSent)
+            {
+                wall.MoveSent = true;
+                double rx = wall.Direction.X, ry = wall.Direction.Y;
+                double rlen = Math.Sqrt(rx * rx + ry * ry);
+                if (rlen <= 0) { rx = 0; ry = 1; rlen = 1; }
+                double ux = rx / rlen, uy = ry / rlen;
+                int dx = (int)Math.Round(ux * ExarchFlameWallSpeed * ExarchFlameWallMoveSeconds);
+                int dy = (int)Math.Round(uy * ExarchFlameWallSpeed * ExarchFlameWallMoveSeconds);
+                for (int i = 0; i < wall.Segments.Count; i++)
+                {
+                    uint seg = wall.Segments[i];
+                    var prev = wall.SegmentAt[i];
+                    var end = (X: prev.Item1 + dx, Y: prev.Item2 + dy);
+                    // One 0x1ba glide per piece for the whole 3 s sweep (24 cells/s) instead of recreating it at 10 Hz.
+                    await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, seg,
+                        InstanceProtocol.MoveTo(seg, end.X, end.Y, (float)ExarchFlameWallMoveSeconds,
+                            InstanceProtocol.FollowTerrain), null));
+                    if (stepEpoch != CurrentCastEpoch || !Running || !flameWalls.Contains(wall)) return;
+                }
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall glides {wall.Segments.Count} segments by ({dx},"
+                    + $"{dy})"
+                    + $" in {ExarchFlameWallMoveSeconds:0.##} s");
+            }
+            if (now < wall.NextStep) continue;
+            wall.NextStep = now + 0.1;
+            var centre = FlameWallCentre(wall, now - wall.MoveAt);
+            await FlameWallHit(player, wall, centre, now, "sweep");
+            if (stepEpoch != CurrentCastEpoch || !Running || !flameWalls.Contains(wall)) return;
         }
-        double length = Distance((0, 0), wall.Direction);
-        double ux = wall.Direction.X / length, uy = wall.Direction.Y / length;
-        var centre = ((int)Math.Round(wall.Origin.X + ux * elapsed * 12),
-            (int)Math.Round(wall.Origin.Y + uy * elapsed * 12));
-        wall.EffectId = await Effect(player, centre, FlameWallArt, 0.5);
-        var attack = Attack(player, AtlasBosses.ExarchFireWallEffect);
+    }
+
+    // Positioned facing convention: atan2(dx, -dy) (0 faces north/-Y, +pi/2 faces east/+X); the wall's long
+    // axis is across the push direction.
+    static float FlameWallRotation(FlameWall wall)
+    {
+        double ux = wall.Direction.X, uy = wall.Direction.Y;
+        double len = Math.Sqrt(ux * ux + uy * uy);
+        if (len <= 0) return 0;
+        return (float)Math.Atan2(ux / len, -uy / len);
+    }
+
+    static (int X, int Y) FlameWallCentre(FlameWall wall, double elapsed)
+    {
+        double len = Math.Sqrt((double)wall.Direction.X * wall.Direction.X + (double)wall.Direction.Y *
+            wall.Direction.Y);
+        if (len <= 0) return wall.Origin;
+        double ux = wall.Direction.X / len, uy = wall.Direction.Y / len;
+        return ((int)Math.Round(wall.Origin.X + ux * elapsed * ExarchFlameWallSpeed),
+            (int)Math.Round(wall.Origin.Y + uy * elapsed * ExarchFlameWallSpeed));
+    }
+
+    async Task FlameWallHit(Player player, FlameWall wall, (int X, int Y) centre, double now, string phase)
+    {
+        double len = Math.Sqrt((double)wall.Direction.X * wall.Direction.X + (double)wall.Direction.Y *
+            wall.Direction.Y);
+        if (len <= 0) return;
+        double ux = wall.Direction.X / len, uy = wall.Direction.Y / len;
+        var attack = Attack(player, AtlasBosses.ExarchSummonFlameWallEffect);
         foreach (var peer in Watchers())
         {
+            if (wall.Contacts.Contains(peer)) continue;
             var at = peer.Walk.Position(now);
-            int x = at.X - centre.Item1, y = at.Y - centre.Item2;
-            if (Math.Abs(x * ux + y * uy) <= 3 && Math.Abs(x * uy - y * ux) <= 14 && wall.Contacts.Add(peer))
-                await Hit(peer, attack, centre);
+            double x = at.X - centre.X, y = at.Y - centre.Y;
+            double along = x * ux + y * uy;
+            double perp = -x * uy + y * ux;
+            if (Math.Abs(along) > ExarchFlameWallHalfThickness || Math.Abs(perp) > ExarchFlameWallHalfLength) continue;
+            wall.Contacts.Add(peer);
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} FlameWall hit target=0x{peer.Id:x} phase={phase} at={at}"
+                + $" centre={centre} along={along:0.0} perp={perp:0.0} damage={attack.Damage.MaxTotal:0}");
+            await Hit(peer, attack, centre);
         }
     }
 
@@ -1210,77 +2048,616 @@ sealed class SearingExarchFight(uint id, SpawnedMonster boss, Player player) : A
         if (!meteorPhase)
         {
             meteorPhase = true;
-            meteorWave = 0;
+            // The boss hides for the whole phase: stop every pre-intermission cast still in flight so barrage
+            // contacts, a half-raised wall or a pending lantern do not fire on top of the Rolling Meteors.
+            InvalidatePendingActions();
+            barrageActive = false;
+            barrageNext = ExarchBarrageContacts;
+            lantern = null;
+            pending.Clear();
+            foreach (var bomb in barrageBombs.ToArray())
+            {
+                await RemoveEffect(bomb.Fx);
+                barrageBombs.Remove(bomb);
+            }
+            barrageImpacts.Clear();
+            foreach (var wall in flameWalls.ToArray())
+            {
+                foreach (var seg in wall.Segments) await RemoveEffect(seg);
+                wall.Segments.Clear();
+                flameWalls.Remove(wall);
+            }
+            bool uber = IsUberExarchFight(player);
+            // Tier choice is not established (REPAIR.md §2.6): normal draws 1-3 (8/12/16 lines), Uber draws 3-5
+            // (16/17/18 lines) to match "8~16 normal, 16~18 Uber"; logged for live calibration.
+            int tier = uber ? 3 + AreaRng(player).Next(3) : 1 + AreaRng(player).Next(3);
+            meteorTierEffect = AtlasBosses.ExarchMeteorEffects[tier - 1];
+            double delayMs = ArenaHazards.Stat(player, meteorTierEffect, boss.Level,
+                Stat.CleansingFireDelayBetweenSpawnsMs);
+            int repeat = ArenaHazards.Stat(player, meteorTierEffect, boss.Level, Stat.BaseSpellRepeatCount);
+            meteorMavenDestroy = ArenaHazards.Stat(player, meteorTierEffect, boss.Level,
+                Stat.CleansingFireMavenProjectilesToDestroy);
+            double moveDelayMs = ArenaHazards.Stat(player, meteorTierEffect, boss.Level,
+                Stat.CleansingFireProjectileMoveDelayMs);
+            meteorDelaySeconds = (delayMs > 0 ? delayMs : 1000) / 1000.0 + 0.25;
+            meteorMoveDelaySeconds = (moveDelayMs > 0 ? moveDelayMs : 2000) / 1000.0;
+            meteorLinesLeft = repeat > 0 ? repeat : 8;
+            meteorLastDir = 0;
+            nextMeteorLineAt = now + 1.2;
             await Shield(player, true);
-            await Teleport(player, Stage(player), now);
+            // The Exarch hides away for the whole Rolling Meteor cast and teleports back afterwards (user, live
+            // 2026-12-22): there is no boss at the arena centre during the phase.
+            await SetWorldHidden(player, id, boss, true);
+            meteorMavenAt = Stage(player);
+            // The Maven hovers over the arena centre for the phase (visual-only stand-in, TheCollector.ao model).
+            meteorMavenFx = await Effect(player, meteorMavenAt, MavenModelArt, 600, 0.85f, 0, MavenIdleClip,
+                MavenHeight);
+            mavenCastUntil = 0;
+            lastMavenYawStep = now;
+            nextMavenYawAt = now;
+            mavenHoldYawUntil = 0;
+            // The carved floor runes glow red for the whole phase: spawn the real CleansingFireArenaRune object type
+            // with its StateMachine active=1 (arena_glow.ao's glow is a skinned .amd animation that only runs through
+            // the object type's .ot/StateMachine/Render setup, not as a bare PermanentServerEffect).
+            meteorGlowFx = await SpawnArenaRune(player, meteorMavenAt);
+            meteorRuneActivateAt = now + 0.25;
+            // The Uber Exarch summons one Molten Minotaur at the start of every Rolling Meteor phase (§2.7); it
+            // persists across phases until killed. Normal (84) never summons it.
+            if (uber) await SummonMinotaur(player, now);
             await Announce("CLEANSING FIRE! Dodge through the safe lanes between the Rolling Meteors!");
-            Swing(player, AtlasBosses.ExarchBugBarrageCastEffect);
-            nextWaveAt = now + 1.2;
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} RollingMeteor phase start tier={tier} effect="
+                + $"{meteorTierEffect}"
+                + $" repeat={meteorLinesLeft} delay={meteorDelaySeconds:0.##}s moveDelay={meteorMoveDelaySeconds:0.##}s"
+                + $" mavenDestroy={meteorMavenDestroy} uber={uber}");
             busyUntil = now + 1.5;
             return;
         }
 
-        if (now < nextWaveAt) return;
-        if (meteorWave >= 4 && balls.Count == 0)
+        if (now < nextMeteorLineAt) return;
+        if (meteorLinesLeft > 0)
         {
-            meteorPhase = false;
-            await Shield(player, false);
-            EndIntermission();
-            nextIncinerate = now + 3;
-            busyUntil = now + 1.2;
+            meteorLinesLeft--;
+            await SpawnMeteorLine(player, now);
+            nextMeteorLineAt = now + meteorDelaySeconds;
+            busyUntil = now + 1.0;
             return;
         }
-
-        if (meteorWave < 4)
+        if (meteorOrbs.Count == 0)
         {
-            meteorWave++;
-            await SpawnMeteorWave(player, now, horizontal: meteorWave % 2 == 1);
-            nextWaveAt = now + 3.0;
-            busyUntil = now + 2.5;
+            meteorPhase = false;
+            if (meteorMavenFx != 0)
+            {
+                await RemoveEffect(meteorMavenFx);
+                meteorMavenFx = 0;
+            }
+            if (meteorGlowFx != 0)
+            {
+                await RemoveEffect(meteorGlowFx);
+                meteorGlowFx = 0;
+                meteorRuneActivateAt = 0;
+            }
+            await Shield(player, false);
+            // Teleport back to the centre and reappear where the boss was hidden.
+            boss.Walk.Teleport(meteorMavenAt.X, meteorMavenAt.Y, now);
+            await SetWorldHidden(player, id, boss, false);
+            // Re-send the boss_life_bar/aggro StateMachine state to every viewer: the hidden->shown create alone
+            // leaves the client without its boss bar (84 live 2026-12-25).
+            foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+            EndIntermission();
+            nextFlameWall = now + 3;
+            nextBarrage = now + 3;
+            nextAnnihilation = now + 3;
+            busyUntil = now + 1.2;
         }
     }
 
-    async Task SpawnMeteorWave(Player player, double now, bool horizontal)
+    // MonsterKitHooks.ContactOwner: the minotaur's 420/422 swings are the multi-hit combos read from
+    // CleansingFodder2.ao; the native single contact lands nothing and StepMinotaurs lands every hit on its own clock.
+    internal static bool OwnsMinotaurContact(Player player, uint id, SpawnedMonster monster, MonsterAttack attack) =>
+        attack.Effect is ExarchMinotaurMeleeEffect or ExarchMinotaurFireMeleeEffect
+        && monster.Variety is { Row: ExarchMinotaurVarietyRow }
+        && monster.SwingGeneration is int action && action == monster.ActionGeneration;
+
+    // Molten Minotaur (Uber only, REPAIR.md §2.7). One is summoned at each Rolling Meteor phase start on a living
+    // player (ActiveSkills 500 summon_specific_monsters_on_target; the client tables place it there), stays until
+    // killed and dies with the Exarch. The ordinary AI chases and starts each melee swing with the two melee kit slots
+    // (420/422, alternating physical and 75%-fire); its Attack.Seconds is the stance's Melee clip length, and
+    // OwnsMinotaurContact above makes that swing's native contact a no-op so StepMinotaurs lands the cone/slam hits at
+    // the .ao times. The slam GEs (7378/7385) never enter the kit: their GrantedEffects.Animation is null and their
+    // client clip is the .act Melee pool itself (attack_01/attack_02 in stance 1, rage_attack_01 in stance 2).
+    async Task SummonMinotaur(Player player, double now)
+    {
+        if (Monsters.Find(ExarchMinotaurVariety) is not { Supported: true } variety)
+        {
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur variety {ExarchMinotaurVariety} unavailable");
+            return;
+        }
+        var full = BossKits.SummonKit(player, variety, boss.Level);
+        var kit = full.Where(k => k.Effect is ExarchMinotaurMeleeEffect or ExarchMinotaurFireMeleeEffect)
+            .Select((k, i) => k with
+            {
+                Attack = k.Attack with
+                {
+                    SkillId = (ushort)(0x4000 + i),
+                    Effect = k.Effect,
+                    Seconds = ExarchMinotaurMeleeClip,
+                },
+            }).ToArray();
+        if (kit.Length == 0)
+        {
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur kit empty (SummonKit={full.Count} effects=["
+                + $"{string.Join(',', full.Select(k => k.Effect))}])");
+            return;
+        }
+        var targets = Present().Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0).ToArray();
+        var target = targets.Length > 0 ? targets[AreaRng(player).Next(targets.Length)] : player;
+        var at = player.Layout.Near(target.Walk.Position(now));
+        var summon = new SkillCatalog.MonsterSummonInfo(variety.Row, 1, 0, true, 1.0, 0)
+        {
+            DiesWithParent = true,
+            DiesWhenParentDeleted = true,
+        };
+        var area = player.Area;
+        bool Current() => MonsterSummonerCurrentLocked(player, id, boss);
+        uint spawned = await SpawnMonster(player, variety, boss.Level, MonsterRarity.Normal, at.X, at.Y,
+            log: false, ownedAdmission: Current, extraKit: kit,
+            owned: (_, child) =>
+            {
+                RegisterMonsterSummonLocked(child, id, boss, summon);
+                child.ExpiresAt = double.PositiveInfinity;
+                // SpawnMonster seeds a non-kit variety's kit with its default attack (effect 420) and merges extraKit
+                // into it, so the 420 slot keeps the seed's attack record. Give every melee slot this script's Effect
+                // and clip-length Seconds; the slot's skill id stays as the actor grant was built with it.
+                if (child.Kit.Count > 0)
+                {
+                    var live = child.Kit.Select(k => k.Effect is ExarchMinotaurMeleeEffect or
+                        ExarchMinotaurFireMeleeEffect
+                        ? k with { Attack = k.Attack with { Effect = k.Effect, Seconds = ExarchMinotaurMeleeClip } }
+                        : k).ToArray();
+                    var current = child.Attack is { } a && a.Effect is ExarchMinotaurMeleeEffect or
+                        ExarchMinotaurFireMeleeEffect
+                        ? a with { Effect = a.Effect, Seconds = ExarchMinotaurMeleeClip } : null;
+                    child.SetKit(live, current);
+                }
+            });
+        if (spawned == 0)
+        {
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur summon failed at={at}");
+            return;
+        }
+        minotaurs.Add(new Minotaur(spawned, now));
+        string kitText = area.Monsters.TryGetValue(spawned, out var body)
+            ? string.Join(",", body.Kit.Select(k =>
+                $"{k.Effect}:0x{k.Attack.SkillId:x4}/{k.Attack.Seconds:0.###}s/{k.Attack.Range:0}"))
+            : "";
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur summoned 0x{spawned:x} at={at} level={boss.Level}"
+            + $" target=0x{target.Id:x} kit=[{kitText}]");
+    }
+
+    async Task StepMinotaurs(Player player, double now)
+    {
+        var area = player.Area;
+        foreach (var mino in minotaurs.ToArray())
+        {
+            if (!area.Monsters.TryGetValue(mino.Id, out var m) || m.Dead || m.Life == 0)
+            {
+                minotaurs.Remove(mino);
+                mino.Hits.Clear();
+                Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur 0x{mino.Id:x} gone");
+                continue;
+            }
+            DetectMinotaurSwing(player, mino, m);
+            foreach (var hit in mino.Hits.Where(h => h.Due <= now).OrderBy(h => h.Due).ToArray())
+            {
+                mino.Hits.Remove(hit);
+                await ApplyMinotaurHit(player, mino, m, hit, now);
+            }
+            if (mino.EnrageAt > 0)
+            {
+                // rage_01 ends at 2.333 s; switch to stance 2 once its clip and the last slam have played.
+                if (mino.Hits.Count == 0 && now >= mino.EnrageAt + ExarchMinotaurRageClip + .05)
+                    await FinishMinotaurEnrage(player, mino, m, now);
+                continue;
+            }
+            if (mino.Enraged || mino.EnrageUnavailable) continue;
+            // Placeholder trigger (no .ais ships for the variety): enrage after the first stance 1 combo has finished,
+            // or after ExarchMinotaurEnrageTimeout seconds, once a living player is within its attack reach and the AI
+            // holds no action of its own (no swing, no chase order in flight).
+            if (now < m.BusyUntil + .05 || mino.Hits.Count > 0) continue;
+            if (mino.SwingsDone < ExarchMinotaurEnrageCombos && now - mino.SpawnedAt < ExarchMinotaurEnrageTimeout)
+                continue;
+            var from = m.Walk.Position(now);
+            Player? target = null;
+            double nearest = double.MaxValue;
+            foreach (var peer in Present())
+            {
+                if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0) continue;
+                double d = Distance(from, peer.Walk.Position(now));
+                if (d < nearest) { nearest = d; target = peer; }
+            }
+            if (target is null || nearest > ExarchMinotaurEnrageRange) continue;
+            await StartMinotaurEnrage(player, mino, m, target, from, now);
+        }
+    }
+
+    // One new AI melee swing = one combo clip. The hit list is read from the clip that plays it: stance 1 Melee is
+    // attack_01 then attack_02 (two cones), stance 2 Melee is rage_attack_01 (two cones then the SlamBigUber slam).
+    // Hit times scale with the accepted swing duration so an action-speed change keeps them on the clip's frames.
+    void DetectMinotaurSwing(Player player, Minotaur mino, SpawnedMonster m)
+    {
+        if (m.SwingGeneration is not int gen || gen != m.ActionGeneration) return;
+        double start = m.SwingOrderedAt;
+        if (!(start > 0) || start == mino.SwingSeenAt) return;
+        if (m.Attack is not { } swung) return;
+        int effect = swung.Effect ?? 0;
+        if (effect is not (ExarchMinotaurMeleeEffect or ExarchMinotaurFireMeleeEffect))
+            effect = m.Kit.FirstOrDefault(k => k.Attack.SkillId == swung.SkillId)?.Effect ?? 0;
+        if (effect is not (ExarchMinotaurMeleeEffect or ExarchMinotaurFireMeleeEffect))
+        {
+            mino.SwingSeenAt = start;
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur swing 0x{mino.Id:x} unrecognised attack"
+                + $" effect={swung.Effect?.ToString() ?? "null"} skill=0x{swung.SkillId:x4} start={start:0.###}");
+            return;
+        }
+        mino.SwingSeenAt = start;
+        mino.SwingsDone++;
+        var from = m.Walk.Position(start);
+        var target = m.Target is { Closed: false, LeavingArea: false, PlayerLife: > 0 } aimed ? aimed
+            : Present().Where(p => !p.Closed && !p.LeavingArea && p.PlayerLife > 0)
+                .OrderBy(p => Distance(from, p.Walk.Position(start))).FirstOrDefault();
+        var aim = target?.Walk.Position(start) ?? from;
+        double clip = mino.Enraged ? ExarchMinotaurRageAttackClip : ExarchMinotaurMeleeClip;
+        double span = m.BusyUntil - player.LockstepActionTail - start;
+        double scale = span > .1 && double.IsFinite(span) ? Math.Clamp(span / clip, .25, 3) : 1;
+        void Add(double offset, int hitEffect, ushort skillId, ExarchMinotaurHitShape shape, string label) =>
+            mino.Hits.Add(new ExarchMinotaurHit
+            {
+                Due = start + offset * scale,
+                Effect = hitEffect,
+                SkillId = skillId,
+                Shape = shape,
+                From = from,
+                Aim = aim,
+                Generation = gen,
+                Label = label,
+            });
+        if (!mino.Enraged)
+        {
+            Add(ExarchMinotaurAttack1Hit, effect, swung.SkillId, ExarchMinotaurHitShape.Cone, "attack_01");
+            Add(ExarchMinotaurAttack2Start + ExarchMinotaurAttack2Hit, effect, swung.SkillId,
+                ExarchMinotaurHitShape.Cone, "attack_02");
+        }
+        else
+        {
+            Add(ExarchMinotaurRageSwipe1, effect, swung.SkillId, ExarchMinotaurHitShape.Cone, "rage_attack_01.L");
+            Add(ExarchMinotaurRageSwipe2, effect, swung.SkillId, ExarchMinotaurHitShape.Cone, "rage_attack_01.R");
+            Add(ExarchMinotaurRageAttackSlam, ExarchMinotaurSlamBigUberEffect, ExarchMinotaurSlamBigSkill,
+                ExarchMinotaurHitShape.Slam, "rage_attack_01.slam");
+        }
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur swing 0x{mino.Id:x} stance={(mino.Enraged ? 2 : 1)}"
+            + $" effect={effect} skill=0x{swung.SkillId:x4} start={start:0.###} from={from} aim={aim} scale="
+                + $"{scale:0.###}"
+            + $" hits=[{string.Join(",", mino.Hits.Where(h => h.Generation == gen).Select(h => $"{h.Label}@{h.Due -
+                start:0.###}s"))}]");
+    }
+
+    MonsterAttack MinotaurAttack(Player player, SpawnedMonster m, int effect, ushort skillId) =>
+        BossKits.ApplyNativeConversion(
+            BossKits.AttackFor(player, m.Variety!, boss.Level, effect, skillId) with { Effect = effect }, boss.Level);
+
+    async Task ApplyMinotaurHit(Player player, Minotaur mino, SpawnedMonster m, ExarchMinotaurHit hit, double now)
+    {
+        var area = player.Area;
+        bool Current() => !m.Dead && m.Life > 0 && m.ActionGeneration == hit.Generation
+            && ReferenceEquals(area.Monsters.GetValueOrDefault(mino.Id), m);
+        if (!Current()) return;
+        if (hit.Shape == ExarchMinotaurHitShape.Slam)
+        {
+            await MinotaurSlam(player, mino, m, hit, Current, now);
+            return;
+        }
+        var attack = MinotaurAttack(player, m, hit.Effect, hit.SkillId);
+        double length = ExarchMinotaurConeUnits / WorldUnits.PerCell + ExarchMinotaurConePad;
+        double half = ExarchMinotaurConeAngle / 2;
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur cone 0x{mino.Id:x} {hit.Label} effect={hit.Effect}"
+            + $" from={hit.From} aim={hit.Aim} len={length:0.#} angle={ExarchMinotaurConeAngle:0.###} damage="
+                + $"{attack.Damage.MaxTotal:0}");
+        foreach (var peer in Present())
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0) continue;
+            if (!InMinotaurCone(peer.Walk.Position(now), hit.From, hit.Aim, length, half)) continue;
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur cone hit target=0x{peer.Id:x} {hit.Label} damage="
+                + $"{attack.Damage.MaxTotal:0}");
+            await ArenaHazards.Hit(peer, mino.Id, m, attack,
+                pos => InMinotaurCone(pos, hit.From, hit.Aim, length, half), Current);
+        }
+    }
+
+    // A cone from the monster's cell toward the aim cell: |dot| test against cos(half angle), so no acos per check.
+    static bool InMinotaurCone((int X, int Y) pos, (int X, int Y) from, (int X, int Y) aim, double length, double
+        halfAngle)
+    {
+        double dx = pos.X - from.X, dy = pos.Y - from.Y;
+        double d2 = dx * dx + dy * dy;
+        if (d2 > length * length) return false;
+        if (d2 <= 1e-6) return true;
+        double fx = aim.X - from.X, fy = aim.Y - from.Y;
+        double f2 = fx * fx + fy * fy;
+        if (f2 <= 1e-6) return true;
+        double dot = dx * fx + dy * fy;
+        if (dot <= 0) return false;
+        double cos = Math.Cos(halfAngle);
+        return dot * dot >= d2 * f2 * cos * cos;
+    }
+
+    // ChangeToStance2 = rage_01 (2333 ms, slam events 1.7005 / 1.7675 s). The basic action is sent like the client's
+    // own
+    // cast (0x1ab + 0x1ac); the client swaps in the enraged effect pack (fodder2_enraged_idle.epk) on start and the two
+    // slam events land with the Slam GE 7378 (GeometryAttack 922, radius 7).
+    async Task StartMinotaurEnrage(Player player, Minotaur mino, SpawnedMonster m, Player target, (int X, int Y) from,
+        double now)
+    {
+        if (SkillsFor(player).ActionSkillId(ExarchMinotaurRageAction) is not ushort skill)
+        {
+            mino.EnrageUnavailable = true;
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur 0x{mino.Id:x} enrage: action "
+                + $"{ExarchMinotaurRageAction} missing");
+            return;
+        }
+        var aim = target.Walk.Position(now);
+        ushort seq = player.Connection.LockstepClient ? m.NextSequence() : player.NextActionSequence();
+        m.Walk.Order(from.X, from.Y, now);
+        int generation = ++m.ActionGeneration;
+        m.SwingGeneration = null;
+        m.BusyUntil = Math.Max(m.BusyUntil, now + ExarchMinotaurRageClip + .2);
+        mino.EnrageAt = now;
+        mino.Hits.Add(new ExarchMinotaurHit
+        {
+            Due = now + ExarchMinotaurRageSlam1, Effect = ExarchMinotaurSlamEffect, SkillId = ExarchMinotaurSlamSkill,
+            Shape = ExarchMinotaurHitShape.Slam, From = from, Aim = aim, Generation = generation, Label =
+                "rage_01.slam1",
+        });
+        mino.Hits.Add(new ExarchMinotaurHit
+        {
+            Due = now + ExarchMinotaurRageSlam2, Effect = ExarchMinotaurSlamEffect, SkillId = ExarchMinotaurSlamSkill,
+            Shape = ExarchMinotaurHitShape.Slam, From = from, Aim = aim, Generation = generation, Label =
+                "rage_01.slam2",
+        });
+        byte[] action = InstanceProtocol.ActionStartedNow(mino.Id, from.X, from.Y, aim.X, aim.Y, skill, seq,
+            player.MonsterOrderFlags, targetObjectId: 0);
+        await SendToAreaMembers(Present(), peer => SendWorldRecord(peer, mino.Id, action, null));
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur enrage 0x{mino.Id:x} at={from} aim={aim} action=0x"
+            + $"{skill:x4}"
+            + $" clip={ExarchMinotaurRageClip:0.###}s slams={ExarchMinotaurRageSlam1:0.####}/"
+                + $"{ExarchMinotaurRageSlam2:0.####}s");
+    }
+
+    // After rage_01: Actor stance byte 1 (.act `stance stance2`), walk speed x4 (movement_speed 800 vs 200), and the
+    // Melee clip retimed to rage_attack_01 (3133 ms). One-way: the .ot only removes the enraged effect pack on death.
+    async Task FinishMinotaurEnrage(Player player, Minotaur mino, SpawnedMonster m, double now)
+    {
+        mino.EnrageAt = 0;
+        mino.Enraged = true;
+        var actor = Present().FirstOrDefault(p => !p.Closed && !p.LeavingArea) ?? player;
+        await SetMonsterStanceAsync(actor, mino.Id, m, 1, log: $"{Name} Minotaur 0x{mino.Id:x} stance 2");
+        if (!Running || m.Dead || m.Life == 0 || !ReferenceEquals(area.Monsters.GetValueOrDefault(mino.Id), m))
+            return;
+        m.Walk.SetSpeed(m.Walk.Speed * ExarchMinotaurRageSpeedScale, now);
+        m.WalkSpeedAtZeroFactor *= ExarchMinotaurRageSpeedScale;
+        var rageKit = m.Kit.Select(k => k.Effect is ExarchMinotaurMeleeEffect or ExarchMinotaurFireMeleeEffect
+            ? k with { Attack = k.Attack with { Seconds = ExarchMinotaurRageAttackClip } } : k).ToArray();
+        var current = m.Attack is { } a && a.Effect is ExarchMinotaurMeleeEffect or ExarchMinotaurFireMeleeEffect
+            ? a with { Seconds = ExarchMinotaurRageAttackClip } : null;
+        m.SetKit(rageKit, current);
+        m.BusyUntil = Math.Max(m.BusyUntil, now + .1);
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur 0x{mino.Id:x} enraged speed={m.Walk.Speed:0.#}"
+            + $" meleeClip={ExarchMinotaurRageAttackClip:0.###}s");
+    }
+
+    async Task MinotaurSlam(Player player, Minotaur mino, SpawnedMonster m, ExarchMinotaurHit hit, Func<bool> current,
+        double now)
+    {
+        bool big = hit.Effect == ExarchMinotaurSlamBigUberEffect;
+        var at = m.Walk.Position(now);
+        var attack = MinotaurAttack(player, m, hit.Effect, hit.SkillId);
+        int radius = MinotaurSlamRadius(player, hit.Effect, big ? ExarchMinotaurSlamBigRadius :
+            ExarchMinotaurSlamRadius);
+        await Effect(player, at, big ? ExarchMinotaurSlamBigArt : ExarchMinotaurSlamArt, 1.2, 1f, 0, 0);
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur slam 0x{mino.Id:x} {hit.Label} effect={hit.Effect} at="
+            + $"{at} r={radius}"
+            + $" damage={attack.Damage.MaxTotal:0}");
+        foreach (var peer in Present())
+        {
+            if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0) continue;
+            double dist = Distance(peer.Walk.Position(now), at);
+            if (dist > radius) continue;
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaur slam hit target=0x{peer.Id:x} dist={dist:0.0} r="
+                + $"{radius}"
+                + $" damage={attack.Damage.MaxTotal:0}");
+            await ArenaHazards.Hit(peer, mino.Id, m, attack, pos => Distance(pos, at) <= radius, current);
+        }
+    }
+
+    int MinotaurSlamRadius(Player player, int effect, int fallback)
+    {
+        var catalog = SkillsFor(player);
+        int radius = fallback;
+        if (ClientTables.TableOrNull("GeometryAttack") is { } geometry
+            && geometry.By("Id")[catalog.BehaviourVariation(effect)].SingleOrDefault() is { } row
+            && row.IntOrNull("__col6") is int geometryRadius and > 0)
+            radius = geometryRadius;
+        var stats = catalog.EffectStats(effect, catalog.MaxLevelAt(effect, boss.Level));
+        return SkillArea.Radius(radius, key => stats.FirstOrDefault(s => s.Item1 == key).Item2,
+            catalog.IsSpell(effect));
+    }
+
+    async Task<uint> SpawnArenaRune(Player player, (int X, int Y) at)
+    {
+        foreach (var (type, row) in ObjectTypes.All())
+        {
+            if (!string.Equals(type, ArenaRuneType, StringComparison.OrdinalIgnoreCase)) continue;
+            if (QuestObjectTypes.Find(type) is not { } info || !QuestObject.CanSerialize(info.Components, true)) return
+                0;
+            if (ObjectTypes.StateMachine(row, ObjectTypes.SharedStates()) is not { } states) return 0;
+            int stateIdx = -1;
+            for (int i = 0; i < info.Components.Count; i++)
+                if (string.Equals(info.Components[i], "StateMachine", StringComparison.Ordinal)) { stateIdx = i; break;
+                    }
+            if (stateIdx < 0) return 0;
+            uint runeId = player.TakeObjectId();
+            // Same placement the arena room .arm line uses for the rune:
+            // 138 137 -3.14159 ... -125.625 1 ".../ao/arena_glow.ao" "CleansingFireArenaRune": virtual model
+            // arena_glow.ao, fixed height -125.625 (negative is up), rotation pi.
+            var obj = new QuestObject(at.X, at.Y, info.Components, MathF.PI, -125.625f, ArenaGlowArt, 1)
+            {
+                Awake = true,
+                StateMachine = states.Set("active", 0),
+            };
+            byte[] create = InstanceEntities.CreateObject(runeId, InstanceEntities.ObjectTypeHash(type), obj.Blob());
+            effects.Add((runeId, AreaTime(player) + 600));
+            // Broadcast to every viewer (the StateMachine update below already goes to the whole area) and track it
+            // in `effects` so RemoveEffect/Stop retire it for co-op and forced stops.
+            await SendToAreaMembers(Present(), peer => SendWorldCreate(peer, runeId, () => create,
+                still: () => Running, wake: true, awaitBirth: false));
+            meteorRuneStateIndex = (byte)stateIdx;
+            arenaRuneStates = states;
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} arena rune created id=0x{runeId:x} at={at}"
+                + $" stateIdx={meteorRuneStateIndex} comps={string.Join(',', info.Components)}");
+            return runeId;
+        }
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} arena rune type {ArenaRuneType} not found");
+        return 0;
+    }
+
+    async Task SpawnMeteorLine(Player player, double now)
     {
         var centre = Stage(player);
-        // 7 lanes spaced 9 cells apart; leave 2 guaranteed navigable safe lanes so the player always has clear paths!
-        const int lanes = 7;
-        int gap1 = AreaRng(player).Next(lanes);
-        int gap2 = (gap1 + 2 + AreaRng(player).Next(lanes - 3)) % lanes;
-        double speed = 15.0; // cells per second across the 64-cell span
-        for (int i = 0; i < lanes; i++)
+        // Orthogonal lines only (user, live 2026-12-22): 4 cardinal directions, never repeating the previous one.
+        int pick = (meteorLastDir + 1 + AreaRng(player).Next(3)) % 4;
+        meteorLastDir = pick;
+        double angle = pick * Math.PI / 2;
+        double tx = Math.Cos(angle), ty = Math.Sin(angle);
+        double px = -ty, py = tx;
+        // Schedule `maven_projectiles_to_destroy` beam kills as batches of 2 while this line crosses the central
+        // zone: each batch randomly picks its victims among the orbs currently near the centre (not a pre-made gap,
+        // no rotating sweep).
+        int destroyed = Math.Clamp(meteorMavenDestroy, 0, ExarchMeteorOrbsPerLine - 1);
+        var mavenAt = meteorMavenAt != default ? meteorMavenAt : centre;
+        var attack = Attack(player, meteorTierEffect);
+        double travel = 2 * ExarchMeteorTravelHalf;
+        double travelSeconds = travel / ExarchMeteorSpeed;
+        double moveAt = now + meteorMoveDelaySeconds;
+        int spawned = 0;
+        int epoch = CurrentCastEpoch;
+        for (int i = 0; i < ExarchMeteorOrbsPerLine; i++)
         {
-            if (i == gap1 || i == gap2) continue;
-            int offset = (i - lanes / 2) * 9;
-            double sx = horizontal ? centre.X - 32 : centre.X + offset;
-            double sy = horizontal ? centre.Y + offset : centre.Y - 32;
-            double vx = horizontal ? speed : 0;
-            double vy = horizontal ? 0 : speed;
-            uint fx = await Effect(player, ((int)sx, (int)sy), MeteorBallArt, 1.0, 1.35f);
-            balls.Add(new RollingBall(fx, sx, sy, vx, vy, now + 4.4));
+            if (epoch != CurrentCastEpoch || !Running) return;
+            double lateral = (i - (ExarchMeteorOrbsPerLine - 1) / 2.0) * ExarchMeteorOrbSpacing;
+            var at = ((int)Math.Round(centre.X - tx * ExarchMeteorTravelHalf + px * lateral),
+                (int)Math.Round(centre.Y - ty * ExarchMeteorTravelHalf + py * lateral));
+            string orbArt = (i % 3) switch
+            {
+                0 => Art + "maven_orb.ao",
+                1 => Art + "maven_orb_01.ao",
+                _ => Art + "maven_orb_02.ao",
+            };
+            // orb_projectile rig.amd: 0 end, 1 idle (loopnoint 2000 ms), 2 impact. A PermanentServerEffect does not
+            // start the .ao default_animation by itself, so without animationId=1 only the bare orb.sm mesh drew and
+            // the idle particles / halo ring (sun_orb_idle.pet) never started (live 2026-12-22 22:38).
+            uint fx = await Effect(player, at, orbArt, 20, 1.0f, 0, MavenOrbIdleClip);
+            if (epoch != CurrentCastEpoch || !Running) return;
+            var orb = new MeteorOrb(fx, at.Item1, at.Item2, tx * ExarchMeteorSpeed, ty * ExarchMeteorSpeed,
+                moveAt, moveAt + travelSeconds, attack);
+            meteorOrbs.Add(orb);
+            spawned++;
+        }
+        int batches = (destroyed + 1) / 2;
+        double windowStart = moveAt + (ExarchMeteorTravelHalf - 55) / ExarchMeteorSpeed; // first orbs reach r=60
+        double windowEnd = moveAt + (ExarchMeteorTravelHalf + 25) / ExarchMeteorSpeed;   // last orbs leave r=60 (late)
+        for (int b = 0; b < batches; b++)
+        {
+            double at = batches <= 1 ? windowStart
+                : windowStart + (windowEnd - windowStart) * b / (batches - 1);
+            meteorZapTicks.Add((at, Math.Min(2, destroyed - 2 * b)));
+        }
+        Console.WriteLine($"[gateway] {Name} 0x{id:x} RollingMeteor line dir={pick} ({tx:0.##},{ty:0.##})"
+            + $" orbs={spawned} mavenDestroy={destroyed} batches={batches} moveAt={moveAt:0.###}s"
+            + $" endAt={moveAt + travelSeconds:0.###}s damage={attack.Damage.MaxTotal:0}");
+    }
+
+    async Task TeardownAttackState(Player player, bool clearRunes)
+    {
+        abandonedIntermission = false;
+        InvalidatePendingActions();
+        meteorPhase = false;
+        lantern = null;
+        barrageActive = false;
+        barrageNext = ExarchBarrageContacts;
+        pending.Clear();
+        foreach (var bomb in barrageBombs.ToArray())
+        {
+            await RemoveEffect(bomb.Fx);
+            barrageBombs.Remove(bomb);
+        }
+        barrageImpacts.Clear();
+        foreach (var ground in lanternFires) ground.Exposure.Clear();
+        lanternFires.Clear();
+        foreach (var wall in flameWalls.ToArray())
+        {
+            foreach (var seg in wall.Segments) await RemoveEffect(seg);
+            wall.Segments.Clear();
+            flameWalls.Remove(wall);
+        }
+        if (clearRunes)
+        {
+            foreach (var rune in runes.ToArray()) await RemoveEffect(rune.Fx);
+            runes.Clear();
+            runeRectangles.Clear();
+            runeExposure.Clear();
+        }
+        meteorLinesLeft = 0;
+        meteorZapTicks.Clear();
+        foreach (var b in meteorBeams.ToArray())
+        {
+            meteorBeams.Remove(b);
+            await RemoveEffect(b.Id);
+        }
+        if (meteorMavenFx != 0)
+        {
+            await RemoveEffect(meteorMavenFx);
+            meteorMavenFx = 0;
+        }
+        if (meteorGlowFx != 0)
+        {
+            await RemoveEffect(meteorGlowFx);
+            meteorGlowFx = 0;
+            arenaRuneStates = null;
+            meteorRuneActivateAt = 0;
+        }
+        if (boss.WorldHidden)
+        {
+            await SetWorldHidden(player, id, boss, false);
+            foreach (var peer in Present()) await ShowBossLifeBar(id, boss, peer);
+        }
+        foreach (var orb in meteorOrbs.ToArray())
+        {
+            await RemoveEffect(orb.Fx);
+            meteorOrbs.Remove(orb);
         }
     }
 
-    protected override async Task OnIntermissionAborted(Player player)
-    {
-        meteorPhase = false;
-        meteorWave = 0;
-        foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
-        balls.Clear();
-    }
+    protected override Task OnIntermissionAborted(Player player) => TeardownAttackState(player, clearRunes: false);
 
     protected override async Task OnCleanup(Player player)
     {
-        if (flameWall is { } wall)
+        await TeardownAttackState(player, clearRunes: true);
+        if (minotaurs.Count > 0)
         {
-            if (wall.EffectId != 0) await RemoveEffect(wall.EffectId);
-            flameWall = null;
+            var retired = minotaurs.Select(x => x.Id).ToArray();
+            minotaurs.Clear();
+            await CampaignBossHelpers.RetireMonsters(player, retired);
+            Console.WriteLine($"[gateway] {Name} 0x{id:x} Minotaurs retired count={retired.Length}");
         }
-        foreach (var rune in runes.ToArray()) await RemoveEffect(rune.Fx);
-        runes.Clear();
-        runeExposure.Clear();
-        foreach (var ball in balls.ToArray()) await RemoveEffect(ball.Fx);
-        balls.Clear();
         foreach (var peer in Present())
         {
             var st = AtlasBosses.EffectsOf(peer);

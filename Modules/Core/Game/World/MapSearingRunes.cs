@@ -18,14 +18,16 @@ public static partial class MapAmbushes
             if (fire is null)
             {
                 int level = MapRunOf(runner)?.Area.Level ?? ServerLevels.AreaLevel(runner.Layout.Id);
-                double dps = AtlasBosses.Attack(runner, boss, level, AtlasBosses.ExarchFireWallEffect).Damage.MaxTotal * .43;
+                double dps = AtlasBosses.Attack(runner, boss, level, AtlasBosses.ExarchFireWallEffect).Damage.MaxTotal
+                    * SearingExarchFight.ExarchRuneDpsScaleOfFireWall;
                 fire = DamagePacket.Of(DamageType.Fire, dps, dps);
             }
             await CampaignBossHelpers.SpawnTimedEffect(runner, runes, at, SearingExarchFight.SnakeRuneArt,
-                now + 14, 1.2f, still: () => field.Current);
+                now + SearingExarchFight.ExarchRuneAmbushSeconds, SearingExarchFight.RuneScale, 0f, true,
+                () => field.Current, SearingExarchFight.RuneIdleClip);
         }
 
-        bool Inside((int X, int Y) at) => runes.Any(r => CampaignBossHelpers.Distance(at, r.At) <= 6);
+        bool Inside((int X, int Y) at) => runes.Any(r => SearingExarchFight.OnRuneTile(at, r.At));
 
         public async Task Step(Field field, Player runner, IReadOnlyList<Player> present, double now)
         {

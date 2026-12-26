@@ -561,6 +561,10 @@ public static partial class Game
             EnergyShield = zeroLifeReplay ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
             ObjectFlags = m.Asleep ? (byte)(o.Object.ObjectFlags & ~0x02) : (byte)(o.Object.ObjectFlags | 0x02),
+            // Carry the current StateMachine state: a boss re-shown after SetWorldHidden(true) (e.g. the Exarch's
+            // Rolling Meteor phase) must be re-created with boss_life_bar/aggro still set, or its health bar never
+            // returns.
+            StateMachine = m.States ?? o.Object.StateMachine,
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
         if (!zeroLifeReplay && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
