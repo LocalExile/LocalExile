@@ -35,7 +35,7 @@ public static partial class Game
         foreach (var spawn in rares.Take(count))
         {
             var variety = Monsters.Find(spawn.Variety.ToString())!;
-            assigned[spawn] = RollRareWithForced(player, variety, level, random, touches[random.Next(touches.Length)]);
+            assigned[spawn] = RollRareWithForced(player, variety, UniqueMapFloors.LevelAt(player, level, spawn.X), random, touches[random.Next(touches.Length)]);
         }
         return assigned;
     }

@@ -2297,7 +2297,7 @@ public static partial class Game
         var treant = TreantHordeMods(player, admitted, level, s => mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s));
         var tricksterMod = MonsterModRolls.Mods.ById(MapStatMonsters.TricksterMod);
         MonsterModSet? ModsOf(AreaPopulation.Spawn s) => s.AdditionalSource == MapStatMonsters.TricksterSource && tricksterMod is not null
-            ? RollRareWithForced(player, Monsters.Find(s.Variety)!, level, AreaRng(player), tricksterMod)
+            ? RollRareWithForced(player, Monsters.Find(s.Variety)!, UniqueMapFloors.LevelAt(player, level, s.X), AreaRng(player), tricksterMod)
             : mirrored?.GetValueOrDefault(s) ?? pantheon?.GetValueOrDefault(s) ?? treant?.GetValueOrDefault(s);
         MonsterModSet PlannedMods(AreaPopulation.Spawn s)
         {
