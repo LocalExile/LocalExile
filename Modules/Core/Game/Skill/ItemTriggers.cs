@@ -68,7 +68,7 @@ public static partial class Game
 
             var action = InstanceProtocol.InstantAction(player.Id, source.Id, aim.X, aim.Y,
                 targetObjectId: definition.Mark ? marked : null,
-                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                sequence: NextTriggeredActionSequence(player),
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
             session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Vixen's Entrapment triggers socketed curse"));
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
@@ -125,7 +125,7 @@ public static partial class Game
 
             var (x, y) = player.Walk.Position(now);
             var action = InstanceProtocol.InstantAction(player.Id, id, x, y,
-                sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+                sequence: NextTriggeredActionSequence(player),
                 flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
             session.Enqueue(() => SendWorldRecord(player, player.Id, action, "0x01ce Eternal Apple triggers socketed warcry"));
             if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
@@ -421,7 +421,7 @@ public static partial class Game
 
         var pos = player.Walk.Position(at);
         var action = InstanceProtocol.InstantAction(player.Id, spell.Skill, pos.X, pos.Y,
-            sequence: player.Connection.LockstepClient ? NextLockstepSequence(player) : (ushort)0xffff,
+            sequence: NextTriggeredActionSequence(player),
             flags: player.Connection.LockstepClient ? (ushort)0x101 : (ushort)0, triggered: true);
         PublishItemTrigger(player, session, action, "0x01ce item on-hit Intimidating Cry");
         if (ticket.Paid is { } paid && (paid.Mana > 0 || paid.Life > 0))
@@ -509,15 +509,23 @@ public static partial class Game
                     reserveAttack: false, triggered: true, advanceProjectiles: false)
                 || ticket?.TryExecute(player, spell.Gem.Effect) != true) return false;
             bool lockstep = player.Connection.LockstepClient;
-            ticket.CommitNativeUse(player, spell.Skill, synchronizeProgress: !announce || !lockstep);
-            if (announce)
+            void EmitStoredAction(Func<Task>? afterSend = null)
             {
-                ushort sequence = NextLockstepSequence(player);
-                if (!lockstep) sequence &= 0x7fff;
+                ushort sequence = NextTriggeredActionSequence(player);
                 actionToken.Bind(sequence);
-                session.World(player.Id, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
+                PublishTriggeredAction(player, session, InstanceProtocol.InstantAction(player.Id, spell.Skill, aim.X, aim.Y,
                     sequence: sequence, flags: lockstep ? (ushort)0x101 : (ushort)0, triggered: true),
-                    $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}");
+                    $"0x01ce {label} triggers skill 0x{spell.Skill:x4} at {aim}", afterSend);
+            }
+            AttachSelfAnnouncedCooldown(player, spell.Skill, ticket, actionToken, callerAnnounces: announce);
+            if (actionToken.WillSelfAnnounce)
+            {
+                if (announce) actionToken.FallbackAnnounce = EmitStoredAction;
+            }
+            else if (announce)
+            {
+                ScheduleDeferredNativeCooldownRefresh(player, ticket);
+                EmitStoredAction();
                 if (!lockstep || ticket.CooldownReset) session.Enqueue(() => SendNativeCooldownRefresh(player));
             }
             release();

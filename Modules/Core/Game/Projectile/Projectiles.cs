@@ -493,24 +493,44 @@ public static partial class Game
 
         public void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release) => Schedule(at, valid, release, null);
 
-        internal void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release, Action? released)
+        internal void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release, Action? released) =>
+            Schedule(at, valid, release, released, beforeRelease: null, aborted: null);
+
+        internal void Schedule(long at, Func<bool> valid, Func<ProjectileUse?> release, Action? released,
+            Action? beforeRelease, Action? aborted)
         {
-            if (Active)
-                Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
+            if (!Active)
+            {
+                aborted?.Invoke();
+                return;
+            }
+            Runtime.Schedule(Math.Max(Runtime.Now, at), () =>
+            {
+                if (!Active || !valid())
                 {
-                    if (!Active || !valid()) return;
-                    try
+                    aborted?.Invoke();
+                    return;
+                }
+                bool announced = false;
+                try
+                {
+                    if (release() is not { } use || use.Profile is { Count: 0, LaunchArea: null })
                     {
-                        if (release() is not { } use) return;
-                        ReleaseNow(use);
-                    }
-                    catch (InvalidOperationException ex)
-                    {
-                        Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile path unavailable: {ex.Message}");
+                        aborted?.Invoke();
                         return;
                     }
-                    released?.Invoke();
-                });
+                    beforeRelease?.Invoke();
+                    announced = true;
+                    ReleaseNow(use);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    Console.WriteLine($"[gateway] {Player.Connection.Remote} projectile path unavailable: {ex.Message}");
+                    if (!announced) aborted?.Invoke();
+                    return;
+                }
+                released?.Invoke();
+            });
         }
 
         public void ScheduleContact(long at, Func<bool> valid, Action contact)
@@ -644,6 +664,8 @@ public static partial class Game
             foreach (var visual in unremoved.Values) RemoveInactive(visual, visual.End());
             unremoved.Clear();
             Runtime.Clear();
+            foreach (var cooldownState in Player.SingleUseCooldowns.Values)
+                cooldownState.ClearNativeRefreshHolds(epoch);
             foreach (var cached in actorOf.Values) cached.Motion.Detach();
             actorOf.Clear();
             sweepMonsters.Clear();

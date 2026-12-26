@@ -637,7 +637,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   player movement onto diagonals. Its attacks select the nearest eligible target within 80 cells through the area grid.
   Docs: [11](../docs/protocol/11-skills.md) Â§10.
 - Ice Nova of Frostbolts expands from up to two nearby Frostbolts. Linked Spell Echo adds a wave on those same bolts
-  for one mana cost. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
+  for one mana cost. Triggered projectile spells announce `0x01ce` so Frostbolt novas (Ice Nova of Frostbolts and
+  Vortex) attach natively to triggered Frostbolts too. Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Beast companions apply Multistrike repeat and Melee Splash modifiers to hits and damaging ailments.
 - Greater Spell Echo scales the damage and area of repeated minion spells. Awakened Spell Echo can double the final
   repeat's hit damage.
