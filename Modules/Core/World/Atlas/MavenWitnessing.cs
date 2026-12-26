@@ -824,8 +824,7 @@ public static class MavenWitnessing
         {
             bool isVoid = newlyReady.Any(f => f.IsVoid);
             await PlayMavenDialog(peer, isVoid ? "MavenOffAtlasInvitation" : "MavenInvitationToFight", state.SpectatorId);
-            foreach (var ready in newlyReady)
-                await PlayerOf(peer).Tell($"The Maven's Invitation ({ready.Id}) is ready — speak to Kirac in your Hideout.");
+            Console.WriteLine($"[maven] {peer.Character.Name}: invitation ready: {string.Join(", ", newlyReady.Select(f => f.Id))}");
         }
         else
         {
@@ -1270,8 +1269,6 @@ public static class MavenWitnessing
                 await AtlasFeature.Refresh(peer);
                 // "We've won! The Atlas is ours." only ends The Atlas (Atlas5); every other arena ends on her outro.
                 await PlayMavenDialog(peer, fight?.Id == "Atlas5" ? "MavenAllBossesDead" : "MavenOutroMultiBossArena");
-                if (anyFirstClear)
-                    await PlayerOf(peer).Tell("The Maven's Crucible is complete — interact with the central beacon to claim your Atlas Passive reward.");
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
