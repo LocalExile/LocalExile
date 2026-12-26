@@ -148,14 +148,18 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             qVer, ownerLife, ticket);
     }
 
-    public void Observe(Func<uint, int> get)
+    public void Observe(Func<uint, int> get) => ObserveLimits(get);
+
+    // Return this scan's limits even if a nested or concurrent publication wins the session.
+    internal (Charges.Limits, Charges.Limits, Charges.Limits) ObserveLimits(Func<uint, int> get)
     {
         long ticket;
         lock (observationGate) ticket = ++nextObservation;
-        ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0, ticket);
+        return ObserveCore(get, ChargeGains.PeriodicsFor(Owner), null, -1, 0, 0, ticket);
     }
 
-    void ObserveCore(Func<uint, int> get, IReadOnlyList<ChargeGains.Periodic> periodics,
+    (Charges.Limits, Charges.Limits, Charges.Limits) ObserveCore(Func<uint, int> get,
+        IReadOnlyList<ChargeGains.Periodic> periodics,
         IReadOnlyDictionary<uint, int>? source, long version, long qVer, uint ownerLife, long ticket)
     {
         double now = clock?.Invoke() ?? (double.IsNaN(lastStep) ? 0 : lastStep);
@@ -196,7 +200,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             if (ticket < publishedObservation)
             {
                 spare ??= seen;
-                return;
+                return (scanned[0], scanned[1], scanned[2]);
             }
             publishedObservation = ticket;
             foreach (var type in Charges.Types)
@@ -225,7 +229,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
                         }
                     }
                 }
-                limits[i] = next;
+                scanned[i] = limits[i] = next;
             }
             observedOnce = true;
             spare = observed;
@@ -248,6 +252,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             }
         }
         if (wake) Woken?.Invoke();
+        return (scanned[0], scanned[1], scanned[2]);
     }
 
     int Observed(uint name)

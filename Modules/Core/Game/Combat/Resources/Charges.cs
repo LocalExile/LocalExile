@@ -385,17 +385,9 @@ public static partial class Game
         var session = ChargesOf(player);
         // The session's limits, periodic stats and conversion flags follow every change of the character's stats
         // from here, so the ticker never polls them.
-        session.Observe(stats);
-        // Observe can wake a nested build or overlap a peer's build. Keep its state transitions, but
-        // expand this dictionary with its own limits and conversions, never another observer's published values.
+        // Woken can re-enter observation. Expand with the limits returned by this scan, not the last publication.
+        var (lim0, lim1, lim2) = session.ObserveLimits(Get);
         var state = session.State;
-        Func<uint, int> source = Get;
-        var maximumRows = ChargeMaxima.Compute(source);
-        Charges.Limits Limits(ChargeType type) =>
-            Charges.LimitsOf(type, source, state.Held(type), ChargeMaxima.Find(maximumRows, type));
-        var lim0 = Limits(ChargeType.Endurance);
-        var lim1 = Limits(ChargeType.Frenzy);
-        var lim2 = Limits(ChargeType.Power);
         int held0 = state.Effective(ChargeType.Endurance, lim0);
         int held1 = state.Effective(ChargeType.Frenzy, lim1);
         int held2 = state.Effective(ChargeType.Power, lim2);
