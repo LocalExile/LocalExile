@@ -186,7 +186,8 @@ internal static class ArchitectProjectiles
             contacts.Add((session, contact));
             long afterFrame = Math.Max(session.Runtime.Now, ProjectileRuntime.Time(AreaTime(player))) + 1;
             session.ScheduleContact(afterFrame, () => !taken, () => Resolve(session, contact, 8));
-            return ProjectileHitResult.Blocked;
+            // A minion candidate must let the copy fly on: Resolve stops the copy only when the hit lands.
+            return contact.Target.Id == player.Id ? ProjectileHitResult.Blocked : ProjectileHitResult.Miss;
         }
         return new(shot.Label, Contact) { Presentation = shot.Presentation };
     }
