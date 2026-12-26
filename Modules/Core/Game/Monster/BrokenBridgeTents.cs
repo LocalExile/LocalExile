@@ -13,7 +13,14 @@ internal sealed class BrokenBridgeTents
     const string Stalwart = "Metadata/Monsters/Bandits/BanditGuardMeleePunctureSpawner";
     const string Archer = "Metadata/Monsters/Bandits/BanditGuardBowBurningArrowSpawner";
 
-    sealed record Ambush((int X, int Y) At, int Range, string Key, List<ArenaMarker> Tents);
+    const double ExitPause = 1.5;
+
+    sealed record Ambush((int X, int Y) At, int Range, string Key, List<ArenaMarker> Tents)
+    {
+        public ArenaMarker? Tent;
+        public int Remaining;
+        public double NextExit;
+    }
 
     readonly List<ArenaMarker> markers = [];
     readonly List<ArenaMarker> camp = [];
@@ -69,23 +76,33 @@ internal sealed class BrokenBridgeTents
         for (int i = pending.Count - 1; i >= 0; --i)
         {
             var ambush = pending[i];
-            if (MonsterPerception.NearestLiving(runner, players, ambush.At, now, ambush.Range) is null) continue;
-            pending.RemoveAt(i);
-            await Trigger(runner, ambush);
+            if (ambush.Tent is null)
+            {
+                if (MonsterPerception.NearestLiving(runner, players, ambush.At, now, ambush.Range) is null) continue;
+                if (!runner.Instance.SetState(ambush.Key))
+                {
+                    pending.RemoveAt(i);
+                    continue;
+                }
+                var rng = AreaRng(runner);
+                ambush.Tent = ambush.Tents[rng.Next(ambush.Tents.Count)];
+                ambush.Remaining = rng.Next(1, 4);
+            }
+            else if (now < ambush.NextExit) continue;
+
+            // The party shares one roll. A delayed tick releases just one bandit, even if the
+            // player who started the ambush has moved on or a different player runs the area.
+            var end = await Release(runner, ambush.Tent);
+            if (end is null || --ambush.Remaining == 0) pending.RemoveAt(i);
+            else ambush.NextExit = end.Value + ExitPause;
         }
     }
 
-    async Task Trigger(Player runner, Ambush ambush)
+    static Task<double?> Release(Player runner, ArenaMarker tent)
     {
         var instance = runner.Instance;
-        if (!instance.SetState(ambush.Key)) return;
-        var tent = ambush.Tents[AreaRng(runner).Next(ambush.Tents.Count)];
         byte level = (byte)Math.Clamp(ServerLevels.AreaLevel(runner.Layout.Id), 1, 100);
-        if (!await EmergeFromTent(runner, tent, Thrall, level, null, null, () => runner.Instance == instance))
-        {
-            instance.ClearState(ambush.Key);
-            pending.Add(ambush);
-        }
+        return EmergeFromTent(runner, tent, Thrall, level, null, null, () => runner.Instance == instance);
     }
 
     public bool HasCamp => bound && camp.Count != 0;
@@ -98,14 +115,19 @@ internal sealed class BrokenBridgeTents
                 level, bossId, adds, current);
     }
 
-    static async Task<bool> EmergeFromTent(Player runner, ArenaMarker tent, string type, byte level,
+    static async Task<double?> EmergeFromTent(Player runner, ArenaMarker tent, string type, byte level,
         uint? bossId, HashSet<uint>? adds, Func<bool> current)
     {
-        // The three tent models have matching basic actions on both the bow and melee bandit rigs.
-        // Keep the AI from cancelling the exit before the actor reaches the mouth of the tent.
-        var (action, frames) = tent.Type[^1] switch { '1' => ("Emerge", 28), '2' => ("Emerge2", 34), _ => ("Emerge3", 67) };
+        // The bandit can fight after its own exit. The opening stays occupied until the longer
+        // forest_unique_tent flap clip finishes. Model 2 uses a 24 fps track.
+        var (action, seconds, flapSeconds) = tent.Type[^1] switch
+        {
+            '1' => ("Emerge", 28 / 30d, 80 / 30d),
+            '2' => ("Emerge2", 34 / 30d, 60 / 24d),
+            _ => ("Emerge3", 67 / 30d, 100 / 30d)
+        };
         if (Monsters.Find(type) is not { Supported: true } variety || variety.Id != type
-            || SkillsFor(runner).ActionSkillId(action) is not ushort skill) return false;
+            || SkillsFor(runner).ActionSkillId(action) is not ushort skill) return null;
         // A clipped room may put a tent over void. Consume that trigger without relocating a
         // bandit to an unrelated stretch of road. Allow small corrections for blocked entrances.
         const int radius = 12;
@@ -117,9 +139,8 @@ internal sealed class BrokenBridgeTents
             && !runner.Barrier.Contains((x, y));
         var exit = CollisionEscape.Clear(origin, layout.GridW, layout.GridH, Floor, blockers, size)
             ? origin : CollisionEscape.Find(origin, layout.GridW, layout.GridH, Floor, blockers, radius, size);
-        if (exit is not { } spawn) return true;
+        if (exit is not { } spawn) return null;
 
-        double seconds = frames / 30d;
         uint id = await SpawnMonster(runner, variety, level, MonsterRarity.Normal, spawn.X, spawn.Y,
             unrisen: false, rotation: tent.Rotation, placement: MonsterPlacement.Established, instanceOwned: true, ownedCurrent: current,
             owned: (mid, mob) =>
@@ -132,10 +153,10 @@ internal sealed class BrokenBridgeTents
                 mob.NoRewards = true;
                 adds!.Add(mid);
             });
-        if (id == 0) return false;
-        if (!current() || !runner.Area.Monsters.TryGetValue(id, out var actor) || !Alive(actor)) return true;
+        if (id == 0 || !current() || !runner.Area.Monsters.TryGetValue(id, out var actor) || !Alive(actor)) return null;
 
         // Flap movement is transient. Joining players should only replay the tent's create.
+        double end = AreaTime(runner) + flapSeconds;
         foreach (var viewer in ActivePlayers(runner))
             runner.Area.Delta.Add(tent.Id, InstanceProtocol.AnimationUpdate(tent.Id, 0, 0, 1), only: viewer);
         var at = actor.SpawnAnchor;
@@ -143,6 +164,6 @@ internal sealed class BrokenBridgeTents
         await SendWorldRecords(runner, id, () =>
             [InstanceProtocol.ActionStarted(id, at.X, at.Y, at.X, at.Y, skill, seq, 0x0800, id), InstanceProtocol.ActionEnded(id)],
             $"Broken Bridge {action} from tent {tent.X},{tent.Y}", still: () => current() && Alive(actor));
-        return true;
+        return end;
     }
 }
