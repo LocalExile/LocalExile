@@ -202,6 +202,8 @@ public static class UniqueMapFloors
                 {
                     run.Done = true;
                     player.Instance.SetState(DoneFlag);
+                    foreach (var p in players)
+                        await RemoveTimedPlayerDebuff(p, ObaDoomedBuffRow);
                     await Tell(player, ObaCompleted);
                     await CompleteMap(player, "Oba's fifth room");
                 }
@@ -412,15 +414,12 @@ public static class UniqueMapFloors
         if (timerChanged) SaveObaTimer(player, run);
         if (run.TimerStage < lines.Length || now < run.NextCountdownAt) return;
         run.NextCountdownAt = now + 1;
-        // While the countdown runs, each living player without it gets
-        // ApplyPlayerDebuff(p, ObaDoomedBuffRow, 0, <empty stats>, run.Countdown,
-        //     holder: null, endsOnDeath: true)
-        // via AddPlayerDebuff (ApplyPlayerDebuff is private in Game).
-        foreach (var p in players)
-            if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
-                await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(), run.Countdown, true);
         if (--run.Countdown > 0)
         {
+            // Doomed for the seconds really left (AddPlayerDebuff; ApplyPlayerDebuff is private in Game).
+            foreach (var p in players)
+                if (p.PlayerLife > 0 && !p.Closed && !p.LeavingArea && !HasPlayerDebuff(p, ObaDoomedBuffRow))
+                    await AddPlayerDebuff(p, ObaDoomedBuffRow, 0, new Dictionary<uint, int>(), run.Countdown, true);
             SaveObaTimer(player, run);
             await Tell(player, ObaFinalCountdown, run.Countdown.ToString());
             return;
