@@ -25,8 +25,19 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
     internal Player? Owner { get; init; }
     public ChargeDegeneration Degeneration { get; } = new();
     internal Func<DamageType, DamageTakenWindow>? DegenerationDamageTime { get; init; }
-    public void SettleDegeneration(double now) => Degeneration.Advance(now, this, movingSeconds ?? ((_, _) => 0),
-        Degeneration.Active && now > Degeneration.At ? DegenerationDamageTime : null);
+    public void SettleDegeneration(double now) =>
+        Degeneration.Advance(now, this, movingSeconds ?? ((_, _) => 0), DegenerationDamageTime);
+
+    internal (int Minimum, int Count, double Expiry) DegenerationSource(ChargeType type)
+    {
+        lock (observationGate)
+        {
+            if (observed.GetValueOrDefault(Charges.ConversionFlag(type)) != 0) return default;
+            var limit = limits[(int)type];
+            return (limit.Minimum, State.Effective(type, limit), State.ExpiresAt(type));
+        }
+    }
+
     readonly ConcurrentQueue<ChargeEvent> events = new();
     readonly ChargeGains.Timers timers = new();
     readonly Charges.Limits[] limits = [Default, Default, Default];
@@ -531,9 +542,13 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             observed[Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge] = brine;
             observed[conversion] = converted;
         }
-        if (e is ChargeEvent.WhenHit) { LastHitAt = now; Degeneration.HitUntil = now + RecentlySeconds; }
+        if (e is ChargeEvent.WhenHit)
+        {
+            LastHitAt = now;
+            lock (Degeneration.Gate) Degeneration.HitUntil = Math.Max(Degeneration.HitUntil, now + RecentlySeconds);
+        }
         if (e is ChargeEvent.Hit { Critical: true } or ChargeEvent.TotemCritical)
-            Degeneration.CritUntil = now + RecentlySeconds;
+            lock (Degeneration.Gate) Degeneration.CritUntil = Math.Max(Degeneration.CritUntil, now + RecentlySeconds);
         if (e is ChargeEvent.TotemCritical) return;
         if (e is ChargeEvent.Set set)
         {
