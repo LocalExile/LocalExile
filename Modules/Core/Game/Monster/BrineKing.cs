@@ -506,8 +506,9 @@ public static class BrineKing
             {
                 if (!Awake(p))
                 {
-                    // Its client keeps the bar off (the asleep actor, or the hidden create it gets on waking), and Bind
-                    // sends nothing to a viewer already bound: SyncBar shows the bar once the player is near again.
+                    // Its client keeps the bar off: no record goes to a king asleep or not shown there, waking sends
+                    // no create, and a later create carries the bar hidden (OriginStates). Bind sends nothing to a
+                    // viewer already bound: SyncBar shows the bar once the player is near again.
                     lock (viewers) if (!p.Closed && !p.LeavingArea) ViewerOf(p).BarHidden = true;
                     continue;
                 }
