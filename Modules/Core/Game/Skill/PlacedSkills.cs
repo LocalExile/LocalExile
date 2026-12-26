@@ -2300,9 +2300,10 @@ public static partial class Game
             : null;
         var nearby = selected ?? player.Area.MonstersNear(centre, radius).ToArray();
         var victims = hexblastTarget is { } primary ? nearby.Where(p => p.Key != primary.Key).Prepend(primary) : nearby;
-        // A trapped or mined bow or wand attack keeps its weapon's on-hit debuffs.
+        // A trapped or mined attack keeps its weapon's on-hit debuffs.
         var hitStats = attack && offenseSnapshot?.WeaponLocal is { } placedWeapon
-            ? WithWeaponHandDebuffStats(placed.Own, playerStats, placedWeapon) ?? placed.Own : placed.Own;
+            ? WithWeaponHandDebuffStats(placed.Own, playerStats, placedWeapon,
+                weaponClass: offenseSnapshot.WeaponClass) ?? placed.Own : placed.Own;
         bool weaponChills = attack && !secondary && offenseSnapshot?.WeaponLocal is not null
             && MasteryMechanics.WeaponAllDamageCanChill(playerStats, placed.Own, spell: false,
                 offenseSnapshot.WeaponClass, offenseSnapshot.WeaponLocal);
