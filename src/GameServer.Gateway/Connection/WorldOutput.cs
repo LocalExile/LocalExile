@@ -197,6 +197,13 @@ public sealed class WorldOutput
         lock (sync) return objects.ContainsKey(id);
     }
 
+    /// <summary>Look up a live or pending create without inventing a placeholder for a retired object.</summary>
+    public WorldObject? ActiveObject(uint id)
+    {
+        lock (sync) return !closed && objects.TryGetValue(id, out var target) && !target.Placeholder
+            && target.State != WorldObject.BirthState.Retired && !target.RemovalRequested ? target : null;
+    }
+
     /// <summary>Whether <paramref name="id"/> has a real (non-placeholder) ready incarnation that has not been queued for removal.</summary>
     public bool IsPublished(uint id)
     {

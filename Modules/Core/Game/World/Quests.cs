@@ -508,11 +508,31 @@ public static partial class Game
     public static Task ReleaseQuestRoomObject(Player player, uint id, string? flag) =>
         ReleaseQuestRoomObject(player, id, flag, null);
 
-    static Task ReleaseQuestRoomObject(Player player, uint id, string? flag, Func<bool>? tryConsume) => Private(player, async () =>
+    static Task ReleaseQuestRoomObject(Player player, uint id, string? flag, Func<bool>? tryConsume,
+        WorldObject? incarnation = null) => Private(player, async () =>
     {
-        bool Gone() => !player.Closed && !player.LeavingArea && !player.QuestRoomObjects.ContainsKey(id);
-        // Claim queued output at the send gate, even when a respawn now suppresses the release.
-        bool Release() => (tryConsume is null || tryConsume()) && Gone();
+        var output = player.Connection.WorldOutput;
+        bool lockstep = player.Connection.LockstepClient;
+        var target = incarnation ?? (lockstep ? output.ActiveObject(id) : null);
+        bool Obsolete() => lockstep && (target is null || !ReferenceEquals(output.ActiveObject(id), target));
+        bool projected = false;
+        bool Release()
+        {
+            projected = true;
+            return (tryConsume is null || tryConsume()) && !player.Closed && !player.LeavingArea
+                && !player.QuestRoomObjects.ContainsKey(id) && !Obsolete()
+                && (target is null || QuestKillCommitOutput?.Removing(target) != true);
+        }
+
+        // A sibling removal can invalidate the birth before the projection runs. Claim only this stale
+        // receipt, under the same ownership and send-gate checks, so the rest of the queue can drain now.
+        Task DiscardStale() => tryConsume is null || projected || !Obsolete() ? Task.CompletedTask
+            : SendWorldBatch(player, [], _ => { tryConsume(); return null; });
+        if (Obsolete())
+        {
+            await DiscardStale();
+            return;
+        }
         string? type = flag is null ? null : QuestsOf(player).RoomObjectTypeForFlag(player.Layout.Id, flag);
         // Admit the icon and the release together. Two publishers can both pass a separate peek before either consumes.
         byte[]? hide = null;
@@ -524,18 +544,21 @@ public static partial class Game
             {
                 bool blockage = info.Components.Contains("TriggerableBlockage");
                 string opcodes = blockage ? "0x02bc/0x01c6" : "0x02bc";
-                await SendWorldRecords(player, id, () =>
+                await SendWorldRecordsResult(player, id, () =>
                 {
                     if (!Release()) return null;
                     var dissolve = InstanceEntities.TransitionableUpdate(id, (byte)tr, 2);
                     if (hide is null) return blockage ? [dissolve, InstanceEntities.BlockageUpdate(id, false)] : [dissolve];
                     return blockage ? [hide, dissolve, InstanceEntities.BlockageUpdate(id, false)] : [hide, dissolve];
-                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}");
+                }, $"{opcodes} open room object 0x{id:x} {type.Split('/')[^1]}", incarnation: target, still: null, sync: null);
+                await DiscardStale();
                 return;
             }
         }
         await RemoveWorldObject(player, id, $"0x02bd remove room object 0x{id:x} (quest flag set)",
-            still: null, atGate: () => Release() ? InstanceProtocol.RemoveObject(id) : null, finalUpdate: hide);
+            still: null, atGate: () => Release() ? InstanceProtocol.RemoveObject(id) : null, finalUpdate: hide,
+            incarnation: target);
+        await DiscardStale();
     });
 
     // Whole flag sets are projections, not snapshots: combat can commit while a normal setter awaits the cipher gate.

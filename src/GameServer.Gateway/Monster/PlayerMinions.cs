@@ -108,6 +108,7 @@ public sealed class PlayerMinions
     public sealed record QuestRoomRelease : Output
     {
         public string? Flag { get; }
+        public WorldObject? Incarnation { get; init; }
 
         public QuestRoomRelease(uint id, string? flag)
             : base([], null, TargetId: id, Kind: OutputKind.QuestRoomRemove)

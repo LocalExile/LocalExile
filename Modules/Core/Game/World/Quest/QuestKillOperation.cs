@@ -14,6 +14,10 @@ public static partial class Game
         readonly List<(PlayerMinions.Output? Legacy, OutputBatch? Typed)> entries = [];
         public void Add(PlayerMinions.Output output) => entries.Add((output, null));
         public void AddTyped(OutputBatch batch) => entries.Add((null, batch));
+        // Earlier removals in this capture have not reached WorldOutput.TryAdmit yet.
+        public bool Removing(WorldObject target) => entries.Any(entry => entry.Typed is { } batch
+            && batch.Records.Any(r => r.Kind == OutputRecord.RecordKind.Remove && ReferenceEquals(r.Object, target)));
+
         public OutputBatch Project()
         {
             List<OutputRecord> records = [];

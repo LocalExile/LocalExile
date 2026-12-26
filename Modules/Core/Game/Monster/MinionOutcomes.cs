@@ -421,7 +421,15 @@ public static partial class Game
         {
             if (player.Connection.PlayerSent) state.OutputQueue.Add(new([], "0x02bc player quest flags (accepted kill)", Kind: PlayerMinions.OutputKind.QuestFlags));
             foreach (uint id in quest.Removed)
-                state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id)));
+            {
+                // Pin the original create across deferred publication. Predictive creates may be unframed.
+                var target = player.Connection.LockstepClient ? player.Connection.WorldOutput.ActiveObject(id) : null;
+                if (player.Connection.LockstepClient && target is null) continue;
+                state.OutputQueue.Add(new PlayerMinions.QuestRoomRelease(id, quest.RemovedFlags?.GetValueOrDefault(id))
+                {
+                    Incarnation = target,
+                });
+            }
             state.StatRevision++;
             if (quest.Effective.Count > 0 && player.Connection.PlayerSent)
             {
@@ -844,8 +852,8 @@ public static partial class Game
             }
             if (output.Kind == PlayerMinions.OutputKind.QuestRoomRemove)
             {
-                await ReleaseQuestRoomObject(player, output.TargetId!.Value,
-                    (output as PlayerMinions.QuestRoomRelease)?.Flag, TryConsume);
+                var release = output as PlayerMinions.QuestRoomRelease;
+                await ReleaseQuestRoomObject(player, output.TargetId!.Value, release?.Flag, TryConsume, release?.Incarnation);
                 continue;
             }
             byte[][]? actionRecords = null;
